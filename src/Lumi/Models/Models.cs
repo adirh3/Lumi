@@ -220,6 +220,15 @@ public class ChatMessage
     private bool _inputCanceled;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool InputCanceled { get => _inputCanceled; set => SetPersisted(ref _inputCanceled, value); }
+
+    private JobRunRecord? _jobRun;
+    /// <summary>
+    /// On the wake message of a job run with quiet delivery: the job, its delivery when it ran, and the
+    /// run's outcome and status. Everything that shows the run reads it from here (see JobRunVisibility).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JobRunRecord? JobRun { get => _jobRun; set => SetPersisted(ref _jobRun, value); }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InteractionReceipt? InteractionReceipt
     {
@@ -436,6 +445,7 @@ public class ChatMessage
         InputDefinition = InputDefinition,
         InputAnswer = InputAnswer,
         InputCanceled = InputCanceled,
+        JobRun = JobRun,
         InteractionReceipt = InteractionReceipt?.Clone(),
         IsStreaming = IsStreaming,
         IsInterrupted = IsInterrupted,
@@ -1744,6 +1754,83 @@ public static class BackgroundJobRunStatuses
     public const string AuthRequired = "AuthRequired";
 }
 
+/// <summary>
+/// How a time or chat-event job's runs without news are delivered. A run with news, or one that fails,
+/// always replies; these decide only the runs whose agent reports nothing the user asked to hear about.
+/// </summary>
+public static class BackgroundJobNoChangeBehaviors
+{
+    /// <summary>Every run posts its reply, as jobs always did.</summary>
+    public const string Reply = "reply";
+
+    /// <summary>A run without news shows as the job's status line in the chat, updated in place.</summary>
+    public const string StatusLine = "status_line";
+
+    /// <summary>A run without news leaves the chat untouched; its status shows on the Jobs page.</summary>
+    public const string Silent = "silent";
+
+    public static IReadOnlyList<string> All { get; } = [Reply, StatusLine, Silent];
+
+    /// <summary>The setting's value, or reply when it holds anything but one of the three values.</summary>
+    public static string Normalize(string? value)
+        => TryNormalize(value, out var normalized) ? normalized : Reply;
+
+    /// <summary>Accepts exactly reply, status_line or silent (any case); null or empty is reply.</summary>
+    public static bool TryNormalize(string? value, out string normalized)
+    {
+        var key = (value ?? "").Trim().ToLowerInvariant();
+        normalized = key switch
+        {
+            "" or Reply => Reply,
+            StatusLine => StatusLine,
+            Silent => Silent,
+            _ => ""
+        };
+        return normalized.Length > 0;
+    }
+
+    /// <summary>Only time and chat-event jobs have quiet delivery; a script decides itself when to wake.</summary>
+    public static bool SupportsQuietDelivery(string? triggerType)
+        => triggerType is null or "" or BackgroundJobTriggerTypes.Time or BackgroundJobTriggerTypes.ChatEvent;
+}
+
+/// <summary>Where a quiet-delivery job run stands. It starts pending and is decided once.</summary>
+public static class JobRunOutcomes
+{
+    /// <summary>The run is still checking.</summary>
+    public const string Pending = "pending";
+
+    /// <summary>The run ended without news: it shows at most as its job's status line.</summary>
+    public const string Quiet = "quiet";
+
+    /// <summary>The run had news, failed, was stopped or needed the user: it shows as any reply.</summary>
+    public const string Notified = "notified";
+}
+
+/// <summary>
+/// A quiet-delivery job run, kept on the message that woke the chat for it, so how the run shows never
+/// depends on the job's current state: the job may since have changed or been deleted.
+/// </summary>
+public sealed record JobRunRecord
+{
+    public Guid JobId { get; init; }
+
+    /// <summary><see cref="BackgroundJobNoChangeBehaviors.StatusLine"/> or <see cref="BackgroundJobNoChangeBehaviors.Silent"/>, as when the run started.</summary>
+    public string Delivery { get; init; } = BackgroundJobNoChangeBehaviors.StatusLine;
+
+    /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
+    public string Outcome { get; init; } = JobRunOutcomes.Pending;
+
+    /// <summary>The user-facing status line the run reported, such as "Still pending: 1 of 2 approvals".</summary>
+    public string? Status { get; init; }
+
+    /// <summary>When the run was decided.</summary>
+    public DateTimeOffset? CheckedAt { get; init; }
+
+    [JsonIgnore]
+    public bool IsStatusLine => Delivery == BackgroundJobNoChangeBehaviors.StatusLine;
+}
+
 public class BackgroundJob : INotifyPropertyChanged
 {
     private bool _isRunning;
@@ -1790,6 +1877,30 @@ public class BackgroundJob : INotifyPropertyChanged
     public string LastScriptOutput { get; set; } = "";
     public int? LastScriptExitCode { get; set; }
     public int RunCount { get; set; }
+
+    /// <summary>What a run that finds nothing new shows in the chat (<see cref="BackgroundJobNoChangeBehaviors"/>).</summary>
+    public string NoChangeBehavior { get; set; } = BackgroundJobNoChangeBehaviors.Reply;
+
+    /// <summary>
+    /// What the job's last quiet-delivery run reported as where things stand. Shown on the Jobs page,
+    /// and given to the next run to compare against.
+    /// </summary>
+    public string LastReportedStatus { get; set; } = "";
+
+    /// <summary>When a quiet-delivery run of the job last finished checking.</summary>
+    public DateTimeOffset? LastCheckedAt { get; set; }
+
+    /// <summary>When a quiet-delivery run of the job last had news for the user.</summary>
+    public DateTimeOffset? LastNotifiedAt { get; set; }
+
+    /// <summary>
+    /// Whether the job's runs without news stay quiet: a time or chat-event job whose delivery is not
+    /// reply. A script job's script already decides when to wake the chat, so it always replies.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasQuietDelivery
+        => BackgroundJobNoChangeBehaviors.SupportsQuietDelivery(TriggerType)
+           && BackgroundJobNoChangeBehaviors.Normalize(NoChangeBehavior) != BackgroundJobNoChangeBehaviors.Reply;
 
     [JsonIgnore]
     public bool IsTimeTriggered => !IsScriptTriggered && !IsChatEventTriggered && !IsBrowserScriptTriggered;

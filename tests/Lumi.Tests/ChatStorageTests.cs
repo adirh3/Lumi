@@ -709,6 +709,108 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task RemoteSource_PhonePagesStepOverALongSilentWatchUnread()
+    {
+        foreach (var page in await ReadLatestPhonePagesAfterSilentWatchAsync(olderExchanges: 0))
+        {
+            // The latest page opens on the exchange that shows, past every silent check after it.
+            Assert.Equal(0, page.Window.StartMessageIndex);
+            Assert.True(page.Window.IsLatestWindow);
+            Assert.Equal(["Watch BAMI.", "Watching."], page.Window.Messages.Select(message => message.Content));
+            Assert.Equal(350, page.Window.HiddenExchanges.Count);
+
+            // What the server reads its activity from keeps each check's wake in its place, unread.
+            var activity = page.Source.SliceExcept(0, page.Window.EndMessageIndex, page.Window.HiddenExchanges);
+            Assert.Equal(2 + 350, activity.Count);
+            Assert.All(activity.Skip(2), wake => Assert.True(JobRunVisibility.IsQuietWake(wake)));
+
+            // Only the page holding the exchange that shows was read, not the 1,050 messages of checks.
+            Assert.True(page.Source.ReadMessageCount <= 256, $"{page.Source.ReadMessageCount} stored messages were read.");
+        }
+    }
+
+    [Fact]
+    public async Task RemoteSource_ExchangeLookupDoesNotGrowWithOlderHistory()
+    {
+        var shorter = await ReadLatestPhonePagesAfterSilentWatchAsync(olderExchanges: 300);
+        var longer = await ReadLatestPhonePagesAfterSilentWatchAsync(olderExchanges: 3_000);
+
+        for (var pager = 0; pager < shorter.Count; pager++)
+        {
+            // The same page past the same quiet streak...
+            Assert.Equal(
+                shorter[pager].Window.Messages.Select(message => message.Content),
+                longer[pager].Window.Messages.Select(message => message.Content));
+            Assert.Equal(350, longer[pager].Window.HiddenExchanges.Count);
+
+            // ...walks the same index rows to find it, however much history comes before.
+            Assert.Equal(shorter[pager].Source.ReadExchangeRowCount, longer[pager].Source.ReadExchangeRowCount);
+            Assert.True(longer[pager].Source.ReadExchangeRowCount < 2_000,
+                $"{longer[pager].Source.ReadExchangeRowCount} index rows were walked.");
+        }
+    }
+
+    // A chat with olderExchanges question-and-answer exchanges, then the exchange that starts a silent watch
+    // and 350 of its quiet checks, reopened; and the latest compact and My Lumi pages of it.
+    private async Task<List<(Lumi.Services.Remote.RemoteMessageSource Source, Lumi.Services.Remote.TranscriptMessageWindow Window)>>
+        ReadLatestPhonePagesAfterSilentWatchAsync(int olderExchanges)
+    {
+        var dataStore = OpenDataStore(out _);
+        var job = new BackgroundJob { Name = "BAMI", Prompt = "Check BAMI.", NoChangeBehavior = BackgroundJobNoChangeBehaviors.Silent };
+        var chat = new Chat { Title = "BAMI" };
+        var time = DateTimeOffset.Now.AddDays(-30 - olderExchanges);
+        for (var exchange = 0; exchange < olderExchanges; exchange++)
+        {
+            time = time.AddMinutes(1);
+            chat.Messages.Add(new ChatMessage { Role = "user", Content = "Question.", Timestamp = time });
+            chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Answer.", Timestamp = time });
+        }
+
+        time = DateTimeOffset.Now.AddDays(-30);
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Watch BAMI.", Timestamp = time });
+        chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Watching.", Timestamp = time });
+        for (var check = 0; check < 350; check++)
+        {
+            time = time.AddHours(1);
+            chat.Messages.Add(new ChatMessage
+            {
+                Role = "user", Author = $"Lumi Job - {job.Name}", Content = "Check BAMI.", Timestamp = time,
+                JobRun = new JobRunRecord
+                {
+                    JobId = job.Id, Delivery = BackgroundJobNoChangeBehaviors.Silent, Outcome = JobRunOutcomes.Quiet,
+                    Status = $"Pending, check {check}.", CheckedAt = time,
+                },
+            });
+            chat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "manage_jobs", ToolStatus = "Completed", Content = "{}", Timestamp = time });
+            chat.Messages.Add(new ChatMessage { Role = "assistant", Content = $"Pending, check {check}.", Timestamp = time });
+        }
+
+        dataStore.Data.Chats.Add(chat);
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = reopened.Data.Chats.Single(candidate => candidate.Id == chat.Id);
+        await reopened.LoadChatMessagesAsync(stored);
+        var rows = await reopened.ReadJobRunRowsAsync(stored.Id, long.MaxValue, []);
+        var pages = new List<(Lumi.Services.Remote.RemoteMessageSource, Lumi.Services.Remote.TranscriptMessageWindow)>();
+        foreach (var page in new Func<IReadOnlyList<ChatMessage>, Lumi.Services.Remote.TranscriptMessageWindow>[]
+                 {
+                     messages => Lumi.Services.Remote.RemoteProjector.SelectCompactTranscriptWindow(messages, null, maxVisibleItems: 4, jobRunRows: rows),
+                     messages => Lumi.Services.Remote.RemoteProjector.SelectCompanionTranscriptWindow(messages, null, maxRows: 4),
+                 })
+        {
+            var source = new Lumi.Services.Remote.RemoteMessageSource(
+                (start, count) => reopened.ReadStoredMessagesByIndex(stored.Id, start, count),
+                reopened.GetTranscriptWindow(stored).HistoryCount,
+                stored.Messages,
+                (end, endSeq, max) => reopened.ReadStoredExchangeStartsBefore(stored.Id, end, endSeq, max));
+            pages.Add((source, page(source)));
+        }
+
+        return pages;
+    }
+    [Fact]
     public void WorkspaceHistory_ReducesStoredStepsToRows()
     {
         var question = Guid.NewGuid();
@@ -1697,6 +1799,59 @@ public sealed class ChatStorageTests : IDisposable
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TailRoll_MovesExchangesPastAJobRunThatShowsNothing(bool thenAQuestion)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var chat = CreateChat(dataStore, exchanges: 5, toolsPerExchange: 90);
+            var job = new BackgroundJob { Name = "BAMI", Prompt = "Check BAMI.", NoChangeBehavior = BackgroundJobNoChangeBehaviors.Silent };
+            var time = chat.Messages[^1].Timestamp;
+            var quiet = new ChatMessage[]
+            {
+                new()
+                {
+                    Role = "user",
+                    Author = $"Lumi Job - {job.Name}",
+                    Content = ChatViewModel.BuildBackgroundJobPrompt(job, BackgroundJobService.ScheduledRunContextPrefix + "now."),
+                    Timestamp = time = time.AddSeconds(1),
+                    JobRun = new JobRunRecord { JobId = job.Id, Delivery = BackgroundJobNoChangeBehaviors.Silent, Outcome = JobRunOutcomes.Quiet, Status = "Pending.", CheckedAt = time },
+                },
+                new() { Role = "assistant", Content = "Pending.", Timestamp = time = time.AddSeconds(1) },
+            };
+            chat.Messages.AddRange(quiet);
+            if (thenAQuestion)
+            {
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = "question 5", Timestamp = time = time.AddSeconds(1) });
+                chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "answer 5", Timestamp = time.AddSeconds(1) });
+            }
+
+            var users = chat.Messages.Where(static message => message.Role == "user" && message.JobRun is null).Select(static message => message.Id).ToList();
+            using var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
+            await vm.LoadChatAsync(chat);
+            var transcript = Describe(vm.TranscriptTurns);
+
+            await vm.RollTailIntoHistoryAsync(chat);
+
+            // The silent run shows nothing, so it rides with the exchange before it; it holds nothing back.
+            Assert.Equal(5, vm.TranscriptHistory.Segments.Count);
+            Assert.Equal(thenAQuestion ? "question 5" : quiet[0].Content, chat.Messages[0].Content);
+            Assert.Equal(transcript, Describe(vm.TranscriptTurns));
+            CloseStores();
+
+            var reopened = OpenDataStore(out _);
+            using var fresh = new ChatViewModel(reopened, TestCopilot.Shared);
+            await fresh.LoadChatAsync(Assert.Single(reopened.Data.Chats));
+            foreach (var user in users)
+                Assert.True(await fresh.EnsureMessageInTranscriptAsync(user, includeFoldedSteps: true));
+            Assert.Equal(transcript, Describe(fresh.TranscriptTurns));
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task TailRoll_LetsGoOfRolledWork_OnceTheHistoryReleasesIt()
     {
@@ -1763,6 +1918,30 @@ public sealed class ChatStorageTests : IDisposable
             Assert.Equal(turns, vm.TranscriptTurns);
             Assert.Equal(5, vm.TranscriptHistory.Segments.Count);
             Assert.Equal("question 4", chat.Messages[0].Content);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TailRoll_LeavesMyLumiLive_WhenItsNewestExchangeAnswersACue()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var chat = CreateChat(dataStore, exchanges: 5, toolsPerExchange: 90);
+            chat.IsCompanion = true;
+            // The cue has no turn, but Lumi's reply to it does: that turn is the tail's, not the history's.
+            var time = chat.Messages[^1].Timestamp;
+            chat.Messages.Add(new ChatMessage { Role = "user", Author = CompanionText.EventAuthor, Content = "check in", Timestamp = time.AddSeconds(1) });
+            chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "How did it go?", Timestamp = time.AddSeconds(2) });
+            using var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
+            await vm.LoadChatAsync(chat);
+            var first = chat.Messages[0];
+
+            await vm.RollTailIntoHistoryAsync(chat);
+
+            Assert.Same(first, chat.Messages[0]);
+            Assert.DoesNotContain(vm.TranscriptTurns, static turn => turn.HistorySegment is not null);
         }, CancellationToken.None);
     }
 

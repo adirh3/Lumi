@@ -154,6 +154,9 @@ internal sealed class ChatRuntimeState
     public long PendingTurnSequence { get; set; }
 
     public long LifecycleTurnSequence { get; set; }
+
+    /// <summary>The quiet-delivery job run the chat's current turn belongs to, if any.</summary>
+    public JobRunState? JobRun { get; set; }
     public Guid? InteractionReceiptMessageId { get; set; }
 
     public CancellationTokenSource? PostToolReconciliationCts { get; set; }
@@ -207,4 +210,36 @@ internal sealed class ChatRuntimeState
     /// </summary>
     public bool ExpectTurnStartUserEcho { get; set; }
 
+}
+
+/// <summary>
+/// A quiet-delivery job run in flight. Its outcome is decided once: pending until then, it becomes
+/// notified as soon as anything is news, or quiet when the session goes idle after the agent reported
+/// nothing new. Until it is decided it holds back what a reply would announce.
+/// </summary>
+internal sealed class JobRunState
+{
+    public required Guid JobId { get; init; }
+
+    public required string Delivery { get; init; }
+
+    /// <summary>The message that woke the chat for the run.</summary>
+    public required ChatMessage Wake { get; init; }
+
+    /// <summary>The chat's lifecycle turn the run is; -1 until its turn starts.</summary>
+    public long TurnSequence { get; set; } = -1;
+
+    /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
+    public string Outcome { get; set; } = JobRunOutcomes.Pending;
+
+    /// <summary>The agent reported the run found nothing to notify the user about.</summary>
+    public bool ReportedNothingNew { get; set; }
+
+    /// <summary>The user-facing status the agent last reported, or "".</summary>
+    public string Status { get; set; } = "";
+
+    public List<Lumi.Services.ChatLifecycleEvent> HeldEvents { get; } = [];
+
+    /// <summary>What the finished reply would have announced, released if the run notifies.</summary>
+    public Action? HeldAnnouncement { get; set; }
 }

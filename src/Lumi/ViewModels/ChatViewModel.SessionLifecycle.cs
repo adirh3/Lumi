@@ -1110,6 +1110,15 @@ public partial class ChatViewModel
             if (!wasBusy || chat.IsPaused)
                 return;
 
+            // A job run with quiet delivery announces its reply only if it turns out to be news.
+            if (TryHoldJobRunAnnouncement(chat, stoppedByUser, () => AnnounceReply(aborted, stoppedByUser)))
+                return;
+
+            AnnounceReply(aborted, stoppedByUser);
+        }
+
+        void AnnounceReply(bool aborted, bool stoppedByUser)
+        {
             // My Lumi chose to say nothing (NO_REPLY after a reminder, a thanks): nothing new to read or hear, though
             // what the user told it, news it answered with a reaction, may be worth remembering.
             if (chat.IsCompanion && !stoppedByUser && LatestAnswerText(chat) is null)
@@ -2089,6 +2098,8 @@ public partial class ChatViewModel
                         var shouldUpdateDisplayedChatUi = IsDisplayedSession();
                         _ = TryRestoreInteractiveModeAsync(runtime, session);
                         CompleteAssistantResponse(shouldUpdateDisplayedChatUi, aborted: idle.Data.Aborted == true);
+                        // The turn has really ended: a job run still undecided is decided now.
+                        DecideJobRunAtIdle(chat);
 
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
                         // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread.

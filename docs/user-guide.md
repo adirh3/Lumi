@@ -1102,6 +1102,30 @@ conversation waits for when you turn it back on. A paired phone shows the same c
 your pinned chats; tap its name there to see its card — its face, how it's doing and its manner — or to stop what
 it is doing. Editing one of your messages from the phone changes it in place, as on the PC.
 
+### Jobs that report only changes
+
+A job that watches for something, such as an approval or a build, doesn't need to post a reply
+every time it runs. In the job's editor, **When a run finds nothing new** offers three choices:
+
+- **Post a reply** (default): every run replies, as for digests and reminders.
+- **Update one status line**: a run that finds nothing new leaves only a compact row with the
+  job's name, when it last checked, how many checks found nothing, and a one-line status. Later
+  quiet runs update that row in place instead of adding to the chat.
+- **Stay silent**: a run that finds nothing new leaves no trace in the chat.
+
+A run with news always replies normally. Each run reports whether you should hear about it (the
+job's condition is met, or it could not check) and gives a one-line status; the next run receives
+that status to compare against. While a run is still checking, its row reads **Checking…**. A run
+that fails, is stopped, or needs your approval or an answer always shows, whatever the setting.
+Quiet runs don't mark the chat unread, notify, or wake chat-event jobs that watch it. Several jobs
+in one chat can use different settings; each status-line job keeps its own row. The job's page on
+the Jobs tab shows its latest status, when it last checked and when it last had news.
+
+This setting is for time and chat-event jobs. A script job already decides when to wake its chat,
+so it has no such setting; use one when a simple check can tell whether something changed, and a
+time job when deciding takes judgment or Lumi's tools. When you ask Lumi to watch something, it
+picks the setting from your request or asks you once.
+
 ### Desktop motion
 
 Focusing the glass composer brings it forward: the whole composer, glass, text and tools together, grows

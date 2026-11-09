@@ -32,12 +32,15 @@ internal sealed partial class ChatStore
 
         return Read(connection =>
         {
-            using var command = CreateCommand(connection, null, """
+            // What a quiet job run says shows nowhere, so search does not find it (JobRunVisibility).
+            using var command = CreateCommand(connection, null, $"""
                 SELECT c.id,
                        IFNULL(MAX(CASE WHEN t.role = 'user' THEN t.rowid END), 0),
                        IFNULL(MAX(CASE WHEN t.role <> 'user' THEN t.rowid END), 0)
-                FROM messages_text t JOIN chats c ON c.chat_key = t.chat_key
-                WHERE messages_text MATCH $text
+                FROM messages_text t
+                JOIN chats c ON c.chat_key = t.chat_key
+                JOIN messages m ON m.message_key = t.rowid
+                WHERE messages_text MATCH $text AND NOT {InQuietJobRunSql("m")}
                 GROUP BY t.chat_key;
                 """);
             command.Parameters.AddWithValue("$text", ChatSearchText.Phrase(text));
@@ -48,6 +51,18 @@ internal sealed partial class ChatStore
             return matches;
         });
     }
+
+    /// <summary>
+    /// True, as SQL over the row named <paramref name="row"/>, when the message belongs to a quiet job
+    /// run: the user message at or before it woke the chat for a run that did not notify the user.
+    /// </summary>
+    internal static string InQuietJobRunSql(string row) => $"""
+        (IFNULL((SELECT json_extract(w.body, '$.jobRun.outcome')
+                 FROM messages w INDEXED BY messages_outline
+                 WHERE w.chat_key = {row}.chat_key AND w.role IN ('user', 'assistant', 'system', 'error')
+                   AND w.role = 'user' AND w.seq <= {row}.seq
+                 ORDER BY w.seq DESC LIMIT 1), '') IN ('{JobRunOutcomes.Pending}', '{JobRunOutcomes.Quiet}'))
+        """;
 
     /// <summary>What the text index holds of a stored message (to quote it), or null when it is gone.</summary>
     public string? ReadSearchText(long messageKey)

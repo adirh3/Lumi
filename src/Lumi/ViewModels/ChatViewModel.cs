@@ -1782,12 +1782,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private void PublishChatLifecycleEvent(Chat chat, string eventType, string? detail = null)
     {
-        _chatEvents.Publish(new ChatLifecycleEvent(
+        var chatEvent = new ChatLifecycleEvent(
             chat.Id,
             chat.Title,
             eventType,
             DateTimeOffset.Now,
-            detail));
+            detail);
+        if (TryHoldJobRunLifecycleEvent(chat, chatEvent))
+            return;
+
+        _chatEvents.Publish(chatEvent);
     }
 
     internal void PublishTerminalChatLifecycleEventOnce(Chat chat, string eventType, string? detail = null)
@@ -1865,7 +1869,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         NotifyContextActionAvailabilityChanged();
         RefreshModelSwitchNotice();
         NotifyCompanionStatusChanged();
-        if (value && !IsPaused && !IsAwaitingInput)
+        if (value && !IsPaused && !IsAwaitingInput && !IsOpenChatJobRunQuiet())
             _transcriptBuilder.ShowTypingIndicator(StatusText);
         else
         {
@@ -1932,6 +1936,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 seedRuntime.RunningBackgroundShells.Clear();
         }
         _transcriptBuilder.SetKnownRunningBackgroundShells(runningShells);
+        _jobRunRows = ComputeJobRunRows();
 
         // The stored history leads the transcript: the live builder starts where it ends, seeded with
         // what it showed, and the history's placeholders (or built exchanges) go in front.
@@ -1951,7 +1956,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // Rebuild() calls ResetState() which clears the typing indicator.
         // Re-show it if this chat is still busy (e.g. switching to a streaming chat).
-        if (IsBusy && !IsPaused)
+        if (IsBusy && !IsPaused && !IsOpenChatJobRunQuiet())
             _transcriptBuilder.ShowTypingIndicator(StatusText);
 
         // Approval cards are live runtime requests, not saved messages: put the chat's back.
@@ -2914,8 +2919,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             try
             {
                 await _dataStore.LoadChatMessagesAsync(chat, loadToken);
-                if (!OwnsLiveChat(chat.Id) && InteractionHistory.SettleInterrupted(chat))
+                var settledJobRuns = SettleInterruptedJobRuns(chat);
+                if ((!OwnsLiveChat(chat.Id) && InteractionHistory.SettleInterrupted(chat)) || settledJobRuns)
+                {
+                    _dataStore.MarkChatChanged(chat);
                     await SaveChatAsync(chat, saveIndex: false, cancellationToken: loadToken);
+                }
 
                 if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
                     return;
@@ -2970,8 +2979,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             // Read the chat's live tail (its newest exchange); older history stays in the database.
             await _dataStore.LoadChatMessagesAsync(chat, loadToken);
-            if (!OwnsLiveChat(chat.Id) && InteractionHistory.SettleInterrupted(chat))
+            var settledJobRuns = SettleInterruptedJobRuns(chat);
+            if ((!OwnsLiveChat(chat.Id) && InteractionHistory.SettleInterrupted(chat)) || settledJobRuns)
+            {
+                _dataStore.MarkChatChanged(chat);
                 await SaveChatAsync(chat, saveIndex: false, cancellationToken: loadToken);
+            }
 
             if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
                 return;
@@ -3742,14 +3755,61 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 Loc.Jobs_ByokOnlyBlocked);
         }
 
-            var prompt = BuildBackgroundJobPrompt(job, triggerContext);
-            return SendExternalMessageAsync(
+            // A queued chat-event run carries the job as it was when queued: compare with the live status.
+            var liveJob = FindBackgroundJob(job.Id);
+            var prompt = BuildBackgroundJobPrompt(job, triggerContext, liveJob?.LastReportedStatus);
+            if (!job.HasQuietDelivery)
+            {
+                return SendExternalMessageAsync(
+                    targetChat,
+                    prompt,
+                    $"Lumi Job - {job.Name}",
+                    cancellationToken,
+                    validateBeforeSend: validateDelivery);
+            }
+
+            return SendQuietJobMessageAsync(
+                targetChat,
+                job,
+                prompt,
+                cancellationToken,
+                validateDelivery);
+            }
+
+    private async Task SendQuietJobMessageAsync(
+        Chat targetChat,
+        BackgroundJob job,
+        string prompt,
+        CancellationToken cancellationToken,
+        Action? validateDelivery)
+    {
+        var run = new JobRunRequest(job);
+        try
+        {
+            await SendExternalMessageAsync(
                 targetChat,
                 prompt,
                 $"Lumi Job - {job.Name}",
                 cancellationToken,
-                validateBeforeSend: validateDelivery);
-            }
+                validateBeforeSend: validateDelivery,
+                jobRun: run).ConfigureAwait(true);
+        }
+        catch (BackgroundJobDeliveryInvalidatedException)
+        {
+            // The wake was withdrawn before it was sent: there is no run to report.
+            var runtime = GetOrCreateRuntimeState(targetChat.Id);
+            if (run.Run is { } started && ReferenceEquals(runtime.JobRun, started))
+                runtime.JobRun = null;
+            throw;
+        }
+        catch
+        {
+            // A run that couldn't start is news: it shows as any run would.
+            if (run.Run is { } started)
+                NotifyJobRun(targetChat, started);
+            throw;
+        }
+    }
 
             /// <summary>
             /// Sends an externally-authored message (a background job trigger, or an orchestrated instruction
@@ -3812,7 +3872,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             }
             }
 
-            public async Task SendExternalMessageAsync(
+            internal async Task SendExternalMessageAsync(
             Chat targetChat,
             string prompt,
             string author,
@@ -3828,7 +3888,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             Action? validateBeforeSend = null,
             InteractionReceipt? interactionReceipt = null,
             ChatRunOptions runOptions = ChatRunOptions.None,
-            Action? onTurnStarted = null)
+            Action? onTurnStarted = null,
+            JobRunRequest? jobRun = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
@@ -3971,6 +4032,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         if (clearedDraftRunOptions)
             targetChat.DraftRunOptions = ChatRunOptions.None;
 
+        if (jobRun is not null)
+            jobRun.Run = BeginJobRun(targetChat, jobRun.Job, userMsg);
+
         targetChat.Messages.Add(userMsg);
         if (CurrentChat?.Id == targetChat.Id)
         {
@@ -3983,8 +4047,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         TryPrepareFirstExternalMessageTitle(targetChat, prompt);
 
         // A background surface holds the target chat as its CurrentChat without being on screen, so
-        // unread state follows what the user can actually see, not what this surface has loaded.
-        if (!IsChatOnScreen(targetChat.Id))
+        // unread state follows what the user can actually see, not what this surface has loaded. A
+        // change-only job's run is unread only once it turns out to have news.
+        if (!IsChatOnScreen(targetChat.Id) && jobRun is null)
             targetChat.HasUnreadMessages = true;
 
         if (remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 })
@@ -4030,6 +4095,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // message in the existing queue instead of replacing a session that still owns work.
         if (HasActiveSessionConfigurationConflict(targetChat, requestedProviderSignature))
         {
+            // A queued message joins work already running, so its run can't be told apart from it.
+            if (jobRun?.Run is { } queuedRun)
+                NotifyJobRun(targetChat, queuedRun);
             userMsg.SteerDelivery = MessageSteerState.Queued;
             if (ResolveQueuedViewModel(userMsg) is { } queuedViewModel)
                 queuedViewModel.SteerState = MessageSteerState.Queued;
@@ -4066,6 +4134,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 needsSessionSetup = true;
 
             BeginChatLifecycleTurn(targetChat);
+            if (jobRun?.Run is { } startedRun)
+                startedRun.TurnSequence = runtime.LifecycleTurnSequence;
             BeginInteractionReceiptTurn(runtime, userMsg);
             MarkRuntimeActive(runtime, Loc.Status_Thinking);
             if (reservationToken is { } token)
@@ -4285,7 +4355,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         ChatUpdated?.Invoke();
     }
 
-    internal static string BuildBackgroundJobPrompt(BackgroundJob job, string triggerContext)
+    internal static string BuildBackgroundJobPrompt(BackgroundJob job, string triggerContext, string? lastReportedStatus = null)
     {
         var builder = new StringBuilder();
         builder.Append("Background job triggered: ")
@@ -4299,7 +4369,22 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 .Append(triggerContext.Trim());
         }
 
-        builder.Append("\n\nRespond as Lumi in this chat. Be concise, explain what changed or what you found, and mention what you will keep watching if the job remains enabled.");
+        if (!job.HasQuietDelivery)
+        {
+            builder.Append("\n\nRespond as Lumi in this chat. Be concise, explain what changed or what you found, and mention what you will keep watching if the job remains enabled.");
+            return builder.ToString();
+        }
+
+        var status = JobRunVisibility.NormalizeStatus(lastReportedStatus ?? job.LastReportedStatus);
+        var shown = BackgroundJobNoChangeBehaviors.Normalize(job.NoChangeBehavior) == BackgroundJobNoChangeBehaviors.StatusLine
+            ? "only its status line"
+            : "nothing";
+        // Wake parsers (including older mobile clients) end the trigger context at "Respond as Lumi".
+        builder.Append("\n\nRespond as Lumi in this chat only if this run notifies the user; otherwise it shows the user ")
+            .Append(shown)
+            .Append(". After checking, call manage_jobs(action: \"report_outcome\") once: notify=true if the job's condition is met or the user should hear something (including when you could not check), otherwise notify=false; status is a short user-facing line on where things stand. ")
+            .Append("Last reported status: ")
+            .Append(status.Length > 0 ? status : "none yet.");
         return builder.ToString();
     }
 
@@ -6653,7 +6738,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private void QueueSaveChat(Chat chat, bool saveIndex, bool releaseIfInactive = false, bool touchIndex = false)
     {
-        if (touchIndex)
+        // A change-only job's run moves the chat up the list only once it turns out to have news.
+        if (touchIndex && !IsHoldingJobRunNews(chat))
             chat.UpdatedAt = DateTimeOffset.Now;
         _dataStore.MarkChatChanged(chat);
         _ = SaveChatAsync(chat, saveIndex, releaseIfInactive);

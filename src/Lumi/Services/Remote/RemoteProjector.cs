@@ -25,7 +25,16 @@ internal sealed record TranscriptMessageWindow(
     public bool HasEarlierMessages => StartMessageIndex > 0;
     public bool HasLaterMessages => EndMessageIndex < TotalMessageCount;
     public bool IsLatestWindow => EndMessageIndex == TotalMessageCount;
+
+    /// <summary>
+    /// Exchanges inside the window that show nothing on the page (quiet job runs), oldest first. They are
+    /// not in <see cref="Messages"/>, and the pager stepped over them without reading their messages.
+    /// </summary>
+    public IReadOnlyList<HiddenExchange> HiddenExchanges { get; init; } = [];
 }
+
+/// <summary>An exchange a page steps over: positions [Start, End), and its wake (the user message at Start).</summary>
+internal sealed record HiddenExchange(int Start, int End, ChatMessage Wake);
 
 /// <summary>
 /// Maps Lumi's in-process domain and view-model state onto the wire contract in
@@ -255,10 +264,12 @@ internal static class RemoteProjector
                 return ChatPreviewHelper.FromMessages(owner.Messages.Select(static vm => vm.Message).ToList(), companion: true)
                        ?? chat.Preview;
 
-            for (var index = owner.Messages.Count - 1; index >= 0; index--)
+            var messages = owner.Messages.Select(static vm => vm.Message).ToList();
+            var quiet = JobRunVisibility.QuietMask(messages);
+            for (var index = messages.Count - 1; index >= 0; index--)
             {
-                var message = owner.Messages[index].Message;
-                if (message.Role is not ("user" or "assistant"))
+                var message = messages[index];
+                if (quiet[index] || message.Role is not ("user" or "assistant"))
                     continue;
 
                 var preview = ChatPreviewHelper.FromContent(message.Content);
@@ -274,6 +285,24 @@ internal static class RemoteProjector
 
     internal static string? BuildChatPreview(IReadOnlyList<ChatMessage> messages)
         => ChatPreviewHelper.FromMessages(messages);
+
+    /// <summary>
+    /// True when the message at <paramref name="index"/> belongs to a quiet job run whose wake comes
+    /// before it, so a window starting there shows nothing of it until the next user message.
+    /// </summary>
+    internal static bool StartsInQuietJobRun(IReadOnlyList<ChatMessage> messages, int index)
+    {
+        if (index < messages.Count && messages[index].Role == "user")
+            return false;
+
+        for (var position = Math.Min(index, messages.Count) - 1; position >= 0; position--)
+        {
+            if (messages[position].Role == "user")
+                return JobRunVisibility.IsQuiet(messages[position].JobRun);
+        }
+
+        return false;
+    }
 
     private static readonly Guid AgentSelectionEpoch = Guid.NewGuid();
     private static long _agentSelectionSequence;
@@ -314,11 +343,16 @@ internal static class RemoteProjector
             ? dataStore.Data.Projects.FirstOrDefault(candidate => candidate.Id == projectId)
             : null;
 
+        var isBusy = isActive ? chatVm.IsBusy : chat.IsRunning || chatVm.IsAssistantBusy(chatId);
+        var isStreaming = isActive && chatVm.IsStreaming;
         return BoundStatus(new RemoteChatStatus
         {
             ChatId = chatId,
-            IsBusy = isActive ? chatVm.IsBusy : chat.IsRunning || chatVm.IsAssistantBusy(chatId),
-            IsStreaming = isActive && chatVm.IsStreaming,
+            IsBusy = isBusy,
+            IsStreaming = isStreaming,
+            // Only while the run works: a run decided quiet stays current until the next message, and an idle
+            // frame that still said so would hide Lumi typing the reply to that message.
+            IsQuietJobRun = (isBusy || isStreaming) && chatVm.IsJobRunQuiet(chat),
             IsAwaitingInput = chat.IsAwaitingInput,
             ReplyAwaitsInput = chat.ReplyAwaitsInput,
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
@@ -877,7 +911,9 @@ internal static class RemoteProjector
         string? workingDirectory = null,
         IReadOnlyList<ChatMessage>? activitySourceMessages = null,
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
-        IReadOnlySet<string>? authorizedImagePaths = null)
+        IReadOnlySet<string>? authorizedImagePaths = null,
+        IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
+        bool startsInQuietJobRun = false)
     {
         var transcript = new RemoteTranscript
         {
@@ -906,7 +942,7 @@ internal static class RemoteProjector
         var imagePaths = windowImagePaths;
 
         if (chat.IsCompanion)
-            return BuildCompanionTranscript(transcript, window, imagePaths, runningBackgroundToolCallIds);
+            return BuildCompanionTranscript(transcript, window, imagePaths, runningBackgroundToolCallIds, startsInQuietJobRun);
 
         RemoteTranscriptTurn EnsureTurn()
         {
@@ -934,8 +970,30 @@ internal static class RemoteProjector
             EnsureTurn().Items.Add(compactActivity);
         }
 
+        var inQuietJobRun = startsInQuietJobRun;
         foreach (var message in window.Messages)
         {
+            // A quiet job run shows at most as its job's status row, as on the desktop (JobRunVisibility).
+            if (message.Role == "user")
+                inQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
+            if (inQuietJobRun)
+            {
+                if (message.Role == "user" && jobRunRows?.TryGetValue(message.Id, out var jobRow) == true)
+                {
+                    turn = new RemoteTranscriptTurn { Id = $"turn-{transcript.Turns.Count}" };
+                    transcript.Turns.Add(turn);
+                    toolGroup = null;
+                    compactActivity = null;
+                    var row = BuildUserItem(message);
+                    row.Timestamp = jobRow.At;
+                    row.JobRunStatus = jobRow.Status ?? "";
+                    row.JobRunChecking = jobRow.IsPending ? true : null;
+                    turn.Items.Add(row);
+                }
+
+                continue;
+            }
+
             if (!IsCompactTechnicalMessage(message))
                 compactActivity = null;
 
@@ -1038,6 +1096,47 @@ internal static class RemoteProjector
     }
 
     /// <summary>
+    /// The exchange that ends at <paramref name="end"/>: where it starts and its wake. Once
+    /// <paramref name="useIndex"/>, a paged source finds it from its exchange index, so a long streak of
+    /// exchanges the page steps over is never read; otherwise the messages are searched back.
+    /// </summary>
+    private static (int Start, ChatMessage Wake) PreviousExchange(IReadOnlyList<ChatMessage> messages, int end, bool useIndex)
+    {
+        if (useIndex && messages is RemoteMessageSource paged && paged.TryFindExchangeStart(end, out var found))
+            return (found.Position, new ChatMessage { Id = found.Id, Role = "user", JobRun = found.Run });
+
+        var start = FindCompactTurnStart(messages, end);
+        return (start, messages[start]);
+    }
+
+    // The window's messages: [start, end) less the hidden exchanges, which are given newest first.
+    private static TranscriptMessageWindow WindowExcept(
+        IReadOnlyList<ChatMessage> messages,
+        int start,
+        int end,
+        List<HiddenExchange> hidden,
+        Func<ChatMessage, bool>? include = null)
+    {
+        hidden.Reverse();
+        var selected = new List<ChatMessage>();
+        var next = 0;
+        for (var index = start; index < end; index++)
+        {
+            if (next < hidden.Count && hidden[next].Start == index)
+            {
+                index = hidden[next++].End - 1;
+                continue;
+            }
+
+            var message = messages[index];
+            if (include is null || include(message))
+                selected.Add(message);
+        }
+
+        return new TranscriptMessageWindow(selected, start, end, messages.Count) { HiddenExchanges = hidden };
+    }
+
+    /// <summary>
     /// My Lumi's page of the transcript: up to <paramref name="maxRows"/> of the rows <see cref="BuildCompanionTranscript"/>
     /// shows, charged for their text as the compact window charges visible items. Its hidden work (reasoning, tool
     /// steps) rides along uncounted, so a long run of steps can never push the bubbles around it off the page, and the
@@ -1061,27 +1160,43 @@ internal static class RemoteProjector
         var start = end;
         var rows = 0;
         long textCharacters = 0;
-        while (start > 0 && rows < maxRows)
+        var full = false;
+        var hidden = new List<HiddenExchange>();
+        while (start > 0 && rows < maxRows && !full)
         {
-            var candidate = messages[start - 1];
-            if (IsCompanionRow(candidate))
+            // A quiet job run does not show in My Lumi at all, so it takes no room on the page. The page steps
+            // over it unread (after the first, through the source's exchange index): a long silent watch
+            // costs no more to read back through than the exchange before it.
+            var (exchangeStart, wake) = PreviousExchange(messages, start, hidden.Count > 0);
+            if (JobRunVisibility.IsQuietWake(wake))
             {
-                var cost = EstimateTranscriptTextCharacters(candidate, Math.Max(0, textBudgetCharacters - textCharacters));
-                // The first row always fits, so paging moves on even past one longer than a page.
-                if (rows > 0 && textCharacters + cost > textBudgetCharacters)
-                    break;
-                rows++;
-                textCharacters += cost;
+                hidden.Add(new HiddenExchange(exchangeStart, start, wake));
+                start = exchangeStart;
+                continue;
             }
 
-            start--;
+            while (start > exchangeStart && rows < maxRows)
+            {
+                var candidate = messages[start - 1];
+                if (IsCompanionRow(candidate))
+                {
+                    var cost = EstimateTranscriptTextCharacters(candidate, Math.Max(0, textBudgetCharacters - textCharacters));
+                    // The first row always fits, so paging moves on even past one longer than a page.
+                    if (rows > 0 && textCharacters + cost > textBudgetCharacters)
+                    {
+                        full = true;
+                        break;
+                    }
+
+                    rows++;
+                    textCharacters += cost;
+                }
+
+                start--;
+            }
         }
 
-        var selected = new List<ChatMessage>(end - start);
-        for (var index = start; index < end; index++)
-            selected.Add(messages[index]);
-
-        return new TranscriptMessageWindow(selected, start, end, total);
+        return WindowExcept(messages, start, end, hidden);
     }
 
     // The messages BuildCompanionTranscript shows as rows (keep the two in step).
@@ -1107,7 +1222,8 @@ internal static class RemoteProjector
         RemoteTranscript transcript,
         TranscriptMessageWindow window,
         IReadOnlySet<string> imagePaths,
-        IReadOnlySet<string>? runningBackgroundToolCallIds)
+        IReadOnlySet<string>? runningBackgroundToolCallIds,
+        bool startsInQuietJobRun = false)
     {
         transcript.IsCompanion = true;
         transcript.Companion = BuildCompanionProfile();
@@ -1125,8 +1241,15 @@ internal static class RemoteProjector
         // The user's messages Lumi hasn't taken yet: anything it does after them (a step, a reply, a reaction) means
         // it has; an error doesn't.
         var unseen = new List<RemoteTranscriptItem>();
+        // My Lumi has no status rows: a quiet job run does not show at all.
+        var inQuietJobRun = startsInQuietJobRun;
         foreach (var message in window.Messages)
         {
+            if (message.Role == "user")
+                inQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
+            if (inQuietJobRun)
+                continue;
+
             if (message.Role is not ("user" or "error"))
             {
                 foreach (var waiting in unseen)
@@ -1620,7 +1743,8 @@ internal static class RemoteProjector
         int maxVisibleItems,
         int textBudgetCharacters = RemoteProtocol.CompactTranscriptWindowTextBudgetCharacters,
         RemoteChatStatus? latestStatus = null,
-        IReadOnlySet<string>? runningBackgroundToolCallIds = null)
+        IReadOnlySet<string>? runningBackgroundToolCallIds = null,
+        IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null)
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxVisibleItems, 1);
@@ -1636,29 +1760,46 @@ internal static class RemoteProjector
         var start = end;
         var visibleItemCount = 0;
         long visibleTextCharacters = 0;
+        var hidden = new List<HiddenExchange>();
+        var admitted = false;
 
         while (start > 0)
         {
-            var turnStart = FindCompactTurnStart(messages, start);
+            // A long silent watch is stepped over unread, through the source's exchange index once one shows up.
+            var (turnStart, wake) = PreviousExchange(messages, start, hidden.Count > 0);
             var remainingTextBudget = Math.Max(
                 0,
                 textBudgetCharacters - visibleTextCharacters);
-            var finalAnswerIndex = start == total
-                                   && (latestStatus?.IsBusy == true || latestStatus?.IsStreaming == true)
-                ? -1
-                : FindCompletedTurnAnswerIndex(
-                    messages, turnStart, start, runningBackgroundToolCallIds);
-            var turnCost = EstimateCompactTurn(
-                messages,
-                turnStart,
-                start,
-                remainingTextBudget,
-                finalAnswerIndex);
+            (int VisibleItems, long TextCharacters) turnCost;
+            var quiet = JobRunVisibility.IsQuietWake(wake);
+            if (quiet)
+            {
+                // A quiet job run shows at most as its job's status row (JobRunVisibility), as BuildTranscript
+                // draws it; the rest of it takes no room on the page.
+                turnCost = jobRunRows is null || jobRunRows.ContainsKey(wake.Id)
+                    ? (1, wake.JobRun?.Status?.Length ?? 0)
+                    : (0, 0);
+            }
+            else
+            {
+                var finalAnswerIndex = start == total
+                                       && (latestStatus?.IsBusy == true || latestStatus?.IsStreaming == true)
+                    ? -1
+                    : FindCompletedTurnAnswerIndex(
+                        messages, turnStart, start, runningBackgroundToolCallIds);
+                turnCost = EstimateCompactTurn(
+                    messages,
+                    turnStart,
+                    start,
+                    remainingTextBudget,
+                    finalAnswerIndex);
+            }
 
             // Always include the newest represented turn so paging advances even when one answer is
-            // individually oversized. Older turns are admitted by what the phone will actually draw:
-            // completed work is one disclosure, while live work keeps its chronological rows.
-            if (start < end
+            // individually oversized; hidden runs after it don't count, or the page could hold only them.
+            // Older turns are admitted by what the phone will actually draw: completed work is one
+            // disclosure, while live work keeps its chronological rows.
+            if (admitted
                 && (visibleItemCount + turnCost.VisibleItems > maxVisibleItems
                     || visibleTextCharacters + turnCost.TextCharacters
                     > textBudgetCharacters))
@@ -1666,39 +1807,35 @@ internal static class RemoteProjector
                 break;
             }
 
+            if (quiet && turnCost.VisibleItems == 0)
+                hidden.Add(new HiddenExchange(turnStart, start, wake));
+            else
+                admitted = true;
             start = turnStart;
             visibleItemCount += turnCost.VisibleItems;
             visibleTextCharacters += turnCost.TextCharacters;
         }
 
-        var selected = new List<ChatMessage>();
         var hasActivityAnchor = false;
-        for (var index = start; index < end; index++)
+        return WindowExcept(messages, start, end, hidden, message =>
         {
-            var message = messages[index];
             if (message.Role == "user")
             {
                 hasActivityAnchor = false;
-                selected.Add(message);
-                continue;
+                return true;
             }
 
             if (IsCompactTechnicalMessage(message))
             {
-                if (!hasActivityAnchor)
-                {
-                    selected.Add(message);
-                    hasActivityAnchor = true;
-                }
-
-                continue;
+                if (hasActivityAnchor)
+                    return false;
+                hasActivityAnchor = true;
+                return true;
             }
 
-            selected.Add(message);
             hasActivityAnchor = false;
-        }
-
-        return new TranscriptMessageWindow(selected, start, end, total);
+            return true;
+        });
     }
 
     private static int FindCompactTurnStart(
@@ -1885,6 +2022,10 @@ internal static class RemoteProjector
         ref RemoteTranscriptItem? toolGroup,
         IReadOnlySet<string>? runningBackgroundToolCallIds)
     {
+        // A job run's report of its outcome is how the run shows, not a step of it (as on the desktop).
+        if (message.ToolName == "manage_jobs" && ViewModels.ChatViewModel.IsJobOutcomeReport(message.Content))
+            return;
+
         if (message.ToolName == "ask_input" && message.InputKind is { } kind && message.InputDefinition is { } definition)
         {
             toolGroup = null;
@@ -2699,6 +2840,7 @@ internal static class RemoteProjector
             ChatId = transcript.Status.ChatId,
             IsBusy = transcript.Status.IsBusy,
             IsStreaming = transcript.Status.IsStreaming,
+            IsQuietJobRun = transcript.Status.IsQuietJobRun,
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
             ReplyAwaitsInput = transcript.Status.ReplyAwaitsInput,
             IsSessionActive = transcript.Status.IsSessionActive,
@@ -3018,6 +3160,7 @@ internal static class RemoteProjector
             ChatId = status.ChatId,
             IsBusy = status.IsBusy,
             IsStreaming = status.IsStreaming,
+            IsQuietJobRun = status.IsQuietJobRun,
             IsAwaitingInput = status.IsAwaitingInput,
             ReplyAwaitsInput = status.ReplyAwaitsInput,
             IsSessionActive = status.IsSessionActive,
