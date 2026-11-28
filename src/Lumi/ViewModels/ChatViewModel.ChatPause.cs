@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
@@ -9,9 +11,22 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
-    internal static SessionHooks BuildSessionHooks() => new()
+    internal static SessionHooks BuildSessionHooks(IReadOnlyList<ByokModel>? byokEndpointModels = null) => new()
     {
-        OnPreToolUse = async (_, _) => new PreToolUseHookOutput(),
+        OnPreToolUse = async (input, _) =>
+        {
+            var output = new PreToolUseHookOutput();
+            if (byokEndpointModels is { Count: > 0 } && input.ToolName == "task"
+                && input.ToolArgs is JsonElement { ValueKind: JsonValueKind.Object } args
+                && args.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String
+                && ByokConfigHelper.ResolveSubagentModel(byokEndpointModels, model.GetString()) is { } registered)
+            {
+                var modified = JsonObject.Create(args)!;
+                modified["model"] = registered;
+                output.ModifiedArgs = modified;
+            }
+            return output;
+        },
         OnPostToolUse = (input, _) => AddImagePresentationGuidance(input),
         OnErrorOccurred = async (input, _) =>
         {

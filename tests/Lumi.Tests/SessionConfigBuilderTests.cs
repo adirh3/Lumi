@@ -11,6 +11,78 @@ namespace Lumi.Tests;
 [Trait("Category", "CoreQA")]
 public sealed class SessionConfigBuilderTests
 {
+    [Fact]
+    public void ByokChat_RegistersOnlyEnabledModelsOnItsEndpointWithTheirOwnLimits()
+    {
+        var endpoint = new ByokEndpoint
+        {
+            Id = "foundry", Name = "Foundry", ProviderType = "openai", BaseUrl = "https://foundry.example/v1",
+            WireApi = "responses", ApiKeyMode = ByokApiKeyMode.None
+        };
+        var astra = new ByokModel
+        {
+            Id = "astra", EndpointId = endpoint.Id, ModelId = "astra-deployment",
+            DisplayName = "Astra", MaxPromptTokens = 100_000
+        };
+        var sol = new ByokModel
+        {
+            Id = "sol", EndpointId = endpoint.Id, ModelId = "sol-deployment", DisplayName = "Sol",
+            MaxPromptTokens = 35_000, MaxOutputTokens = 4_000, DefaultContextWindowTokens = 50_000
+        };
+        var settings = new UserSettings
+        {
+            ByokEndpoints =
+            [
+                endpoint,
+                new() { Id = "unrelated", Name = "Another account", ProviderType = "openai",
+                    BaseUrl = endpoint.BaseUrl, WireApi = "responses", ApiKeyMode = ByokApiKeyMode.None }
+            ],
+            ByokModels =
+            [
+                astra, sol,
+                new() { Id = "disabled", EndpointId = endpoint.Id, ModelId = "disabled", DisplayName = "Disabled", IsEnabled = false },
+                new() { Id = "other", EndpointId = "unrelated", ModelId = "not-ours", DisplayName = "Other" },
+                new() { Id = "invalid", EndpointId = endpoint.Id, ModelId = "", DisplayName = "Invalid" }
+            ]
+        };
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(astra));
+        Assert.True(route.IsByok);
+        var models = ByokConfigHelper.GetSessionEndpointModels(settings, route.ByokModel?.EndpointId);
+        var config = SessionConfigBuilder.Build(null, route.WireModelId, null, null, [], [], [], null, null, null, null,
+            provider: route.Provider, providerModelId: astra.Id, byokEndpointModels: models);
+        Assert.Equal(route.SessionModelId, config.Model);
+        Assert.False(config.GitHub.Capi!.Enabled);
+        var provider = Assert.Single(config.Inference.Providers!);
+        Assert.Equal(endpoint.BaseUrl, provider.BaseUrl);
+        Assert.Collection(config.Inference.Models!,
+            primary => Assert.Equal(100_000, primary.MaxPromptTokens),
+            alternate =>
+            {
+                Assert.Equal(provider.Name, alternate.Provider);
+                Assert.Equal(sol.Id, alternate.Id);
+                Assert.Equal(sol.ModelId, alternate.WireModel);
+                Assert.Equal(35_000, alternate.MaxPromptTokens);
+                Assert.Equal(4_000, alternate.MaxOutputTokens);
+                Assert.Equal(50_000, alternate.Capabilities?.Limits?.MaxContextWindowTokens);
+            });
+        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models, "Disabled"));
+        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models, "Other"));
+    }
+
+    [Fact]
+    public void ByokSubagentAliases_PreferADeploymentAndDoNotGuessAnAmbiguousDisplayName()
+    {
+        ByokModel[] models =
+        [
+            new() { Id = "one", ModelId = "model-one", DisplayName = "Shared" },
+            new() { Id = "two", ModelId = "model-two", DisplayName = "Shared" },
+            new() { Id = "three", ModelId = "Shared", DisplayName = "Third" }
+        ];
+        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models[..2], "Shared"));
+        Assert.Equal("lumi-byok/three", ByokConfigHelper.ResolveSubagentModel(models, "Shared"));
+        Assert.Equal("lumi-byok/two", ByokConfigHelper.ResolveSubagentModel(models, "byok:two"));
+    }
+
     [Theory]
     [InlineData("create")]
     [InlineData("resume")]

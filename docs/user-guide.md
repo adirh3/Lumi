@@ -163,6 +163,11 @@ card, edits those same accounts by hand for what the guided setup doesn't ask: a
 URL, wire API, a key from an environment variable, or per-model limits. **Use only your
 own accounts**, beside it, keeps every chat off GitHub Copilot.
 
+When a chat uses a model from one of your accounts, you can ask it to delegate to
+another enabled model on that same endpoint by name or deployment ID. The chat
+keeps its selected model; delegation doesn't switch accounts. Changes to the
+endpoint's model list apply before the chat's next turn.
+
 Desktop model pickers group models under GitHub Copilot or the connected account
 name. Model names no longer repeat the account or append a BYOK suffix; model IDs
 and saved selections are unchanged. Pinned models stay at the top; a pinned model

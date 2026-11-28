@@ -388,6 +388,52 @@ public static class ByokConfigHelper
             .Where(m => string.Equals(m.EndpointId, endpointId, StringComparison.Ordinal))
             .ToList();
 
+    internal static IReadOnlyList<ByokModel> GetSessionEndpointModels(UserSettings settings, string? endpointId)
+    {
+        if (endpointId is null || FindEndpoint(settings, endpointId) is not { IsEnabled: true } endpoint)
+            return [];
+
+        return settings.ByokModels
+            .Where(model => model.IsEnabled && model.EndpointId == endpointId)
+            .Select(NormalizeModelCopy)
+            .Where(model => !string.IsNullOrWhiteSpace(model.Id) && !model.Id.Contains('/')
+                && ValidateModel(model, endpoint) is null)
+            .Select(model => WithFoundryModelDefaults(model, endpoint))
+            .DistinctBy(model => model.Id, StringComparer.Ordinal)
+            .OrderBy(model => model.Id, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    internal static bool SessionEndpointModelsChanged(
+        UserSettings settings, string endpointId, IReadOnlyList<ByokModel> registered)
+        => !GetSessionEndpointModels(settings, endpointId).Select(Registration).SequenceEqual(registered.Select(Registration));
+
+    private static (string Id, string ModelId, string Name, int? Prompt, int? Output, int? Context, bool Reasoning)
+        Registration(ByokModel model)
+        => (model.Id, model.ModelId, model.DisplayName, model.MaxPromptTokens, model.MaxOutputTokens,
+            model.DefaultContextWindowTokens, model.SupportsReasoningEffort);
+
+    internal static string? ResolveSubagentModel(IReadOnlyList<ByokModel> endpointModels, string? requested)
+    {
+        if (string.IsNullOrWhiteSpace(requested))
+            return null;
+
+        var name = requested.Trim();
+        if (name.StartsWith(SessionProviderName + "/", StringComparison.Ordinal))
+            return null;
+
+        if (TryParseModelToken(name, out var entryId))
+            return endpointModels.Any(model => model.Id == entryId) ? $"{SessionProviderName}/{entryId}" : null;
+
+        var matches = endpointModels.Where(model =>
+            string.Equals(model.ModelId, name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (matches.Length == 0)
+            matches = endpointModels.Where(model =>
+                string.Equals(model.DisplayName, name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+
+        return matches is [var match] ? $"{SessionProviderName}/{match.Id}" : null;
+    }
+
     /// <summary>
     /// Builds a <see cref="ProviderConfig"/> from an endpoint. <c>ModelId</c> and
     /// <c>WireModel</c> are intentionally NOT set — callers supply the actual model id via

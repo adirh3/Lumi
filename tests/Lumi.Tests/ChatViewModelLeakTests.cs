@@ -271,6 +271,57 @@ public sealed class ChatViewModelLeakTests
         Assert.Equal("sid-changed-idle-timeout", chat.CopilotSessionId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisablingByokSiblingRefreshesTheSessionWithoutReplacingItsHistory(bool busy)
+    {
+        var chat = new Chat { CopilotSessionId = "sid-byok-roster" };
+        var store = CreateDataStore();
+        store.Data.Chats.Add(chat);
+        var settings = store.Data.Settings;
+        var endpoint = new ByokEndpoint
+        {
+            Name = "Foundry", ProviderType = "openai", WireApi = "responses", BaseUrl = "https://foundry.example/v1"
+        };
+        var astra = new ByokModel { EndpointId = endpoint.Id, ModelId = "astra", DisplayName = "Astra" };
+        var sol = new ByokModel { EndpointId = endpoint.Id, ModelId = "sol", DisplayName = "Sol" };
+        settings.ByokEndpoints = [endpoint];
+        settings.ByokModels = [astra, sol];
+        chat.LastModelUsed = ByokConfigHelper.BuildModelToken(astra);
+        using var vm = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
+        var session = CreateDetachedSession(chat.CopilotSessionId);
+        var cache = GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache");
+        cache[chat.Id] = session;
+        var runtime = new ChatRuntimeState
+        {
+            Chat = chat,
+            IsBusy = busy,
+            ByokSessionCatalog = (endpoint.Id, ByokConfigHelper.GetSessionEndpointModels(settings, endpoint.Id))
+        };
+        GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates")[chat.Id] = runtime;
+
+        vm.OnByokConfigurationChanged();
+        Assert.Same(session, cache[chat.Id]);
+        Assert.False(InvokePrivate<bool>(vm, "HasPendingSessionRefresh", chat.Id));
+
+        sol.IsEnabled = false;
+        vm.OnByokConfigurationChanged();
+        if (busy)
+        {
+            Assert.Same(session, cache[chat.Id]);
+            Assert.True(InvokePrivate<bool>(vm, "HasPendingSessionRefresh", chat.Id));
+            runtime.IsBusy = false;
+            runtime.IsSessionActive = false;
+            Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        }
+
+        Assert.False(cache.ContainsKey(chat.Id));
+        await DrainSessionReleaseAsync(vm, chat.Id);
+        Assert.Equal("sid-byok-roster", chat.CopilotSessionId);
+        Assert.Equal(ByokConfigHelper.BuildModelToken(astra), chat.LastModelUsed);
+    }
+
     [Fact]
     public async Task IdleTimeout_AppliesToTheSuggestionHelperAndProtectsItsRequest()
     {
