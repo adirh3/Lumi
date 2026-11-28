@@ -8,6 +8,65 @@ namespace Lumi.Tests;
 
 public sealed class BackgroundJobScriptTests
 {
+    [Theory]
+    [InlineData("""{"event":"ci-failed"}""", null, true, """{"event":"ci-failed"}""")]
+    [InlineData("""{"invoke":"false","event":"ci-failed"}""", null, true, """{"invoke":"false","event":"ci-failed"}""")]
+    [InlineData("""{"invoke":true,"message":"CI failed"}""", "poll warning", true, "CI failed")]
+    [InlineData("""{"invoke":false,"reason":"Nothing changed"}""", "poll warning", false, "Nothing changed")]
+    [InlineData("""{"invoke":false,"reason":"Nothing changed"}""", "LUMI_INVOKE: Poll failed", true, "Poll failed")]
+    [InlineData("""{"invoke":true,"message":"CI failed"}""", "LUMI_SKIP: Already handled", false, "Already handled")]
+    public async Task ScriptOutput_ResolvesWhetherToWakeTheLinkedChat(
+        string stdout, string? stderr, bool shouldWake, string detail)
+    {
+        var chat = new Chat { Title = "Synthetic PR watcher" };
+        var job = new BackgroundJob
+        {
+            ChatId = chat.Id,
+            Name = "PR watcher",
+            TriggerType = BackgroundJobTriggerTypes.Script,
+            ScriptLanguage = BackgroundJobScriptLanguages.DefaultForCurrentOs(),
+            ScriptContent = OperatingSystem.IsWindows()
+                ? $"[Console]::WriteLine('{stdout}')\n" +
+                  (stderr is null ? "" : $"[Console]::Error.WriteLine('{stderr}')")
+                : $"printf '%s\\n' '{stdout}'\n" +
+                  (stderr is null ? "" : $"printf '%s\\n' '{stderr}' >&2")
+        };
+        var store = new DataStore(new AppData { Chats = [chat], BackgroundJobs = [job] });
+        var wakes = new List<(Guid ChatId, string Context)>();
+        using var service = new BackgroundJobService(store, new ChatEventHub(), (target, context, _) =>
+        {
+            wakes.Add((target.ChatId, context));
+            return Task.CompletedTask;
+        });
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.JobsChanged += () =>
+        {
+            if (job.LastRunAt is not null && !job.IsRunning)
+                finished.TrySetResult();
+        };
+
+        await service.RunDueJobsNowAsync();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(job.IsEnabled);
+        Assert.Equal(0, job.LastScriptExitCode);
+        if (shouldWake)
+        {
+            Assert.Equal(BackgroundJobRunStatuses.Completed, job.LastRunStatus);
+            var wake = Assert.Single(wakes);
+            Assert.Equal(chat.Id, wake.ChatId);
+            Assert.Contains(detail, wake.Context.Split(Environment.NewLine));
+            if (stderr is not null)
+                Assert.Contains(stderr, wake.Context);
+        }
+        else
+        {
+            Assert.Equal(BackgroundJobRunStatuses.Skipped, job.LastRunStatus);
+            Assert.Contains(detail, job.LastRunSummary);
+            Assert.Empty(wakes);
+        }
+    }
+
     [Fact]
     public async Task RunScriptTriggerAsync_ProgressSaveFailure_TerminatesProcess()
     {

@@ -1007,6 +1007,18 @@ in place while it is open, so an expanded command keeps streaming. While the ses
 still active, **Stop session** cancels the work Copilot tracks for that chat, including
 detached background commands.
 
+For work that should outlast a reply, ask Lumi to create a background job. You can see its
+status and last result in **Jobs**. A script job can wait or poll for an event such as a
+failed PR check. It runs once and wakes the linked chat when it exits, unless the script
+explicitly skips the wake. To keep watching after a wake, Lumi needs to start another job.
+
+Scripts can write ordinary output (including JSON), or write a single JSON object to stdout:
+`{"invoke":true,"message":"CI failed"}` to wake with a summary or
+`{"invoke":false,"reason":"Nothing changed"}` to skip. Lines beginning with `LUMI_INVOKE:`
+or `LUMI_SKIP:` on either stream take precedence over JSON; ordinary stderr diagnostics don't.
+On Windows, the `powershell` interpreter is Windows PowerShell 5.1 (`powershell.exe`),
+not PowerShell 7 (`pwsh`).
+
 ### Desktop motion
 
 Focusing the glass composer brings it forward: the whole composer, glass, text and tools together, grows

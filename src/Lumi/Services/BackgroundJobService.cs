@@ -1169,27 +1169,6 @@ public sealed class BackgroundJobService : IDisposable
         var trimmed = rawOutput.Trim();
         var defaultContext = BuildScriptWakeContext(trimmed, formattedOutput, exitCode, startedAt, completedAt);
 
-        if (trimmed.StartsWith('{'))
-        {
-            try
-            {
-                using var document = JsonDocument.Parse(trimmed);
-                var root = document.RootElement;
-                var shouldInvoke = root.TryGetProperty("invoke", out var invokeProperty)
-                                   && invokeProperty.ValueKind == JsonValueKind.True;
-                var context = TryGetJsonString(root, "context")
-                               ?? TryGetJsonString(root, "message")
-                               ?? defaultContext;
-                var reason = TryGetJsonString(root, "reason") ?? Loc.Jobs_ScriptDidNotRequest;
-                return shouldInvoke
-                    ? new ScriptTriggerResult(true, Loc.Jobs_ScriptRequested, BuildScriptWakeContext(context, formattedOutput, exitCode, startedAt, completedAt), outputPreview, exitCode)
-                    : new ScriptTriggerResult(false, reason, context, outputPreview, exitCode);
-            }
-            catch (JsonException)
-            {
-            }
-        }
-
         var lines = trimmed
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .ToList();
@@ -1209,6 +1188,37 @@ public sealed class BackgroundJobService : IDisposable
             if (string.IsNullOrWhiteSpace(reason))
                 reason = Loc.Jobs_ScriptExitedWithoutWake;
             return new ScriptTriggerResult(false, reason, "", outputPreview, exitCode);
+        }
+
+        var jsonOutput = string.IsNullOrWhiteSpace(stdout) ? trimmed : stdout.Trim();
+        if (jsonOutput.StartsWith('{'))
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(jsonOutput);
+                var root = document.RootElement;
+                if (root.TryGetProperty("invoke", out var invokeProperty))
+                {
+                    if (invokeProperty.ValueKind == JsonValueKind.False)
+                    {
+                        var reason = TryGetJsonString(root, "reason") ?? Loc.Jobs_ScriptDidNotRequest;
+                        return new ScriptTriggerResult(false, reason, "", outputPreview, exitCode);
+                    }
+
+                    if (invokeProperty.ValueKind == JsonValueKind.True)
+                    {
+                        var context = TryGetJsonString(root, "context")
+                                      ?? TryGetJsonString(root, "message")
+                                      ?? jsonOutput;
+                        return new ScriptTriggerResult(true, Loc.Jobs_ScriptRequested,
+                            BuildScriptWakeContext(context, formattedOutput, exitCode, startedAt, completedAt),
+                            outputPreview, exitCode);
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+            }
         }
 
         return new ScriptTriggerResult(true, string.Format(Loc.Jobs_ScriptExited, exitCode), defaultContext, outputPreview, exitCode);
