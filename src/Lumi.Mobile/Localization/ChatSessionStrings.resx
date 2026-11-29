@@ -209,7 +209,7 @@
   <data name="Refresh" xml:space="preserve"><value>Refresh</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>Connection activity</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>Browser sign-in</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>Reload through your browser if sign-in has expired. Pairing is kept; unsent text is not.</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>Reload the web app to repair its cache. This does not unpair it.</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>Reload web app</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>Disconnect from this computer</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>Your chats and files stay on your computer.</value></data>
@@ -297,8 +297,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>Applying update</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>Update couldn't finish</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>You can keep using Lumi while the verified app downloads.</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>Lumi will update automatically when your work is safe. Or choose Update now after downloads and actions finish.</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>Updating reopens Lumi. Unsent drafts, question replies and unsaved edits on any page will be discarded. Your pairing and saved chats are kept.</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>Restart Lumi to apply the update. Close any other open copies of Lumi before choosing Update now.</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>Updating reopens Lumi. Pairing and the current message draft are kept where browser storage is available. Attachments, question replies and other unsaved edits may be lost.</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>Update and discard</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>Reopening Lumi with the new build. Your pairing is kept.</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>Your current app and pairing are kept. Try again when connected.</value></data>
@@ -571,7 +571,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>Lumi Web App</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>The download exceeds the browser limit.</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>Lumi Web can only connect to the computer that served this app.</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Microsoft sign-in needs attention. Sign in again with the tunnel owner's account. Your Lumi pairing is kept; copy any unsent draft before reloading. Reload web app in Settings is also available.</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Sign in with the tunnel owner's Microsoft account to reconnect. Your Lumi pairing stays.</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>Attach to Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>That file is too large for this phone to send.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>That file could not be attached.</value></data>

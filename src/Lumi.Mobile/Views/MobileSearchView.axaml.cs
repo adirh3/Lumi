@@ -10,9 +10,33 @@ namespace Lumi.Mobile.Views;
 
 public partial class MobileSearchView : UserControl
 {
-    public MobileSearchView() => InitializeComponent();
+    private bool _initialized;
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+    public MobileSearchView() : this(deferContent: OperatingSystem.IsBrowser()) { }
+
+    internal MobileSearchView(bool deferContent)
+    {
+        if (!deferContent)
+            InitializeContent();
+    }
+
+    internal void EnsureInitialized()
+    {
+        if (!_initialized)
+            InitializeContent();
+    }
+
+    private void InitializeContent()
+    {
+        _initialized = true;
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    private void InitializeVisibleContent()
+    {
+        if (!_initialized && IsVisible)
+            InitializeContent();
+    }
 
     /// <summary>
     /// Focus the field the moment the page appears so the keyboard is already up. Opening a search
@@ -23,7 +47,10 @@ public partial class MobileSearchView : UserControl
         base.OnAttachedToVisualTree(e);
 
         if (IsVisible)
+        {
+            InitializeVisibleContent();
             QueueSearchFocus();
+        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -31,7 +58,10 @@ public partial class MobileSearchView : UserControl
         base.OnPropertyChanged(change);
 
         if (change.Property == IsVisibleProperty && change.GetNewValue<bool>())
+        {
+            InitializeVisibleContent();
             QueueSearchFocus();
+        }
     }
 
     private void QueueSearchFocus()

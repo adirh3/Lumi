@@ -48,10 +48,26 @@ public partial class FilePreviewView : UserControl
 
     private FilePreviewViewModel? _preview;
     private IDisposable? _messageTimer;
+    private bool _initialized;
 
-    public FilePreviewView()
+    public FilePreviewView() : this(deferContent: OperatingSystem.IsBrowser()) { }
+
+    internal FilePreviewView(bool deferContent)
     {
-        InitializeComponent();
+        if (!deferContent)
+            InitializeContent();
+    }
+
+    internal void EnsureInitialized()
+    {
+        if (!_initialized)
+            InitializeContent();
+    }
+
+    private void InitializeContent()
+    {
+        _initialized = true;
+        AvaloniaXamlLoader.Load(this);
         this.FindControl<StrataImageViewport>("PreviewImage")!.NavigateRequested += (_, step) => StepImage(step);
         this.FindControl<StackPanel>("PreviewActionsHost")!.SizeChanged += (_, _) => ApplyHtmlPreviewClearance();
         ApplyChrome();
@@ -69,12 +85,10 @@ public partial class FilePreviewView : UserControl
         set => SetValue(InsetsProperty, value);
     }
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
-
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == IsBesideChatProperty || change.Property == InsetsProperty)
+        if (_initialized && (change.Property == IsBesideChatProperty || change.Property == InsetsProperty))
             ApplyChrome();
     }
 
@@ -86,6 +100,10 @@ public partial class FilePreviewView : UserControl
         _messageTimer?.Dispose();
         _messageTimer = null;
         _preview = DataContext as FilePreviewViewModel;
+        if (_preview is not null)
+            EnsureInitialized();
+        if (!_initialized)
+            return;
         if (this.FindControl<StrataImageViewport>("PreviewImage") is { } viewport)
         {
             var preview = _preview;

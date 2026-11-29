@@ -209,7 +209,7 @@
   <data name="Refresh" xml:space="preserve"><value>רענון</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>פעילות החיבור</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>כניסה בדפדפן</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>אם תוקף הכניסה פג, יש לרענן דרך הדפדפן. הצימוד נשמר; טקסט שלא נשלח לא יישמר.</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>רעננו את אפליקציית הרשת כדי לתקן את המטמון. הצימוד יישמר.</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>טעינה מחדש של אפליקציית הרשת</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>ניתוק מהמחשב הזה</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>השיחות והקבצים שלך נשארים במחשב.</value></data>
@@ -297,8 +297,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>מחיל עדכון</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>העדכון לא הושלם</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>אפשר להמשיך להשתמש ב־Lumi בזמן שהאפליקציה המאומתת יורדת.</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>Lumi יתעדכן אוטומטית כשהעבודה שלך תהיה בטוחה. אפשר גם לבחור בעדכון עכשיו לאחר שההורדות והפעולות יסתיימו.</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>העדכון יפתח מחדש את Lumi. טיוטות שלא נשלחו, תשובות לשאלות ושינויים שלא נשמרו בכל הדפים יאבדו. הצימוד והשיחות השמורות יישמרו.</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>הפעילו את Lumi מחדש כדי להתקין את העדכון. סגרו חלונות נוספים של Lumi לפני שתבחרו בעדכון עכשיו.</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>העדכון יפתח את Lumi מחדש. הצימוד וטיוטת ההודעה הנוכחית יישמרו כשהדפדפן מאפשר אחסון מקומי. קבצים מצורפים, תשובות לשאלות ושינויים אחרים שלא נשמרו עלולים ללכת לאיבוד.</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>עדכון וויתור על שינויים</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>פותח מחדש את Lumi בגרסה החדשה. הצימוד נשמר.</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>האפליקציה הנוכחית והצימוד נשמרים. אפשר לנסות שוב כשהחיבור זמין.</value></data>
@@ -571,7 +571,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>אפליקציית הרשת של Lumi</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>ההורדה חורגת ממגבלת הדפדפן.</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>Lumi בדפדפן יכול להתחבר רק למחשב שממנו נטענה האפליקציה הזו.</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>יש לטפל בכניסה ל־Microsoft. יש להיכנס מחדש עם החשבון של בעל המנהרה. הצימוד ל־Lumi נשמר; יש להעתיק טיוטה שלא נשלחה לפני הטעינה מחדש. אפשר גם לבחור בטעינה מחדש של אפליקציית הרשת בהגדרות.</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>כדי להתחבר מחדש, היכנסו עם חשבון Microsoft של בעל המנהרה. הצימוד ל־Lumi יישמר.</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>צירוף ל־Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>הקובץ הזה גדול מדי לשליחה מהטלפון הזה.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>לא ניתן לצרף את הקובץ הזה.</value></data>

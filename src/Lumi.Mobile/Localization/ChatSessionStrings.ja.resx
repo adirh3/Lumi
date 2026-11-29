@@ -568,7 +568,7 @@
     <value>ブラウザーでサインイン</value>
   </data>
   <data name="BrowserSignInHelp" xml:space="preserve">
-    <value>サインインが期限切れの場合はブラウザーから再読み込みしてください。ペアリングは残りますが、未送信のテキストは失われます。</value>
+    <value>キャッシュを修復するには、Web アプリを再読み込みしてください。ペアリングは保持されます。</value>
   </data>
   <data name="ReloadWebApp" xml:space="preserve">
     <value>ウェブアプリを再読み込み</value>
@@ -832,10 +832,10 @@
     <value>検証済みアプリのダウンロード中も Lumi を使えます。</value>
   </data>
   <data name="UpdateReadyHelp" xml:space="preserve">
-    <value>安全に更新できるときに自動で更新します。ダウンロードや操作の完了後、「今すぐ更新」も選べます。</value>
+    <value>Lumi を再起動して更新を適用してください。「今すぐ更新」を選ぶ前に、開いている他の Lumi ウィンドウを閉じてください。</value>
   </data>
   <data name="UpdateDiscardHelp" xml:space="preserve">
-    <value>更新時に Lumi を開き直します。各ページの未送信の下書き、質問の回答、未保存の編集は破棄されます。ペアリングと保存済みチャットは残ります。</value>
+    <value>更新すると Lumi が開き直します。ブラウザーのストレージが利用できる場合、ペアリングと現在のメッセージの下書きは保持されます。添付ファイル、質問への回答、その他の未保存の編集内容は失われることがあります。</value>
   </data>
   <data name="UpdateAndDiscard" xml:space="preserve">
     <value>破棄して更新</value>
@@ -1652,7 +1652,7 @@
     <value>Lumi Web は、このアプリを配信した端末にのみ接続できます。</value>
   </data>
   <data name="BrowserGatewaySignIn" xml:space="preserve">
-    <value>Microsoft サインインの確認が必要です。トンネルの所有者で再度サインインしてください。ペアリングは保持します。再読み込み前に下書きをコピーしてください。設定の「ウェブアプリを再読み込み」も使えます。</value>
+    <value>再接続するには、トンネルの所有者の Microsoft アカウントでサインインしてください。Lumi のペアリングは保持されます。</value>
   </data>
   <data name="AttachToLumi" xml:space="preserve">
     <value>Lumi に添付</value>

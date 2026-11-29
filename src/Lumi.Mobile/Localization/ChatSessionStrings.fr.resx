@@ -209,7 +209,7 @@
   <data name="Refresh" xml:space="preserve"><value>Actualiser</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>Activité de connexion</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>Connexion dans le navigateur</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>Rechargez dans votre navigateur si la connexion a expiré. L’association est conservée, mais pas le texte non envoyé.</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>Rechargez l’application web pour réparer son cache. L’association est conservée.</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>Recharger l’application web</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>Se déconnecter de cet ordinateur</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>Vos conversations et fichiers restent sur votre ordinateur.</value></data>
@@ -297,8 +297,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>Application de la mise à jour</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>La mise à jour n’a pas abouti</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>Vous pouvez utiliser Lumi pendant le téléchargement de l’application vérifiée.</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>Lumi se mettra à jour automatiquement quand votre travail sera en sécurité. Ou choisissez Mettre à jour maintenant après la fin des téléchargements et actions.</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>La mise à jour rouvre Lumi. Les brouillons non envoyés, réponses aux questions et modifications non enregistrées seront perdus. L’association et les conversations enregistrées sont conservées.</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>Redémarrez Lumi pour appliquer la mise à jour. Fermez les autres fenêtres de Lumi avant de choisir Mettre à jour maintenant.</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>La mise à jour rouvre Lumi. L’association et le brouillon en cours sont conservés si le stockage du navigateur est disponible. Les pièces jointes, les réponses aux questions et les autres modifications non enregistrées peuvent être perdues.</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>Mettre à jour et abandonner</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>Réouverture de la nouvelle version de Lumi. L’association est conservée.</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>L’application actuelle et l’association sont conservées. Réessayez une fois connecté.</value></data>
@@ -571,7 +571,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>Application web Lumi</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>Le téléchargement dépasse la limite du navigateur.</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>Lumi Web peut uniquement se connecter à l’ordinateur qui a fourni cette application.</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>La connexion Microsoft nécessite votre attention. Reconnectez-vous avec le compte propriétaire du tunnel. L’association Lumi est conservée ; copiez tout brouillon avant de recharger. Vous pouvez aussi recharger l’application web dans Paramètres.</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Pour vous reconnecter, utilisez le compte Microsoft du propriétaire du tunnel. Votre association Lumi est conservée.</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>Joindre à Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>Ce fichier est trop volumineux pour être envoyé par ce téléphone.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>Ce fichier n’a pas pu être joint.</value></data>

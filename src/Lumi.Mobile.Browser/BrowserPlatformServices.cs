@@ -1,9 +1,13 @@
 using System.Net;
 using System.Runtime.InteropServices.JavaScript;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Lumi.Mobile.Services;
@@ -24,7 +28,9 @@ internal sealed class BrowserHostEnvironment(string origin) : IMobileHostEnviron
 
     public Action? ReloadWebApp => BrowserInterop.ReloadWebApp;
 
-    public Action? ApplyWebAppUpdate => BrowserInterop.TryApplyAppUpdate;
+    public Action? SignInToGateway => BrowserInterop.SignInToGateway;
+
+    public Action? ApplyWebAppUpdate => BrowserInterop.RequestAppUpdate;
 
     public Action? CheckWebAppUpdate => BrowserInterop.CheckAppUpdate;
 
@@ -61,7 +67,7 @@ internal sealed class BrowserSameOriginRouteVerifier : IRemoteRouteVerifier
     public bool IsTrustedTailscaleRoute(IPAddress targetAddress) => true;
 }
 
-internal sealed class BrowserMobileSettingsStore(string origin) : IMobileSettingsStore
+internal sealed class BrowserMobileSettingsStore(string origin) : IMobileSettingsStore, IMobileResumeStore
 {
     private const string StorageKey = "lumi.mobile.connection.v1";
 
@@ -103,12 +109,33 @@ internal sealed class BrowserMobileSettingsStore(string origin) : IMobileSetting
     public void Save(MobileConnectionSettings settings)
     {
         settings.BaseUrl = origin;
-        BrowserInterop.SetStorageItem(
-            StorageKey,
+        BrowserInterop.SaveMobileConnection(
             JsonSerializer.Serialize(
                 settings,
                 MobileSettingsJsonContext.Default.MobileConnectionSettings));
     }
+
+    public MobileResumeState? LoadResume(string pairingToken)
+    {
+        if (BrowserInterop.LoadMobileResume(pairingToken, Fingerprint(pairingToken)) is not { Length: > 0 } json)
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize(json, MobileSettingsJsonContext.Default.MobileResumeState);
+        }
+        catch (JsonException)
+        {
+            System.Diagnostics.Trace.TraceWarning("[Mobile] Could not read the saved browser screen and draft.");
+            return null;
+        }
+    }
+
+    public bool SaveResume(string pairingToken, MobileResumeState state) =>
+        BrowserInterop.SaveMobileResume(pairingToken, Fingerprint(pairingToken),
+            JsonSerializer.Serialize(state, MobileSettingsJsonContext.Default.MobileResumeState));
+
+    private static string Fingerprint(string pairingToken) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(pairingToken)));
 }
 
 internal sealed class BrowserProducedFileOpener : IProducedFileOpener
@@ -494,16 +521,16 @@ internal static partial class BrowserInterop
     }
 
     [JSImport("setTheme", "./pwaHost.js")]
-    internal static partial void SetTheme(string preference);
+    internal static partial void SetTheme(string preference, bool elevated);
 
     [JSImport("reloadWebApp", "./pwaHost.js")]
     internal static partial void ReloadWebApp();
 
-    [JSImport("recoverGatewaySignIn", "./pwaHost.js")]
-    internal static partial bool RecoverGatewaySignIn();
+    [JSImport("signInToGateway", "./pwaHost.js")]
+    internal static partial void SignInToGateway();
 
-    [JSImport("confirmGatewaySignIn", "./pwaHost.js")]
-    internal static partial void ConfirmGatewaySignIn();
+    [JSImport("requestAppUpdate", "./pwaHost.js")]
+    internal static partial void RequestAppUpdate();
 
     [JSImport("tryApplyAppUpdate", "./pwaHost.js")]
     internal static partial void TryApplyAppUpdate();
@@ -580,8 +607,14 @@ internal static partial class BrowserInterop
     [JSImport("getStorageItem", "./browserHost.js")]
     internal static partial string? GetStorageItem(string key);
 
-    [JSImport("setStorageItem", "./browserHost.js")]
-    internal static partial void SetStorageItem(string key, string value);
+    [JSImport("saveMobileConnection", "./browserHost.js")]
+    internal static partial void SaveMobileConnection(string value);
+
+    [JSImport("loadMobileResume", "./browserHost.js")]
+    internal static partial string? LoadMobileResume(string pairingToken, string fingerprint);
+
+    [JSImport("saveMobileResume", "./browserHost.js")]
+    internal static partial bool SaveMobileResume(string pairingToken, string fingerprint, string value);
 
     [JSImport("downloadUrl", "./browserHost.js")]
     internal static partial void DownloadUrl(string url, string fileName);
@@ -689,9 +722,21 @@ internal static partial class BrowserInterop
                 shell.NotifyApplicationDeactivated();
         });
 
+    [JSImport("setAppCanGoBack", "./pwaHost.js")]
+    internal static partial void SetAppCanGoBack(bool value);
+
+    [JSExport]
+    internal static Task RequestAppBack() =>
+        BrowserUiThread.InvokeAsync(() =>
+        {
+            if (Application.Current?.ApplicationLifetime
+                is ISingleViewApplicationLifetime { MainView: MobileShellView shell })
+                TopLevel.GetTopLevel(shell)?.RaiseEvent(new RoutedEventArgs(TopLevel.BackRequestedEvent));
+        });
+
     [JSExport]
     internal static Task<bool> CanApplyAppUpdate() =>
-        BrowserUiThread.InvokeAsync(() => (Application.Current as App)?.Shell?.CanApplyWebAppUpdate == true);
+        BrowserUiThread.InvokeAsync(() => (Application.Current as App)?.Shell?.PrepareWebAppRestart() == true);
 
     [JSExport]
     internal static Task SetAppUpdateState(string state) =>

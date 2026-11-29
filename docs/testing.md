@@ -152,11 +152,17 @@ The report stays in that tab and contains no chat content or credentials.
 
 To qualify the actual render worker, use the [two-runtime Release publish](development.md)
 and pair Android Chrome at `/app/` to an isolated Debug desktop. Check that the
-versioned worker document is isolated, the chat visibly draws, and the same
-origin and pairing survive a reload. Exercise the title and model sheets,
-keyboard editing, chooser cancellation and a small upload. Check that an update
-waits while a draft is open and that a live graphics failure offers a reload
-to the copy-free renderer instead of automatically discarding the draft.
+canonical document is isolated, loads its versioned worker assets without
+navigation, and visibly draws the chat. Return from Home and Recents without a
+new document; kill the browser process and reopen to check the chat, scroll
+position and unsent draft. With the gateway cookie missing but the Microsoft
+account still signed in, a fresh launch should go through Microsoft before
+starting WASM, without a second tap. If the gateway is unreachable, the cached
+shell should open promptly. A running page with an expired gateway session
+should wait for **Sign in again** without navigating on its own. Exercise the title and model sheets,
+keyboard editing, chooser cancellation and a small upload. Check that a staged
+update does not reload an open page and that a live graphics failure offers
+a reload to the copy-free renderer instead of automatically discarding a draft.
 
 ### Build and run
 
