@@ -578,6 +578,14 @@
                               TextWrapping="Wrap"
                               FontSize="{DynamicResource Font.SizeCaption}"
                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                    <Button x:Name="MobileDisableTailscaleHttpsButton"
+                            Classes="subtle motion-action"
+                            HorizontalAlignment="Left"
+                            Padding="10,4"
+                            MinHeight="0"
+                            IsVisible="{Binding IsTailscaleHttpsManagedByLumi}"
+                            Command="{Binding DisableTailscaleHttpsCommand}"
+                            Content="{loc:Str Remote_TailscaleHttpsDisableButton}" />
                   </StackPanel>
 
                   <Border IsVisible="{Binding IsMobileSetupReady}"
@@ -610,6 +618,35 @@
                              Content="{Binding RemotePairActionText}" />
                     </Grid>
                   </Border>
+                  <Expander x:Name="MobileTailscaleHttpsPanel"
+                            IsVisible="{Binding IsTailscaleHttpsPromptVisible}"
+                            Header="{loc:Str Remote_TailscaleHttpsOptional}">
+                    <StackPanel Spacing="8" Margin="0,8,0,0">
+                      <TextBlock Text="{Binding TailscaleHttpsDescription}"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" />
+                      <ProgressBar IsIndeterminate="True"
+                                   IsVisible="{Binding IsTailscaleHttpsBusy}" />
+                      <WrapPanel>
+                        <Button x:Name="MobileOpenTailscaleAdminButton"
+                                Classes="subtle motion-action"
+                                Margin="0,0,8,0"
+                                IsVisible="{Binding NeedsTailscaleHttpsAdminEnable}"
+                                Command="{Binding OpenTailscaleAdminSettingsCommand}"
+                                Content="{loc:Str Remote_TailscaleHttpsOpenAdmin}" />
+                        <Button x:Name="MobileEnableTailscaleHttpsButton"
+                                Classes="subtle motion-action"
+                                IsEnabled="{Binding !IsTailscaleHttpsBusy}"
+                                Command="{Binding EnableTailscaleHttpsCommand}"
+                                Content="{loc:Str Remote_TailscaleHttpsEnableButton}" />
+                      </WrapPanel>
+                      <SelectableTextBlock IsVisible="{Binding HasTailscaleHttpsError}"
+                                           Text="{Binding TailscaleHttpsError}"
+                                           TextWrapping="Wrap"
+                                           FontSize="{DynamicResource Font.SizeCaption}"
+                                           Foreground="{DynamicResource Brush.TextSecondary}" />
+                    </StackPanel>
+                  </Expander>
                   <Expander x:Name="MobileDevTunnelPhoneTips"
                             IsVisible="{Binding UseDevTunnelForMobile}"
                             Header="{loc:Str Remote_DevTunnelPhoneTips}">

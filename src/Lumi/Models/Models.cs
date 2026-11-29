@@ -2195,6 +2195,9 @@ public class UserSettings
     /// <summary>Use an owner-only Microsoft Dev Tunnel with a loopback-only listener instead of LAN/Tailscale.</summary>
     public bool RemoteUseDevTunnel { get; set; }
 
+    /// <summary>User explicitly opted into Lumi managing a Tailscale Serve HTTPS route for the web app.</summary>
+    public bool RemoteTailscaleHttpsEnabled { get; set; }
+
     /// <summary>
     /// Stable, random Dev Tunnel route for this Lumi profile. Once assigned, the cluster-qualified
     /// ID keeps the web-app URL unchanged while the tunnel itself remains short-lived.

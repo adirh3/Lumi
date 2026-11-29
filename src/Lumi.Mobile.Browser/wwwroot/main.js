@@ -112,6 +112,11 @@ const notify = callback => (...args) => {
 };
 
 async function start() {
+    if (location.protocol === 'http:' && !window.isSecureContext && globalThis.crypto?.subtle === undefined) {
+        const { installHttpDigest } = await import('./httpDigest.js');
+        installHttpDigest(globalThis.crypto);
+    }
+
     const workerSelection = selectWorkerAssets();
     const {
         configureAppBack,
