@@ -1019,6 +1019,31 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task QueuedMessagesNeverDelivered_ReadBackNotDelivered_InHistoryToo_WhileHeldSendsStayHeld()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 2, toolsPerExchange: 1);
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "cut off", IsPendingDelivery = true });
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "queued after it", IsPendingDelivery = true });
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "held", IsPendingDelivery = true, IsPendingPausedSend = true });
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        await reopened.LoadChatMessagesAsync(stored);
+
+        // The newer message starts the tail, so the one cut off before it is read from history.
+        Assert.Equal(["queued after it", "held"], stored.Messages.Where(static m => m.Role == "user").Select(static m => m.Content));
+        var all = await reopened.ReadChatMessagesAsync(stored);
+        Assert.Equal(
+            [("question 0", MessageSteerState.None), ("question 1", MessageSteerState.None), ("cut off", MessageSteerState.Failed),
+             ("queued after it", MessageSteerState.Failed), ("held", MessageSteerState.None)],
+            all.Where(static m => m.Role == "user").Select(static m => (m.Content, m.SteerDelivery)));
+        Assert.True(all.Single(static m => m.Content == "held").IsPendingPausedSend);
+    }
+
+    [Fact]
     public async Task NewChat_IsWholeInMemory_SoLoadingItNeverTrimsIt()
     {
         var dataStore = OpenDataStore(out _);
@@ -2480,6 +2505,7 @@ public sealed class ChatStorageTests : IDisposable
             ReferencedChats = [new ChatReference { ChatId = Guid.NewGuid(), Title = "other" }],
             FailureDisposition = SessionFailureDisposition.RebuildSession,
             IsPendingPausedSend = true,
+            IsPendingDelivery = true,
         };
         return message;
     }

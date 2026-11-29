@@ -289,6 +289,9 @@ public static class ChatForkFactory
         // clickable while wired to a session that no longer exists.
         copy.IsStreaming = false;
         copy.IsPendingPausedSend = false;
+        // A queued message the source never delivered can't be delivered from the fork either.
+        if (copy.IsPendingDelivery)
+            copy.SteerDelivery = MessageSteerState.Failed;
         copy.ToolStatus = NormalizeToolStatus(copy.ToolStatus);
         if (copy.InteractionReceipt is { Status: "Submitted" or "Working" } receipt)
             receipt.Status = "Stopped";

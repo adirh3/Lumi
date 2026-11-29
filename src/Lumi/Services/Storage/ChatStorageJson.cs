@@ -33,8 +33,15 @@ internal static class ChatStorageJson
         => JsonSerializer.Serialize(message, Message);
 
     public static ChatMessage DeserializeMessage(string json)
-        => JsonSerializer.Deserialize(json, Message)
-           ?? throw new JsonException("A stored chat message was null.");
+    {
+        var message = JsonSerializer.Deserialize(json, Message)
+                      ?? throw new JsonException("A stored chat message was null.");
+        // Delivery is followed only while Lumi runs: a queued message read back before Copilot took it
+        // never got there. One held by Pause is still waiting, and its chat queues it again.
+        if (message.IsPendingDelivery && !message.IsPendingPausedSend)
+            message.SteerDelivery = MessageSteerState.Failed;
+        return message;
+    }
 
     public static string SerializeChat(Chat chat)
         => JsonSerializer.Serialize(chat, Chat);

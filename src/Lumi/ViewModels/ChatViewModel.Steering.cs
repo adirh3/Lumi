@@ -445,7 +445,7 @@ public partial class ChatViewModel
             _pendingSteerConfirmations.Remove(chatId);
 
         if (message.SteerState == MessageSteerState.Steering)
-            message.SteerState = MessageSteerState.Steered;
+            ResolveSteer(chatId, message, MessageSteerState.Steered);
     }
 
     private void ResolvePendingSteersAsDelivered(Guid chatId)
@@ -462,8 +462,18 @@ public partial class ChatViewModel
         foreach (var message in pendingMessages)
         {
             if (message.SteerState == MessageSteerState.Steering)
-                message.SteerState = resolvedState;
+                ResolveSteer(chatId, message, resolvedState);
         }
+    }
+
+    // A steer is Copilot's once the running turn takes it in, not when the SDK queues it: a Stop, Pause or
+    // error drops whatever the SDK still holds. So a queued message is saved as sent only when steered.
+    private void ResolveSteer(Guid chatId, ChatMessageViewModel message, MessageSteerState resolvedState)
+    {
+        message.SteerState = resolvedState;
+        if (resolvedState == MessageSteerState.Steered
+            && _dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { } chat)
+            MarkTakenByCopilot(chat, message.Message);
     }
 
     private static bool CanSteerImmediately(ChatRuntimeState runtime)

@@ -266,12 +266,15 @@ public class ChatForkFactoryTests
     {
         var source = CreateSourceChat();
         source.IsPaused = true;
-        var message = new ChatMessage { Role = "user", Content = "pending", IsPendingPausedSend = true };
+        var message = new ChatMessage { Role = "user", Content = "pending", IsPendingPausedSend = true, IsPendingDelivery = true };
 
         var fork = ChatForkFactory.CreateFork(source, [message]).Chat;
 
         Assert.False(fork.IsPaused);
-        Assert.False(Assert.Single(fork.Messages).IsPendingPausedSend);
+        var copy = Assert.Single(fork.Messages);
+        Assert.False(copy.IsPendingPausedSend);
+        // Never delivered, and the fork can't send it, so it reads as Not delivered there.
+        Assert.Equal(MessageSteerState.Failed, copy.SteerDelivery);
         Assert.True(message.IsPendingPausedSend);
     }
 

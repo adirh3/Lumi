@@ -2867,9 +2867,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 _suggestionDisplayChatId = chat.Id;
                 chat.HasUnreadMessages = false;
                 RestorePausedSendQueue(chat);
+                RecoverQueuedSends(chat);
                 SynchronizeDisplayedMessagesFromChat(chat, forceRebuild: true);
                 RestoreSuggestionsForChat(chat);
                 SweepInactiveChatStates();
+                ResumeRecoveredSends(chat);
             }
             finally
             {
@@ -2925,6 +2927,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 return;
 
             RestorePausedSendQueue(chat);
+            RecoverQueuedSends(chat);
 
             // Yield so the UI thread can render the loading overlay before heavy synchronous work
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
@@ -3110,6 +3113,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // without making chat opening (or forking) wait on the Copilot runtime.
             RefreshComposerCatalogs();
             QueueCapabilityRefresh(BuildCapabilityQuery(), forceRefresh: true);
+            ResumeRecoveredSends(chat);
         }
         catch (OperationCanceledException) when (loadToken.IsCancellationRequested)
         {
@@ -5348,6 +5352,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // for a steer being consumed (steers are only injected once the turn is already running).
             runtime.ExpectTurnStartUserEcho = true;
             await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
+            MarkTakenByCopilot(targetChat, userMsg);
             ClearPendingExternalSkillInjections();
         }
         catch (Exception ex) when (IsSessionNotFoundError(ex) && cts is not null && sendOptions is not null)
@@ -5398,6 +5403,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 // `runtime` is scoped to the try above, so re-fetch the same cached per-chat state here.
                 GetOrCreateRuntimeState(targetChat.Id).ExpectTurnStartUserEcho = true;
                 await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
+                MarkTakenByCopilot(targetChat, userMsg);
                 ClearPendingExternalSkillInjections();
             }
             catch (Exception retryEx)
@@ -5407,7 +5413,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
                     RestoreDisplayedSessionFromCache();
                     if (recovery.Recovered)
+                    {
+                        MarkTakenByCopilot(targetChat, userMsg);
                         return;
+                    }
 
                     ClearPendingTurnTracking(targetChat.Id);
                     HandleSendError(retryEx, cts.IsCancellationRequested, recovery.FailureMessage, chat: targetChat);
@@ -5427,7 +5436,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
             RestoreDisplayedSessionFromCache();
             if (recovery.Recovered)
-                    return;
+            {
+                MarkTakenByCopilot(targetChat, userMsg);
+                return;
+            }
 
             ClearPendingTurnTracking(targetChat.Id);
             HandleSendError(ex, cts?.IsCancellationRequested == true, recovery.FailureMessage, chat: targetChat);

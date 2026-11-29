@@ -199,6 +199,7 @@ public partial class ChatViewModel
         ClearPendingQuestionTracking();
         _queuedBusySendPrompts.Clear();
         _waitingSends.Clear();
+        _recoveredQueues.Clear();
         _inProgressMessages.Clear();
         DisposeVoice();
         _modelSelectionSaveCts?.Cancel();
@@ -471,6 +472,8 @@ public partial class ChatViewModel
             chat.Messages.Add(streaming);
         }
 
+        // Saved with it until Copilot takes it, so a restart in between can't leave it looking sent.
+        message.IsPendingDelivery = true;
         chat.Messages.Add(message);
         if (CurrentChat?.Id == chatId)
             Messages.Add(new ChatMessageViewModel(message));

@@ -1118,6 +1118,7 @@
   "Chat_PreparingEditedResend": "Préparation du message modifié\u2026",
   "Chat_ResendChatBusy": "Une autre réponse démarre dans cette conversation ; le message n’a pas été renvoyé. Réessayez à la fin.",
   "Chat_ResendSaveFailed": "Lumi n’a pas pu enregistrer la conversation ; le message n’a pas été renvoyé. Vérifiez l’espace disque et réessayez.",
+  "Chat_QueueSaveFailed": "Lumi n’a pas pu enregistrer la file d’attente ; le message y est resté. Vérifiez l’espace disque et réessayez.",
   "Chat_EditUnavailableMissingMessages": "Certains anciens messages sont illisibles ; les messages de cette conversation ne peuvent pas être modifiés.",
   "Chat_EditSubmit": "Mettre à jour et renvoyer",
   "Chat_EditCancel": "Annuler la modification",
