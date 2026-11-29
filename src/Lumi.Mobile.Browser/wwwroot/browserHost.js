@@ -7,9 +7,57 @@ if (navigator.standalone === true)
     document.documentElement.dataset.lumiStandalone = 'true';
 
 let browserRecoveryActive = false;
+let pendingGraphicsRecovery = false;
+const graphicsRecoveryKey = 'lumi.pwa.graphics-recovery.v1';
+const graphicsRecoveryWindowMs = 20_000;
+
+function readGraphicsRecoveryCount() {
+    try {
+        const storage = globalThis.sessionStorage;
+        if (!storage)
+            return null;
+        const raw = storage.getItem(graphicsRecoveryKey);
+        if (!raw)
+            return 0;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed.at !== 'number' || Date.now() - parsed.at > graphicsRecoveryWindowMs)
+            return 0;
+        return Number(parsed.count) || 0;
+    } catch {
+        return null;
+    }
+}
+
+function writeGraphicsRecoveryCount(count) {
+    try {
+        globalThis.sessionStorage?.setItem(graphicsRecoveryKey, JSON.stringify({ at: Date.now(), count }));
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function showReconnectingSplash() {
+    dismissTextSelection();
+    for (const input of nativeTextInputs.values()) {
+        input.blur();
+        input.disabled = true;
+    }
+    activeNativeTextInputId = undefined;
+    if (document.documentElement?.dataset)
+        document.documentElement.dataset.lumiRenderBoot = 'true';
+    const splash = document.querySelector?.('.lumi-splash');
+    if (splash) {
+        splash.classList?.remove('splash-close');
+        const status = splash.querySelector?.('span');
+        if (status)
+            status.textContent = uiText('WebOpening', 'Opening Lumi...');
+    }
+}
 
 export function showBrowserRecovery(message) {
     browserRecoveryActive = true;
+    pendingGraphicsRecovery = false;
     dismissTextSelection();
     for (const input of nativeTextInputs.values()) {
         input.blur();
@@ -24,7 +72,58 @@ export function showBrowserRecovery(message) {
     document.getElementById('lumi-reload').focus();
 }
 
-export function configureBrowserRecovery(reload = () => globalThis.location.reload()) {
+export function recoverFromGraphicsLoss({
+    canFallbackToCopyFree = false,
+    skipSameRendererRetry = false,
+    onReload,
+    onFallback,
+    message
+} = {}) {
+    if (browserRecoveryActive || pendingGraphicsRecovery)
+        return;
+
+    const recoveryMessage = message || uiText('WebContextLost', 'Your browser stopped displaying Lumi. Reload to reconnect.');
+    const execute = () => {
+        pendingGraphicsRecovery = false;
+        const count = readGraphicsRecoveryCount();
+        if (count === null) {
+            showBrowserRecovery(recoveryMessage);
+            return;
+        }
+        if (!skipSameRendererRetry && count === 0 && onReload && writeGraphicsRecoveryCount(1)) {
+            showReconnectingSplash();
+            onReload();
+            return;
+        }
+        if (canFallbackToCopyFree && count <= 1 && onFallback && writeGraphicsRecoveryCount(2)) {
+            showReconnectingSplash();
+            onFallback();
+            return;
+        }
+        showBrowserRecovery(recoveryMessage);
+    };
+
+    if (document.hidden) {
+        pendingGraphicsRecovery = true;
+        showReconnectingSplash();
+        const resume = () => {
+            if (document.hidden || !pendingGraphicsRecovery)
+                return;
+            document.removeEventListener?.('visibilitychange', resume);
+            globalThis.removeEventListener?.('pageshow', resume);
+            execute();
+        };
+        document.addEventListener?.('visibilitychange', resume);
+        globalThis.addEventListener?.('pageshow', resume);
+        return;
+    }
+
+    execute();
+}
+
+export function configureBrowserRecovery(
+    reload = () => globalThis.location.reload(),
+    { onAutoReload } = {}) {
     document.getElementById('lumi-reload').addEventListener('click', reload);
     document.getElementById('lumi-recovery').addEventListener('cancel', event => event.preventDefault());
     // Context-loss events do not bubble. Listen on the host before Avalonia creates its canvas.
@@ -34,7 +133,10 @@ export function configureBrowserRecovery(reload = () => globalThis.location.relo
             return;
 
         console.error('[Lumi] The browser graphics context was lost.');
-        showBrowserRecovery(uiText('WebContextLost', 'Your browser stopped displaying Lumi. Reload to reconnect.'));
+        recoverFromGraphicsLoss({
+            onReload: onAutoReload ?? reload,
+            message: uiText('WebContextLost', 'Your browser stopped displaying Lumi. Reload to reconnect.')
+        });
     }, true);
 }
 
@@ -79,10 +181,50 @@ export function getStorageItem(key) {
     }
 }
 
-export function setStorageItem(key, value) {
+const connectionStorageKey = 'lumi.mobile.connection.v1';
+const resumeStorageKey = 'lumi.mobile.resume.v1';
+
+function savedPairingToken() {
     try {
-        globalThis.localStorage.setItem(key, value);
-    } catch {
+        return JSON.parse(localStorage.getItem(connectionStorageKey))?.token;
+    } catch (error) {
+        if (!(error instanceof SyntaxError))
+            throw error;
+    }
+}
+
+export function saveMobileConnection(value) {
+    try {
+        if (savedPairingToken() !== JSON.parse(value).token)
+            localStorage.removeItem(resumeStorageKey);
+        localStorage.setItem(connectionStorageKey, value);
+    } catch (error) {
+        console.warn('[Lumi PWA] Could not save the browser connection settings.', error);
+    }
+}
+
+export function loadMobileResume(token, pairing) {
+    try {
+        if (!token || savedPairingToken() !== token)
+            return null;
+        const resume = JSON.parse(localStorage.getItem(resumeStorageKey));
+        return resume?.pairing === pairing ? resume.value : null;
+    } catch (error) {
+        console.warn('[Lumi PWA] Could not read the previous screen and draft.', error.name);
+        return null;
+    }
+}
+
+export function saveMobileResume(token, pairing, value) {
+    try {
+        if (!token || savedPairingToken() !== token)
+            return false;
+        // Check the owner on read too: another tab can re-pair between the check and this write.
+        localStorage.setItem(resumeStorageKey, JSON.stringify({ pairing, value }));
+        return true;
+    } catch (error) {
+        console.warn('[Lumi PWA] Could not keep the current screen and draft.', error.name);
+        return false;
     }
 }
 

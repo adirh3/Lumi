@@ -215,7 +215,7 @@
   <data name="Refresh" xml:space="preserve"><value>Aktualisieren</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>Verbindungsaktivität</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>Browser-Anmeldung</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>Lade bei abgelaufener Anmeldung über deinen Browser neu. Die Kopplung bleibt, ungesendeter Text nicht.</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>Lade die Web-App neu, um ihren Cache zu reparieren. Die Kopplung bleibt erhalten.</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>Web-App neu laden</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>Von diesem Computer trennen</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>Deine Chats und Dateien bleiben auf deinem Computer.</value></data>
@@ -303,8 +303,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>Update wird angewendet</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>Update nicht abgeschlossen</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>Du kannst Lumi weiter nutzen, während die geprüfte App heruntergeladen wird.</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>Lumi aktualisiert sich automatisch, sobald deine Arbeit gesichert ist. Oder wähle nach allen Downloads und Aktionen Jetzt aktualisieren.</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>Das Update öffnet Lumi neu. Ungesendete Entwürfe, Antworten auf Fragen und ungespeicherte Änderungen auf allen Seiten werden verworfen. Kopplung und gespeicherte Chats bleiben.</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>Starte Lumi neu, um das Update anzuwenden. Schließe vor „Jetzt aktualisieren“ alle anderen geöffneten Lumi-Fenster.</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>Das Update öffnet Lumi neu. Die Kopplung und der aktuelle Nachrichtenentwurf bleiben erhalten, wenn der Browser Speicher bereitstellt. Anhänge, Antworten und andere ungespeicherte Änderungen können verloren gehen.</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>Aktualisieren und verwerfen</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>Lumi wird mit dem neuen Build geöffnet. Deine Kopplung bleibt erhalten.</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>Deine aktuelle App und Kopplung bleiben erhalten. Versuche es erneut, sobald du verbunden bist.</value></data>
@@ -577,7 +577,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>Lumi Web App</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>Der Download überschreitet das Browserlimit.</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>Lumi Web kann sich nur mit dem Computer verbinden, der diese App bereitstellt.</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Die Microsoft-Anmeldung braucht Aufmerksamkeit. Melde dich erneut mit dem Konto des Tunnel-Eigentümers an. Deine Lumi-Kopplung bleibt; kopiere vor dem Neuladen ungesendete Entwürfe. Du kannst auch Web-App neu laden in den Einstellungen nutzen.</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Melde dich zum Wiederverbinden mit dem Microsoft-Konto des Tunnel-Eigentümers an. Die Lumi-Kopplung bleibt erhalten.</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>An Lumi anhängen</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>Diese Datei ist für dieses Smartphone zum Senden zu groß.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>Diese Datei konnte nicht angehängt werden.</value></data>

@@ -1020,10 +1020,17 @@
                 <sc:StrataSetting x:Name="ReloadWebAppSetting" Header="{loc:Str BrowserSignIn}" Classes="mobile stacked"
                                   IsVisible="{Binding CanReloadWebApp}"
                                   Description="{loc:Str BrowserSignInHelp}">
-                  <Button x:Name="ReloadWebAppButton" Classes="touch open-action"
-                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                          Content="{loc:Str ReloadWebApp}"
-                          Command="{Binding ReloadWebAppCommand}" />
+                  <StackPanel Spacing="8">
+                    <Button x:Name="SettingsGatewaySignInButton" Classes="touch accent"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            IsVisible="{Binding ShowGatewaySignInAction}"
+                            Content="{loc:Str SignInAgain}"
+                            Command="{Binding SignInToGatewayCommand}" />
+                    <Button x:Name="ReloadWebAppButton" Classes="touch open-action"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            Content="{loc:Str ReloadWebApp}"
+                            Command="{Binding ReloadWebAppCommand}" />
+                  </StackPanel>
                 </sc:StrataSetting>
               </sc:StrataSettingGroup>
 

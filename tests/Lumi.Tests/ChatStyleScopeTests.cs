@@ -610,14 +610,34 @@ public sealed class ChatStyleScopeTests
         {
             if (surface == "ComposerGitChangesButton")
             {
-                chat.FindControl<Border>("ComposerGitChip")!.IsVisible = true;
-                chat.FindControl<StrataChatComposer>("Composer")!.ProjectName = "Project";
+                var vm = Assert.IsType<ChatViewModel>(chat.DataContext);
+                vm.SelectedProjectName = "Project";
+                vm.IsCodingProject = true;
+                vm.GitChangedFileCount = 1;
+                vm.GitChangedFiles.Add(new(new GitFileChange
+                {
+                    RelativePath = "fixture.cs",
+                    FullPath = Path.Combine(Path.GetTempPath(), "fixture.cs"),
+                    Kind = GitChangeKind.Modified,
+                    StatusCode = "M",
+                    RepoRoot = Path.GetTempPath(),
+                    RepoRelativePath = "fixture.cs",
+                    LinesAdded = 3,
+                    LinesRemoved = 1,
+                    HasLineStatistics = true,
+                }));
                 Pump(window);
             }
             var button = chat.FindControl<Button>(surface)!;
             button.ApplyTemplate();
             Pump(window);
-            AssertStats(Assert.IsType<Panel>(button.Content));
+            var isComposer = surface == "ComposerGitChangesButton";
+            if (isComposer)
+            {
+                RenderUntil(window, () => TopLevel.GetTopLevel(button) == window);
+                Assert.Same(window, TopLevel.GetTopLevel(button));
+            }
+            AssertStats(Assert.IsType<Panel>(button.Content), expectVisible: isComposer);
             return;
         }
 
@@ -633,16 +653,21 @@ public sealed class ChatStyleScopeTests
         Pump(window);
         AssertStats(menu);
 
-        void AssertStats(Control root)
+        void AssertStats(Control root, bool expectVisible = false)
         {
             var added = root.GetVisualDescendants().OfType<TextBlock>()
                 .Single(control => control.Classes.Contains("diff-added"));
             var removed = root.GetVisualDescendants().OfType<TextBlock>()
                 .Single(control => control.Classes.Contains("diff-removed"));
+            if (expectVisible)
+            {
+                Assert.True(added.IsEffectivelyVisible);
+                Assert.True(removed.IsEffectivelyVisible);
+            }
             AssertBrush(chat, "Brush.SuccessDefault", added.Foreground);
             AssertBrush(chat, "Brush.DangerDefault", removed.Foreground);
         }
-    });
+    }, data => data.Projects.Add(new Project { Name = "Project" }));
 
     [Fact]
     public Task WorkspaceHeaderAndSidebarStyles_StayWithTheirNamedOwners() => WithWindow((window, chat) =>

@@ -2131,9 +2131,10 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             {
                 ChatId = shell.Chat.ChatId, IsBusy = true, ProjectId = projectId, ProjectName = "Lumi"
             });
-            composer.StopCommand = null;
+            var sends = 0;
             var stops = 0;
-            composer.StopRequested += (_, _) => stops++;
+            composer.SetCurrentValue(StrataChatComposer.SendCommandProperty, new RelayCommand(() => sends++));
+            composer.SetCurrentValue(StrataChatComposer.StopCommandProperty, new RelayCommand(() => stops++));
             Pump(window);
             await Task.Delay(280);
             Pump(window);
@@ -2146,8 +2147,20 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal("Lumi", Required<TextBlock>(view, "HeaderProjectText").Text);
             Assert.True(Required<ItemsControl>(composer, "PendingAttachments").IsEffectivelyVisible);
             Assert.True(Required<StrataTypingIndicator>(view, "ChatTyping").IsEffectivelyVisible);
-            Tap(window, Required<Button>(composer, "PART_SendButton"));
-            Assert.Equal(1, stops);
+            var button = Required<Button>(composer, "PART_SendButton");
+            Tap(window, button);
+            Assert.Equal((1, 0), (sends, stops));
+
+            Hold(window, button);
+            var menu = Assert.IsType<ContextMenu>(button.ContextMenu);
+            Assert.True(menu.IsOpen);
+            var stop = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+                item.IsVisible && Equals(item.Header, InteractiveLabels.Current["stopSession"]));
+            Assert.IsAssignableFrom<Avalonia.Automation.Provider.IInvokeProvider>(
+                Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(stop)).Invoke();
+            await WaitForMenuToCloseAsync(window, menu);
+            Assert.False(menu.IsOpen);
+            Assert.Equal((1, 1), (sends, stops));
             Assert.False(composer.IsCompact);
             Assert.Single(shell.Chat.Attachments);
         });
@@ -2880,8 +2893,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     {
         var previousHost = MobilePlatformServices.HostEnvironment;
         var reloads = 0;
+        var signIns = 0;
         MobilePlatformServices.HostEnvironment =
-            new ReloadableWebHost(webApp ? () => reloads++ : null);
+            new ReloadableWebHost(webApp ? () => reloads++ : null, signIn: webApp ? () => signIns++ : null);
         try
         {
             await RunUiAsync(width, async (shell, view, window) =>
@@ -2897,14 +2911,15 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.False(Required<Control>(view, "ConnectionRetryPulse").IsEffectivelyVisible);
                 var recovery = Required<Button>(view, "GatewaySignInButton");
                 Assert.Equal(webApp, recovery.IsEffectivelyVisible);
-                Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
+                Assert.Equal(0, signIns);
                 if (webApp)
                 {
                     Assert.True(recovery.Bounds.Width >= 48 && recovery.Bounds.Height >= 48);
                     Assert.True(recovery.TranslatePoint(
                         new Point(recovery.Bounds.Width, 0), view)!.Value.X <= view.Bounds.Width);
                     Tap(window, recovery);
-                    Assert.Equal(1, reloads);
+                    Assert.Equal(1, signIns);
+                    Assert.Equal(0, reloads);
                     Assert.True(shell.IsPaired);
                     Assert.Equal("An unsent draft", shell.Chat.PromptText);
                 }
@@ -2930,45 +2945,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                     await Task.Delay(320);
                     Pump(window);
                     Tap(window, button);
-                    Assert.Equal(2, reloads);
+                    Assert.Equal(1, reloads);
                     Assert.True(shell.IsPaired);
                 }
-            });
-        }
-        finally
-        {
-            MobilePlatformServices.HostEnvironment = previousHost;
-        }
-    }
-
-    [Fact]
-    public async Task AutomaticBrowserSignInRecoveryProtectsCurrentAndInactiveChatWork()
-    {
-        var previousHost = MobilePlatformServices.HostEnvironment;
-        MobilePlatformServices.HostEnvironment = new ReloadableWebHost(() => { });
-        try
-        {
-            await RunUiAsync(320, (shell, _, _) =>
-            {
-                Assert.True(shell.CanAutomaticallyRecoverGatewaySignIn);
-                var originalChat = shell.Chat.ChatId;
-                shell.Chat.PromptText = "Keep this draft";
-                Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
-
-                shell.Chat.Reset(Guid.NewGuid(), "Another chat");
-                Assert.Empty(shell.Chat.PromptText);
-                Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
-                shell.Chat.Reset(originalChat, "Original chat");
-                Assert.Equal("Keep this draft", shell.Chat.PromptText);
-                shell.Chat.PromptText = "";
-                Assert.True(shell.CanAutomaticallyRecoverGatewaySignIn);
-
-                shell.Chat.IsUploading = true;
-                Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
-                shell.Chat.IsUploading = false;
-                shell.Page = MobilePage.Settings;
-                Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
-                return Task.CompletedTask;
             });
         }
         finally
@@ -3484,7 +3463,6 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                     await desktop.FileBodyStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
                     shell.WebAppUpdateState = WebAppUpdateState.Ready;
                     Assert.False(shell.CanApplyWebAppUpdate);
-                    Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
                     Assert.True(shell.ReloadWebAppCommand.CanExecute(null));
                     Assert.True(preview.ShowLoading);
 
@@ -3531,7 +3509,6 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                     Assert.False(shell.Chat.IsFilePreviewOpen);
                     await finished.Task.WaitAsync(TimeSpan.FromSeconds(2));
                     Assert.True(shell.CanApplyWebAppUpdate);
-                    Assert.True(shell.CanAutomaticallyRecoverGatewaySignIn);
                     for (var waited = 0; waited < 2000 && File.Exists(opener.Path); waited += 20)
                     {
                         await Task.Delay(20);
@@ -4594,12 +4571,14 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     }
 
     private sealed class ReloadableWebHost(
-        Action? reload, Action? apply = null, Action? check = null, string? baseUrl = "https://lumi.test") : IMobileHostEnvironment
+        Action? reload, Action? apply = null, Action? check = null, string? baseUrl = "https://lumi.test",
+        Action? signIn = null) : IMobileHostEnvironment
     {
         public bool HasFixedEndpoint => true;
         public string? FixedBaseUrl => baseUrl;
         public string FixedEndpointName => "Test PC";
         public Action? ReloadWebApp => reload;
+        public Action? SignInToGateway => signIn;
         public Action? ApplyWebAppUpdate => apply;
         public Action? CheckWebAppUpdate => check;
     }

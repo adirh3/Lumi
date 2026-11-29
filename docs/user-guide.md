@@ -157,6 +157,15 @@ their models appear in every model menu, but they only become the default when y
 turn on **Use for new chats** or choose **Use as default**. Without a GitHub
 sign-in, the first connected account becomes the default so Lumi can work.
 
+On desktop, the GitHub Copilot account shows the amount used out of the reported
+allowance and when it resets (midnight UTC on the first of the month), with a link
+to GitHub for billing details.
+Inside a chat, open the context ring in the header to see **Copilot AI credits**.
+This is the chat's reported GitHub Copilot model usage, not a dollar charge or a
+measure of how full the context window is. Older or partially reported usage can
+be missing. Other AI accounts and Lumi's separate background helpers aren't
+included in this figure.
+
 Every account you add is a bring-your-own-key (BYOK) endpoint with its models, so
 there is one place for them. **Endpoints & models**, at the bottom of the AI accounts
 card, edits those same accounts by hand for what the guided setup doesn't ask: a base
@@ -1579,11 +1588,14 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   standard Web Push: encrypted so only that browser can read it, signed with a key the PC keeps,
   and delivered even with Lumi closed. Nothing runs on the phone meanwhile, and Lumi runs no
   server or account of its own. Browsers allow this only on secure (https) addresses, so it needs
-  the **Microsoft Dev Tunnel** connection (Tailscale and Wi-Fi addresses are plain http); on
+  either **Tailscale HTTPS** (opt-in from **Settings → Mobile → Web app** when using Tailscale) or
+  **Microsoft Dev Tunnel** (plain Wi-Fi addresses are http); on
   iPhone and iPad, Lumi must first be added to the Home Screen. **Settings → Notifications** says
   which applies. Turning notifications off forgets the browser on the PC. Some browsers accept a
   subscription but never deliver to it (Edge for Android currently does this); the test then
   says the notification hasn't arrived, and another browser on the same phone works.
+  Lumi provides the same round artwork as the native launcher for the web notification's large
+  icon. The browser and Android still choose the small status-bar icon's monochrome tint.
 
 The desktop simulator takes `--notifications` (or `--notifications-denied`) to show these
 settings and run the real stream, writing what a phone would show to
@@ -1614,6 +1626,20 @@ Dev Tunnel (Microsoft sign-in), and local Wi-Fi. They share one row on wider
 windows and all stack together on narrow windows. Each choice identifies its
 supported apps; Dev Tunnel explains the web-only restriction, and Retry appears
 only when a private tunnel actually needs attention.
+
+With **Tailscale → Web app**, scan the QR code or copy the link and pair right
+away. The default HTTP link travels inside Tailscale's encrypted connection;
+both devices need Tailscale. If Lumi finds a private HTTPS route already serving
+it, it uses that instead. Otherwise, the optional HTTPS section explains how to
+enable browser caching and push notifications. If needed, a tailnet admin enables
+**HTTPS Certificates** once in Tailscale DNS settings before you choose **Use HTTPS**.
+Lumi then runs a private Serve session on a separate port, without changing your
+existing routes or the Android app address. Switching origins requires pairing
+again in the browser; use the new link when adding Lumi to your Home Screen.
+
+**Local Wi-Fi → Web app** also works over HTTP. Unlike Tailscale, local Wi-Fi HTTP
+is unencrypted; only use it on a trusted network. Neither HTTP link supports
+browser push notifications or service-worker caching.
 
 Desktop setup is guided after selecting **Dev Tunnel**:
 
@@ -1720,13 +1746,21 @@ streams, commands, and downloaded files are **not** service-worker cached; the P
 tunnel sign-in, and device pairing are still required for live use. Plain HTTP
 LAN addresses do not support service workers; HTTPS and localhost do.
 
-Private Dev Tunnel icon launches check the opening document over the network,
-even when its shell is cached. This lets Microsoft's gateway renew its browser
-session before the live API starts; authentication redirects and denials are
-never replaced with cached application HTML. The WASM/static assets still open
-from their verified cache. Offline or unavailable-tunnel launches retain the
-cached shell, with live data remaining unavailable until the connection returns.
-Other supported origins keep their cache-first navigation behavior.
+On a fresh launch through a private Dev Tunnel, the browser checks Microsoft's
+gateway before opening Lumi. If Microsoft still remembers your account, it can
+renew the tunnel session automatically; otherwise it may ask you to sign in.
+After a successful check, the installed app uses its verified cached version.
+If the gateway is slow or unavailable, the installed app falls back to that
+cache after a short wait. With browser storage available, it restores the last
+screen, chat, reading position, and current message draft. Chat history is
+fetched from the PC, not saved in that checkpoint.
+Returning to a running app does not repeat the launch check. If Android reclaims
+the browser's graphics context in the background or during a fold change, Lumi
+reloads automatically on return behind its splash screen and restores your chat
+and draft (falling back to a manual reload prompt only if graphics fail
+repeatedly). If a running app needs a new gateway session, it stays open and
+offers **Sign in again**. Lumi does not copy or extend Microsoft's cookies, and
+the device stays paired.
 
 The web API transport explicitly includes same-origin browser credentials, uses
 Fetch `cache: no-store`, and keeps redirects manual. This applies to every live
@@ -1739,45 +1773,38 @@ is a browser-dependent hint, not a guarantee on Android: Edge/Android may still
 reload or recreate the page, and Android can discard background apps. Resuming
 an existing page no longer performs duplicate lifecycle handshakes. Browser
 theme/status-bar colors follow Lumi's Light, Dark, or System preference.
+In Android browsers that support native close requests, system Back dismisses
+Lumi's topmost page or sheet without reloading. From the chat list, Lumi lets
+the browser or Android handle Back normally.
 
-The PWA checks for content-versioned updates on launch, resume, network recovery,
-and a live desktop reconnect. New builds download and integrity-check their
+The PWA checks for content-versioned updates on launch, resume and network recovery.
+New builds download and integrity-check their
 static assets before activation. Downloads use individual integrity-checked cache
 adds, with at most four in flight: Safari can reject a multi-file cache operation
 even when every asset can be downloaded and cached individually. Every asset must
 succeed before the worker can activate. A retry creates a fresh registration if
 a failed first installation left the previous registration without a worker;
-it does not clear pairing or existing caches. When there is no unsent work or open editor,
-Lumi activates the update and reopens once automatically. Otherwise an **Update
-ready** banner keeps the current app usable and defers activation/reopening until
-drafts (including other chats and question replies), attachments, uploads,
-produced-file downloads and opens, pending sends/configuration or remote actions,
-and open editors or sheets are safe. Update failures offer **Try again** without
-clearing the working app or pairing. **Update now** also works while unsent work
-is keeping the automatic update on hold: Lumi asks before discarding drafts,
-question replies and unsaved edits across the app. **Keep editing** cancels
-without changing that work. Manual updates still wait for active sends, uploads,
-downloads and remote actions; saved chats and pairing are kept.
+it does not clear pairing or existing caches. An **Update ready** banner keeps
+the current app usable. The browser applies the update after its old app pages
+close, or you can choose **Update now** when only one Lumi window is open.
+Lumi asks before restarting over unsent work. The current text draft is saved
+locally, but attachments, other drafts, question replies and edits may be lost.
+**Keep editing** cancels; active uploads, sends, downloads and remote actions
+still need to finish. Update failures offer **Try again**.
 Restarting the desktop with unchanged PWA
 assets only reconnects; it does not reinstall the bundle or reload the app.
-Other open app windows keep their runtime and drafts until they can safely
-reopen too. The refresh URL is a recovery fallback, not the normal update flow.
+The refresh URL is a recovery fallback, not the normal update flow.
 
-The browser prepares its attachment picker before the first tap and releases a
-canceled picker, so **+** remains usable after dismissing the photo/file menu.
+The browser prepares its attachment picker in the background without holding
+the splash open. It releases a canceled picker so **+** remains usable after
+dismissing the photo/file menu.
 Answers submitted from the phone also update the existing desktop question card
 immediately, without switching chats or submitting the answer again.
 
-If tunnel sign-in expires, the PWA stops treating it as a network reconnect and tries one
-same-origin sign-in refresh only when pending actions have finished and no unsent
-or edited work would be lost. That `/app/?lumi-signin=1` navigation bypasses the
-service worker so Microsoft's gateway can renew its session, then opens the
-normal app without unregistering its worker or forcing a cache rebuild;
-only a confirmed live Lumi connection resets the automatic-attempt guard.
-Otherwise, **Sign in again** appears in the connection banner. The existing
-**Settings > Connection > Browser sign-in > Reload web app** action remains
-available. Pairing stays saved, but copy any unsent work before a manual reload.
-Startup failures also offer **Try again**.
+If an open app's tunnel sign-in expires, **Sign in again** appears in the
+connection banner and in **Settings > Connection**. It reaches the gateway
+without rebuilding the app cache. **Reload web app** remains a separate cache
+repair action.
 
 The explicit reload goes through a small, non-cached recovery document. It
 unregisters only Lumi's `/app/` service-worker registration before opening a
@@ -1855,15 +1882,19 @@ The listener, saved link, phone pairing, and running chats remain unchanged.
 An explicit "another host has connected" conflict instead stops automatic
 recovery and shows an error. Stop the other host before manually retrying; Lumi
 does not automatically reclaim the tunnel from it.
-On the phone, Microsoft's gateway session can expire separately
-from Lumi pairing: reopen the same `/app/` link and sign in again with the owner
-account. This does not revoke or replace the phone's Lumi pairing token.
-The web client identifies gateway sign-in redirects and non-Lumi authentication
-errors separately from Lumi's marked JSON pairing errors, so an expired Microsoft browser
-session does not accidentally unpair the device. Authentication failures stop the
-handshake and event-stream retry loops and expose **Sign-in required** with a
-direct recovery action, rather than endlessly showing **Reconnecting**.
-Copy any unsent draft before reloading the web app.
+On the phone, Microsoft's gateway session can expire separately from Lumi pairing.
+On launch, the browser can renew the gateway session before Lumi opens. While
+Lumi is open, it keeps the current screen in place and shows **Sign-in required**.
+Choose **Sign in again** to open the gateway with the tunnel owner's Microsoft
+account. Live chat data and actions still need both a valid gateway session and
+Lumi pairing.
+
+If the browser stopped the app in the background, Lumi restores its last screen
+and current message draft from that browser's local storage, then reconnects to
+reload the chat at its saved reading position.
+It does not keep a local copy of the transcript, attachments, or unsaved form
+answers. Disconnecting or re-pairing clears the saved screen and draft.
+An app update stays ready until the old app has closed or you choose **Update now**.
 Long-lived web requests use the CLI's disabled relay request timeout; Lumi's own
 request/body limits and SSE silence deadlines remain in force.
 
@@ -1875,10 +1906,7 @@ Developer builds need the browser assets published to the desktop executable's
 
 If the phone browser loses its graphics context, Lumi shows an explicit **Reload Lumi**
 dialog rather than silently discarding an unsent draft. Recovery dismisses message text
-selection, owns keyboard focus and suspends native text editors until reload. The existing
-service-worker cache, private-tunnel identity and browser sign-in recovery remain unchanged.
-This does not establish the cause of delays or repeated Microsoft sign-in on an installed
-iPhone PWA; a controlled same-phone, same-URL before/after network trace is still pending.
+selection, owns keyboard focus and suspends native text editors until reload.
 
 ### Lazy MCP initialization
 

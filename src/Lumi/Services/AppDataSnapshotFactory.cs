@@ -140,6 +140,7 @@ internal static class AppDataSnapshotFactory
                 RemoteAccessPort = settings.RemoteAccessPort,
                 RemoteAllowInsecureLan = settings.RemoteAllowInsecureLan,
                 RemoteUseDevTunnel = settings.RemoteUseDevTunnel,
+                RemoteTailscaleHttpsEnabled = settings.RemoteTailscaleHttpsEnabled,
                 RemoteDevTunnelId = settings.RemoteDevTunnelId,
                 RemotePairedDevices = settings.RemotePairedDevices
                     .Select(CloneRemotePairedDevice)
@@ -310,6 +311,7 @@ internal static class AppDataSnapshotFactory
                 currentSnapshot.Settings.RemoteAccessPort = persistedSnapshot.Settings.RemoteAccessPort;
                 currentSnapshot.Settings.RemoteAllowInsecureLan = persistedSnapshot.Settings.RemoteAllowInsecureLan;
                 currentSnapshot.Settings.RemoteUseDevTunnel = persistedSnapshot.Settings.RemoteUseDevTunnel;
+                currentSnapshot.Settings.RemoteTailscaleHttpsEnabled = persistedSnapshot.Settings.RemoteTailscaleHttpsEnabled;
                 currentSnapshot.Settings.RemoteDevTunnelId = persistedSnapshot.Settings.RemoteDevTunnelId;
                 currentSnapshot.Settings.RemoteWebPushKey = persistedSnapshot.Settings.RemoteWebPushKey;
                 currentSnapshot.Settings.RemotePairedDevices = persistedSnapshot.Settings.RemotePairedDevices
@@ -362,6 +364,7 @@ internal static class AppDataSnapshotFactory
             currentSnapshot.Settings.RemoteAccessPort = persistedSnapshot.Settings.RemoteAccessPort;
             currentSnapshot.Settings.RemoteAllowInsecureLan = persistedSnapshot.Settings.RemoteAllowInsecureLan;
             currentSnapshot.Settings.RemoteUseDevTunnel = persistedSnapshot.Settings.RemoteUseDevTunnel;
+            currentSnapshot.Settings.RemoteTailscaleHttpsEnabled = persistedSnapshot.Settings.RemoteTailscaleHttpsEnabled;
             currentSnapshot.Settings.RemoteDevTunnelId = persistedSnapshot.Settings.RemoteDevTunnelId;
             currentSnapshot.Settings.RemoteWebPushKey = persistedSnapshot.Settings.RemoteWebPushKey;
             currentSnapshot.Settings.RemotePairedDevices = persistedSnapshot.Settings.RemotePairedDevices
@@ -480,6 +483,7 @@ internal static class AppDataSnapshotFactory
             LastContextWindowTierUsed = source.LastContextWindowTierUsed,
             TotalInputTokens = source.TotalInputTokens,
             TotalOutputTokens = source.TotalOutputTokens,
+            CopilotCreditUsage = source.CopilotCreditUsage,
             ContextCurrentTokens = source.ContextCurrentTokens,
             HasExactContextUsage = source.HasExactContextUsage,
             ContextTokenLimit = source.ContextTokenLimit,

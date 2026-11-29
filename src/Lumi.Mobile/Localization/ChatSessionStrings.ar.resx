@@ -574,7 +574,7 @@
     <value>تسجيل الدخول بالمتصفح</value>
   </data>
   <data name="BrowserSignInHelp" xml:space="preserve">
-    <value>أعد التحميل عبر متصفحك إن انتهت صلاحية تسجيل الدخول. يُحتفظ بالإقران، لا بالنص غير المرسل.</value>
+    <value>أعد تحميل تطبيق الويب لإصلاح ذاكرة التخزين المؤقت. سيبقى الاقتران محفوظًا.</value>
   </data>
   <data name="ReloadWebApp" xml:space="preserve">
     <value>إعادة تحميل تطبيق الويب</value>
@@ -838,10 +838,10 @@
     <value>يمكنك مواصلة استخدام Lumi أثناء تنزيل التطبيق المتحقق منه.</value>
   </data>
   <data name="UpdateReadyHelp" xml:space="preserve">
-    <value>سيُحدّث Lumi تلقائيًا عندما يكون عملك آمنًا. أو اختر تحديث الآن بعد انتهاء التنزيلات والإجراءات.</value>
+    <value>أعد تشغيل Lumi لتطبيق التحديث. أغلق أي نسخ أخرى مفتوحة من Lumi قبل اختيار التحديث الآن.</value>
   </data>
   <data name="UpdateDiscardHelp" xml:space="preserve">
-    <value>يعيد التحديث فتح Lumi. ستُفقد المسودات غير المرسلة وإجابات الأسئلة والتعديلات غير المحفوظة في أي صفحة. يُحتفظ بالإقران والمحادثات المحفوظة.</value>
+    <value>يُعيد التحديث فتح Lumi. يبقى الاقتران ومسودة الرسالة الحالية عند توفّر مساحة تخزين في المتصفح. قد تفقد المرفقات وإجابات الأسئلة والتعديلات الأخرى غير المحفوظة.</value>
   </data>
   <data name="UpdateAndDiscard" xml:space="preserve">
     <value>تحديث وتجاهل</value>
@@ -1658,7 +1658,7 @@
     <value>لا يمكن لـ Lumi للويب الاتصال إلا بالحاسوب الذي قدّم هذا التطبيق.</value>
   </data>
   <data name="BrowserGatewaySignIn" xml:space="preserve">
-    <value>يحتاج تسجيل دخول Microsoft انتباهك. سجّل الدخول مجددًا بحساب مالك النفق. يُحتفظ بإقران Lumi؛ انسخ أي مسودة غير مرسلة قبل إعادة التحميل. تتوفر إعادة تحميل تطبيق الويب في الإعدادات أيضًا.</value>
+    <value>سجّل الدخول باستخدام حساب Microsoft الخاص بمالك النفق لإعادة الاتصال. سيبقى اقتران Lumi محفوظًا.</value>
   </data>
   <data name="AttachToLumi" xml:space="preserve">
     <value>إرفاق بـ Lumi</value>

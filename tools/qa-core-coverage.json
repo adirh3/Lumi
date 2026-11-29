@@ -241,6 +241,8 @@
     "Lumi.Tests.SessionConfigBuilderTests.Build_UsesLumiCopilotConfigDir",
     "Lumi.Tests.SessionConfigBuilderTests.Build_UsesPersistentMcpOAuthTokenStorage",
     "Lumi.Tests.SessionConfigBuilderTests.Build_WithUnresolvedCapabilities_DisablesRuntimeDiscovery",
+    "Lumi.Tests.SessionConfigBuilderTests.ByokChat_RegistersOnlyEnabledModelsOnItsEndpointWithTheirOwnLimits",
+    "Lumi.Tests.SessionConfigBuilderTests.ByokSubagentAliases_PreferADeploymentAndDoNotGuessAnAmbiguousDisplayName",
     "Lumi.Tests.SessionConfigBuilderTests.FileChangeTracking_IsOnForChatSessionsOnly",
     "Lumi.Tests.SessionConfigBuilderTests.InstalledPlugins_ReachSessionsOnlyOnceDiscoveryIsResolved",
     "Lumi.Tests.SessionConfigBuilderTests.LumiTools_PreloadWithoutChangingTheirContract",

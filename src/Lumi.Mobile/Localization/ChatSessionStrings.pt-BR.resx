@@ -215,7 +215,7 @@
   <data name="Refresh" xml:space="preserve"><value>Atualizar</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>Atividade de conexão</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>Entrada pelo navegador</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>Recarregue pelo navegador se a sessão expirou. O pareamento fica; o texto não enviado, não.</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>Recarregue o aplicativo web para reparar o cache. O pareamento será mantido.</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>Recarregar aplicativo web</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>Desconectar deste computador</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>Suas conversas e arquivos ficam no computador.</value></data>
@@ -303,8 +303,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>Aplicando atualização</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>A atualização não foi concluída</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>Você pode continuar usando o Lumi enquanto o aplicativo verificado é baixado.</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>O Lumi atualizará automaticamente quando seu trabalho estiver seguro. Ou escolha Atualizar agora depois que downloads e ações terminarem.</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>Atualizar reabre o Lumi. Rascunhos não enviados, respostas a perguntas e edições não salvas de qualquer página serão descartados. Seu pareamento e conversas salvas ficam.</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>Reinicie o Lumi para aplicar a atualização. Feche outras janelas abertas do Lumi antes de escolher Atualizar agora.</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>A atualização reabre o Lumi. O pareamento e o rascunho atual são mantidos se o armazenamento do navegador estiver disponível. Anexos, respostas a perguntas e outras alterações não salvas podem ser perdidos.</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>Atualizar e descartar</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>Reabrindo o Lumi com a nova versão. Seu pareamento fica.</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>Seu aplicativo atual e pareamento foram mantidos. Tente novamente quando estiver conectado.</value></data>
@@ -577,7 +577,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>Aplicativo web Lumi</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>O download excede o limite do navegador.</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>O Lumi Web só pode se conectar ao computador que forneceu este aplicativo.</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>A entrada pela Microsoft precisa de atenção. Entre novamente com a conta do proprietário do túnel. Seu pareamento com o Lumi fica; copie qualquer rascunho não enviado antes de recarregar. Recarregar aplicativo web também está disponível em Configurações.</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Entre com a conta Microsoft do proprietário do túnel para se reconectar. Seu pareamento com o Lumi será mantido.</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>Anexar ao Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>Esse arquivo é grande demais para este celular enviar.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>Não foi possível anexar esse arquivo.</value></data>

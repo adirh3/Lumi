@@ -17,20 +17,52 @@ public partial class MobileSettingsView : UserControl
     private MobileShellViewModel? _shell;
     private SettingsSection _shownSection;
     private MobileEntrance? _pageEntrance;
+    private bool _initialized;
 
-    public MobileSettingsView() => InitializeComponent();
+    public MobileSettingsView() : this(deferContent: OperatingSystem.IsBrowser()) { }
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+    internal MobileSettingsView(bool deferContent)
+    {
+        if (!deferContent)
+            InitializeContent();
+    }
+
+    internal void EnsureInitialized()
+    {
+        if (!_initialized)
+            InitializeContent();
+    }
+
+    private void InitializeContent()
+    {
+        _initialized = true;
+        AvaloniaXamlLoader.Load(this);
+    }
+
+    private void InitializeVisibleContent()
+    {
+        if (!_initialized && IsVisible && DataContext is MobileShellViewModel { IsSettingsPage: true })
+            InitializeContent();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsVisibleProperty)
+            InitializeVisibleContent();
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        InitializeVisibleContent();
         Observe(DataContext as MobileShellViewModel);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        InitializeVisibleContent();
         if (this.IsAttachedToVisualTree())
             Observe(DataContext as MobileShellViewModel);
     }

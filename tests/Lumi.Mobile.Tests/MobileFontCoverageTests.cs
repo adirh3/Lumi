@@ -1,3 +1,4 @@
+using Avalonia.Media;
 using Avalonia.Platform;
 using SkiaSharp;
 using Xunit;
@@ -158,6 +159,122 @@ public sealed class MobileFontCoverageTests
                 "NotoSansKR-Regular.otf", "NotoSansArabic.ttf"
             })
                 Assert.False(AssetLoader.Exists(new Uri("avares://Lumi.Mobile/Assets/Fonts/" + file)), file);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BrowserScriptFontCollectionLoadsMatchingScriptFontOnDemand()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var requested = new List<string>();
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var collection = new Lumi.Mobile.Browser.BrowserScriptFontCollection(
+                path =>
+                {
+                    requested.Add(path);
+                    var file = Path.Combine(AppContext.BaseDirectory, "BrowserFonts", Path.GetFileName(path));
+                    return Task.FromResult<byte[]?>(File.ReadAllBytes(file));
+                },
+                action =>
+                {
+                    action();
+                    loaded.TrySetResult();
+                });
+
+            Assert.Equal("Noto Sans Arabic", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('ع'));
+            Assert.Equal("Noto Sans JP", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('あ'));
+            Assert.Equal("Noto Sans KR", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('한'));
+            Assert.Equal("Noto Sans SC", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('中'));
+            Assert.Null(Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('A'));
+
+            Assert.False(collection.TryMatchCharacter('ع', FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, null, null, out _));
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(["fonts/scripts/NotoSansArabic.ttf"], requested);
+
+            Assert.True(collection.TryMatchCharacter('ع', FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, null, null, out var match));
+            Assert.Equal("Noto Sans Arabic", match.FontFamily.Name);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BrowserScriptFallbacksGateDownloadsByUnicodeRangeAndRespectRetryBackoff()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var enFallbacks = Lumi.Mobile.Browser.BrowserScriptFontCollection.CreateFontFallbacks("en");
+            var lazyFallbacks = enFallbacks
+                .Where(f => f.FontFamily.Key?.Source.AbsoluteUri == "fonts:LumiScripts")
+                .ToArray();
+
+            // Emoji, Latin, Hebrew, and UI symbols must NEVER match any lazy script fallback.
+            foreach (var codepoint in new[] { 'A', 'א', 0x1F44B, '✦', '◉', '─' })
+                Assert.DoesNotContain(lazyFallbacks, f => f.UnicodeRange.IsInRange(codepoint));
+
+            // Each script codepoint matches strictly ONE lazy family (never triggering all CJK fonts at once).
+            Assert.Equal("Noto Sans Arabic", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('ع')).FontFamily.Name);
+            Assert.Equal("Noto Sans JP", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('あ')).FontFamily.Name);
+            Assert.Equal("Noto Sans KR", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('한')).FontFamily.Name);
+            Assert.Equal("Noto Sans SC", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('中')).FontFamily.Name);
+
+            var jaFallbacks = Lumi.Mobile.Browser.BrowserScriptFontCollection.CreateFontFallbacks("ja")
+                .Where(f => f.FontFamily.Key?.Source.AbsoluteUri == "fonts:LumiScripts")
+                .ToArray();
+            Assert.Equal("Noto Sans JP", Assert.Single(jaFallbacks, f => f.UnicodeRange.IsInRange('中')).FontFamily.Name);
+
+            // Failed fetches back off instead of retrying every frame, and ResetRetryCooldowns allows immediate retry.
+            long now = 1_000;
+            var attempts = 0;
+            var firstDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var collection = new Lumi.Mobile.Browser.BrowserScriptFontCollection(
+                _ =>
+                {
+                    attempts++;
+                    firstDone.TrySetResult();
+                    return Task.FromResult<byte[]?>(null);
+                },
+                action => action(),
+                () => now);
+
+            Assert.False(collection.TryGetGlyphTypeface("Noto Sans Arabic", FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, out _));
+            await firstDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.Delay(20);
+            Assert.Equal(1, attempts);
+
+            // Still inside the 5s cooldown -> must not re-fetch.
+            now += 1_000;
+            Assert.False(collection.TryGetGlyphTypeface("Noto Sans Arabic", FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, out _));
+            Assert.Equal(1, attempts);
+
+            // Network returns -> cooldown resets -> retries immediately.
+            collection.ResetRetryCooldowns();
+            Assert.False(collection.TryGetGlyphTypeface("Noto Sans Arabic", FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, out _));
+            Assert.Equal(2, attempts);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BrowserScriptFontInvalidationClearsTextBlockRunCache()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(() =>
+        {
+            var textBlock = new Avalonia.Controls.TextBlock
+            {
+                Text = "مرحبا بالعالم",
+                FontSize = 16
+            };
+            textBlock.Measure(new Avalonia.Size(300, 100));
+            var before = textBlock.TextLayout;
+            Assert.NotNull(before);
+
+            Lumi.Mobile.Browser.BrowserScriptFontCollection.InvalidateTextLayout(textBlock);
+            textBlock.Measure(new Avalonia.Size(300, 100));
+            var after = textBlock.TextLayout;
+            Assert.NotNull(after);
+            Assert.NotSame(before, after);
         }, CancellationToken.None);
     }
 
