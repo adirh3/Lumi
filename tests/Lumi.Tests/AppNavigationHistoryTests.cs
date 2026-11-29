@@ -639,6 +639,28 @@ public sealed class AppNavigationHistoryTests
     });
 
     [Fact]
+    public Task StartupComposerFocus_DoesNotStealFocusFromTheSidebar() => Run(async (vm, _) =>
+    {
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
+        window.Show();
+        try
+        {
+            var newChat = Assert.IsType<Button>(window.FindControl<Button>("SidebarNewChatButton"));
+            await Dispatcher.UIThread.InvokeAsync(
+                () => Assert.True(newChat.Focus(NavigationMethod.Tab)), DispatcherPriority.Loaded);
+
+            // Let the window's delayed startup focus run after focus has moved to the sidebar.
+            await Task.Delay(500);
+            await Settle();
+            Assert.Same(newChat, window.FocusManager?.GetFocusedElement());
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
     public Task KeyboardChatNavigation_BrowsesAcrossGroupsBeforeOpeningAChat() => Run(async (vm, data) =>
     {
         var first = data.Chats[0];

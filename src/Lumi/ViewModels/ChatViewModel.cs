@@ -1769,6 +1769,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     }
 
     internal ChatEventHub ChatEvents => _chatEvents;
+    internal Func<FollowUpSuggestionContext, Task<List<string>?>>? FollowUpSuggestionGenerator { get; init; }
 
     private void PublishChatLifecycleEvent(Chat chat, string eventType, string? detail = null)
     {
@@ -6886,7 +6887,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 EarlierTurns = await ReadEarlierSuggestionTurnsAsync(chat, context.LatestUserMessageId),
                 UsualReplies = await RankUsualRepliesAsync(chat, context)
             };
-            var suggestions = await _copilotService.GenerateSuggestionsAsync(request);
+            var suggestions = await (FollowUpSuggestionGenerator?.Invoke(request)
+                ?? _copilotService.GenerateSuggestionsAsync(request));
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

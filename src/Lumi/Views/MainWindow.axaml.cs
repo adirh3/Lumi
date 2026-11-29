@@ -1163,10 +1163,17 @@ public partial class MainWindow : DpiAwareWindow
                 RefreshProjectSwitcher(vm);
                 if (vm.IsOnboarded && vm.SelectedNavIndex == 0)
                 {
-                    // Delay so the user sees the textbox focus animation
-                    _ = Task.Delay(350).ContinueWith(_ =>
-                        Dispatcher.UIThread.Post(() => _chatView?.FocusComposer()),
-                        TaskScheduler.Default);
+                    // Keep the startup focus animation, but don't take back focus the user moved.
+                    var initialFocus = FocusManager?.GetFocusedElement();
+                    DispatcherTimer.RunOnce(() =>
+                    {
+                        if (IsVisible && ReferenceEquals(DataContext, vm)
+                            && vm.IsOnboarded && vm.SelectedNavIndex == 0
+                            && ReferenceEquals(FocusManager?.GetFocusedElement(), initialFocus))
+                        {
+                            _chatView?.FocusComposer();
+                        }
+                    }, TimeSpan.FromMilliseconds(350));
                 }
             }, DispatcherPriority.Loaded);
 
