@@ -493,7 +493,7 @@ const workerEntry = `render-worker/${'a'.repeat(64)}/index.html`;
 
 function startup(failedModule, {
     userAgent = 'Chrome/143.0.0.0', search = '', language, entry, renderThread = false,
-    canvas = 'webgl2', supported = true, isolated = true, localizationReady = Promise.resolve()
+    canvas = 'webgl2', supported = true, isolated = true, secure = true, localizationReady = Promise.resolve()
 } = {}) {
     const retry = eventTarget({ hidden: true });
     const label = { textContent: 'Opening Lumi...', removeAttribute() {} };
@@ -509,11 +509,11 @@ function startup(failedModule, {
     let started = false;
     let culture;
     let runtimeConfig = {};
-    const location = new URL(`https://lumi.test/app/${renderThread ? workerEntry : ''}${search}`);
+    const location = new URL(`${secure ? 'https' : 'http'}://lumi.test/app/${renderThread ? workerEntry : ''}${search}`);
     location.reload = () => reloads++;
     location.replace = url => navigations.push(url);
     const window = eventTarget({
-        location, isSecureContext: true, crossOriginIsolated: isolated
+        location, isSecureContext: secure, crossOriginIsolated: isolated
     });
     const mainUrl = new URL('main.js', location);
     const interop = {
@@ -539,10 +539,15 @@ function startup(failedModule, {
         withConfig(value) { runtimeConfig = { ...runtimeConfig, ...value }; return this; },
         withEnvironmentVariable() { return this; },
         withApplicationArgumentsFromQuery() { return this; },
-        create: async () => { lifecycle.push('runtime-created'); return runtime; }
+        create: async () => {
+            assert.equal(typeof context.crypto.subtle, 'object');
+            lifecycle.push('runtime-created');
+            return runtime;
+        }
     };
     const context = vm.createContext({
         window, location, URL, URLSearchParams, Event, mainUrl, navigator: { onLine: true, userAgent },
+        crypto: secure ? { subtle: {} } : { getRandomValues() {} },
         AbortSignal, setTimeout, clearTimeout,
         Worker: class {}, OffscreenCanvas: supported ? class {} : undefined,
         HTMLCanvasElement: class { transferControlToOffscreen() {} },
@@ -593,6 +598,8 @@ function startup(failedModule, {
                 };
             if (name.endsWith('/_framework/dotnet.js'))
                 return { dotnet };
+            if (name === './httpDigest.js')
+                return import(`data:text/javascript,${encodeURIComponent(source('httpDigest.js'))}`);
             if (name.endsWith('/renderWorkerRuntime.js'))
                 return {
                     configureRenderWorker(builder) { return builder; },
@@ -1057,6 +1064,34 @@ test('work started during activation still prevents reload until it is finished'
     await settle();
     assert.equal(app.reloads, 1);
     assert.equal(worker.messages.length, 1);
+});
+
+test('HTTP starts the copy-free runtime without making the page secure or loading a render worker', async () => {
+    const app = startup(undefined, { secure: false });
+    await app.ready;
+    assert.deepEqual(app.errors, []);
+    assert.equal(app.started, true);
+    assert.equal(app.window.isSecureContext, false);
+    assert.ok(app.modules.indexOf('./httpDigest.js') < app.modules.indexOf('./_framework/dotnet.js'));
+    assert.ok(!app.modules.some(name => name.includes('/render-worker/')));
+});
+
+test('the HTTP cache digest matches SHA-256 across padding boundaries and does not replace native crypto', async () => {
+    const { installHttpDigest } = await import(`data:text/javascript,${encodeURIComponent(source('httpDigest.js'))}`);
+    const getRandomValues = () => { throw new Error('Randomness should not be used by a digest'); };
+    const native = { getRandomValues, subtle: {} };
+    installHttpDigest(native);
+    assert.deepEqual(native.subtle, {});
+    const http = { getRandomValues };
+    installHttpDigest(http);
+    assert.equal(http.getRandomValues, getRandomValues);
+    assert.deepEqual(Object.keys(http.subtle), ['digest']);
+    for (const length of [0, 3, 55, 56, 64, 4097]) {
+        const bytes = Uint8Array.from({ length: length + 8 }, (_, i) => i % 251).subarray(3, 3 + length);
+        const digest = await http.subtle.digest({ name: 'SHA-256' }, bytes);
+        assert.equal(Buffer.from(digest).toString('hex'), createHash('sha256').update(bytes).digest('hex'));
+    }
+    await assert.rejects(http.subtle.digest('SHA-1', new ArrayBuffer(0)), { name: 'NotSupportedError' });
 });
 
 test('another app window can activate an update without navigating this window or losing its draft', async () => {

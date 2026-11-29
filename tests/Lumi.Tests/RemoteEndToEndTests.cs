@@ -70,7 +70,8 @@ public sealed class RemoteEndToEndTests
         Func<IReadOnlySet<IPAddress>>? tailscaleAddressProvider = null,
         IDesktopPresenceProbe? presence = null,
         WebPushSender? webPush = null,
-        ChatStore? chatStore = null)
+        ChatStore? chatStore = null,
+        RemoteTailscaleServe? tailscaleServe = null)
     {
         using var session = HeadlessTestSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -97,7 +98,7 @@ public sealed class RemoteEndToEndTests
             Rig? rig = null;
             try
             {
-                rig = CreateRig(seed, tailscaleAddressProvider, presence, webPush, chatStore);
+                rig = CreateRig(seed, tailscaleAddressProvider, presence, webPush, chatStore, tailscaleServe);
                 await body(rig);
             }
             finally
@@ -137,7 +138,8 @@ public sealed class RemoteEndToEndTests
         Func<IReadOnlySet<IPAddress>>? tailscaleAddressProvider,
         IDesktopPresenceProbe? presence = null,
         WebPushSender? webPush = null,
-        ChatStore? chatStore = null)
+        ChatStore? chatStore = null,
+        RemoteTailscaleServe? tailscaleServe = null)
     {
         var data = new AppData
         {
@@ -168,14 +170,14 @@ public sealed class RemoteEndToEndTests
             TestCopilot.Shared,
             new UpdateService(),
             initializeCopilotOnStartup: false);
-        var server = tailscaleAddressProvider is null && presence is null && webPush is null
+        var server = tailscaleAddressProvider is null && presence is null && webPush is null && tailscaleServe is null
             ? new LumiRemoteServer(dataStore, main)
             : new LumiRemoteServer(
                 dataStore,
                 main,
                 tailscaleAddressProvider ?? LumiRemoteServer.GetVerifiedTailscaleAddresses,
                 presence,
-                webPush);
+                webPush, tailscaleServe);
         main.SettingsVM.AttachRemoteServer(server);
         Assert.False(server.IsRunning);
         server.Start();
@@ -1890,6 +1892,82 @@ public sealed class RemoteEndToEndTests
                 Assert.Empty(settings.RemotePairingCode);
                 Assert.Equal(Loc.Get("Remote_PairButton"), settings.RemotePairActionText);
             }, tailscaleAddressProvider: () => available);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", previousWebRoot);
+            Directory.Delete(webRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TailscaleWebSetupKeepsHttpReadyUntilAnExplicitUpgradeAndCanSwitchBack()
+    {
+        var webRoot = NewTempDir();
+        Directory.CreateDirectory(webRoot);
+        File.WriteAllText(Path.Combine(webRoot, "index.html"), "<!doctype html><title>Lumi</title>");
+        var previousWebRoot = Environment.GetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT");
+        Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", webRoot);
+        var hasCertificates = false;
+        var calls = new List<string[]>();
+        var serve = new RemoteTailscaleServe(
+            (args, _) =>
+            {
+                calls.Add(args.ToArray());
+                return Task.FromResult(args[0] == "status"
+                    ? JsonSerializer.Serialize(new
+                    {
+                        BackendState = "Running",
+                        Self = new { DNSName = "desktop.example.ts.net." },
+                        CertDomains = hasCertificates ? new[] { "desktop.example.ts.net" } : []
+                    })
+                    : "{}");
+            },
+            async (args, ready, cancellationToken) =>
+            {
+                calls.Add(args.ToArray());
+                ready();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            },
+            isPortInUse: _ => false);
+        try
+        {
+            await RunAsync(async rig =>
+            {
+                var settings = rig.Main.SettingsVM;
+                await rig.Server.RefreshNetworkAddressesNowAsync();
+                var port = rig.Server.Port;
+                var http = $"http://100.64.0.10:{port}/app/";
+
+                settings.StartMobileAndroidSetupCommand.Execute(null);
+                Assert.Empty(calls);
+                Assert.StartsWith($"http://100.64.0.10:{port}/app/android.html?", settings.MobileSetupUrl);
+
+                settings.StartMobileWebSetupCommand.Execute(null);
+                Assert.True(settings.IsMobileSetupReady);
+                Assert.Equal(http, settings.MobileSetupQrValue);
+                Assert.NotNull(rig.Server.ActivePairingCode);
+                Assert.True(settings.NeedsTailscaleHttpsAdminEnable);
+                Assert.Single(calls);
+                Assert.False(rig.DataStore.Data.Settings.RemoteTailscaleHttpsEnabled);
+
+                hasCertificates = true;
+                settings.EnableTailscaleHttpsCommand.Execute(null);
+                await WaitAsync(() => settings.IsTailscaleHttpsManagedByLumi, "The private HTTPS link to be ready");
+                Assert.Equal($"https://desktop.example.ts.net:{(port == 8443 ? 9443 : 8443)}/app/", settings.MobileSetupQrValue);
+                Assert.Contains(http, rig.Server.WebAppAddresses);
+                Assert.True(rig.DataStore.Data.Settings.RemoteTailscaleHttpsEnabled);
+                Assert.Equal($"http://127.0.0.1:{port}", calls[^1][^1]);
+                Assert.DoesNotContain("--bg", calls[^1]);
+
+                var callCount = calls.Count;
+                settings.DisableTailscaleHttpsCommand.Execute(null);
+                Assert.Equal(callCount, calls.Count);
+                Assert.Equal(http, settings.MobileSetupQrValue);
+                Assert.True(settings.IsMobileSetupReady);
+                Assert.False(rig.DataStore.Data.Settings.RemoteTailscaleHttpsEnabled);
+            }, tailscaleAddressProvider: () => new HashSet<IPAddress> { IPAddress.Parse("100.64.0.10") },
+                tailscaleServe: serve);
         }
         finally
         {

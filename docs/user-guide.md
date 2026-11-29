@@ -1577,7 +1577,8 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   standard Web Push: encrypted so only that browser can read it, signed with a key the PC keeps,
   and delivered even with Lumi closed. Nothing runs on the phone meanwhile, and Lumi runs no
   server or account of its own. Browsers allow this only on secure (https) addresses, so it needs
-  the **Microsoft Dev Tunnel** connection (Tailscale and Wi-Fi addresses are plain http); on
+  either **Tailscale HTTPS** (opt-in from **Settings → Mobile → Web app** when using Tailscale) or
+  **Microsoft Dev Tunnel** (plain Wi-Fi addresses are http); on
   iPhone and iPad, Lumi must first be added to the Home Screen. **Settings → Notifications** says
   which applies. Turning notifications off forgets the browser on the PC. Some browsers accept a
   subscription but never deliver to it (Edge for Android currently does this); the test then
@@ -1614,6 +1615,20 @@ Dev Tunnel (Microsoft sign-in), and local Wi-Fi. They share one row on wider
 windows and all stack together on narrow windows. Each choice identifies its
 supported apps; Dev Tunnel explains the web-only restriction, and Retry appears
 only when a private tunnel actually needs attention.
+
+With **Tailscale → Web app**, scan the QR code or copy the link and pair right
+away. The default HTTP link travels inside Tailscale's encrypted connection;
+both devices need Tailscale. If Lumi finds a private HTTPS route already serving
+it, it uses that instead. Otherwise, the optional HTTPS section explains how to
+enable browser caching and push notifications. If needed, a tailnet admin enables
+**HTTPS Certificates** once in Tailscale DNS settings before you choose **Use HTTPS**.
+Lumi then runs a private Serve session on a separate port, without changing your
+existing routes or the Android app address. Switching origins requires pairing
+again in the browser; use the new link when adding Lumi to your Home Screen.
+
+**Local Wi-Fi → Web app** also works over HTTP. Unlike Tailscale, local Wi-Fi HTTP
+is unencrypted; only use it on a trusted network. Neither HTTP link supports
+browser push notifications or service-worker caching.
 
 Desktop setup is guided after selecting **Dev Tunnel**:
 
