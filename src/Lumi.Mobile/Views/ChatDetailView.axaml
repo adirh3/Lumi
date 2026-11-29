@@ -2494,6 +2494,7 @@
                           </StackPanel>
                           <Button x:Name="QueuedSteerNowButton" Grid.Column="3" Classes="queue-action queue-steer"
                                   behaviors:TouchScrollClickGuard.IsEnabled="True"
+                                  IsVisible="{Binding CanSteerNow}"
                                   Command="{Binding SteerNowCommand}"
                                   AutomationProperties.Name="{loc:Str QueuedSteerNow}"
                                   AutomationProperties.HelpText="{loc:Str QueuedSteerNowHelp}">

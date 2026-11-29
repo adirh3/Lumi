@@ -3647,7 +3647,6 @@
   "Remote_QueuedMessageGone": "Ce message en file a déjà été envoyé ou retiré.",
   "Remote_QueuedMessageNotEditable": "Ce message en file ne peut être modifié que sur cet ordinateur.",
   "Remote_QueuedMessageRemoved": "Message en file retiré.",
-  "Remote_QueuedMessageReturned": "Le message en file est revenu dans le brouillon.",
   "Remote_ModelPinned": "Modèle épinglé.",
   "Remote_ModelUnavailable": "Ce modèle n’est pas disponible sur cet ordinateur.",
   "Remote_ModelUnpinned": "Modèle désépinglé.",

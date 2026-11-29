@@ -167,7 +167,7 @@ public sealed class MobileLocalizationTests
                 ChatId = shell.Chat.ChatId,
                 IsBusy = true,
                 SupportsQueuedSends = true,
-                QueuedMessages = [new RemoteQueuedMessage { Id = Guid.NewGuid(), Text = text, CanEdit = true }]
+                QueuedMessages = [new RemoteQueuedMessage { Id = Guid.NewGuid(), Text = text, CanEdit = true, CanSteerNow = true }]
             });
             var view = new ChatDetailView { DataContext = shell };
             var window = new Window { Width = 360, Height = 780, Content = view };

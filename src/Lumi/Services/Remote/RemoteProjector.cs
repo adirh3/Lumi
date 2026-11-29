@@ -390,7 +390,8 @@ internal static class RemoteProjector
                     RemoteProtocol.MobileStatusValueLimit),
                 AttachmentCount = message.Attachments.Count
                                   + files.Count(file => !message.Attachments.Contains(file.Path, StringComparer.OrdinalIgnoreCase)),
-                CanEdit = CanEditQueuedMessage(message)
+                CanEdit = CanEditQueuedMessage(message),
+                CanSteerNow = message.RunOptions == ChatRunOptions.None
             });
         }
 
@@ -401,6 +402,7 @@ internal static class RemoteProjector
         => message.Attachments.Count == 0
            && message.ReplyTo is null
            && message.ReferencedChats is not { Count: > 0 }
+           && message.RunOptions == ChatRunOptions.None
            && message.Content.Length <= RemoteProtocol.MobileUserTextLimit;
 
     public static RemoteLibrary BuildLibrary(DataStore dataStore, bool catalogOnly = false)
@@ -2823,7 +2825,8 @@ internal static class RemoteProjector
                     Id = message.Id,
                     Text = BoundRequired(message.Text, RemoteProtocol.MobileStatusValueLimit),
                     AttachmentCount = Math.Max(0, message.AttachmentCount),
-                    CanEdit = message.CanEdit
+                    CanEdit = message.CanEdit,
+                    CanSteerNow = message.CanSteerNow
                 })
                 .ToList();
 

@@ -3647,7 +3647,6 @@
   "Remote_QueuedMessageGone": "Это сообщение из очереди уже отправлено или удалено.",
   "Remote_QueuedMessageNotEditable": "Это сообщение из очереди можно изменить только на этом компьютере.",
   "Remote_QueuedMessageRemoved": "Сообщение удалено из очереди.",
-  "Remote_QueuedMessageReturned": "Сообщение из очереди возвращено в черновик.",
   "Remote_ModelPinned": "Модель закреплена.",
   "Remote_ModelUnavailable": "Этот модель недоступен на этом компьютере.",
   "Remote_ModelUnpinned": "Модель откреплена.",

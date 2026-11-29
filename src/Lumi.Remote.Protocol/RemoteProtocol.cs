@@ -484,13 +484,18 @@ public static class RemoteProtocol
         public const string SendSteeredNow = "send_steered_now";
         /// <summary>Steers a queued message (<c>messageId</c>) into the running reply now.</summary>
         public const string SteerQueuedMessage = "steer_queued_message";
-        /// <summary>Takes a queued message (<c>messageId</c>) out of the queue without sending it.</summary>
+        /// <summary>
+        /// Takes a queued message (<c>messageId</c>) out of the queue without sending it. It succeeds
+        /// whenever the message has left the queue unsent, so asking again after a lost answer still
+        /// succeeds; it fails once the message has been sent.
+        /// </summary>
         public const string RemoveQueuedMessage = "remove_queued_message";
         /// <summary>
-        /// Takes a queued message (<c>messageId</c>) out of the queue and returns it whole in
-        /// <see cref="RemoteCommandResult.Text"/>, for the phone's composer.
+        /// Returns a queued message (<c>messageId</c>) whole in <see cref="RemoteCommandResult.Text"/>
+        /// and leaves it queued. Edit on the phone copies the message this way before
+        /// <see cref="RemoveQueuedMessage"/> takes it out, so a lost answer cannot lose it.
         /// </summary>
-        public const string EditQueuedMessage = "edit_queued_message";
+        public const string GetQueuedMessage = "get_queued_message";
         public const string EditMessage = "edit_message";
         public const string StopGeneration = "stop_generation";
         public const string RevokeDevice = "revoke_device";

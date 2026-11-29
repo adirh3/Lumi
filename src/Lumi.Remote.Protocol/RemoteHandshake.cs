@@ -216,10 +216,17 @@ public sealed class RemoteCommandResult
     public bool? HasUnreadMessages { get; set; }
     /// <summary>
     /// Text the command hands back to the phone: the whole queued message that
-    /// <see cref="RemoteProtocol.Actions.EditQueuedMessage"/> took out of the queue.
+    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }
+    /// <summary>
+    /// <see cref="RemoteProtocol.Actions.RemoveQueuedMessage"/> failed because the message has been
+    /// sent. A copy the phone holds for it then stays out of the draft; on any other failure the copy
+    /// goes back to the draft, so the message is never lost.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool QueuedMessageSent { get; set; }
 }
 
 /// <summary>Where an uploaded file landed on the PC, so a message can point Lumi at it.</summary>

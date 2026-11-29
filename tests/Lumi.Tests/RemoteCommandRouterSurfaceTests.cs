@@ -2451,6 +2451,48 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task MobileQueueKeepsItsStrategyAndQueuesARetriedRequestOnce() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var owner = rig.DetachedSurface;
+        MarkBusy(owner, rig.DetachedChat);
+        owner.IsBusy = true;
+        rig.DetachedChat.DraftRunOptions = ChatRunOptions.Autopilot;
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+        Task<RemoteCommandResult> QueueAsync() => router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.QueueMessage) { AuthenticatedDeviceId = "phone", RequestId = "queue-once" }
+                .With("chatId", rig.DetachedChat.Id.ToString())
+                .With("message", "carry on")
+                .With("runOptions", RemoteProtocol.RunOptions.Autopilot),
+            CancellationToken.None);
+
+        var queued = await QueueAsync();
+        Assert.True(queued.Ok, queued.Error);
+        var message = Assert.Single(owner.GetWaitingSends(rig.DetachedChat.Id));
+        Assert.Equal(ChatRunOptions.Autopilot, message.RunOptions);
+        // The strategy went with the message, as a phone send takes it, so the chat's draft no longer holds it.
+        Assert.Equal(ChatRunOptions.None, rig.DetachedChat.DraftRunOptions);
+
+        // The same request again, as after a lost answer the PC no longer remembers, queues nothing more.
+        var retried = await QueueAsync();
+        Assert.True(retried.Ok, retried.Error);
+        Assert.Equal(Loc.Remote_MessageAlreadyAccepted, retried.Message);
+        Assert.Same(message, Assert.Single(owner.GetWaitingSends(rig.DetachedChat.Id)));
+
+        // It waits for the reply, as on the PC: the phone offers neither Steer now nor Edit for it.
+        var row = Assert.Single(RemoteProjector.BuildStatus(rig.DataStore, owner, rig.DetachedChat).QueuedMessages!);
+        Assert.False(row.CanSteerNow);
+        Assert.False(row.CanEdit);
+        var steer = await router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SteerQueuedMessage)
+                .With("chatId", rig.DetachedChat.Id.ToString())
+                .With("messageId", message.Id.ToString()),
+            CancellationToken.None);
+        Assert.Equal(Loc.Get("Composer_RunWaitsForReply"), steer.Error);
+        Assert.Same(message, Assert.Single(owner.GetWaitingSends(rig.DetachedChat.Id)));
+    });
+
+    [Fact]
     public Task MobileSendNowReclaimsOnlyTheRequestedPendingSteer() => RunAsync(async () =>
     {
         using var rig = await DetachedRig.CreateAsync();
@@ -2527,17 +2569,19 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal(Loc.Remote_QueuedMessageRemoved, removed.Message);
         Assert.Equal(["one", "three", "with a file"], Queue());
         Assert.Equal([one, three, withFile], owner.GetWaitingSends(rig.DetachedChat.Id).Select(message => message.Id));
-        Assert.Equal(Loc.Remote_QueuedMessageGone, (await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, two)).Error);
+        // Asking again, as a phone does once its answer was lost, finds it already out of the queue.
+        Assert.True((await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, two)).Ok);
 
-        var notEditable = await ActAsync(RemoteProtocol.Actions.EditQueuedMessage, withFile);
+        var notEditable = await ActAsync(RemoteProtocol.Actions.GetQueuedMessage, withFile);
         Assert.False(notEditable.Ok);
         Assert.Equal(Loc.Remote_QueuedMessageNotEditable, notEditable.Error);
 
-        // The phone takes the message back into its own composer, not the PC's.
-        var edited = await ActAsync(RemoteProtocol.Actions.EditQueuedMessage, three);
-        Assert.True(edited.Ok, edited.Error);
-        Assert.Equal(Loc.Remote_QueuedMessageReturned, edited.Message);
-        Assert.Equal("three", edited.Text);
+        // Edit copies the message to the phone and leaves it queued until the phone asks to take it out.
+        var copied = await ActAsync(RemoteProtocol.Actions.GetQueuedMessage, three);
+        Assert.True(copied.Ok, copied.Error);
+        Assert.Equal("three", copied.Text);
+        Assert.Equal(["one", "three", "with a file"], Queue());
+        Assert.True((await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, three)).Ok);
         Assert.Equal(["one", "with a file"], Queue());
         Assert.True(string.IsNullOrEmpty(owner.PromptText));
 
@@ -2546,6 +2590,12 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal(Loc.Remote_MessageSteered, steered.Message);
         Assert.Equal(["with a file"], Queue());
         Assert.Contains(rig.DetachedChat.Messages, message => message.Id == one);
+
+        // A message that has been sent can no longer be taken out, and the PC says why.
+        var sent = await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, one);
+        Assert.False(sent.Ok);
+        Assert.True(sent.QueuedMessageSent);
+        Assert.False((await ActAsync(RemoteProtocol.Actions.GetQueuedMessage, one)).Ok);
 
         var withoutId = await router.ExecuteAsync(
             new RemoteCommand(RemoteProtocol.Actions.RemoveQueuedMessage).With("chatId", chatId),
@@ -2590,14 +2640,16 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.True(removed.Ok, removed.Error);
         Assert.Equal([first.Id, withFile.Id], Queue());
 
-        Assert.Equal(Loc.Remote_QueuedMessageNotEditable, (await ActAsync(RemoteProtocol.Actions.EditQueuedMessage, withFile.Id)).Error);
-        var edited = await ActAsync(RemoteProtocol.Actions.EditQueuedMessage, first.Id);
-        Assert.True(edited.Ok, edited.Error);
-        Assert.Equal("first", edited.Text);
+        Assert.Equal(Loc.Remote_QueuedMessageNotEditable, (await ActAsync(RemoteProtocol.Actions.GetQueuedMessage, withFile.Id)).Error);
+        var copied = await ActAsync(RemoteProtocol.Actions.GetQueuedMessage, first.Id);
+        Assert.True(copied.Ok, copied.Error);
+        Assert.Equal("first", copied.Text);
+        Assert.Equal([first.Id, withFile.Id], Queue());
+        Assert.True((await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, first.Id)).Ok);
         Assert.Equal([withFile.Id], Queue());
 
         var unknown = Guid.NewGuid();
-        Assert.Equal(Loc.Remote_QueuedMessageGone, (await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, unknown)).Error);
+        Assert.Equal(Loc.Remote_QueuedMessageGone, (await ActAsync(RemoteProtocol.Actions.GetQueuedMessage, unknown)).Error);
         Assert.Equal(Loc.Remote_QueuedMessageGone, (await ActAsync(RemoteProtocol.Actions.SteerQueuedMessage, unknown)).Error);
 
         Assert.True((await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, withFile.Id)).Ok);

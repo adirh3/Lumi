@@ -70,7 +70,7 @@ public sealed class RemoteChatStatus
     public bool SupportsQueuedSends { get; set; }
     /// <summary>
     /// The queued messages, oldest first, which the phone can steer now, edit or remove by id
-    /// (<see cref="RemoteProtocol.Actions.SteerQueuedMessage"/>, <see cref="RemoteProtocol.Actions.EditQueuedMessage"/>,
+    /// (<see cref="RemoteProtocol.Actions.SteerQueuedMessage"/>, <see cref="RemoteProtocol.Actions.GetQueuedMessage"/>,
     /// <see cref="RemoteProtocol.Actions.RemoveQueuedMessage"/>). Null when nothing is queued.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -158,10 +158,17 @@ public sealed class RemoteQueuedMessage
 
     /// <summary>
     /// The phone's composer can take the whole message back to change it. False for a message
-    /// that carries what the phone's composer cannot, such as a reply to another message.
+    /// that carries what the phone's composer cannot, such as a reply to another message or a strategy.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanEdit { get; set; }
+
+    /// <summary>
+    /// Steer now can send it into the running reply. False for a message with a strategy, which
+    /// waits for the reply to finish, as on the PC.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanSteerNow { get; set; }
 }
 
 public sealed class RemoteConnectionStatus

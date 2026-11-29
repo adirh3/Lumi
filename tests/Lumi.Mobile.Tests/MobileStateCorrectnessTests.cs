@@ -1768,44 +1768,46 @@ public sealed class MobileStateCorrectnessTests
     {
         const string gone = "That queued message was already sent or removed.";
         var sink = new ScriptedCommandSink(
-            new RemoteCommandResult { Error = "connection lost", IsOutcomeUnknown = true },
             new RemoteCommandResult { Ok = true, Text = "ask this next" },
             new RemoteCommandResult { Error = "connection lost", IsOutcomeUnknown = true },
-            new RemoteCommandResult { Ok = false, Error = gone });
+            // The PC took the message out, then forgot that answer (it expired, or the PC restarted).
+            new RemoteCommandResult { Ok = true },
+            new RemoteCommandResult { Ok = true, Text = "already on its way" },
+            new RemoteCommandResult { Ok = false, Error = gone, QueuedMessageSent = true });
         var chat = new MobileChatViewModel(sink);
         var chatId = Guid.NewGuid();
         chat.Reset(chatId, "Queue");
-        var (returned, expired) = (Guid.NewGuid(), Guid.NewGuid());
-        ApplyQueue(returned, expired);
+        var (returned, sent) = (Guid.NewGuid(), Guid.NewGuid());
+        ApplyQueue(returned, sent);
         var returnedRow = chat.QueuedMessages.Single(item => item.Id == returned);
-        var expiredRow = chat.QueuedMessages.Single(item => item.Id == expired);
+        var sentRow = chat.QueuedMessages.Single(item => item.Id == sent);
         chat.PromptText = "typed meanwhile";
 
-        // The PC took the message out of its queue but its answer never arrived, so the row stays:
-        // the PC now holds the message's text only in that answer.
+        // Edit copies the whole message before asking the PC to take it out. That answer never arrived,
+        // so the row keeps the copy and stays, even once the PC no longer lists the message.
         await returnedRow.EditCommand.ExecuteAsync(null);
         Assert.Equal("connection lost", chat.ErrorText);
-        ApplyQueue(expired);
+        Assert.Equal("typed meanwhile", chat.PromptText);
+        ApplyQueue(sent);
         Assert.Contains(returnedRow, chat.QueuedMessages);
 
-        // Asking again with the same request gets the PC's first answer, which brings the text back.
+        // Asking again repeats that removal, and the copy comes back although the PC has no answer to repeat.
         await returnedRow.EditCommand.ExecuteAsync(null);
-        Assert.Equal(sink.Commands[0].RequestId, sink.Commands[1].RequestId);
-        Assert.Equal(returned.ToString(), sink.Commands[1].Get("messageId"));
+        Assert.Equal(
+            [RemoteProtocol.Actions.GetQueuedMessage, RemoteProtocol.Actions.RemoveQueuedMessage, RemoteProtocol.Actions.RemoveQueuedMessage],
+            sink.Commands.Select(command => command.Action));
+        Assert.Equal(sink.Commands[1].RequestId, sink.Commands[2].RequestId);
+        Assert.NotEqual(sink.Commands[0].RequestId, sink.Commands[1].RequestId);
+        Assert.Equal(returned.ToString(), sink.Commands[2].Get("messageId"));
         Assert.Equal("ask this next\n\ntyped meanwhile", chat.PromptText);
         Assert.Null(chat.ErrorText);
-        Assert.Same(expiredRow, Assert.Single(chat.QueuedMessages));
+        Assert.Same(sentRow, Assert.Single(chat.QueuedMessages));
 
-        // Once the PC answers that it no longer has the message, the row kept for it goes too.
-        await expiredRow.EditCommand.ExecuteAsync(null);
-        ApplyQueue();
-        Assert.Same(expiredRow, Assert.Single(chat.QueuedMessages));
-        await expiredRow.EditCommand.ExecuteAsync(null);
-        Assert.Equal(sink.Commands[2].RequestId, sink.Commands[3].RequestId);
+        // A message the PC sent before it could be taken out leaves no copy in the draft.
+        await sentRow.EditCommand.ExecuteAsync(null);
         Assert.Empty(chat.QueuedMessages);
         Assert.Equal(gone, chat.ErrorText);
         Assert.Equal("ask this next\n\ntyped meanwhile", chat.PromptText);
-        Assert.All(sink.Commands, command => Assert.Equal(RemoteProtocol.Actions.EditQueuedMessage, command.Action));
 
         void ApplyQueue(params Guid[] ids) => chat.ApplyStatus(new RemoteChatStatus
         {
@@ -1813,7 +1815,7 @@ public sealed class MobileStateCorrectnessTests
             IsBusy = true,
             SupportsQueuedSends = true,
             QueuedMessages = ids.Length > 0
-                ? ids.Select(id => new RemoteQueuedMessage { Id = id, Text = $"message {id}", CanEdit = true }).ToList()
+                ? ids.Select(id => new RemoteQueuedMessage { Id = id, Text = $"message {id}", CanEdit = true, CanSteerNow = true }).ToList()
                 : null
         });
     }
@@ -1821,7 +1823,7 @@ public sealed class MobileStateCorrectnessTests
     [Fact]
     public async Task QueuedEditWithALostAnswerSurvivesChatSwitchAndRetriesOnlyInItsChat()
     {
-        var sink = new SequencedCommandSink(2);
+        var sink = new SequencedCommandSink(3);
         var chat = new MobileChatViewModel(sink);
         var queuedChatId = Guid.NewGuid();
         var otherChatId = Guid.NewGuid();
@@ -1831,7 +1833,7 @@ public sealed class MobileStateCorrectnessTests
         {
             ChatId = queuedChatId,
             SupportsQueuedSends = true,
-            QueuedMessages = [new RemoteQueuedMessage { Id = messageId, Text = "queued draft", CanEdit = true }]
+            QueuedMessages = [new RemoteQueuedMessage { Id = messageId, Text = "queued draft", CanEdit = true, CanSteerNow = true }]
         });
         var row = Assert.Single(chat.QueuedMessages);
         chat.PromptText = "newer draft";
@@ -1839,10 +1841,13 @@ public sealed class MobileStateCorrectnessTests
         chat.Attachments.Add(file);
 
         var edit = row.EditCommand.ExecuteAsync(null);
-        var original = await sink.WaitForCommandAsync(0);
+        Assert.Equal(RemoteProtocol.Actions.GetQueuedMessage, (await sink.WaitForCommandAsync(0)).Action);
+        sink.Complete(0, new RemoteCommandResult { Ok = true, Text = "queued draft" });
+        var original = await sink.WaitForCommandAsync(1);
+        Assert.Equal(RemoteProtocol.Actions.RemoveQueuedMessage, original.Action);
         chat.Reset(otherChatId, "Other");
         chat.ApplyStatus(new RemoteChatStatus { ChatId = otherChatId, SupportsQueuedSends = true });
-        sink.Complete(0, new RemoteCommandResult { Error = "connection lost", IsOutcomeUnknown = true });
+        sink.Complete(1, new RemoteCommandResult { Error = "connection lost", IsOutcomeUnknown = true });
         await edit;
         Assert.Empty(chat.QueuedMessages);
         Assert.Empty(chat.PromptText);
@@ -1856,13 +1861,14 @@ public sealed class MobileStateCorrectnessTests
         Assert.False(row.SteerNowCommand.CanExecute(null));
 
         var retry = row.EditCommand.ExecuteAsync(null);
-        var repeated = await sink.WaitForCommandAsync(1);
+        var repeated = await sink.WaitForCommandAsync(2);
+        Assert.Equal(RemoteProtocol.Actions.RemoveQueuedMessage, repeated.Action);
         Assert.Equal(original.RequestId, repeated.RequestId);
         Assert.Equal(queuedChatId.ToString(), repeated.Get("chatId"));
         Assert.Equal(messageId.ToString(), repeated.Get("messageId"));
         chat.Reset(otherChatId, "Other");
         chat.PromptText = "unrelated draft";
-        sink.Complete(1, new RemoteCommandResult { Ok = true, Text = "queued draft" });
+        sink.Complete(2, new RemoteCommandResult { Ok = true });
         await retry;
         Assert.Equal("unrelated draft", chat.PromptText);
         Assert.Empty(chat.QueuedMessages);
@@ -1877,11 +1883,9 @@ public sealed class MobileStateCorrectnessTests
     [Fact]
     public async Task QueuedEditRetryIsClearedWhenTheConnectedPcChanges()
     {
-        var sink = new ScriptedCommandSink(new RemoteCommandResult
-        {
-            Error = "connection lost",
-            IsOutcomeUnknown = true
-        });
+        var sink = new ScriptedCommandSink(
+            new RemoteCommandResult { Ok = true, Text = "old PC" },
+            new RemoteCommandResult { Error = "connection lost", IsOutcomeUnknown = true });
         var chat = new MobileChatViewModel(sink);
         var chatId = Guid.NewGuid();
         chat.Reset(chatId, "Old PC");

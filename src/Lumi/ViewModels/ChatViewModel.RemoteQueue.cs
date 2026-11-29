@@ -19,16 +19,20 @@ public partial class ChatViewModel
     internal bool CanQueueExternalMessage(Chat chat) =>
         !chat.IsPaused && IsChatRuntimeActive(chat.Id) && !CanStartTurnOnReadySession(chat);
 
-    /// <summary>Adds a phone message to the queue without consuming the desktop draft.</summary>
+    /// <summary>
+    /// Adds a phone message to the queue without consuming the desktop draft. A strategy the phone
+    /// chose from the chat's draft goes with the message and leaves the draft, as a phone send does.
+    /// </summary>
     internal bool QueueExternalMessage(
         Chat chat,
         string prompt,
         string author,
-        string? remoteRequestId = null)
+        string? remoteRequestId = null,
+        ChatRunOptions runOptions = ChatRunOptions.None)
     {
         ArgumentNullException.ThrowIfNull(chat);
         if (BlockSendForByokOnly(chat, ResolveSelectedModelForChat(chat), prompt, consumeComposerPrompt: false)
-            || BuildQueuedSend(chat, prompt, author, explicitAttachmentPaths: []) is not { } message)
+            || BuildQueuedSend(chat, prompt, author, explicitAttachmentPaths: [], runOptions) is not { } message)
         {
             return false;
         }
@@ -37,6 +41,8 @@ public partial class ChatViewModel
         if (!_waitingSends.TryGetValue(chat.Id, out var waiting))
             _waitingSends[chat.Id] = waiting = [];
         waiting.Add(message);
+        if (runOptions != ChatRunOptions.None && chat.DraftRunOptions == runOptions)
+            SetPersistedDraftRunOptions(chat, ChatRunOptions.None);
         SyncQueuedSends();
         return true;
     }

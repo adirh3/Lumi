@@ -635,8 +635,8 @@ public class RemoteClientEndToEndTests
             Chats = OneChatPage(new RemoteChat { Id = chatId, Title = "Queue" })
         };
         desktop.Transcript = new RemoteTranscript { ChatId = chatId, Title = "Queue", Revision = 1 };
-        // Edit takes the message out of the PC's queue and returns its text with the answer.
-        desktop.CommandResultFactory = command => command?.Action == RemoteProtocol.Actions.EditQueuedMessage
+        // Edit copies the whole message from the PC before asking the PC to take it out of the queue.
+        desktop.CommandResultFactory = command => command?.Action == RemoteProtocol.Actions.GetQueuedMessage
             ? new RemoteCommandResult { Ok = true, ChatId = chatId, Text = "ask this next" }
             : new RemoteCommandResult { Ok = true, Message = "ok" };
         desktop.Start();
@@ -671,7 +671,7 @@ public class RemoteClientEndToEndTests
 
         await PushQueueAsync(
         [
-            new RemoteQueuedMessage { Id = firstId, Text = "ask this next", CanEdit = true },
+            new RemoteQueuedMessage { Id = firstId, Text = "ask this next", CanEdit = true, CanSteerNow = true },
             new RemoteQueuedMessage { Id = secondId, Text = "and then this", AttachmentCount = 1 }
         ]);
         Assert.Collection(
@@ -687,6 +687,7 @@ public class RemoteClientEndToEndTests
                 Assert.Equal(2, second.Position);
                 Assert.True(second.HasAttachments);
                 Assert.False(second.EditCommand.CanExecute(null));
+                Assert.False(second.SteerNowCommand.CanExecute(null));
             });
         Assert.Equal("2", chat.QueuedMessagesCountText);
         Assert.Empty(chat.Turns);
@@ -697,11 +698,12 @@ public class RemoteClientEndToEndTests
 
         chat.PromptText = "typed meanwhile";
         await chat.QueuedMessages[0].EditCommand.ExecuteAsync(null);
-        AssertTargets(LastCommand(RemoteProtocol.Actions.EditQueuedMessage), firstId);
+        AssertTargets(LastCommand(RemoteProtocol.Actions.GetQueuedMessage), firstId);
+        AssertTargets(LastCommand(RemoteProtocol.Actions.RemoveQueuedMessage), firstId);
         Assert.Empty(chat.QueuedMessages);
         Assert.Equal("ask this next\n\ntyped meanwhile", chat.PromptText);
 
-        await PushQueueAsync([new RemoteQueuedMessage { Id = thirdId, Text = "steer this in" }]);
+        await PushQueueAsync([new RemoteQueuedMessage { Id = thirdId, Text = "steer this in", CanSteerNow = true }]);
         await Assert.Single(chat.QueuedMessages).SteerNowCommand.ExecuteAsync(null);
         AssertTargets(LastCommand(RemoteProtocol.Actions.SteerQueuedMessage), thirdId);
         Assert.Empty(chat.QueuedMessages);
