@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Lumi.Mobile.ViewModels;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.Services;
@@ -11,6 +12,23 @@ public interface IMobileSettingsStore
 
     void Save(MobileConnectionSettings settings);
 }
+
+internal interface IMobileResumeStore
+{
+    MobileResumeState? LoadResume(string pairingToken);
+    bool SaveResume(string pairingToken, MobileResumeState state);
+}
+
+internal sealed record MobileResumeState(
+    MobilePage Page,
+    LibraryScope LibraryScope,
+    SettingsSection SettingsSection,
+    bool IsChatListOpen,
+    Guid ChatId,
+    string Draft,
+    MobileResumePosition? Position);
+
+internal sealed record MobileResumePosition(int EndMessageIndex, bool WasLatestWindow, double Offset);
 
 /// <summary>What the phone remembers between launches.</summary>
 public sealed class MobileConnectionSettings
@@ -60,6 +78,7 @@ public sealed class MobileConnectionSettings
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(MobileConnectionSettings))]
+[JsonSerializable(typeof(MobileResumeState))]
 internal sealed partial class MobileSettingsJsonContext : JsonSerializerContext;
 
 /// <summary>

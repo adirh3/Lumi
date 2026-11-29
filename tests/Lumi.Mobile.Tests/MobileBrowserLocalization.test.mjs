@@ -14,17 +14,18 @@ const readCatalog = xml => new Map([...xml.matchAll(
     /<data name="([^"]+)"[^>]*>\s*<value>([\s\S]*?)<\/value>\s*<\/data>/g)]
     .map(match => [match[1], decode(match[2])]));
 
-async function page({ savedLanguage, browserLanguage = 'en-US', blockedStorage = false, failedFetch = false } = {}) {
+async function page({ savedLanguage, savedTheme, browserLanguage = 'en-US', blockedStorage = false, failedFetch = false } = {}) {
     const nodes = [
         { dataset: { lumiString: 'WebOpening' }, textContent: 'Opening Lumi...' },
         { dataset: { lumiString: 'TryAgain' }, textContent: 'Try again' },
         { dataset: { lumiString: 'AndroidInstallTitle' }, textContent: 'Install Lumi for Android' }
     ];
     const manifest = { href: './manifest.webmanifest', setAttribute(_name, value) { this.href = value; } };
+    const themeColor = {};
     const document = {
-        baseURI: 'https://lumi.test/app/index.html', documentElement: {},
-        querySelectorAll: () => nodes,
-        querySelector: () => manifest
+        baseURI: 'https://lumi.test/app/index.html', documentElement: { dataset: {} },
+        querySelectorAll: selector => selector.startsWith('meta') ? [themeColor] : nodes,
+        querySelector: selector => selector.startsWith('meta') ? themeColor : manifest
     };
     const requests = [];
     const context = vm.createContext({
@@ -36,8 +37,8 @@ async function page({ savedLanguage, browserLanguage = 'en-US', blockedStorage =
             return {
                 getItem(key) {
                     assert.equal(key, 'lumi.mobile.connection.v1');
-                    return savedLanguage === undefined ? null
-                        : JSON.stringify({ language: savedLanguage, token: 'never-exposed' });
+                    return savedLanguage === undefined && savedTheme === undefined ? null
+                        : JSON.stringify({ language: savedLanguage, theme: savedTheme, token: 'never-exposed' });
                 }
             };
         },
@@ -59,8 +60,19 @@ async function page({ savedLanguage, browserLanguage = 'en-US', blockedStorage =
     });
     vm.runInContext(webSource('localization.js'), context);
     await context.lumiLocalization.ready;
-    return { context, localization: context.lumiLocalization, document, nodes, manifest, requests };
+    return { context, localization: context.lumiLocalization, document, nodes, manifest, requests, themeColor };
 }
+
+test('a saved theme colours startup and Android chrome even before a locale download succeeds', async () => {
+    for (const [savedTheme, dataset, color] of [
+        ['Dark', 'dark', '#18181b'], ['Light', 'light', '#f5f5f7']
+    ]) {
+        const app = await page({ savedTheme, failedFetch: true });
+        assert.equal(app.localization.theme, savedTheme);
+        assert.equal(app.document.documentElement.dataset.lumiTheme, dataset);
+        assert.equal(app.themeColor.content, color);
+    }
+});
 
 test('saved Hebrew is applied to startup, installation and manifest without changing saved connection data', async () => {
     const app = await page({ savedLanguage: 'he', browserLanguage: 'en-US' });

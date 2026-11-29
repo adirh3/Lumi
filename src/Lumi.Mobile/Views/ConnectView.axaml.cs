@@ -14,19 +14,35 @@ public partial class ConnectView : UserControl
     private ConnectViewModel? _viewModel;
     private bool _isAttached;
     private MobileEntrance? _stepEntrance;
+    private bool _initialized;
 
-    public ConnectView()
+    public ConnectView() : this(deferContent: OperatingSystem.IsBrowser()) { }
+
+    internal ConnectView(bool deferContent)
     {
-        InitializeComponent();
+        if (!deferContent)
+            InitializeContent();
         DataContextChanged += OnDataContextChanged;
     }
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+    internal void EnsureInitialized()
+    {
+        if (!_initialized)
+            InitializeContent();
+    }
+
+    private void InitializeContent()
+    {
+        _initialized = true;
+        AvaloniaXamlLoader.Load(this);
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _isAttached = true;
+        if (!_initialized && IsEffectivelyVisible)
+            InitializeContent();
         AttachViewModel();
     }
 

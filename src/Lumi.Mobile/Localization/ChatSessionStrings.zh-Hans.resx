@@ -209,7 +209,7 @@
   <data name="Refresh" xml:space="preserve"><value>刷新</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>连接活动</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>浏览器登录</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>登录过期时，请通过浏览器重新加载。配对会保留；未发送的文本不会保留。</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>重新加载网页应用以修复缓存。配对不会解除。</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>重新加载网页应用</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>断开与此计算机的连接</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>聊天和文件保留在计算机上。</value></data>
@@ -297,8 +297,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>正在应用更新</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>更新未能完成</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>经过验证的应用下载期间，你可以继续使用 Lumi。</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>工作安全时，Lumi 会自动更新。也可在下载和操作完成后选择“立即更新”。</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>更新会重新打开 Lumi。所有页面中未发送的草稿、问题回答和未保存的编辑都会丢弃。配对和已保存聊天会保留。</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>重启 Lumi 以应用更新。选择“立即更新”前，请关闭其他打开的 Lumi 窗口。</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>更新会重新打开 Lumi。如果浏览器存储可用，配对和当前消息草稿将保留。附件、问题回答和其他未保存的编辑可能会丢失。</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>更新并放弃未保存内容</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>正在使用新版本重新打开 Lumi。配对会保留。</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>当前应用和配对已保留。连接后可重试。</value></data>
@@ -571,7 +571,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>Lumi 网页应用</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>下载超过浏览器限制。</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>Lumi 网页版只能连接提供此应用的计算机。</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Microsoft 登录需要处理。请使用隧道所有者账户重新登录。Lumi 配对会保留；重新加载前请复制未发送的草稿。也可在设置中选择重新加载网页应用。</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>请使用隧道所有者的 Microsoft 帐户登录以重新连接。Lumi 配对会保留。</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>添加到 Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>该文件过大，此手机无法发送。</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>无法添加该文件作为附件。</value></data>

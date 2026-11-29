@@ -18,10 +18,34 @@ public partial class LibraryView : UserControl
     private MobileEntrance? _listEntrance;
     private MobileEntrance? _editorEntrance;
     private bool _attached;
+    private bool _initialized;
 
-    public LibraryView() => InitializeComponent();
+    public LibraryView() : this(deferContent: OperatingSystem.IsBrowser()) { }
 
-    private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
+    internal LibraryView(bool deferContent)
+    {
+        if (!deferContent)
+            InitializeContent();
+    }
+
+    internal void EnsureInitialized()
+    {
+        if (!_initialized)
+            InitializeContent();
+    }
+
+    private void InitializeContent()
+    {
+        _initialized = true;
+        AvaloniaXamlLoader.Load(this);
+        ApplyPaneLayout();
+    }
+
+    private void InitializeVisibleContent()
+    {
+        if (!_initialized && (_shell?.IsLibraryPage == true || (_shell is null && IsEffectivelyVisible)))
+            InitializeContent();
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -29,6 +53,7 @@ public partial class LibraryView : UserControl
         _attached = true;
         AttachViewModel();
         AttachShell();
+        InitializeVisibleContent();
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -87,6 +112,8 @@ public partial class LibraryView : UserControl
 
     private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MobileShellViewModel.IsLibraryPage))
+            InitializeVisibleContent();
         if (e.PropertyName is nameof(MobileShellViewModel.IsTwoPane)
             or nameof(MobileShellViewModel.ListPaneWidth))
             ApplyPaneLayout();
@@ -94,7 +121,7 @@ public partial class LibraryView : UserControl
 
     private void ApplyPaneLayout()
     {
-        if (this.FindControl<ListDetailPanel>("LibraryPanes") is not { } panes)
+        if (!_initialized || this.FindControl<ListDetailPanel>("LibraryPanes") is not { } panes)
             return;
 
         panes.IsTwoPane = _shell?.IsTwoPane ?? false;

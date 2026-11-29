@@ -623,7 +623,6 @@ public sealed class MobileFilePreviewTests
         Assert.True(shell.IsFilePreviewCoveringChat);
         Assert.False(shell.IsFilePreviewBeside);
         Assert.False(shell.CanDragDrawer, "a swipe across a file must not pull the chat list over it");
-        Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
         Assert.True(shell.CanGoBack);
 
         shell.GoBackCommand.Execute(null);

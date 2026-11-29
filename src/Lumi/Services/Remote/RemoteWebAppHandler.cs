@@ -1,4 +1,5 @@
 using Lumi.Localization;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.Services.Remote;
 
@@ -103,6 +104,8 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             ("Cache-Control", isRecovery ? "no-store" : asset.CacheControl),
             ("ETag", asset.ETag),
             ("Vary", "Accept-Encoding"));
+        if (relative == "index.html")
+            headers[RemoteProtocol.ServerResponseHeader] = RemoteProtocol.ServerResponseValue;
         if (relative == "html-preview.html")
         {
             // Only this empty renderer shell can run a file's scripts, always in an opaque sandbox.
@@ -117,6 +120,18 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             headers["Cross-Origin-Opener-Policy"] = "same-origin";
             headers["Cross-Origin-Embedder-Policy"] = "require-corp";
             headers["Cache-Control"] = "public, max-age=31536000, immutable";
+        }
+        else if (relative == "index.html" && assets.HasRenderWorker)
+        {
+            headers["Vary"] = "Accept-Encoding, User-Agent";
+            if (context.Request.Header("User-Agent") is { } agent
+                && agent.Contains("Chrome/", StringComparison.Ordinal)
+                && (agent.Contains("Android", StringComparison.Ordinal)
+                    || agent.Contains("X11; Linux", StringComparison.Ordinal)))
+            {
+                headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+            }
         }
         if (asset.ContentEncoding is { Length: > 0 } encoding)
             headers["Content-Encoding"] = encoding;
