@@ -136,16 +136,17 @@ public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
                 await Settle();
                 AssertFillsClient(window, hwnd);
 
+                var dpi = fractional ? await PrepareFractionalDpiAsync(hwnd) : nativeDpi;
                 Assert.True(GetWindowRect(hwnd, out var frame));
-                Assert.True(GetClientRect(hwnd, out var client));
-                // Select a fractional DPI that exposes truncation at the actual maximized size,
-                // rather than resizing a maximized HWND and depending on the monitor's limits.
-                var dpi = fractional ? FractionalDpiFor(client) : nativeDpi;
                 other.Show();
                 var otherHwnd = other.TryGetPlatformHandle()!.Handle;
                 Assert.True(SetWindowPos(otherHwnd, 0, 0, 0, 0, 0, 0x13)); // Top, without activation, movement or resize.
+                if (GetForegroundWindow() == hwnd)
+                    other.Activate();
+                await Settle();
                 Assert.True(IsAbove(otherHwnd, hwnd));
                 var activeWindow = GetForegroundWindow();
+                Assert.NotEqual(hwnd, activeWindow);
                 var restoreBounds = NormalPlacement(hwnd);
                 ChangeDpiWithoutMoving(hwnd, dpi);
                 var restoreAfterNativeDpi = NormalPlacement(hwnd);
@@ -173,16 +174,36 @@ public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
     private const uint WM_SIZE = 0x0005;
     private const int SIZE_MAXIMIZED = 2;
 
-    private static uint FractionalDpiFor(Rect client)
+    private static async Task<uint> PrepareFractionalDpiAsync(nint hwnd)
     {
-        return (uint)Enumerable.Range(120, 144)
+        Assert.True(GetClientRect(hwnd, out var client));
+        var dpi = Enumerable.Range(120, 144)
             .OrderBy(dpi => Math.Abs(dpi - 168))
-            .FirstOrDefault(dpi =>
-            {
-                var scale = dpi / 96d;
-                return (int)(client.Right / scale * scale) < client.Right
-                    || (int)(client.Bottom / scale * scale) < client.Bottom;
-            }, 168);
+            .Select(dpi => (uint)dpi)
+            .FirstOrDefault(dpi => LosesPixel(client.Right, dpi) || LosesPixel(client.Bottom, dpi));
+        if (dpi == 0)
+        {
+            dpi = 168;
+            var width = Enumerable.Range(1, client.Right - 1).Last(width => LosesPixel(width, dpi));
+            Assert.True(GetWindowRect(hwnd, out var frame));
+            // Only when needed, shrink the maximized frame without the WM_WINDOWPOSCHANGING size clamp.
+            const uint keepPlacementWithoutSizeClamp = 0x0416;
+            Assert.True(SetWindowPos(hwnd, 0, 0, 0, frame.Right - frame.Left + width - client.Right,
+                frame.Bottom - frame.Top, keepPlacementWithoutSizeClamp));
+            await Settle();
+            Assert.True(GetClientRect(hwnd, out client));
+            Assert.Equal(width, client.Right);
+        }
+
+        Assert.True(LosesPixel(client.Right, dpi) || LosesPixel(client.Bottom, dpi),
+            $"Expected the uncorrected conversion at {dpi} DPI to truncate a pixel from {client}.");
+        return dpi;
+
+        static bool LosesPixel(int pixels, uint dpi)
+        {
+            var scale = dpi / 96d;
+            return (int)(pixels / scale * scale) < pixels;
+        }
     }
 
     private static async Task Settle() =>
