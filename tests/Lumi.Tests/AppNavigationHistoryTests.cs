@@ -305,8 +305,10 @@ public sealed class AppNavigationHistoryTests
     [Fact]
     public Task Library_RestoresCollectionFiltersAndThePreview() => Run(async (vm, data) =>
     {
+        // Library search includes the full path, so keep the host's temp directory name out of the fixture.
+        var attachmentRoot = Path.GetPathRoot(Path.GetTempPath())!;
         data.Chats[0].Messages[0].Attachments =
-            [Path.Combine(Path.GetTempPath(), "navigation-photo.png"), Path.Combine(Path.GetTempPath(), "navigation-report.pdf")];
+            [Path.Combine(attachmentRoot, "navigation-photo.png"), Path.Combine(attachmentRoot, "navigation-report.pdf")];
         await vm.LibraryVM.EnsureLoadedAsync();
         vm.SelectedNavIndex = MainViewModel.LibraryNavIndex;
         await Settle();

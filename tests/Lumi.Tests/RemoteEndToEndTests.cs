@@ -859,18 +859,20 @@ public sealed class RemoteEndToEndTests
         await shell.RefreshTranscriptAsync();
         Assert.True(chat.HasUnreadMessages);
 
-        shell.OpenChatActionsCommand.Execute(row);
+        shell.OpenChatActionsCommand.Execute(Assert.IsType<ChatListItemViewModel>(shell.ChatList.FindChat(chat.Id)));
         await shell.SetActionChatReadStateCommand.ExecuteAsync(null);
-        await WaitAsync(() => !row.HasUnreadMessages && shell.Chat.HasUnreadMessages == false,
+        Assert.Null(shell.ChatActionError);
+        Assert.False(chat.HasUnreadMessages);
+        await WaitAsync(() => shell.ChatList.FindChat(chat.Id)?.HasUnreadMessages == false && shell.Chat.HasUnreadMessages == false,
             "the explicit read action to reach the phone");
         Assert.Empty(rig.Main.UnreadChats);
 
-        shell.OpenChatActionsCommand.Execute(row);
+        shell.OpenChatActionsCommand.Execute(Assert.IsType<ChatListItemViewModel>(shell.ChatList.FindChat(chat.Id)));
         await shell.SetActionChatReadStateCommand.ExecuteAsync(null);
-        await WaitAsync(() => row.HasUnreadMessages && chat.HasUnreadMessages,
+        await WaitAsync(() => shell.ChatList.FindChat(chat.Id)?.HasUnreadMessages == true && chat.HasUnreadMessages,
             "the drawer action to mark the chat unread");
-        shell.ChatList.OpenChatCommand.Execute(row);
-        await WaitAsync(() => !chat.HasUnreadMessages && !row.HasUnreadMessages,
+        shell.ChatList.OpenChatCommand.Execute(Assert.IsType<ChatListItemViewModel>(shell.ChatList.FindChat(chat.Id)));
+        await WaitAsync(() => !chat.HasUnreadMessages && shell.ChatList.FindChat(chat.Id)?.HasUnreadMessages == false,
             "intentionally reopening the chat to acknowledge its mark");
         Assert.Empty(rig.Main.UnreadChats);
     }, seed: data => data.Chats.Add(new Chat { Title = "Read later" }));
