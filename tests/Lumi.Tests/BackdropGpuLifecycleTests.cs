@@ -40,14 +40,14 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
             try
             {
                 window.Show();
-                if (await probe.FirstFrame.Task.WaitAsync(timeout.Token) is not { } center)
+                if (await probe.FirstFrame.Task.WaitAsync(timeout.Token) is not { } sample)
                 {
                     renderedInSoftware = true;
                     return;
                 }
 
-                Assert.True(FrostProbe.IsFrosted(center),
-                    $"The GPU frame did not blur the red/blue stripes beneath the glass (center pixel {center}).");
+                Assert.True(FrostProbe.IsFrosted(sample),
+                    $"The GPU frame did not blur the red/blue stripes beneath the glass (mid-stripe pixel {sample}).");
                 output.WriteLine("The backdrop rendered on the GPU and blurred the red/blue stripes.");
 
                 content.Children.Remove(glass);
@@ -72,17 +72,19 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
 
     private sealed class Stripes : Control
     {
+        public const int StripeWidth = 8;
+
         public override void Render(DrawingContext context)
         {
-            for (var x = 0; x < Bounds.Width; x += 8)
-                context.DrawRectangle((int)(x / 8) % 2 == 0 ? Brushes.Red : Brushes.Blue,
-                    null, new Rect(x, 0, 8, Bounds.Height));
+            for (var x = 0; x < Bounds.Width; x += StripeWidth)
+                context.DrawRectangle((int)(x / StripeWidth) % 2 == 0 ? Brushes.Red : Brushes.Blue,
+                    null, new Rect(x, 0, StripeWidth, Bounds.Height));
         }
     }
 
     private sealed class FrostProbe : Control
     {
-        // The center of the first frame drawn over the glass, or null when Avalonia rendered it in software.
+        // The first frame drawn over the glass, sampled mid-stripe, or null when Avalonia rendered it in software.
         public TaskCompletionSource<SKColor?> FirstFrame { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public static bool IsFrosted(SKColor pixel) => pixel.Red > 40 && pixel.Blue > 40 && pixel.Green < 30;
@@ -109,9 +111,13 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
 
                 if (lease.SkSurface is null)
                     return;
+                // Mid-stripe, unblurred stripes are one colour at any DPI. A stripe edge falling inside a device
+                // pixel is antialiased to purple, which would pass for frost.
+                var middle = (Math.Floor(bounds.Center.X / Stripes.StripeWidth) + 0.5) * Stripes.StripeWidth;
+                var sample = lease.SkCanvas.TotalMatrix.MapPoint((float)middle, (float)bounds.Center.Y);
                 using var image = lease.SkSurface.Snapshot();
                 using var bitmap = SKBitmap.FromImage(image);
-                owner.FirstFrame.TrySetResult(bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2));
+                owner.FirstFrame.TrySetResult(bitmap.GetPixel((int)sample.X, (int)sample.Y));
             }
         }
     }
