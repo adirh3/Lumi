@@ -1028,6 +1028,14 @@ or `LUMI_SKIP:` on either stream take precedence over JSON; ordinary stderr diag
 On Windows, the `powershell` interpreter is Windows PowerShell 5.1 (`powershell.exe`),
 not PowerShell 7 (`pwsh`).
 
+Scheduled, script-triggered and chat-event jobs use temporary browser tabs, including
+jobs started with **Run now**. They share your existing website sign-ins, but not the
+live tabs from your interactive chat. Once the job's session is idle (including its
+attached background work), fails or is stopped, Lumi closes its browser tabs and
+releases their native views. A paused job keeps its tabs for resuming. Your existing
+interactive tabs remain available, and saved reports and downloaded files are not
+removed.
+
 ### Desktop motion
 
 Focusing the glass composer brings it forward: the whole composer, glass, text and tools together, grows
