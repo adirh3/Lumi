@@ -303,6 +303,26 @@ The report's `operationTimings` measures local fixture tool-completion durations
 compare the same host/configuration, not an input-to-pixel or universal website SLA.
 For code ownership and maintenance invariants, see [Embedded browser maintenance](../AGENTS.md#embedded-browser-maintenance).
 
+On Windows, the real `BrowserServiceIntegrationTests` fixture can additionally
+require hardware WebGL rendering before and after native window transfers:
+
+```powershell
+$env:LUMI_WEBVIEW_GPU_CHECKS = '1'
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~BrowserServiceIntegrationTests
+```
+
+This opt-in records the actual renderer, completed frames, pixels and owned GPU
+process, rejects software rendering, and preserves its isolated profile for
+diagnosis. The ordinary fixture remains usable on software-rendering CI hosts.
+Passing this short lifecycle check is not proof of blue-screen causality.
+
+Windows controllers remain owned by their chat or embedded app, not their parent
+HWND. Before closing a host, Lumi hides and reparents its surviving browsers to
+another live Lumi window, including browsers on cached chat surfaces. This keeps
+their controllers and page state alive without disabling acceleration. The
+headed fixture closes the detached window through that production path; it does
+not supply a test-only handoff.
+
 ### Windows computer-use automation
 
 Windows desktop tools use native UI Automation patterns, cached UI properties,

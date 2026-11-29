@@ -36,6 +36,8 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         var url = new Uri(page).AbsoluteUri;
         Exception? failure = null;
         var completed = false;
+        var checkGpu = Environment.GetEnvironmentVariable("LUMI_WEBVIEW_GPU_CHECKS") == "1";
+        var processFailures = new List<string>();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
 
         await session.RunAsync(async () =>
@@ -58,9 +60,17 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 Assert.Contains("Navigation: completed.", opened);
                 Assert.Contains("Readiness: DOM available", opened);
                 browser.WebView!.Profile.DefaultDownloadFolderPath = root;
+                if (checkGpu)
+                {
+                    browser.WebView.ProcessFailed += (_, args) =>
+                        processFailures.Add(args.ProcessFailedKind.ToString());
+                    await VerifyHardwareWebView(browser, "before native transfers");
+                }
 
                 await VerifyRoundedClipping(browser, window, root);
                 output.WriteLine("PASS: each tab/chat owns its rounded native region, full radius, resize/scale, square reset, and window transfer.");
+                if (checkGpu)
+                    await VerifyHardwareWebView(browser, "after native transfers");
                 await VerifyRoutineActionEfficiency(browser);
                 output.WriteLine("PASS: ready/continuously updating four-step batches and quiet clicks stay within the regression budget.");
                 await VerifyLegacyDropdownCompatibility(browser);
@@ -96,6 +106,8 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 output.WriteLine("PASS: real PNG dimensions/pixels, hidden-tab failure, tab-specific downloads.");
                 await browser.DisposeAsync();
                 await browser.DisposeAsync();
+                if (checkGpu)
+                    Assert.Empty(processFailures);
                 browser.SetControllerVisible(true);
                 browser.SetBounds(0, 0, 940, 700);
                 Assert.False(browser.HasController);
@@ -113,9 +125,71 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         }, timeout.Token);
 
         // WebView2 may retain profile file locks briefly after controller.Close().
-        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (checkGpu)
+            output.WriteLine("Preserved isolated GPU diagnostic profile: " + root);
+        else
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
         Assert.True(completed, "Native test body did not complete.");
+    }
+
+    private async Task VerifyHardwareWebView(BrowserService browser, string phase)
+    {
+        var webView = browser.WebView ?? throw new InvalidOperationException("No live WebView for the GPU check.");
+        var expression = """
+            (async () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 128;
+                canvas.style.cssText = 'position:fixed;left:0;top:0;width:128px;height:128px;z-index:2147483647';
+                document.body.append(canvas);
+                const gl = canvas.getContext('webgl', { preserveDrawingBuffer: true });
+                if (!gl) throw new Error('WebView2 did not provide a WebGL context');
+                try {
+                    const info = gl.getExtension('WEBGL_debug_renderer_info');
+                    if (!info) throw new Error('The actual WebGL renderer could not be identified');
+                    for (let frame = 0; frame < 24; frame++) {
+                        await new Promise(resolve => requestAnimationFrame(resolve));
+                        gl.clearColor(0.25, 0.5, 0.75, 1);
+                        gl.clear(gl.COLOR_BUFFER_BIT);
+                        gl.finish();
+                    }
+                    const pixel = new Uint8Array(4);
+                    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+                    return { renderer: gl.getParameter(info.UNMASKED_RENDERER_WEBGL), frames: 24, pixel: [...pixel] };
+                } finally {
+                    gl.getExtension('WEBGL_lose_context')?.loseContext();
+                    canvas.remove();
+                }
+            })()
+            """;
+        var parameters = JsonSerializer.Serialize(new
+        {
+            expression,
+            awaitPromise = true,
+            returnByValue = true,
+            timeout = 15000
+        });
+        var response = await webView.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parameters)
+            .WaitAsync(TimeSpan.FromSeconds(20));
+        using var document = JsonDocument.Parse(response);
+        Assert.False(document.RootElement.TryGetProperty("exceptionDetails", out _), response);
+        var result = document.RootElement.GetProperty("result").GetProperty("value");
+        var renderer = result.GetProperty("renderer").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(renderer), response);
+        foreach (var software in new[] { "SwiftShader", "Software", "WARP", "Basic Render", "llvmpipe", "softpipe" })
+            Assert.DoesNotContain(software, renderer!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(24, result.GetProperty("frames").GetInt32());
+        var pixel = result.GetProperty("pixel").EnumerateArray().Select(value => value.GetInt32()).ToArray();
+        Assert.Equal(4, pixel.Length);
+        Assert.InRange(pixel[0], 60, 68);
+        Assert.InRange(pixel[1], 124, 132);
+        Assert.InRange(pixel[2], 187, 195);
+        Assert.Equal(255, pixel[3]);
+        var processes = webView.Environment.GetProcessInfos();
+        Assert.Contains(processes, process => process.Kind == CoreWebView2ProcessKind.Gpu);
+        output.WriteLine($"GPU {phase}: {renderer}; 24 completed frames; pixel {string.Join(',', pixel)}.");
+        output.WriteLine("Owned WebView2 processes: " +
+            string.Join(", ", processes.Select(process => $"{process.Kind}:{process.ProcessId}")));
     }
 
     private static async Task VerifyRoundedClipping(BrowserService browser, Window window, string root)
@@ -175,7 +249,14 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             AssertRoundedRegion(second, 440, 300, 20);
             AssertRoundedRegion(third, 300, 240, 16);
 
-            browser.SetParentHwnd(parent);
+            var transferredController = browser.Controller;
+            browser.ReparentFromClosingWindow(parent, detachedParent);
+            Assert.Same(transferredController, browser.Controller);
+            Assert.Equal(detachedParent, browser.Controller!.ParentWindow);
+            browser.ReparentFromClosingWindow(detachedParent, parent);
+            Assert.Same(transferredController, browser.Controller);
+            Assert.Equal(parent, browser.Controller!.ParentWindow);
+            browser.SetControllerVisible(true);
             browser.SetBounds(10, 20, 420, 320, cornerRadiusPx: 24);
             AssertRoundedRegion(first, 420, 320, 24);
             AssertRoundedRegion(second, 420, 320, 24);

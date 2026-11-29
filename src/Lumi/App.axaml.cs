@@ -10,6 +10,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -944,7 +945,7 @@ public partial class App : Application
             if (ReferenceEquals(_mainWindow, window))
                 PromoteReplacementMainWindow();
         };
-        window.Closing += (_, _) => PrepareForWindowClosing(window);
+        window.Closing += (_, args) => PrepareForWindowClosing(window, args);
 
         _windows.Add(window);
         return window;
@@ -1336,7 +1337,7 @@ public partial class App : Application
 
         window = new ChatWindow(_dataStore, windowVm);
         WindowMaterials.Apply(window, _dataStore.Data.Settings.WindowMaterial);
-        window.Closing += (_, _) => PrepareForWindowClosing(window);
+        window.Closing += (_, args) => PrepareForWindowClosing(window, args);
         chatVm.AddDisplayHost();
         _openChatWindows.Add(window);
         if (trackedChatId is Guid trackedId)
@@ -1454,8 +1455,10 @@ public partial class App : Application
         Program.SingleInstance?.StopAcceptingActivations(restartExpected);
     }
 
-    private void PrepareForWindowClosing(Window window)
+    private void PrepareForWindowClosing(Window window, WindowClosingEventArgs args)
     {
+        if (args.Cancel)
+            return;
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             return;
 
@@ -1467,7 +1470,36 @@ public partial class App : Application
         };
 
         if (willShutdown)
+        {
             PrepareForShutdown();
+            return;
+        }
+
+#if WINDOWS
+        if (_isShuttingDown)
+            return;
+
+        var parent = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        Window? remaining = desktop.Windows.OfType<MainWindow>()
+            .FirstOrDefault(candidate => !ReferenceEquals(candidate, window)
+                && candidate.TryGetPlatformHandle() is not null);
+        remaining ??= desktop.Windows.OfType<ChatWindow>()
+            .FirstOrDefault(candidate => !ReferenceEquals(candidate, window)
+                && candidate.TryGetPlatformHandle() is not null);
+        var remainingParent = remaining?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (parent == IntPtr.Zero || remainingParent == IntPtr.Zero)
+            return;
+
+        // Cached chat surfaces and embedded apps can own browsers without an active browser page.
+        if (_chatSessionStore is { } store)
+        {
+            foreach (var surface in store.SnapshotSurfaces())
+                foreach (var browser in surface.ChatBrowserServices.Values)
+                    browser.ReparentFromClosingWindow(parent, remainingParent);
+        }
+        foreach (var view in window.GetVisualDescendants().OfType<BrowserView>())
+            view.ReparentFromClosingWindow(parent, remainingParent);
+#endif
     }
 
     /// <summary>Toggle window visibility. Called by the global hotkey.</summary>

@@ -153,6 +153,11 @@ public partial class BrowserView : UserControl
 
     public void ClearBrowserService() => ReleaseBrowserService(clearTabs: true);
 
+#if WINDOWS
+    internal void ReparentFromClosingWindow(IntPtr closingParent, IntPtr remainingParent)
+        => _browserService?.ReparentFromClosingWindow(closingParent, remainingParent);
+#endif
+
     private void ReleaseBrowserService(bool clearTabs)
     {
         if (_browserService is not null)

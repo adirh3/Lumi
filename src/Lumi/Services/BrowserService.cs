@@ -1599,6 +1599,16 @@ public sealed partial class BrowserService : IAsyncDisposable
     // Helpers
     // ═══════════════════════════════════════════════════════════════
 
+    /// <summary>Keeps the browser under a live HWND when its chat outlives a window.</summary>
+    internal void ReparentFromClosingWindow(IntPtr closingParent, IntPtr remainingParent)
+    {
+        if (_isDisposed || _pendingParentHwnd != closingParent)
+            return;
+
+        SetControllerVisible(false);
+        SetParentHwnd(remainingParent);
+    }
+
     /// <summary>Store the HWND for lazy initialization (called by BrowserView or MainWindow).</summary>
     public void SetParentHwnd(IntPtr hwnd)
     {
