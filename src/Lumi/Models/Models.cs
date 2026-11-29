@@ -1174,6 +1174,9 @@ public class Chat : INotifyPropertyChanged
     /// <summary>Cumulative output tokens consumed across all turns of this chat.</summary>
     public long TotalOutputTokens { get; set; }
 
+    /// <summary>Reported GitHub Copilot model usage, independent of the current context size.</summary>
+    public CopilotChatUsage? CopilotCreditUsage { get; set; }
+
     /// <summary>Latest known context window usage for this chat.</summary>
     public long ContextCurrentTokens { get; set; }
 

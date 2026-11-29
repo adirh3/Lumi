@@ -480,6 +480,7 @@ internal static class AppDataSnapshotFactory
             LastContextWindowTierUsed = source.LastContextWindowTierUsed,
             TotalInputTokens = source.TotalInputTokens,
             TotalOutputTokens = source.TotalOutputTokens,
+            CopilotCreditUsage = source.CopilotCreditUsage,
             ContextCurrentTokens = source.ContextCurrentTokens,
             HasExactContextUsage = source.HasExactContextUsage,
             ContextTokenLimit = source.ContextTokenLimit,

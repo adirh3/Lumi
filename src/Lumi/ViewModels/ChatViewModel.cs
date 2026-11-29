@@ -2683,6 +2683,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         {
                             chat.CopilotSessionId = createdSession.SessionId;
                             RecordSessionProviderSignature(chat, currentByokSignature);
+                            BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: currentByokSignature is null);
                             _dataStore.MarkChatChanged(chat);
                         }))
                     return false;
@@ -2726,9 +2727,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         afterSubscribe: () =>
                         {
                             RecordSessionProviderSignature(chat, currentByokSignature);
+                            if (currentByokSignature is null && chat.ForkedFromChatId is not null && chat.CopilotCreditUsage is null)
+                                chat.CopilotCreditUsage = new(session.SessionId, EarlierPartial: true, InheritedNanoAiu: null);
                             _dataStore.MarkChatChanged(chat);
                         }))
                     return false;
+
+                if (chat.CopilotCreditUsage is { InheritedNanoAiu: null } forkUsage && forkUsage.SessionId == session.SessionId)
+                    await RefreshChatCopilotUsageAsync(chat, session, sessionCt, beforeForkWork: true);
 
                 if (!await CatchUpSessionSandboxAsync(chat))
                     return false;
@@ -2810,7 +2816,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             await PrepareResponseDetailAsync(createdSession, chat, sessionCt);
             if (!PublishConfiguredSession(
                     createdSession,
-                    beforeAttach: () => chat.CopilotSessionId = createdSession.SessionId))
+                    beforeAttach: () =>
+                    {
+                        chat.CopilotSessionId = createdSession.SessionId;
+                        BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: currentByokSignature is null, replacedExistingSession: true);
+                    }))
                 return false;
             await RestorePendingPermissionsAsync(createdSession, chat, sessionCt);
             if (mcpPlan.Servers is { Count: > 0 })
@@ -5950,6 +5960,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private void DetachPersistedSession(Chat chat, string? sessionId = null)
     {
         var detachedSessionId = sessionId ?? chat.CopilotSessionId;
+        if (detachedSessionId is not null && chat.SessionProviderSignature is null && chat.CopilotCreditUsage is null)
+            chat.CopilotCreditUsage = new(detachedSessionId, SessionPartial: true);
         DisposeSessionSubscription(chat.Id);
 
         // Best-effort release every matching handle so its MCP subprocesses are reaped rather than
@@ -5990,6 +6002,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         chat.CopilotSessionId = null;
         chat.SessionProviderSignature = null;
         ResetContextForSessionInvalidation(chat);
+        if (CurrentChat?.Id == chat.Id)
+            NotifyCopilotCreditUsageChanged();
         _dataStore.MarkChatChanged(chat);
     }
 
@@ -7130,7 +7144,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         IsSuggestionsGenerating = false;
     }
 
-    private async Task SaveChatAsync(Chat chat, bool saveIndex, bool releaseIfInactive = false, CancellationToken cancellationToken = default)
+    private async Task SaveChatAsync(
+        Chat chat, bool saveIndex, bool releaseIfInactive = false, CancellationToken cancellationToken = default,
+        Task? beforeRelease = null)
     {
         var persisted = false;
         var persistedMessageCount = -1;
@@ -7158,6 +7174,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         if (releaseIfInactive)
         {
+            if (beforeRelease is not null)
+                await beforeRelease;
+
             if (Dispatcher.UIThread.CheckAccess())
                 ReleaseInactiveChatState(chat, unloadMessages: persisted, expectedMessageCount: persistedMessageCount);
             else

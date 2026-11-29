@@ -51,6 +51,31 @@ public sealed class ChatStorageTests : IDisposable
     private static string Legacy(ChatMessage message)
         => JsonSerializer.Serialize(message, AppDataJsonContext.Default.ChatMessage);
 
+    [Fact]
+    public async Task InactiveReplyIsWrittenWhileItsUsageReadIsStillPending()
+    {
+        var dataStore = OpenDataStore(out var store);
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var chat = new Chat { Messages = [new ChatMessage { Role = "assistant", Content = "background reply" }] };
+            dataStore.Data.Chats.Add(chat);
+            using var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
+            var usage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var save = vm.SaveIdleChatAsync(chat, usage.Task);
+            try
+            {
+                Assert.Equal("background reply", Assert.Single(await store.ReadAllAsync(chat.Id)).Content);
+                Assert.False(save.IsCompleted);
+            }
+            finally
+            {
+                usage.SetResult();
+                await save;
+            }
+        }, CancellationToken.None);
+    }
+
     // ── Codec ───────────────────────────────────────────────────────────────
 
     [Fact]

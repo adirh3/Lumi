@@ -5574,6 +5574,19 @@
                                        IsVisible="{Binding HasContextLastCompactionDisplay}"
                                        Margin="10,0,10,8" FontSize="11" TextAlignment="Center" TextWrapping="Wrap"
                                        Foreground="{DynamicResource Brush.TextSecondary}" />
+                            <Border x:Name="ChatCopilotUsageCard" Classes="header-card-well" Margin="4,0,4,6"
+                                    Padding="12,9" IsVisible="{Binding ShowsCopilotCreditUsage}">
+                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                <StackPanel Spacing="2">
+                                  <TextBlock Classes="header-card-row-title" Text="{loc:Str Chat_CopilotUsageTitle}" />
+                                  <TextBlock Classes="header-card-row-detail" Text="{Binding CopilotCreditUsageDetail}"
+                                             TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock x:Name="ChatCopilotCreditsValue" Grid.Column="1" Text="{Binding CopilotCreditsDisplay}"
+                                           VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" FlowDirection="LeftToRight"
+                                           Foreground="{DynamicResource Brush.AccentDefault}" />
+                              </Grid>
+                            </Border>
                             <Border Classes="header-card-divider" />
                             <Button x:Name="ContextCompactButton"
                                     Classes="header-card-row"

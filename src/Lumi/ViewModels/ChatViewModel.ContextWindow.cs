@@ -255,6 +255,7 @@ public partial class ChatViewModel
             terminationConfirmed = true;
             if (CurrentChat?.Id == chatId)
                 ApplyHistoryCompactionResult(chat, result);
+            _ = RefreshChatCopilotUsageAsync(chat, session);
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
@@ -491,6 +492,7 @@ public partial class ChatViewModel
                 refreshCts.Token,
                 preserveActionStatus: false,
                 detailsGeneration);
+            await RefreshChatCopilotUsageAsync(chat, session, refreshCts.Token);
         }
         catch (OperationCanceledException) when (
             ReferenceEquals(_contextDetailsCts, refreshCts)
