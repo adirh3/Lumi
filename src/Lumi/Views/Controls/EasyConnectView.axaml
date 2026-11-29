@@ -127,7 +127,6 @@
             </Border>
           </WrapPanel>
           <TextBlock x:Name="GitHubAccountStatus" Classes="acct-caption" Text="{Binding GitHubDescription}" />
-          <TextBlock Classes="acct-caption" Text="{Binding GitHubUsageText}" IsVisible="{Binding HasGitHubUsage}" />
         </StackPanel>
         <Panel Grid.Column="2" VerticalAlignment="Center">
           <Button x:Name="GitHubSignInButton" Classes="accent mg-button"
@@ -151,6 +150,30 @@
           </Button>
         </Panel>
       </Grid>
+    </Border>
+
+    <Border x:Name="GitHubAllowanceCard" Classes="acct-code" IsVisible="{Binding ShowGitHubAccountUsage}">
+      <StackPanel Spacing="6">
+        <WrapPanel ItemSpacing="10" LineSpacing="3">
+          <TextBlock Text="{loc:Str EasyConnect_GitHubAllowance}" FontSize="12" FontWeight="SemiBold" />
+          <TextBlock x:Name="GitHubAllowanceValue" Classes="acct-caption" Text="{Binding GitHubUsageText}" />
+        </WrapPanel>
+        <ProgressBar x:Name="GitHubAllowanceBar" Height="5" MinHeight="5" CornerRadius="3"
+                     Value="{Binding GitHubUsedPercent}" IsVisible="{Binding HasGitHubUsage}"
+                     AutomationProperties.Name="{loc:Str EasyConnect_GitHubAllowance}" />
+        <DockPanel LastChildFill="False">
+          <TextBlock x:Name="GitHubAllowanceReset" DockPanel.Dock="Left" Classes="acct-caption" VerticalAlignment="Center"
+                     Text="{Binding GitHubResetText}"
+                     IsVisible="{Binding GitHubResetText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button DockPanel.Dock="Right" Classes="mg-text-button" Command="{Binding OpenGitHubUsageCommand}"
+                  AutomationProperties.Name="{loc:Str EasyConnect_GitHubUsageLink}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Text="{loc:Str EasyConnect_GitHubUsageLink}" FontSize="11.5" />
+              <PathIcon Data="{StaticResource Ec.External}" Width="10" Height="10" />
+            </StackPanel>
+          </Button>
+        </DockPanel>
+      </StackPanel>
     </Border>
 
     <!-- GitHub device sign-in, shown only while it is in progress -->

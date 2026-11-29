@@ -157,6 +157,15 @@ their models appear in every model menu, but they only become the default when y
 turn on **Use for new chats** or choose **Use as default**. Without a GitHub
 sign-in, the first connected account becomes the default so Lumi can work.
 
+On desktop, the GitHub Copilot account shows the amount used out of the reported
+allowance and when it resets (midnight UTC on the first of the month), with a link
+to GitHub for billing details.
+Inside a chat, open the context ring in the header to see **Copilot AI credits**.
+This is the chat's reported GitHub Copilot model usage, not a dollar charge or a
+measure of how full the context window is. Older or partially reported usage can
+be missing. Other AI accounts and Lumi's separate background helpers aren't
+included in this figure.
+
 Every account you add is a bring-your-own-key (BYOK) endpoint with its models, so
 there is one place for them. **Endpoints & models**, at the bottom of the AI accounts
 card, edits those same accounts by hand for what the guided setup doesn't ask: a base

@@ -1198,6 +1198,7 @@ public partial class ChatViewModel
                         MarkRuntimeActive(runtime, Loc.Status_Thinking);
                         if (IsAuthoritativeSession() && isTopLevelTurnStart)
                         {
+                            MarkChatCopilotUsagePending(chat, session.SessionId, runtime);
                             PublishTerminalChatLifecycleEventOnce(
                                 chat,
                                 ChatLifecycleEventTypes.TurnStart);
@@ -2087,10 +2088,7 @@ public partial class ChatViewModel
                         if (shouldUpdateDisplayedChatUi)
                             ApplyDisplayedRuntimeState(runtime);
 
-                        if (CurrentChat?.Id != chat.Id)
-                            QueueSaveChat(chat, saveIndex: false, releaseIfInactive: true);
-                        else
-                            QueueSaveChat(chat, saveIndex: false);
+                        _ = SaveIdleChatAsync(chat, RefreshChatCopilotUsageAsync(chat, session));
 
                         // The chat is free again. This is the authoritative "chat is idle" signal —
                         // without it a deferred send only ever left the queue via Stop.
@@ -2224,6 +2222,8 @@ public partial class ChatViewModel
                 case SessionCompactionStartEvent compactionStart when IsRootAgentEvent(evt):
                     Dispatcher.UIThread.Post(() =>
                     {
+                        if (IsAuthoritativeSession())
+                            MarkChatCopilotUsagePending(chat, session.SessionId, runtime);
                         MarkRuntimeCompacting(runtime);
                         var isDisplayed = IsDisplayedSession();
                         HandleContextCompactionStarted(chat, runtime, compactionStart.Data, isDisplayed);
@@ -2637,6 +2637,8 @@ public partial class ChatViewModel
                 case AssistantUsageEvent usage:
                     Dispatcher.UIThread.Post(() =>
                     {
+                        if (IsAuthoritativeSession())
+                            MarkChatCopilotUsagePending(chat, session.SessionId, runtime);
                         // Assistant usage is billing/request accounting. It may include cache reads and
                         // can greatly exceed the model's live context window, so never use it as context.
                         var d = usage.Data;
