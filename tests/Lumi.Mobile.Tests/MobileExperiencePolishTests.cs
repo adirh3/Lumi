@@ -2128,9 +2128,10 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             {
                 ChatId = shell.Chat.ChatId, IsBusy = true, ProjectId = projectId, ProjectName = "Lumi"
             });
-            composer.StopCommand = null;
+            var sends = 0;
             var stops = 0;
-            composer.StopRequested += (_, _) => stops++;
+            composer.SetCurrentValue(StrataChatComposer.SendCommandProperty, new RelayCommand(() => sends++));
+            composer.SetCurrentValue(StrataChatComposer.StopCommandProperty, new RelayCommand(() => stops++));
             Pump(window);
             await Task.Delay(280);
             Pump(window);
@@ -2143,8 +2144,20 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal("Lumi", Required<TextBlock>(view, "HeaderProjectText").Text);
             Assert.True(Required<ItemsControl>(composer, "PendingAttachments").IsEffectivelyVisible);
             Assert.True(Required<StrataTypingIndicator>(view, "ChatTyping").IsEffectivelyVisible);
-            Tap(window, Required<Button>(composer, "PART_SendButton"));
-            Assert.Equal(1, stops);
+            var button = Required<Button>(composer, "PART_SendButton");
+            Tap(window, button);
+            Assert.Equal((1, 0), (sends, stops));
+
+            Hold(window, button);
+            var menu = Assert.IsType<ContextMenu>(button.ContextMenu);
+            Assert.True(menu.IsOpen);
+            var stop = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+                item.IsVisible && Equals(item.Header, InteractiveLabels.Current["stopSession"]));
+            Assert.IsAssignableFrom<Avalonia.Automation.Provider.IInvokeProvider>(
+                Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(stop)).Invoke();
+            await WaitForMenuToCloseAsync(window, menu);
+            Assert.False(menu.IsOpen);
+            Assert.Equal((1, 1), (sends, stops));
             Assert.False(composer.IsCompact);
             Assert.Single(shell.Chat.Attachments);
         });
