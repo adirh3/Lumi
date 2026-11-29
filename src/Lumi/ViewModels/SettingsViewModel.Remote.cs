@@ -80,6 +80,16 @@ public partial class SettingsViewModel
     [ObservableProperty] private string _mobileSetupInstructions = "";
     [ObservableProperty] private string _mobileSetupUrl = "";
     [ObservableProperty] private string _mobileSetupQrValue = "";
+    [ObservableProperty] private bool _isTailscaleHttpsBusy;
+    [ObservableProperty] private bool _isTailscaleHttpsPromptVisible;
+    [ObservableProperty] private bool _isTailscaleHttpsManagedByLumi;
+    [ObservableProperty] private bool _needsTailscaleHttpsAdminEnable;
+    [ObservableProperty] private string _tailscaleHttpsDescription = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTailscaleHttpsError))]
+    private string _tailscaleHttpsError = "";
+
+    public bool HasTailscaleHttpsError => TailscaleHttpsError.Length > 0;
 
     public ObservableCollection<RemotePairedDeviceItem> RemoteDevices { get; } = [];
 
@@ -316,7 +326,9 @@ public partial class SettingsViewModel
     private static string PreferredRemoteAddress(
         LumiRemoteServer server,
         bool useLocalNetwork) =>
-        server.DevTunnelOrigin ?? MobileOnboardingLinks.SelectEndpoint(
+        server.DevTunnelOrigin
+        ?? (!useLocalNetwork ? server.TailscaleHttps.Origin : null)
+        ?? MobileOnboardingLinks.SelectEndpoint(
             server.ListenAddresses,
             useLocalNetwork
                 ? MobileOnboardingTransport.LocalNetwork
@@ -346,6 +358,7 @@ public partial class SettingsViewModel
             _remoteServer?.Start();
         else
         {
+            _remoteServer?.DisableTailscaleHttps();
             ResetMobileOnboarding();
             _remoteServer?.Stop();
         }
@@ -376,6 +389,8 @@ public partial class SettingsViewModel
         }
         _dataStore.Data.Settings.RemoteUseDevTunnel = false;
         _dataStore.Data.Settings.RemoteAllowInsecureLan = value;
+        if (value)
+            _remoteServer?.DisableTailscaleHttps();
         _dataStore.MarkRemoteSecurityChanged();
         _ = PersistRemoteSettingsAsync();
         if (leavingTunnel && RemoteAccessEnabled)
@@ -407,6 +422,7 @@ public partial class SettingsViewModel
         if (value)
         {
             _dataStore.Data.Settings.RemoteAllowInsecureLan = false;
+            _remoteServer?.DisableTailscaleHttps();
             _remoteServer?.EnsureDevTunnelId();
         }
         _dataStore.MarkRemoteSecurityChanged();
@@ -419,8 +435,12 @@ public partial class SettingsViewModel
     partial void OnIsMobileSetupChoiceEnabledChanged(bool value) =>
         OnPropertyChanged(nameof(IsMobileAndroidSetupChoiceEnabled));
 
-    partial void OnIsMobileTailscaleAvailableChanged(bool value) =>
+    partial void OnIsMobileTailscaleAvailableChanged(bool value)
+    {
         OnPropertyChanged(nameof(IsMobileTailscaleSelected));
+        if (value && IsMobileWebSetup && _remoteServer is { } server)
+            _ = server.CheckTailscaleHttpsAsync();
+    }
 
     private async Task PersistRemoteSettingsAsync()
     {
@@ -460,6 +480,44 @@ public partial class SettingsViewModel
         IsMobileAndroidSetup = kind == MobileSetupKind.Android;
         _mobileSetupNeedsPairing = true;
         RefreshMobileOnboarding(server);
+        if (kind == MobileSetupKind.Web)
+            _ = server.CheckTailscaleHttpsAsync();
+    }
+
+    [RelayCommand]
+    private void EnableTailscaleHttps()
+    {
+        if (!RemoteAccessEnabled
+            || SelectedMobileTransport != MobileOnboardingTransport.Tailscale
+            || !IsMobileWebSetup
+            || _remoteServer is not { IsRunning: true } server)
+        {
+            return;
+        }
+
+        _ = server.CheckTailscaleHttpsAsync(enable: true);
+    }
+
+    [RelayCommand]
+    private void DisableTailscaleHttps()
+    {
+        if (_remoteServer is not { TailscaleHttps.IsManagedByLumi: true } server)
+            return;
+
+        server.DisableTailscaleHttps();
+    }
+
+    [RelayCommand]
+    private void OpenTailscaleAdminSettings()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(RemoteTailscaleServe.AdminDnsUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or System.IO.IOException)
+        {
+            Trace.TraceWarning($"[Remote] Could not open Tailscale admin settings: {ex.Message}");
+        }
     }
 
     [RelayCommand]
@@ -469,6 +527,8 @@ public partial class SettingsViewModel
         {
             UseLocalNetworkForMobile = false;
             UseDevTunnelForMobile = false;
+            if (IsMobileWebSetup && _remoteServer is { } server)
+                _ = server.CheckTailscaleHttpsAsync();
         }
     }
 
@@ -580,6 +640,21 @@ public partial class SettingsViewModel
 
     private void RefreshMobileOnboarding(LumiRemoteServer? server)
     {
+        var tailscaleWeb = IsMobileSetupActive && _activeMobileSetupKind == MobileSetupKind.Web
+            && SelectedMobileTransport == MobileOnboardingTransport.Tailscale;
+        var https = tailscaleWeb ? server?.TailscaleHttps : null;
+        IsTailscaleHttpsBusy = https?.IsBusy == true;
+        IsTailscaleHttpsPromptVisible = tailscaleWeb && https?.Origin is null
+            && server is { IsWebAppAvailable: true } && server.ListenAddresses.Count > 0;
+        IsTailscaleHttpsManagedByLumi = https?.IsManagedByLumi == true;
+        NeedsTailscaleHttpsAdminEnable = https?.NeedsAdminEnable == true;
+        TailscaleHttpsError = https?.Error ?? "";
+        TailscaleHttpsDescription = Loc.Get(NeedsTailscaleHttpsAdminEnable
+            ? "Remote_TailscaleHttpsAdminRequired"
+            : HasTailscaleHttpsError
+                ? "Remote_TailscaleHttpsErrorSummary"
+                : "Remote_TailscaleHttpsPrompt");
+
         if (!IsMobileSetupActive)
             return;
 
@@ -608,9 +683,9 @@ public partial class SettingsViewModel
             return;
         }
 
-        var endpoint = MobileOnboardingLinks.SelectEndpoint(
-            server.ListenAddresses,
-            SelectedMobileTransport);
+        var endpoint = https?.Origin is { } origin
+            ? new MobileOnboardingEndpoint(origin, MobileOnboardingTransport.Tailscale)
+            : MobileOnboardingLinks.SelectEndpoint(server.ListenAddresses, SelectedMobileTransport);
         if (endpoint is null)
         {
             SetMobileSetupUnavailable(UseDevTunnelForMobile
@@ -636,6 +711,7 @@ public partial class SettingsViewModel
             {
                 MobileOnboardingTransport.DevTunnel => "Remote_DevTunnelAccount",
                 MobileOnboardingTransport.LocalNetwork => "Remote_SetupUsingWifi",
+                _ when https?.Origin is not null => "Remote_SetupUsingTailscaleHttps",
                 _ => "Remote_SetupUsingTailscale"
             },
             server.DevTunnelAccount ?? "");
@@ -672,6 +748,12 @@ public partial class SettingsViewModel
         MobileSetupInstructions = "";
         MobileSetupUrl = "";
         MobileSetupQrValue = "";
+        IsTailscaleHttpsBusy = false;
+        IsTailscaleHttpsPromptVisible = false;
+        IsTailscaleHttpsManagedByLumi = false;
+        NeedsTailscaleHttpsAdminEnable = false;
+        TailscaleHttpsDescription = "";
+        TailscaleHttpsError = "";
     }
 
     [RelayCommand]

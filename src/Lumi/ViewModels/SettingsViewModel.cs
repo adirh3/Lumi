@@ -375,7 +375,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _gitHubLogin = "";
     [ObservableProperty] private bool _isSigningIn;
     [ObservableProperty] private string? _gitHubAuthErrorText;
-    [ObservableProperty] private string? _quotaDisplayText;
+    private int _quotaRefreshVersion;
 
     /// <summary>Shared login ViewModel — set by MainViewModel after construction.</summary>
     private GitHubLoginViewModel? _loginVM;
@@ -398,7 +398,16 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         GitHubLogin = _loginVM?.GitHubLogin ?? "";
         IsAuthenticated = isAuth;
         if (!isAuth)
-            QuotaDisplayText = null;
+            ClearCopilotAccountUsage();
+    }
+
+    partial void OnGitHubLoginChanged(string value) => ClearCopilotAccountUsage();
+
+    private void ClearCopilotAccountUsage()
+    {
+        _quotaRefreshVersion++;
+        EasyConnect.GitHubUsage = null;
+        EasyConnect.IsGitHubUsageLoading = false;
     }
 
     // ── Privacy & Data ──
@@ -822,7 +831,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         EasyConnect = new EasyConnectViewModel(dataStore, copilotService,
             _secureKeyStore ?? Lumi.Services.Byok.SecureKeyStoreFactory.Instance, OnEasyConnectSaved)
         {
-            CopilotModels = () => AvailableModels.ToList()
+            CopilotModels = () => AvailableModels.ToList(),
+            ShowsGitHubAccountUsage = true,
         };
         AvailableModels.CollectionChanged += (_, _) =>
         {
@@ -831,12 +841,6 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         };
         RebuildModelOptions();
         _dataStore.PersonalSkillDirectoriesChanged += OnPersonalSkillDirectoriesChanged;
-    }
-
-    partial void OnQuotaDisplayTextChanged(string? value)
-    {
-        if (EasyConnect is not null)
-            EasyConnect.GitHubUsage = value;
     }
 
     public void Dispose()
@@ -2207,7 +2211,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
         if (!IsAuthenticated)
         {
-            QuotaDisplayText = null;
+            ClearCopilotAccountUsage();
             return;
         }
 
@@ -2216,30 +2220,27 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     public async Task RefreshQuotaAsync()
     {
+        if (!IsAuthenticated)
+            return;
+
+        var refreshVersion = ++_quotaRefreshVersion;
+        EasyConnect.IsGitHubUsageLoading = true;
         try
         {
             var quota = await _copilotService.GetAccountQuotaAsync();
-            if (quota?.QuotaSnapshots is not { Count: > 0 })
-            {
-                QuotaDisplayText = null;
-                return;
-            }
-
-            var snapshot = quota.QuotaSnapshots.Values.First();
-            var used = snapshot.UsedRequests;
-            var total = snapshot.EntitlementRequests;
-            var remaining = snapshot.RemainingPercentage;
-
-            if (total > 0)
-                QuotaDisplayText = string.Format(System.Globalization.CultureInfo.CurrentCulture,
-                    Loc.Get("Settings_QuotaRequests"), used, total, remaining);
-            else
-                QuotaDisplayText = string.Format(System.Globalization.CultureInfo.CurrentCulture,
-                    Loc.Get("Settings_QuotaRemaining"), remaining);
+            if (refreshVersion == _quotaRefreshVersion)
+                EasyConnect.GitHubUsage = CopilotAccountUsage.FromQuota(quota);
         }
-        catch
+        catch (Exception ex)
         {
-            QuotaDisplayText = null;
+            Debug.WriteLine($"[Lumi] Could not read Copilot allowance ({ex.GetType().Name}).");
+            if (refreshVersion == _quotaRefreshVersion)
+                EasyConnect.GitHubUsage = null;
+        }
+        finally
+        {
+            if (refreshVersion == _quotaRefreshVersion)
+                EasyConnect.IsGitHubUsageLoading = false;
         }
     }
 

@@ -1,8 +1,9 @@
 const darkPreference = window.matchMedia('(prefers-color-scheme: dark)');
 const appUrl = new URL('/app/', window.location.origin);
-let theme = 'System';
-const gatewaySignInAttemptKey = 'lumi.pwa.gateway-sign-in-attempt.v1';
+let theme = globalThis.lumiLocalization?.theme ?? 'System';
 let appActive = !document.hidden;
+let appCanGoBack = false;
+let updateBackWatcher;
 let registrationPromise;
 let appRegistration;
 let updateCheck;
@@ -12,7 +13,8 @@ let onUpdateStateChanged;
 let updateState = 'current';
 let applyQueued = false;
 let checkAgain = false;
-let activationPending = false;
+let restartRequested = false;
+let activatingWorker;
 let activationTimeout;
 let reloadPending = false;
 let reloading = false;
@@ -27,7 +29,7 @@ function publishUpdateState(state) {
 
 function reportUpdateFailure(error) {
     console.warn('[Lumi PWA] The update could not finish; the current app and pairing are kept.', error);
-    if (!reloadPending && !activationPending && !appRegistration?.waiting)
+    if (!reloadPending && !activatingWorker && !appRegistration?.waiting)
         publishUpdateState('failed');
 }
 
@@ -35,11 +37,61 @@ export function configureAppUpdates(isSafeToApply, onStateChanged) {
     canApplyUpdate = isSafeToApply;
     onUpdateStateChanged = onStateChanged;
     onStateChanged(updateState);
+}
+
+export function setAppCanGoBack(value) {
+    appCanGoBack = value;
+    updateBackWatcher?.();
+}
+
+function isAndroidDevice() {
+    const agent = navigator.userAgent ?? '';
+    return /Android/.test(agent)
+        || navigator.userAgentData?.platform === 'Android'
+        || (/Linux/.test(agent) && navigator.maxTouchPoints > 0
+            && window.matchMedia?.('(pointer: coarse)').matches === true);
+}
+
+export function configureAppBack(goBack) {
+    if (!isAndroidDevice() || typeof window.CloseWatcher !== 'function')
+        return;
+
+    let watcher;
+    let closing = false;
+    updateBackWatcher = () => {
+        if (!appCanGoBack) {
+            watcher?.destroy();
+            watcher = undefined;
+        } else if (!watcher && !closing) {
+            // A watcher receives Android Back before it traverses browser history. At home the
+            // watcher is absent, so Back still leaves the app without an artificial history entry.
+            watcher = new window.CloseWatcher();
+            watcher.addEventListener('close', async () => {
+                watcher = undefined;
+                closing = true;
+                try {
+                    await goBack();
+                } catch (error) {
+                    console.warn('[Lumi PWA] Could not go back inside Lumi.', error);
+                } finally {
+                    closing = false;
+                    updateBackWatcher();
+                }
+            });
+        }
+    };
+    updateBackWatcher();
+}
+
+export function requestAppUpdate() {
+    if (reloading || !reloadPending && !appRegistration?.waiting)
+        return;
+    restartRequested = true;
     tryApplyAppUpdate();
 }
 
 export function tryApplyAppUpdate() {
-    if (reloading || !reloadPending && (!appRegistration?.waiting || activationPending))
+    if (!restartRequested || reloading || !reloadPending && (!appRegistration?.waiting || activatingWorker))
         return;
     if (applyQueued) {
         checkAgain = true;
@@ -75,7 +127,7 @@ async function applyIfSafe() {
         return;
     }
 
-    if (checkAgain || !appActive || document.hidden || reloading ||
+    if (checkAgain || !restartRequested || !appActive || document.hidden || reloading ||
         reloadPending !== reload || runtimeController !== controller ||
         (!reload && appRegistration?.waiting !== worker))
         return;
@@ -94,13 +146,14 @@ async function applyIfSafe() {
         return;
     }
 
-    if (!worker || activationPending)
+    if (!worker || activatingWorker)
         return;
 
-    activationPending = true;
+    activatingWorker = worker;
     publishUpdateState('applying');
     activationTimeout = setTimeout(() => {
-        activationPending = false;
+        activatingWorker = undefined;
+        restartRequested = false;
         console.warn('[Lumi PWA] The verified update did not activate in time.');
         publishUpdateState('failed');
     }, 60000);
@@ -108,7 +161,8 @@ async function applyIfSafe() {
         worker.postMessage({ type: 'lumi-activate-update' });
     } catch (error) {
         clearTimeout(activationTimeout);
-        activationPending = false;
+        activatingWorker = undefined;
+        restartRequested = false;
         console.warn('[Lumi PWA] The verified update could not be activated.', error);
         publishUpdateState('failed');
     }
@@ -122,7 +176,6 @@ function observeWorker(worker) {
     const changed = () => {
         if (worker.state === 'installed' && appRegistration.waiting) {
             publishUpdateState('ready');
-            tryApplyAppUpdate();
         } else if (worker.state === 'installing' && runtimeController) {
             publishUpdateState('downloading');
         } else if (worker.state === 'redundant') {
@@ -144,10 +197,9 @@ export async function checkAppUpdate() {
         try {
             await registration.update();
             observeWorker(registration.installing);
-            if (registration.waiting) {
+            if (registration.waiting && !activatingWorker) {
                 publishUpdateState('ready');
-                tryApplyAppUpdate();
-            } else if (registration.active && !registration.installing && !reloadPending && !activationPending) {
+            } else if (registration.active && !registration.installing && !reloadPending && !activatingWorker) {
                 publishUpdateState('current');
             }
         } catch (error) {
@@ -161,16 +213,39 @@ export async function checkAppUpdate() {
     }
 }
 
+let elevatedChrome = false;
+
 function applyTheme() {
     const dark = theme === 'Dark' || theme === 'System' && darkPreference.matches;
-    const color = dark ? '#111114' : '#f7f7fa';
-    document.querySelector('meta[name="theme-color"]').content = color;
+    const lightColor = elevatedChrome ? '#fafafb' : '#f5f5f7';
+    const darkColor = elevatedChrome ? '#242428' : '#18181b';
+    const color = dark ? darkColor : lightColor;
+    const metas = document.querySelectorAll ? [...document.querySelectorAll('meta[name="theme-color"]')] : [];
+    const fallbackMeta = metas.length === 0 ? document.querySelector('meta[name="theme-color"]') : null;
+    if (fallbackMeta)
+        metas.push(fallbackMeta);
+    for (const meta of metas) {
+        const next = theme !== 'System'
+            ? color
+            : meta.media?.includes('light') ? lightColor
+            : meta.media?.includes('dark') ? darkColor
+            : color;
+        if (meta.content !== next) {
+            meta.content = next;
+            // Re-inserting nudges Chromium/Edge Android status-bar observers that ignore in-place updates.
+            if (meta.parentNode?.insertBefore)
+                meta.parentNode.insertBefore(meta, meta.nextSibling ?? null);
+        }
+    }
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    document.documentElement.style.backgroundColor = color;
     document.documentElement.dataset.lumiTheme = dark ? 'dark' : 'light';
 }
 
-export function setTheme(preference) {
+export function setTheme(preference, elevated) {
     theme = preference === 'Light' || preference === 'Dark' ? preference : 'System';
+    if (typeof elevated === 'boolean')
+        elevatedChrome = elevated;
     applyTheme();
 }
 
@@ -193,30 +268,13 @@ export function reloadWebApp() {
     navigateToApp('lumi-refresh');
 }
 
-export function recoverGatewaySignIn() {
+export function signInToGateway() {
     const origin = new URL(window.location.origin);
     if (origin.protocol !== 'https:' || !origin.hostname.endsWith('.devtunnels.ms'))
         return false;
 
-    try {
-        if (window.sessionStorage.getItem(gatewaySignInAttemptKey))
-            return false;
-        window.sessionStorage.setItem(gatewaySignInAttemptKey, '1');
-    } catch (error) {
-        console.warn('[Lumi PWA] Automatic Microsoft sign-in recovery is unavailable; use Sign in again.', error);
-        return false;
-    }
-
     navigateToApp('lumi-signin');
     return true;
-}
-
-export function confirmGatewaySignIn() {
-    try {
-        window.sessionStorage.removeItem(gatewaySignInAttemptKey);
-    } catch (error) {
-        console.warn('[Lumi PWA] The Microsoft sign-in recovery guard could not be cleared.', error);
-    }
 }
 
 export function configureAppLifecycle(onActiveChanged) {
@@ -280,17 +338,20 @@ export async function registerAppCache() {
             appRegistration = registration;
             registration.addEventListener('updatefound', () => observeWorker(registration.installing));
             navigator.serviceWorker.addEventListener('controllerchange', onAppControllerChanged);
+            navigator.serviceWorker.addEventListener('message', onUpdateDeferred);
             window.addEventListener('online', onAppOnline);
             observeWorker(registration.installing);
-            if (registration.waiting) {
+            if (registration.waiting)
                 publishUpdateState('ready');
-                tryApplyAppUpdate();
-            }
             return registration;
         } catch (error) {
             registrationPromise = undefined;
-            console.warn('[Lumi PWA] App caching is unavailable; launches will need the network.', error);
-            publishUpdateState('failed');
+            if (runtimeController)
+                reportUpdateFailure(error);
+            else {
+                console.warn('[Lumi PWA] App caching is unavailable; launches will need the network.', error);
+                publishUpdateState('failed');
+            }
         }
     })();
     const registration = await registrationPromise;
@@ -303,7 +364,7 @@ function onAppControllerChanged() {
     const controller = navigator.serviceWorker.controller;
     if (!controller || controller === runtimeController)
         return;
-    if (!runtimeController && !activationPending) {
+    if (!runtimeController && !activatingWorker) {
         runtimeController = controller;
         publishUpdateState('current');
         return;
@@ -311,10 +372,20 @@ function onAppControllerChanged() {
 
     runtimeController = controller;
     clearTimeout(activationTimeout);
-    activationPending = false;
+    activatingWorker = undefined;
     reloadPending = true;
-    publishUpdateState('ready');
+    if (!restartRequested)
+        publishUpdateState('ready');
     tryApplyAppUpdate();
+}
+
+function onUpdateDeferred(event) {
+    if (!activatingWorker || event.source !== activatingWorker || event.data?.type !== 'lumi-update-deferred')
+        return;
+    clearTimeout(activationTimeout);
+    activatingWorker = undefined;
+    restartRequested = false;
+    publishUpdateState('ready');
 }
 
 function onAppOnline() {
@@ -362,7 +433,7 @@ export function getWebAppInstallMode() {
         return 'unavailable';
     const apple = /iPad|iPhone|iPod/.test(navigator.userAgent ?? '')
         || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-    const android = /Android/.test(navigator.userAgent ?? '');
+    const android = isAndroidDevice();
     if (!apple && !android && navigator.userAgentData?.mobile !== true)
         return 'unavailable';
     return installPrompt ? 'prompt' : apple ? 'apple' : android ? 'android' : 'browser';

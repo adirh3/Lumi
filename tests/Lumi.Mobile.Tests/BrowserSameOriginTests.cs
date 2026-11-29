@@ -83,9 +83,8 @@ public sealed class BrowserSameOriginTests
         Assert.Null(await client.HelloAsync(client.BaseUrl!, CancellationToken.None));
         Assert.Equal(RemoteLinkState.GatewaySignInRequired, client.State);
         Assert.Equal("test-pairing-token", client.Token);
-        Assert.Contains("Microsoft sign-in", client.StateMessage);
-        Assert.Contains("Reload web app", client.StateMessage);
-        Assert.Contains("pairing is kept", client.StateMessage);
+        Assert.Contains("Microsoft account", client.StateMessage);
+        Assert.Contains("Lumi pairing stays", client.StateMessage);
         Assert.Equal(1, transport.RequestCount);
     }
 
@@ -214,7 +213,8 @@ public sealed class BrowserSameOriginTests
     {
         const string origin = "https://private-47654.uks1.devtunnels.ms";
         var previousHost = MobilePlatformServices.HostEnvironment;
-        MobilePlatformServices.HostEnvironment = new RecoverableWebHost(origin);
+        var host = new RecoverableWebHost(origin);
+        MobilePlatformServices.HostEnvironment = host;
         var transport = new PendingGatewayActionHandler();
         try
         {
@@ -227,14 +227,6 @@ public sealed class BrowserSameOriginTests
             });
             await using var shell = new MobileShellViewModel(client, store: store, post: action => action());
             client.MarkProtocolCompatibleForTests();
-            var recoveries = 0;
-            shell.PropertyChanged += (_, e) =>
-            {
-                if (e.PropertyName is nameof(shell.IsGatewaySignInRequired)
-                    or nameof(shell.CanAutomaticallyRecoverGatewaySignIn)
-                    && shell.IsGatewaySignInRequired && shell.CanAutomaticallyRecoverGatewaySignIn)
-                    recoveries++;
-            };
             var action = shell.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.AnswerQuestion)
                 .With("questionId", "fixture-question").With("answer", "First"));
             await transport.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
@@ -243,9 +235,10 @@ public sealed class BrowserSameOriginTests
                 Assert.False(shell.CanApplyWebAppUpdate);
                 Assert.Null(await client.GetSnapshotAsync(CancellationToken.None));
                 Assert.True(shell.IsGatewaySignInRequired);
+                shell.WebAppUpdateState = WebAppUpdateState.Failed;
+                Assert.False(shell.ShowWebAppUpdateBanner);
                 Assert.False(action.IsCompleted);
-                Assert.False(shell.CanAutomaticallyRecoverGatewaySignIn);
-                Assert.Equal(0, recoveries);
+                Assert.Equal(0, host.SignIns);
                 Assert.True(shell.ShowGatewaySignInAction);
                 Assert.True(shell.ReloadWebAppCommand.CanExecute(null));
             }
@@ -256,8 +249,9 @@ public sealed class BrowserSameOriginTests
             }
 
             Assert.True(shell.CanApplyWebAppUpdate);
-            Assert.True(shell.CanAutomaticallyRecoverGatewaySignIn);
-            Assert.Equal(1, recoveries);
+            Assert.Equal(0, host.SignIns);
+            shell.SignInToGatewayCommand.Execute(null);
+            Assert.Equal(1, host.SignIns);
             Assert.Equal("test-pairing-token", store.Load().Token);
         }
         finally
@@ -278,10 +272,12 @@ public sealed class BrowserSameOriginTests
 
     private sealed class RecoverableWebHost(string origin) : IMobileHostEnvironment
     {
+        public int SignIns { get; private set; }
         public bool HasFixedEndpoint => true;
         public string? FixedBaseUrl => origin;
         public string FixedEndpointName => "Fixture PC";
         public Action? ReloadWebApp => () => { };
+        public Action? SignInToGateway => () => SignIns++;
         public Action? ApplyWebAppUpdate => () => { };
     }
 

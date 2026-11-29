@@ -20,15 +20,14 @@ internal static class Program
         var smoothness = args.Any(argument => Uri.TryCreate(argument, UriKind.Absolute, out var url)
             && url.Query.Split('&', '?').Contains("smoothness=1", StringComparer.Ordinal));
 #endif
+        var entry = new Uri(args[0], UriKind.Absolute);
+        var hostAssets = new Uri(entry, ".").AbsolutePath;
 #if LUMI_PWA_RENDER_WORKER
         BrowserRenderWorker.ConfigureSkia();
-        var entry = new Uri(args[0], UriKind.Absolute);
-        var assets = new Uri(entry, ".").AbsolutePath;
-#else
-        const string assets = "/app/";
+        var assets = args.Length > 1 ? new Uri(entry, args[1]).AbsoluteUri : hostAssets;
 #endif
-        await JSHost.ImportAsync("./browserHost.js", assets + "browserHost.js");
-        await JSHost.ImportAsync("./pwaHost.js", assets + "pwaHost.js");
+        await JSHost.ImportAsync("./browserHost.js", hostAssets + "browserHost.js");
+        await JSHost.ImportAsync("./pwaHost.js", hostAssets + "pwaHost.js");
         // The pre-runtime page and Strata/theme XAML must use the same startup language.
         Strings.Load(BrowserInterop.GetLanguage());
         var host = new BrowserHostEnvironment(BrowserInterop.GetOrigin());
@@ -42,6 +41,15 @@ internal static class Program
         MobilePlatformServices.Notifications = new BrowserPhoneNotificationPlatform();
         BrowserInterop.NativeTextInputOverlayPresenter = nativeTextInputOverlayPresenter;
         RemotePlatformServices.RouteVerifier = new BrowserSameOriginRouteVerifier();
+        var fontBaseUri = new Uri(host.FixedBaseUrl!.TrimEnd('/') + "/app/");
+        var fontClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = fontBaseUri };
+        var fontFetchOptionsKey = new HttpRequestOptionsKey<IDictionary<string, object>>("WebAssemblyFetchOptions");
+        BrowserScriptFontCollection? scriptFonts = null;
+        BrowserInterop.NetworkMonitor.NetworkChanged += () =>
+        {
+            if (BrowserInterop.NetworkMonitor.IsNetworkAvailable)
+                scriptFonts?.ResetRetryCooldowns();
+        };
         App.ShellFactory = () =>
         {
             var store = new BrowserMobileSettingsStore(host.FixedBaseUrl!);
@@ -58,27 +66,45 @@ internal static class Program
                 client,
                 new BrowserDiscoveryClient(),
                 store);
-            BrowserInterop.SetTheme(shell.Theme.ToString());
+            scriptFonts?.EnsureLoadedForLanguage(shell.Language);
+            var lastTheme = (Theme: shell.Theme, Elevated: shell.UsesElevatedTopChrome);
+            BrowserInterop.SetTheme(lastTheme.Theme.ToString(), lastTheme.Elevated);
+            BrowserInterop.SetAppCanGoBack(shell.CanGoBack);
+            void SyncThemeChrome()
+            {
+                var next = (Theme: shell.Theme, Elevated: shell.UsesElevatedTopChrome);
+                if (next == lastTheme)
+                    return;
+                lastTheme = next;
+                BrowserInterop.SetTheme(next.Theme.ToString(), next.Elevated);
+            }
             shell.PropertyChanged += (_, e) =>
             {
-                if (e.PropertyName == nameof(MobileShellViewModel.Theme))
-                    BrowserInterop.SetTheme(shell.Theme.ToString());
-                else if (e.PropertyName is nameof(MobileShellViewModel.IsGatewaySignInRequired)
-                    or nameof(MobileShellViewModel.CanAutomaticallyRecoverGatewaySignIn)
-                    && shell.IsGatewaySignInRequired
-                    && shell.CanAutomaticallyRecoverGatewaySignIn)
+                if (e.PropertyName is nameof(MobileShellViewModel.Theme)
+                    or nameof(MobileShellViewModel.IsPaired)
+                    or nameof(MobileShellViewModel.Page)
+                    or nameof(MobileShellViewModel.IsDrawerOpen)
+                    or nameof(MobileShellViewModel.IsDrawerPresented)
+                    or nameof(MobileShellViewModel.CanDockDrawer)
+                    or nameof(MobileShellViewModel.ChatIslandFrame)
+                    or nameof(MobileShellViewModel.PageIslandFrame)
+                    or nameof(MobileShellViewModel.SettingsSection))
                 {
-                    BrowserInterop.RecoverGatewaySignIn();
+                    SyncThemeChrome();
                 }
-                else if (e.PropertyName == nameof(MobileShellViewModel.IsConnected) && shell.IsConnected)
-                {
-                    BrowserInterop.ConfirmGatewaySignIn();
-                    BrowserInterop.CheckAppUpdate();
-                }
+                else if (e.PropertyName == nameof(MobileShellViewModel.Language))
+                    scriptFonts?.EnsureLoadedForLanguage(shell.Language);
+                else if (e.PropertyName == nameof(MobileShellViewModel.CanGoBack))
+                    BrowserInterop.SetAppCanGoBack(shell.CanGoBack);
                 else if (e.PropertyName == nameof(MobileShellViewModel.CanApplyWebAppUpdate))
                 {
                     BrowserInterop.TryApplyAppUpdate();
                 }
+            };
+            shell.Library.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(LibraryViewModel.HasOpenSurface))
+                    SyncThemeChrome();
             };
             return shell;
         };
@@ -89,6 +115,28 @@ internal static class Program
 
         await AppBuilder.Configure<App>()
             .WithInterFont()
+            .ConfigureFonts(fonts =>
+            {
+                scriptFonts = new BrowserScriptFontCollection(async relativePath =>
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, relativePath);
+                    request.Options.Set(fontFetchOptionsKey, new Dictionary<string, object>(StringComparer.Ordinal)
+                    {
+                        ["credentials"] = "same-origin",
+                        ["redirect"] = "manual"
+                    });
+                    using var response = await fontClient.SendAsync(request).ConfigureAwait(false);
+                    if (response.StatusCode != System.Net.HttpStatusCode.OK
+                        || response.Content.Headers.ContentType?.MediaType is { } mediaType
+                        && mediaType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return null;
+                    }
+                    return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                });
+                fonts.AddFontCollection(scriptFonts);
+                scriptFonts.EnsureLoadedForLanguage(Strings.Language);
+            })
             .With(new SkiaOptions
             {
                 // Keep high-DPI glass intermediates reusable instead of recreating GPU textures each frame.
@@ -96,23 +144,7 @@ internal static class Program
             })
             .With(new FontManagerOptions
             {
-                FontFallbacks = new[]
-                {
-                    "Noto Sans Hebrew", "Noto Sans Arabic", "Noto Color Emoji",
-                    Strings.Language switch
-                    {
-                        "ja" => "Noto Sans JP",
-                        "ko" => "Noto Sans KR",
-                        _ => "Noto Sans SC"
-                    },
-                    "Noto Sans SC", "Noto Sans JP", "Noto Sans KR"
-                }.Distinct(StringComparer.Ordinal).Select(family => new FontFallback
-                {
-                    FontFamily = new FontFamily(
-                        (family is "Noto Sans Hebrew" or "Noto Color Emoji"
-                            ? "avares://Lumi.Mobile/Assets/Fonts#"
-                            : "avares://Lumi.Mobile.Browser/Assets/Fonts#") + family)
-                }).ToArray()
+                FontFallbacks = BrowserScriptFontCollection.CreateFontFallbacks(Strings.Language)
             })
             .StartBrowserAppAsync(
                 "out",
@@ -133,7 +165,9 @@ internal static class Program
             await Dispatcher.UIThread.InvokeAsync(BrowserSmoothness.Initialize);
 #endif
 
-        await Dispatcher.UIThread.InvokeAsync(PrepareAttachmentPickerAsync);
+        // The picker is not part of opening the conversation. Resolve its managed provider once
+        // the dispatcher has had a chance to present the app, instead of holding the splash open.
+        Dispatcher.UIThread.Post(async () => await PrepareAttachmentPickerAsync(), DispatcherPriority.Background);
     }
 
     private static async Task PrepareAttachmentPickerAsync()

@@ -312,6 +312,7 @@ public static class DebugAgentHarness
             LastReasoningEffortUsed = dataStore.Data.Settings.ReasoningEffort,
             TotalInputTokens = 12345,
             TotalOutputTokens = 6789,
+            CopilotCreditUsage = new("debug-fixture", SessionNanoAiu: 45_870_000_000),
             PlanContent = """
                 # Debug plan
 

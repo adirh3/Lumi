@@ -53,6 +53,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private readonly RemoteHttpListener _listener;
     private readonly RemoteWebAppHandler _webApp;
     private readonly RemoteDevTunnelHost _devTunnel = new();
+    private readonly RemoteTailscaleServe _tailscaleServe;
     private readonly PhoneNotificationCenter _phoneNotifications;
     private readonly FileSearchService _fileSearchService = new();
     private readonly Func<IReadOnlySet<IPAddress>> _tailscaleAddressProvider;
@@ -122,17 +123,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         MainViewModel main,
         Func<IReadOnlySet<IPAddress>> tailscaleAddressProvider,
         IDesktopPresenceProbe? presence = null,
-        WebPushSender? webPush = null)
+        WebPushSender? webPush = null,
+        RemoteTailscaleServe? tailscaleServe = null)
     {
         _dataStore = dataStore;
         _main = main;
         _tailscaleAddressProvider = tailscaleAddressProvider;
+        _tailscaleServe = tailscaleServe ?? new RemoteTailscaleServe();
         _router = new RemoteCommandRouter(dataStore, main);
         _listener = new RemoteHttpListener(HandleAsync, PreflightRequest);
         _webApp = new RemoteWebAppHandler(RemoteWebAssetProvider.TryCreate());
         _phoneNotifications = new PhoneNotificationCenter(dataStore, main, () => _hub, presence, webPush: webPush);
         _phoneNotifications.ListenersChanged += OnPhoneNotificationListenersChanged;
         _devTunnel.StateChanged += OnDevTunnelStateChanged;
+        _tailscaleServe.StateChanged += OnTailscaleHttpsStateChanged;
         _ownsPersistentSecurityState = !dataStore.UsesPersistentStorage || TryAcquireServerOwnership();
         _securityStateReady = !dataStore.UsesPersistentStorage;
     }
@@ -190,6 +194,42 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     public bool IsTailscaleAvailable => VerifiedTailscaleAddresses.Count > 0;
     internal IReadOnlySet<IPAddress> VerifiedTailscaleAddresses => Volatile.Read(ref _tailscaleAddresses);
+    internal RemoteTailscaleHttpsState TailscaleHttps => CanUseTailscaleHttps ? _tailscaleServe.State : new();
+
+    private bool CanUseTailscaleHttps =>
+        IsRunning && !_disposed && IsTailscaleAvailable
+        && _dataStore.Data.Settings is
+            { RemoteAccessEnabled: true, RemoteUseDevTunnel: false, RemoteAllowInsecureLan: false };
+
+    internal Task CheckTailscaleHttpsAsync(bool enable = false) =>
+        CanUseTailscaleHttps ? _tailscaleServe.CheckAsync(Port, enable) : Task.CompletedTask;
+
+    internal void DisableTailscaleHttps()
+    {
+        SetTailscaleHttpsPreference(false);
+        _tailscaleServe.Stop();
+    }
+
+    private void SetTailscaleHttpsPreference(bool enabled)
+    {
+        if (_dataStore.Data.Settings.RemoteTailscaleHttpsEnabled == enabled)
+            return;
+        _dataStore.Data.Settings.RemoteTailscaleHttpsEnabled = enabled;
+        _dataStore.MarkRemoteSecurityChanged();
+        _ = PersistTailscaleHttpsFlagAsync();
+    }
+
+    private async Task PersistTailscaleHttpsFlagAsync()
+    {
+        try
+        {
+            await _dataStore.SaveAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"[Remote] Could not save Tailscale HTTPS setting: {ex.Message}");
+        }
+    }
 
     internal bool HasTrackedCommandRequest(string deviceId, string requestId)
     {
@@ -239,7 +279,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     public IReadOnlyList<string> WebAppAddresses =>
         IsWebAppAvailable
-            ? ListenAddresses.Select(address => $"{address}/app/").ToList()
+            ? TailscaleHttps.Origin is { } origin
+                ? [MobileOnboardingLinks.BuildWebAppUrl(origin), .. ListenAddresses.Select(MobileOnboardingLinks.BuildWebAppUrl)]
+                : ListenAddresses.Select(MobileOnboardingLinks.BuildWebAppUrl).ToList()
             : [];
 
     public event Action? StateChanged;
@@ -397,6 +439,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
         IsRunning = false;
         _devTunnel.Stop();
+        _tailscaleServe.Stop();
         StopWatchingNetworkChanges();
         _discovery?.Dispose();
         _discovery = null;
@@ -430,6 +473,19 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         StateChanged?.Invoke();
     }
 
+    private void OnTailscaleHttpsStateChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnTailscaleHttpsStateChanged);
+            return;
+        }
+
+        if (TailscaleHttps.IsManagedByLumi)
+            SetTailscaleHttpsPreference(true);
+        StateChanged?.Invoke();
+    }
+
     public void RefreshNetworkPolicy()
     {
         if (!IsRunning)
@@ -450,7 +506,11 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 .ConfigureAwait(false);
 
             if (IsRunning && !_disposed)
+            {
+                if (_dataStore.Data.Settings.RemoteTailscaleHttpsEnabled)
+                    _ = CheckTailscaleHttpsAsync(enable: true);
                 StateChanged?.Invoke();
+            }
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
         {
@@ -502,6 +562,13 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             if ((!tailscaleChanged && !localChanged) || !IsRunning || _disposed)
                 return;
 
+            if (tailscaleChanged)
+            {
+                if (!IsTailscaleAvailable)
+                    _tailscaleServe.Stop();
+                else if (_dataStore.Data.Settings.RemoteTailscaleHttpsEnabled)
+                    _ = CheckTailscaleHttpsAsync(enable: true);
+            }
             RefreshDiscovery();
             foreach (var stream in _streams.Values)
                 stream.Dispose();
@@ -3677,7 +3744,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         _phoneNotifications.Dispose();
         _listener.Dispose();
         _devTunnel.StateChanged -= OnDevTunnelStateChanged;
+        _tailscaleServe.StateChanged -= OnTailscaleHttpsStateChanged;
         await _devTunnel.DisposeAsync().ConfigureAwait(false);
+        await _tailscaleServe.DisposeAsync().ConfigureAwait(false);
         ReleaseServerOwnership();
         _cts.Dispose();
     }

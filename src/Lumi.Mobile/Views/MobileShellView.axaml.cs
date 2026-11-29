@@ -80,7 +80,7 @@ public partial class MobileShellView : UserControl
             drawer.PropertyChanged += OnDrawerPropertyChanged;
         if (this.FindControl<TextBox>("RenameChatBox") is { } renameBox)
             renameBox.PropertyChanged += OnRenameBoxPropertyChanged;
-        foreach (var name in new[] { "LibraryHost", "SettingsPage", "SearchPage", "ChatSettingsOverlay" })
+        foreach (var name in new[] { "ConnectHost", "LibraryHost", "SettingsPage", "SearchPage", "ChatSettingsOverlay" })
         {
             if (this.FindControl<Control>(name) is { } page)
                 page.PropertyChanged += OnPageVisibilityChanged;
@@ -256,6 +256,25 @@ public partial class MobileShellView : UserControl
         UpdateSheetPresentation();
         if (sender is not Control page)
             return;
+
+        if (page.IsVisible)
+        {
+            switch (page.Name)
+            {
+                case "ConnectHost":
+                    this.FindControl<ConnectView>("ConnectPage")?.EnsureInitialized();
+                    return;
+                case "LibraryHost":
+                    this.FindControl<LibraryView>("LibraryPage")?.EnsureInitialized();
+                    break;
+                case "SettingsPage":
+                    this.FindControl<MobileSettingsView>("SettingsPage")?.EnsureInitialized();
+                    break;
+                case "SearchPage":
+                    this.FindControl<MobileSearchView>("SearchPage")?.EnsureInitialized();
+                    break;
+            }
+        }
 
         Control? content = page.Name switch
         {
@@ -721,12 +740,23 @@ public partial class MobileShellView : UserControl
         // A fresh view model has no insets yet; re-publish whatever the OS already told us.
         ApplyInsets();
         PushLayout();
-        if (DataContext is MobileShellViewModel shell
-            && this.FindControl<StrataNavigationDrawer>("NavDrawer") is { } drawer)
+        if (DataContext is MobileShellViewModel shell)
         {
-            shell.NavigationProgress = drawer.Progress;
-            shell.IsDrawerPresented = drawer.Progress > 0.001;
-            shell.IsDrawerMoving = drawer.Progress is > 0.001 and < 0.999;
+            if (!shell.IsPaired)
+                this.FindControl<ConnectView>("ConnectPage")?.EnsureInitialized();
+            else if (shell.IsLibraryPage)
+                this.FindControl<LibraryView>("LibraryPage")?.EnsureInitialized();
+            else if (shell.IsSettingsPage)
+                this.FindControl<MobileSettingsView>("SettingsPage")?.EnsureInitialized();
+            else if (shell.IsSearchPage)
+                this.FindControl<MobileSearchView>("SearchPage")?.EnsureInitialized();
+
+            if (this.FindControl<StrataNavigationDrawer>("NavDrawer") is { } drawer)
+            {
+                shell.NavigationProgress = drawer.Progress;
+                shell.IsDrawerPresented = drawer.Progress > 0.001;
+                shell.IsDrawerMoving = drawer.Progress is > 0.001 and < 0.999;
+            }
         }
         AttachFilePreview(DataContext as MobileShellViewModel);
         UpdateNavigationLayout();
