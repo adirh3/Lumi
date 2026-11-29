@@ -709,6 +709,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         };
         SettingsVM.ByokConfigurationChanged += () =>
         {
+            _chatSessionStore.ApplyToSurfaces(static surface => surface.OnByokConfigurationChanged());
             InjectByokModels();
             RefreshChatList();
             // Only a switch into or out of running on external accounts alone needs a reconnect pass.

@@ -2524,9 +2524,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             }
         };
 
-        // Session hooks for lifecycle events
-        var hooks = BuildSessionHooks();
-
         // When MCP servers are configured, apply a timeout so a broken server
         // doesn't block the UI indefinitely.
         using var sessionCts = mcpPlan.Servers is { Count: > 0 }
@@ -2536,10 +2533,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var sessionCt = sessionCts?.Token ?? ct;
 
         // Resolve the BYOK provider for the selected model (if any). When the user has a BYOK
-        // token selected, route the wire model id through CreateSessionOptions.Model and pass the
-        // provider config (URL, API key, etc.) through CreateSessionOptions.Provider. If the token is
-        // stale (deleted model/endpoint, validation failure), surface a clear error instead of
-        // silently routing through Copilot.
+        // token selected, use its endpoint and model registration. A stale token must not
+        // silently route through Copilot.
         var modelRoute = ResolveModelRouteForChat(selectedModel, chat, allowLegacyByWireId: true);
         if (modelRoute.IsInvalidByok)
         {
@@ -2565,6 +2560,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             SetSessionSetupStatus(chat, Loc.Byok_Error_ByokOnly);
             return false;
         }
+
+        var byokEndpointId = modelRoute.ByokModel?.EndpointId;
+        var byokEndpointModels = ByokConfigHelper.GetSessionEndpointModels(_dataStore.Data.Settings, byokEndpointId);
+        foreach (var agent in customAgents)
+            if (ByokConfigHelper.ResolveSubagentModel(byokEndpointModels, agent.Model) is { } registered)
+                agent.Model = registered;
+        var hooks = BuildSessionHooks(byokEndpointModels);
 
         // Provider-routing guard: if this chat has an existing Copilot session but the session
         // was created on a DIFFERENT provider than what the user has selected now (e.g. the chat
@@ -2613,7 +2615,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 effort, userInputHandler, permissionHandler, hooks, agentName, contextTier,
                 provider: byokProvider, enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 modelCapabilities: byokModelCapabilities, pluginDirectories: capabilities.SessionPluginRoots,
-                providerModelId: modelRoute.ByokModel?.Id);
+                providerModelId: modelRoute.ByokModel?.Id, byokEndpointModels: byokEndpointModels);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;
@@ -2630,7 +2632,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 effort, userInputHandler, permissionHandler, hooks, agentName, contextTier,
                 provider: byokProvider, enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 modelCapabilities: byokModelCapabilities, pluginDirectories: capabilities.SessionPluginRoots,
-                providerModelId: modelRoute.ByokModel?.Id);
+                providerModelId: modelRoute.ByokModel?.Id, byokEndpointModels: byokEndpointModels);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;
@@ -2646,6 +2648,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             Action? afterSubscribe = null)
         {
             if (!TryPublishSession(session, chat, workDir, mcpPlan, pendingMcpProxyPlan, beforeAttach, afterSubscribe))
+                return false;
+
+            var runtime = GetOrCreateRuntimeState(chat.Id);
+            runtime.ByokSessionCatalog = byokEndpointId is null ? null : (byokEndpointId, byokEndpointModels);
+            // Settings may have changed while Copilot was opening the session.
+            if (InvalidateChangedByokSession(chat, runtime))
                 return false;
 
             // A newly shown connector can now be toggled on the live session.
@@ -3334,6 +3342,23 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     // Apply the new level on a clean resume after any current work finishes.
     public void InvalidateResponseDetailSession() => InvalidateSessionConfiguration();
+
+    internal void OnByokConfigurationChanged()
+    {
+        foreach (var chatId in _sessionCache.Keys.ToArray())
+            if (_runtimeStates.TryGetValue(chatId, out var runtime) && runtime.Chat is { } chat)
+                InvalidateChangedByokSession(chat, runtime);
+    }
+
+    private bool InvalidateChangedByokSession(Chat chat, ChatRuntimeState runtime)
+    {
+        if (runtime.ByokSessionCatalog is not { } catalog
+            || !ByokConfigHelper.SessionEndpointModelsChanged(_dataStore.Data.Settings, catalog.EndpointId, catalog.Models))
+            return false;
+
+        InvalidateSessionConfiguration(chat);
+        return true;
+    }
 
     private void InvalidateSessionConfiguration()
     {

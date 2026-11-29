@@ -1230,9 +1230,9 @@ public partial class ChatViewModel
                     [Description("For monthly time triggers: day of month, 1-31. Short months use the last valid day.")] int? monthlyDay = null,
                     [Description("For advanced time triggers: five-field cron expression: minute hour day-of-month month day-of-week. Example: 0 8 * * Mon-Fri.")] string? cronExpression = null,
                     [Description("For once time triggers: local date/time, e.g. 2026-04-25 08:00.")] string? runAt = null,
-                    [Description("For script triggers: one-shot script content. Lumi starts it once, waits until the process exits, then wakes the linked chat with stdout, stderr, and exit code. For continued monitoring, create another script job after the wake.")] string? scriptContent = null,
+                    [Description("""For script triggers: one-shot script content. Exit to wake the linked chat with stdout, stderr, and exit code. To control the wake explicitly, write one JSON object to stdout ({"invoke":true,"message":"what happened"} or {"invoke":false,"reason":"why not"}), or print a line beginning with LUMI_INVOKE: or LUMI_SKIP:. These line markers take precedence over JSON. Ordinary output, including JSON without an invoke flag, wakes the chat. For continued monitoring, create another script job after the wake.""")] string? scriptContent = null,
 #if WINDOWS
-                    [Description("For script triggers: powershell, python, node, or command.")] string? scriptLanguage = null,
+                    [Description("For script triggers: powershell (Windows PowerShell 5.1, powershell.exe, not PowerShell 7), python, node, or command (cmd.exe).")] string? scriptLanguage = null,
 #else
                     [Description("For script triggers: command (shell), python, or node.")] string? scriptLanguage = null,
 #endif
@@ -1248,7 +1248,7 @@ public partial class ChatViewModel
                     return await ApplyFeatureChangeAsync(result, chatId);
                 },
                 "manage_jobs",
-                "List, create, update, delete, pause, resume, or run Lumi background jobs. Use when the user explicitly asks Lumi to monitor, remind, wait for a condition, follow up, or automate a recurring/temporary task in the background. Chat-event jobs wake a target chat directly when another chat emits selected lifecycle events, without polling. Script jobs are one-shot wake scripts: the script waits/polls, exits when attention is needed, and Lumi wakes the linked chat with the script output.",
+                "List, create, update, delete, pause, resume, or run Lumi background jobs. Use when the user explicitly asks Lumi to monitor, remind, wait for a condition, follow up, or automate a recurring/temporary task in the background. Chat-event jobs wake a target chat directly when another chat emits selected lifecycle events, without polling. Script jobs are one-shot: they wake the linked chat when they exit unless the script explicitly requests a skip.",
                 Lumi.Models.AppDataJsonContext.Default.Options),
 
             AIFunctionFactory.Create(

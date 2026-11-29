@@ -163,6 +163,11 @@ card, edits those same accounts by hand for what the guided setup doesn't ask: a
 URL, wire API, a key from an environment variable, or per-model limits. **Use only your
 own accounts**, beside it, keeps every chat off GitHub Copilot.
 
+When a chat uses a model from one of your accounts, you can ask it to delegate to
+another enabled model on that same endpoint by name or deployment ID. The chat
+keeps its selected model; delegation doesn't switch accounts. Changes to the
+endpoint's model list apply before the chat's next turn.
+
 Desktop model pickers group models under GitHub Copilot or the connected account
 name. Model names no longer repeat the account or append a BYOK suffix; model IDs
 and saved selections are unchanged. Pinned models stay at the top; a pinned model
@@ -1001,6 +1006,18 @@ Workspace's **Agents** page, the same view its row in the chat opens. The list u
 in place while it is open, so an expanded command keeps streaming. While the session is
 still active, **Stop session** cancels the work Copilot tracks for that chat, including
 detached background commands.
+
+For work that should outlast a reply, ask Lumi to create a background job. You can see its
+status and last result in **Jobs**. A script job can wait or poll for an event such as a
+failed PR check. It runs once and wakes the linked chat when it exits, unless the script
+explicitly skips the wake. To keep watching after a wake, Lumi needs to start another job.
+
+Scripts can write ordinary output (including JSON), or write a single JSON object to stdout:
+`{"invoke":true,"message":"CI failed"}` to wake with a summary or
+`{"invoke":false,"reason":"Nothing changed"}` to skip. Lines beginning with `LUMI_INVOKE:`
+or `LUMI_SKIP:` on either stream take precedence over JSON; ordinary stderr diagnostics don't.
+On Windows, the `powershell` interpreter is Windows PowerShell 5.1 (`powershell.exe`),
+not PowerShell 7 (`pwsh`).
 
 ### Desktop motion
 

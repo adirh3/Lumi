@@ -106,6 +106,8 @@ internal sealed class ChatRuntimeState
 
     public string? ActiveModelId { get; set; }
 
+    public (string EndpointId, IReadOnlyList<ByokModel> Models)? ByokSessionCatalog { get; set; }
+
     public string? ActiveContextWindowTier { get; set; }
 
     /// <summary>

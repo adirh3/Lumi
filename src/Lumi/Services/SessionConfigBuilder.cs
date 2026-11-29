@@ -96,7 +96,8 @@ public sealed class LightweightSessionOptions
         ISkillProvider? skillProvider = null,
         ModelCapabilitiesOverride? modelCapabilities = null,
         IReadOnlyList<string>? pluginDirectories = null,
-        string? providerModelId = null)
+        string? providerModelId = null,
+        IReadOnlyList<ByokModel>? byokEndpointModels = null)
     {
         var config = new CreateSessionOptions
         {
@@ -105,7 +106,8 @@ public sealed class LightweightSessionOptions
             WorkingDirectory = workingDirectory,
             ConfigDirectory = GetDefaultConfigDir(),
             EnableConfigDiscovery = enableCapabilityDiscovery && EnableSdkConfigDiscovery,
-            Inference = CreateInferenceOptions(model, reasoningEffort, contextTier, provider, providerModelId, modelCapabilities),
+            Inference = CreateInferenceOptions(model, reasoningEffort, contextTier, provider, providerModelId,
+                modelCapabilities, byokEndpointModels),
             Events = new SessionEventOptions { Streaming = true },
             Filesystem = new CreateSessionFilesystemOptions { TrackFileChanges = true },
             State = new SessionStateOptions
@@ -168,7 +170,8 @@ public sealed class LightweightSessionOptions
         ISkillProvider? skillProvider = null,
         ModelCapabilitiesOverride? modelCapabilities = null,
         IReadOnlyList<string>? pluginDirectories = null,
-        string? providerModelId = null)
+        string? providerModelId = null,
+        IReadOnlyList<ByokModel>? byokEndpointModels = null)
     {
         var config = new ResumeSessionOptions
         {
@@ -178,7 +181,8 @@ public sealed class LightweightSessionOptions
             WorkingDirectory = workingDirectory,
             ConfigDirectory = GetDefaultConfigDir(),
             EnableConfigDiscovery = enableCapabilityDiscovery && EnableSdkConfigDiscovery,
-            Inference = CreateInferenceOptions(model, reasoningEffort, contextTier, provider, providerModelId, modelCapabilities),
+            Inference = CreateInferenceOptions(model, reasoningEffort, contextTier, provider, providerModelId,
+                modelCapabilities, byokEndpointModels),
             Events = new SessionEventOptions { Streaming = true },
             Filesystem = new SessionFilesystemOptions { TrackFileChanges = true },
             State = new SessionStateOptions
@@ -534,7 +538,8 @@ public sealed class LightweightSessionOptions
         string? contextTier,
         ProviderConfig? provider,
         string? providerModelId,
-        ModelCapabilitiesOverride? modelCapabilities)
+        ModelCapabilitiesOverride? modelCapabilities,
+        IReadOnlyList<ByokModel>? byokEndpointModels = null)
     {
         var inference = new SessionInferenceOptions
         {
@@ -545,7 +550,28 @@ public sealed class LightweightSessionOptions
         if (provider is not null)
         {
             inference.Providers = [CreateNamedProvider(provider)];
-            inference.Models = [CreateProviderModel(provider, model, providerModelId, modelCapabilities)];
+            var selected = CreateProviderModel(provider, model, providerModelId, modelCapabilities);
+            inference.Models = [selected];
+            if (byokEndpointModels is not null)
+            {
+                foreach (var sibling in byokEndpointModels)
+                {
+                    if (sibling.Id == selected.Id)
+                        continue;
+
+                    inference.Models.Add(new Microsoft.Copilot.ProviderModelConfig
+                    {
+                        Provider = selected.Provider,
+                        Id = sibling.Id,
+                        ModelId = sibling.ModelId,
+                        WireModel = sibling.ModelId,
+                        Name = sibling.DisplayName,
+                        MaxPromptTokens = sibling.MaxPromptTokens,
+                        MaxOutputTokens = sibling.MaxOutputTokens,
+                        Capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(sibling, contextTier: null)
+                    });
+                }
+            }
         }
 
         return inference;
