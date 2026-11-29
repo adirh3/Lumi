@@ -21,6 +21,7 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
     {
         Skip.IfNot(Environment.UserInteractive, "The GPU lifetime check needs an interactive desktop.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var renderedInSoftware = false;
         await session.RunAsync(async () =>
         {
             var retired = (StrataBackdropBlur.RetiredGpuResources)typeof(StrataBackdropBlur)
@@ -39,7 +40,14 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
             try
             {
                 window.Show();
-                await probe.Frosted.Task.WaitAsync(timeout.Token);
+                if (await probe.FirstFrame.Task.WaitAsync(timeout.Token) is not { } center)
+                {
+                    renderedInSoftware = true;
+                    return;
+                }
+
+                Assert.True(FrostProbe.IsFrosted(center),
+                    $"The GPU frame did not blur the red/blue stripes beneath the glass (center pixel {center}).");
                 output.WriteLine("The backdrop rendered on the GPU and blurred the red/blue stripes.");
 
                 content.Children.Remove(glass);
@@ -57,6 +65,9 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
                 window.Close();
             }
         }, timeout.Token);
+
+        Skip.If(renderedInSoftware,
+            "Avalonia rendered in software, its supported fallback; GPU capture lifetime needs a GPU frame.");
     }
 
     private sealed class Stripes : Control
@@ -71,7 +82,10 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
 
     private sealed class FrostProbe : Control
     {
-        public TaskCompletionSource Frosted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The center of the first frame drawn over the glass, or null when Avalonia rendered it in software.
+        public TaskCompletionSource<SKColor?> FirstFrame { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public static bool IsFrosted(SKColor pixel) => pixel.Red > 40 && pixel.Blue > 40 && pixel.Green < 30;
 
         public override void Render(DrawingContext context) => context.Custom(new ProbeOperation(this, new Rect(Bounds.Size)));
 
@@ -87,13 +101,17 @@ public sealed class BackdropGpuLifecycleTests(ITestOutputHelper output, NativeWi
                 if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature)
                     return;
                 using var lease = feature.Lease();
-                if (lease.GrContext is null || lease.SkSurface is null)
+                if (lease.GrContext is null)
+                {
+                    owner.FirstFrame.TrySetResult(null);
+                    return;
+                }
+
+                if (lease.SkSurface is null)
                     return;
                 using var image = lease.SkSurface.Snapshot();
                 using var bitmap = SKBitmap.FromImage(image);
-                var pixel = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
-                if (pixel.Red > 40 && pixel.Blue > 40 && pixel.Green < 30)
-                    owner.Frosted.TrySetResult();
+                owner.FirstFrame.TrySetResult(bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2));
             }
         }
     }
