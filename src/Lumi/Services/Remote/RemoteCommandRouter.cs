@@ -67,7 +67,11 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.RenameChat => await RenameChatAsync(command),
             RemoteProtocol.Actions.PinChat => await PinChatAsync(command),
             RemoteProtocol.Actions.SendMessage => await SendMessageAsync(command, cancellationToken),
+            RemoteProtocol.Actions.QueueMessage => await SendMessageAsync(command, cancellationToken, queue: true),
             RemoteProtocol.Actions.SendSteeredNow => await SendSteeredNowAsync(command),
+            RemoteProtocol.Actions.SteerQueuedMessage => await SteerQueuedMessageAsync(command),
+            RemoteProtocol.Actions.EditQueuedMessage => EditQueuedMessage(command),
+            RemoteProtocol.Actions.RemoveQueuedMessage => RemoveQueuedMessage(command),
             RemoteProtocol.Actions.EditMessage => await EditMessageAsync(command, cancellationToken),
             RemoteProtocol.Actions.StopGeneration => await StopGenerationAsync(command),
             RemoteProtocol.Actions.AnswerQuestion => await AnswerQuestionAsync(command),
@@ -527,11 +531,14 @@ internal sealed class RemoteCommandRouter
     private async Task<RemoteCommandResult> SendMessageAsync(
         RemoteCommand command,
         CancellationToken cancellationToken,
-        InteractionReceipt? interactionReceipt = null)
+        InteractionReceipt? interactionReceipt = null,
+        bool queue = false)
     {
         var message = command.Get("message");
         if (string.IsNullOrWhiteSpace(message))
             return Fail(Loc.Get("Remote_ArgumentRequired", "message"));
+        if (queue && !command.Arguments.ContainsKey("chatId"))
+            return Fail(Loc.Get("Remote_ArgumentRequired", "chatId"));
 
         if (command is
             {
@@ -549,7 +556,7 @@ internal sealed class RemoteCommandRouter
         // A phone that defers chat creation has no id to send. Falling through to ResolveChat there
         // would resolve to "whichever chat the desktop currently has open" and post into an unrelated
         // conversation, so the intent is explicit rather than inferred from a missing field.
-        var startsNewChat = command.GetBool("newChat") == true;
+        var startsNewChat = !queue && command.GetBool("newChat") == true;
         var chat = startsNewChat ? null : ResolveChat(command);
         if (!startsNewChat && command.Arguments.ContainsKey("chatId") && chat is null)
             return Fail(Loc.Remote_ChatNotFound);
@@ -593,7 +600,7 @@ internal sealed class RemoteCommandRouter
             if (owner.IsExternalSendReserved(chat.Id))
                 return Fail(Loc.Remote_ChatAlreadyStartingTurn, chat.Id);
 
-            if (command.GetBool("stopAndSend") == true && owner.IsChatBusy(chat.Id))
+            if (!queue && command.GetBool("stopAndSend") == true && owner.IsChatBusy(chat.Id))
             {
                 if ((runOptions & ChatRunOptions.Research) != 0
                     && owner.GetResearchUnavailableReasonForChat(chat) is { } researchReason)
@@ -615,7 +622,7 @@ internal sealed class RemoteCommandRouter
             }
 
             // Readiness chooses send versus steer, never whether to honor an explicit session Stop.
-            if (owner.IsAssistantBusy(chat.Id))
+            if (!queue && owner.IsAssistantBusy(chat.Id))
             {
                 if (runOptions != ChatRunOptions.None)
                     return Fail(Loc.Get("Composer_RunWaitsForReply"), chat.Id);
@@ -683,6 +690,14 @@ internal sealed class RemoteCommandRouter
             // A deferred phone chat is created by this send. Apply every staged run-setting before
             // StartExternalMessageAsync snapshots model/provider/effort/context/agent/skill/MCP state.
             ApplyChatConfiguration(owner, command, projectSelection, agentSelection);
+
+            if (queue && owner.CanQueueExternalMessage(chat))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return owner.QueueExternalMessage(chat, message, "Lumi Mobile", command.RequestId)
+                    ? Success(Loc.Steer_Queued, chat.Id)
+                    : Fail(Loc.Remote_MessageStartFailed, chat.Id);
+            }
 
             var project = chat.ProjectId is { } projectId
                 ? _dataStore.Data.Projects.FirstOrDefault(candidate => candidate.Id == projectId)
@@ -890,6 +905,75 @@ internal sealed class RemoteCommandRouter
         return error is null
             ? Success(Loc.Remote_TurnStoppedMessageQueued, chat.Id)
             : Fail(error, chat.Id);
+    }
+
+    /// <summary>
+    /// The window holding a queued message, which may show another chat by now.
+    /// </summary>
+    private ChatViewModel? FindQueuedMessageHolder(Guid chatId, Guid messageId) =>
+        _main.ChatSurfaceRegistry
+            .SnapshotSurfaces()
+            .FirstOrDefault(surface => surface.FindWaitingSend(chatId, messageId) is not null);
+
+    private RemoteCommandResult RemoveQueuedMessage(RemoteCommand command)
+    {
+        if (ResolveExplicitChat(command) is not { } chat)
+            return Fail(Loc.Remote_ChatNotFound);
+        if (command.GetGuid("messageId") is not { } messageId)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
+
+        return FindQueuedMessageHolder(chat.Id, messageId)?.RemoveWaitingSendById(chat.Id, messageId) == true
+            ? Success(Loc.Remote_QueuedMessageRemoved, chat.Id)
+            : Fail(Loc.Remote_QueuedMessageGone, chat.Id);
+    }
+
+    /// <summary>
+    /// Takes a queued message back into the phone's composer, as Edit on the PC takes it into the PC's: it
+    /// leaves the queue and its text returns with the result. Only a message the phone can hold whole goes.
+    /// </summary>
+    private RemoteCommandResult EditQueuedMessage(RemoteCommand command)
+    {
+        if (ResolveExplicitChat(command) is not { } chat)
+            return Fail(Loc.Remote_ChatNotFound);
+        if (command.GetGuid("messageId") is not { } messageId)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
+
+        var holder = FindQueuedMessageHolder(chat.Id, messageId);
+        if (holder?.FindWaitingSend(chat.Id, messageId) is not { } message)
+            return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
+        if (!RemoteProjector.CanEditQueuedMessage(message))
+            return Fail(Loc.Remote_QueuedMessageNotEditable, chat.Id);
+
+        if (!holder.RemoveWaitingSendById(chat.Id, messageId))
+            return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
+
+        return new RemoteCommandResult
+        {
+            Ok = true,
+            Message = Loc.Remote_QueuedMessageReturned,
+            ChatId = chat.Id,
+            Text = message.Content
+        };
+    }
+
+    /// <summary>Steers a queued message into the running reply now, as Steer now on the PC does.</summary>
+    private async Task<RemoteCommandResult> SteerQueuedMessageAsync(RemoteCommand command)
+    {
+        if (ResolveExplicitChat(command) is not { } chat)
+            return Fail(Loc.Remote_ChatNotFound);
+        if (command.GetGuid("messageId") is not { } messageId)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
+
+        var owner = FindQueuedMessageHolder(chat.Id, messageId);
+        if (owner is null)
+            return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
+
+        if (owner.CurrentChat?.Id != chat.Id)
+            return Fail(Loc.Remote_MessageSteerFailed, chat.Id);
+
+        return await owner.SteerWaitingSendNowAsync(chat, messageId).ConfigureAwait(true)
+            ? Success(Loc.Remote_MessageSteered, chat.Id)
+            : Fail(Loc.Remote_QueuedMessageGone, chat.Id);
     }
 
     private async Task<RemoteCommandResult> UpdateInteractionAsync(RemoteCommand command, CancellationToken cancellationToken)
