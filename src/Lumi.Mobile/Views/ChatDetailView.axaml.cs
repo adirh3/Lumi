@@ -1397,6 +1397,8 @@ public partial class ChatDetailView : UserControl
         _presence?.Attach(shell);
 
         _shell = shell;
+        if (shell.KeepsWebAppResume && Shell is { } transcriptShell)
+            transcriptShell.TranscriptViewportChanged += OnResumeViewportChanged;
         _wasWorking = shell.Chat.IsWorking;
         _followUpsShown = shell.Chat.ShowFollowUpSuggestions;
         shell.PropertyChanged += OnShellPropertyChanged;
@@ -1418,6 +1420,8 @@ public partial class ChatDetailView : UserControl
         if (_shell is null)
             return;
 
+        if (_shell.KeepsWebAppResume && Shell is { } transcriptShell)
+            transcriptShell.TranscriptViewportChanged -= OnResumeViewportChanged;
         _shell.Chat.Turns.CollectionChanged -= OnTurnsChanged;
         _shell.Chat.PropertyChanged -= OnChatPropertyChanged;
         _shell.Chat.ChatActivitySubmitted -= OnChatActivitySubmitted;
@@ -1600,6 +1604,12 @@ public partial class ChatDetailView : UserControl
             Shell?.JumpToLatest();
     }
 
+    private void OnResumeViewportChanged(object? sender, StrataTranscriptViewportChangedEventArgs args)
+    {
+        if (!_awaitingChatEntrance && args.ViewportHeight > 0)
+            _shell?.RememberTranscriptPosition(args.VerticalOffset, args.IsPinnedToBottom);
+    }
+
     private void OnChatSurfaceReset()
     {
         MobilePlatformServices.ClearTextSelectionGesture();
@@ -1659,6 +1669,7 @@ public partial class ChatDetailView : UserControl
             if (!IsChatReadyForEntrance())
                 return;
 
+            RestoreTranscriptViewport();
             _awaitingChatEntrance = false;
             _loadingDelay?.Dispose();
             _loadingDelay = null;
@@ -1669,6 +1680,14 @@ public partial class ChatDetailView : UserControl
             _transcriptEntrance?.Reveal();
             PlayWelcomeEntrance();
         }, DispatcherPriority.Background);
+    }
+
+    private void RestoreTranscriptViewport()
+    {
+        if (Shell is not { } shell || _shell?.TakeRestoredTranscriptOffset() is not { } offset)
+            return;
+        shell.PreserveViewport();
+        shell.ScrollToVerticalOffset(offset);
     }
 
     /// <summary>
@@ -1910,8 +1929,13 @@ public partial class ChatDetailView : UserControl
         if (e.PropertyName == nameof(MobileChatViewModel.HasAttachments))
             UpdateComposerFocus();
 
-        if (e.PropertyName == nameof(MobileChatViewModel.IsLoading) && _awaitingChatEntrance)
-            QueueChatEntrance();
+        if (e.PropertyName == nameof(MobileChatViewModel.IsLoading))
+        {
+            if (_awaitingChatEntrance)
+                QueueChatEntrance();
+            else if (_shell is { HasRestoredTranscriptOffset: true, Chat.IsLoading: false })
+                Dispatcher.UIThread.Post(RestoreTranscriptViewport, DispatcherPriority.Background);
+        }
 
         if (e.PropertyName == nameof(MobileChatViewModel.IsInteractivePickerOpen)
             && _shell?.Chat.IsInteractivePickerOpen == false && _pickerOwner is { } pickerOwner)

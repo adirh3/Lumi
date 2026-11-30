@@ -65,7 +65,6 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
         OnPropertyChanged(nameof(CanGoBack));
         OnPropertyChanged(nameof(CanDragDrawer));
         NotifyWebAppUpdateSafetyChanged();
-        OnPropertyChanged(nameof(CanAutomaticallyRecoverGatewaySignIn));
         SyncChatHiddenByPreview();
     }
 

@@ -244,6 +244,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
 
     /// <summary>Supplies the model ids Lumi currently offers, so GitHub Copilot can become the default again.</summary>
     public Func<IReadOnlyList<string>>? CopilotModels { get; set; }
+    public bool ShowsGitHubAccountUsage { get; init; }
 
     public GitHubLoginViewModel? LoginVM
     {
@@ -280,8 +281,14 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         && !ByokConfigHelper.IsByokModel(_store.Data.Settings.PreferredModel);
     public bool CanMakeGitHubDefault => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly && !IsGitHubDefault
         && PickCopilotDefault() is not null;
-    public bool HasGitHubUsage => IsGitHubSignedIn && !string.IsNullOrWhiteSpace(GitHubUsage);
-    public string GitHubUsageText => string.Format(Loc.Get("EasyConnect_GitHubUsage"), GitHubUsage);
+    public bool ShowGitHubAccountUsage => ShowsGitHubAccountUsage && IsGitHubSignedIn;
+    public bool HasGitHubUsage => GitHubUsage is not null;
+    public double GitHubUsedPercent => GitHubUsage?.UsedPercent ?? 0;
+    public string GitHubUsageText => GitHubUsage is { } usage
+        ? string.Format(Loc.Culture, Loc.EasyConnect_GitHubAllowanceUsed, usage.Used, usage.Total, usage.UsedPercent / 100)
+        : Loc.Get(IsGitHubUsageLoading ? "EasyConnect_GitHubAllowanceLoading" : "EasyConnect_GitHubAllowanceUnavailable");
+    public string? GitHubResetText => GitHubUsage?.ResetDate is { } date
+        ? Loc.Get("EasyConnect_GitHubAllowanceReset", date.ToString("m", Loc.Culture)) : null;
     public string GitHubSignInLabel => IsGitHubSigningIn ? Loc.Get("EasyConnect_GitHubOpening") : Loc.Get("EasyConnect_GitHubSignIn");
     public string GitHubDescription => IsGitHubSignedIn
         ? string.IsNullOrWhiteSpace(LoginVM?.GitHubLogin)
@@ -289,7 +296,13 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             : string.Format(Loc.Get("EasyConnect_GitHubSignedIn"), LoginVM!.GitHubLogin)
         : IsGitHubSigningIn ? Loc.Get("EasyConnect_GitHubSigningIn") : Loc.Get("EasyConnect_GitHubSignedOut");
 
-    [ObservableProperty] private string? _gitHubUsage;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGitHubUsage), nameof(GitHubUsedPercent), nameof(GitHubUsageText), nameof(GitHubResetText))]
+    private CopilotAccountUsage? _gitHubUsage;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(GitHubUsageText))]
+    private bool _isGitHubUsageLoading;
 
     // ── ChatGPT ──
     public ProviderBadge ChatGptBadge => ProviderBadge.ChatGpt;
@@ -566,15 +579,10 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         foreach (var name in new[] { nameof(IsGitHubSignedIn), nameof(IsGitHubSigningIn), nameof(ShowGitHubSignIn),
                      nameof(ShowGitHubRecommended), nameof(HasGitHubDeviceCode), nameof(GitHubDeviceCode),
                      nameof(IsGitHubCodeCopied), nameof(GitHubError), nameof(HasGitHubError), nameof(IsGitHubDefault),
-                     nameof(CanMakeGitHubDefault), nameof(HasGitHubUsage), nameof(GitHubSignInLabel), nameof(GitHubDescription) })
+                     nameof(CanMakeGitHubDefault), nameof(ShowGitHubAccountUsage), nameof(GitHubSignInLabel), nameof(GitHubDescription) })
             OnPropertyChanged(name);
     }
 
-    partial void OnGitHubUsageChanged(string? value)
-    {
-        OnPropertyChanged(nameof(HasGitHubUsage));
-        OnPropertyChanged(nameof(GitHubUsageText));
-    }
     partial void OnSearchChanged(string value) => RefreshProviders();
     partial void OnModelSearchChanged(string value) => OnPropertyChanged(nameof(VisibleModels));
     partial void OnErrorChanged(string value)
@@ -1088,6 +1096,9 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     }
 
     // ═══ GitHub Copilot account ═══
+
+    [RelayCommand]
+    private void OpenGitHubUsage() => OpenUrl(new Uri("https://github.com/settings/copilot"));
 
     [RelayCommand]
     private void SignInGitHub()

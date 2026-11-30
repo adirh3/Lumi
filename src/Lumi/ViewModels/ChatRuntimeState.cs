@@ -90,6 +90,8 @@ internal sealed class ChatRuntimeState
 
     public long TotalOutputTokens { get; set; }
 
+    public long CopilotUsageReadVersion { get; set; }
+
     /// <summary>Latest authoritative session context token count.</summary>
     public long ContextCurrentTokens { get; set; }
 

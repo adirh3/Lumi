@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#111114">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f7">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#18181b">
   <meta name="application-name" content="Lumi">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,9 +19,12 @@
 <body>
   <div id="out">
     <div class="lumi-splash avalonia-splash">
-      <img src="./icons/lumi-192.png" alt="">
+      <div class="lumi-splash-mark" aria-hidden="true">
+        <img src="/app/icons/lumi-192.png" alt="">
+      </div>
       <strong>Lumi</strong>
       <span role="status" data-lumi-string="WebOpening">Opening Lumi...</span>
+      <div class="lumi-splash-line" aria-hidden="true"></div>
       <button id="startup-retry" type="button" data-lumi-string="TryAgain" hidden>Try again</button>
       <a class="lumi-startup-fallback" href="/app/?renderer=copy-free" data-lumi-string="TryAgain">Try again</a>
     </div>

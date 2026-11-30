@@ -1341,6 +1341,7 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(IsAwaitingInput));
         _launchpadBaseline = null;
         ResetContextDetailsForChatChange(value);
+        NotifyCopilotCreditUsageChanged();
         IsSessionActive = value?.IsSessionActive == true;
         NotifyChatPausePropertiesChanged();
         SyncQueuedSends();

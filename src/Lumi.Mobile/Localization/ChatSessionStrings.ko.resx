@@ -205,7 +205,7 @@
   <data name="Refresh" xml:space="preserve"><value>새로고침</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>연결 활동</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>브라우저 로그인</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>로그인이 만료되면 브라우저에서 다시 불러오세요. 페어링은 유지되지만 보내지 않은 텍스트는 사라져요.</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>캐시를 복구하려면 웹 앱을 다시 불러오세요. 페어링은 그대로 유지돼요.</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>웹 앱 다시 불러오기</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>이 컴퓨터와 연결 해제</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>채팅과 파일은 컴퓨터에 남아요.</value></data>
@@ -293,8 +293,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>업데이트 적용 중</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>업데이트를 마치지 못했어요</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>검증된 앱을 다운로드하는 동안 계속 사용할 수 있어요.</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>작업이 안전할 때 자동 업데이트해요. 다운로드와 작업이 끝난 후 지금 업데이트를 선택해도 돼요.</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>업데이트하면 Lumi가 다시 열려요. 모든 페이지의 미전송 초안, 질문 답변, 저장하지 않은 수정은 사라져요. 페어링과 저장된 채팅은 유지돼요.</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>업데이트를 적용하려면 Lumi를 다시 시작하세요. 지금 업데이트를 선택하기 전에 열려 있는 다른 Lumi 창을 닫아 주세요.</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>업데이트하면 Lumi가 다시 열려요. 브라우저 저장 공간을 사용할 수 있으면 페어링과 현재 메시지 초안이 유지돼요. 첨부 파일, 질문 답변, 기타 저장하지 않은 수정 사항은 사라질 수 있어요.</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>버리고 업데이트</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>새 빌드로 Lumi를 다시 여는 중이에요. 페어링은 유지돼요.</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>현재 앱과 페어링은 유지돼요. 연결되면 다시 시도하세요.</value></data>
@@ -567,7 +567,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>Lumi 웹 앱</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>다운로드가 브라우저 한도를 초과해요.</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>Lumi Web은 이 앱을 제공한 컴퓨터에만 연결할 수 있어요.</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Microsoft 로그인을 확인해 주세요. 터널 소유자 계정으로 다시 로그인하세요. 페어링은 유지돼요. 다시 불러오기 전에 미전송 초안을 복사하세요. 설정의 웹 앱 다시 불러오기도 사용할 수 있어요.</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>다시 연결하려면 터널 소유자의 Microsoft 계정으로 로그인하세요. Lumi 페어링은 유지돼요.</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>Lumi에 첨부</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>이 휴대폰에서 보내기에는 파일이 너무 커요.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>파일을 첨부하지 못했어요.</value></data>

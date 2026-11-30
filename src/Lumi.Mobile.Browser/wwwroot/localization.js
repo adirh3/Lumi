@@ -12,10 +12,13 @@
         return 'en';
     };
     let language;
+    let theme = 'System';
     try {
         const saved = JSON.parse(globalThis.localStorage?.getItem('lumi.mobile.connection.v1') || 'null');
         if (typeof saved?.language === 'string' && saved.language.trim())
             language = supportedLanguage(saved.language);
+        if (saved?.theme === 'Light' || saved?.theme === 'Dark')
+            theme = saved.theme;
     } catch {
         // Browser privacy settings must not prevent startup or the Android installation page.
     }
@@ -28,6 +31,25 @@
     };
     document.documentElement.lang = language;
     document.documentElement.dir = language === 'he' || language === 'ar' ? 'rtl' : 'ltr';
+    const systemDark = globalThis.matchMedia?.('(prefers-color-scheme: dark)')?.matches ?? true;
+    const dark = theme === 'Dark' || (theme === 'System' && systemDark);
+    if (theme !== 'System')
+        document.documentElement.dataset.lumiTheme = dark ? 'dark' : 'light';
+    const metas = document.querySelectorAll ? [...document.querySelectorAll('meta[name="theme-color"]')] : [];
+    const fallbackMeta = metas.length === 0 ? document.querySelector('meta[name="theme-color"]') : null;
+    if (fallbackMeta)
+        metas.push(fallbackMeta);
+    const chosen = dark ? '#18181b' : '#f5f5f7';
+    for (const meta of metas) {
+        if (theme !== 'System')
+            meta.content = chosen;
+        else if (meta.media?.includes('light'))
+            meta.content = '#f5f5f7';
+        else if (meta.media?.includes('dark'))
+            meta.content = '#18181b';
+        else
+            meta.content = chosen;
+    }
 
     const ready = (async () => {
         const cancellation = new AbortController();
@@ -57,5 +79,5 @@
         }
     })();
 
-    globalThis.lumiLocalization = { language, ready, text };
+    globalThis.lumiLocalization = { language, theme, ready, text };
 })();

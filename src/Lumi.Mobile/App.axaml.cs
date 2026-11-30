@@ -33,6 +33,7 @@ public partial class App : Application
     public override void OnFrameworkInitializationCompleted()
     {
         _shell = ShellFactory?.Invoke() ?? new MobileShellViewModel();
+        _shell.ShowStartupSurface();
         // Explorers show options' pictures and their links' previews, which the PC finds and sends: the
         // phone never reads the pages an answer links to.
         StrataInteractiveBlock.ShowsLinkPreviews = true;
@@ -69,7 +70,6 @@ public partial class App : Application
         }
 
         _ = _shell.StartAsync();
-        _shell.ShowLaunchHome();
 
         base.OnFrameworkInitializationCompleted();
     }

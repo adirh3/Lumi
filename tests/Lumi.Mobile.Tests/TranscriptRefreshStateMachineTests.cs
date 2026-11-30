@@ -131,6 +131,81 @@ public sealed class TranscriptRefreshStateMachineTests
     }
 
     [Fact]
+    public async Task BrowserStartupRestoresItsOwnChatDraftAndBoundedReadingWindow()
+    {
+        var chatId = Guid.NewGuid();
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, false, chatId, "Unsent on this phone", new(120, true, 280)));
+        var handler = new ControlledRemoteHandler
+        {
+            TranscriptResponder = (_, _) => Task.FromResult(
+                Transcript(chatId, "Restored chat", revision: 1, 80, 120, 300, ["saved-window"]))
+        };
+        var client = new LumiRemoteClient("stored-device", "Browser", handler,
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        await using var shell = new MobileShellViewModel(client, store: store, post: action => action());
+
+        shell.ShowStartupSurface();
+        Assert.False(shell.IsDrawerOpen);
+        Assert.Equal(chatId, shell.Chat.ChatId);
+        Assert.Equal("Unsent on this phone", shell.Chat.PromptText);
+        Assert.Equal(0, handler.EventRequestCount);
+
+        await shell.StartAsync();
+        await handler.NextEventRequestAsync();
+        handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Snapshot, Snapshot(Guid.NewGuid(), "The PC's chat")));
+        var request = await handler.NextTranscriptRequestAsync();
+        Assert.Equal(chatId, request.ChatId);
+        Assert.Equal(120, request.BeforeMessageIndex);
+        await WaitForPropertyAsync(shell.Chat, nameof(MobileChatViewModel.IsLoading), () => !shell.Chat.IsLoading);
+
+        Assert.Equal("Restored chat", shell.Chat.Title);
+        Assert.Equal("Unsent on this phone", shell.Chat.PromptText);
+        Assert.Equal(280, shell.TakeRestoredTranscriptOffset());
+        Assert.Null(shell.TakeRestoredTranscriptOffset());
+        Assert.Equal(1, handler.TranscriptRequestCount);
+    }
+
+    [Fact]
+    public async Task BrowserBackgroundingSavesAnUnsentNewChatBeforeThePcIsReachable()
+    {
+        var store = new ResumeStore();
+        await using (var shell = new MobileShellViewModel(store: store, post: action => action()))
+        {
+            shell.ShowStartupSurface();
+            shell.IsDrawerOpen = false;
+            shell.Chat.PromptText = "Draft before process death";
+            await shell.NotifyApplicationDeactivatedAsync();
+        }
+
+        await using var restored = new MobileShellViewModel(store: store, post: action => action());
+        restored.ShowStartupSurface();
+        Assert.False(restored.IsDrawerOpen);
+        Assert.Equal(Guid.Empty, restored.Chat.ChatId);
+        Assert.Equal("Draft before process death", restored.Chat.PromptText);
+        Assert.False(restored.IsConnected);
+    }
+
+    private sealed class ResumeStore(MobileResumeState? initialState = null) : IMobileSettingsStore, IMobileResumeStore
+    {
+        private readonly MobileConnectionSettings _settings = new()
+        {
+            DeviceId = "stored-device", DeviceName = "Browser",
+            BaseUrl = BaseUrl, Token = "test-token", HostName = "Fixture PC"
+        };
+        private MobileResumeState? _state = initialState;
+
+        public MobileConnectionSettings Load() => _settings;
+        public void Save(MobileConnectionSettings settings) { }
+        public MobileResumeState? LoadResume(string pairingToken) => _state;
+        public bool SaveResume(string pairingToken, MobileResumeState state)
+        {
+            _state = state;
+            return true;
+        }
+    }
+
+    [Fact]
     public async Task ReconnectBootstrap_UsesOneNewSseZeroSnapshotGetsAndOneTranscriptGet()
     {
         var chatId = Guid.NewGuid();

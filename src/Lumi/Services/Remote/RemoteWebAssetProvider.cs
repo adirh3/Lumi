@@ -21,6 +21,7 @@ internal sealed class RemoteWebAssetProvider
     }
 
     public string Root { get; }
+    public bool HasRenderWorker => _assets.ContainsKey("render-worker-entry.json");
 
     public static RemoteWebAssetProvider? TryCreate()
     {
@@ -149,6 +150,8 @@ internal sealed class RemoteWebAssetProvider
         ".json" => "application/json; charset=utf-8",
         ".webmanifest" => "application/manifest+json",
         ".woff2" => "font/woff2",
+        ".otf" => "font/otf",
+        ".ttf" => "font/ttf",
         ".png" => "image/png",
         ".jpg" or ".jpeg" => "image/jpeg",
         ".svg" => "image/svg+xml",
