@@ -305,6 +305,118 @@ public sealed class StrataChatComposerSendTests
     }
 
     [Fact]
+    public async Task SlashPicker_OffersStrategiesAndSkills_AndSelectionOnlyConsumesTheToken()
+    {
+        using var session = HeadlessTestSession.Start();
+
+        await session.Dispatch(async () =>
+        {
+            var toggle = new CaptureCommand();
+            var send = new CaptureCommand();
+            var skills = new System.Collections.ObjectModel.ObservableCollection<StrataComposerChip>();
+            var composer = new StrataChatComposer
+            {
+                AvailableSkills = new[] { new StrataComposerChip("Auto"), new StrataComposerChip("Code review"),
+                    new StrataComposerChip("Parallel Build") },
+                SkillItems = skills,
+                DraftOptionsLabel = "Strategy",
+                DraftOptions =
+                [
+                    new("Autopilot", "Autopilot", "Keep working", static () => StrataIcons.Bolt, false),
+                    new("Parallel", "Parallel", "Delegate steps", static () => StrataIcons.Branch, false),
+                    new("Research", "Research", "Requires Copilot", static () => StrataIcons.Search, false, IsEnabled: false),
+                ],
+                ToggleDraftOptionCommand = toggle,
+                SendCommand = send,
+                SendWithEnter = true,
+            };
+            var window = new Window { Width = 600, Height = 500, Content = composer };
+            window.Show();
+            try
+            {
+                await PumpAsync();
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                var popup = composer.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_AutoCompletePopup");
+                Border? Option(string name) => popup.Child!.GetVisualDescendants().OfType<Border>()
+                    .SingleOrDefault(row => row.Name == "SlashOption" + name);
+                async Task Type(string text, int caret)
+                {
+                    input.Text = text;
+                    input.CaretIndex = caret;
+                    await PumpAsync();
+                    Assert.True(popup.IsOpen);
+                }
+
+                await Type("/", 1);
+                Assert.NotNull(Option("Autopilot"));
+                Assert.NotNull(Option("Parallel"));
+                Assert.False(Option("Research")!.IsEnabled);
+                Assert.Contains(popup.Child!.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Code review");
+
+                await Type("/res", 4);
+                var enter = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter };
+                input.RaiseEvent(enter);
+                Assert.True(enter.Handled);
+                Assert.False(popup.IsOpen);
+                Assert.Null(toggle.Parameter);
+                Assert.Null(send.Parameter);
+                Assert.Equal("/res", composer.PromptText);
+
+                input.Focus();
+                await Type("/rese", 5);
+                Assert.Same(input, window.FocusManager!.GetFocusedElement());
+                window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+                Assert.NotSame(input, window.FocusManager.GetFocusedElement());
+                Assert.False(popup.IsOpen);
+                Assert.Equal("/rese", composer.PromptText);
+
+                foreach (var query in new[] { "/aut", "/auto" })
+                {
+                    await Type(query, query.Length);
+                    Assert.NotNull(Option("Autopilot"));
+                    input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                    await PumpAsync();
+                    Assert.Equal("Auto", Assert.Single(skills).Name);
+                    Assert.Null(toggle.Parameter);
+                    Assert.Empty(composer.PromptText!);
+                    skills.Clear();
+                }
+
+                input.Focus();
+                await Type("Calculate 6 /", 13);
+                window.KeyPress(Key.Enter, RawInputModifiers.Shift, PhysicalKey.None, null);
+                await PumpAsync();
+                Assert.StartsWith("Calculate 6 /", composer.PromptText);
+                Assert.EndsWith("\n", composer.PromptText);
+                Assert.False(popup.IsOpen);
+                Assert.Null(toggle.Parameter);
+                Assert.Null(send.Parameter);
+
+                await Type("/Original text", 1);
+                input.CaretIndex = 3;
+                input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                Assert.Equal("/Original text", composer.PromptText);
+                Assert.Null(toggle.Parameter);
+
+                await Type("please /parallel keep this", 16);
+                Assert.Null(Option("Autopilot"));
+                Assert.NotNull(Option("Parallel"));
+                input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                await PumpAsync();
+                Assert.False(popup.IsOpen);
+                Assert.Equal("Parallel", toggle.Parameter);
+                Assert.Equal("please  keep this", composer.PromptText);
+                Assert.Equal(7, input.CaretIndex);
+                Assert.Null(send.Parameter);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AltEnter_WhileBusy_ExecutesStopAndSendCommand()
     {
         using var session = HeadlessTestSession.Start();

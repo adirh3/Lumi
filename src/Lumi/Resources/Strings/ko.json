@@ -3606,6 +3606,7 @@
   "Remote_AttachmentsOmitted": "모바일에서 첨부 파일 {0}개 더 생략됨",
   "Remote_ChatAlreadyRunning": "이미 실행 중인 채팅이에요.",
   "Remote_ChatAlreadyStartingTurn": "이미 턴을 시작 중인 채팅이에요.",
+  "Remote_AgentChangeWhileEditing": "에이전트를 변경하기 전에 컴퓨터에서 메시지 편집을 완료하거나 취소하세요.",
   "Remote_ChatAlreadyStopped": "이미 중지된 채팅이에요.",
   "Remote_ChatAvailable": "채팅을 사용할 수 있어요.",
   "Remote_ChatCreated": "채팅을 만들었어요.",

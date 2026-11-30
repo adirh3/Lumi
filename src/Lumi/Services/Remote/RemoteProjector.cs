@@ -251,14 +251,30 @@ internal static class RemoteProjector
     internal static string? BuildChatPreview(IReadOnlyList<ChatMessage> messages)
         => ChatPreviewHelper.FromMessages(messages);
 
+    private static readonly Guid AgentSelectionEpoch = Guid.NewGuid();
+    private static long _agentSelectionSequence;
+
+    internal static RemoteAgentSelection BuildAgentSelection(DataStore dataStore, ChatViewModel chatVm, Chat chat)
+    {
+        var agent = chat.AgentId is { } agentId
+            ? dataStore.Data.Agents.FirstOrDefault(candidate => candidate.Id == agentId)
+            : null;
+        var showsChatAgent = chatVm.CurrentChat?.Id == chat.Id && !chatVm.IsEditingMessage;
+        return new RemoteAgentSelection(
+            chat.AgentId,
+            BoundOptional(showsChatAgent ? chatVm.SelectedAgentName : agent?.Name ?? chat.SdkAgentName,
+                RemoteProtocol.MobileMetadataTextLimit),
+            BoundOptional(showsChatAgent ? chatVm.SelectedAgentGlyph : agent?.IconGlyph ?? (chat.SdkAgentName is null ? null : ExternalAgentGlyph),
+                RemoteProtocol.MobileStatusValueLimit),
+            new RemoteAgentSelectionVersion(AgentSelectionEpoch, Interlocked.Increment(ref _agentSelectionSequence)));
+    }
+
     public static RemoteChatStatus BuildStatus(DataStore dataStore, ChatViewModel chatVm, Chat chat)
     {
         var chatId = chat.Id;
         var isActive = chatVm.CurrentChat?.Id == chatId;
         var model = isActive ? chatVm.SelectedModel ?? chat.LastModelUsed : chat.LastModelUsed;
-        var agent = chat.AgentId is { } agentId
-            ? dataStore.Data.Agents.FirstOrDefault(candidate => candidate.Id == agentId)
-            : null;
+        var agent = BuildAgentSelection(dataStore, chatVm, chat);
         var project = chat.ProjectId is { } projectId
             ? dataStore.Data.Projects.FirstOrDefault(candidate => candidate.Id == projectId)
             : null;
@@ -294,11 +310,10 @@ internal static class RemoteProjector
                     chatVm.ContextWindowTiers ?? [],
                     RemoteProtocol.MobileStatusValueLimit)
                 : [],
-            AgentName = isActive ? chatVm.SelectedAgentName : agent?.Name ?? chat.SdkAgentName,
-            AgentId = chat.AgentId,
-            AgentGlyph = isActive
-                ? chatVm.SelectedAgentGlyph
-                : agent?.IconGlyph ?? (chat.SdkAgentName is null ? null : ExternalAgentGlyph),
+            AgentName = agent.Name,
+            AgentId = agent.Id,
+            AgentGlyph = agent.Glyph,
+            AgentSelectionVersion = agent.Version,
             ProjectName = project?.Name,
             ProjectId = chat.ProjectId,
             UsesWorktree = chat.WorktreePath is { Length: > 0 } worktreePath
@@ -2801,6 +2816,7 @@ internal static class RemoteProjector
             AgentName = BoundOptional(status.AgentName, RemoteProtocol.MobileMetadataTextLimit),
             AgentId = status.AgentId,
             AgentGlyph = BoundOptional(status.AgentGlyph, RemoteProtocol.MobileStatusValueLimit),
+            AgentSelectionVersion = status.AgentSelectionVersion,
             ProjectName = BoundOptional(status.ProjectName, RemoteProtocol.MobileMetadataTextLimit),
             ProjectId = status.ProjectId,
             UsesWorktree = status.UsesWorktree,

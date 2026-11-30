@@ -3606,6 +3606,7 @@
   "Remote_AttachmentsOmitted": "{0} autres pièces jointes omises sur mobile",
   "Remote_ChatAlreadyRunning": "Cette conversation est déjà en cours.",
   "Remote_ChatAlreadyStartingTurn": "Cette conversation démarre déjà un tour.",
+  "Remote_AgentChangeWhileEditing": "Terminez ou annulez la modification du message sur votre ordinateur avant de changer d’agent.",
   "Remote_ChatAlreadyStopped": "Cette conversation est déjà arrêtée.",
   "Remote_ChatAvailable": "Conversation disponible.",
   "Remote_ChatCreated": "Conversation créée.",

@@ -604,6 +604,9 @@ internal sealed class RemoteCommandRouter
             if (owner.IsExternalSendReserved(chat.Id))
                 return Fail(Loc.Remote_ChatAlreadyStartingTurn, chat.Id);
 
+            if (agentSelection.IsSpecified && owner.IsEditingMessage)
+                return Fail(Loc.Get("Remote_AgentChangeWhileEditing"), chat.Id);
+
             if (!queue && command.GetBool("stopAndSend") == true && owner.IsChatBusy(chat.Id))
             {
                 if ((runOptions & ChatRunOptions.Research) != 0
@@ -1121,6 +1124,13 @@ internal sealed class RemoteCommandRouter
         if (chatVm is null || chatVm.CurrentChat?.Id != chat.Id)
             return Fail(Loc.Remote_ChatSurfaceActivationFailed, chat.Id);
 
+        if (agentSelection.IsSpecified && chatVm.IsEditingMessage)
+        {
+            var refused = Fail(Loc.Get("Remote_AgentChangeWhileEditing"), chat.Id);
+            refused.AgentSelection = RemoteProjector.BuildAgentSelection(_dataStore, chatVm, chat);
+            return refused;
+        }
+
         if (projectSelection.IsSpecified && chatVm.IsExternalSendReserved(chat.Id))
             return Fail(Loc.Remote_ChatAlreadyStartingTurn, chat.Id);
 
@@ -1152,7 +1162,10 @@ internal sealed class RemoteCommandRouter
             return Fail(Loc.Remote_NothingToConfigure, chat.Id);
 
         await _dataStore.SaveAsync().ConfigureAwait(true);
-        return Success(Loc.Get("Remote_ConfigurationUpdated", string.Join(", ", applied.Distinct())), chat.Id);
+        var result = Success(Loc.Get("Remote_ConfigurationUpdated", string.Join(", ", applied.Distinct())), chat.Id);
+        if (agentSelection.IsSpecified)
+            result.AgentSelection = RemoteProjector.BuildAgentSelection(_dataStore, chatVm, chat);
+        return result;
     }
 
     private async Task<RemoteCommandResult> SwitchModelNowAsync(RemoteCommand command)
@@ -1226,11 +1239,14 @@ internal sealed class RemoteCommandRouter
         if (agentSelection.IsSpecified)
         {
             if (agentSelection.Agent is { } selectedAgent)
+            {
+                chatVm.SelectedSdkAgentName = null;
                 chatVm.SetActiveAgent(selectedAgent);
+            }
             else if (agentSelection.ExternalName is { Length: > 0 } externalName)
                 chatVm.SelectAgentByName(externalName);
             else
-                chatVm.SetActiveAgent(null);
+                chatVm.ApplyComposerAgentSelection(null);
 
             applied.Add(Loc.Capability_KindLumi);
         }

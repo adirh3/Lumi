@@ -3606,6 +3606,7 @@
   "Remote_AttachmentsOmitted": "{0} больше вложений опущено на мобильных устройствах",
   "Remote_ChatAlreadyRunning": "Этот чат уже запущен.",
   "Remote_ChatAlreadyStartingTurn": "Этот чат уже начинает новый ход.",
+  "Remote_AgentChangeWhileEditing": "Прежде чем менять агента, завершите или отмените редактирование сообщения на компьютере.",
   "Remote_ChatAlreadyStopped": "Этот чат уже остановлен.",
   "Remote_ChatAvailable": "Чат доступен.",
   "Remote_ChatCreated": "Чат создан.",

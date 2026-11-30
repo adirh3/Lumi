@@ -3606,6 +3606,7 @@
   "Remote_AttachmentsOmitted": "حُذف {0} من المرفقات الإضافية على الهاتف",
   "Remote_ChatAlreadyRunning": "هذه المحادثة قيد التشغيل بالفعل.",
   "Remote_ChatAlreadyStartingTurn": "تبدأ هذه المحادثة جولة بالفعل.",
+  "Remote_AgentChangeWhileEditing": "أكمل تعديل الرسالة على الكمبيوتر أو ألغِه قبل تغيير الوكيل.",
   "Remote_ChatAlreadyStopped": "هذه المحادثة متوقفة بالفعل.",
   "Remote_ChatAvailable": "المحادثة متاحة.",
   "Remote_ChatCreated": "أُنشئت المحادثة.",

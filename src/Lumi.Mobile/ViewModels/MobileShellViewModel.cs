@@ -1890,7 +1890,8 @@ public sealed partial class MobileShellViewModel :
         {
             ChatList.SelectedChatId = previous.ChatId;
             SearchChatList.SelectedChatId = previous.ChatId;
-            _ = ActivateChatAsync(previous.ChatId, previous.ChatTitle, previous.Model, rememberPage: false);
+            _ = ActivateChatAsync(previous.ChatId, previous.ChatTitle, previous.Model, rememberPage: false,
+                restoreBlankDraft: previous.ChatId == Guid.Empty);
         }
         else
             Page = previous.Page;
@@ -3273,7 +3274,8 @@ public sealed partial class MobileShellViewModel :
         Guid chatId,
         string title,
         string? model,
-        bool rememberPage = true)
+        bool rememberPage = true,
+        bool restoreBlankDraft = false)
     {
         var previous = CaptureNavigation();
         // From this point on the phone owns navigation. A delayed/reconnect snapshot must not jump
@@ -3294,7 +3296,7 @@ public sealed partial class MobileShellViewModel :
             _mobileUnreadToAcknowledge = Guid.Empty;
         var activation = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
-        Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty);
+        Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty, restoreBlankDraft: restoreBlankDraft);
 
         // Picking a chat is the drawer's whole purpose, so get out of the way and show it.
         ShowActivatedChat(ownsSubscription: chatId != Guid.Empty);
@@ -3307,9 +3309,9 @@ public sealed partial class MobileShellViewModel :
         {
             Chat.IsLoading = false;
 
-            // Reset cleared the staged choices; re-stage the project lens so the chat this send
-            // creates lands inside the project the user is currently looking at.
-            if (ActiveProjectId is { } projectId)
+            // The project lens supplies the default for a fresh draft, not for one that already
+            // made a project choice (which can explicitly be No project).
+            if (!Chat.HasPendingProjectSelection && ActiveProjectId is { } projectId)
             {
                 Chat.ProjectValue = projectId.ToString();
                 Chat.ProjectName = ActiveProject;

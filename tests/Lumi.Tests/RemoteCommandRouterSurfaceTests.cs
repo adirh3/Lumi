@@ -90,6 +90,64 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task ConfigureChatReplacesAndClearsThePersistedAgentAcrossAgentSources() => RunAsync(async () =>
+    {
+        var agent = new LumiAgent { Name = "Lumi planner", SystemPrompt = "Plan." };
+        var chat = new Chat { SdkAgentName = "Copilot planner" };
+        var store = new DataStore(new AppData { Settings = TestSettings(), Agents = [agent], Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        await main.OpenChatByIdAsync(chat.Id);
+        var router = new RemoteCommandRouter(store, main);
+
+        Task<RemoteCommandResult> Configure(string key, string value) => router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.ConfigureChat).With("chatId", chat.Id.ToString()).With(key, value),
+            CancellationToken.None);
+
+        var before = RemoteProjector.BuildStatus(store, main.ChatVM, chat);
+        Assert.Equal("Copilot planner", before.AgentName);
+        var cleared = await Configure("agent", "");
+        Assert.True(cleared.Ok, cleared.Error);
+        Assert.Null(chat.SdkAgentName);
+        var confirmed = Assert.IsType<RemoteAgentSelection>(cleared.AgentSelection);
+        Assert.Null(confirmed.Name);
+        Assert.Equal(before.AgentSelectionVersion?.Epoch, confirmed.Version?.Epoch);
+        Assert.True(confirmed.Version?.Sequence > before.AgentSelectionVersion?.Sequence);
+        Assert.Null(RemoteProjector.BuildStatus(store, main.ChatVM, chat).AgentName);
+
+        // Simulate opening a chat that already has a Copilot agent, then replace it by Lumi ID.
+        main.ChatVM.SelectedSdkAgentName = "Copilot planner";
+        var replaced = await Configure("agentId", agent.Id.ToString());
+        Assert.True(replaced.Ok, replaced.Error);
+        Assert.Null(chat.SdkAgentName);
+        Assert.Equal(agent.Id, chat.AgentId);
+        Assert.Equal(agent.Name, RemoteProjector.BuildStatus(store, main.ChatVM, chat).AgentName);
+    });
+
+    [Fact]
+    public Task ConfigureChatDoesNotChangeTheTemporaryDesktopEditAgent() => RunAsync(async () =>
+    {
+        var chat = new Chat { SdkAgentName = "Saved agent" };
+        var store = new DataStore(new AppData { Settings = TestSettings(), Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        await main.OpenChatByIdAsync(chat.Id);
+        main.ChatVM.IsEditingMessage = true;
+        main.ChatVM.SelectedSdkAgentName = "Agent for the edit";
+
+        var router = new RemoteCommandRouter(store, main);
+        var result = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.ConfigureChat)
+            .With("chatId", chat.Id.ToString()).With("agent", ""), CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Equal(Loc.Get("Remote_AgentChangeWhileEditing"), result.Error);
+        Assert.Equal("Saved agent", result.AgentSelection?.Name);
+        Assert.Equal("Saved agent", chat.SdkAgentName);
+        Assert.Equal("Agent for the edit", main.ChatVM.SelectedSdkAgentName);
+        Assert.Equal("Saved agent", RemoteProjector.BuildStatus(store, main.ChatVM, chat).AgentName);
+    });
+
+    [Fact]
     public Task ConfigureChatPersistsAndValidatesRemoteRunOptions() => RunAsync(async () =>
     {
         var settings = TestSettings();
