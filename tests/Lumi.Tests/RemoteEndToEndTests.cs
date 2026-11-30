@@ -843,7 +843,7 @@ public sealed class RemoteEndToEndTests
         var row = shell.ChatList.FindChat(chat.Id)!;
         Assert.True(shell.SupportsChatReadState);
         shell.ChatList.OpenChatCommand.Execute(row);
-        await WaitAsync(() => shell.ShowOpenChatReadStateAction && !shell.Chat.IsLoading,
+        await WaitAsync(() => shell.IsConnected && shell.ShowOpenChatReadStateAction && !shell.Chat.IsLoading,
             "the open chat's read state to arrive");
 
         shell.Chat.IsRunSettingsSheetOpen = true;
@@ -861,20 +861,30 @@ public sealed class RemoteEndToEndTests
         await shell.RefreshTranscriptAsync();
         Assert.True(chat.HasUnreadMessages);
 
-        shell.OpenChatActionsCommand.Execute(row);
-        await shell.SetActionChatReadStateCommand.ExecuteAsync(null);
-        await WaitAsync(() => !row.HasUnreadMessages && shell.Chat.HasUnreadMessages == false,
+        await ToggleListReadStateAsync(wasUnread: true);
+        Assert.False(chat.HasUnreadMessages);
+        await WaitAsync(() => shell.ChatList.FindChat(chat.Id)?.HasUnreadMessages == false && shell.Chat.HasUnreadMessages == false,
             "the explicit read action to reach the phone");
         Assert.Empty(rig.Main.UnreadChats);
 
-        shell.OpenChatActionsCommand.Execute(row);
-        await shell.SetActionChatReadStateCommand.ExecuteAsync(null);
-        await WaitAsync(() => row.HasUnreadMessages && chat.HasUnreadMessages,
+        await ToggleListReadStateAsync(wasUnread: false);
+        await WaitAsync(() => shell.ChatList.FindChat(chat.Id)?.HasUnreadMessages == true && chat.HasUnreadMessages,
             "the drawer action to mark the chat unread");
-        shell.ChatList.OpenChatCommand.Execute(row);
-        await WaitAsync(() => !chat.HasUnreadMessages && !row.HasUnreadMessages,
+        shell.ChatList.OpenChatCommand.Execute(Assert.IsType<ChatListItemViewModel>(shell.ChatList.FindChat(chat.Id)));
+        await WaitAsync(() => !chat.HasUnreadMessages && shell.ChatList.FindChat(chat.Id)?.HasUnreadMessages == false,
             "intentionally reopening the chat to acknowledge its mark");
         Assert.Empty(rig.Main.UnreadChats);
+
+        async Task ToggleListReadStateAsync(bool wasUnread)
+        {
+            // Uncovering the transcript can reconnect the stream. The real button is disabled until connected.
+            await WaitAsync(() => shell.IsConnected && shell.ChatList.FindChat(chat.Id)?.HasUnreadMessages == wasUnread,
+                "the list read-state action to be enabled with the expected label");
+            shell.OpenChatActionsCommand.Execute(Assert.IsType<ChatListItemViewModel>(shell.ChatList.FindChat(chat.Id)));
+            await shell.SetActionChatReadStateCommand.ExecuteAsync(null);
+            Assert.Null(shell.ChatActionError);
+            Assert.False(shell.IsChatActionsOpen);
+        }
     }, seed: data => data.Chats.Add(new Chat { Title = "Read later" }));
 
     /// <summary>
