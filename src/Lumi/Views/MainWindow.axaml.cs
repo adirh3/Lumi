@@ -541,6 +541,12 @@ public partial class MainWindow : DpiAwareWindow
             return;
         }
 
+        base.OnClosing(e);
+        if (e.Cancel)
+            return;
+        if (Application.Current is App app)
+            app.PrepareForWindowClosing(this, e);
+
         if (IsPrimaryWindow)
         {
             foreach (var chatWindow in GetDesktopWindows().OfType<ChatWindow>().ToList())
@@ -548,7 +554,6 @@ public partial class MainWindow : DpiAwareWindow
         }
 
         CaptureBoundsToSettings();
-        base.OnClosing(e);
     }
 
     protected override void OnClosed(EventArgs e)

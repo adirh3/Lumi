@@ -353,10 +353,7 @@ internal sealed class BrowserNativeHarness
         var detachedLayer = detached.GetVisualDescendants().OfType<Canvas>()
             .FirstOrDefault(control => control.Name == "NativeWebViewLayer");
 #else
-        // WebView2 must have a live parent before the old parent HWND is destroyed.
-        var mainHandle = mainWindow.TryGetPlatformHandle()
-            ?? throw new InvalidOperationException("The main WebView2 host has no native window handle.");
-        browser.SetParentHwnd(mainHandle.Handle);
+        var controllerBeforeClose = browser.Controller;
 #endif
         detached.Close();
         await WaitAsync(() => Task.FromResult(!desktop.Windows.Contains(detached)));
@@ -371,6 +368,9 @@ internal sealed class BrowserNativeHarness
         if (restoredView is null)
             throw new InvalidOperationException("The main Workspace browser did not return.");
         await VerifyDockAsync(restoredBrowser, restoredView, mainWindow, "returned");
+#if WINDOWS
+        Check("window-return-preserves-controller", ReferenceEquals(controllerBeforeClose, restoredBrowser.Controller));
+#endif
         Check("window-return-preserves-state", restoredBrowser.HasController
             && await restoredBrowser.EvaluateAsync("return document.getElementById('query').value") == "transfer retained");
 #if !WINDOWS

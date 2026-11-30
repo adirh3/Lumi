@@ -1,6 +1,7 @@
 #if WINDOWS
 using System.Reflection;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Xunit;
 
@@ -42,13 +43,15 @@ public sealed class NativeWindowTestSession : IAsyncLifetime
                 try
                 {
                     reset.Invoke(null, null);
-                    AppBuilder.Configure<Application>().UsePlatformDetect().SetupWithoutStarting();
+                    AppBuilder.Configure<HeadlessTestApp>().UsePlatformDetect()
+                        .SetupWithClassicDesktopLifetime([], lifetime => lifetime.ShutdownMode = ShutdownMode.OnExplicitShutdown);
                     var dispatcher = Dispatcher.UIThread;
                     _ready.SetResult(dispatcher);
                     dispatcher.MainLoop(CancellationToken.None);
                 }
                 finally
                 {
+                    (Application.Current?.ApplicationLifetime as IDisposable)?.Dispose();
                     reset.Invoke(null, null);
                     resetApp.Invoke(null, null);
                 }
