@@ -34,7 +34,10 @@ public sealed partial class QueuedMessageItemViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(EditCommand))]
     private bool _canEdit;
 
-    /// <summary>Steer now applies: a message with a strategy waits for the reply, as on the PC.</summary>
+    /// <summary>
+    /// Steer now applies, as the PC says: not for a message with a strategy, which waits for the reply,
+    /// nor while the PC shows another chat.
+    /// </summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SteerNowCommand))]
     private bool _canSteerNow;
@@ -49,7 +52,7 @@ public sealed partial class QueuedMessageItemViewModel : ObservableObject
     /// <summary>The PC's last status still lists this message.</summary>
     internal bool IsListed { get; set; } = true;
 
-    private bool CanAct() => !IsPending && !_owner.HasUnansweredQueuedEdit(Id);
+    private bool CanAct() => !IsPending && !_owner.HasUnfinishedQueuedEdit(Id);
 
     private bool CanSteer() => CanSteerNow && CanAct();
 
@@ -68,7 +71,7 @@ public sealed partial class QueuedMessageItemViewModel : ObservableObject
 public sealed partial class MobileChatViewModel
 {
     // A request is sent again with its id only after a failure that may have reached the PC. Edit's
-    // request also holds the whole message it copied from the PC until the PC has taken it out.
+    // request also holds the whole message it copied from the PC until the PC has taken it out or sent it.
     private sealed record QueuedActionRequest(string RequestId, QueuedMessageItemViewModel Item, string? Text = null);
 
     // Edit's copy and the removal it waits on share one request, kept apart from Remove's.
@@ -100,8 +103,8 @@ public sealed partial class MobileChatViewModel
 
     /// <summary>
     /// Matches the rows to the PC's queue in place, so a row that stays keeps its state. A row whose
-    /// Edit holds the phone's copy stays until the PC answers that Edit's removal, even once the PC no
-    /// longer lists it, so tapping Edit again can ask once more.
+    /// Edit holds the phone's copy stays until the PC has taken that message out or sent it, even once
+    /// the PC no longer lists it, so tapping Edit again can ask once more.
     /// </summary>
     private void SyncQueuedMessages(IEnumerable<RemoteQueuedMessage>? queued)
     {
@@ -118,7 +121,7 @@ public sealed partial class MobileChatViewModel
         {
             var item = QueuedMessages[index];
             item.IsListed = ids.Contains(item.Id);
-            if (!item.IsListed && !HasUnansweredQueuedEdit(item.Id))
+            if (!item.IsListed && !HasUnfinishedQueuedEdit(item.Id))
                 QueuedMessages.RemoveAt(index);
         }
 
@@ -164,10 +167,10 @@ public sealed partial class MobileChatViewModel
         }
     }
 
-    internal bool HasUnansweredQueuedEdit(Guid messageId) =>
+    internal bool HasUnfinishedQueuedEdit(Guid messageId) =>
         _queuedActionRequests.ContainsKey((ChatId, messageId, QueuedEdit));
 
-    private bool HasUnansweredQueuedEdits => _queuedActionRequests.Keys.Any(key => key.Action == QueuedEdit);
+    private bool HasUnfinishedQueuedEdits => _queuedActionRequests.Keys.Any(key => key.Action == QueuedEdit);
 
     private void RenumberQueuedMessages()
     {
@@ -193,8 +196,9 @@ public sealed partial class MobileChatViewModel
 
     /// <summary>
     /// Copies the whole message from the PC, has the PC take it out of the queue, and only then puts the
-    /// copy in the composer. The row keeps the copy until the PC answers the removal, so a lost answer is
-    /// asked again instead of losing the message. Only a message the PC says was sent leaves no draft.
+    /// copy in the composer. The copy moves only once the PC confirms the message left the queue unsent,
+    /// and goes once the PC says it was sent. Any other answer, lost or refused (a tunnel asking to sign
+    /// in again, say), keeps the copy on the row, with the original still queued, so Edit can ask again.
     /// </summary>
     internal async Task EditQueuedMessageAsync(QueuedMessageItemViewModel item)
     {
@@ -214,17 +218,17 @@ public sealed partial class MobileChatViewModel
 
         var removed = await SendQueuedActionAsync(
             surface, item, RemoteProtocol.Actions.RemoveQueuedMessage, "MessageEditFailed", QueuedEdit);
-        if (removed is null || IsAmbiguousFailure(removed))
+        if (removed is not ({ Ok: true } or { QueuedMessageSent: true }))
             return;
 
         ForgetQueuedMessage(item);
-        if (!removed.QueuedMessageSent && edit.Text is { } text)
+        if (removed.Ok && edit.Text is { } text)
             ReturnQueuedMessageToComposer(surface, text);
     }
 
     private bool CanStartQueuedAction(QueuedMessageItemViewModel item, bool edit) =>
         !item.IsPending && ChatId != Guid.Empty && QueuedMessages.Contains(item)
-        && (edit || !HasUnansweredQueuedEdit(item.Id));
+        && (edit || !HasUnfinishedQueuedEdit(item.Id));
 
     /// <summary>
     /// Sends one action on a queued message for the chat it belongs to and returns the PC's answer, even if
@@ -269,10 +273,12 @@ public sealed partial class MobileChatViewModel
 
         if (!IsAmbiguousFailure(result))
         {
-            _queuedActionRequests.Remove(key);
-            // A row kept only for an unanswered Edit goes once the PC has answered.
-            if (!result.Ok && !item.IsListed)
-                ForgetQueuedMessage(item);
+            // Refused, Edit's message is still queued on the PC, so its copy stays for Edit to ask again,
+            // under a new id since this one has its answer.
+            if (requestKind == QueuedEdit && !result.Ok && !result.QueuedMessageSent)
+                _queuedActionRequests[key] = request with { RequestId = Guid.NewGuid().ToString("N") };
+            else
+                _queuedActionRequests.Remove(key);
         }
 
         item.IsPending = false;

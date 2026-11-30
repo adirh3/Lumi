@@ -272,7 +272,7 @@ internal static class RemoteProjector
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
                               || isActive && (chatVm.IsSessionActive || chatVm.IsBusy || chatVm.IsStreaming),
             SupportsQueuedSends = true,
-            QueuedMessages = BuildQueuedMessages(chatVm.GetWaitingSends(chatId)),
+            QueuedMessages = BuildQueuedMessages(chatVm.GetWaitingSends(chatId), canSteer: isActive),
             HasUnreadMessages = chat.HasUnreadMessages,
             StatusText = isActive ? chatVm.StatusText : null,
             MobileUnreadMark = chat.MobileUnreadMark,
@@ -371,8 +371,10 @@ internal static class RemoteProjector
     /// <summary>
     /// The chat's queued messages as the phone lists them, oldest first. A message sent from a phone
     /// carries its files in its text, so they are counted from there and left out of the line shown.
+    /// <paramref name="canSteer"/> says the window holding the queue shows the chat, the only chat
+    /// the PC steers a queued message into.
     /// </summary>
-    internal static List<RemoteQueuedMessage>? BuildQueuedMessages(IReadOnlyList<ChatMessage>? queued)
+    internal static List<RemoteQueuedMessage>? BuildQueuedMessages(IReadOnlyList<ChatMessage>? queued, bool canSteer)
     {
         if (queued is not { Count: > 0 })
             return null;
@@ -391,7 +393,7 @@ internal static class RemoteProjector
                 AttachmentCount = message.Attachments.Count
                                   + files.Count(file => !message.Attachments.Contains(file.Path, StringComparer.OrdinalIgnoreCase)),
                 CanEdit = CanEditQueuedMessage(message),
-                CanSteerNow = message.RunOptions == ChatRunOptions.None
+                CanSteerNow = canSteer && message.RunOptions == ChatRunOptions.None
             });
         }
 

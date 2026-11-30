@@ -261,6 +261,57 @@ public sealed class BrowserSameOriginTests
         }
     }
 
+    [Fact]
+    public async Task AQueuedEditTheGatewayStopsKeepsItsCopyOnTheRowUntilThePcTakesItOut()
+    {
+        const string origin = "https://private-47654.uks1.devtunnels.ms";
+        var transport = new GatewayStopsTheFirstRemoveHandler("ask this next");
+        await using var client = new LumiRemoteClient("test-device", "Web fixture",
+            new BrowserSameOriginHandler(new Uri(origin), transport));
+        var store = new PairedStore(new MobileConnectionSettings
+        {
+            DeviceId = "test-device", DeviceName = "Web fixture",
+            BaseUrl = origin, Token = "test-pairing-token", HostName = "Fixture PC"
+        });
+        await using var shell = new MobileShellViewModel(client, store: store, post: action => action());
+        client.MarkProtocolCompatibleForTests();
+        var chat = shell.Chat;
+        var chatId = Guid.NewGuid();
+        chat.Reset(chatId, "Queue");
+        chat.ApplyStatus(new RemoteChatStatus
+        {
+            ChatId = chatId,
+            IsBusy = true,
+            SupportsQueuedSends = true,
+            QueuedMessages = [new RemoteQueuedMessage { Id = Guid.NewGuid(), Text = "ask this next", CanEdit = true, CanSteerNow = true }]
+        });
+        var row = Assert.Single(chat.QueuedMessages);
+        chat.PromptText = "typed meanwhile";
+
+        // The copy arrives, then the tunnel's gateway asks to sign in again and stops Remove before the PC.
+        await row.EditCommand.ExecuteAsync(null);
+
+        Assert.Equal([RemoteProtocol.Actions.GetQueuedMessage], transport.ReachedThePc);
+        Assert.Equal(1, transport.StoppedByTheGateway);
+        Assert.True(shell.IsGatewaySignInRequired);
+        // The original is still queued on the PC, so the copy stays on its row rather than in the draft.
+        Assert.Same(row, Assert.Single(chat.QueuedMessages));
+        Assert.Equal("typed meanwhile", chat.PromptText);
+        Assert.True(row.EditCommand.CanExecute(null));
+        Assert.False(row.RemoveCommand.CanExecute(null));
+        Assert.False(row.SteerNowCommand.CanExecute(null));
+
+        // Signed in again, Edit asks the PC to take it out without fetching it twice, and only then moves the copy.
+        await row.EditCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            [RemoteProtocol.Actions.GetQueuedMessage, RemoteProtocol.Actions.RemoveQueuedMessage],
+            transport.ReachedThePc);
+        Assert.Empty(chat.QueuedMessages);
+        Assert.Equal("ask this next\n\ntyped meanwhile", chat.PromptText);
+        Assert.Null(chat.ErrorText);
+    }
+
     private sealed class PairedStore(MobileConnectionSettings settings) : IMobileSettingsStore
     {
         public int SaveCount { get; private set; }
@@ -308,6 +359,48 @@ public sealed class BrowserSameOriginTests
                     Ok = true, RequestId = command?.RequestId
                 }, RemoteJsonContext.Default.RemoteCommandResult), Encoding.UTF8, "application/json")
             };
+        }
+    }
+
+    /// <summary>
+    /// A PC behind a Dev Tunnel whose gateway asks to sign in again once, redirecting the first Remove to
+    /// Microsoft sign-in before it reaches the PC. Every other command reaches the PC, which answers it.
+    /// </summary>
+    private sealed class GatewayStopsTheFirstRemoveHandler(string queuedText) : HttpMessageHandler
+    {
+        public List<string> ReachedThePc { get; } = [];
+        public int StoppedByTheGateway { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath != RemoteProtocol.Routes.Command)
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+
+            var json = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var command = JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteCommand)!;
+            if (command.Action == RemoteProtocol.Actions.RemoveQueuedMessage && StoppedByTheGateway == 0)
+            {
+                StoppedByTheGateway++;
+                var redirect = new HttpResponseMessage(HttpStatusCode.Redirect)
+                {
+                    Content = new StringContent("", Encoding.UTF8, "text/html")
+                };
+                redirect.Headers.Location = new Uri("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+                return redirect;
+            }
+
+            ReachedThePc.Add(command.Action);
+            var result = new RemoteCommandResult { Ok = true, RequestId = command.RequestId };
+            if (command.Action == RemoteProtocol.Actions.GetQueuedMessage)
+                result.Text = queuedText;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(result, RemoteJsonContext.Default.RemoteCommandResult),
+                    Encoding.UTF8, "application/json")
+            };
+            response.Headers.Add(RemoteProtocol.ServerResponseHeader, RemoteProtocol.ServerResponseValue);
+            return response;
         }
     }
 

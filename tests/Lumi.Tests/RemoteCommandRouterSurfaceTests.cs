@@ -2636,6 +2636,13 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal([first.Id, second.Id, withFile.Id],
             RemoteProjector.BuildStatus(rig.DataStore, owner, queuedChat).QueuedMessages!.Select(message => message.Id));
 
+        // The PC steers only the chat its window shows, so the phone offers Steer now on none of these,
+        // and a phone that asks anyway is refused with the message still queued.
+        Assert.All(RemoteProjector.BuildStatus(rig.DataStore, owner, queuedChat).QueuedMessages!,
+            row => Assert.False(row.CanSteerNow));
+        Assert.Equal(Loc.Remote_MessageSteerFailed, (await ActAsync(RemoteProtocol.Actions.SteerQueuedMessage, first.Id)).Error);
+        Assert.Equal([first.Id, second.Id, withFile.Id], Queue());
+
         var removed = await ActAsync(RemoteProtocol.Actions.RemoveQueuedMessage, second.Id);
         Assert.True(removed.Ok, removed.Error);
         Assert.Equal([first.Id, withFile.Id], Queue());

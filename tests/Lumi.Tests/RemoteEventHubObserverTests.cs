@@ -70,6 +70,68 @@ public sealed class RemoteEventHubObserverTests
     }
 
     [Fact]
+    public async Task SteerNowReachesThePhoneOnlyWhileTheWindowHoldingTheQueueShowsItsChat()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("Queued messages");
+            var other = Chat("Another chat");
+            var store = new DataStore(new AppData { Chats = [chat, other] });
+            using var main = new MainViewModel(
+                store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var client = hub.AddClient(stream, "queue-fixture",
+                subscription: new RemoteEventSubscription { ChatId = chat.Id, IsForeground = true });
+            using var cancellation = new CancellationTokenSource();
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var baseline = stream.Text.Length;
+
+                Assert.True(main.ChatVM.QueueExternalMessage(chat, "steer me in", "Lumi Mobile"));
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                Assert.True(Assert.Single(StatusOf(chat, stream.Text[baseline..]).QueuedMessages!).CanSteerNow);
+
+                // The window moves to another chat. The message is still queued, but the PC no longer
+                // steers it from there, and the phone hears so without having to ask.
+                baseline = stream.Text.Length;
+                main.ChatVM.CurrentChat = other;
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var away = Assert.Single(StatusOf(chat, stream.Text[baseline..]).QueuedMessages!);
+                Assert.Equal("steer me in", away.Text);
+                Assert.False(away.CanSteerNow);
+
+                baseline = stream.Text.Length;
+                main.ChatVM.CurrentChat = chat;
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                Assert.True(Assert.Single(StatusOf(chat, stream.Text[baseline..]).QueuedMessages!).CanSteerNow);
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+        }, CancellationToken.None);
+
+        static RemoteChatStatus StatusOf(Chat chat, string wire) => wire
+            .Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+            .Where(frame => frame.StartsWith($"event: {RemoteProtocol.Events.ChatStatus}\n", StringComparison.Ordinal))
+            .Select(frame => JsonSerializer.Deserialize(
+                frame.Split('\n').Single(line => line.StartsWith("data: ", StringComparison.Ordinal))[6..],
+                RemoteJsonContext.Default.RemoteChatStatus)!)
+            .Last(status => status.ChatId == chat.Id);
+    }
+
+    [Fact]
     public async Task SuggestionsGeneratedForAnInactiveChatReachItsPhoneWithoutReloadingTheTranscript()
     {
         using var session = HeadlessTestSession.Start();

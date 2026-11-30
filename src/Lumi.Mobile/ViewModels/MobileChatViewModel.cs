@@ -388,7 +388,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingOperation
         || HasPendingConfiguration
         || HasPendingReplay
-        || HasUnansweredQueuedEdits
+        || HasUnfinishedQueuedEdits
         || Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>()
             .Any(question => question.HasAnswerDraft && !question.IsAnswered)
         || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasUnsentWork);

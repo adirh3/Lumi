@@ -1072,11 +1072,14 @@ closes it. **Add to queue** puts the draft in the PC's queue, to be sent as the 
 current reply, just as queuing it on the PC does. Queued messages appear above the phone's composer,
 oldest first, with **Steer now**, **Edit** and **Remove**, as on the PC. **Edit** first copies the
 whole message to the phone, then has the PC take it out of the queue and returns it ahead of any
-current draft; if the PC's answer is lost, the row keeps the copy so you can tap **Edit** again, even
-after switching chats. A message the PC has already sent stays sent and leaves no copy. Editing is
-not offered for a message carrying files, a reply or chat references added on the PC, or one with a
-strategy, which the phone's composer cannot take back whole, and a message with a strategy has no
-**Steer now**: it waits for the reply, as on the PC. If the PC turns down a queued message
+current draft. Until the PC confirms it took the message out, the message stays queued and its row
+keeps the copy: if the answer is lost, or the request doesn't reach the PC (say, the tunnel asks you
+to sign in again), tap **Edit** again, even after switching chats. A message the PC has already sent
+stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply or chat
+references added on the PC, or one with a strategy, which the phone's composer cannot take back
+whole. A message with a strategy has no **Steer now** either: it waits for the reply, as on the PC.
+**Steer now** also shows only while the chat is open on the PC, since the PC steers only the chat it
+shows. If the PC turns down a queued message
 (say, the chat was just paused), it returns to the composer ahead of anything you typed since,
 with its files. **Stop & send** interrupts the current work and sends the draft as a fresh turn.
 **Stop session** stops the work and keeps the draft; with no draft, the square in the composer

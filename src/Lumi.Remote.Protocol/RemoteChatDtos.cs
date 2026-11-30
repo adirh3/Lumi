@@ -165,7 +165,8 @@ public sealed class RemoteQueuedMessage
 
     /// <summary>
     /// Steer now can send it into the running reply. False for a message with a strategy, which
-    /// waits for the reply to finish, as on the PC.
+    /// waits for the reply to finish, as on the PC, and while the PC's window holding the queue shows
+    /// another chat, since the PC steers only the chat it shows.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanSteerNow { get; set; }
