@@ -16,6 +16,19 @@ public sealed partial class MobileShellViewModel
     // what is open is the whole pane in the island's colour, its content clear of the bars, and while the
     // docked list slides away or back the island settles into the pane, or lifts out of it, with it.
 
+    /// <summary>
+    /// True when an open full-pane chat or detail surface fills the top edge (Brush.ChatCanvas) rather
+    /// than the canvas itself (Color.Surface0), so browser hosts match the OS status bar seamlessly.
+    /// </summary>
+    public bool UsesElevatedTopChrome =>
+        IsPaired && Page switch
+        {
+            MobilePage.Chat => ChatIslandFrame <= 0.5 && (CanDockDrawer || (!IsDrawerOpen && !IsDrawerPresented)),
+            MobilePage.Settings => PageIslandFrame <= 0 && SettingsSection != SettingsSection.None,
+            MobilePage.Library => PageIslandFrame <= 0 && Library.HasOpenSurface,
+            _ => false
+        };
+
     /// <summary>The canvas between an island and the screen's edge, a list, or another island.</summary>
     public const double IslandGap = 8;
 

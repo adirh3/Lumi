@@ -303,6 +303,115 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
+    public async Task BrowserSettingsContentIsBuiltOnTheFirstVisitNotDuringChatStartup()
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+            var settings = new MobileSettingsView(deferContent: true) { DataContext = shell, IsVisible = false };
+            window.Content = settings;
+            Pump(window);
+            Assert.Null(settings.Content);
+
+            shell.SelectPlace(MobilePlace.Settings);
+            settings.IsVisible = true;
+            Pump(window);
+            var content = Assert.IsAssignableFrom<Control>(settings.Content);
+            Assert.True(settings.FindControl<Button>("SettingsConnectionRow")?.IsEffectivelyVisible);
+
+            settings.IsVisible = false;
+            shell.SelectPlace(MobilePlace.Chats);
+            settings.IsVisible = true;
+            shell.SelectPlace(MobilePlace.Settings);
+            Pump(window);
+            Assert.Same(content, settings.Content);
+        });
+    }
+
+    [Fact]
+    public async Task BrowserHiddenPagesBuildContentLazilyOnFirstUse()
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+
+            var search = new MobileSearchView(deferContent: true) { DataContext = shell, IsVisible = false };
+            window.Content = search;
+            Pump(window);
+            Assert.Null(search.Content);
+            search.IsVisible = true;
+            Pump(window);
+            Assert.NotNull(search.FindControl<TextBox>("SearchField"));
+
+            var library = new LibraryView(deferContent: true) { DataContext = shell.Library, IsVisible = false };
+            window.Content = library;
+            Pump(window);
+            Assert.Null(library.Content);
+            library.EnsureInitialized();
+            Pump(window);
+            Assert.NotNull(library.FindControl<StackPanel>("LibraryListContent"));
+
+            var preview = new FilePreviewView(deferContent: true) { DataContext = null };
+            window.Content = preview;
+            Pump(window);
+            Assert.Null(preview.Content);
+            preview.DataContext = new FilePreviewViewModel(
+                new RemoteAttachment { FileName = "readme.md", Extension = ".md", MessageId = Guid.NewGuid() },
+                Guid.NewGuid(),
+                _ => Task.FromResult(new ProducedFileDownload(null, null)));
+            Pump(window);
+            Assert.NotNull(preview.FindControl<Button>("PreviewBackButton"));
+
+            var git = new GitChangesView(deferContent: true) { DataContext = shell.Chat };
+            window.Content = git;
+            Pump(window);
+            Assert.Null(git.Content);
+            shell.Chat.IsGitChangesOpen = true;
+            Pump(window);
+            Assert.NotNull(git.FindControl<Grid>("GitPanes"));
+
+            var connect = new ConnectView(deferContent: true) { DataContext = shell.Connect, IsVisible = false };
+            window.Content = connect;
+            Pump(window);
+            Assert.Null(connect.Content);
+            connect.EnsureInitialized();
+            Pump(window);
+            Assert.NotNull(connect.Content);
+        });
+    }
+
+    [Fact]
+    public async Task ElevatedTopChromeFollowsFullPaneVersusIslandSurfaces()
+    {
+        await Run((shell, window) =>
+        {
+            Assert.False(shell.UsesElevatedTopChrome);
+            Pair(shell);
+            Pump(window);
+            // Phone single-pane chat fills the top edge with ChatCanvas.
+            Assert.True(shell.UsesElevatedTopChrome);
+
+            shell.IsDrawerOpen = true;
+            Pump(window);
+            Assert.False(shell.UsesElevatedTopChrome);
+
+            shell.IsDrawerOpen = false;
+            shell.SelectPlace(MobilePlace.Settings);
+            Pump(window);
+            Assert.False(shell.UsesElevatedTopChrome);
+
+            shell.SettingsSection = SettingsSection.Appearance;
+            Pump(window);
+            Assert.True(shell.UsesElevatedTopChrome);
+
+            // Wide two-pane / unfolded Fold surrounds islands with Surface0 canvas.
+            shell.UpdateLayout(900, 800, FoldPosture.Flat, 0, 0);
+            Pump(window);
+            Assert.False(shell.UsesElevatedTopChrome);
+        });
+    }
+
+    [Fact]
     public async Task ReadyBackgroundSessionHasAQuietIndicatorAndAnExplicitStopAction()
     {
         await Run((shell, window) =>

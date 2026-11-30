@@ -1174,6 +1174,9 @@ public class Chat : INotifyPropertyChanged
     /// <summary>Cumulative output tokens consumed across all turns of this chat.</summary>
     public long TotalOutputTokens { get; set; }
 
+    /// <summary>Reported GitHub Copilot model usage, independent of the current context size.</summary>
+    public CopilotChatUsage? CopilotCreditUsage { get; set; }
+
     /// <summary>Latest known context window usage for this chat.</summary>
     public long ContextCurrentTokens { get; set; }
 
@@ -2191,6 +2194,9 @@ public class UserSettings
 
     /// <summary>Use an owner-only Microsoft Dev Tunnel with a loopback-only listener instead of LAN/Tailscale.</summary>
     public bool RemoteUseDevTunnel { get; set; }
+
+    /// <summary>User explicitly opted into Lumi managing a Tailscale Serve HTTPS route for the web app.</summary>
+    public bool RemoteTailscaleHttpsEnabled { get; set; }
 
     /// <summary>
     /// Stable, random Dev Tunnel route for this Lumi profile. Once assigned, the cluster-qualified

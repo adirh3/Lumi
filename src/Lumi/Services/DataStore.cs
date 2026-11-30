@@ -365,6 +365,7 @@ public partial class DataStore : IChatContentSearch
             _data.Settings.RemoteAccessPort = persisted.RemoteAccessPort;
             _data.Settings.RemoteAllowInsecureLan = persisted.RemoteAllowInsecureLan;
             _data.Settings.RemoteUseDevTunnel = persisted.RemoteUseDevTunnel;
+            _data.Settings.RemoteTailscaleHttpsEnabled = persisted.RemoteTailscaleHttpsEnabled;
             _data.Settings.RemoteDevTunnelId = persisted.RemoteDevTunnelId;
             _data.Settings.RemoteWebPushKey = persisted.RemoteWebPushKey;
             _data.Settings.RemotePairedDevices = persisted.RemotePairedDevices

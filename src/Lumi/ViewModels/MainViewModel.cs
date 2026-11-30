@@ -2371,6 +2371,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 // The forked session was created under the source's provider configuration, so it
                 // carries the same signature; without it the fork would look stale and be recreated.
                 fork.SessionProviderSignature = chat.SessionProviderSignature;
+                if (fork.SessionProviderSignature is null)
+                    fork.CopilotCreditUsage = new(forkedSessionId, InheritedNanoAiu: null);
             }
 
             ChatForkFactory.ReconcileTag(fork, _dataStore.Data.ChatTags);

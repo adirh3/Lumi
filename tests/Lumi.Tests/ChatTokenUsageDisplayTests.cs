@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -15,6 +16,135 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class ChatTokenUsageDisplayTests
 {
+    [Fact]
+    public void CreditsReplaceSameSessionSnapshotAndCarryAcrossSessions()
+    {
+        var old = new CopilotChatUsage("first").Apply(Metrics(GitHub(1_000_000_000)));
+        var resumed = old.Apply(Metrics(GitHub(1_500_000_000)));
+        Assert.Equal(1_500_000_000, resumed.ReportedNanoAiu);
+        Assert.Equal(resumed, resumed.Apply(Metrics(GitHub(1_500_000_000))));
+
+        var restarted = CopilotChatUsage.BeginSession(resumed, "second").Apply(Metrics(GitHub(200_000_000)));
+        Assert.Equal(1_700_000_000, restarted.ReportedNanoAiu);
+    }
+
+    [Fact]
+    public void CreditsIgnoreOtherProvidersAndDoNotTurnMissingUsageIntoZero()
+    {
+        var other = GitHub(100_000_000_000);
+        other.Provider!.Kind = ModelProviderKind.Loki;
+        var chat = new CopilotChatUsage("session");
+
+        Assert.Null(chat.Apply(Metrics(other)).ReportedNanoAiu);
+        Assert.Null(chat.Apply(Metrics(GitHub(null, AiCreditsStatus.Unavailable))).ReportedNanoAiu);
+        Assert.Equal(0, chat.Apply(Metrics(GitHub(0))).ReportedNanoAiu);
+
+        var partial = chat.Apply(Metrics(GitHub(750_000_000, AiCreditsStatus.Partial), other));
+        Assert.Equal(750_000_000, partial.ReportedNanoAiu);
+        Assert.True(partial.IsPartial);
+        Assert.Equal(partial, partial.Apply(Metrics(GitHub(null, AiCreditsStatus.Unavailable))));
+    }
+
+    [Fact]
+    public void ForkStartsAtZeroWithoutInheritingTheSourceSessionsCredits()
+    {
+        var chat = new Chat { CopilotCreditUsage = new("fork", InheritedNanoAiu: null) };
+        var unseeded = Lumi.Services.Storage.ChatStorageJson.DeserializeChat(
+            Lumi.Services.Storage.ChatStorageJson.SerializeChat(chat)).CopilotCreditUsage!;
+        Assert.Null(unseeded.InheritedNanoAiu);
+
+        chat.CopilotCreditUsage = unseeded.Apply(Metrics(GitHub(45_000_000_000)), beforeForkWork: true);
+        var reopened = Lumi.Services.Storage.ChatStorageJson.DeserializeChat(
+            Lumi.Services.Storage.ChatStorageJson.SerializeChat(chat)).CopilotCreditUsage!;
+
+        Assert.Equal(0, reopened.ReportedNanoAiu);
+        Assert.Equal(0, reopened.Apply(Metrics(GitHub(45_000_000_000))).ReportedNanoAiu);
+        Assert.Equal(250_000_000, reopened.Apply(Metrics(GitHub(45_250_000_000))).ReportedNanoAiu);
+    }
+
+    [Fact]
+    public async Task ResumedForkDoesNotClaimCompleteUsageIfWorkStartedBeforeItsBaseline()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = new Chat { CopilotSessionId = "fork", CopilotCreditUsage = new("fork", InheritedNanoAiu: null) };
+            using var vm = new ChatViewModel(new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false }, Chats = [chat],
+            }), TestCopilot.Shared);
+            vm.MarkChatCopilotUsagePending(chat, "fork", new ChatRuntimeState());
+
+            var reopened = Lumi.Services.Storage.ChatStorageJson.DeserializeChat(
+                Lumi.Services.Storage.ChatStorageJson.SerializeChat(chat)).CopilotCreditUsage!;
+            var recovered = reopened.Apply(Metrics(GitHub(46_000_000_000)), beforeForkWork: true);
+
+            Assert.Equal(0, recovered.ReportedNanoAiu);
+            var next = recovered.Apply(Metrics(GitHub(46_250_000_000)));
+            Assert.Equal(250_000_000, next.ReportedNanoAiu);
+            Assert.True(next.IsPartial);
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SwitchingProvidersRetainsPendingCoverageAndAcceptsOnlyTheOwningSessionsLateRead()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = new Chat { CopilotSessionId = "copilot" };
+            using var vm = new ChatViewModel(new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false }, Chats = [chat],
+            }), TestCopilot.Shared);
+            vm.ApplyChatCopilotUsageSnapshot(chat, "copilot", Metrics(GitHub(1_000_000_000)));
+            vm.MarkChatCopilotUsagePending(chat, "copilot", new ChatRuntimeState());
+
+            chat.CopilotSessionId = "byok";
+            chat.SessionProviderSignature = "external";
+            Assert.Equal(1_000_000_000, chat.CopilotCreditUsage!.ReportedNanoAiu);
+            Assert.True(chat.CopilotCreditUsage.IsPartial);
+
+            vm.ApplyChatCopilotUsageSnapshot(chat, "copilot", Metrics(GitHub(2_000_000_000)));
+            Assert.Equal(2_000_000_000, chat.CopilotCreditUsage!.ReportedNanoAiu);
+            Assert.False(chat.CopilotCreditUsage.IsPartial);
+
+            chat.CopilotSessionId = "new-copilot";
+            chat.SessionProviderSignature = null;
+            vm.ApplyChatCopilotUsageSnapshot(chat, "new-copilot", Metrics(GitHub(500_000_000)));
+            vm.ApplyChatCopilotUsageSnapshot(chat, "copilot", Metrics(GitHub(3_000_000_000)));
+            Assert.Equal(2_500_000_000, chat.CopilotCreditUsage!.ReportedNanoAiu);
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+    }
+
+    private static UsageMetricsProviderModelMetric GitHub(double? amount, AiCreditsStatus? status = null) => new()
+    {
+        ModelId = "gpt-test",
+        Provider = new ModelProviderRef { Id = "github", Label = "GitHub Copilot", Kind = ModelProviderKind.Copilot },
+        Metrics = new()
+        {
+            TotalNanoAiu = amount,
+            AiCreditsStatus = status ?? AiCreditsStatus.Complete,
+            Requests = new() { Count = 1, Cost = 0 },
+            Usage = new() { InputTokens = 100, OutputTokens = 10, CacheReadTokens = 0, CacheWriteTokens = 0 },
+        },
+    };
+
+    private static UsageGetMetricsResult Metrics(params UsageMetricsProviderModelMetric[] models) => new()
+    {
+        ProviderModelMetrics = models,
+        ModelMetrics = new Dictionary<string, UsageMetricsModelMetric>(),
+        CodeChanges = new() { FilesModified = [], FilesModifiedCount = 0, LinesAdded = 0, LinesRemoved = 0 },
+        LastCallInputTokens = 0,
+        LastCallOutputTokens = 0,
+        SessionStartTime = DateTimeOffset.UnixEpoch,
+        TotalApiDuration = TimeSpan.Zero,
+        TotalPremiumRequestCost = 0,
+        TotalUserRequests = 0,
+    };
+
     [Fact]
     public async Task LoadChatAsync_UsesModelContextLimitForPersistedCurrentUsage()
     {

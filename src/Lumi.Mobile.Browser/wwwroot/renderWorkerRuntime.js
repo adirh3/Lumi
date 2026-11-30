@@ -14,11 +14,11 @@ function markReadyWorkers(module) {
     };
 }
 
-export function configureRenderWorker(dotnet, onDownloadResourceProgress) {
+export function configureRenderWorker(dotnet) {
     if (!crossOriginIsolated || typeof SharedArrayBuffer !== 'function')
         throw new Error('The server did not enable cross-origin isolation for the render worker.');
 
-    return dotnet.withModuleConfig({ preRun: markReadyWorkers, onDownloadResourceProgress })
+    return dotnet.withModuleConfig({ preRun: markReadyWorkers })
         .withConfig({
             jsThreadBlockingMode: 'ThrowWhenBlockingWait',
             pthreadPoolInitialSize: 16,

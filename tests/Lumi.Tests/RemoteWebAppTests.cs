@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Lumi.Remote.Protocol;
 using Lumi.Services.Remote;
 using Xunit;
 
@@ -165,6 +166,7 @@ public sealed class RemoteWebAppTests
         Assert.Contains("Cache-Control: no-cache", response.Headers);
         Assert.Contains("Content-Security-Policy:", response.Headers);
         Assert.Contains("X-Content-Type-Options: nosniff", response.Headers);
+        Assert.Equal(RemoteProtocol.ServerResponseValue, response.Header(RemoteProtocol.ServerResponseHeader));
         Assert.Equal("<!doctype html><title>Lumi</title>", response.Body);
     }
 
@@ -192,11 +194,11 @@ public sealed class RemoteWebAppTests
     }
 
     [Fact]
-    public async Task OnlyVersionedWorkerAssetsAreCrossOriginIsolated()
+    public async Task VersionedWorkerAssetsAndTheirAndroidAppShellAreCrossOriginIsolated()
     {
         using var fixture = new WebFixture();
         var worker = $"render-worker/{new string('a', 64)}";
-        foreach (var file in new[] { "index.html", "service-worker.js",
+        foreach (var file in new[] { "index.html", "service-worker.js", "render-worker-entry.json",
                      $"{worker}/index.html", $"{worker}/_framework/dotnet.worker.js" })
             fixture.Write(file, file);
 
@@ -218,6 +220,27 @@ public sealed class RemoteWebAppTests
                 Assert.DoesNotContain("Cross-Origin-Embedder-Policy:", response.Headers);
             }
         }
+
+        foreach (var path in new[] { "/app/", "/app/index.html", "/app/?lumi-signin=1" })
+        {
+            var android = await fixture.RequestAsync("GET", path,
+                new() { ["User-Agent"] = "Mozilla/5.0 (Android 15) Chrome/158.0.0.0 Mobile" });
+            Assert.Equal("same-origin", android.Header("Cross-Origin-Opener-Policy"));
+            Assert.Equal("require-corp", android.Header("Cross-Origin-Embedder-Policy"));
+            Assert.Equal("Accept-Encoding, User-Agent", android.Header("Vary"));
+            Assert.Equal("no-cache", android.Header("Cache-Control"));
+        }
+
+        // Unfolded foldables/tablets in Edge/Chrome "Desktop site" mode send a Linux Chromium UA.
+        var foldableDesktopSite = await fixture.RequestAsync("GET", "/app/",
+            new() { ["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0" });
+        Assert.Equal("same-origin", foldableDesktopSite.Header("Cross-Origin-Opener-Policy"));
+        Assert.Equal("require-corp", foldableDesktopSite.Header("Cross-Origin-Embedder-Policy"));
+
+        var safari = await fixture.RequestAsync("GET", "/app/",
+            new() { ["User-Agent"] = "Mozilla/5.0 (iPhone) Safari/605.1" });
+        Assert.DoesNotContain("Cross-Origin-Embedder-Policy:", safari.Headers);
+        Assert.Equal("Accept-Encoding, User-Agent", safari.Header("Vary"));
     }
 
     [Fact]
@@ -247,6 +270,7 @@ public sealed class RemoteWebAppTests
         var script = await fixture.RequestAsync("GET", "/app/cache-recovery.js");
 
         Assert.Equal("fresh browser bootstrap", response.Body);
+        Assert.DoesNotContain(RemoteProtocol.ServerResponseHeader, response.Headers);
         Assert.Contains("Cache-Control: no-store", response.Headers);
         Assert.Contains("script-src 'self' 'wasm-unsafe-eval'", response.Headers);
         Assert.Contains("Cache-Control: no-store", script.Headers);

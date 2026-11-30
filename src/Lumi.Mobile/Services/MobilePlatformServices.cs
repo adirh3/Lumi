@@ -272,6 +272,8 @@ public interface IMobileHostEnvironment
 
     Action? ReloadWebApp => null;
 
+    Action? SignInToGateway => null;
+
     Action? ApplyWebAppUpdate => null;
 
     Action? CheckWebAppUpdate => null;

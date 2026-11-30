@@ -919,7 +919,10 @@ dotnet publish $project -c Release --output .mcp-run\pwa-publish "-p:LumiPwaWork
 ```
 
 The second publish bundles the first under a content-versioned path and emits a
-single asset inventory. Use its `wwwroot` as `LUMI_REMOTE_WEB_ROOT` in an isolated
+single asset inventory. The installed document stays at `/app/`: a worker-capable
+Android Chromium browser gets cross-origin isolation on that shell and loads the
+selected runtime from its versioned asset directory without changing documents.
+Use its `wwwroot` as `LUMI_REMOTE_WEB_ROOT` in an isolated
 Debug desktop to exercise the shipped pairing, update and fallback paths. A
 publish without `LumiPwaWorkerRoot` only has the copy-free renderer. The bundled
 threaded renderer is pinned to .NET 11.0.0 and Avalonia 12.2.0: requalify worker
@@ -929,8 +932,12 @@ document callbacks to the UI worker in the threaded build; in the ordinary build
 the final native editor update runs inline before Enter can send. Lumi keeps the
 worker only if it can open WebGL 2. The ordinary build uses Avalonia's default
 WebGL 2, WebGL 1 and software choices. The worker bridge reports canvas readiness and graphics
-failure so Lumi can fall back before startup, or ask before reloading an open
-chat. The older `workerframes=clock` fallback on Android Chromium is still
+failure so Lumi can fall back before startup, automatically recover from a
+normal mobile WebGL context loss (deferring reload until the app is visible
+again), and fall back to the copy-free renderer or a manual prompt only if
+graphics fail repeatedly. The failure-only fallback starts a fresh copy-free document rather than
+starting a second CLR in the same page. The older `workerframes=clock` fallback
+on Android Chromium is still
 single-threaded rendering; it changes frame scheduling and touch sampling,
 not the thread that renders the app.
 

@@ -153,7 +153,7 @@
                   <Button x:Name="DrawerGatewaySignInButton"
                           IsVisible="{Binding ShowGatewaySignInAction}"
                           Content="{loc:Str SignInAgain}" Classes="accent touch" HorizontalAlignment="Left"
-                          Command="{Binding ReloadWebAppCommand}" />
+                          Command="{Binding SignInToGatewayCommand}" />
                 </StackPanel>
               </Grid>
             </Border>
