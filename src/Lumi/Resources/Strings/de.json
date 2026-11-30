@@ -3607,6 +3607,7 @@
   "Remote_AttachmentsOmitted": "{0} weitere Anhänge mobil ausgelassen",
   "Remote_ChatAlreadyRunning": "Dieser Chat läuft bereits.",
   "Remote_ChatAlreadyStartingTurn": "Dieser Chat beginnt bereits eine Antwort.",
+  "Remote_AgentChangeWhileEditing": "Schließe die Bearbeitung der Nachricht am Computer ab oder brich sie ab, bevor du den Agenten änderst.",
   "Remote_ChatAlreadyStopped": "Dieser Chat ist bereits gestoppt.",
   "Remote_ChatAvailable": "Chat verfügbar.",
   "Remote_ChatCreated": "Chat erstellt.",

@@ -612,7 +612,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void PushChipAdditions(NotifyCollectionChangedEventArgs e, string key)
     {
-        if (_applyingServerState || e.Action != NotifyCollectionChangedAction.Add || e.NewItems is null)
+        if (_applyingServerState || _restoringDraftState
+            || e.Action != NotifyCollectionChangedAction.Add || e.NewItems is null)
             return;
 
         foreach (var item in e.NewItems)
@@ -652,11 +653,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     internal void ApplyStartSetup(RemoteChatSetup setup)
     {
         _pendingConfiguration.SetScalar("useChatSetup", "true");
-        ProjectValue = setup.ProjectId?.ToString();
-        ProjectName = setup.ProjectName;
-        AgentValue = setup.AgentId?.ToString();
-        AgentName = setup.AgentName;
-        AgentGlyph = setup.AgentGlyph ?? "◉";
+        SetComposerProject(setup.ProjectId?.ToString(), setup.ProjectName);
+        SetComposerAgent(setup.AgentId?.ToString(), setup.AgentName, setup.AgentGlyph);
         if (setup.Model is { Length: > 0 } model)
             Model = model;
         if (setup.Quality is { Length: > 0 } quality)
@@ -745,6 +743,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             _restoringDraftState = false;
         }
 
+        OnPropertyChanged(nameof(CanChooseWorktree));
         OnPropertyChanged(nameof(HasUnsentWork));
     }
 
@@ -1594,7 +1593,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     partial void OnModelChanged(string? value)
     {
-        PushConfiguration("model", value);
         OnPropertyChanged(nameof(ModelDisplayName));
         OnPropertyChanged(nameof(ModelSummary));
         OnPropertyChanged(nameof(RunSettingsSummary));
@@ -1611,8 +1609,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
             _applyingServerState = true;
             try { Quality = defaults.Quality; }
             finally { _applyingServerState = wasApplying; }
-            _pendingConfiguration.RemoveScalar("quality");
+            if (!wasApplying && !_restoringDraftState)
+                _pendingConfiguration.RemoveScalar("quality");
         }
+        PushConfiguration("model", value);
         RefreshPickerOptions();
     }
 
@@ -1652,6 +1652,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     partial void OnProjectNameChanged(string? oldValue, string? newValue)
     {
+        if (_restoringDraftState)
+            return;
+
         if (ShouldRejectProjectSelectionChange())
         {
             RestoreRejectedProjectSelection(ProjectValue, oldValue);
@@ -1667,6 +1670,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     partial void OnProjectValueChanged(string? oldValue, string? newValue)
     {
+        if (_restoringDraftState)
+            return;
+
         if (ShouldRejectProjectSelectionChange())
         {
             RestoreRejectedProjectSelection(oldValue, ProjectName);
@@ -1787,7 +1793,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void PushIdentityConfiguration(string key, string value, string supersededKey)
     {
-        if (_applyingServerState)
+        if (_applyingServerState || _restoringDraftState)
             return;
 
         _pendingConfiguration.RemoveScalar(supersededKey);
@@ -1827,11 +1833,14 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>Choices made before the chat existed, replayed once it does.</summary>
     private readonly PendingChatConfiguration _pendingConfiguration = new();
+    private RemoteAgentSelection? _latestAgentSelection;
     private PendingRetry? _pendingRetry;
     private bool HasPendingReplay => _pendingRetry is { PayloadEdited: false };
 
     /// <summary>True when the user configured something the desktop has not been told about yet.</summary>
     public bool HasPendingConfiguration => !_pendingConfiguration.IsEmpty;
+
+    internal bool HasPendingProjectSelection => HasPendingIdentity("project");
 
     private ChatSurfaceIdentity CurrentSurface =>
         new(ChatId, ChatId == Guid.Empty ? _blankSurfaceGeneration : 0);
@@ -2003,14 +2012,19 @@ public sealed partial class MobileChatViewModel : ObservableObject
             Quality = quality;
         if (_pendingConfiguration.TryGetScalar("contextWindowTier", out var contextTier))
             ContextWindowTier = contextTier;
-        if (_pendingConfiguration.TryGetScalar("agent", out var agent))
-            AgentName = agent;
-        if (_pendingConfiguration.TryGetScalar("agentId", out var agentId))
-            AgentValue = agentId;
-        if (_pendingConfiguration.TryGetScalar("project", out var project))
-            ProjectName = project;
-        if (_pendingConfiguration.TryGetScalar("projectId", out var projectId))
-            ProjectValue = projectId;
+        if (HasPendingIdentity("agent"))
+        {
+            var selection = ResolvePendingIdentity("agent", AvailableAgents, AgentValue, AgentName);
+            AgentValue = selection.Value;
+            AgentName = selection.Name;
+            AgentGlyph = selection.Glyph ?? "◉";
+        }
+        if (HasPendingIdentity("project"))
+        {
+            var selection = ResolvePendingIdentity("project", AvailableProjects, ProjectValue, ProjectName);
+            ProjectValue = selection.Value;
+            ProjectName = selection.Name;
+        }
         if (_pendingConfiguration.TryGetScalar("worktree", out var worktree)
             && bool.TryParse(worktree, out var useWorktree))
         {
@@ -2154,10 +2168,15 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
             if (!IsCurrentHost(hostGeneration))
                 return;
+            if (result.AgentSelection is { } agent && !IsAmbiguousFailure(result))
+                ReconcileAgentConfiguration(surface, pending, agent);
+
             if (!result.Ok)
             {
                 if (wasWorking && IsCurrentSurfaceActivation(surface, activation))
                     ReportModelConfigurationFailure(pending, result.Error);
+                if (IsCurrentSurfaceActivation(surface, activation) && result.Error is { Length: > 0 } error)
+                    ErrorText = error;
                 if (!IsAmbiguousFailure(result)
                     && pending.TryGetScalar("runOptions", out var rejectedRunOptions)
                     && RemoteProtocol.RunOptions.Parse(rejectedRunOptions).Contains(RemoteProtocol.RunOptions.Research, StringComparer.Ordinal))
@@ -2186,6 +2205,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             if (IsCurrentSurfaceActivation(surface, activation))
             {
                 _pendingConfiguration.RemoveApplied(pending);
+                // A transcript fetched during the write may still carry the old configuration.
+                Interlocked.Increment(ref _statusVersion);
                 return;
             }
 
@@ -2202,7 +2223,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     }
 
     /// <summary>Clears everything so a chat switch never flashes the previous conversation.</summary>
-    public void Reset(Guid chatId, string title, string? model = null, bool isLoading = false)
+    public void Reset(Guid chatId, string title, string? model = null, bool isLoading = false,
+        bool restoreBlankDraft = false)
     {
         StatusDetailsVersion = null;
         ResetMessageActions();
@@ -2211,7 +2233,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         var previousSurface = CurrentSurface;
         SaveDraft(previousSurface);
 
-        if (chatId == Guid.Empty && !HasParkedBlankStrategyDraft())
+        if (chatId == Guid.Empty && !HasParkedBlankDraft(restoreBlankDraft))
             _blankSurfaceGeneration++;
 
         // Drafts belong to chats, but async completions belong to this particular activation. A user
@@ -2224,6 +2246,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         try
         {
             _pendingConfiguration.Clear();
+            _latestAgentSelection = null;
             _pendingRetry = null;
             _setupBaseline = null;
 
@@ -2342,13 +2365,15 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _surfaceMappings.Clear();
     }
 
-    private bool HasParkedBlankStrategyDraft()
+    private bool HasParkedBlankDraft(bool returning)
     {
         var blank = new ChatSurfaceIdentity(Guid.Empty, _blankSurfaceGeneration);
         return _blankSendInFlightGeneration != blank.BlankGeneration
             && !_surfaceMappings.ContainsKey(blank)
             && _drafts.TryGetValue(blank, out var draft)
-            && draft.Configuration.TryGetScalar("runOptions", out var options) && options.Length > 0;
+            && (returning
+                ? draft.HasUnsentWork
+                : draft.Configuration.TryGetScalar("runOptions", out var options) && options.Length > 0);
     }
 
     public void ApplyTranscript(RemoteTranscript transcript, long? statusVersionAtRequest = null)
@@ -2686,7 +2711,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         var remainingConfiguration = draft.Configuration.Clone();
-        remainingConfiguration.RemoveApplied(pending.Configuration);
+        if (pending.Mode == SendMode.Send)
+            remainingConfiguration.RemoveApplied(pending.Configuration);
         var completed = draft with
         {
             PromptText = !pending.PayloadEdited &&
@@ -2845,16 +2871,28 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _applyingServerState = true;
         try
         {
-            if (!string.IsNullOrWhiteSpace(status.Model))
-                Model = status.Model;
-            Quality = status.Quality;
-            ContextWindowTier = status.ContextWindowTier;
-            AgentValue = status.AgentId?.ToString();
-            AgentName = status.AgentName;
-            AgentGlyph = string.IsNullOrWhiteSpace(status.AgentGlyph) ? "◉" : status.AgentGlyph!;
-            ProjectValue = status.ProjectId?.ToString();
-            ProjectName = status.ProjectName;
-            if (!_pendingConfiguration.TryGetScalar("worktree", out _))
+            var hasPendingModel = _pendingConfiguration.TryGetScalar("model", out var pendingModel)
+                && !string.Equals(pendingModel, status.Model, StringComparison.OrdinalIgnoreCase);
+            if (!hasPendingModel)
+            {
+                if (!string.IsNullOrWhiteSpace(status.Model))
+                    Model = status.Model;
+                if (!_pendingConfiguration.TryGetScalar("quality", out _))
+                    Quality = status.Quality;
+                if (!_pendingConfiguration.TryGetScalar("contextWindowTier", out _))
+                    ContextWindowTier = status.ContextWindowTier;
+                Sync(QualityLevels, status.QualityLevels);
+                Sync(ContextWindowTiers, status.ContextWindowTiers);
+            }
+            ApplyAgentStatus(new RemoteAgentSelection(status.AgentId, status.AgentName, status.AgentGlyph,
+                status.AgentSelectionVersion));
+            var hasPendingProject = HasPendingProjectSelection;
+            if (!hasPendingProject)
+            {
+                ProjectValue = status.ProjectId?.ToString();
+                ProjectName = status.ProjectName;
+            }
+            if (!hasPendingProject && !_pendingConfiguration.TryGetScalar("worktree", out _))
             {
                 // For an existing chat, both "local" and "worktree" are authoritative persisted
                 // states. Project defaults apply only to a genuinely new surface or after the user
@@ -2863,10 +2901,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 UseWorktree = status.UsesWorktree;
             }
 
-            Sync(QualityLevels, status.QualityLevels);
-            Sync(ContextWindowTiers, status.ContextWindowTiers);
-            SyncChips(SkillChips, status.SkillNames, AvailableSkills, "✦");
-            SyncChips(McpChips, status.McpNames, AvailableMcps, "⚙");
+            SyncChips(SkillChips,
+                WithPendingChips(status.SkillNames, _pendingConfiguration.AddSkills, _pendingConfiguration.RemoveSkills),
+                AvailableSkills, "✦");
+            SyncChips(McpChips,
+                WithPendingChips(status.McpNames, _pendingConfiguration.AddMcps, _pendingConfiguration.RemoveMcps),
+                AvailableMcps, "⚙");
             if (!_pendingConfiguration.TryGetScalar("runOptions", out _)
                 && _pendingRetry?.RestoresRunOptions != true
                 && !HasRunOptionsSendInFlight(CurrentSurface))
@@ -2882,19 +2922,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         finally
         {
             _applyingServerState = false;
-        }
-
-        if (!_pendingConfiguration.IsEmpty)
-        {
-            _restoringDraftState = true;
-            try
-            {
-                RestorePendingWorkspaceSelections();
-            }
-            finally
-            {
-                _restoringDraftState = false;
-            }
         }
 
         OnPropertyChanged(nameof(HasQualityLevels));
@@ -2936,19 +2963,82 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsStreaming = false;
     }
 
-    private void RestorePendingWorkspaceSelections()
+    private bool HasPendingIdentity(string key) =>
+        _pendingConfiguration.TryGetScalar(key, out _) || _pendingConfiguration.TryGetScalar(key + "Id", out _);
+
+    private void ReconcileAgentConfiguration(
+        ChatSurfaceIdentity surface, PendingChatConfiguration attempted, RemoteAgentSelection selection)
     {
-        if (_pendingConfiguration.TryGetScalar("project", out var project))
-            ProjectName = project;
-        if (_pendingConfiguration.TryGetScalar("projectId", out var projectId))
-            ProjectValue = projectId;
-        if (_pendingConfiguration.TryGetScalar("worktree", out var worktree)
-            && bool.TryParse(worktree, out var useWorktree))
+        var key = "agentId";
+        if (!attempted.TryGetScalar(key, out var value))
         {
-            _worktreeChoiceExplicit = true;
-            UseWorktree = useWorktree;
+            key = "agent";
+            if (!attempted.TryGetScalar(key, out value))
+                return;
+        }
+        if (IsCurrentSurface(surface))
+        {
+            _pendingConfiguration.RemoveAppliedScalar(key, value);
+            ApplyAgentStatus(selection);
+            return;
+        }
+
+        var draft = GetDraft(surface);
+        draft.Configuration.RemoveAppliedScalar(key, value);
+        StoreDraft(surface, draft);
+    }
+
+    private void ApplyAgentStatus(RemoteAgentSelection selection)
+    {
+        if (_latestAgentSelection is { Version: { } latest }
+            && (selection.Version is not { } incoming
+                || incoming.Epoch == latest.Epoch && incoming.Sequence < latest.Sequence))
+        {
+            selection = _latestAgentSelection.Value;
+        }
+        else
+            _latestAgentSelection = selection;
+
+        if (HasPendingIdentity("agent"))
+            return;
+
+        var wasApplying = _applyingServerState;
+        _applyingServerState = true;
+        try
+        {
+            AgentValue = selection.Id?.ToString();
+            AgentName = selection.Name;
+            AgentGlyph = string.IsNullOrWhiteSpace(selection.Glyph) ? "◉" : selection.Glyph;
+        }
+        finally
+        {
+            _applyingServerState = wasApplying;
         }
     }
+
+    private (string? Value, string? Name, string? Glyph) ResolvePendingIdentity(
+        string key, IReadOnlyList<StrataComposerChip> catalog, string? currentValue, string? currentName)
+    {
+        if (_pendingConfiguration.TryGetScalar(key + "Id", out var id))
+        {
+            if (id.Length == 0)
+                return (null, null, null);
+            var chip = catalog.FirstOrDefault(candidate => SameName(candidate.Value, id));
+            return (id, chip?.Name ?? (SameName(id, currentValue) ? currentName : null), chip?.Glyph);
+        }
+
+        _pendingConfiguration.TryGetScalar(key, out var name);
+        if (string.IsNullOrEmpty(name))
+            return (null, null, null);
+        return (null, name, catalog.FirstOrDefault(candidate => SameName(candidate.Name, name))?.Glyph);
+    }
+
+    private static IReadOnlyList<string> WithPendingChips(
+        IReadOnlyList<string> names, IReadOnlyList<string> additions, IReadOnlyList<string> removals) =>
+        additions.Count == 0 && removals.Count == 0
+            ? names
+            : names.Except(removals, StringComparer.OrdinalIgnoreCase)
+                .Union(additions, StringComparer.OrdinalIgnoreCase).ToArray();
 
     /// <summary>
     /// Loads the pickers' catalogs from a snapshot. Kept separate from <see cref="ApplyStatus"/>
@@ -3049,8 +3139,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(ModelSummary));
         OnPropertyChanged(nameof(RunSettingsSummary));
         OnPropertyChanged(nameof(CanUseResearch));
-        if (IsContextPickerOpen && ContextPickerKind == ContextPickerKind.Strategy)
-            RefreshContextOptions();
     }
 
     public void ApplyLibraryCatalogs(RemoteLibrary library, bool reconcileProjectSelection = true)
@@ -3506,7 +3594,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
                                    _pendingConfiguration.Clone();
         // Strategy choices travel with this message rather than persisting onto the next draft.
         pendingConfiguration.RemoveScalar("runOptions");
-        _pendingConfiguration.RemoveScalar("runOptions");
+        // An explicit clear is a configuration edit, not a strategy carried by a message.
+        if (runOptions.Length > 0)
+            _pendingConfiguration.RemoveScalar("runOptions");
         if (surface.IsBlank && matchingRetry is null)
             CaptureBlankModelSelection(pendingConfiguration);
         var effectiveMode = matchingRetry?.Mode ?? mode;
@@ -3677,7 +3767,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 return;
             }
 
-            CompleteSuccessfulSend(targetSurface, activation, pendingConfiguration);
+            // A steer or Stop & Send can be accepted without applying any composer settings.
+            // Leave them for configure_chat; the send receipt only confirms the message.
+            CompleteSuccessfulSend(targetSurface, activation,
+                effectiveMode == SendMode.Send ? pendingConfiguration : null);
 
             if (surface.IsBlank && result.ChatId is { } created && created != Guid.Empty)
                 ChatCreated?.Invoke(created, surface.BlankGeneration);
@@ -3777,13 +3870,14 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private void CompleteSuccessfulSend(
         ChatSurfaceIdentity surface,
         long activation,
-        PendingChatConfiguration sentConfiguration)
+        PendingChatConfiguration? sentConfiguration)
     {
         surface = ResolveSurface(surface);
         var isActive = IsCurrentSurfaceActivation(surface, activation);
         var draft = isActive ? CaptureCurrentDraft() : GetDraft(surface);
         var remainingConfiguration = draft.Configuration.Clone();
-        remainingConfiguration.RemoveApplied(sentConfiguration);
+        if (sentConfiguration is not null)
+            remainingConfiguration.RemoveApplied(sentConfiguration);
         var completed = draft with
         {
             ErrorText = null,
@@ -3795,7 +3889,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (isActive)
         {
             ErrorText = null;
-            _pendingConfiguration.RemoveApplied(sentConfiguration);
+            if (sentConfiguration is { IsEmpty: false })
+            {
+                _pendingConfiguration.RemoveApplied(sentConfiguration);
+                Interlocked.Increment(ref _statusVersion);
+            }
             _pendingRetry = null;
             OnPropertyChanged(nameof(CanChooseWorktree));
             if (ChatId != Guid.Empty && HasPendingConfiguration)
@@ -4278,33 +4376,61 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [RelayCommand]
     private Task RemoveAgent()
     {
-        if (string.IsNullOrEmpty(AgentName) && string.IsNullOrEmpty(AgentValue))
-            PushConfiguration("agent", "");
-        else
-        {
-            AgentValue = null;
-            AgentName = null;
-        }
-
+        SetComposerAgent(null, null, null);
         return Task.CompletedTask;
     }
 
     [RelayCommand]
     private Task RemoveProject()
     {
-        if (!CanChangeProjectSelection)
-            return Task.CompletedTask;
+        SetComposerProject(null, null);
+        return Task.CompletedTask;
+    }
 
-        if (string.IsNullOrEmpty(ProjectName) && string.IsNullOrEmpty(ProjectValue))
-            PushConfiguration("project", "");
-        else
+    private void SetComposerAgent(string? value, string? name, string? glyph)
+    {
+        _restoringDraftState = true;
+        try
         {
-            ProjectValue = null;
-            ProjectName = null;
-            ClearWorktreeChoice();
+            AgentValue = value;
+            AgentName = name;
+            AgentGlyph = string.IsNullOrWhiteSpace(glyph) ? "◉" : glyph;
+        }
+        finally
+        {
+            _restoringDraftState = false;
         }
 
-        return Task.CompletedTask;
+        if (value is not null)
+            PushIdentityConfiguration("agentId", value, "agent");
+        else
+            PushIdentityConfiguration("agent", name ?? "", "agentId");
+    }
+
+    private void SetComposerProject(string? value, string? name)
+    {
+        if (!CanChangeProjectSelection)
+            return;
+
+        var changed = ProjectValue != value || ProjectName != name;
+        _restoringDraftState = true;
+        try
+        {
+            ProjectValue = value;
+            ProjectName = name;
+        }
+        finally
+        {
+            _restoringDraftState = false;
+        }
+
+        if (changed)
+            ResetWorktreeChoiceForProjectChange();
+        RefreshWorktreeChoice();
+        if (value is not null)
+            PushIdentityConfiguration("projectId", value, "project");
+        else
+            PushIdentityConfiguration("project", name ?? "", "projectId");
     }
 
     [RelayCommand]
@@ -4543,8 +4669,20 @@ public sealed partial class MobileChatViewModel : ObservableObject
         {
             foreach (var (key, value) in source._scalars)
             {
-                if (overwriteScalars || !_scalars.ContainsKey(key))
-                    _scalars[key] = value;
+                var alias = key switch
+                {
+                    "agent" => "agentId",
+                    "agentId" => "agent",
+                    "project" => "projectId",
+                    "projectId" => "project",
+                    _ => null
+                };
+                if (!overwriteScalars && (_scalars.ContainsKey(key) || alias is not null && _scalars.ContainsKey(alias)))
+                    continue;
+
+                if (alias is not null)
+                    _scalars.Remove(alias);
+                _scalars[key] = value;
             }
 
             MergeCollectionValues(
@@ -4564,14 +4702,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         public void RemoveApplied(PendingChatConfiguration applied)
         {
             foreach (var (key, value) in applied._scalars)
-            {
-                if (_scalars.TryGetValue(key, out var current) &&
-                    string.Equals(current, value, StringComparison.Ordinal))
-                {
-                    _scalars.Remove(key);
-                }
-
-            }
+                RemoveAppliedScalar(key, value);
 
             foreach (var skill in applied._addSkills)
                 Remove(_addSkills, skill);
@@ -4581,6 +4712,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 Remove(_removeSkills, skill);
             foreach (var mcp in applied._removeMcps)
                 Remove(_removeMcps, mcp);
+        }
+
+        public void RemoveAppliedScalar(string key, string value)
+        {
+            if (_scalars.TryGetValue(key, out var current) && string.Equals(current, value, StringComparison.Ordinal))
+                _scalars.Remove(key);
         }
 
         public void RemoveScalar(string key) => _scalars.Remove(key);

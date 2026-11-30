@@ -1312,6 +1312,31 @@ public sealed class RemoteEndToEndTests
     },
     seed: data => data.Chats.Add(new Chat { Id = Guid.NewGuid(), Title = "Pins", UpdatedAt = DateTimeOffset.Now }));
 
+    [Fact]
+    public Task RemovingACopilotAgentFromThePhoneSurvivesReopeningTheChat() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        var storedChat = Assert.Single(rig.DataStore.Data.Chats);
+        ChatListItemViewModel? PhoneRow() => rig.Shell.ChatList.Groups.SelectMany(group => group.Chats)
+            .SingleOrDefault(chat => chat.Id == storedChat.Id);
+
+        await WaitAsync(() => PhoneRow() is not null, "the chat list to arrive");
+        rig.Shell.ChatList.OpenChatCommand.Execute(PhoneRow());
+        var phoneChat = rig.Shell.Chat;
+        await WaitAsync(() => phoneChat.AgentName == "Copilot planner", "the Copilot agent chip to appear");
+
+        phoneChat.OpenContextPickerCommand.Execute("Agent");
+        phoneChat.PickContextOptionCommand.Execute(phoneChat.ContextOptions.Single(option => option.IsNone));
+        await phoneChat.FlushPendingConfigurationAsync();
+        Assert.Null(storedChat.SdkAgentName);
+
+        rig.Shell.ChatList.NewChatCommand.Execute(null);
+        await WaitAsync(() => phoneChat.ChatId == Guid.Empty, "the blank composer to open");
+        rig.Shell.ChatList.OpenChatCommand.Execute(PhoneRow());
+        await WaitAsync(() => phoneChat.ChatId == storedChat.Id && !phoneChat.IsLoading, "the chat to reload from the PC");
+        Assert.False(phoneChat.HasAgent);
+    }, seed: data => data.Chats.Add(new Chat { Title = "Agent removal", SdkAgentName = "Copilot planner" }));
+
     /// <summary>
     /// The command response is the phone's acceptance contract. Returning success before Lumi has
     /// passed BYOK/preflight clears the mobile composer even though no message was accepted.

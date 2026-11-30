@@ -316,6 +316,41 @@ public sealed class MobilePlacesNavigationTests
         Assert.False(shell.IsDrawerOpen);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReturningToAParkedDraftDoesNotPutItsRemovedProjectBack(bool withStrategy)
+    {
+        await using var scope = new ShellScope();
+        var shell = scope.Paired(412, 892);
+        shell.Client.MarkProtocolCompatibleForTests(runOptions: true);
+        var projectId = Guid.NewGuid();
+        shell.Projects.Add(new ProjectPickViewModel { Id = projectId, Name = "Coding" });
+        shell.ActiveProjectId = projectId;
+        shell.ChatList.NewChatCommand.Execute(null);
+        Assert.Equal("Coding", shell.Chat.ProjectName);
+
+        await shell.Chat.RemoveProjectCommand.ExecuteAsync(null);
+        shell.Chat.PromptText = "Keep this draft";
+        if (withStrategy)
+            shell.Chat.ToggleRunOptionCommand.Execute(RemoteProtocol.RunOptions.Autopilot);
+        Assert.Equal(withStrategy, shell.Chat.HasRunOptions);
+        shell.OpenSearchCommand.Execute(null);
+        shell.SearchChatList.OpenChatCommand.Execute(new ChatListItemViewModel(new RemoteChat
+        {
+            Id = Guid.NewGuid(), Title = "Another chat"
+        }));
+        shell.GoBackCommand.Execute(null);
+        shell.GoBackCommand.Execute(null);
+
+        Assert.Equal(projectId, shell.ActiveProjectId);
+        Assert.Equal(Guid.Empty, shell.Chat.ChatId);
+        Assert.Equal("Keep this draft", shell.Chat.PromptText);
+        Assert.Equal(withStrategy, shell.Chat.HasRunOptions);
+        Assert.Null(shell.Chat.ProjectName);
+        Assert.Null(shell.Chat.ProjectValue);
+    }
+
     [Fact]
     public async Task UnfoldingKeepsTheOpenChatAndFoldingWithNothingOpenLandsOnTheList()
     {

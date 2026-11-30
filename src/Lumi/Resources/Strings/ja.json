@@ -3607,6 +3607,7 @@
   "Remote_AttachmentsOmitted": "モバイルでは、ほか {0} 件の添付を省略",
   "Remote_ChatAlreadyRunning": "そのチャットはすでに実行中です。",
   "Remote_ChatAlreadyStartingTurn": "そのチャットはすでにターンを開始中です。",
+  "Remote_AgentChangeWhileEditing": "エージェントを変更する前に、パソコンでメッセージの編集を完了するか、キャンセルしてください。",
   "Remote_ChatAlreadyStopped": "そのチャットはすでに停止しています。",
   "Remote_ChatAvailable": "チャットを利用できます。",
   "Remote_ChatCreated": "チャットを作成しました。",

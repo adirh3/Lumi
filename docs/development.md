@@ -303,6 +303,34 @@ The report's `operationTimings` measures local fixture tool-completion durations
 compare the same host/configuration, not an input-to-pixel or universal website SLA.
 For code ownership and maintenance invariants, see [Embedded browser maintenance](../AGENTS.md#embedded-browser-maintenance).
 
+On Windows, the real `BrowserServiceIntegrationTests` fixture can additionally
+require hardware WebGL rendering before and after native window transfers:
+
+```powershell
+$env:LUMI_WEBVIEW_GPU_CHECKS = '1'
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~BrowserServiceIntegrationTests
+```
+
+This opt-in records the actual renderer, completed frames, pixels and owned GPU
+process, rejects software rendering, and preserves its isolated profile for
+diagnosis. The ordinary fixture remains usable on software-rendering CI hosts.
+Passing this short lifecycle check is not proof of blue-screen causality.
+
+Windows chat-browser controllers remain owned by their chat, not their parent
+HWND. Before an ordinary host close, Lumi hides and reparents its surviving
+chat browsers to another live Lumi window, including cached chat surfaces.
+Destinations must survive the entire close cascade: a closing primary and its
+detached chats are excluded, and no handoff occurs if no window will survive.
+Controller-window discovery excludes browsers transferred during asynchronous
+new-tab creation, so a handoff cannot be mistaken for the new tab's HWND. App
+exit and restart skip this handoff; a cancelled close leaves the browsers alone.
+Embedded-app WebViews still
+dispose with their Workspace, just as when switching away from the chat. The
+headed fixture verifies the surviving chat browser's controller and page state
+without disabling acceleration or supplying a test-only handoff. The native
+regressions also close a real primary window with and without a surviving
+secondary, and overlap a detached close with another browser's new tab.
+
 ### Windows computer-use automation
 
 Windows desktop tools use native UI Automation patterns, cached UI properties,
@@ -853,7 +881,14 @@ Prefetch always waits for layout and the next frame, including requests that
 arrive while an otherwise empty prefetch queue is being measured.
 Configuration and send commands still
 share their transport gate; Stop cancels a send still waiting for that gate and
-returns its draft without dispatching it. The desktop's `RequestId` confirms the optimistic
+returns its draft without dispatching it. Status updates received while a composer
+change is pending update unrelated state but do not replace that choice. \"No agent\"
+clears both Lumi and Copilot-discovered agents through the same desktop path as
+clearing the desktop composer. If the desktop is editing a message, the phone
+shows the saved agent and asks the user to finish or cancel that edit before
+changing it. Agent command replies and live agent status carry an ordering stamp,
+so a queued status from before a confirmed change cannot bring back the old chip.
+The desktop's `RequestId` confirms the optimistic
 bubble in place, preserving its control and render-thread entrance; an older
 in-flight transcript must not detach it. Confirmation removes expired history and
 inserts missing turns around retained controls when the bounded tail rolls forward.

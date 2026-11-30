@@ -106,6 +106,8 @@ public sealed class RemoteChatStatus
     public string? AgentName { get; set; }
     public Guid? AgentId { get; set; }
     public string? AgentGlyph { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteAgentSelectionVersion? AgentSelectionVersion { get; set; }
     public string? ProjectName { get; set; }
     public Guid? ProjectId { get; set; }
     public bool UsesWorktree { get; set; }
@@ -134,6 +136,12 @@ public enum RemoteModelSwitchState
     Switching,
     Applied
 }
+
+/// <summary>Orders agent snapshots across live status, transcript reads and command replies.</summary>
+public readonly record struct RemoteAgentSelectionVersion(Guid Epoch, long Sequence);
+
+public readonly record struct RemoteAgentSelection(
+    Guid? Id, string? Name, string? Glyph, RemoteAgentSelectionVersion? Version);
 
 public sealed class RemoteConnectionStatus
 {

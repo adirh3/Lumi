@@ -164,6 +164,7 @@ public sealed class ComposerContextTests
         chat.PickContextOptionCommand.Execute(chat.ContextOptions[0]);
         Assert.False(chat.HasAgent);
         Assert.Equal("None", chat.AgentSummary);
+        Assert.Equal("", sink.Configurations.Last().Get("agent"));
 
         chat.OpenContextPickerCommand.Execute("Project");
         Assert.True(chat.CanPickProject);
@@ -173,6 +174,241 @@ public sealed class ComposerContextTests
         Assert.False(chat.IsContextPickerOpen);
         Assert.Equal("Fluent Search", chat.ProjectName);
         Assert.Equal(FluentId.ToString(), chat.ProjectValue);
+    }
+
+    [Fact]
+    public async Task PendingComposerChangesSurviveAnOlderStatusWithoutHidingOtherPcChanges()
+    {
+        var (chat, sink) = StartedChat();
+        var gate = new TaskCompletionSource<RemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.SendOverride = command => command.Action == RemoteProtocol.Actions.ConfigureChat ? gate.Task : null;
+        var oldStatus = new RemoteChatStatus
+        {
+            ChatId = chat.ChatId, Model = "old-model", Quality = "low", ContextWindowTier = "Default",
+            AgentName = "Coding Lumi", ProjectId = LumiId, ProjectName = "Lumi",
+            SkillNames = ["Debug Expert"], McpNames = ["GitHub"]
+        };
+        chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = chat.ChatId, Revision = 1, TotalRawMessageCount = 1, Status = oldStatus
+        });
+
+        await chat.RemoveAgentCommand.ExecuteAsync(null);
+        await chat.RemoveProjectCommand.ExecuteAsync(null);
+        var removeSkill = chat.RemoveSkillCommand.ExecuteAsync("Debug Expert");
+        var removeMcp = chat.RemoveMcpCommand.ExecuteAsync("GitHub");
+        chat.Model = "new-model";
+        chat.Quality = "high";
+        chat.ContextWindowTier = "Long context";
+        oldStatus.IsAwaitingInput = true;
+        oldStatus.SkillNames = ["Debug Expert", "Web Researcher"];
+        chat.ApplyStatus(oldStatus);
+        Assert.Null(chat.AgentName);
+        Assert.Null(chat.ProjectName);
+        Assert.Equal("Web Researcher", Assert.Single(chat.SkillChips).Name);
+        Assert.Empty(chat.McpChips);
+        Assert.Equal("new-model", chat.Model);
+        Assert.Equal("high", chat.Quality);
+        Assert.Equal("Long context", chat.ContextWindowTier);
+        Assert.True(chat.IsAwaitingInput);
+
+        // Even a transcript read that starts during the write may complete after the HTTP ack.
+        var receivedDuringWrite = chat.StatusVersion;
+        gate.SetResult(new RemoteCommandResult { Ok = true });
+        await Task.WhenAll(removeSkill, removeMcp, chat.FlushPendingConfigurationAsync());
+        chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = chat.ChatId, Revision = 2, TotalRawMessageCount = 1, Status = oldStatus
+        }, receivedDuringWrite);
+        Assert.Null(chat.AgentName);
+        Assert.Null(chat.ProjectName);
+        Assert.Empty(chat.McpChips);
+        Assert.Equal("new-model", chat.Model);
+        Assert.False(chat.HasPendingConfiguration);
+    }
+
+    [Fact]
+    public async Task AnAcceptedSteerDoesNotDiscardAnUnconfirmedAgentOrStrategyClear()
+    {
+        var (chat, sink) = StartedChat();
+        sink.SupportsRunOptions = true;
+        chat.ApplyStatus(new RemoteChatStatus
+        {
+            ChatId = chat.ChatId, IsBusy = true, AgentName = "Coding Lumi",
+            RunOptions = [RemoteProtocol.RunOptions.Autopilot]
+        });
+        var sent = false;
+        sink.SendOverride = command =>
+        {
+            if (command.Action == RemoteProtocol.Actions.SendMessage)
+                sent = true;
+            return Task.FromResult(new RemoteCommandResult { Ok = sent });
+        };
+
+        await chat.RemoveAgentCommand.ExecuteAsync(null);
+        chat.RemoveRunOptionCommand.Execute(RemoteProtocol.RunOptions.Autopilot);
+        chat.PromptText = "Steer without a strategy";
+        await chat.SendCommand.ExecuteAsync(null);
+        await chat.FlushPendingConfigurationAsync();
+
+        var send = Assert.Single(sink.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("true", send.Get("steer"));
+        Assert.Null(send.Get("runOptions"));
+        var retriedConfiguration = sink.Commands.SkipWhile(command => command != send).Skip(1).ToArray();
+        var retry = Assert.Single(retriedConfiguration);
+        Assert.Equal(RemoteProtocol.Actions.ConfigureChat, retry.Action);
+        Assert.Equal("", retry.Get("agent"));
+        Assert.Equal("", retry.Get("runOptions"));
+        Assert.False(chat.HasPendingConfiguration);
+    }
+
+    [Fact]
+    public async Task APreRemovalLiveStatusDoesNotRestoreTheAgentAfterAcknowledgement()
+    {
+        var (chat, sink) = StartedChat();
+        var epoch = Guid.NewGuid();
+        sink.SendOverride = command => command.Action == RemoteProtocol.Actions.ConfigureChat
+            ? Task.FromResult(new RemoteCommandResult
+            {
+                Ok = true,
+                AgentSelection = new(null, null, null, new(epoch, 2))
+            })
+            : null;
+
+        await chat.RemoveAgentCommand.ExecuteAsync(null);
+        Assert.False(chat.HasPendingConfiguration);
+        chat.ApplyStatus(new RemoteChatStatus
+        {
+            ChatId = chat.ChatId, AgentName = "Coding Lumi", AgentSelectionVersion = new(epoch, 1),
+            IsAwaitingInput = true
+        });
+        Assert.Null(chat.AgentName);
+        Assert.True(chat.IsAwaitingInput);
+
+        // The PC is still free to select a new agent after that acknowledgment.
+        chat.ApplyStatus(new RemoteChatStatus
+        {
+            ChatId = chat.ChatId, AgentName = "Daily Planner", AgentId = PlannerId,
+            AgentSelectionVersion = new(epoch, 3)
+        });
+        Assert.Equal("Daily Planner", chat.AgentName);
+        Assert.Equal(PlannerId.ToString(), chat.AgentValue);
+    }
+
+    [Fact]
+    public async Task ANewerLiveAgentSelectionWinsOverAnOlderAcknowledgement()
+    {
+        var (chat, sink) = StartedChat();
+        var epoch = Guid.NewGuid();
+        var gate = new TaskCompletionSource<RemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.SendOverride = command => command.Action == RemoteProtocol.Actions.ConfigureChat ? gate.Task : null;
+
+        await chat.RemoveAgentCommand.ExecuteAsync(null);
+        chat.ApplyStatus(new RemoteChatStatus
+        {
+            ChatId = chat.ChatId, AgentName = "Daily Planner", AgentId = PlannerId,
+            AgentSelectionVersion = new(epoch, 3)
+        });
+        Assert.Null(chat.AgentName);
+
+        gate.SetResult(new RemoteCommandResult
+        {
+            Ok = true,
+            AgentSelection = new(null, null, null, new(epoch, 2))
+        });
+        await chat.FlushPendingConfigurationAsync();
+        Assert.Equal("Daily Planner", chat.AgentName);
+        Assert.False(chat.HasPendingConfiguration);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnAgentRejectionRestoresTheSavedAgentUnlessThePhoneHasANewerChoice(bool newerChoice)
+    {
+        var (chat, sink) = StartedChat();
+        var gate = new TaskCompletionSource<RemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        sink.SendOverride = command => command.Get("agent") == "" ? gate.Task : null;
+
+        await chat.RemoveAgentCommand.ExecuteAsync(null);
+        Assert.Null(chat.AgentName);
+        if (newerChoice)
+        {
+            chat.OpenContextPickerCommand.Execute("Agent");
+            chat.PickContextOptionCommand.Execute(chat.ContextOptions.Single(option => option.Name == "Daily Planner"));
+        }
+
+        gate.SetResult(new RemoteCommandResult
+        {
+            Error = "Finish editing on the PC",
+            AgentSelection = new(null, "Coding Lumi", "⚡", new(Guid.NewGuid(), 1))
+        });
+        await chat.FlushPendingConfigurationAsync();
+
+        Assert.Equal(newerChoice ? "Daily Planner" : "Coding Lumi", chat.AgentName);
+        Assert.Equal("Finish editing on the PC", chat.ErrorText);
+        Assert.False(chat.HasPendingConfiguration);
+        Assert.Equal(newerChoice ? 2 : 1, sink.Configurations.Count());
+    }
+
+    [Fact]
+    public async Task RejectedFirstSendDoesNotRestoreTheAgentRemovedWhileItWasPending()
+    {
+        var sendGate = new TaskCompletionSource<RemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sink = new RecordingSink
+        {
+            SendOverride = command => command.Action == RemoteProtocol.Actions.SendMessage ? sendGate.Task : null
+        };
+        var chat = new MobileChatViewModel(sink);
+        chat.ApplyLibraryCatalogs(Library());
+        chat.Reset(Guid.Empty, "New chat");
+        chat.OpenContextPickerCommand.Execute("Agent");
+        chat.PickContextOptionCommand.Execute(chat.ContextOptions.Single(option => option.Name == "Daily Planner"));
+        chat.PromptText = "Plan my day";
+
+        var sending = chat.SendCommand.ExecuteAsync(null);
+        Assert.Equal(PlannerId.ToString(), Assert.Single(sink.Commands).Get("agentId"));
+        await chat.RemoveAgentCommand.ExecuteAsync(null);
+        sendGate.SetResult(new RemoteCommandResult { Ok = false, Error = "Could not start the turn" });
+        await sending;
+
+        Assert.Null(chat.AgentName);
+        Assert.Equal("Plan my day", chat.PromptText);
+        sink.SendOverride = null;
+        await chat.SendCommand.ExecuteAsync(null);
+        Assert.Null(sink.Commands.Last().Get("agentId"));
+        Assert.Equal("", sink.Commands.Last().Get("agent"));
+    }
+
+    [Fact]
+    public async Task ParkedBlankDraftRestoresTheAgentAndProjectLabelsForTheirSavedIds()
+    {
+        var sink = new RecordingSink { SupportsRunOptions = true };
+        var chat = new MobileChatViewModel(sink);
+        chat.ApplyLibraryCatalogs(Library());
+        chat.Reset(Guid.Empty, "New chat");
+        chat.OpenContextPickerCommand.Execute("Agent");
+        chat.PickContextOptionCommand.Execute(chat.ContextOptions.Single(option => option.Name == "Daily Planner"));
+        chat.OpenContextPickerCommand.Execute("Project");
+        chat.PickContextOptionCommand.Execute(chat.ContextOptions.Single(option => option.Name == "Lumi"));
+        chat.ToggleRunOptionCommand.Execute(RemoteProtocol.RunOptions.Autopilot);
+
+        chat.Reset(Guid.NewGuid(), "Other");
+        chat.Reset(Guid.Empty, "New chat");
+        Assert.Equal("Daily Planner", chat.AgentName);
+        Assert.Equal("📋", chat.AgentGlyph);
+        Assert.Equal("Lumi", chat.ProjectName);
+        Assert.Empty(sink.Commands);
+
+        await chat.RemoveAgentCommand.ExecuteAsync(null);
+        await chat.RemoveProjectCommand.ExecuteAsync(null);
+        chat.PromptText = "Start without either";
+        await chat.SendCommand.ExecuteAsync(null);
+        var send = Assert.Single(sink.Commands);
+        Assert.Equal("", send.Get("agent"));
+        Assert.Null(send.Get("agentId"));
+        Assert.Equal("", send.Get("project"));
+        Assert.Null(send.Get("projectId"));
     }
 
     [Fact]

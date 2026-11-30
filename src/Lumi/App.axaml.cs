@@ -42,6 +42,10 @@ public partial class App : Application
     private readonly Dictionary<Guid, ChatWindow> _chatWindows = [];
     private readonly HashSet<ChatWindow> _openChatWindows = [];
     private bool _isShuttingDown;
+    private bool _shutdownPrepared;
+#if WINDOWS
+    private readonly HashSet<Window> _closingBrowserHosts = [];
+#endif
 #if DEBUG
     private LumiDebugBridge? _debugBridge;
 #endif
@@ -944,8 +948,6 @@ public partial class App : Application
             if (ReferenceEquals(_mainWindow, window))
                 PromoteReplacementMainWindow();
         };
-        window.Closing += (_, _) => PrepareForWindowClosing(window);
-
         _windows.Add(window);
         return window;
     }
@@ -1336,7 +1338,7 @@ public partial class App : Application
 
         window = new ChatWindow(_dataStore, windowVm);
         WindowMaterials.Apply(window, _dataStore.Data.Settings.WindowMaterial);
-        window.Closing += (_, _) => PrepareForWindowClosing(window);
+        window.Closing += (_, args) => PrepareForWindowClosing(window, args);
         chatVm.AddDisplayHost();
         _openChatWindows.Add(window);
         if (trackedChatId is Guid trackedId)
@@ -1446,6 +1448,8 @@ public partial class App : Application
 
     internal void PrepareForShutdown(bool restartExpected = false)
     {
+        // Forced Shutdown skips ShutdownRequested; preparation must not mark cleanup as completed.
+        _shutdownPrepared = true;
         if (_activationLifetime is not null)
         {
             _activationLifetime.Activated -= OnApplicationActivated;
@@ -1454,21 +1458,70 @@ public partial class App : Application
         Program.SingleInstance?.StopAcceptingActivations(restartExpected);
     }
 
-    private void PrepareForWindowClosing(Window window)
+    internal void PrepareForWindowClosing(Window window, WindowClosingEventArgs args)
     {
+        if (args.Cancel)
+            return;
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             return;
 
-        var willShutdown = desktop.ShutdownMode switch
-        {
-            ShutdownMode.OnLastWindowClose => desktop.Windows.Count <= 1,
-            ShutdownMode.OnMainWindowClose => ReferenceEquals(desktop.MainWindow, window),
-            _ => false
-        };
+        var willShutdown = args.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown
+            || (desktop.ShutdownMode switch
+            {
+                ShutdownMode.OnLastWindowClose => desktop.Windows.Count <= 1,
+                ShutdownMode.OnMainWindowClose => ReferenceEquals(desktop.MainWindow, window),
+                _ => false
+            });
 
         if (willShutdown)
+        {
             PrepareForShutdown();
+            return;
+        }
+
+#if WINDOWS
+        if (_shutdownPrepared || _isShuttingDown)
+            return;
+
+        if (_closingBrowserHosts.Add(window))
+            window.Closed += OnBrowserHostClosed;
+
+        // A primary close also closes every detached chat while its own HWND is still live.
+        var primaryIsClosing = _closingBrowserHosts.OfType<MainWindow>().Any(candidate => candidate.IsPrimaryWindow);
+        var parent = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        Window? remaining = desktop.Windows.OfType<MainWindow>()
+            .FirstOrDefault(candidate => !_closingBrowserHosts.Contains(candidate)
+                && candidate.TryGetPlatformHandle() is not null);
+        if (!primaryIsClosing)
+        {
+            remaining ??= desktop.Windows.OfType<ChatWindow>()
+                .FirstOrDefault(candidate => !_closingBrowserHosts.Contains(candidate)
+                    && candidate.TryGetPlatformHandle() is not null);
+        }
+        var remainingParent = remaining?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (parent == IntPtr.Zero || remainingParent == IntPtr.Zero)
+            return;
+
+        // A cached chat can own a browser without an active browser page.
+        if (_chatSessionStore is { } store)
+        {
+            foreach (var surface in store.SnapshotSurfaces())
+                foreach (var browser in surface.ChatBrowserServices.Values)
+                    browser.ReparentFromClosingWindow(parent, remainingParent);
+        }
+#endif
     }
+
+#if WINDOWS
+    private void OnBrowserHostClosed(object? sender, EventArgs args)
+    {
+        if (sender is Window window)
+        {
+            window.Closed -= OnBrowserHostClosed;
+            _closingBrowserHosts.Remove(window);
+        }
+    }
+#endif
 
     /// <summary>Toggle window visibility. Called by the global hotkey.</summary>
     public void ToggleMainWindow()

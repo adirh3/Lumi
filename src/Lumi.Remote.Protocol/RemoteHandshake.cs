@@ -214,6 +214,9 @@ public sealed class RemoteCommandResult
     /// <summary>The resulting state of a read acknowledgement, including when it leaves a chat unread.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? HasUnreadMessages { get; set; }
+    /// <summary>The saved agent after an agent configure, including a refusal during a desktop edit.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteAgentSelection? AgentSelection { get; set; }
 }
 
 /// <summary>Where an uploaded file landed on the PC, so a message can point Lumi at it.</summary>

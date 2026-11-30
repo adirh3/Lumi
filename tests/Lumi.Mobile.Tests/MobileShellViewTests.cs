@@ -465,6 +465,50 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
+    public async Task SlashStrategy_CanBeTappedAndOnlyChangesTheMobileDraft()
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+            Layout(window, shell, 412, 892);
+            shell.Chat.AvailableSkills.Add(new StrataComposerChip("Code review"));
+
+            var input = Assert.IsType<TextBox>(Named(window, "PART_Input"));
+            var popup = Assert.IsType<Popup>(Named(window, "PART_AutoCompletePopup"));
+            Border? Option(string name) => popup.Child!.GetVisualDescendants().OfType<Border>()
+                .SingleOrDefault(row => row.Name == "SlashOption" + name);
+            void Type(string text, int caret)
+            {
+                input.Text = text;
+                input.CaretIndex = caret;
+                Pump(window);
+                Assert.True(popup.IsOpen);
+            }
+
+            Type("/", 1);
+            Assert.Null(Option("Autopilot"));
+            Assert.Contains(popup.Child!.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Code review");
+
+            shell.Client.MarkProtocolCompatibleForTests(runOptions: true);
+            shell.Chat.ApplyCatalogs(new RemoteSettings { UseByokOnly = true });
+            Type("/Existing draft", 1);
+            Assert.NotNull(Option("Autopilot"));
+            Assert.False(Option("Research")!.IsEnabled);
+            var row = Assert.IsType<Border>(Option("Parallel"));
+            Assert.True(row.Bounds.Height >= 48);
+            Tap(window, row);
+
+            Assert.False(popup.IsOpen);
+            Assert.Equal("Existing draft", shell.Chat.PromptText);
+            Assert.Equal(RemoteProtocol.RunOptions.Parallel, Assert.Single(shell.Chat.RunOptions).Id);
+            var chips = Assert.IsType<ItemsControl>(Named(window, "ComposerRunOptionChips"));
+            Assert.True(chips.IsEffectivelyVisible);
+            Assert.Single(chips.Items);
+            Assert.Equal(Guid.Empty, shell.Chat.ChatId);
+        });
+    }
+
+    [Fact]
     public async Task NativeComposer_RemainsVisibleBesideDockedDrawerButHidesForOverlays()
     {
         await Run((shell, window) =>
