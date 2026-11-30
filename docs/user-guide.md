@@ -1072,9 +1072,9 @@ closes it. **Add to queue** puts the draft in the PC's queue, to be sent as the 
 current reply, just as queuing it on the PC does. Queued messages appear above the phone's composer,
 oldest first, with **Steer now**, **Edit** and **Remove**, as on the PC. **Edit** first copies the
 whole message to the phone, then has the PC take it out of the queue and returns it ahead of any
-current draft. Until the PC confirms it took the message out, the message stays queued and its row
-keeps the copy: if the answer is lost, or the request doesn't reach the PC (say, the tunnel asks you
-to sign in again), tap **Edit** again, even after switching chats. A message the PC has already sent
+current draft. Until the PC confirms it took the message out, its row keeps the copy: if the answer
+is lost, or the request doesn't reach the PC (say, the tunnel asks you to sign in again), tap **Edit**
+again, even after switching chats or signing in again in the web app. A message the PC has already sent
 stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply or chat
 references added on the PC, or one with a strategy, which the phone's composer cannot take back
 whole. A message with a strategy has no **Steer now** either: it waits for the reply, as on the PC.

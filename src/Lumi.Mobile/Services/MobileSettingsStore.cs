@@ -26,9 +26,23 @@ internal sealed record MobileResumeState(
     bool IsChatListOpen,
     Guid ChatId,
     string Draft,
-    MobileResumePosition? Position);
+    MobileResumePosition? Position,
+    IReadOnlyList<MobileResumeQueuedEdit>? QueuedEdits = null);
 
 internal sealed record MobileResumePosition(int EndMessageIndex, bool WasLatestWindow, double Offset);
+
+/// <summary>
+/// A queued message's Edit that holds the phone's copy until the PC confirms taking the message out,
+/// with the request that asks it, so a reload (signing in to the tunnel again, say) can ask the same
+/// question instead of losing the only copy of a message the PC already took out.
+/// </summary>
+internal sealed record MobileResumeQueuedEdit(
+    Guid ChatId,
+    Guid MessageId,
+    string RequestId,
+    string Copy,
+    string Text,
+    int AttachmentCount);
 
 /// <summary>What the phone remembers between launches.</summary>
 public sealed class MobileConnectionSettings

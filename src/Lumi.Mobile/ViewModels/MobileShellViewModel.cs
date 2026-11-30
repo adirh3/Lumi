@@ -480,7 +480,9 @@ public sealed partial class MobileShellViewModel :
                 SearchChatList.SelectedChatId = Chat.ChatId;
                 QueueSubscriptionUpdate();
             }
-            if (e.PropertyName is nameof(MobileChatViewModel.ChatId) or nameof(MobileChatViewModel.PromptText))
+            // Unsent work includes an Edit's copy waiting on the PC, which the web app keeps across a reload.
+            if (e.PropertyName is nameof(MobileChatViewModel.ChatId) or nameof(MobileChatViewModel.PromptText)
+                or nameof(MobileChatViewModel.HasUnsentWork))
                 QueueResumeSave();
 
         };

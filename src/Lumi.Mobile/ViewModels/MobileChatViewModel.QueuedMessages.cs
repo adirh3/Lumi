@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -172,6 +173,52 @@ public sealed partial class MobileChatViewModel
 
     private bool HasUnfinishedQueuedEdits => _queuedActionRequests.Keys.Any(key => key.Action == QueuedEdit);
 
+    /// <summary>
+    /// The Edits still holding a copy the PC hasn't confirmed taking out, for the web app to keep across a
+    /// reload. Null when there are none.
+    /// </summary>
+    internal IReadOnlyList<MobileResumeQueuedEdit>? CaptureQueuedEdits()
+    {
+        var edits = _queuedActionRequests
+            .Where(entry => entry.Key.Action == QueuedEdit && entry.Value.Text is { Length: > 0 })
+            .Select(entry => new MobileResumeQueuedEdit(entry.Key.ChatId, entry.Key.MessageId,
+                entry.Value.RequestId, entry.Value.Text!, entry.Value.Item.Text, entry.Value.Item.AttachmentCount))
+            .ToList();
+        return edits.Count > 0 ? edits : null;
+    }
+
+    /// <summary>
+    /// Brings back the Edits a reload interrupted, each with its copy and request, so its row returns even
+    /// once the PC no longer lists a message it already took out, and Edit asks the PC the same question.
+    /// </summary>
+    internal void RestoreQueuedEdits(IReadOnlyList<MobileResumeQueuedEdit>? edits)
+    {
+        if (edits is not { Count: > 0 })
+            return;
+
+        foreach (var edit in edits)
+        {
+            var key = (edit.ChatId, edit.MessageId, QueuedEdit);
+            if (edit.ChatId == Guid.Empty || edit.MessageId == Guid.Empty || string.IsNullOrEmpty(edit.RequestId)
+                || string.IsNullOrEmpty(edit.Copy) || _queuedActionRequests.ContainsKey(key))
+                continue;
+
+            var item = new QueuedMessageItemViewModel(this, edit.MessageId)
+            {
+                Text = edit.Text ?? "",
+                AttachmentCount = edit.AttachmentCount,
+                CanEdit = true,
+                IsListed = false
+            };
+            _queuedActionRequests[key] = new QueuedActionRequest(edit.RequestId, item, edit.Copy);
+            if (edit.ChatId == ChatId && QueuedMessages.All(row => row.Id != edit.MessageId))
+                QueuedMessages.Add(item);
+        }
+
+        RenumberQueuedMessages();
+        OnPropertyChanged(nameof(HasUnsentWork));
+    }
+
     private void RenumberQueuedMessages()
     {
         for (var index = 0; index < QueuedMessages.Count; index++)
@@ -197,8 +244,9 @@ public sealed partial class MobileChatViewModel
     /// <summary>
     /// Copies the whole message from the PC, has the PC take it out of the queue, and only then puts the
     /// copy in the composer. The copy moves only once the PC confirms the message left the queue unsent,
-    /// and goes once the PC says it was sent. Any other answer, lost or refused (a tunnel asking to sign
-    /// in again, say), keeps the copy on the row, with the original still queued, so Edit can ask again.
+    /// and goes once the PC says it was sent. Until then, whether the answer was lost or refused (a tunnel
+    /// asking to sign in again, say), the copy stays on the row so Edit can ask again, and the web app
+    /// keeps it, with its request, across a reload such as signing in.
     /// </summary>
     internal async Task EditQueuedMessageAsync(QueuedMessageItemViewModel item)
     {
