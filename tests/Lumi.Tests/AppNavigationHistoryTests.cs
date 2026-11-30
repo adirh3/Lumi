@@ -305,8 +305,10 @@ public sealed class AppNavigationHistoryTests
     [Fact]
     public Task Library_RestoresCollectionFiltersAndThePreview() => Run(async (vm, data) =>
     {
+        // Library search includes the full path, so keep the host's temp directory name out of the fixture.
+        var attachmentRoot = Path.GetPathRoot(Path.GetTempPath())!;
         data.Chats[0].Messages[0].Attachments =
-            [Path.Combine(Path.GetTempPath(), "navigation-photo.png"), Path.Combine(Path.GetTempPath(), "navigation-report.pdf")];
+            [Path.Combine(attachmentRoot, "navigation-photo.png"), Path.Combine(attachmentRoot, "navigation-report.pdf")];
         await vm.LibraryVM.EnsureLoadedAsync();
         vm.SelectedNavIndex = MainViewModel.LibraryNavIndex;
         await Settle();
@@ -631,6 +633,28 @@ public sealed class AppNavigationHistoryTests
             await Settle();
             Assert.False(vm.SearchOverlayVM.IsOpen);
             Assert.Equal(3, vm.SettingsVM.SelectedPageIndex);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task StartupComposerFocus_DoesNotStealFocusFromTheSidebar() => Run(async (vm, _) =>
+    {
+        var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
+        window.Show();
+        try
+        {
+            var newChat = Assert.IsType<Button>(window.FindControl<Button>("SidebarNewChatButton"));
+            await Dispatcher.UIThread.InvokeAsync(
+                () => Assert.True(newChat.Focus(NavigationMethod.Tab)), DispatcherPriority.Loaded);
+
+            // Let the window's delayed startup focus run after focus has moved to the sidebar.
+            await Task.Delay(500);
+            await Settle();
+            Assert.Same(newChat, window.FocusManager?.GetFocusedElement());
         }
         finally
         {

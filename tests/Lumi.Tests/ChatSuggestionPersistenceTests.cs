@@ -101,13 +101,19 @@ public sealed class ChatSuggestionPersistenceTests
                 Chats = [activeChat, inactiveChat]
             };
 
-            var viewModel = new ChatViewModel(new DataStore(data), TestCopilot.Shared);
+            using var viewModel = new ChatViewModel(new DataStore(data), TestCopilot.Shared)
+            {
+                FollowUpSuggestionGenerator = _ => Task.FromResult<List<string>?>(["Show me the details"])
+            };
+            var settled = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+            viewModel.ChatEvents.SuggestionsSettled += (chatId, _) => settled.TrySetResult(chatId);
 
             await viewModel.LoadChatAsync(activeChat);
             viewModel.QueueChatCompletionFollowUps(inactiveChat);
-            await WaitForConditionAsync(() =>
-                inactiveChat.FollowUpSuggestionAssistantMessageId == inactiveAssistantMessage.Id);
+            Assert.Equal(inactiveChat.Id, await settled.Task.WaitAsync(TimeSpan.FromSeconds(10)));
 
+            Assert.Equal(inactiveAssistantMessage.Id, inactiveChat.FollowUpSuggestionAssistantMessageId);
+            Assert.Equal(["Show me the details"], inactiveChat.FollowUpSuggestions);
             Assert.Equal(activeChat.Id, viewModel.CurrentChat?.Id);
             Assert.False(viewModel.IsSuggestionsGenerating);
             Assert.Equal("", viewModel.SuggestionA);
@@ -131,18 +137,24 @@ public sealed class ChatSuggestionPersistenceTests
                 },
                 Chats = [chat]
             };
-            var viewModel = new ChatViewModel(new DataStore(data), TestCopilot.Shared);
+            using var viewModel = new ChatViewModel(new DataStore(data), TestCopilot.Shared)
+            {
+                FollowUpSuggestionGenerator = _ => Task.FromResult<List<string>?>(["Show me the details"])
+            };
             var settled = new List<(Guid ChatId, IReadOnlyList<string> Suggestions)>();
-            viewModel.ChatEvents.SuggestionsSettled += (chatId, suggestions) => settled.Add((chatId, suggestions));
+            var firstSettled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            viewModel.ChatEvents.SuggestionsSettled += (chatId, suggestions) =>
+            {
+                settled.Add((chatId, suggestions));
+                firstSettled.TrySetResult();
+            };
 
             // Phones holding the reply hear once its suggestions are written, whatever came of them.
-            // Writing them can be a real model call (with at most a minute's wait), so allow for it.
             viewModel.QueueChatCompletionFollowUps(chat);
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(75);
-            while (settled.Count == 0 && DateTime.UtcNow < deadline)
-                await Task.Delay(20);
+            await firstSettled.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var first = Assert.Single(settled);
             Assert.Equal(chat.Id, first.ChatId);
+            Assert.Equal(["Show me the details"], first.Suggestions);
 
             // With suggestions off, they hear at once that none are coming.
             data.Settings.SuggestFollowUps = false;
@@ -260,19 +272,6 @@ public sealed class ChatSuggestionPersistenceTests
                 assistantMessage
             ]
         };
-    }
-
-    private static async Task WaitForConditionAsync(Func<bool> condition)
-    {
-        for (var i = 0; i < 50; i++)
-        {
-            if (condition())
-                return;
-
-            await Task.Delay(20);
-        }
-
-        Assert.True(condition());
     }
 
     private static void SetPrivateField(object instance, string name, object? value)

@@ -25,7 +25,8 @@ public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
             try
             {
                 var hwnd = window.TryGetPlatformHandle()!.Handle;
-                const int physicalHeight = 900;
+                // This height still rounds up by a pixel at 175%, and fits the smaller CI desktops.
+                const int physicalHeight = 450;
                 ChangeDpiWithoutMoving(hwnd, 168);
                 await Settle();
                 Assert.True(WindowChromeInterop.TryGetBounds(hwnd, out var frame, out var client));
@@ -123,10 +124,10 @@ public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
                 window.WindowState = WindowState.Maximized;
                 await Settle();
                 var hwnd = window.TryGetPlatformHandle()!.Handle;
-                var dpi = fractional ? 168u : GetDpiForWindow(hwnd);
-                Assert.NotEqual(0u, dpi);
+                var nativeDpi = GetDpiForWindow(hwnd);
+                Assert.NotEqual(0u, nativeDpi);
 
-                ChangeDpiWithoutMoving(hwnd, fractional ? 384u : dpi * 2);
+                ChangeDpiWithoutMoving(hwnd, fractional ? 384u : nativeDpi * 2);
                 await Settle();
                 // Establish the last WM_SIZE at the old DPI. Windows can subsequently deliver
                 // WM_DPICHANGED with no further resize if the native frame already fits.
@@ -135,26 +136,17 @@ public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
                 await Settle();
                 AssertFillsClient(window, hwnd);
 
-                if (fractional)
-                {
-                    // Pick a client width for which Win32's (int)(DIPs * 1.75) loses a pixel.
-                    Assert.True(GetClientRect(hwnd, out var client));
-                    var sensitiveWidth = Enumerable.Range(256, client.Right - 256)
-                        .Last(width => (int)(width / 1.75 * 1.75) != width);
-                    Assert.True(GetWindowRect(hwnd, out var raw));
-                    Assert.True(SetWindowPos(hwnd, 0, 0, 0, sensitiveWidth + raw.Right - raw.Left - client.Right,
-                        raw.Bottom - raw.Top, 0x16)); // Keep position, activation and z-order.
-                    await Settle();
-                    Assert.True(GetClientRect(hwnd, out client));
-                    Assert.Equal(sensitiveWidth, client.Right);
-                }
-
+                var dpi = fractional ? await PrepareFractionalDpiAsync(hwnd) : nativeDpi;
                 Assert.True(GetWindowRect(hwnd, out var frame));
                 other.Show();
                 var otherHwnd = other.TryGetPlatformHandle()!.Handle;
                 Assert.True(SetWindowPos(otherHwnd, 0, 0, 0, 0, 0, 0x13)); // Top, without activation, movement or resize.
+                if (GetForegroundWindow() == hwnd)
+                    other.Activate();
+                await Settle();
                 Assert.True(IsAbove(otherHwnd, hwnd));
-                Assert.NotEqual(hwnd, GetForegroundWindow());
+                var activeWindow = GetForegroundWindow();
+                Assert.NotEqual(hwnd, activeWindow);
                 var restoreBounds = NormalPlacement(hwnd);
                 ChangeDpiWithoutMoving(hwnd, dpi);
                 var restoreAfterNativeDpi = NormalPlacement(hwnd);
@@ -167,7 +159,7 @@ public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
                 Assert.True(restoreBounds.Equals(NormalPlacement(hwnd)),
                     $"Restore bounds before DPI: {restoreBounds}, after native DPI processing: {restoreAfterNativeDpi}, after layout: {NormalPlacement(hwnd)}.");
                 Assert.True(IsAbove(otherHwnd, hwnd), "Refreshing the client raised a background window.");
-                Assert.NotEqual(hwnd, GetForegroundWindow());
+                Assert.Equal(activeWindow, GetForegroundWindow());
             }
             finally
             {
@@ -181,6 +173,38 @@ public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
 
     private const uint WM_SIZE = 0x0005;
     private const int SIZE_MAXIMIZED = 2;
+
+    private static async Task<uint> PrepareFractionalDpiAsync(nint hwnd)
+    {
+        Assert.True(GetClientRect(hwnd, out var client));
+        var dpi = Enumerable.Range(120, 144)
+            .OrderBy(dpi => Math.Abs(dpi - 168))
+            .Select(dpi => (uint)dpi)
+            .FirstOrDefault(dpi => LosesPixel(client.Right, dpi) || LosesPixel(client.Bottom, dpi));
+        if (dpi == 0)
+        {
+            dpi = 168;
+            var width = Enumerable.Range(1, client.Right - 1).Last(width => LosesPixel(width, dpi));
+            Assert.True(GetWindowRect(hwnd, out var frame));
+            // Only when needed, shrink the maximized frame without the WM_WINDOWPOSCHANGING size clamp.
+            const uint keepPlacementWithoutSizeClamp = 0x0416;
+            Assert.True(SetWindowPos(hwnd, 0, 0, 0, frame.Right - frame.Left + width - client.Right,
+                frame.Bottom - frame.Top, keepPlacementWithoutSizeClamp));
+            await Settle();
+            Assert.True(GetClientRect(hwnd, out client));
+            Assert.Equal(width, client.Right);
+        }
+
+        Assert.True(LosesPixel(client.Right, dpi) || LosesPixel(client.Bottom, dpi),
+            $"Expected the uncorrected conversion at {dpi} DPI to truncate a pixel from {client}.");
+        return dpi;
+
+        static bool LosesPixel(int pixels, uint dpi)
+        {
+            var scale = dpi / 96d;
+            return (int)(pixels / scale * scale) < pixels;
+        }
+    }
 
     private static async Task Settle() =>
         await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
