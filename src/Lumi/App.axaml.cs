@@ -43,6 +43,9 @@ public partial class App : Application
     private readonly HashSet<ChatWindow> _openChatWindows = [];
     private bool _isShuttingDown;
     private bool _shutdownPrepared;
+#if WINDOWS
+    private readonly HashSet<Window> _closingBrowserHosts = [];
+#endif
 #if DEBUG
     private LumiDebugBridge? _debugBridge;
 #endif
@@ -1480,13 +1483,21 @@ public partial class App : Application
         if (_shutdownPrepared || _isShuttingDown)
             return;
 
+        if (_closingBrowserHosts.Add(window))
+            window.Closed += OnBrowserHostClosed;
+
+        // A primary close also closes every detached chat while its own HWND is still live.
+        var primaryIsClosing = _closingBrowserHosts.OfType<MainWindow>().Any(candidate => candidate.IsPrimaryWindow);
         var parent = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         Window? remaining = desktop.Windows.OfType<MainWindow>()
-            .FirstOrDefault(candidate => !ReferenceEquals(candidate, window)
+            .FirstOrDefault(candidate => !_closingBrowserHosts.Contains(candidate)
                 && candidate.TryGetPlatformHandle() is not null);
-        remaining ??= desktop.Windows.OfType<ChatWindow>()
-            .FirstOrDefault(candidate => !ReferenceEquals(candidate, window)
-                && candidate.TryGetPlatformHandle() is not null);
+        if (!primaryIsClosing)
+        {
+            remaining ??= desktop.Windows.OfType<ChatWindow>()
+                .FirstOrDefault(candidate => !_closingBrowserHosts.Contains(candidate)
+                    && candidate.TryGetPlatformHandle() is not null);
+        }
         var remainingParent = remaining?.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
         if (parent == IntPtr.Zero || remainingParent == IntPtr.Zero)
             return;
@@ -1500,6 +1511,17 @@ public partial class App : Application
         }
 #endif
     }
+
+#if WINDOWS
+    private void OnBrowserHostClosed(object? sender, EventArgs args)
+    {
+        if (sender is Window window)
+        {
+            window.Closed -= OnBrowserHostClosed;
+            _closingBrowserHosts.Remove(window);
+        }
+    }
+#endif
 
     /// <summary>Toggle window visibility. Called by the global hotkey.</summary>
     public void ToggleMainWindow()

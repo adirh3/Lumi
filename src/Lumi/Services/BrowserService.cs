@@ -30,6 +30,7 @@ public sealed partial class BrowserService : IAsyncDisposable
     // Shared environment so all per-chat instances share cookies/sessions
     private static CoreWebView2Environment? _sharedEnvironment;
     private static readonly SemaphoreSlim _sharedEnvLock = new(1, 1);
+    private static HashSet<IntPtr>? _controllerCreationWindows;
 
     /// <summary>
     /// CSS selector for interactive elements. Used by LookAsync, ClickByNumber, TypeByNumber, etc.
@@ -394,7 +395,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             _parentHwnd = parentHwnd;
 
             CoreWebView2Controller controller;
-            // Serialize controller creation too, so its new child HWND can only belong to this tab.
+            // Serialize creation; native handoffs can still add children while WebView2 awaits.
             await _sharedEnvLock.WaitAsync();
             try
             {
@@ -427,6 +428,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                 }
 
                 var existingWindows = GetWebViewWindows(_parentHwnd);
+                _controllerCreationWindows = existingWindows;
                 controller = await _environment.CreateCoreWebView2ControllerAsync(_parentHwnd);
                 var createdWindows = GetWebViewWindows(_parentHwnd).Except(existingWindows).ToArray();
                 if (createdWindows.Length != 1)
@@ -438,6 +440,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             }
             finally
             {
+                _controllerCreationWindows = null;
                 _sharedEnvLock.Release();
             }
 
@@ -1676,6 +1679,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             {
                 var wasVisible = controller.IsVisible;
                 controller.IsVisible = false;
+                _controllerCreationWindows?.Add(_webViewHwnd);
                 controller.ParentWindow = hwnd;
                 _parentHwnd = hwnd;
                 controller.IsVisible = wasVisible;

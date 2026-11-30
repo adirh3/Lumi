@@ -22,6 +22,215 @@ namespace Lumi.Tests;
 public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, NativeWindowTestSession session)
 {
     [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrimaryCloseOnlyReparentsBrowsersToSurvivingWindows(bool hasSecondaryWindow)
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await session.RunAsync(async () =>
+        {
+            var app = Assert.IsAssignableFrom<App>(Application.Current);
+            var desktop = Assert.IsAssignableFrom<IClassicDesktopStyleApplicationLifetime>(app.ApplicationLifetime);
+            var previousMainWindow = desktop.MainWindow;
+            var storeField = typeof(App).GetField("_chatSessionStore", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var previousStore = storeField.GetValue(app);
+            var data = new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false }
+            });
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(data, TestCopilot.Shared, registry);
+            var surface = store.AcquireDraft(null);
+            var browsers = new[]
+            {
+                surface.GetOrCreateBrowserService(Guid.NewGuid()),
+                surface.GetOrCreateBrowserService(Guid.NewGuid())
+            };
+            var main = new MainWindow { IsPrimaryWindow = true, Title = "Lumi isolated primary close", Width = 900, Height = 700 };
+            var secondary = hasSecondaryWindow
+                ? new MainWindow { IsPrimaryWindow = false, Title = "Lumi isolated surviving main", Width = 900, Height = 700 }
+                : null;
+            var detached = new[]
+            {
+                new ChatWindow { Title = "Lumi isolated first cascade close", Width = 800, Height = 600 },
+                new ChatWindow { Title = "Lumi isolated second cascade close", Width = 800, Height = 600 }
+            };
+            desktop.MainWindow = main;
+            storeField.SetValue(app, store);
+            main.Show();
+            secondary?.Show();
+            foreach (var window in detached)
+            {
+                window.Closing += (_, args) => app.PrepareForWindowClosing(window, args);
+                window.Show();
+            }
+            var closeObservers = new EventHandler<WindowClosingEventArgs>?[browsers.Length];
+            try
+            {
+                var parents = detached.Select(window => window.TryGetPlatformHandle()!.Handle).ToArray();
+                var controllers = new CoreWebView2Controller[browsers.Length];
+                var nativeWindows = new IntPtr[browsers.Length];
+                var observedParents = new IntPtr[browsers.Length];
+                var observedVisibility = new bool[browsers.Length];
+                for (var index = 0; index < browsers.Length; index++)
+                {
+                    var browser = browsers[index];
+                    browser.SetBounds(0, 0, 760, 540);
+                    browser.SetControllerVisible(true);
+                    await browser.InitializeAsync(parents[index]);
+                    Assert.Equal("retained", await browser.EvaluateAsync(
+                        "document.body.innerHTML = '<input id=\"retained\" value=\"retained\">'; return document.getElementById('retained').value;"));
+                    controllers[index] = browser.Controller!;
+                    nativeWindows[index] = Assert.Single(GetBrowserWindows(parents[index]));
+                    var capturedIndex = index;
+                    closeObservers[index] = (_, _) =>
+                    {
+                        observedParents[capturedIndex] = controllers[capturedIndex].ParentWindow;
+                        observedVisibility[capturedIndex] = controllers[capturedIndex].IsVisible;
+                    };
+                    detached[index].Closing += closeObservers[index];
+                }
+                var survivingParent = secondary?.TryGetPlatformHandle()!.Handle ?? IntPtr.Zero;
+
+                main.Close();
+
+                Assert.DoesNotContain(main, desktop.Windows);
+                Assert.All(detached, window => Assert.DoesNotContain(window, desktop.Windows));
+                for (var index = 0; index < browsers.Length; index++)
+                {
+                    Assert.Equal(hasSecondaryWindow ? survivingParent : parents[index], observedParents[index]);
+                    Assert.Equal(!hasSecondaryWindow, observedVisibility[index]);
+                    if (hasSecondaryWindow)
+                    {
+                        Assert.Same(controllers[index], browsers[index].Controller);
+                        Assert.Equal(survivingParent, controllers[index].ParentWindow);
+                        Assert.Contains(nativeWindows[index], GetBrowserWindows(survivingParent));
+                        browsers[index].SetControllerVisible(true);
+                        Assert.Equal("retained", await browsers[index].EvaluateAsync(
+                            "return document.getElementById('retained').value;"));
+                    }
+                }
+                if (secondary is not null)
+                    Assert.Contains(secondary, desktop.Windows);
+            }
+            finally
+            {
+                desktop.MainWindow = previousMainWindow;
+                storeField.SetValue(app, previousStore);
+                for (var index = 0; index < detached.Length; index++)
+                    detached[index].Closing -= closeObservers[index];
+                foreach (var browser in browsers)
+                    await browser.DisposeAsync();
+                foreach (var window in detached)
+                    window.Close();
+                main.Close();
+                secondary?.Close();
+            }
+        }, timeout.Token);
+    }
+
+    [SkippableFact]
+    public async Task DetachedCloseDoesNotInterfereWithAnotherBrowsersNewTab()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await session.RunAsync(async () =>
+        {
+            var app = Assert.IsAssignableFrom<App>(Application.Current);
+            var desktop = Assert.IsAssignableFrom<IClassicDesktopStyleApplicationLifetime>(app.ApplicationLifetime);
+            var previousMainWindow = desktop.MainWindow;
+            var storeField = typeof(App).GetField("_chatSessionStore", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var previousStore = storeField.GetValue(app);
+            var data = new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false }
+            });
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(data, TestCopilot.Shared, registry);
+            var surface = store.AcquireDraft(null);
+            var transferred = surface.GetOrCreateBrowserService(Guid.NewGuid());
+            var unrelated = surface.GetOrCreateBrowserService(Guid.NewGuid());
+            var main = new MainWindow { Title = "Lumi isolated overlapping new tab", Width = 900, Height = 700 };
+            var detached = new ChatWindow { Title = "Lumi isolated overlapping handoff", Width = 800, Height = 600 };
+            desktop.MainWindow = main;
+            storeField.SetValue(app, store);
+            detached.Closing += (_, args) => app.PrepareForWindowClosing(detached, args);
+            main.Show();
+            detached.Show();
+            try
+            {
+                var parent = main.TryGetPlatformHandle()!.Handle;
+                var detachedParent = detached.TryGetPlatformHandle()!.Handle;
+                transferred.SetBounds(0, 0, 760, 540, cornerRadiusPx: 16);
+                transferred.SetControllerVisible(true);
+                await transferred.InitializeAsync(detachedParent);
+                Assert.Equal("handoff retained", await transferred.EvaluateAsync(
+                    "document.body.innerHTML = '<input id=\"retained\" value=\"handoff retained\">'; return document.getElementById('retained').value;"));
+                var transferredController = transferred.Controller;
+                var transferredWindow = Assert.Single(GetBrowserWindows(detachedParent));
+                unrelated.SetBounds(0, 0, 420, 320, cornerRadiusPx: 24);
+                unrelated.SetControllerVisible(true);
+                await unrelated.InitializeAsync(parent);
+                var originalController = unrelated.Controller;
+                var existingWindows = GetBrowserWindows(parent);
+                var creationLock = (SemaphoreSlim)typeof(BrowserService)
+                    .GetField("_sharedEnvLock", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+
+                // The warmed environment reaches the controller-creation await before the handoff.
+                var newTab = unrelated.ManageTabsAsync("new");
+                Assert.False(newTab.IsCompleted, "The handoff must overlap controller creation.");
+                Assert.Equal(0, creationLock.CurrentCount);
+                detached.Close();
+                await newTab;
+
+                Assert.Equal(2, unrelated.Tabs.Count);
+                Assert.NotSame(originalController, unrelated.Controller);
+                Assert.True(unrelated.Controller!.IsVisible);
+                Assert.Equal(parent, unrelated.Controller.ParentWindow);
+                Assert.Same(transferredController, transferred.Controller);
+                Assert.Equal(parent, transferred.Controller!.ParentWindow);
+                Assert.False(transferred.Controller.IsVisible);
+                Assert.Contains(transferredWindow, GetBrowserWindows(parent));
+                var newWindow = Assert.Single(GetBrowserWindows(parent)
+                    .Except(existingWindows), window => window != transferredWindow);
+                AssertRoundedRegion(newWindow, 420, 320, 24);
+                AssertRoundedRegion(transferredWindow, 760, 540, 16);
+                transferred.SetControllerVisible(true);
+                Assert.Equal("handoff retained", await transferred.EvaluateAsync(
+                    "return document.getElementById('retained').value;"));
+            }
+            finally
+            {
+                desktop.MainWindow = previousMainWindow;
+                storeField.SetValue(app, previousStore);
+                await transferred.DisposeAsync();
+                await unrelated.DisposeAsync();
+                detached.Close();
+                main.Close();
+            }
+        }, timeout.Token);
+    }
+
+    [SkippableTheory]
     [InlineData(WindowCloseReason.ApplicationShutdown, false)]
     [InlineData(WindowCloseReason.OSShutdown, false)]
     [InlineData(WindowCloseReason.WindowClosing, true)]

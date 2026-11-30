@@ -318,12 +318,18 @@ Passing this short lifecycle check is not proof of blue-screen causality.
 
 Windows chat-browser controllers remain owned by their chat, not their parent
 HWND. Before an ordinary host close, Lumi hides and reparents its surviving
-chat browsers to another live Lumi window, including cached chat surfaces. App
-exit and restart skip this handoff, including nested detached-window closes;
-a cancelled close leaves the browsers alone. Embedded-app WebViews still
+chat browsers to another live Lumi window, including cached chat surfaces.
+Destinations must survive the entire close cascade: a closing primary and its
+detached chats are excluded, and no handoff occurs if no window will survive.
+Controller-window discovery excludes browsers transferred during asynchronous
+new-tab creation, so a handoff cannot be mistaken for the new tab's HWND. App
+exit and restart skip this handoff; a cancelled close leaves the browsers alone.
+Embedded-app WebViews still
 dispose with their Workspace, just as when switching away from the chat. The
 headed fixture verifies the surviving chat browser's controller and page state
-without disabling acceleration or supplying a test-only handoff.
+without disabling acceleration or supplying a test-only handoff. The native
+regressions also close a real primary window with and without a surviving
+secondary, and overlap a detached close with another browser's new tab.
 
 ### Windows computer-use automation
 
