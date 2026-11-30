@@ -129,6 +129,28 @@ public sealed partial class MobileChatViewModel
 
     public bool CanUseResearch => !_useByokOnly && !IsModelByok(Model);
 
+    public IReadOnlyList<StrataComposerDraftOption> ComposerRunOptions
+    {
+        get
+        {
+            if (!SupportsRunOptions)
+                return [];
+
+            var canUseResearch = CanUseResearch;
+            var researchSelected = RunOptions.Any(static badge => badge.IsResearch);
+            return
+            [
+                new(RemoteProtocol.RunOptions.Autopilot, Strings.Get("Autopilot"), Strings.Get("AutopilotDetail"),
+                    static () => StrataIcons.Bolt, RunOptions.Any(static badge => badge.IsAutopilot)),
+                new(RemoteProtocol.RunOptions.Parallel, Strings.Get("Parallel"), Strings.Get("ParallelDetail"),
+                    static () => StrataIcons.Branch, RunOptions.Any(static badge => badge.IsParallel)),
+                new(RemoteProtocol.RunOptions.Research, Strings.Get("Research"),
+                    Strings.Get(canUseResearch ? "ResearchDetail" : "ResearchRequiresCopilot"),
+                    static () => StrataIcons.Search, researchSelected, IsEnabled: canUseResearch || researchSelected),
+            ];
+        }
+    }
+
     public bool HasAgent => !string.IsNullOrWhiteSpace(AgentName);
 
     public bool HasProject => !string.IsNullOrWhiteSpace(ProjectName);
@@ -211,6 +233,9 @@ public sealed partial class MobileChatViewModel
                 break;
             case nameof(Model):
                 OnPropertyChanged(nameof(CanUseResearch));
+                break;
+            case nameof(CanUseResearch) or nameof(SupportsRunOptions):
+                OnPropertyChanged(nameof(ComposerRunOptions));
                 if (IsContextPickerOpen && ContextPickerKind == ContextPickerKind.Strategy)
                     RefreshContextOptions();
                 break;
@@ -223,6 +248,7 @@ public sealed partial class MobileChatViewModel
         OnPropertyChanged(nameof(CanSteerWhileBusy));
         OnPropertyChanged(nameof(HasComposerContext));
         OnPropertyChanged(nameof(StrategySummary));
+        OnPropertyChanged(nameof(ComposerRunOptions));
         SyncContextSelection();
     }
 
@@ -289,7 +315,7 @@ public sealed partial class MobileChatViewModel
     private void ToggleRunOption(string? id)
     {
         var canonical = RemoteProtocol.RunOptions.Canonicalize(id);
-        if (canonical is null)
+        if (canonical is null || !SupportsRunOptions)
             return;
 
         var current = GetSelectedRunOptionIds();
@@ -454,33 +480,10 @@ public sealed partial class MobileChatViewModel
                 AddCatalog(AvailableMcps, ContextPickerKind.Connectors, enabled: true);
                 break;
             case ContextPickerKind.Strategy:
-            {
-                var canUseResearch = CanUseResearch;
-                var researchSelected = RunOptions.Any(static badge => badge.IsResearch);
-                ContextOptions.Add(new ContextOption(
-                    ContextPickerKind.Strategy,
-                    RemoteProtocol.RunOptions.Autopilot,
-                    Strings.Get("Autopilot"),
-                    RemoteProtocol.RunOptions.Autopilot,
-                    null,
-                    Strings.Get("AutopilotDetail")));
-                ContextOptions.Add(new ContextOption(
-                    ContextPickerKind.Strategy,
-                    RemoteProtocol.RunOptions.Parallel,
-                    Strings.Get("Parallel"),
-                    RemoteProtocol.RunOptions.Parallel,
-                    null,
-                    Strings.Get("ParallelDetail")));
-                ContextOptions.Add(new ContextOption(
-                    ContextPickerKind.Strategy,
-                    RemoteProtocol.RunOptions.Research,
-                    Strings.Get("Research"),
-                    RemoteProtocol.RunOptions.Research,
-                    null,
-                    Strings.Get(canUseResearch ? "ResearchDetail" : "ResearchRequiresCopilot"),
-                    isEnabled: canUseResearch || researchSelected));
+                foreach (var option in ComposerRunOptions)
+                    ContextOptions.Add(new ContextOption(ContextPickerKind.Strategy, option.Id, option.Name,
+                        option.Id, null, option.Description, isEnabled: option.IsEnabled));
                 break;
-            }
         }
 
         SyncContextSelection();

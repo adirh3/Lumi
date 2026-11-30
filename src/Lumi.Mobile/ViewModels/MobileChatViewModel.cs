@@ -3049,8 +3049,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(ModelSummary));
         OnPropertyChanged(nameof(RunSettingsSummary));
         OnPropertyChanged(nameof(CanUseResearch));
-        if (IsContextPickerOpen && ContextPickerKind == ContextPickerKind.Strategy)
-            RefreshContextOptions();
     }
 
     public void ApplyLibraryCatalogs(RemoteLibrary library, bool reconcileProjectSelection = true)

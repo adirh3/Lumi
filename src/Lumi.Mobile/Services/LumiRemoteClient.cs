@@ -738,7 +738,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         bool scopedEvents = true,
         bool fileSuggestions = false,
         bool modelPins = false,
-        bool explorerPictures = false)
+        bool explorerPictures = false,
+        bool runOptions = false)
     {
         _compatibleBaseUrl = BaseUrl;
         _compatibleProtocolVersion = protocolVersion;
@@ -751,6 +752,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             _capabilities.Add(RemoteProtocol.Capabilities.ModelPinsV1);
         if (explorerPictures)
             _capabilities.Add(RemoteProtocol.Capabilities.ExplorerPicturesV1);
+        if (runOptions)
+            _capabilities.Add(RemoteProtocol.Capabilities.RunOptionsV1);
         _hasCompatibleBootstrap = true;
     }
 

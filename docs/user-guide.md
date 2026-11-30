@@ -953,9 +953,11 @@ with a clear paused-chat message until resumed.
 
 ### Steer or queue while Lumi works
 
-The composer's **+ → Strategy** menu offers **Autopilot** (keep working without another
-prompt), **Parallel** (delegate independent steps), and **Research** (produce a report with sources).
-Pick a chip, write your request and send normally. Click its **×** to remove it before sending.
+Type `/` in the composer on desktop or mobile to find strategies alongside skills, or open
+**+ → Strategy**. Choose **Autopilot** (keep working without another prompt), **Parallel**
+(delegate independent steps), or **Research** (produce a report with sources). Choosing one adds a
+chip to the draft without sending it. Write your request and send normally, or use the chip's **×**
+to remove it before sending.
 Autopilot and Parallel can be used together. Research runs on its own and requires a GitHub Copilot
 model. Chips stay with their own draft when you switch chats and apply to just the message you send.
 If a reply is already running, a message with a chip can't steer it. Desktop queues the draft;
