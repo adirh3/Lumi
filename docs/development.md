@@ -881,7 +881,14 @@ Prefetch always waits for layout and the next frame, including requests that
 arrive while an otherwise empty prefetch queue is being measured.
 Configuration and send commands still
 share their transport gate; Stop cancels a send still waiting for that gate and
-returns its draft without dispatching it. The desktop's `RequestId` confirms the optimistic
+returns its draft without dispatching it. Status updates received while a composer
+change is pending update unrelated state but do not replace that choice. \"No agent\"
+clears both Lumi and Copilot-discovered agents through the same desktop path as
+clearing the desktop composer. If the desktop is editing a message, the phone
+shows the saved agent and asks the user to finish or cancel that edit before
+changing it. Agent command replies and live agent status carry an ordering stamp,
+so a queued status from before a confirmed change cannot bring back the old chip.
+The desktop's `RequestId` confirms the optimistic
 bubble in place, preserving its control and render-thread entrance; an older
 in-flight transcript must not detach it. Confirmation removes expired history and
 inserts missing turns around retained controls when the bounded tail rolls forward.

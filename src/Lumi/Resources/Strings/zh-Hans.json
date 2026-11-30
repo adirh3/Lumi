@@ -3606,6 +3606,7 @@
   "Remote_AttachmentsOmitted": "移动端另省略了 {0} 个附件",
   "Remote_ChatAlreadyRunning": "该聊天已在运行。",
   "Remote_ChatAlreadyStartingTurn": "该聊天正在开始一个轮次。",
+  "Remote_AgentChangeWhileEditing": "请先在电脑上完成或取消消息编辑，然后再更换代理。",
   "Remote_ChatAlreadyStopped": "该聊天已停止。",
   "Remote_ChatAvailable": "聊天可用。",
   "Remote_ChatCreated": "聊天已创建。",

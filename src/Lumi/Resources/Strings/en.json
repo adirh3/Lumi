@@ -3661,6 +3661,7 @@
   "Remote_AttachmentsOmitted": "{0} more attachments omitted on mobile",
   "Remote_ChatAlreadyRunning": "That chat is already running.",
   "Remote_ChatAlreadyStartingTurn": "That chat is already starting a turn.",
+  "Remote_AgentChangeWhileEditing": "Finish or cancel the message edit on your computer before changing the agent.",
   "Remote_ChatAlreadyStopped": "That chat is already stopped.",
   "Remote_ChatAvailable": "Chat available.",
   "Remote_ChatCreated": "Chat created.",

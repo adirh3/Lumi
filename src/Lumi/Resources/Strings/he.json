@@ -3662,6 +3662,7 @@
   "Remote_AttachmentsOmitted": "הושמטו עוד {0} קבצים מצורפים בטלפון",
   "Remote_ChatAlreadyRunning": "השיחה הזאת כבר פעילה.",
   "Remote_ChatAlreadyStartingTurn": "כבר מתחיל סבב תגובה בשיחה הזאת.",
+  "Remote_AgentChangeWhileEditing": "כדי לשנות את הסוכן, יש לסיים או לבטל את עריכת ההודעה במחשב.",
   "Remote_ChatAlreadyStopped": "השיחה הזאת כבר נעצרה.",
   "Remote_ChatAvailable": "השיחה זמינה.",
   "Remote_ChatCreated": "השיחה נוצרה.",

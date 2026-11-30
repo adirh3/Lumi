@@ -409,11 +409,7 @@ public sealed partial class MobileChatViewModel
                 if (option.IsNone)
                     _ = RemoveAgent();
                 else if (!option.IsSelected)
-                {
-                    AgentGlyph = string.IsNullOrWhiteSpace(option.Glyph) ? "◉" : option.Glyph;
-                    AgentValue = option.Value;
-                    AgentName = option.Name;
-                }
+                    SetComposerAgent(option.Value, option.Name, option.Glyph);
                 IsContextPickerOpen = false;
                 break;
             case ContextPickerKind.Project:
@@ -422,10 +418,7 @@ public sealed partial class MobileChatViewModel
                 if (option.IsNone)
                     _ = RemoveProject();
                 else if (!option.IsSelected)
-                {
-                    ProjectValue = option.Value;
-                    ProjectName = option.Name;
-                }
+                    SetComposerProject(option.Value, option.Name);
                 IsContextPickerOpen = false;
                 break;
             case ContextPickerKind.Skills:
