@@ -382,7 +382,7 @@ public partial class DataStore
             foreach (var chat in SnapshotChatsByRecency())
             {
                 if (dirty.Contains(chat.Id))
-                    rows.Add((chat.Id, chat.UpdatedAt.ToUnixTimeMilliseconds(), ChatStorageJson.SerializeChat(chat)));
+                    rows.Add((chat.Id, chat.UpdatedAt.ToUnixTimeMilliseconds(), ChatStorageJson.SerializeChatRow(chat)));
             }
 
             await store.UpdateChatMetadataAsync(rows).ConfigureAwait(false);

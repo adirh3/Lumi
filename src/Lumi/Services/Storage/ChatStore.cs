@@ -84,7 +84,8 @@ internal sealed partial class ChatStore : IDisposable
     /// <summary>
     /// Queues metadata updates for chats, leaving their transcript counters alone. Only chats with a
     /// row are updated: a chat gets its row with its first transcript write, and a late update for a
-    /// chat deleted meanwhile must not bring it back.
+    /// chat deleted meanwhile must not bring it back. The row keeps the queue stored with it (see
+    /// <see cref="ChatStorageJson.SerializeChatRow"/>), which only the chat's own writes change.
     /// </summary>
     public Task UpdateChatMetadataAsync(IReadOnlyList<(Guid Id, long UpdatedAtMs, string MetadataJson)> chats)
     {
@@ -93,8 +94,15 @@ internal sealed partial class ChatStore : IDisposable
 
         return _writer.Enqueue(null, (connection, transaction) =>
         {
-            using var command = CreateCommand(connection, transaction,
-                "UPDATE chats SET updated_at = $updated, metadata = $metadata WHERE id = $id;");
+            using var command = CreateCommand(connection, transaction, """
+                UPDATE chats SET updated_at = $updated,
+                    metadata = CASE
+                        WHEN NOT json_valid(metadata) THEN $metadata
+                        WHEN json_type(metadata, '$.queuedSends') IS NULL THEN $metadata
+                        ELSE json_set($metadata, '$.queuedSends', json(json_extract(metadata, '$.queuedSends')))
+                    END
+                WHERE id = $id;
+                """);
             var id = command.Parameters.Add("$id", SqliteType.Blob);
             var updated = command.Parameters.Add("$updated", SqliteType.Integer);
             var metadata = command.Parameters.Add("$metadata", SqliteType.Text);

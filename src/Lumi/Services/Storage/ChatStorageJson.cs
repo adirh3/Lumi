@@ -29,6 +29,14 @@ internal static class ChatStorageJson
     public static JsonTypeInfo<Chat> Chat { get; } =
         (JsonTypeInfo<Chat>)Options.GetTypeInfo(typeof(Chat));
 
+    private static readonly string QueuedSendsName = JsonNamingPolicy.CamelCase.ConvertName(nameof(Models.Chat.QueuedSends));
+
+    // A chat's row without the messages queued above its composer, for writes of the row alone (an index or
+    // settings save, ChatStore.UpdateChatMetadataAsync), which keep the stored queue: only the chat's own
+    // saves change its queue, in the same write as the transcript its messages move into.
+    private static readonly JsonTypeInfo<Chat> ChatRow =
+        (JsonTypeInfo<Chat>)CreateOptions(omitQueue: true).GetTypeInfo(typeof(Chat));
+
     public static string SerializeMessage(ChatMessage message)
         => JsonSerializer.Serialize(message, Message);
 
@@ -46,18 +54,35 @@ internal static class ChatStorageJson
     public static string SerializeChat(Chat chat)
         => JsonSerializer.Serialize(chat, Chat);
 
+    /// <summary>The chat's row without its queue (see <see cref="ChatRow"/>).</summary>
+    public static string SerializeChatRow(Chat chat)
+        => JsonSerializer.Serialize(chat, ChatRow);
+
     public static Chat DeserializeChat(string json)
         => JsonSerializer.Deserialize(json, Chat)
            ?? throw new JsonException("A stored chat was null.");
 
-    private static JsonSerializerOptions CreateOptions()
+    private static JsonSerializerOptions CreateOptions(bool omitQueue = false)
     {
+        var resolver = ChatStorageJsonContext.Default.WithAddedModifier(OmitDefaults);
         var options = new JsonSerializerOptions(ChatStorageJsonContext.Default.Options)
         {
-            TypeInfoResolver = ChatStorageJsonContext.Default.WithAddedModifier(OmitDefaults),
+            TypeInfoResolver = omitQueue ? resolver.WithAddedModifier(OmitQueue) : resolver,
         };
         options.MakeReadOnly();
         return options;
+    }
+
+    private static void OmitQueue(JsonTypeInfo typeInfo)
+    {
+        if (typeInfo.Type != typeof(Chat))
+            return;
+
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.Name == QueuedSendsName)
+                property.ShouldSerialize = static (_, _) => false;
+        }
     }
 
     // Booleans in the stored types default to false and collections to empty, so both can be left out.

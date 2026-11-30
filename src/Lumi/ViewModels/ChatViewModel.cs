@@ -2882,7 +2882,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 SynchronizeDisplayedMessagesFromChat(chat, forceRebuild: true);
                 RestoreSuggestionsForChat(chat);
                 SweepInactiveChatStates();
-                ResumeRecoveredSends(chat);
             }
             finally
             {
@@ -3124,7 +3123,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // without making chat opening (or forking) wait on the Copilot runtime.
             RefreshComposerCatalogs();
             QueueCapabilityRefresh(BuildCapabilityQuery(), forceRefresh: true);
-            ResumeRecoveredSends(chat);
         }
         catch (OperationCanceledException) when (loadToken.IsCancellationRequested)
         {
@@ -8038,7 +8036,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         foreach (var msg in retainedContext)
         {
-            if (string.IsNullOrWhiteSpace(msg.Content))
+            // Not delivered: Copilot never had it, so a replacement session isn't told it was said. It stays in
+            // the transcript.
+            if (string.IsNullOrWhiteSpace(msg.Content) || msg.IsPendingDelivery)
                 continue;
 
             string role = msg.Role switch

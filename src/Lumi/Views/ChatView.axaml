@@ -2569,6 +2569,12 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
+    <Style Selector="Border#QueuedSendsPanel TextBlock.queue-error">
+      <Setter Property="Margin" Value="6,0,4,4" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
 
     <!-- Key hints: how to reach the rows, then, while a row has the keyboard, what each key does. -->
     <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint">
@@ -6313,6 +6319,11 @@
               <TextBlock Text="{loc:Str Chat_QueuedRemove}" />
             </StackPanel>
           </Grid>
+          <!-- Why the queue couldn't be saved; here, not the status line, so it shows once the reply has ended. -->
+          <TextBlock x:Name="QueuedSendsError"
+                     Classes="queue-error"
+                     Text="{Binding QueueError}"
+                     IsVisible="{Binding HasQueueError}" />
           <ListBox x:Name="QueuedSendsList"
                    ItemsSource="{Binding QueuedSends}"
                    ItemContainerTheme="{StaticResource QueuedSendRow}"

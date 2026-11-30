@@ -140,7 +140,7 @@
     "Lumi.Tests.DeferredSendQueueTests.AssistantTurnEnd_IsAStepBoundary_NotAssistantReadiness",
     "Lumi.Tests.DeferredSendQueueTests.ChildActivity_AfterAssistantIdle_DoesNotRestartTheAssistantSpinner",
     "Lumi.Tests.DeferredSendQueueTests.EditAndRegenerate_PreserveHistoryAndDoNotSendWhenInterruptionFails",
-    "Lumi.Tests.DeferredSendQueueTests.QueuedMessages_SurviveARestartInOrder_AndResumeOnceTheChatIsReady",
+    "Lumi.Tests.DeferredSendQueueTests.QueuedMessages_SurviveARestartPaused_AndSendInOrderOnceResumed",
     "Lumi.Tests.DeferredSendQueueTests.ReadySession_AdmitsANewTurnWithoutCancelingItsBackgroundLifetime",
     "Lumi.Tests.DeferredSendQueueTests.StopSession_CancelsRunningShellsInsteadOfOnlyAbortingTheAssistant",
     "Lumi.Tests.DeferredSendQueueTests.StopSession_RejectedTaskCancellation_PreservesBackgroundActivityAndReportsFailure",

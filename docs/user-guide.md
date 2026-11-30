@@ -973,14 +973,16 @@ From the composer, **Alt+↑** (**⌥↑** on macOS) selects the newest queued m
 **Enter** steers it now, **E** edits it, **Delete** removes it, **↑**/**↓** move between them
 and **Esc** returns to the composer. When the reply finishes, the oldest enters the
 transcript and is sent as the next turn. If the reply fails, queued messages enter the transcript
-marked **Not delivered**, so their text is kept. Queued messages are saved with the chat. If Lumi
-closes before they're sent, they come back in order the next time you open the chat, and Lumi
-carries on as if the reply had just finished. If Lumi closed while one was on its way to Copilot,
-that message is marked **Not delivered** instead of looking sent, and isn't sent again on its own,
-so it can't arrive twice; the messages still waiting above the composer join it, also **Not
-delivered**, rather than going ahead of it. **Edit** and **Remove** are saved before they take effect,
-so a message you took out doesn't come back; if Lumi can't save, the message stays queued and an
-error says so.
+marked **Not delivered**, so their text is kept. With **Auto-Save Chats** on, queued messages are
+saved with the chat. If Lumi closes before they're sent, the chat comes back paused with them,
+in order, and nothing in it is sent until you choose: **Resume** carries on with the reply Lumi
+was writing and then sends the queue, as after any reply; **Cancel task** drops that reply and
+sends the queue; **Steer now**, **Edit** and **Remove** work on each queued message as before. If
+Lumi closed while a message was on its way to Copilot, that message is marked **Not delivered**
+instead of looking sent, and isn't sent again on its own, so it can't arrive twice; the messages
+still waiting join it, also **Not delivered**, rather than going ahead of it. **Edit** and
+**Remove** are saved before they take effect, so a message you took out doesn't come back; if Lumi
+can't save, the message stays queued and the queue says why.
 
 ### Edit an earlier message
 

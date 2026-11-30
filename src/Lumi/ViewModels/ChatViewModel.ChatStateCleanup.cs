@@ -199,7 +199,8 @@ public partial class ChatViewModel
         ClearPendingQuestionTracking();
         _queuedBusySendPrompts.Clear();
         _waitingSends.Clear();
-        _recoveredQueues.Clear();
+        _unsettledQueueEdits.Clear();
+        _queueErrors.Clear();
         _inProgressMessages.Clear();
         DisposeVoice();
         _modelSelectionSaveCts?.Cancel();
@@ -456,8 +457,11 @@ public partial class ChatViewModel
         return message;
     }
 
-    /// <summary>Shows a waiting send at the end of the transcript with its "Queued…" pill.</summary>
-    private void AddQueuedSendToTranscript(Chat chat, ChatMessage message)
+    /// <summary>
+    /// Shows a waiting send at the end of the transcript with its "Queued…" pill. Without <paramref name="save"/>
+    /// the caller saves it, with whatever else moves along with it.
+    /// </summary>
+    private void AddQueuedSendToTranscript(Chat chat, ChatMessage message, bool save = true)
     {
         var chatId = chat.Id;
 
@@ -478,7 +482,9 @@ public partial class ChatViewModel
         if (CurrentChat?.Id == chatId)
             Messages.Add(new ChatMessageViewModel(message));
 
-        QueueSaveChat(chat, saveIndex: true, touchIndex: true);
+        chat.UpdatedAt = DateTimeOffset.Now;
+        if (save)
+            QueueSaveChat(chat, saveIndex: true);
         ChatUpdated?.Invoke();
         UserMessageSent?.Invoke();
     }
@@ -525,9 +531,25 @@ public partial class ChatViewModel
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.
         // Deferred sends go first; a message queued to follow the reply enters the transcript only now.
-        if (!TryDequeueBusySend(chatId, out var message)
-            && !TryTakeWaitingSend(CurrentChat, out message))
-            return;
+        if (!TryDequeueBusySend(chatId, out var message))
+        {
+            var chat = CurrentChat!;
+            if (!TryTakeWaitingSend(chat, out message)
+                || !await CommitQueueHandoffAsync(chat, message, position: 0))
+                return;
+
+            // Saving took a moment. If the chat can't start a turn now, the message goes first once it can.
+            if (CurrentChat != chat
+                || chat.IsPaused
+                || _pendingWorktreeCreations.Contains(chatId)
+                || IsPreparingEditedResend
+                || IsExternalSendReserved(chatId)
+                || (IsChatRuntimeActive(chatId) && !CanStartTurnOnReadySession(chat)))
+            {
+                QueueBusySendPrompt(chatId, message.Content, message);
+                return;
+            }
+        }
 
         await SendMessageCore(message.Content, consumeComposerPrompt: false, message);
     }

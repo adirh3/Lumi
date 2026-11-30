@@ -1567,6 +1567,34 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task RowOnlySaves_KeepTheQueueThatTheChatsOwnSaveWrote()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 0);
+        chat.QueuedSends = [new ChatMessage { Role = "user", Content = "queued" }];
+        await dataStore.SaveChatAsync(chat);
+
+        // An index or settings save writes the row alone while the queue has moved on in memory. The stored queue
+        // changes only with the transcript its messages move into, in the chat's own save.
+        chat.QueuedSends = null;
+        chat.Title = "renamed";
+        await (Task)typeof(DataStore)
+            .GetMethod("PersistChatRowsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(dataStore, [new[] { chat.Id }, Array.Empty<Guid>()])!;
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        Assert.Equal("renamed", stored.Title);
+        Assert.Equal(["queued"], stored.QueuedSends!.Select(static message => message.Content));
+
+        stored.QueuedSends = null;
+        await reopened.SaveChatAsync(stored);
+        CloseStores();
+        Assert.Null(Assert.Single(OpenDataStore(out _).Data.Chats).QueuedSends);
+    }
+
+    [Fact]
     public async Task HistoryCut_KeepsAMessageAddedWhileItsWriteIsUnderWay()
     {
         var dataStore = OpenDataStore(out _);
