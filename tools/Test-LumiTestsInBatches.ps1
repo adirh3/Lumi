@@ -49,6 +49,7 @@ $isolatedClasses = @(
     "Lumi.Tests.AvaloniaTextLayoutTests",
     "Lumi.Tests.RtlTextSelectionTests",
     # Its native STA dispatcher must not reset dispatcher state owned by earlier headless tests.
+    "Lumi.Tests.BackdropGpuLifecycleTests",
     "Lumi.Tests.BrowserServiceIntegrationTests",
     "Lumi.Tests.NativeWindowPlacementTests",
     "Lumi.Tests.ChatViewClipboardTests",
