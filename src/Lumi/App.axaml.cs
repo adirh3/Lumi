@@ -10,7 +10,6 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -43,6 +42,7 @@ public partial class App : Application
     private readonly Dictionary<Guid, ChatWindow> _chatWindows = [];
     private readonly HashSet<ChatWindow> _openChatWindows = [];
     private bool _isShuttingDown;
+    private bool _shutdownPrepared;
 #if DEBUG
     private LumiDebugBridge? _debugBridge;
 #endif
@@ -945,8 +945,6 @@ public partial class App : Application
             if (ReferenceEquals(_mainWindow, window))
                 PromoteReplacementMainWindow();
         };
-        window.Closing += (_, args) => PrepareForWindowClosing(window, args);
-
         _windows.Add(window);
         return window;
     }
@@ -1447,6 +1445,8 @@ public partial class App : Application
 
     internal void PrepareForShutdown(bool restartExpected = false)
     {
+        // Forced Shutdown skips ShutdownRequested; preparation must not mark cleanup as completed.
+        _shutdownPrepared = true;
         if (_activationLifetime is not null)
         {
             _activationLifetime.Activated -= OnApplicationActivated;
@@ -1455,19 +1455,20 @@ public partial class App : Application
         Program.SingleInstance?.StopAcceptingActivations(restartExpected);
     }
 
-    private void PrepareForWindowClosing(Window window, WindowClosingEventArgs args)
+    internal void PrepareForWindowClosing(Window window, WindowClosingEventArgs args)
     {
         if (args.Cancel)
             return;
         if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             return;
 
-        var willShutdown = desktop.ShutdownMode switch
-        {
-            ShutdownMode.OnLastWindowClose => desktop.Windows.Count <= 1,
-            ShutdownMode.OnMainWindowClose => ReferenceEquals(desktop.MainWindow, window),
-            _ => false
-        };
+        var willShutdown = args.CloseReason is WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown
+            || (desktop.ShutdownMode switch
+            {
+                ShutdownMode.OnLastWindowClose => desktop.Windows.Count <= 1,
+                ShutdownMode.OnMainWindowClose => ReferenceEquals(desktop.MainWindow, window),
+                _ => false
+            });
 
         if (willShutdown)
         {
@@ -1476,7 +1477,7 @@ public partial class App : Application
         }
 
 #if WINDOWS
-        if (_isShuttingDown)
+        if (_shutdownPrepared || _isShuttingDown)
             return;
 
         var parent = window.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
@@ -1490,15 +1491,13 @@ public partial class App : Application
         if (parent == IntPtr.Zero || remainingParent == IntPtr.Zero)
             return;
 
-        // Cached chat surfaces and embedded apps can own browsers without an active browser page.
+        // A cached chat can own a browser without an active browser page.
         if (_chatSessionStore is { } store)
         {
             foreach (var surface in store.SnapshotSurfaces())
                 foreach (var browser in surface.ChatBrowserServices.Values)
                     browser.ReparentFromClosingWindow(parent, remainingParent);
         }
-        foreach (var view in window.GetVisualDescendants().OfType<BrowserView>())
-            view.ReparentFromClosingWindow(parent, remainingParent);
 #endif
     }
 

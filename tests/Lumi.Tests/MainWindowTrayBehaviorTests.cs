@@ -56,6 +56,37 @@ public sealed class MainWindowTrayBehaviorTests
     }
 
     [Fact]
+    public async Task CancelledPrimaryClose_KeepsDetachedChatWindowsOpen()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var testWindow = new TestMainWindow();
+            var (window, viewModel) = CreateWindow(minimizeToTray: false, testWindow);
+            var detached = new ChatWindow();
+            testWindow.DesktopWindows = [window, detached];
+            EventHandler<WindowClosingEventArgs> cancel = (_, args) => args.Cancel = true;
+            window.Closing += cancel;
+            window.Show();
+            detached.Show();
+            try
+            {
+                await PumpAsync();
+                window.Close();
+                await PumpAsync();
+                Assert.True(window.IsVisible);
+                Assert.True(detached.IsVisible);
+            }
+            finally
+            {
+                window.Closing -= cancel;
+                detached.Close();
+                CloseWindow(window, viewModel);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ClosingPrimaryWindowToTray_KeepsDetachedChatWindowsOpen()
     {
         using var session = HeadlessTestSession.Start();

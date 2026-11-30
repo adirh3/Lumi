@@ -1,12 +1,17 @@
 #if WINDOWS
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Lumi.Models;
 using Lumi.Services;
+using Lumi.ViewModels;
+using Lumi.Views;
 using Microsoft.Web.WebView2.Core;
 using Xunit;
 using Xunit.Abstractions;
@@ -16,6 +21,96 @@ namespace Lumi.Tests;
 [Collection(nameof(NativeWindowTestSession))]
 public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, NativeWindowTestSession session)
 {
+    [SkippableTheory]
+    [InlineData(WindowCloseReason.ApplicationShutdown, false)]
+    [InlineData(WindowCloseReason.OSShutdown, false)]
+    [InlineData(WindowCloseReason.WindowClosing, true)]
+    public async Task ShutdownDoesNotReparentBrowsersDuringNestedChatClose(
+        WindowCloseReason reason, bool prepareExplicitShutdown)
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await session.RunAsync(async () =>
+        {
+            var app = Assert.IsAssignableFrom<App>(Application.Current);
+            var desktop = Assert.IsAssignableFrom<IClassicDesktopStyleApplicationLifetime>(app.ApplicationLifetime);
+            var previousMainWindow = desktop.MainWindow;
+            var storeField = typeof(App).GetField("_chatSessionStore", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var previousStore = storeField.GetValue(app);
+            var preparedField = typeof(App).GetField("_shutdownPrepared", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var previousPrepared = preparedField.GetValue(app);
+            var data = new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false }
+            });
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(data, TestCopilot.Shared, registry);
+            var surface = store.AcquireDraft(null);
+            var browser = surface.GetOrCreateBrowserService(Guid.NewGuid());
+            var main = new ClosingTestMainWindow { Title = "Lumi isolated shutdown regression", Width = 900, Height = 700 };
+            var detached = new ChatWindow { Title = "Lumi isolated nested browser close", Width = 800, Height = 600 };
+            desktop.MainWindow = main;
+            storeField.SetValue(app, store);
+            detached.Closing += (_, args) => app.PrepareForWindowClosing(detached, args);
+            main.Show();
+            detached.Show();
+            EventHandler<WindowClosingEventArgs>? observeClose = null;
+            try
+            {
+                var parent = detached.TryGetPlatformHandle()!.Handle;
+                browser.SetParentHwnd(parent);
+                browser.SetBounds(0, 0, 760, 540);
+                browser.SetControllerVisible(true);
+                await browser.InitializeAsync(parent);
+                var controller = browser.Controller!;
+                Assert.True(controller.IsVisible);
+                var observedClose = false;
+                CoreWebView2Controller? controllerAtClose = null;
+                var parentAtClose = IntPtr.Zero;
+                var visibleAtClose = false;
+                observeClose = (_, _) =>
+                {
+                    observedClose = true;
+                    controllerAtClose = browser.Controller;
+                    parentAtClose = controller.ParentWindow;
+                    visibleAtClose = controller.IsVisible;
+                };
+                detached.Closing += observeClose;
+                if (prepareExplicitShutdown)
+                    app.PrepareForShutdown();
+
+                var closing = main.RaiseClosing(reason);
+
+                Assert.False(closing.Cancel);
+                Assert.True(observedClose);
+                Assert.False(detached.IsVisible);
+                Assert.Same(controller, controllerAtClose);
+                Assert.Equal(parent, parentAtClose);
+                Assert.True(visibleAtClose, "Shutdown must not hide/reparent a surviving controller into another closing HWND.");
+            }
+            finally
+            {
+                if (observeClose is not null)
+                    detached.Closing -= observeClose;
+                desktop.MainWindow = previousMainWindow;
+                storeField.SetValue(app, previousStore);
+                preparedField.SetValue(app, previousPrepared);
+                await browser.DisposeAsync();
+                detached.Close();
+                main.Close();
+            }
+        }, timeout.Token);
+    }
+
     [SkippableFact]
     public async Task RealWebView2PreservesReferencesSafetyTabsAndNativeLifecycle()
     {
@@ -250,12 +345,16 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             AssertRoundedRegion(third, 300, 240, 16);
 
             var transferredController = browser.Controller;
-            browser.ReparentFromClosingWindow(parent, detachedParent);
+            browser.SetControllerVisible(true);
+            Assert.True(transferredController!.IsVisible);
+            browser.ReparentFromClosingWindow(parent, parent);
             Assert.Same(transferredController, browser.Controller);
             Assert.Equal(detachedParent, browser.Controller!.ParentWindow);
+            Assert.True(browser.Controller.IsVisible, "Closing another window must not hide this browser.");
             browser.ReparentFromClosingWindow(detachedParent, parent);
             Assert.Same(transferredController, browser.Controller);
             Assert.Equal(parent, browser.Controller!.ParentWindow);
+            Assert.False(browser.Controller.IsVisible);
             browser.SetControllerVisible(true);
             browser.SetBounds(10, 20, 420, 320, cornerRadiusPx: 24);
             AssertRoundedRegion(first, 420, 320, 24);
@@ -268,6 +367,21 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             browser.SyncRasterizationScale(1);
             browser.SetBounds(0, 0, 940, 700);
             detached.Close();
+        }
+    }
+
+    private sealed class ClosingTestMainWindow : MainWindow
+    {
+        public WindowClosingEventArgs RaiseClosing(WindowCloseReason reason)
+        {
+            var args = (WindowClosingEventArgs)Activator.CreateInstance(
+                typeof(WindowClosingEventArgs),
+                BindingFlags.Instance | BindingFlags.NonPublic,
+                binder: null,
+                args: [reason, true],
+                culture: null)!;
+            OnClosing(args);
+            return args;
         }
     }
 

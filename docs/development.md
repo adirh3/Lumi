@@ -316,12 +316,14 @@ process, rejects software rendering, and preserves its isolated profile for
 diagnosis. The ordinary fixture remains usable on software-rendering CI hosts.
 Passing this short lifecycle check is not proof of blue-screen causality.
 
-Windows controllers remain owned by their chat or embedded app, not their parent
-HWND. Before closing a host, Lumi hides and reparents its surviving browsers to
-another live Lumi window, including browsers on cached chat surfaces. This keeps
-their controllers and page state alive without disabling acceleration. The
-headed fixture closes the detached window through that production path; it does
-not supply a test-only handoff.
+Windows chat-browser controllers remain owned by their chat, not their parent
+HWND. Before an ordinary host close, Lumi hides and reparents its surviving
+chat browsers to another live Lumi window, including cached chat surfaces. App
+exit and restart skip this handoff, including nested detached-window closes;
+a cancelled close leaves the browsers alone. Embedded-app WebViews still
+dispose with their Workspace, just as when switching away from the chat. The
+headed fixture verifies the surviving chat browser's controller and page state
+without disabling acceleration or supplying a test-only handoff.
 
 ### Windows computer-use automation
 
