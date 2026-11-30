@@ -194,6 +194,13 @@ cd src/Lumi && dotnet run
 
 Automated tests live in `tests/Lumi.Tests`. StrataTheme is referenced via the `Strata/` git submodule.
 
+**CoreQA catalog:** New tests in a class marked `[Trait("Category", "CoreQA")]` inherit that trait.
+When adding, renaming, or removing a CoreQA test or changing its category, update
+`tools\qa-core-coverage.json` in the same change: one fully qualified name per method in the
+desktop or mobile list, not one per theory case. Run `pwsh -NoProfile -File tools\Test-LumiQa.ps1 -Suite Core`
+to verify catalog membership; passing `dotnet test` alone does not check it.
+See [Maintaining coverage](docs/testing.md#maintaining-coverage).
+
 For an on-demand Windows desktop memory budget/retention check, run
 `pwsh tools\memory\Test-LumiMemory.ps1` (or add `-ProfilePath "$env:APPDATA\Lumi"` to use an online
 SQLite copy of the working profile). It builds optimized code with explicitly opted-in diagnostics,

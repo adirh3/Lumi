@@ -35,12 +35,24 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\Fonts\NotoSansSC-Regular.otf" />
-    <AvaloniaResource Include="Assets\Fonts\NotoSansSC-OFL.txt" />
-    <AvaloniaResource Include="Assets\Fonts\NotoSansJP-Regular.otf" />
-    <AvaloniaResource Include="Assets\Fonts\NotoSansKR-Regular.otf" />
-    <AvaloniaResource Include="Assets\Fonts\NotoSansArabic.ttf" />
-    <AvaloniaResource Include="Assets\Fonts\NotoSansArabic-OFL.txt" />
+    <Content Include="Assets\Fonts\NotoSansSC-Regular.otf"
+             Link="wwwroot\fonts\scripts\NotoSansSC-Regular.otf" TargetPath="wwwroot\fonts\scripts\NotoSansSC-Regular.otf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\NotoSansSC-OFL.txt"
+             Link="wwwroot\fonts\scripts\NotoSansSC-OFL.txt" TargetPath="wwwroot\fonts\scripts\NotoSansSC-OFL.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\NotoSansJP-Regular.otf"
+             Link="wwwroot\fonts\scripts\NotoSansJP-Regular.otf" TargetPath="wwwroot\fonts\scripts\NotoSansJP-Regular.otf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\NotoSansKR-Regular.otf"
+             Link="wwwroot\fonts\scripts\NotoSansKR-Regular.otf" TargetPath="wwwroot\fonts\scripts\NotoSansKR-Regular.otf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\NotoSansArabic.ttf"
+             Link="wwwroot\fonts\scripts\NotoSansArabic.ttf" TargetPath="wwwroot\fonts\scripts\NotoSansArabic.ttf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\NotoSansArabic-OFL.txt"
+             Link="wwwroot\fonts\scripts\NotoSansArabic-OFL.txt" TargetPath="wwwroot\fonts\scripts\NotoSansArabic-OFL.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
@@ -102,7 +114,7 @@
     </PropertyGroup>
     <ItemGroup>
       <_WorkerFile Include="$(_WorkerRoot)\**\*"
-                   Exclude="$(_WorkerRoot)\service-worker*;$(_WorkerRoot)\cache-recovery*;$(_WorkerRoot)\android*;$(_WorkerRoot)\manifest.*;$(_WorkerRoot)\workerFrame*;$(_WorkerRoot)\html-preview*;$(_WorkerRoot)\startup.js*;$(_WorkerRoot)\render-worker-entry.json;$(_WorkerRoot)\**\*.map;$(_WorkerRoot)\**\*.map.br;$(_WorkerRoot)\**\*.gz" />
+                   Exclude="$(_WorkerRoot)\service-worker*;$(_WorkerRoot)\cache-recovery*;$(_WorkerRoot)\android*;$(_WorkerRoot)\manifest.*;$(_WorkerRoot)\fonts\scripts\*;$(_WorkerRoot)\workerFrame*;$(_WorkerRoot)\html-preview*;$(_WorkerRoot)\startup.js*;$(_WorkerRoot)\render-worker-entry.json;$(_WorkerRoot)\**\*.map;$(_WorkerRoot)\**\*.map.br;$(_WorkerRoot)\**\*.gz" />
     </ItemGroup>
     <Copy SourceFiles="@(_WorkerFile)"
           DestinationFiles="@(_WorkerFile->'$(_WorkerWebRoot)\$(_WorkerPrefix)\%(RecursiveDir)%(Filename)%(Extension)')" />

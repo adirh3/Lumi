@@ -108,6 +108,7 @@ public sealed partial class MobileShellViewModel :
 {
     private readonly IMobileSettingsStore _store;
     private readonly Action? _reloadWebApp = MobilePlatformServices.HostEnvironment.ReloadWebApp;
+    private readonly Action? _signInToGateway = MobilePlatformServices.HostEnvironment.SignInToGateway;
     private readonly Action? _applyWebAppUpdate = MobilePlatformServices.HostEnvironment.ApplyWebAppUpdate;
     private readonly Action? _checkWebAppUpdate = MobilePlatformServices.HostEnvironment.CheckWebAppUpdate;
     private readonly MobileConnectionSettings _settings;
@@ -171,6 +172,7 @@ public sealed partial class MobileShellViewModel :
     private enum TranscriptRefreshKind
     {
         Refresh,
+        Restore,
         Earlier,
         Newer,
         Latest
@@ -195,7 +197,8 @@ public sealed partial class MobileShellViewModel :
         string? KnownStatusDetails)
     {
         public bool IsNavigation =>
-            Kind is TranscriptRefreshKind.Earlier
+            Kind is TranscriptRefreshKind.Restore
+                or TranscriptRefreshKind.Earlier
                 or TranscriptRefreshKind.Newer
                 or TranscriptRefreshKind.Latest;
     }
@@ -246,6 +249,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(ConnectionBannerText))]
     [NotifyPropertyChangedFor(nameof(ConnectionStateLabel))]
     [NotifyPropertyChangedFor(nameof(ShowGatewaySignInAction))]
+    [NotifyPropertyChangedFor(nameof(ShowWebAppUpdateBanner))]
     [NotifyPropertyChangedFor(nameof(ShowRetryConnectionAction))]
     private bool _isGatewaySignInRequired;
 
@@ -476,6 +480,8 @@ public sealed partial class MobileShellViewModel :
                 SearchChatList.SelectedChatId = Chat.ChatId;
                 QueueSubscriptionUpdate();
             }
+            if (e.PropertyName is nameof(MobileChatViewModel.ChatId) or nameof(MobileChatViewModel.PromptText))
+                QueueResumeSave();
 
         };
 
@@ -539,6 +545,7 @@ public sealed partial class MobileShellViewModel :
         {
             if (Page == MobilePage.Library)
                 NotifyPlaceChanged();
+            QueueResumeSave();
         };
         // A job's page opens the chat it runs in, as the desktop's job page does.
         Library.ChatRequested += (chatId, title) =>
@@ -957,20 +964,7 @@ public sealed partial class MobileShellViewModel :
 
     public bool CanReloadWebApp => _reloadWebApp is not null;
 
-    public bool ShowGatewaySignInAction => IsGatewaySignInRequired && CanReloadWebApp;
-
-    public bool CanAutomaticallyRecoverGatewaySignIn =>
-        IsPaired
-        && CanReloadWebApp
-        && Volatile.Read(ref _commandsInFlight) == 0
-        && Page == MobilePage.Chat
-        && !Chat.HasUnsentWork
-        && !Chat.HasOpenSheet
-        && !Chat.IsFilePreviewOpen
-        && !Library.HasUnsavedChanges
-        && !Library.IsSaving
-        && !IsRenamingChat
-        && !IsChatActionBusy;
+    public bool ShowGatewaySignInAction => IsGatewaySignInRequired && _signInToGateway is not null;
 
     private bool CanStartWebAppUpdate =>
         _applyWebAppUpdate is not null
@@ -998,8 +992,17 @@ public sealed partial class MobileShellViewModel :
                 && !IsDisconnectConfirmationOpen
                 && !IsWebAppUpdateConfirmationOpen));
 
+    internal bool PrepareWebAppRestart()
+    {
+        if (!CanApplyWebAppUpdate)
+            return false;
+        SaveResumeState();
+        return true;
+    }
+
     public bool ShowWebAppUpdateBanner =>
-        _applyWebAppUpdate is not null && WebAppUpdateState != WebAppUpdateState.Current;
+        _applyWebAppUpdate is not null && WebAppUpdateState != WebAppUpdateState.Current
+        && (WebAppUpdateState != WebAppUpdateState.Failed || !IsGatewaySignInRequired);
 
     public bool IsWebAppUpdating =>
         WebAppUpdateState is WebAppUpdateState.Downloading or WebAppUpdateState.Applying;
@@ -1041,7 +1044,7 @@ public sealed partial class MobileShellViewModel :
     {
         if (value != WebAppUpdateState.Ready)
             IsWebAppUpdateConfirmationOpen = false;
-        if (value is WebAppUpdateState.Current or WebAppUpdateState.Downloading or WebAppUpdateState.Failed)
+        if (value != WebAppUpdateState.Applying)
         {
             IsWebAppUpdateRequested = false;
             OnPropertyChanged(nameof(CanApplyWebAppUpdate));
@@ -1059,7 +1062,10 @@ public sealed partial class MobileShellViewModel :
     private void ApplyWebAppUpdate()
     {
         if (CanApplyWebAppUpdate)
+        {
+            SaveResumeState();
             _applyWebAppUpdate?.Invoke();
+        }
         else
             IsWebAppUpdateConfirmationOpen = true;
     }
@@ -1067,6 +1073,7 @@ public sealed partial class MobileShellViewModel :
     [RelayCommand(CanExecute = nameof(CanConfirmWebAppUpdate))]
     private void ConfirmWebAppUpdate()
     {
+        SaveResumeState();
         IsWebAppUpdateRequested = true;
         IsWebAppUpdateConfirmationOpen = false;
         NotifyWebAppUpdateSafetyChanged();
@@ -1080,7 +1087,20 @@ public sealed partial class MobileShellViewModel :
     private void CheckWebAppUpdate() => _checkWebAppUpdate?.Invoke();
 
     [RelayCommand(CanExecute = nameof(CanReloadWebApp))]
-    private void ReloadWebApp() => _reloadWebApp?.Invoke();
+    private void ReloadWebApp()
+    {
+        SaveResumeState();
+        _reloadWebApp?.Invoke();
+    }
+
+    [RelayCommand]
+    private void SignInToGateway()
+    {
+        if (!ShowGatewaySignInAction)
+            return;
+        SaveResumeState();
+        _signInToGateway?.Invoke();
+    }
 
     /// <summary>
     /// The running build, shown in Settings. Without this there is no way to confirm which APK is
@@ -1648,7 +1668,11 @@ public sealed partial class MobileShellViewModel :
         _ => Strings.Get("Settings")
     };
 
-    partial void OnSettingsSectionChanged(SettingsSection value) => NotifySettingsSectionChanged();
+    partial void OnSettingsSectionChanged(SettingsSection value)
+    {
+        NotifySettingsSectionChanged();
+        QueueResumeSave();
+    }
 
     private void NotifySettingsSectionChanged()
     {
@@ -2006,12 +2030,13 @@ public sealed partial class MobileShellViewModel :
             QueueSubscriptionUpdate();
         }
         FollowChatListVisibility();
-        if (value == MobilePage.Library)
+        if (value == MobilePage.Library && !_isOpeningAtLaunch)
             _ = RefreshSnapshotAsync();
         if (value == MobilePage.Search)
             _ = SearchChatList.RefreshFromServerAsync();
         if (value == MobilePage.Settings)
             ConnectionDiagnostics = Client.Stats.Snapshot().Summary;
+        QueueResumeSave();
     }
 
     partial void OnIsDrawerOpenChanged(bool value)
@@ -2032,6 +2057,7 @@ public sealed partial class MobileShellViewModel :
                 QueueSubscriptionUpdate();
         }
         FollowChatListVisibility();
+        QueueResumeSave();
     }
 
     partial void OnLayoutChanged(MobileLayoutState oldValue, MobileLayoutState newValue)
@@ -2389,6 +2415,7 @@ public sealed partial class MobileShellViewModel :
 
     public async Task NotifyApplicationDeactivatedAsync()
     {
+        SaveResumeState();
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         _isApplicationActive = false;
         NotifyWebAppUpdateSafetyChanged();
@@ -2741,6 +2768,9 @@ public sealed partial class MobileShellViewModel :
 
     private void ResetHostScopedState()
     {
+        _resumeSave?.Dispose();
+        _resumeSave = null;
+        _savedResume = null;
         _pendingReadStateResults.Clear();
         _adoptedChatSummary = null;
         IsWebAppInstallPromptOpen = false;
@@ -3422,6 +3452,13 @@ public sealed partial class MobileShellViewModel :
         if (TryDeferAutomaticTranscriptUpdate(out var navigation))
             return navigation;
 
+        if (_resumeTranscriptEnd is { } end)
+        {
+            return RequestTranscriptRefreshAsync(end,
+                _resumePosition?.WasLatestWindow == true ? TranscriptRefreshKind.Restore : TranscriptRefreshKind.Earlier,
+                showLoading: true, cancelActive: false);
+        }
+
         // Reconnects and catalog snapshots are synchronization hints, not navigation commands. An
         // older-history reader stays on that bounded page and gets a visible freshness cue instead.
         if (!Chat.IsLatestWindow)
@@ -3681,6 +3718,9 @@ public sealed partial class MobileShellViewModel :
                         return;
                     }
 
+                    if (_resumeTranscriptEnd == request.BeforeMessageIndex)
+                        _resumeTranscriptEnd = null;
+
                     if (transcript.IsUnchanged)
                     {
                         if (!Chat.ApplyUnchangedTranscript(transcript, request.StatusVersion))
@@ -3894,6 +3934,7 @@ public sealed partial class MobileShellViewModel :
 
     private void ResetTranscriptNavigation()
     {
+        ResetResumedTranscript();
         _mobileUnreadToAcknowledge = null;
         CancellationTokenSource? active;
         lock (_transcriptRefreshSync)
@@ -4201,11 +4242,7 @@ public sealed partial class MobileShellViewModel :
         _post(NotifyPendingRemoteActionSafetyChanged);
     }
 
-    private void NotifyPendingRemoteActionSafetyChanged()
-    {
-        NotifyWebAppUpdateSafetyChanged();
-        OnPropertyChanged(nameof(CanAutomaticallyRecoverGatewaySignIn));
-    }
+    private void NotifyPendingRemoteActionSafetyChanged() => NotifyWebAppUpdateSafetyChanged();
 
     public async Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command)
     {
@@ -4415,6 +4452,7 @@ public sealed partial class MobileShellViewModel :
 
     public async ValueTask DisposeAsync()
     {
+        SaveResumeState();
         await _lifetime.CancelAsync();
 
         Task? transcriptLoop;

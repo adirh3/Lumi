@@ -209,7 +209,7 @@
   <data name="Refresh" xml:space="preserve"><value>Обновить</value></data>
   <data name="ConnectionActivity" xml:space="preserve"><value>Деятельность соединения</value></data>
   <data name="BrowserSignIn" xml:space="preserve"><value>Вход в браузере</value></data>
-  <data name="BrowserSignInHelp" xml:space="preserve"><value>Перезагрузите через браузер, если срок действия входа истёк. Соединение сохраняется; непереданный текст не сохраняется.</value></data>
+  <data name="BrowserSignInHelp" xml:space="preserve"><value>Перезагрузите веб-приложение, чтобы восстановить его кеш. Привязка сохранится.</value></data>
   <data name="ReloadWebApp" xml:space="preserve"><value>Перезагрузить веб-приложение</value></data>
   <data name="DisconnectPc" xml:space="preserve"><value>Отключиться от этого компьютера</value></data>
   <data name="ChatsStayOnPc" xml:space="preserve"><value>Ваши чаты и файлы остаются на вашем компьютере.</value></data>
@@ -297,8 +297,8 @@
   <data name="UpdateApplying" xml:space="preserve"><value>Применение обновления</value></data>
   <data name="UpdateFailed" xml:space="preserve"><value>Обновление не удалось завершить</value></data>
   <data name="UpdateDownloadingHelp" xml:space="preserve"><value>Вы можете продолжать использовать Lumi во время загрузки проверенного приложения.</value></data>
-  <data name="UpdateReadyHelp" xml:space="preserve"><value>Lumi автоматически обновится, когда ваша работа будет сохранена. Или выберите Обновить сейчас после завершения загрузки и действий.</value></data>
-  <data name="UpdateDiscardHelp" xml:space="preserve"><value>Обновление перезапустит Lumi. Несохраненные черновики, ответы на вопросы и несохраненные правки на любой странице будут удалены. Ваши соединения и сохраненные чаты будут сохранены.</value></data>
+  <data name="UpdateReadyHelp" xml:space="preserve"><value>Перезапустите Lumi, чтобы применить обновление. Прежде чем выбрать «Обновить сейчас», закройте другие окна Lumi.</value></data>
+  <data name="UpdateDiscardHelp" xml:space="preserve"><value>При обновлении Lumi откроется заново. Привязка и текущий черновик сообщения сохранятся, если хранилище браузера доступно. Вложения, ответы на вопросы и другие несохранённые изменения могут быть потеряны.</value></data>
   <data name="UpdateAndDiscard" xml:space="preserve"><value>Обновить и удалить</value></data>
   <data name="UpdateApplyingHelp" xml:space="preserve"><value>Перезапуск Lumi с новой сборкой. Ваши соединения будут сохранены.</value></data>
   <data name="UpdateFailedHelp" xml:space="preserve"><value>Ваше текущее приложение и соединение будут сохранены. Попробуйте снова, когда подключитесь.</value></data>
@@ -571,7 +571,7 @@
   <data name="LumiWebApp" xml:space="preserve"><value>Lumi веб-приложение</value></data>
   <data name="BrowserDownloadLimit" xml:space="preserve"><value>Скачивание превышает ограничение браузера.</value></data>
   <data name="BrowserSameOriginOnly" xml:space="preserve"><value>Lumi Web может подключаться только к компьютеру, который предоставил это приложение.</value></data>
-  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Необходимо войти в систему Microsoft. Повторно войдите с учётной записью владельца туннеля. Соединение Lumi сохраняется; скопируйте любые неотправленные черновики перед перезагрузкой. Перезагрузка веб-приложения в настройках также доступна.</value></data>
+  <data name="BrowserGatewaySignIn" xml:space="preserve"><value>Чтобы восстановить подключение, войдите в учётную запись Microsoft владельца туннеля. Привязка Lumi сохранится.</value></data>
   <data name="AttachToLumi" xml:space="preserve"><value>Подключиться к Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>Этот файл слишком большой для отправки с этого телефона.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>Этот файл не удалось прикрепить.</value></data>

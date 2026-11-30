@@ -10,15 +10,26 @@ let reload;
 let errors;
 let bodyChildren;
 let topLayer;
+let sessionMap;
+let docListeners;
+let splash;
 
 beforeEach(async t => {
     bodyChildren = [];
     topLayer = [];
+    sessionMap = new Map();
+    docListeners = new Map();
     const element = tagName => {
         const listeners = new Map();
+        const classes = new Set();
         return {
             tagName: tagName.toUpperCase(), style: {}, value: '', disabled: false, open: false,
-            classList: { add() {}, remove() {}, toggle() {} },
+            classList: {
+                add: (...names) => names.forEach(n => classes.add(n)),
+                remove: (...names) => names.forEach(n => classes.delete(n)),
+                toggle: (name, force) => (force === undefined ? !classes.has(name) : force) ? classes.add(name) : classes.delete(name),
+                contains: name => classes.has(name)
+            },
             addEventListener: t.mock.fn((name, callback) => listeners.set(name, callback)),
             dispatch(name, event = {}) { listeners.get(name)?.(event); },
             append() {}, setAttribute() {}, select() {},
@@ -48,6 +59,9 @@ beforeEach(async t => {
         };
     };
     recovery = Object.assign(element('dialog'), { hidden: true });
+    splash = element('div');
+    splash.classList.add('splash-close');
+    splash.querySelector = () => ({ textContent: '' });
     message = { textContent: '' };
     host = { addEventListener: t.mock.fn() };
     reloadButton = element('button');
@@ -59,16 +73,35 @@ beforeEach(async t => {
         'lumi-reload': reloadButton
     };
     const document = {
+        hidden: false,
         createElement: element,
         body: { appendChild: child => bodyChildren.push(child) },
-        documentElement: { appendChild() {} },
-        addEventListener() {},
+        documentElement: { dataset: {}, appendChild() {} },
+        addEventListener(name, cb) {
+            const list = docListeners.get(name) ?? [];
+            list.push(cb);
+            docListeners.set(name, list);
+        },
+        removeEventListener(name, cb) {
+            docListeners.set(name, (docListeners.get(name) ?? []).filter(item => item !== cb));
+        },
+        dispatch(name) {
+            for (const cb of [...(docListeners.get(name) ?? [])])
+                cb();
+        },
+        querySelector: selector => selector === '.lumi-splash' ? splash : null,
         getElementById: id => elements[id]
+    };
+    const sessionStorage = {
+        getItem: key => sessionMap.get(key) ?? null,
+        setItem: (key, value) => sessionMap.set(key, String(value)),
+        removeItem: key => sessionMap.delete(key)
     };
     for (const [name, value] of Object.entries({
         document,
         navigator: { standalone: false },
-        location: { reload }
+        location: { reload },
+        sessionStorage
     })) {
         const original = Object.getOwnPropertyDescriptor(globalThis, name);
         Object.defineProperty(globalThis, name, { configurable: true, value });
@@ -102,7 +135,49 @@ test('captures non-bubbling context loss before the renderer creates its canvas'
     assert.equal(recovery.hidden, true);
 });
 
-test('lost app graphics show a recovery action without silently reloading unsent text', () => {
+test('first graphics context loss reloads automatically behind the splash without showing a dialog', () => {
+    browserHost.configureBrowserRecovery();
+    loseContext();
+    assert.equal(reload.mock.callCount(), 1);
+    assert.equal(recovery.hidden, true);
+    assert.equal(splash.classList.contains('splash-close'), false);
+    assert.equal(errors.mock.callCount(), 1);
+});
+
+test('graphics context loss while backgrounded waits until returning before reloading', () => {
+    document.hidden = true;
+    browserHost.configureBrowserRecovery();
+    loseContext();
+    assert.equal(reload.mock.callCount(), 0);
+    assert.equal(recovery.hidden, true);
+    assert.equal(splash.classList.contains('splash-close'), false);
+
+    document.hidden = false;
+    document.dispatch('visibilitychange');
+    assert.equal(reload.mock.callCount(), 1);
+    assert.equal(recovery.hidden, true);
+});
+
+test('repeated graphics context loss within the guard window escalates to copy-free then manual recovery', t => {
+    const autoReload = t.mock.fn();
+    const fallback = t.mock.fn();
+    browserHost.recoverFromGraphicsLoss({ canFallbackToCopyFree: true, onReload: autoReload, onFallback: fallback });
+    assert.equal(autoReload.mock.callCount(), 1);
+    assert.equal(fallback.mock.callCount(), 0);
+    assert.equal(recovery.hidden, true);
+
+    browserHost.recoverFromGraphicsLoss({ canFallbackToCopyFree: true, onReload: autoReload, onFallback: fallback });
+    assert.equal(autoReload.mock.callCount(), 1);
+    assert.equal(fallback.mock.callCount(), 1);
+    assert.equal(recovery.hidden, true);
+
+    browserHost.recoverFromGraphicsLoss({ canFallbackToCopyFree: true, onReload: autoReload, onFallback: fallback });
+    assert.equal(recovery.hidden, false);
+    assert.match(message.textContent, /Reload to reconnect/);
+});
+
+test('repeated canvas context loss falls back to the manual recovery dialog without looping', () => {
+    sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery();
     loseContext();
     assert.equal(recovery.hidden, false);
@@ -126,7 +201,8 @@ test('runtime errors remain visible independently of the renderer-hidden startup
     assert.equal(reload.mock.callCount(), 0);
 });
 
-test('only the explicit recovery button reloads the current page', () => {
+test('only the explicit recovery button reloads when manual recovery is shown', () => {
+    sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery();
     loseContext();
     const [eventName, callback] = reloadButton.addEventListener.mock.calls[0].arguments;
@@ -209,6 +285,7 @@ test('recovery owns focus and blocks native input callbacks and later refocusing
     keyed.mock.resetCalls();
     focused.mock.resetCalls();
 
+    sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery();
     loseContext();
     assert.equal(document.activeElement, reloadButton);
@@ -275,6 +352,7 @@ test('recovery dismisses the selection modal and prevents it reopening over Relo
     browserHost.showTextSelection('Selected message');
     const selection = topLayer.at(-1);
     assert.equal(selection.open, true);
+    sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery();
     loseContext();
     assert.equal(selection.open, false);
@@ -286,6 +364,7 @@ test('recovery dismisses the selection modal and prevents it reopening over Relo
 });
 
 test('Escape cannot dismiss recovery and repeated failures do not reopen its modal', t => {
+    sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery();
     loseContext();
     const preventDefault = t.mock.fn();
@@ -298,6 +377,7 @@ test('Escape cannot dismiss recovery and repeated failures do not reopen its mod
 
 test('explicit Reload uses the existing host recovery callback when supplied', t => {
     const recover = t.mock.fn();
+    sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery(recover);
     loseContext();
     reloadButton.dispatch('click');

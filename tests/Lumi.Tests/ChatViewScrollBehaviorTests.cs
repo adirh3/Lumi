@@ -1561,23 +1561,24 @@ public sealed class ChatViewScrollBehaviorTests
 
             var inFlight = typeof(ChatView).GetField("_userNavInFlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var target = typeof(ChatView).GetField("_userNavTarget", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var flash = typeof(ChatView).GetField("_replyFlashMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
             window.MouseDown(markPoint, MouseButton.Left);
             window.MouseUp(markPoint, MouseButton.Left);
-            Assert.True((bool)inFlight.GetValue(view)!);
-            await WaitUntilAsync(() => !(bool)inFlight.GetValue(view)!, 10_000);
 
             // It glows with a ring inside its bubble's edge: the turn clips to its bounds, and a right-aligned
-            // bubble meets its right edge, where a ring drawn outside would be cut off.
-            var landed = Assert.IsType<TranscriptTurn>(target.GetValue(view));
-            var landedMessage = view.FindControl<TranscriptItemsControl>("Transcript")!.ItemsPanelRoot!
-                .GetVisualDescendants().OfType<TranscriptTurnControl>().Single(control => control.Turn == landed)
-                .GetVisualDescendants().OfType<StrataChatMessage>().First();
+            // bubble meets its right edge. Check the glow separately from the end of asynchronous navigation.
+            await WaitUntilAsync(() => flash.GetValue(view) is StrataChatMessage, 10_000);
+            var landedMessage = Assert.IsType<StrataChatMessage>(flash.GetValue(view));
+            Assert.Equal("Question 2", Assert.IsType<UserMessageItem>(landedMessage.DataContext).Content);
             Assert.Contains("reply-flash", landedMessage.Classes);
             var bubble = landedMessage.GetVisualDescendants().OfType<Border>().First(static border => border.Name == "PART_Bubble");
             Assert.True(bubble.BoxShadow.Count > 0);
             Assert.All(Enumerable.Range(0, bubble.BoxShadow.Count), index => Assert.True(bubble.BoxShadow[index].IsInset));
+
+            await WaitUntilAsync(() => !(bool)inFlight.GetValue(view)!, 10_000);
             await SettleAsync(viewModel);
 
+            var landed = Assert.IsType<TranscriptTurn>(target.GetValue(view));
             Assert.Equal("Question 2", Assert.Single(landed.Items.OfType<UserMessageItem>()).Content);
             // On the reading line: below the header and clear of its frost, so the glow reads whole.
             Assert.Equal(56 + 40, shell.ReadingLineInset, 1);

@@ -4,16 +4,24 @@ import {
     configureNativeTextInputs,
     configureViewportInsets,
     hasPendingNativeInput,
-    showBrowserRecovery
+    recoverFromGraphicsLoss
 } from './browserHost.js';
 
 window.dispatchEvent(new Event('lumi-pwa-main'));
+if (document.documentElement?.dataset)
+    document.documentElement.dataset.lumiBootActive = 'true';
 
-const workerDirectory = /^\/app\/render-worker\/[0-9a-f]{64}\/index\.html$/;
-const workerPage = workerDirectory.test(location.pathname);
+const workerEntry = /^render-worker\/[0-9a-f]{64}\/index\.html$/;
+const hostAssets = new URL('./', import.meta.url);
+const legacyWorkerPage = workerEntry.test(location.pathname.slice('/app/'.length))
+    && location.pathname.startsWith('/app/');
 const search = new URLSearchParams(location.search);
 const workerFrameMode = search.get('workerframes');
-const androidChromium = /Android/.test(navigator.userAgent) && /Chrome\//.test(navigator.userAgent);
+const isAndroid = /Android/.test(navigator.userAgent)
+    || navigator.userAgentData?.platform === 'Android'
+    || (/Linux/.test(navigator.userAgent) && navigator.maxTouchPoints > 0
+        && window.matchMedia?.('(pointer: coarse)').matches === true);
+const androidChromium = isAndroid && /Chrome\//.test(navigator.userAgent);
 let retryStartup = () => window.location.reload();
 let workerStarted = false;
 let workerFailed = false;
@@ -29,61 +37,52 @@ function useCopyFreeRenderer() {
     window.location.replace(destination.href);
 }
 
-async function openDefaultRenderer() {
-    if (workerPage || search.get('renderer') === 'copy-free' || workerFrameMode !== null ||
-        !androidChromium || !window.isSecureContext ||
-        (!navigator.onLine && !navigator.serviceWorker?.controller) ||
+async function selectWorkerAssets() {
+    if (legacyWorkerPage)
+        return hostAssets;
+    if (search.get('renderer') === 'copy-free' || workerFrameMode !== null ||
+        !androidChromium || !window.crossOriginIsolated ||
         typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function' ||
         typeof HTMLCanvasElement.prototype.transferControlToOffscreen !== 'function')
-        return false;
+        return;
 
     try {
-        const response = await fetch('./render-worker-entry.json', {
+        const response = await fetch(new URL('render-worker-entry.json', hostAssets), {
             mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(2500)
         });
         if (response.status === 404)
-            return false; // Desktop packages without a worker payload still support the ordinary app.
+            return; // Desktop packages without a worker payload still support the ordinary app.
         if (!response.ok)
             throw new Error(`Could not locate the render worker (HTTP ${response.status}).`);
         const { entry } = await response.json();
-        if (typeof entry !== 'string' || !workerDirectory.test(`/app/${entry}`))
+        if (typeof entry !== 'string' || !workerEntry.test(entry))
             throw new Error('Invalid render worker entry.');
-        if (navigator.serviceWorker && !navigator.serviceWorker.controller) {
-            const { registerAppCache } = await import('./pwaHost.js');
-            // On a fresh install let the small shell cache claim the page so it can also
-            // cache the first worker download. A blocked service worker must not block launch.
-            await new Promise(resolve => {
-                const timer = setTimeout(resolve, 3000);
-                void registerAppCache().then(registration => registration && navigator.serviceWorker.ready)
-                    .catch(error => console.warn('[Lumi PWA] Could not prepare the offline cache.', error))
-                    .finally(() => { clearTimeout(timer); resolve(); });
-            });
-        }
-        const destination = new URL(`/app/${entry}`, location.origin);
-        destination.search = location.search;
-        window.location.replace(destination.href);
-        return true;
+        return new URL('./', new URL(entry, hostAssets));
     } catch (error) {
         console.warn('[Lumi PWA] The render worker is unavailable; using copy-free rendering.', error);
-        return false;
     }
 }
 
-function reportWorkerFailure(error) {
+function reportWorkerFailure(error, { contextLost = false } = {}) {
     if (workerFailed)
         return;
     workerFailed = true;
     console.error('[Lumi PWA] Render worker failed.', error);
+    retryStartup = useCopyFreeRenderer;
     if (workerStarted) {
-        // The user may be composing. Recovery must be explicit, not an automatic reload.
-        retryStartup = useCopyFreeRenderer;
-        showBrowserRecovery(uiText('WebContextLost', 'Your browser stopped displaying Lumi. Reload to reconnect.'));
+        recoverFromGraphicsLoss({
+            canFallbackToCopyFree: true,
+            skipSameRendererRetry: !contextLost,
+            onReload: () => window.location.reload(),
+            onFallback: useCopyFreeRenderer,
+            message: uiText('WebContextLost', 'Your browser stopped displaying Lumi. Reload to reconnect.')
+        });
     } else {
         useCopyFreeRenderer();
     }
 }
 
-configureBrowserRecovery(() => retryStartup());
+configureBrowserRecovery(() => retryStartup(), { onAutoReload: () => window.location.reload() });
 document.getElementById('startup-retry').addEventListener('click', () => retryStartup());
 
 const showFatalError = error => {
@@ -92,22 +91,18 @@ const showFatalError = error => {
     if (!splash || splash.classList.contains('splash-close'))
         return;
     const message = String(error?.message || error);
-    splash.querySelector('span').textContent =
-        !navigator.onLine
+    const status = splash.querySelector('span');
+    status.removeAttribute('data-lumi-string');
+    const show = () => status.textContent = !navigator.onLine
             ? uiText('WebOffline', 'You are offline. Connect to the internet and try again.')
             : uiText('WebStartFailed', `Lumi could not start: ${message}`, message);
+    show();
+    void globalThis.lumiLocalization?.ready.then(show);
     document.getElementById('startup-retry').hidden = false;
 };
 
 window.addEventListener('error', event => showFatalError(event.error || event.message));
 window.addEventListener('unhandledrejection', event => showFatalError(event.reason));
-
-// Only the threaded document gets a render-worker watchdog. Do not start a second CLR in that document.
-if (workerPage) {
-    window.addEventListener('lumi-render-worker-error', event => reportWorkerFailure(event.detail));
-    window.addEventListener('lumi-render-worker-context-lost', () =>
-        reportWorkerFailure(new Error('WebGL context lost.')));
-}
 
 const notify = callback => (...args) => {
     const result = callback(...args);
@@ -117,44 +112,64 @@ const notify = callback => (...args) => {
 };
 
 async function start() {
-    await globalThis.lumiLocalization?.ready;
-    if (await openDefaultRenderer())
-        return;
+    if (location.protocol === 'http:' && !window.isSecureContext && globalThis.crypto?.subtle === undefined) {
+        const { installHttpDigest } = await import('./httpDigest.js');
+        installHttpDigest(globalThis.crypto);
+    }
+
+    const workerSelection = selectWorkerAssets();
     const {
+        configureAppBack,
         configureAppLifecycle,
         configureAppUpdates,
         configureNotificationClicks,
         configureWebAppInstallation,
         checkAppUpdate,
+        registerAppCache,
         reloadWebApp,
         tryApplyAppUpdate
     } = await import('./pwaHost.js');
     retryStartup = reloadWebApp;
-    if (!workerPage)
-        void checkAppUpdate();
+    const firstCache = navigator.serviceWorker && !navigator.serviceWorker.controller
+        ? registerAppCache()
+        : undefined;
+
+    const workerAssets = await workerSelection;
+    const runtimeAssets = workerAssets ?? hostAssets;
+    if (workerAssets && firstCache && !navigator.serviceWorker.controller) {
+        // Let a genuinely first install intercept the large runtime downloads, but do not stall
+        // a bypass-SW reload (such as a foldable Phone<->Tablet UA switch) when an active worker
+        // is already registered.
+        await new Promise(resolve => {
+            const timer = setTimeout(resolve, 3000);
+            void firstCache.then(registration =>
+                registration && !registration.active ? navigator.serviceWorker.ready : undefined)
+                .catch(error => console.warn('[Lumi PWA] Could not prepare the offline cache.', error))
+                .finally(() => { clearTimeout(timer); resolve(); });
+        });
+    }
 
     const splash = document.querySelector('.lumi-splash');
-    if (workerPage) {
+    if (workerAssets) {
+        window.addEventListener('lumi-render-worker-error', event => reportWorkerFailure(event.detail));
+        window.addEventListener('lumi-render-worker-context-lost', () =>
+            reportWorkerFailure(new Error('WebGL context lost.'), { contextLost: true }));
         // Keep the composer inaccessible until the worker has a usable canvas and the browser bridges are wired.
         splash.classList.remove('avalonia-splash');
         document.documentElement.dataset.lumiRenderBoot = 'true';
         retryStartup = useCopyFreeRenderer;
         startupTimeout = setTimeout(() => reportWorkerFailure(new Error('Worker download timed out.')), 6 * 60_000);
     }
-    const canvas = workerPage ? new Promise(resolve => {
+    const canvas = workerAssets ? new Promise(resolve => {
         window.addEventListener('lumi-render-worker-canvas', event => resolve(event.detail), { once: true });
     }) : undefined;
-    let { dotnet } = await import('./_framework/dotnet.js');
+    const runtimeModule = import(new URL('_framework/dotnet.js', runtimeAssets));
+    const rendererModule = workerAssets ? import(new URL('renderWorkerRuntime.js', runtimeAssets)) : null;
+    let [{ dotnet }, renderer] = await Promise.all([runtimeModule, rendererModule]);
     let verifyRuntime;
-    if (workerPage) {
-        const { configureRenderWorker, verifyRenderWorkerRuntime } = await import('./renderWorkerRuntime.js');
-        verifyRuntime = verifyRenderWorkerRuntime;
-        const status = splash.querySelector('span');
-        const opening = status.textContent;
-        dotnet = configureRenderWorker(dotnet, (loaded, total) => {
-            if (total)
-                status.textContent = `${opening} (${loaded}/${total})`;
-        });
+    if (renderer) {
+        verifyRuntime = renderer.verifyRenderWorkerRuntime;
+        dotnet = renderer.configureRenderWorker(dotnet);
     }
 
     const runtime = await dotnet
@@ -167,7 +182,7 @@ async function start() {
         .withEnvironmentVariable('MONO_GC_PARAMS', 'nursery-size=16m')
         .withApplicationArgumentsFromQuery()
         .create();
-    if (workerPage) {
+    if (workerAssets) {
         clearTimeout(startupTimeout);
         if (workerFailed)
             return;
@@ -180,12 +195,12 @@ async function start() {
 
     // Avalonia's storage module resolves managed exports when it loads, so the runtime must exist.
     try {
-        configureFilePickerCancellation(await import('./_content/Avalonia.Browser/storage.js'));
+        configureFilePickerCancellation(await import(new URL('_content/Avalonia.Browser/storage.js', runtimeAssets)));
     } catch (error) {
         console.warn('[Lumi PWA] The attachment picker could not be prepared.', error);
     }
 
-    if (!workerPage && (workerFrameMode === '1' || workerFrameMode === 'clock' ||
+    if (!workerAssets && (workerFrameMode === '1' || workerFrameMode === 'clock' ||
         (workerFrameMode !== '0' && androidChromium))) {
         try {
             const { installWorkerFrames } = await import('./workerFrames.js');
@@ -201,13 +216,15 @@ async function start() {
 
     configureNativeTextInputs(
         notify(interop.SetNativeTextInputText),
-        workerPage ? interop.HandleNativeTextInputKeyAsync : interop.HandleNativeTextInputKey,
+        workerAssets ? interop.HandleNativeTextInputKeyAsync : interop.HandleNativeTextInputKey,
         notify(interop.SetNativeTextInputFocus),
         tryApplyAppUpdate);
 
-    await runtime.runMain(config.mainAssemblyName, [globalThis.location.href]);
-    if (workerPage && await canvas !== 'webgl2')
+    await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);
+    if (workerAssets && await canvas !== 'webgl2')
         throw new Error('The render worker requires WebGL 2.');
+    if (workerFailed)
+        return;
 
     // Only an explicitly instrumented fixture build exports this control channel.
     if (search.get('smoothness') === '1') {
@@ -227,6 +244,7 @@ async function start() {
     }
 
     configureAppLifecycle(notify(interop.SetApplicationActive));
+    configureAppBack(interop.RequestAppBack);
     const nativeInputIsSettled = () => !workerFailed && !hasPendingNativeInput();
     configureAppUpdates(
         async () => nativeInputIsSettled() && await interop.CanApplyAppUpdate() === true && nativeInputIsSettled(),
@@ -242,20 +260,32 @@ async function start() {
         setNetworkAvailable(false);
 
     configureViewportInsets(notify(interop.SetViewportInsets));
-    if (workerPage && !workerFailed) {
+    if (workerAssets && !workerFailed) {
         workerStarted = true;
         retryStartup = reloadWebApp;
-        delete document.documentElement.dataset.lumiRenderBoot;
-        splash.classList.add('splash-close');
-        // Don't compete with the first worker download by also precaching the copy-free runtime.
-        void checkAppUpdate();
+        let splashClosed = false;
+        const closeSplash = () => {
+            if (splashClosed)
+                return;
+            splashClosed = true;
+            delete document.documentElement.dataset.lumiRenderBoot;
+            splash.classList.add('splash-close');
+        };
+        if (!document.hidden && typeof window.requestAnimationFrame === 'function') {
+            window.requestAnimationFrame(() => window.requestAnimationFrame(closeSplash));
+            setTimeout(closeSplash, 250);
+        } else {
+            closeSplash();
+        }
     }
+    // Install updates after startup, not alongside the runtime the user is waiting for.
+    void checkAppUpdate();
 }
 
 try {
     await start();
 } catch (error) {
-    if (workerPage)
+    if (startupTimeout !== undefined)
         reportWorkerFailure(error);
     else
         showFatalError(error);

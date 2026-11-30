@@ -219,7 +219,7 @@ public sealed class ChatStyleScopeTests
     });
 
     [Fact]
-    public Task TheStartersRowKeepsItsStyles_NeverOutgrowsTheComposer_AndGathersTheRestIntoItsShelf() => WithWindow((window, chat) =>
+    public Task TheStartersRowKeepsItsStyles_NeverOutgrowsTheComposer_AndGathersTheRestIntoItsShelf() => WithWindowAsync(async (window, chat) =>
     {
         var model = Assert.IsType<ChatViewModel>(chat.DataContext);
         var launchpad = model.Launchpad;
@@ -303,7 +303,7 @@ public sealed class ChatStyleScopeTests
         {
             // The shelf fades out before it closes.
             shelf.IsOpen = false;
-            RenderUntil(window, () => shelfClosed > 0);
+            await RenderUntilAsync(window, () => shelfClosed > 0);
         }
 
         Assert.Equal(1, shelfClosed);
@@ -320,7 +320,7 @@ public sealed class ChatStyleScopeTests
     }, SeedStarters);
 
     [Fact]
-    public Task AStartersCard_OpensOnARightClickOrItsMore_ForALearnedOrAKeptStarter() => WithWindow((window, chat) =>
+    public Task AStartersCard_OpensOnARightClickOrItsMore_ForALearnedOrAKeptStarter() => WithWindowAsync(async (window, chat) =>
     {
         var model = Assert.IsType<ChatViewModel>(chat.DataContext);
         var launchpad = model.Launchpad;
@@ -345,7 +345,8 @@ public sealed class ChatStyleScopeTests
             Assert.False(chat.FindControl<TextBox>("LaunchpadStarterName")!.IsEffectivelyVisible);
             var cardContent = chat.FindControl<Control>("LaunchpadStarterCard")!;
             card.Hide();
-            RenderUntil(window, () => TopLevel.GetTopLevel(cardContent) is null);
+            await RenderUntilAsync(window, () => !cardContent.IsAttachedToVisualTree());
+            Assert.False(cardContent.IsAttachedToVisualTree());
             Assert.Null(launchpad.Editor.Target);
 
             // A kept one's ⋯ opens its card: its name, then what it starts with, the default model first.
@@ -379,7 +380,7 @@ public sealed class ChatStyleScopeTests
     }, SeedStarters);
 
     [Fact]
-    public Task TheNewStarterCard_IsTheStartersCard_OpenedFromThePlusAboveTheRowsEnd() => WithWindow((window, chat) =>
+    public Task TheNewStarterCard_IsTheStartersCard_OpenedFromThePlusAboveTheRowsEnd() => WithWindowAsync(async (window, chat) =>
     {
         var launchpad = Assert.IsType<ChatViewModel>(chat.DataContext).Launchpad;
         var row = chat.FindControl<StackPanel>("LaunchpadSetupRow")!;
@@ -388,7 +389,7 @@ public sealed class ChatStyleScopeTests
         Assert.True(plus.IsEffectivelyVisible);
         // The window focuses the composer a moment after it opens; that settles before the + is used, as it would for a user.
         var input = chat.GetVisualDescendants().OfType<TextBox>().First(static box => box.Name == "PART_Input");
-        RenderUntil(window, () => input.IsFocused);
+        await RenderUntilAsync(window, () => input.IsFocused);
         try
         {
             var point = Center(window, plus);
@@ -401,7 +402,7 @@ public sealed class ChatStyleScopeTests
             // A kept starter's form, its name first, with its place to choose and Add where Remove would be.
             var name = chat.FindControl<TextBox>("LaunchpadStarterName")!;
             Assert.True(name.IsEffectivelyVisible);
-            RenderUntil(window, () => name.IsFocused);
+            await RenderUntilAsync(window, () => name.IsFocused);
             Assert.True(name.IsFocused);
             Assert.Equal("", name.Text);
             Assert.Equal("Just chat", name.PlaceholderText);
@@ -423,7 +424,7 @@ public sealed class ChatStyleScopeTests
             Pump(window);
             var search = chat.FindControl<TextBox>("LaunchpadPlaceSearch")!;
             Assert.True(search.IsEffectivelyVisible);
-            RenderUntil(window, () => search.IsFocused);
+            await RenderUntilAsync(window, () => search.IsFocused);
             Assert.True(search.IsFocused);
             Assert.False(name.IsEffectivelyVisible);
             Assert.Equal(["Lumi"], launchpad.Editor.PlaceProjects.Select(static item => item.Title));
@@ -604,20 +605,40 @@ public sealed class ChatStyleScopeTests
     [InlineData("HeaderGitChangesButton")]
     [InlineData("ComposerGitChangesButton")]
     [InlineData("GitMenu")]
-    public Task GitStatsKeepTheirColorsOutsideTheTranscript(string surface) => WithWindow((window, chat) =>
+    public Task GitStatsKeepTheirColorsOutsideTheTranscript(string surface) => WithWindowAsync(async (window, chat) =>
     {
         if (surface != "GitMenu")
         {
             if (surface == "ComposerGitChangesButton")
             {
-                chat.FindControl<Border>("ComposerGitChip")!.IsVisible = true;
-                chat.FindControl<StrataChatComposer>("Composer")!.ProjectName = "Project";
+                var vm = Assert.IsType<ChatViewModel>(chat.DataContext);
+                vm.SelectedProjectName = "Project";
+                vm.IsCodingProject = true;
+                vm.GitChangedFileCount = 1;
+                vm.GitChangedFiles.Add(new(new GitFileChange
+                {
+                    RelativePath = "fixture.cs",
+                    FullPath = Path.Combine(Path.GetTempPath(), "fixture.cs"),
+                    Kind = GitChangeKind.Modified,
+                    StatusCode = "M",
+                    RepoRoot = Path.GetTempPath(),
+                    RepoRelativePath = "fixture.cs",
+                    LinesAdded = 3,
+                    LinesRemoved = 1,
+                    HasLineStatistics = true,
+                }));
                 Pump(window);
             }
             var button = chat.FindControl<Button>(surface)!;
             button.ApplyTemplate();
             Pump(window);
-            AssertStats(Assert.IsType<Panel>(button.Content));
+            var isComposer = surface == "ComposerGitChangesButton";
+            if (isComposer)
+            {
+                await RenderUntilAsync(window, () => TopLevel.GetTopLevel(button) == window);
+                Assert.Same(window, TopLevel.GetTopLevel(button));
+            }
+            AssertStats(Assert.IsType<Panel>(button.Content), expectVisible: isComposer);
             return;
         }
 
@@ -633,16 +654,21 @@ public sealed class ChatStyleScopeTests
         Pump(window);
         AssertStats(menu);
 
-        void AssertStats(Control root)
+        void AssertStats(Control root, bool expectVisible = false)
         {
             var added = root.GetVisualDescendants().OfType<TextBlock>()
                 .Single(control => control.Classes.Contains("diff-added"));
             var removed = root.GetVisualDescendants().OfType<TextBlock>()
                 .Single(control => control.Classes.Contains("diff-removed"));
+            if (expectVisible)
+            {
+                Assert.True(added.IsEffectivelyVisible);
+                Assert.True(removed.IsEffectivelyVisible);
+            }
             AssertBrush(chat, "Brush.SuccessDefault", added.Foreground);
             AssertBrush(chat, "Brush.DangerDefault", removed.Foreground);
         }
-    });
+    }, data => data.Projects.Add(new Project { Name = "Project" }));
 
     [Fact]
     public Task WorkspaceHeaderAndSidebarStyles_StayWithTheirNamedOwners() => WithWindow((window, chat) =>
@@ -676,10 +702,17 @@ public sealed class ChatStyleScopeTests
         Assert.True(double.IsNaN(foreignWsButton.Width));
     }, data => data.ChatTags.Add(new ChatTag { Name = "Work" }));
 
-    private static async Task WithWindow(Action<MainWindow, ChatView> check, Action<AppData>? seed = null)
+    private static Task WithWindow(Action<MainWindow, ChatView> check, Action<AppData>? seed = null) =>
+        WithWindowAsync((window, chat) =>
+        {
+            check(window, chat);
+            return Task.CompletedTask;
+        }, seed);
+
+    private static async Task WithWindowAsync(Func<MainWindow, ChatView, Task> check, Action<AppData>? seed = null)
     {
         using var session = HeadlessTestSession.Start();
-        await session.Dispatch(() =>
+        await session.Dispatch(async () =>
         {
             Loc.Load("en");
             var settings = new UserSettings
@@ -696,7 +729,7 @@ public sealed class ChatStyleScopeTests
             try
             {
                 Pump(window);
-                check(window, window.GetVisualDescendants().OfType<ChatView>().Single());
+                await check(window, window.GetVisualDescendants().OfType<ChatView>().Single());
             }
             finally { window.Close(); }
         }, CancellationToken.None);
@@ -709,15 +742,15 @@ public sealed class ChatStyleScopeTests
             Assert.IsAssignableFrom<ISolidColorBrush>(actual).Color);
     }
 
-    /// <summary>Renders frames, so animations (a popup's fade-out, say) run, until <paramref name="done"/> or three seconds.</summary>
-    private static void RenderUntil(Window window, Func<bool> done)
+    private static async Task RenderUntilAsync(Window window, Func<bool> done)
     {
         var deadline = DateTime.UtcNow.AddSeconds(3);
         while (!done() && DateTime.UtcNow < deadline)
         {
-            Thread.Sleep(16);
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             Pump(window);
+            using (window.CaptureRenderedFrame()) { }
+            // Yield to the dispatcher so the popup's close timer can run.
+            await Task.Delay(16);
         }
     }
 

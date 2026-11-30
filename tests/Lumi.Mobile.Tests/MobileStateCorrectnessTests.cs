@@ -2954,7 +2954,8 @@ public sealed class MobileStateCorrectnessTests
             {
                 Projects = [new RemoteProject { Id = Guid.NewGuid(), Name = "Remaining project" }]
             },
-            true
+            true, // reconcileSelections
+            false // catalogOnly
         ]);
 
         Assert.Null(shell.ActiveProject);

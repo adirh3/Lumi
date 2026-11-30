@@ -1,6 +1,6 @@
 :root {
   color-scheme: light dark;
-  background: #f7f7fa;
+  background: #f5f5f7;
   overscroll-behavior: none;
 }
 
@@ -163,39 +163,122 @@ body {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 12px;
+  gap: 8px;
   color: #17171d;
-  background: #f7f7fa;
-  font: 500 18px system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #f5f5f7;
+  font: 600 22px/1.2 "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing: -0.02em;
+  opacity: 1;
+  transition: opacity 180ms ease-out, visibility 0s linear 0s;
+}
+
+.lumi-splash-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+  margin-bottom: 10px;
+}
+
+.lumi-splash-mark::before {
+  content: "";
+  position: absolute;
+  inset: -44px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 38% 42%, rgb(93 92 242 / 24%), transparent 56%),
+    radial-gradient(circle at 64% 36%, rgb(156 88 245 / 22%), transparent 54%),
+    radial-gradient(circle at 52% 66%, rgb(216 77 232 / 16%), transparent 52%);
+  filter: blur(18px);
+  pointer-events: none;
+  animation: lumi-glow-breathe 3.6s ease-in-out infinite alternate;
 }
 
 .lumi-splash img {
-  width: 72px;
-  height: 72px;
-  border-radius: 20px;
+  position: relative;
+  width: 80px;
+  height: 80px;
+  filter: drop-shadow(0 12px 24px rgb(43 20 132 / 26%));
+}
+
+.lumi-splash-line {
+  position: relative;
+  width: 120px;
+  height: 2px;
+  margin-top: 10px;
+  border-radius: 1px;
+  overflow: hidden;
+  background: rgb(156 88 245 / 24%);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent);
+}
+
+.lumi-splash-line::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 44px;
+  background: linear-gradient(90deg, transparent, #9c58f5, transparent);
+  animation: lumi-line-sweep 1.5s ease-in-out infinite;
+}
+
+.lumi-splash:has(button:not([hidden])) .lumi-splash-line {
+  display: none;
+}
+
+@keyframes lumi-glow-breathe {
+  from { opacity: 0.72; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1.05); }
+}
+
+@keyframes lumi-line-sweep {
+  from { transform: translateX(-44px); }
+  to { transform: translateX(120px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lumi-splash {
+    transition: none;
+  }
+
+  .lumi-splash-mark::before,
+  .lumi-splash-line::after {
+    animation: none;
+  }
+
+  .lumi-splash-line::after {
+    left: 38px;
+  }
 }
 
 .lumi-splash span {
   color: #777784;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
   max-width: min(80vw, 480px);
   text-align: center;
   overflow-wrap: anywhere;
 }
 
 .lumi-splash button {
+  margin-top: 8px;
   min-height: 44px;
   padding: 10px 22px;
   border: 0;
   border-radius: 999px;
   background: #6750e8;
   color: white;
-  font: 600 16px system-ui, sans-serif;
+  font: 600 16px "Inter", system-ui, sans-serif;
   cursor: pointer;
 }
 
 .lumi-splash.splash-close {
-  display: none;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 180ms ease-out, visibility 0s linear 180ms;
 }
 
 .lumi-startup-fallback {
@@ -203,7 +286,8 @@ body {
   animation: lumi-startup-fallback 0s 15s backwards;
 }
 
-.lumi-splash button:not([hidden]) + .lumi-startup-fallback {
+.lumi-splash button:not([hidden]) + .lumi-startup-fallback,
+:root[data-lumi-boot-active="true"] .lumi-startup-fallback {
   display: none;
 }
 
@@ -236,7 +320,7 @@ body {
   padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
     max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
   color: #17171d;
-  background: #f7f7fa;
+  background: #f5f5f7;
   font: 400 16px/1.5 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   text-align: center;
 }
@@ -281,7 +365,7 @@ body {
   .lumi-splash,
   .lumi-recovery {
     color: #f5f5f7;
-    background: #111114;
+    background: #18181b;
   }
 
   .lumi-splash span {
@@ -290,15 +374,35 @@ body {
 }
 
 :root[data-lumi-theme="light"],
-:root[data-lumi-theme="light"] .lumi-splash {
+:root[data-lumi-theme="light"] .lumi-splash,
+:root[data-lumi-theme="light"] .lumi-recovery {
   color: #17171d;
-  background: #f7f7fa;
+  background: #f5f5f7;
 }
 
 :root[data-lumi-theme="dark"],
-:root[data-lumi-theme="dark"] .lumi-splash {
+:root[data-lumi-theme="dark"] .lumi-splash,
+:root[data-lumi-theme="dark"] .lumi-recovery {
   color: #f5f5f7;
-  background: #111114;
+  background: #18181b;
+}
+
+:root[data-lumi-theme="dark"] .lumi-splash-line {
+  background: rgb(255 255 255 / 14%);
+}
+
+:root[data-lumi-theme="dark"] .lumi-splash-line::after {
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 88%), transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-lumi-theme="light"]) .lumi-splash-line {
+    background: rgb(255 255 255 / 14%);
+  }
+
+  :root:not([data-lumi-theme="light"]) .lumi-splash-line::after {
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 88%), transparent);
+  }
 }
 
 :root[data-lumi-theme="light"] .lumi-splash span {

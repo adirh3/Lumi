@@ -1,4 +1,5 @@
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -52,13 +53,105 @@ public sealed class CopilotAuthenticationTests
         Assert.True(settings.IsAuthenticated);
         Assert.Equal("octocat", settings.GitHubLogin);
 
-        settings.QuotaDisplayText = "50% remaining";
+        settings.EasyConnect.GitHubUsage = new CopilotAccountUsage(50, 100, 50, DateTimeOffset.UtcNow);
         login.GitHubLogin = "";
         login.IsAuthenticated = false;
         Assert.False(settings.IsAuthenticated);
         Assert.Empty(settings.GitHubLogin);
-        Assert.Null(settings.QuotaDisplayText);
+        Assert.Null(settings.EasyConnect.GitHubUsage);
     }
+
+    [Fact]
+    public void CopilotAllowanceSkipsUnlimitedChatAndCompletionsBuckets()
+    {
+        var quota = new AccountGetQuotaResult
+        {
+            QuotaSnapshots = new Dictionary<string, AccountQuotaSnapshot>
+            {
+                ["chat"] = Snapshot(100, 0, unlimited: true),
+                ["completions"] = Snapshot(100, 0, unlimited: true),
+                ["premium_interactions"] = Snapshot(37.8, 1_000_000, unlimited: false, used: 621_617),
+            }
+        };
+
+        var usage = Assert.IsType<CopilotAccountUsage>(CopilotAccountUsage.FromQuota(quota));
+        Assert.Equal(62.2, usage.UsedPercent, 1);
+        Assert.Equal(621_617, usage.Used);
+        Assert.Equal(1_000_000, usage.Total);
+
+        quota.QuotaSnapshots.Remove("premium_interactions");
+        Assert.Null(CopilotAccountUsage.FromQuota(quota));
+    }
+
+    [Fact]
+    public void CopilotFreeUsesTheMeteredChatAllowanceWithoutAPremiumBucket()
+    {
+        var quota = new AccountGetQuotaResult
+        {
+            QuotaSnapshots = new Dictionary<string, AccountQuotaSnapshot>
+            {
+                ["chat"] = Snapshot(80, 300, unlimited: false, used: 60),
+                ["completions"] = Snapshot(100, 0, unlimited: true),
+            }
+        };
+
+        var free = Assert.IsType<CopilotAccountUsage>(CopilotAccountUsage.FromQuota(quota));
+        Assert.Equal((60L, 300L, 20d), (free.Used, free.Total, free.UsedPercent));
+
+        quota.QuotaSnapshots["premium_interactions"] = Snapshot(90, 1_000, unlimited: false, used: 100);
+        var premium = Assert.IsType<CopilotAccountUsage>(CopilotAccountUsage.FromQuota(quota));
+        Assert.Equal(1_000, premium.Total);
+    }
+
+    [Theory]
+    [InlineData(0, 100, false, 100d)]
+    [InlineData(100, 100, false, 0d)]
+    [InlineData(100, 0, false, null)]
+    [InlineData(100, 100, true, null)]
+    [InlineData(double.NaN, 100, false, null)]
+    public void CopilotAllowanceDistinguishesRealExtremesFromUnavailable(
+        double remaining, long entitlement, bool unlimited, double? expectedUsed)
+    {
+        var quota = new AccountGetQuotaResult
+        {
+            QuotaSnapshots = new Dictionary<string, AccountQuotaSnapshot>
+            {
+                ["premium_interactions"] = Snapshot(remaining, entitlement, unlimited),
+            }
+        };
+
+        Assert.Equal(expectedUsed, CopilotAccountUsage.FromQuota(quota)?.UsedPercent);
+    }
+
+    [Theory]
+    [InlineData("2026-11-29T20:45:00+02:00", "2026-12-01T00:00:00Z")]
+    [InlineData("2027-01-01T01:00:00+02:00", "2027-01-01T00:00:00Z")]
+    [InlineData("2027-01-01T02:00:00+02:00", "2027-02-01T00:00:00Z")]
+    public void CopilotAllowanceResetsAtTheNextUtcMonthInsteadOfTheObservationDate(
+        string observedAt, string expectedReset)
+    {
+        var now = DateTimeOffset.Parse(observedAt, System.Globalization.CultureInfo.InvariantCulture);
+        var snapshot = Snapshot(40, 100, unlimited: false, used: 60);
+        snapshot.ResetDate = now.AddSeconds(1);
+        var quota = new AccountGetQuotaResult
+        {
+            QuotaSnapshots = new Dictionary<string, AccountQuotaSnapshot> { ["premium_interactions"] = snapshot }
+        };
+
+        var usage = Assert.IsType<CopilotAccountUsage>(CopilotAccountUsage.FromQuota(quota, now));
+        Assert.Equal(DateTimeOffset.Parse(expectedReset, System.Globalization.CultureInfo.InvariantCulture), usage.ResetDate);
+        Assert.Equal(TimeSpan.Zero, usage.ResetDate.Offset);
+    }
+
+    private static AccountQuotaSnapshot Snapshot(double remaining, long entitlement, bool unlimited, long used = 0) => new()
+    {
+        RemainingPercentage = remaining,
+        EntitlementRequests = entitlement,
+        IsUnlimitedEntitlement = unlimited,
+        UsedRequests = used,
+        Overage = 0,
+        OverageAllowedWithExhaustedQuota = false,
+    };
 
     [Fact]
     public void ParseStoredCopilotIdentity_SupportsCliConfigCommentsAndCamelCaseKey()
