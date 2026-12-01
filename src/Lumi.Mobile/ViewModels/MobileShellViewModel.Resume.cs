@@ -30,6 +30,7 @@ public sealed partial class MobileShellViewModel
             Chat.Reset(saved.ChatId, Strings.Get(saved.ChatId == Guid.Empty ? "NewChat" : "Chat"),
                 isLoading: saved.ChatId != Guid.Empty);
             Chat.PromptText = saved.Draft ?? "";
+            Chat.RestoreQueuedEdits(saved.QueuedEdits);
             ChatList.SelectedChatId = saved.ChatId;
             SearchChatList.SelectedChatId = saved.ChatId;
             if (saved.ChatId != Guid.Empty && saved.Position is { EndMessageIndex: > 0, Offset: >= 0 } position
@@ -110,7 +111,8 @@ public sealed partial class MobileShellViewModel
 
         var state = new MobileResumeState(
             Page == MobilePage.Search ? MobilePage.Chat : Page, Library.Scope, SettingsSection,
-            Page == MobilePage.Search || IsDrawerOpen, Chat.ChatId, Chat.PromptText, _resumePosition);
+            Page == MobilePage.Search || IsDrawerOpen, Chat.ChatId, Chat.PromptText, _resumePosition,
+            Chat.CaptureQueuedEdits());
         if (state != _savedResume && store.SaveResume(_settings.Token, state))
             _savedResume = state;
     }

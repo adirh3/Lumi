@@ -65,6 +65,16 @@ public sealed class RemoteChatStatus
     public bool IsAwaitingInput { get; set; }
     /// <summary>Remains true after the main assistant is ready until all session work finishes.</summary>
     public bool IsSessionActive { get; set; }
+    /// <summary>Whether this host accepts the mobile queue action.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SupportsQueuedSends { get; set; }
+    /// <summary>
+    /// The queued messages, oldest first, which the phone can steer now, edit or remove by id
+    /// (<see cref="RemoteProtocol.Actions.SteerQueuedMessage"/>, <see cref="RemoteProtocol.Actions.GetQueuedMessage"/>,
+    /// <see cref="RemoteProtocol.Actions.RemoveQueuedMessage"/>). Null when nothing is queued.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteQueuedMessage>? QueuedMessages { get; set; }
     /// <summary>Desktop-owned read state. Null when connected to a host predating read-state status.</summary>
     public bool? HasUnreadMessages { get; set; }
     /// <summary>An explicit mobile mark that a background transcript refresh must not acknowledge.</summary>
@@ -135,6 +145,33 @@ public enum RemoteModelSwitchState
     NextMessage,
     Switching,
     Applied
+}
+
+/// <summary>A message the desktop holds to send once the current reply finishes.</summary>
+public sealed class RemoteQueuedMessage
+{
+    public Guid Id { get; set; }
+
+    /// <summary>The message on one line, without the files attached to it.</summary>
+    public string Text { get; set; } = "";
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int AttachmentCount { get; set; }
+
+    /// <summary>
+    /// The phone's composer can take the whole message back to change it. False for a message
+    /// that carries what the phone's composer cannot, such as a reply to another message or a strategy.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanEdit { get; set; }
+
+    /// <summary>
+    /// Steer now can send it into the running reply. False for a message with a strategy, which
+    /// waits for the reply to finish, as on the PC, and while the PC's window holding the queue shows
+    /// another chat, since the PC steers only the chat it shows.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanSteerNow { get; set; }
 }
 
 /// <summary>Orders agent snapshots across live status, transcript reads and command replies.</summary>
