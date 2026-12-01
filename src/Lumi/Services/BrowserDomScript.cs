@@ -18,12 +18,25 @@ internal static class BrowserDomScript
         var scope = Interlocked.Increment(ref _nextScope);
         if (scope > MaxScope)
             throw new InvalidOperationException("Browser element reference scopes exhausted.");
-        return "(() => {\nconst scope = " + scope + ";\nconst operation = " + Quote(operation) +
+        return "(() => {\n" + WellFormedFunction + "\nreturn wellFormed((() => {\nconst scope = " + scope +
+            ";\nconst operation = " + Quote(operation) +
             ";\nconst target = " + Quote(target ?? "") +
             ";\nconst value = " + Quote(value ?? "") +
             ";\nconst limit = " + Math.Clamp(limit, 1, 50) +
-            ";\nconst preferDialog = " + (preferDialog ? "true" : "false") + ";\n" + Body + "\n})()";
+            ";\nconst preferDialog = " + (preferDialog ? "true" : "false") + ";\n" + Body + "\n})());\n})()";
     }
+
+    // WebView2 never answers a script (or a DevTools Runtime.evaluate) whose result holds a lone UTF-16
+    // surrogate: the call stays pending forever while the page keeps running. Page text is truncated
+    // with slice(), which can cut an emoji in half, so every result is made well-formed first.
+    internal const string WellFormedFunction = """
+        const wellFormed = value => typeof value === 'string'
+            ? value.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+            : Array.isArray(value) ? value.map(wellFormed)
+            : value && typeof value === 'object'
+                ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, wellFormed(item)]))
+                : value;
+        """;
 
     private static string Quote(string value) => "\"" + JavaScriptEncoder.Default.Encode(value) + "\"";
 
