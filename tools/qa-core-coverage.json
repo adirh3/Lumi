@@ -124,6 +124,7 @@
     "Lumi.Tests.ContextCuratorTests.UpdateNowReviewsUpToTheMomentAndOnlyWhenTurnedOn",
     "Lumi.Tests.CopilotCliDownloadTests.ChecksumMismatchNeverRetriesOrPublishesUnverifiedBytes",
     "Lumi.Tests.CopilotCliDownloadTests.ConnectionFailuresRetryWithoutAnHttpResponse",
+    "Lumi.Tests.CopilotCliDownloadTests.ExpiredSignedRedirectRetriesWithAFreshReleaseUrl",
     "Lumi.Tests.CopilotCliDownloadTests.PermanentHttpFailureDoesNotRetryOrCreateAnAsset",
     "Lumi.Tests.CopilotCliDownloadTests.TheOriginalDownloadDeadlineIncludesRetryBackoff",
     "Lumi.Tests.CopilotCliDownloadTests.TransientFailuresStopAfterThreeAttemptsAndLeaveNoAsset",

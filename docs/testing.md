@@ -458,9 +458,11 @@ Any failed suite still fails the required **Validate** check.
 
 Builds make at most three attempts to download the official Copilot CLI within
 the original download deadline. Connection failures, HTTP 408/429 and 5xx
-responses are retried with logged backoff; permanent HTTP errors and checksum
-failures still fail immediately. Loopback tests exercise the real build task,
-its request counts, deadline, cleanup and checked bytes as part of CoreQA.
+responses are retried with logged backoff. GitHub's HTTP 618 (`jwt:expired`)
+also retries, using a fresh release URL to avoid replaying a cached signed
+redirect. Other permanent HTTP errors and checksum failures fail immediately.
+Loopback tests exercise the real build task, including stale redirects, request
+counts, deadline, cleanup and checked bytes, as part of CoreQA.
 Tests and headed UI actions themselves are never retried to obtain a pass.
 Scroll-position regressions settle the chat-open reveal before capturing their
 baseline, rather than relaxing their viewport-preservation assertions.
@@ -484,8 +486,10 @@ deliberately separate from the PR **Validate** dependency graph: a graphics
 runner problem or a broad QA finding is reported, not hidden with
 `continue-on-error`, and does not unnecessarily block an unrelated merge.
 
-Both workflows publish evidence and the QA runner writes an Actions job
-summary. UI artifacts explicitly omit the isolated profile directory.
+Both workflows publish desktop QA evidence after a successful build, even if a
+test fails. A failed build skips test artifact uploads because no tests ran.
+The QA runner writes an Actions job summary, and UI artifacts explicitly omit
+the isolated profile directory.
 
 The **Release** workflow calls this same Extended UI QA workflow at the release
 commit, in parallel with the PWA and Android builds. All six native targets
