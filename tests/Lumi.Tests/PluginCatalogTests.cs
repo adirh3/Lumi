@@ -680,6 +680,9 @@ internal sealed class PluginCatalogRpc : IDisposable
 
     /// <summary>Whether the runtime lists the plugin as on; asking it to enable the plugin turns it on.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>Whether the runtime lists the plugin at all, even after installing it.</summary>
+    public bool Listed { get; set; } = true;
     public List<string> Calls { get; } = [];
 
     /// <summary>What the runtime does when asked to add a marketplace, before it answers.</summary>
@@ -767,13 +770,28 @@ internal sealed class PluginCatalogRpc : IDisposable
         public List<string> Names { get; set; } = [];
     }
 
+    [JsonRpcMethod("plugins.install", UseSingleObjectParameterDeserialization = true)]
+    public object Install(PluginSource request)
+    {
+        Calls.Add("install " + request.Source);
+        return new { skillsInstalled = 0 };
+    }
+
+    public sealed class PluginSource
+    {
+        public string Source { get; set; } = "";
+    }
+
     [JsonRpcMethod("plugins.list")]
     public object List()
     {
         Calls.Add("list");
         if (FailList)
             throw new InvalidOperationException("The installed plugin list is unavailable.");
-        return new { plugins = new[] { new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled } } };
+        object[] plugins = Listed
+            ? [new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled }]
+            : [];
+        return new { plugins };
     }
 
     public void Dispose()
