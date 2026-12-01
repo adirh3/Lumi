@@ -1623,6 +1623,7 @@ public sealed class ChatViewScrollBehaviorTests
             // Picking the question builds its exchange, opens the "worked for" row that folds it, and lands its
             // card on the reading line, glowing.
             var inFlight = typeof(ChatView).GetField("_userNavInFlight", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var flash = typeof(ChatView).GetField("_replyFlashMessage", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var markPoint = new Point(stripX, origin.Y + rail.GetMarkY(question));
             window.MouseMove(markPoint);
             await PumpAsync();
@@ -1632,13 +1633,18 @@ public sealed class ChatViewScrollBehaviorTests
             Assert.Equal("Question", rail.GetVisualDescendants().OfType<TextBlock>().Single(static text => text.Name == "PART_PreviewLabel").Text);
             window.MouseDown(markPoint, MouseButton.Left);
             window.MouseUp(markPoint, MouseButton.Left);
+            await WaitUntilAsync(() => flash.GetValue(view) is StrataQuestionCard, 10_000);
+            var flashedCard = Assert.IsType<StrataQuestionCard>(flash.GetValue(view));
+            Assert.Equal(question.Text, flashedCard.Question);
+            Assert.Contains("reply-flash", flashedCard.Classes);
+
             await WaitUntilAsync(() => !(bool)inFlight.GetValue(view)!, 10_000);
             await SettleAsync(viewModel);
 
             var card = view.FindControl<TranscriptItemsControl>("Transcript")!.ItemsPanelRoot!
                 .GetVisualDescendants().OfType<StrataQuestionCard>()
                 .Single(static control => control.Question == "Which color should the header be?");
-            Assert.Contains("reply-flash", card.Classes);
+            Assert.Same(flashedCard, card);
             Assert.Contains(viewModel.TranscriptTurns.SelectMany(static turn => turn.Items).OfType<TurnSummaryItem>(),
                 static summary => summary.IsExpanded && summary.InnerItems.OfType<QuestionItem>().Any());
             Assert.InRange(card.TranslatePoint(default, scrollViewer)!.Value.Y, shell.ReadingLineInset - 8, shell.ReadingLineInset + 8);
