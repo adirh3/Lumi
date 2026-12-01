@@ -372,8 +372,7 @@ public sealed partial class DiscoverViewModel
         try
         {
             var outcome = await _plugins.InstallAsync(listing, CancellationToken.None);
-            var installation = outcome.Plugin
-                               ?? new PluginInstallation(listing.Name, listing.Marketplace, listing.Version, true, null, false);
+            var installation = outcome.Plugin ?? throw new InvalidOperationException(Loc.Setup_NotConfirmed);
             _installed.RemoveAll(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == card.Key);
             _installed.Add(installation);
             card.Installation = installation;

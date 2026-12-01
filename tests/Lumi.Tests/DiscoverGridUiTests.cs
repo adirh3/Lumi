@@ -142,6 +142,33 @@ public sealed class DiscoverGridUiTests
     }
 
     [Fact]
+    public async Task PluginDetail_AnInstallCopilotDoesNotConfirm_ShowsTheError_NotInstalled()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc { Listed = false };
+            var vm = PluginGallery(fixture, rpc);
+            var card = DiscoverCard.ForPlugin(Plugin("private-plugin", "Fixture") with { Marketplace = "private-plugin" }, _ => { });
+            vm.OpenCard = card;
+            Assert.True(vm.CanAdd);
+
+            await vm.AddCommand.ExecuteAsync(null);
+
+            Assert.Equal(["install private-plugin@private-plugin", "list"], rpc.Calls);
+            Assert.Equal(string.Format(Loc.Discover_AddFailed, Loc.Setup_NotConfirmed), vm.ActionError);
+            Assert.Null(card.Installation);
+            Assert.False(card.IsAdded);
+            Assert.False(vm.IsDetailAdded);
+            Assert.True(vm.CanAdd);
+            Assert.False(vm.HasResult);
+            Assert.Null(vm.Toast);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PluginRefreshFailure_IsVisibleInEveryGalleryFilter()
     {
         using var session = HeadlessTestSession.Start();
