@@ -961,8 +961,9 @@ to remove it before sending.
 Autopilot and Parallel can be used together. Research runs on its own and requires a GitHub Copilot
 model. Chips stay with their own draft when you switch chats and apply to just the message you send.
 If a reply is already running, a message with a chip can't steer it. Desktop queues the draft;
-on mobile, the send button becomes **Stop & send** to start a fresh turn. You can still stop the
-running session and keep the draft from the mobile send menu.
+on mobile, the send button becomes **Stop & send** to start a fresh turn, and **Add to queue** in
+its menu queues the draft as the desktop does. You can still stop the running session and keep
+the draft from the mobile send menu.
 
 While Lumi is replying, **Enter** steers the message into the running reply. **Ctrl+Enter**
 (**Cmd+Enter** on macOS; **Ctrl+Shift+Enter** when Ctrl+Enter is the send key) queues it
@@ -1083,13 +1084,26 @@ choice is independent of the desktop's send-key setting.
 
 While Lumi is replying, tap the arrow with a draft to steer the reply. Press and hold the
 arrow instead (or right-click it with a mouse) for a menu that opens from it, above your draft:
-**Send to steer**, **Stop & send** and **Stop session**. While a starter still
+**Send to steer**, **Add to queue**, **Stop & send** and **Stop session**. While a starter still
 has blanks, the arrow moves to the next blank and the menu waits until they're filled in; Back
-closes it. **Stop & send** interrupts the current work and sends the draft as a fresh turn.
+closes it. **Add to queue** puts the draft in the PC's queue, to be sent as the next turn after the
+current reply, just as queuing it on the PC does. Queued messages appear above the phone's composer,
+oldest first, with **Steer now**, **Edit** and **Remove**, as on the PC. **Edit** first copies the
+whole message to the phone, then has the PC take it out of the queue and returns it ahead of any
+current draft. Until the PC confirms it took the message out, its row keeps the copy: if the answer
+is lost, or the request doesn't reach the PC (say, the tunnel asks you to sign in again), tap **Edit**
+again, even after switching chats or signing in again in the web app. A message the PC has already sent
+stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply or chat
+references added on the PC, or one with a strategy, which the phone's composer cannot take back
+whole. A message with a strategy has no **Steer now** either: it waits for the reply, as on the PC.
+**Steer now** also shows only while the chat is open on the PC, since the PC steers only the chat it
+shows. If the PC turns down a queued message
+(say, the chat was just paused), it returns to the composer ahead of anything you typed since,
+with its files. **Stop & send** interrupts the current work and sends the draft as a fresh turn.
 **Stop session** stops the work and keeps the draft; with no draft, the square in the composer
 does the same. If a steered message is still waiting to take effect, **Send now** beside it
-interrupts the current turn and sends that same message as a fresh turn.
-**Send now** requires an updated Lumi desktop.
+interrupts the current turn and sends that same message as a fresh turn. **Send now**, queuing and
+the queue controls require an updated Lumi desktop; older PCs keep the send actions they support.
 
 After a reply, Lumi's suggested replies from your PC sit as a row of pills on the composer; swipe
 sideways for more. Tap one to send it as it reads, just as clicking a suggestion does on the desktop,
