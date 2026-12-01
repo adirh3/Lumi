@@ -35,6 +35,24 @@ public sealed class CopilotCliDownloadTests : IDisposable
         Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
     }
 
+    [Fact]
+    public void ExpiredSignedRedirectRetriesWithAFreshReleaseUrl()
+    {
+        using var assets = new DownloadServer(Asset, (target, _) =>
+            (target == "/asset?token=fresh" ? 200 : 618, null));
+        using var release = new DownloadServer([], (target, _) =>
+            (302, assets.Url + (target == "/asset" ? "?token=expired" : "?token=fresh")));
+        var destination = Path.Combine(_directory, "copilot");
+
+        CreateTask().Download(release.Url, destination, Hash(Asset));
+
+        Assert.Equal(2, release.Requests);
+        Assert.Equal(2, assets.Requests);
+        Assert.Equal(Asset, File.ReadAllBytes(destination));
+        Assert.Single(_engine.Warnings);
+        Assert.Empty(Directory.GetFiles(_directory, "*.tmp"));
+    }
+
     [Theory]
     [InlineData(400)]
     [InlineData(401)]
@@ -138,16 +156,19 @@ public sealed class CopilotCliDownloadTests : IDisposable
         private int _requests;
 
         internal DownloadServer(byte[] content, params int[] statuses)
+            : this(content, (_, request) => (statuses[Math.Min(request - 1, statuses.Length - 1)], null)) { }
+
+        internal DownloadServer(byte[] content, Func<string, int, (int Status, string? Location)> respond)
         {
             _listener.Start();
             Url = $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}/asset";
-            _serve = ServeAsync(content, statuses);
+            _serve = ServeAsync(content, respond);
         }
 
         internal string Url { get; }
         internal int Requests => Volatile.Read(ref _requests);
 
-        private async Task ServeAsync(byte[] content, int[] statuses)
+        private async Task ServeAsync(byte[] content, Func<string, int, (int Status, string? Location)> respond)
         {
             try
             {
@@ -156,16 +177,20 @@ public sealed class CopilotCliDownloadTests : IDisposable
                     using var client = await _listener.AcceptTcpClientAsync(_stop.Token);
                     using var stream = client.GetStream();
                     using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+                    var requestLine = await reader.ReadLineAsync(_stop.Token);
+                    if (string.IsNullOrEmpty(requestLine))
+                        continue;
                     while (!string.IsNullOrEmpty(await reader.ReadLineAsync(_stop.Token))) { }
                     var request = Interlocked.Increment(ref _requests);
-                    var status = statuses[Math.Min(request - 1, statuses.Length - 1)];
+                    var (status, location) = respond(requestLine.Split(' ')[1], request);
                     if (status == ResetConnection)
                     {
                         client.Client.LingerState = new LingerOption(true, 0);
                         continue;
                     }
+                    var redirect = location is null ? "" : $"Location: {location}\r\n";
                     var header = Encoding.ASCII.GetBytes(
-                        $"HTTP/1.1 {status} Fixture\r\nContent-Length: {content.Length}\r\nConnection: close\r\n\r\n");
+                        $"HTTP/1.1 {status} Fixture\r\n{redirect}Content-Length: {content.Length}\r\nConnection: close\r\n\r\n");
                     await stream.WriteAsync(header, _stop.Token);
                     await stream.WriteAsync(content, _stop.Token);
                 }

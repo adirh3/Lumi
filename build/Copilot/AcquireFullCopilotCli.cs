@@ -18,6 +18,8 @@ namespace Lumi.Build
     // and Unix mode APIs are reflected so the build needs no extra package or tool.
     public sealed class AcquireFullCopilotCli : Microsoft.Build.Utilities.Task
     {
+        private const int GitHubExpiredAssetToken = 618;
+
         [Required] public string Version { get; set; } = "";
         [Required] public string AssetName { get; set; } = "";
         [Required] public string ArchiveSha256 { get; set; } = "";
@@ -115,6 +117,7 @@ namespace Lumi.Build
             using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(DownloadTimeoutSeconds)))
             using (var http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan })
             {
+                var refreshReleaseRedirect = false;
                 for (var attempt = 1; ; attempt++)
                 {
                     var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -122,7 +125,9 @@ namespace Lumi.Build
                     try
                     {
                         Log.LogMessage(MessageImportance.High, "Downloading official Copilot CLI asset ({0}/3): {1}", attempt, url);
-                        using (var response = http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, deadline.Token).GetAwaiter().GetResult())
+                        // Request the original release asset with a fresh cache key, not the expired signed URL.
+                        var requestUrl = refreshReleaseRedirect ? url + "?lumi_retry=" + Guid.NewGuid().ToString("N") : url;
+                        using (var response = http.GetAsync(requestUrl, HttpCompletionOption.ResponseHeadersRead, deadline.Token).GetAwaiter().GetResult())
                         {
                             status = (int)response.StatusCode;
                             response.EnsureSuccessStatusCode();
@@ -136,10 +141,12 @@ namespace Lumi.Build
                         return;
                     }
                     catch (HttpRequestException error) when (attempt < 3 && !deadline.IsCancellationRequested
-                        && (status == null || status == 408 || status == 429 || status >= 500 && status <= 599))
+                        && (status == null || status == 408 || status == 429 || status >= 500 && status <= 599
+                            || status == GitHubExpiredAssetToken))
                     {
-                        Log.LogWarning("Copilot CLI download attempt {0}/3 failed: {1}. Retrying in {2} seconds.",
-                            attempt, error.Message, attempt * 2);
+                        refreshReleaseRedirect |= status == GitHubExpiredAssetToken;
+                        Log.LogWarning("Copilot CLI download attempt {0}/3 failed: {1}. Retrying in {2} seconds{3}.",
+                            attempt, error.Message, attempt * 2, refreshReleaseRedirect ? " with a fresh release URL" : "");
                         if (deadline.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(attempt * 2)))
                             deadline.Token.ThrowIfCancellationRequested();
                     }
