@@ -1125,6 +1125,7 @@
   "Chat_ResendChatBusy": "In diesem Chat beginnt gerade eine andere Antwort, deshalb wurde die Nachricht nicht erneut gesendet. Versuche es danach noch einmal.",
   "Chat_ResendSaveFailed": "Lumi konnte den Chat nicht speichern, deshalb wurde die Nachricht nicht erneut gesendet. Prüfe den freien Speicherplatz und versuche es erneut.",
   "Chat_QueueSaveFailed": "Lumi konnte die Warteschlange nicht speichern, deshalb bleibt die Nachricht in der Warteschlange. Prüfe den freien Speicherplatz und versuche es erneut.",
+  "Chat_QueueNotSaved": "Lumi konnte die Warteschlange nicht speichern, deshalb ist sie nicht mehr da, wenn Lumi geschlossen wird. Prüfe den freien Speicherplatz und versuche es erneut.",
   "Chat_EditUnavailableMissingMessages": "Einige ältere Nachrichten dieses Chats konnten nicht gelesen werden. Seine Nachrichten können deshalb nicht bearbeitet werden.",
   "Chat_EditSubmit": "Aktualisieren & erneut senden",
   "Chat_EditCancel": "Bearbeitung abbrechen",

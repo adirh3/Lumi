@@ -1125,6 +1125,7 @@
   "Chat_ResendChatBusy": "다른 답변이 시작되어 메시지를 다시 보내지 않았어요. 완료된 후 다시 시도하세요.",
   "Chat_ResendSaveFailed": "채팅을 저장하지 못해 메시지를 다시 보내지 않았어요. 디스크 여유 공간을 확인하고 다시 시도하세요.",
   "Chat_QueueSaveFailed": "대기열을 저장하지 못해 메시지가 대기열에 남아 있어요. 디스크 여유 공간을 확인하고 다시 시도하세요.",
+  "Chat_QueueNotSaved": "대기열을 저장하지 못해 Lumi를 닫으면 대기열이 사라져요. 디스크 여유 공간을 확인하고 다시 시도하세요.",
   "Chat_EditUnavailableMissingMessages": "이 채팅의 이전 메시지 일부를 읽지 못해 메시지를 편집할 수 없어요.",
   "Chat_EditSubmit": "수정 후 다시 보내기",
   "Chat_EditCancel": "편집 취소",

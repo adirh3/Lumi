@@ -107,6 +107,8 @@ public partial class DataStore
             if (known.Add(stored.Chat.Id))
                 _data.Chats.Add(stored.Chat);
         }
+        if (!_data.Settings.AutoSaveChats)
+            ForgetQueuedSends();
     }
 
     // ── Startup ─────────────────────────────────────────────────────────────
@@ -456,6 +458,67 @@ public partial class DataStore
             throw new InvalidOperationException("The message is not part of the chat.");
         var counts = await _chatStore.CountConversationAsync(chat.Id, message.StorageSeq).ConfigureAwait(true);
         return counts.UserMessages;
+    }
+
+    /// <summary>
+    /// A user message never confirmed delivered: saved as on its way to Copilot and read back Not delivered (see
+    /// <see cref="ChatMessage.IsPendingDelivery"/>), not a send Pause holds. Copilot may or may not have it.
+    /// </summary>
+    internal static bool IsUndelivered(ChatMessage message)
+        => message is { Role: "user", IsPendingDelivery: true, IsPendingPausedSend: false };
+
+    /// <summary>
+    /// Whether a user message before <paramref name="before"/> (by default, anywhere in the chat), in the live tail or in
+    /// stored history, was never confirmed delivered (<see cref="IsUndelivered"/>). Copilot may or may not have such a
+    /// message, so the chat's user turns can't be matched to its session's by position across it.
+    /// </summary>
+    internal async Task<bool> HasUndeliveredUserMessagesAsync(Chat chat, ChatMessage? before = null)
+    {
+        var index = before is null ? chat.Messages.Count : chat.Messages.FindIndex(candidate => candidate.Id == before.Id);
+        long beforeSeq;
+        if (index >= 0)
+        {
+            if (chat.Messages.Take(index).Any(IsUndelivered))
+                return true;
+            if (_chatStore is null)
+                return false;
+            var window = GetTranscriptWindow(chat);
+            beforeSeq = window.IsLoaded ? window.TailStartSeq : long.MaxValue;
+        }
+        else
+        {
+            if (_chatStore is null || before!.StorageSeq <= 0)
+                throw new InvalidOperationException("The message is not part of the chat.");
+            beforeSeq = before.StorageSeq;
+        }
+
+        return await _chatStore.HasUndeliveredUserMessagesAsync(chat.Id, beforeSeq).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Whether stored history, older than the live tail, holds a user message never confirmed delivered
+    /// (<see cref="IsUndelivered"/>) that entered the transcript at or after <paramref name="since"/>.
+    /// </summary>
+    internal Task<bool> HasUndeliveredHistoryMessagesSinceAsync(Chat chat, DateTimeOffset since)
+    {
+        var window = GetTranscriptWindow(chat);
+        return _chatStore is null || !window.IsLoaded
+            ? Task.FromResult(false)
+            : _chatStore.HasUndeliveredUserMessagesAsync(chat.Id, window.TailStartSeq, since.ToUnixTimeMilliseconds());
+    }
+
+    /// <summary>
+    /// Forgets every chat's saved queue, on disk and in what each chat's next save writes, and nothing else. Lumi keeps
+    /// queued messages on disk only while Auto-Save Chats is on: a copy saved before it was turned off would come back
+    /// after a restart once the queue had moved on unsaved (a message removed, or sent), so it goes when the setting
+    /// does. Nothing new is written, and the queues on screen stay as they are.
+    /// </summary>
+    internal void ForgetQueuedSends()
+    {
+        foreach (var chat in _data.Chats)
+            chat.QueuedSends = null;
+        if (_chatStore is not null)
+            ObserveFailure(_chatStore.ForgetQueuedSendsAsync(), "Forgetting saved queues");
     }
 
     /// <summary>Assistant messages with text in the whole chat: its stored history and its live tail.</summary>

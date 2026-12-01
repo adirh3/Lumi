@@ -2361,10 +2361,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // working memory, cut at the same point as the copied transcript. When that is not
             // possible the fork keeps a null session id, which is exactly what makes its first send
             // replay the copied transcript instead — see ChatForkFactory.
-            var forkedSessionId = await ForkSourceSessionAsync(
-                chat,
-                plan.SessionForkCutUserTurns,
-                fork.Title);
+            var forkedSessionId = plan.ReplaysTranscript
+                ? null
+                : await ForkSourceSessionAsync(
+                    chat,
+                    plan.SessionForkCutUserTurns,
+                    fork.Title);
             if (!string.IsNullOrWhiteSpace(forkedSessionId))
             {
                 fork.CopilotSessionId = forkedSessionId;

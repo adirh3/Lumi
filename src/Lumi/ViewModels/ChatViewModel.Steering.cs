@@ -15,6 +15,12 @@ public partial class ChatViewModel
     // UI-thread only. Entries remain pending until the agent consumes the steer or the turn terminates.
     private readonly Dictionary<Guid, List<ChatMessageViewModel>> _pendingSteerConfirmations = new();
 
+    // UI-thread only. Steers Copilot hasn't confirmed taking, oldest first, apart from the badges above: a step's end
+    // settles a badge (ResolvePendingSteersAsDelivered) so it never spins forever, but the reply can still take the steer
+    // in a later step, and only its echo says Copilot has it. Kept until that echo, or until the steer is lost for good: a
+    // failure (ResolvePendingSteersAsFailed), a send that throws, or the session's release.
+    private readonly Dictionary<Guid, List<ChatMessage>> _unconfirmedSteers = new();
+
     private void RestoreQueuedExternalModelSelection(Chat chat, ChatMessage? message)
     {
         if (message is not { HasExternalModelSelection: true } || !chat.Messages.Contains(message))
@@ -419,10 +425,20 @@ public partial class ChatViewModel
         }
 
         pendingMessages.Add(message);
+        if (!_unconfirmedSteers.TryGetValue(chatId, out var unconfirmed))
+            _unconfirmedSteers[chatId] = unconfirmed = [];
+        unconfirmed.Add(message.Message);
     }
 
     private void UnregisterPendingSteer(Guid chatId, ChatMessageViewModel message)
     {
+        if (_unconfirmedSteers.TryGetValue(chatId, out var unconfirmed)
+            && unconfirmed.Remove(message.Message)
+            && unconfirmed.Count == 0)
+        {
+            _unconfirmedSteers.Remove(chatId);
+        }
+
         if (!_pendingSteerConfirmations.TryGetValue(chatId, out var pendingMessages))
             return;
 
@@ -431,36 +447,49 @@ public partial class ChatViewModel
             _pendingSteerConfirmations.Remove(chatId);
     }
 
+    /// <summary>
+    /// The running reply took in the oldest steer Copilot held (its echo): the only sign that Copilot has it, so a queued
+    /// message is saved as sent here, even when a step's end settled its badge first (and never there, which can come
+    /// before its send was even made). Its badge, if still steering, shows it steered.
+    /// </summary>
     private void ConfirmOldestPendingSteer(Guid chatId)
     {
-        if (!_pendingSteerConfirmations.TryGetValue(chatId, out var pendingMessages)
-            || pendingMessages.Count == 0)
-        {
+        if (!_unconfirmedSteers.TryGetValue(chatId, out var unconfirmed) || unconfirmed.Count == 0)
             return;
-        }
 
-        var message = pendingMessages[0];
-        pendingMessages.RemoveAt(0);
+        var taken = unconfirmed[0];
+        unconfirmed.RemoveAt(0);
+        if (unconfirmed.Count == 0)
+            _unconfirmedSteers.Remove(chatId);
+        if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { } chat)
+            MarkTakenByCopilot(chat, taken);
+
+        if (!_pendingSteerConfirmations.TryGetValue(chatId, out var pendingMessages))
+            return;
+
+        var index = pendingMessages.FindIndex(pending => ReferenceEquals(pending.Message, taken));
+        if (index < 0)
+            return;
+
+        var message = pendingMessages[index];
+        pendingMessages.RemoveAt(index);
         if (pendingMessages.Count == 0)
             _pendingSteerConfirmations.Remove(chatId);
-
         if (message.SteerState == MessageSteerState.Steering)
-        {
             message.SteerState = MessageSteerState.Steered;
-            // The running turn took it in, the only sign that Copilot has it: a queued message is saved as sent
-            // here, never where the turn merely ends first (ResolvePendingSteersAsDelivered), which can come
-            // before its send was even made.
-            if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { } chat)
-                MarkTakenByCopilot(chat, message.Message);
-        }
     }
 
     private void ResolvePendingSteersAsDelivered(Guid chatId)
         => ResolvePendingSteers(chatId, MessageSteerState.Steered);
 
+    /// <summary>The steers still pending are lost: their badges say Not delivered, and no later echo is taken for them.</summary>
     private void ResolvePendingSteersAsFailed(Guid chatId)
-        => ResolvePendingSteers(chatId, MessageSteerState.Failed);
+    {
+        _unconfirmedSteers.Remove(chatId);
+        ResolvePendingSteers(chatId, MessageSteerState.Failed);
+    }
 
+    /// <summary>Settles the pending steers' badges only; whether Copilot has them is the echo's to say.</summary>
     private void ResolvePendingSteers(Guid chatId, MessageSteerState resolvedState)
     {
         if (!_pendingSteerConfirmations.Remove(chatId, out var pendingMessages))

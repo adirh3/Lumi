@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
 
 using ChatMessage = Lumi.Models.ChatMessage;
 
@@ -49,11 +50,16 @@ public partial class ChatViewModel
     // transcript when it is sent, as the next turn.
     private readonly Dictionary<Guid, List<ChatMessage>> _waitingSends = new();
 
-    // Chats with an Edit or Remove whose save hasn't settled: the drain doesn't pass them (see TakeOutOfQueueAsync).
-    private readonly Dictionary<Guid, int> _unsettledQueueEdits = new();
+    // Chats with a queue change whose save hasn't settled (an Edit, a Remove, a Steer now's handoff): the drain doesn't
+    // pass them until it does (see BeginQueueChange).
+    private readonly Dictionary<Guid, int> _unsettledQueueChanges = new();
 
     // Why a chat's queue couldn't be saved, shown in the queue until a save succeeds or the queue empties.
     private readonly Dictionary<Guid, string> _queueErrors = new();
+
+    // Chats whose queue as shown isn't saved (an Add whose save failed), so a restart wouldn't bring it back: the queue
+    // offers Try again until a save succeeds.
+    private readonly HashSet<Guid> _unsavedQueues = [];
 
     /// <summary>The current chat's queued messages, oldest first.</summary>
     public ObservableCollection<QueuedSendItem> QueuedSends { get; } = [];
@@ -64,6 +70,9 @@ public partial class ChatViewModel
     public string? QueueError => CurrentChat is { } chat ? _queueErrors.GetValueOrDefault(chat.Id) : null;
 
     public bool HasQueueError => QueueError is not null;
+
+    /// <summary>The current chat's queue as shown isn't saved, and Try again saves it.</summary>
+    public bool CanRetryQueueSave => CurrentChat is { } chat && _unsavedQueues.Contains(chat.Id);
 
     /// <summary>
     /// Queues the draft to be sent after the reply Lumi is writing, instead of steering it into that reply.
@@ -94,23 +103,29 @@ public partial class ChatViewModel
         if (BlockComposerResearchForModel(chat, DraftRunOptions, ResolveSelectedModelForChat(chat)))
             return;
 
-        QueueComposerDraftAfterReply(chat, prompt);
+        await QueueComposerDraftAfterReplyAsync(chat, prompt);
     }
 
-    private void QueueComposerDraftAfterReply(Chat chat, string prompt)
+    /// <summary>
+    /// Puts the composer's draft at the end of the chat's queue, with everything it carries, and saves the queue before
+    /// the message counts as kept. If that save fails it stays queued, and the queue says it isn't saved, with Try again.
+    /// </summary>
+    private async Task QueueComposerDraftAfterReplyAsync(Chat chat, string prompt)
     {
         var message = BuildQueuedSend(chat, prompt, runOptions: TakeDraftRunOptions());
         if (message is null)
             return;
 
+        // Queued rather than held, whether or not the chat is paused.
+        message.IsPendingPausedSend = false;
         if (!_waitingSends.TryGetValue(chat.Id, out var waiting))
             _waitingSends[chat.Id] = waiting = [];
         waiting.Add(message);
         PromptText = "";
         _chatDrafts.Remove(chat.Id);
         PersistWaitingSends(chat);
-        QueueSaveChat(chat, saveIndex: false);
         SyncQueuedSends();
+        await SaveQueueAsync(chat);
     }
 
     private bool HasWaitingSends(Guid chatId)
@@ -121,15 +136,13 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Takes the oldest queued message and shows it at the end of the transcript, ready to send; the caller saves
-    /// the move (<see cref="CommitQueueHandoffAsync"/>) before sending it. Not while an Edit or Remove of the queue
-    /// is still being saved, since a failed save puts its message back ahead of the one taken.
+    /// the move (<see cref="CommitQueueHandoffAsync"/>) before sending it. Only the drain calls it, and the drain
+    /// doesn't pass a queue with a change still being saved (<see cref="BeginQueueChange"/>).
     /// </summary>
     private bool TryTakeWaitingSend(Chat chat, out ChatMessage message)
     {
         message = null!;
-        if (_unsettledQueueEdits.ContainsKey(chat.Id)
-            || !_waitingSends.TryGetValue(chat.Id, out var waiting)
-            || waiting.Count == 0)
+        if (!_waitingSends.TryGetValue(chat.Id, out var waiting) || waiting.Count == 0)
             return false;
 
         message = waiting[0];
@@ -178,8 +191,39 @@ public partial class ChatViewModel
     }
 
     /// <summary>
+    /// Saves the chat with its queue as it now stands: with Auto-Save Chats on, a change to the queue counts as kept
+    /// only once this has worked. If it fails, the queue says it isn't saved, with Try again, until a save succeeds.
+    /// </summary>
+    private async Task<bool> SaveQueueAsync(Chat chat)
+    {
+        if (!_dataStore.Data.Settings.AutoSaveChats)
+            return true;
+
+        try
+        {
+            await _dataStore.SaveChatAsync(chat);
+            SetQueueError(chat.Id, null);
+            return true;
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[Queue] Saving the queue of {chat.Id} failed: {error}");
+            SetQueueError(chat.Id, Loc.Get("Chat_QueueNotSaved"), unsaved: true);
+            return false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RetryQueueSave()
+    {
+        if (CurrentChat is { } chat)
+            await SaveQueueAsync(chat);
+    }
+
+    /// <summary>
     /// Puts the chat's queue on the chat as it stands, for the chat's next save to write with its transcript.
-    /// Only with Auto-Save Chats on: off, the queue is never written, wherever the chat is saved from.
+    /// Only with Auto-Save Chats on: off, the queue is never written, wherever the chat is saved from, and turning
+    /// it off forgets the queues saved before (<see cref="DataStore.ForgetQueuedSends"/>).
     /// </summary>
     private void PersistWaitingSends(Chat chat)
     {
@@ -210,27 +254,32 @@ public partial class ChatViewModel
     /// (a job's, the phone's): nothing in it is sent until the person chooses. Resume carries on with the reply
     /// from its saved state and the queue follows it, as after any reply; Cancel task drops the reply and the
     /// queue goes on. Behind a message read back Not delivered they would go ahead of it, so they join it
-    /// instead, as when a reply fails.
+    /// instead, as when a reply fails: one in the live tail, or one a newer message moved into stored history that
+    /// entered the transcript after the queue's first message was queued (a message this queue handed on, say), not
+    /// one left Not delivered before.
     /// </summary>
-    private void RecoverQueuedSends(Chat chat)
+    private async Task RecoverQueuedSendsAsync(Chat chat)
     {
         if (chat.HasRecoveredQueuedSends)
             return;
 
-        chat.HasRecoveredQueuedSends = true;
-        if (chat.QueuedSends is not { Count: > 0 } saved)
-            return;
-
-        if (!_dataStore.Data.Settings.AutoSaveChats)
+        if (chat.QueuedSends is not { Count: > 0 } saved || !_dataStore.Data.Settings.AutoSaveChats)
         {
-            // Saved before Auto-Save Chats was turned off, so the chat has moved on unsaved since: the queue
-            // isn't brought back, and the chat's next save forgets it.
+            // With Auto-Save Chats off, Lumi keeps no queue on disk (DataStore.ForgetQueuedSends): none comes back.
+            chat.HasRecoveredQueuedSends = true;
             chat.QueuedSends = null;
             return;
         }
 
+        var behindUndelivered = chat.Messages.Any(DataStore.IsUndelivered)
+            || await _dataStore.HasUndeliveredHistoryMessagesSinceAsync(chat, saved.Min(static message => message.Timestamp));
+        // Another load of the chat may have brought the queue back meanwhile.
+        if (chat.HasRecoveredQueuedSends)
+            return;
+
+        chat.HasRecoveredQueuedSends = true;
         _waitingSends[chat.Id] = [.. saved];
-        if (chat.Messages.Any(static message => message is { IsPendingDelivery: true, SteerDelivery: MessageSteerState.Failed }))
+        if (behindUndelivered)
             FailWaitingSends(chat.Id);
         else
             PauseForRecoveredQueue(chat);
@@ -258,11 +307,15 @@ public partial class ChatViewModel
         QueueSaveChatIndex(chat);
     }
 
-    private void SetQueueError(Guid chatId, string? error)
+    /// <summary>
+    /// Sets or clears why the chat's queue couldn't be saved. <paramref name="unsaved"/> marks the queue as shown not
+    /// saved, so it offers Try again; that lasts until a save succeeds or the queue empties (a null error).
+    /// </summary>
+    private void SetQueueError(Guid chatId, string? error, bool unsaved = false)
     {
         var changed = error is null
-            ? _queueErrors.Remove(chatId)
-            : _queueErrors.GetValueOrDefault(chatId) != error;
+            ? _queueErrors.Remove(chatId) | _unsavedQueues.Remove(chatId)
+            : _queueErrors.GetValueOrDefault(chatId) != error | (unsaved && _unsavedQueues.Add(chatId));
         if (!changed)
             return;
 
@@ -272,6 +325,7 @@ public partial class ChatViewModel
         {
             OnPropertyChanged(nameof(QueueError));
             OnPropertyChanged(nameof(HasQueueError));
+            OnPropertyChanged(nameof(CanRetryQueueSave));
         }
     }
 
@@ -313,6 +367,7 @@ public partial class ChatViewModel
     private void DiscardWaitingSends(Guid chatId)
     {
         _queueErrors.Remove(chatId);
+        _unsavedQueues.Remove(chatId);
         if (_waitingSends.Remove(chatId))
             SyncQueuedSends();
     }
@@ -400,7 +455,7 @@ public partial class ChatViewModel
 
         // Until the save settles the drain doesn't pass this queue: a reply ending meanwhile would send the next
         // message, and a failed save would then put this one back behind it.
-        _unsettledQueueEdits[chat.Id] = _unsettledQueueEdits.GetValueOrDefault(chat.Id) + 1;
+        BeginQueueChange(chat.Id);
         try
         {
             await _dataStore.SaveChatAsync(chat);
@@ -416,14 +471,27 @@ public partial class ChatViewModel
         }
         finally
         {
-            var unsettled = _unsettledQueueEdits.GetValueOrDefault(chat.Id) - 1;
-            if (unsettled > 0)
-                _unsettledQueueEdits[chat.Id] = unsettled;
-            else
-                _unsettledQueueEdits.Remove(chat.Id);
-            // Whatever the reply did meanwhile, the queue carries on from here.
-            ScheduleQueuedBusySendDrain(chat.Id);
+            EndQueueChange(chat.Id);
         }
+    }
+
+    /// <summary>
+    /// Marks a change to the chat's queue whose save hasn't settled: until <see cref="EndQueueChange"/>, the drain
+    /// doesn't pass the chat, so nothing overtakes the change or goes out before it is saved.
+    /// </summary>
+    private void BeginQueueChange(Guid chatId)
+        => _unsettledQueueChanges[chatId] = _unsettledQueueChanges.GetValueOrDefault(chatId) + 1;
+
+    private void EndQueueChange(Guid chatId, bool wakeDrain = true)
+    {
+        var unsettled = _unsettledQueueChanges.GetValueOrDefault(chatId) - 1;
+        if (unsettled > 0)
+            _unsettledQueueChanges[chatId] = unsettled;
+        else
+            _unsettledQueueChanges.Remove(chatId);
+        // Whatever the reply did meanwhile, the queue carries on from here.
+        if (wakeDrain)
+            ScheduleQueuedBusySendDrain(chatId);
     }
 
     private void ReturnToQueue(Chat chat, ChatMessage message, int position)
@@ -455,17 +523,35 @@ public partial class ChatViewModel
         // In a paused chat it goes first once the chat resumes, held as Pause holds sends.
         message.IsPendingPausedSend = chat.IsPaused;
         EnterTranscript(chat, message, save: false);
-        if (!await CommitQueueHandoffAsync(chat, message, position))
-            return;
-
-        if (chat.IsPaused || !IsChatRuntimeActive(chat.Id) || CanStartTurnOnReadySession(chat))
+        // First in line from here, before its move is saved: the drain waits for the save, so a reply ending meanwhile
+        // can't send the next message ahead of it, and a Pause meanwhile holds it with the rest, ahead of them.
+        if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
+            _queuedBusySendPrompts[chat.Id] = deferred = [];
+        deferred.Insert(0, message);
+        BeginQueueChange(chat.Id);
+        bool committed;
+        try
         {
-            // The reply already finished: send it next, as it was about to be.
-            QueueBusySendPrompt(chat.Id, message.Content, message);
-            ScheduleQueuedBusySendDrain(chat.Id);
+            committed = await CommitQueueHandoffAsync(chat, message, position);
+        }
+        finally
+        {
+            EndQueueChange(chat.Id);
+        }
+
+        // The reply finished meanwhile, or the chat is paused: it goes first as it is, sent next or held.
+        if (!committed
+            || chat.IsPaused
+            || !IsChatRuntimeActive(chat.Id)
+            || CanStartTurnOnReadySession(chat)
+            || !_queuedBusySendPrompts.TryGetValue(chat.Id, out deferred)
+            || !deferred.Remove(message))
+        {
             return;
         }
 
+        if (deferred.Count == 0)
+            _queuedBusySendPrompts.Remove(chat.Id);
         await SteerActiveTurnAsync(chat, message.Content, consumeComposerPrompt: false, message);
     }
 
@@ -496,5 +582,6 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(HasQueuedSends));
         OnPropertyChanged(nameof(QueueError));
         OnPropertyChanged(nameof(HasQueueError));
+        OnPropertyChanged(nameof(CanRetryQueueSave));
     }
 }

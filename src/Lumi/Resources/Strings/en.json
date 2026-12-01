@@ -1137,6 +1137,7 @@
   "Chat_ResendChatBusy": "Another reply is starting in this chat, so the message wasn't sent again. Try again when it's done.",
   "Chat_ResendSaveFailed": "Lumi couldn't save the chat, so the message wasn't sent again. Check free disk space and try again.",
   "Chat_QueueSaveFailed": "Lumi couldn't save the queue, so the message stayed queued. Check free disk space and try again.",
+  "Chat_QueueNotSaved": "Lumi couldn't save the queue, so it won't come back if Lumi closes. Check free disk space and try again.",
   "Chat_EditUnavailableMissingMessages": "Some of this chat's older messages couldn't be read, so its messages can't be edited.",
   "Chat_EditSubmit": "Update & resend",
   "Chat_EditCancel": "Cancel editing",

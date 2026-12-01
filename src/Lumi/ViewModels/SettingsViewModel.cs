@@ -2247,7 +2247,16 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnEnableMemoryAutoSaveChanged(bool value) { _dataStore.Data.Settings.EnableMemoryAutoSave = value; Save(); SettingsChanged?.Invoke(); NotifyModified(); }
     partial void OnEnableMemoryAutoMaintenanceChanged(bool value) { _dataStore.Data.Settings.EnableMemoryAutoMaintenance = value; Save(); SettingsChanged?.Invoke(); NotifyModified(); }
     partial void OnEnableDailyBriefsChanged(bool value) { _dataStore.Data.Settings.EnableDailyBriefs = value; Save(); SettingsChanged?.Invoke(); NotifyModified(); }
-    partial void OnAutoSaveChatsChanged(bool value) { _dataStore.Data.Settings.AutoSaveChats = value; Save(); SettingsChanged?.Invoke(); NotifyModified(); }
+    partial void OnAutoSaveChatsChanged(bool value)
+    {
+        _dataStore.Data.Settings.AutoSaveChats = value;
+        // Queued messages are kept on disk only while it is on (DataStore.ForgetQueuedSends).
+        if (!value)
+            _dataStore.ForgetQueuedSends();
+        Save();
+        SettingsChanged?.Invoke();
+        NotifyModified();
+    }
 
     // ── IsModified properties (compare to defaults) ──
     private static readonly Models.UserSettings _defaults = new();

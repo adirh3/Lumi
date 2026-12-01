@@ -76,6 +76,28 @@ internal sealed partial class ChatStore
         return reader.Read() ? new HistoryConversationCounts(reader.GetInt32(0), reader.GetInt32(1), reader.GetInt32(2)) : default;
     }
 
+    /// <summary>
+    /// Whether a user message stored before <paramref name="beforeSeq"/> was never confirmed delivered: still saved as on
+    /// its way to Copilot (read back Not delivered), and not a send Pause holds. With <paramref name="sinceMs"/>, only one
+    /// that entered the transcript then or later. Reads the bodies of the user rows only.
+    /// </summary>
+    public Task<bool> HasUndeliveredUserMessagesAsync(Guid chatId, long beforeSeq, long? sinceMs = null)
+        => ReadAsync(chatId, (connection, chatKey) =>
+        {
+            using var command = CreateCommand(connection, null, """
+                SELECT EXISTS (
+                    SELECT 1 FROM messages INDEXED BY messages_outline
+                    WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'user'
+                      AND seq < $before AND timestamp >= $since
+                      AND json_extract(body, '$.isPendingDelivery') = 1
+                      AND IFNULL(json_extract(body, '$.isPendingPausedSend'), 0) = 0);
+                """);
+            command.Parameters.AddWithValue("$chat", chatKey);
+            command.Parameters.AddWithValue("$before", beforeSeq);
+            command.Parameters.AddWithValue("$since", sinceMs ?? long.MinValue);
+            return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+        }, false);
+
     /// <summary>Reads the messages with positions in [<paramref name="fromSeq"/>, <paramref name="toSeqExclusive"/>).</summary>
     public Task<List<ChatMessage>> ReadRangeAsync(Guid chatId, long fromSeq, long toSeqExclusive)
         => ReadAsync(chatId, (connection, chatKey) => ReadMessages(connection,

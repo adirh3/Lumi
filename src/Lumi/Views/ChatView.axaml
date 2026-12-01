@@ -6319,11 +6319,26 @@
               <TextBlock Text="{loc:Str Chat_QueuedRemove}" />
             </StackPanel>
           </Grid>
-          <!-- Why the queue couldn't be saved; here, not the status line, so it shows once the reply has ended. -->
-          <TextBlock x:Name="QueuedSendsError"
-                     Classes="queue-error"
-                     Text="{Binding QueueError}"
-                     IsVisible="{Binding HasQueueError}" />
+          <!-- Why the queue couldn't be saved; here, not the status line, so it shows once the reply has ended. While the
+               queue as shown isn't saved, Try again saves it. -->
+          <Grid x:Name="QueuedSendsErrorRow"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="8"
+                IsVisible="{Binding HasQueueError}">
+            <TextBlock x:Name="QueuedSendsError"
+                       Classes="queue-error"
+                       VerticalAlignment="Center"
+                       Text="{Binding QueueError}" />
+            <Button x:Name="RetryQueueSaveButton"
+                    Grid.Column="1"
+                    Classes="subtle queue-steer"
+                    Margin="0,0,4,4"
+                    IsVisible="{Binding CanRetryQueueSave}"
+                    Command="{Binding RetryQueueSaveCommand}"
+                    AutomationProperties.Name="{loc:Str Common_TryAgain}">
+              <TextBlock Text="{loc:Str Common_TryAgain}" />
+            </Button>
+          </Grid>
           <ListBox x:Name="QueuedSendsList"
                    ItemsSource="{Binding QueuedSends}"
                    ItemContainerTheme="{StaticResource QueuedSendRow}"

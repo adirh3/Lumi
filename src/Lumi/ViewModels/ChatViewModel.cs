@@ -2878,7 +2878,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 _suggestionDisplayChatId = chat.Id;
                 chat.HasUnreadMessages = false;
                 RestorePausedSendQueue(chat);
-                RecoverQueuedSends(chat);
+                await RecoverQueuedSendsAsync(chat);
+                if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
+                    return;
                 SynchronizeDisplayedMessagesFromChat(chat, forceRebuild: true);
                 RestoreSuggestionsForChat(chat);
                 SweepInactiveChatStates();
@@ -2937,7 +2939,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 return;
 
             RestorePausedSendQueue(chat);
-            RecoverQueuedSends(chat);
+            await RecoverQueuedSendsAsync(chat);
+            if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
+                return;
 
             // Yield so the UI thread can render the loading overlay before heavy synchronous work
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
@@ -4957,6 +4961,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             if (isSilentRetry)
                 return;
+            // Behind messages waiting above the composer (a queue the chat came back paused with), a send made while
+            // paused joins the end of that queue: held, it would be sent before them.
+            if (queuedMessage is null && consumeComposerPrompt && HasWaitingSends(pausedChat.Id))
+            {
+                await QueueComposerDraftAfterReplyAsync(pausedChat, prompt);
+                return;
+            }
             if (queuedMessage is null)
                 QueueBusySendPrompt(pausedChat.Id, prompt, runOptions: consumeComposerPrompt ? TakeDraftRunOptions() : runOptions);
             if (consumeComposerPrompt)
@@ -4979,7 +4990,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 if (queuedMessage is not null)
                     QueueBusySendPrompt(activeChat.Id, prompt, queuedMessage);
                 else
-                    QueueComposerDraftAfterReply(activeChat, prompt);
+                    await QueueComposerDraftAfterReplyAsync(activeChat, prompt);
                 return;
             }
             await SteerActiveTurnAsync(activeChat, prompt, consumeComposerPrompt, queuedMessage);
@@ -7955,6 +7966,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         try
         {
+            // A message before the edited one read back Not delivered may or may not be in the session, so the session's
+            // turns can't be lined up with the chat's by position: the edit replays the retained transcript instead.
+            if (await _dataStore.HasUndeliveredUserMessagesAsync(chat))
+                return notRewound;
+
             var session = await GetOrResumeSessionAsync(chat, ct);
             if (session is null)
                 return notRewound;

@@ -1125,6 +1125,7 @@
   "Chat_ResendChatBusy": "此聊天正在开始另一条回复，因此未重新发送消息。请在完成后重试。",
   "Chat_ResendSaveFailed": "Lumi 无法保存聊天，因此未重新发送消息。请检查可用磁盘空间后重试。",
   "Chat_QueueSaveFailed": "Lumi 无法保存队列，因此消息仍在队列中。请检查可用磁盘空间后重试。",
+  "Chat_QueueNotSaved": "Lumi 无法保存队列，因此关闭 Lumi 后队列将丢失。请检查可用磁盘空间后重试。",
   "Chat_EditUnavailableMissingMessages": "此聊天的部分旧消息无法读取，因此无法编辑消息。",
   "Chat_EditSubmit": "更新并重新发送",
   "Chat_EditCancel": "取消编辑",

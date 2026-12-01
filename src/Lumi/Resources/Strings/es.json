@@ -1125,6 +1125,7 @@
   "Chat_ResendChatBusy": "Está empezando otra respuesta en este chat, así que no se volvió a enviar el mensaje. Inténtalo cuando termine.",
   "Chat_ResendSaveFailed": "Lumi no pudo guardar el chat, así que no se volvió a enviar el mensaje. Comprueba el espacio libre en disco e inténtalo de nuevo.",
   "Chat_QueueSaveFailed": "Lumi no pudo guardar la cola, así que el mensaje sigue en ella. Comprueba el espacio libre en disco e inténtalo de nuevo.",
+  "Chat_QueueNotSaved": "Lumi no pudo guardar la cola, así que no volverá si Lumi se cierra. Comprueba el espacio libre en disco e inténtalo de nuevo.",
   "Chat_EditUnavailableMissingMessages": "No se pudieron leer algunos mensajes antiguos de este chat, así que sus mensajes no se pueden editar.",
   "Chat_EditSubmit": "Actualizar y reenviar",
   "Chat_EditCancel": "Cancelar la edición",

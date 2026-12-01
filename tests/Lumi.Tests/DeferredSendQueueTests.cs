@@ -3765,6 +3765,7 @@ public sealed partial class DeferredSendQueueTests
     [InlineData("taken in")]
     [InlineData("turn failed")]
     [InlineData("turn ended first")]
+    [InlineData("step ended, then taken in")]
     public async Task AQueuedMessageSteeredIntoATurn_IsSavedAsSentOnlyOnceTheTurnTakesItIn(string outcome)
     {
         var directory = System.IO.Path.Combine(TestProfile.Root, "queue-steered", Guid.NewGuid().ToString("N"));
@@ -3803,11 +3804,17 @@ public sealed partial class DeferredSendQueueTests
                         _ => (SessionEvent)new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "steered-turn" } },
                     });
                     Dispatcher.UIThread.RunJobs();
-                    if (outcome == "turn ended first")
+                    if (outcome is "turn ended first" or "step ended, then taken in")
                     {
                         // Its badge settles, so it doesn't spin forever, but that is all.
                         Assert.Equal(MessageSteerState.Steered,
                             Assert.Single(host.ViewModel.Messages, message => message.Message.Content == "steer me in").SteerState);
+                    }
+                    if (outcome == "step ended, then taken in")
+                    {
+                        // The reply goes on, and a later step takes it in: that is Copilot having it.
+                        rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "steer me in" } });
+                        Dispatcher.UIThread.RunJobs();
                     }
                     await store.Writer.WhenAllSettled();
                 }
@@ -3818,7 +3825,7 @@ public sealed partial class DeferredSendQueueTests
                     var reopened = Assert.Single(data.Data.Chats);
                     await data.LoadChatMessagesAsync(reopened);
                     var steered = Assert.Single(reopened.Messages, message => message.Role == "user");
-                    var takenIn = outcome == "taken in";
+                    var takenIn = outcome is "taken in" or "step ended, then taken in";
                     Assert.Equal(!takenIn, steered.IsPendingDelivery);
                     Assert.Equal(takenIn ? MessageSteerState.None : MessageSteerState.Failed, steered.SteerDelivery);
                     Assert.Null(reopened.QueuedSends);
@@ -4122,6 +4129,376 @@ public sealed partial class DeferredSendQueueTests
         Assert.Contains("the next message", replay);
     }
 
+    [Theory]
+    [InlineData("removed")]
+    [InlineData("removed the last")]
+    [InlineData("sent")]
+    public async Task TurningAutoSaveOff_ForgetsTheSavedQueue_SoNothingTakenOutWhileItWasOffComesBack(string change)
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-autosave-toggle", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var chat = new Chat { Title = "Toggled" };
+                    chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                    using var host = DeferredSendHost.Create(chat, data);
+                    using var settings = new SettingsViewModel(data, TestCopilot.Shared, new BrowserService(), new UpdateService());
+                    using var rpc = new AbortRpc();
+                    host.AttachSession(rpc);
+                    host.MarkRuntimeBusy(turnInProgress: true);
+                    // As reported, the message taken out carries a strategy.
+                    if (change != "sent")
+                        host.ViewModel.SetDraftRunOptions(ChatRunOptions.Autopilot);
+                    foreach (var prompt in change == "removed the last" ? ["first"] : new[] { "first", "second" })
+                    {
+                        host.ViewModel.PromptText = prompt;
+                        await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                    }
+                    await store.Writer.WhenAllSettled();
+                    Assert.Equal("first", Assert.IsType<string>(ReadStoredQueue(database)[0]));
+
+                    settings.AutoSaveChats = false;
+                    if (change == "sent")
+                    {
+                        host.MarkRuntimeTerminal();
+                        host.ApplyDisplayedRuntimeState();
+                        await host.DrainAsync();
+                        await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    }
+                    else
+                    {
+                        await host.ViewModel.QueuedSends[0].RemoveCommand.ExecuteAsync(null);
+                    }
+
+                    // On again, then the writes a restart goes through: a settings or index save writes the row alone.
+                    settings.AutoSaveChats = true;
+                    await PersistChatRowsAsync(data, chat);
+                    await store.Writer.WhenAllSettled();
+                }
+
+                Assert.Empty(ReadStoredQueue(database));
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var reopened = Assert.Single(data.Data.Chats);
+                    Assert.Null(reopened.QueuedSends);
+                    await data.LoadChatMessagesAsync(reopened);
+                    using var host = DeferredSendHost.Create(reopened, data);
+                    using var rpc = new AbortRpc();
+                    host.AttachSession(rpc);
+                    await host.ViewModel.LoadChatAsync(reopened);
+                    Assert.Empty(host.ViewModel.QueuedSends);
+                    Assert.False(reopened.IsPaused);
+                    Assert.Equal(0, rpc.SendCount);
+                }
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AQueuedMessageThatCantBeSaved_StaysQueuedWithAllItCarries_AndSaysSoUntilTryAgainSavesIt()
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-unsaved", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        var attachment = System.IO.Path.Combine(directory, "notes.txt");
+        System.IO.File.WriteAllText(attachment, "notes");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                using var store = new ChatStore(database);
+                var data = OpenQueueDataStore(store);
+                var chat = new Chat { Title = "Unsaved" };
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                using var host = DeferredSendHost.Create(chat, data);
+                await data.SaveChatAsync(chat);
+                host.MarkRuntimeBusy(turnInProgress: true);
+                host.ViewModel.SetDraftRunOptions(ChatRunOptions.Autopilot);
+                await store.Writer.WhenAllSettled();
+
+                using (FailChatSaves(database))
+                {
+                    host.ViewModel.AddAttachment(attachment);
+                    host.ViewModel.PromptText = "keep me";
+                    await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+
+                    // Still queued, with everything it carries, and the queue says a restart wouldn't bring it back.
+                    var queued = Assert.Single(host.ViewModel.QueuedSends);
+                    Assert.Equal("keep me", queued.Text);
+                    Assert.Equal(ChatRunOptions.Autopilot, queued.Message.RunOptions);
+                    Assert.Equal([attachment], queued.Message.Attachments);
+                    Assert.Equal(Loc.Get("Chat_QueueNotSaved"), host.ViewModel.QueueError);
+                    Assert.True(host.ViewModel.CanRetryQueueSave);
+
+                    await host.ViewModel.RetryQueueSaveCommand.ExecuteAsync(null);
+                    Assert.True(host.ViewModel.CanRetryQueueSave);
+                }
+
+                await host.ViewModel.RetryQueueSaveCommand.ExecuteAsync(null);
+                Assert.False(host.ViewModel.HasQueueError);
+                Assert.False(host.ViewModel.CanRetryQueueSave);
+                await store.Writer.WhenAllSettled();
+                Assert.Equal(["keep me"], ReadStoredQueue(database));
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ASendMadeWhilePaused_JoinsTheEndOfTheQueueTheChatCameBackWith()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            var chat = new Chat
+            {
+                Title = "Recovered",
+                QueuedSends =
+                [
+                    new ChatMessage { Role = "user", Content = "first" },
+                    new ChatMessage { Role = "user", Content = "second" },
+                ]
+            };
+            chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi was answering" });
+            using var host = DeferredSendHost.Create(chat, new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = true, EnableMemoryAutoSave = false, NotificationsEnabled = false }
+            }));
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            await host.ViewModel.LoadChatAsync(chat);
+            Assert.True(chat.IsPaused);
+
+            host.ViewModel.PromptText = "third";
+            await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+            // Held, it would go out before the queue it was sent after: it joins the queue's end instead.
+            Assert.Equal(["first", "second", "third"], host.ViewModel.QueuedSends.Select(item => item.Text));
+            Assert.Empty(host.QueuedPrompts());
+            Assert.DoesNotContain(chat.Messages, message => message.Content == "third");
+
+            Assert.Null(await host.StopGenerationAsync());
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("first", rpc.SentMessages[0].GetProperty("prompt").GetString());
+            Assert.Equal(["second", "third"], host.ViewModel.QueuedSends.Select(item => item.Text));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SteerNow_StaysFirstInLineWhileItsMoveIsSaved_WhetherTheReplyEndsOrThePersonPauses(bool pause)
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-steer-unsettled", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                var chat = new Chat { Title = "Steer now" };
+                using (var store = new ChatStore(database))
+                using (var host = DeferredSendHost.Create(chat, OpenQueueDataStore(store)))
+                {
+                    using var rpc = new AbortRpc();
+                    host.AttachSession(rpc);
+                    host.MarkRuntimeBusy(turnInProgress: true);
+                    foreach (var prompt in new[] { "first", "second" })
+                    {
+                        host.ViewModel.PromptText = prompt;
+                        await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                    }
+                    await store.Writer.WhenAllSettled();
+
+                    // Steer now on "first" while the writer is busy, so its move out of the queue isn't saved yet.
+                    var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                    Task steering;
+                    try
+                    {
+                        steering = host.ViewModel.QueuedSends[0].SteerNowCommand.ExecuteAsync(null);
+                        if (pause)
+                        {
+                            host.ViewModel.SetChatPaused(chat, true);
+                        }
+                        else
+                        {
+                            // The reply ends: nothing is sent until the move is saved, and "second" doesn't go first.
+                            host.MarkRuntimeTerminal();
+                            host.ApplyDisplayedRuntimeState();
+                            var drain = host.DrainAsync();
+                            Assert.True(drain.IsCompleted);
+                            await drain;
+                            Assert.Equal(0, rpc.SendCount);
+                            Assert.Equal(["second"], host.ViewModel.QueuedSends.Select(item => item.Text));
+                        }
+                    }
+                    finally
+                    {
+                        writer.TrySetResult();
+                    }
+
+                    await busy;
+                    await steering;
+                    if (!pause)
+                    {
+                        await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                        Assert.Contains("first", rpc.SentMessages[0].GetProperty("prompt").GetString());
+                        Assert.Equal(["second"], host.ViewModel.QueuedSends.Select(item => item.Text));
+                    }
+                    await store.Writer.WhenAllSettled();
+                }
+
+                if (pause)
+                {
+                    // Pause held both, the steered message first, so a restart sends them in that order on Resume.
+                    using var store = new ChatStore(database);
+                    var data = OpenQueueDataStore(store);
+                    var reopened = Assert.Single(data.Data.Chats);
+                    Assert.Null(reopened.QueuedSends);
+                    var held = (await data.ReadChatMessagesAsync(reopened)).Where(message => message.Role == "user").ToList();
+                    Assert.Equal(["first", "second"], held.Select(message => message.Content));
+                    Assert.All(held, message => Assert.True(message.IsPendingPausedSend));
+                }
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ARecoveredQueue_WaitsBehindAMessageNeverDelivered_EvenOnceANewerMessageMovedItIntoHistory(bool sentAfterTheQueue)
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-history-predecessor", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                var queuedAt = DateTimeOffset.Now.AddMinutes(-10);
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var chat = new Chat { Title = "Behind" };
+                    data.Data.Chats.Add(chat);
+                    chat.Messages.Add(new ChatMessage { Role = "user", Content = "question", Timestamp = queuedAt.AddMinutes(-5) });
+                    chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "answer", Timestamp = queuedAt.AddMinutes(-4) });
+                    // Handed on from the queue after "waiting" was queued, or left Not delivered before it was.
+                    chat.Messages.Add(new ChatMessage
+                    {
+                        Role = "user",
+                        Content = "never confirmed",
+                        IsPendingDelivery = true,
+                        Timestamp = sentAfterTheQueue ? queuedAt.AddMinutes(1) : queuedAt.AddMinutes(-3)
+                    });
+                    // A newer message starts the live tail, so the one before it is read from history.
+                    chat.Messages.Add(new ChatMessage { Role = "user", Content = "newer", Timestamp = queuedAt.AddMinutes(2) });
+                    chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "newer answer", Timestamp = queuedAt.AddMinutes(3) });
+                    chat.QueuedSends = [new ChatMessage { Role = "user", Content = "waiting", Timestamp = queuedAt }];
+                    await data.SaveChatAsync(chat);
+                    await store.Writer.WhenAllSettled();
+                }
+
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var reopened = Assert.Single(data.Data.Chats);
+                    await data.LoadChatMessagesAsync(reopened);
+                    Assert.DoesNotContain(reopened.Messages, message => message.Content == "never confirmed");
+                    using var host = DeferredSendHost.Create(reopened, data);
+                    using var rpc = new AbortRpc();
+                    host.AttachSession(rpc);
+                    await host.ViewModel.LoadChatAsync(reopened);
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+                    Assert.Equal(0, rpc.SendCount);
+                    if (sentAfterTheQueue)
+                    {
+                        // It can't go ahead of the message handed on before it: it joins it, Not delivered.
+                        Assert.Empty(host.ViewModel.QueuedSends);
+                        Assert.False(reopened.IsPaused);
+                        var joined = reopened.Messages[^1];
+                        Assert.Equal("waiting", joined.Content);
+                        Assert.Equal(MessageSteerState.Failed, joined.SteerDelivery);
+                    }
+                    else
+                    {
+                        // One left Not delivered before it was queued isn't ahead of it: the chat comes back paused with it.
+                        Assert.Equal(["waiting"], host.ViewModel.QueuedSends.Select(item => item.Text));
+                        Assert.True(reopened.IsPaused);
+                    }
+                    await store.Writer.WhenAllSettled();
+                }
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task EditingAfterAMessageNeverDelivered_ReplaysInsteadOfFindingItsTurnByPosition()
+    {
+        var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc { EventsReply = eventsReply };
+        // Copilot may or may not have the message in the middle, so counting turns can't find the edited one.
+        var edited = new ChatMessage { Role = "user", Content = "edit me" };
+        foreach (var message in new[]
+                 {
+                     new ChatMessage { Role = "user", Content = "first" },
+                     new ChatMessage { Role = "user", Content = "maybe never delivered", IsPendingDelivery = true },
+                     edited,
+                 })
+        {
+            host.Chat.Messages.Add(message);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(message));
+        }
+        host.AttachSession(rpc);
+
+        // The edit bar doesn't look for files to put back...
+        host.BeginEdit(edited);
+        Assert.True(host.ViewModel.IsEditingMessage);
+        Assert.False(await rpc.EventsRequests.WaitAsync(TimeSpan.FromMilliseconds(500)));
+
+        // ...and the resend doesn't rewind the session by position: it replays the transcript.
+        var rewind = await (Task<SessionRewindResult>)typeof(ChatViewModel)
+            .GetMethod("TryRewindEditedHistoryAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(host.ViewModel, [host.Chat, 2, null, CancellationToken.None])!;
+        Assert.False(rewind.HistoryRewound);
+        Assert.False(await rpc.EventsRequests.WaitAsync(TimeSpan.FromMilliseconds(200)));
+        Assert.Empty(rpc.RewindModes);
+        eventsReply.SetResult(new { events = Array.Empty<object>() });
+    }
+
     private static Task PersistChatRowsAsync(DataStore data, Chat chat)
         => (Task)typeof(DataStore)
             .GetMethod("PersistChatRowsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -4135,6 +4512,45 @@ public sealed partial class DeferredSendQueueTests
         from.Open();
         to.Open();
         from.BackupDatabase(to);
+    }
+
+    /// <summary>Every save of a chat's row fails, as on a full disk, until the result is disposed.</summary>
+    private static IDisposable FailChatSaves(string database)
+    {
+        ExecuteSql(database, "CREATE TRIGGER test_fail_chat_saves BEFORE UPDATE ON chats BEGIN SELECT RAISE(ABORT, 'The disk is full.'); END;");
+        return new Undo(() => ExecuteSql(database, "DROP TRIGGER test_fail_chat_saves;"));
+    }
+
+    /// <summary>The text of the messages stored in the chat's queue, oldest first.</summary>
+    private static List<string?> ReadStoredQueue(string database)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT json_extract(queued.value, '$.content')
+            FROM chats, json_each(chats.metadata, '$.queuedSends') AS queued
+            ORDER BY CAST(queued.key AS INTEGER);
+            """;
+        using var reader = command.ExecuteReader();
+        var queue = new List<string?>();
+        while (reader.Read())
+            queue.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
+        return queue;
+    }
+
+    private static void ExecuteSql(string database, string sql)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+
+    private sealed class Undo(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

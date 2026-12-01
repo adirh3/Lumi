@@ -976,15 +976,22 @@ From the composer, **Alt+↑** (**⌥↑** on macOS) selects the newest queued m
 and **Esc** returns to the composer. When the reply finishes, the oldest enters the
 transcript and is sent as the next turn. If the reply fails, queued messages enter the transcript
 marked **Not delivered**, so their text is kept. With **Auto-Save Chats** on, queued messages are
-saved with the chat. If Lumi closes before they're sent, the chat comes back paused with them,
+saved with the chat, each one before it counts as queued: if Lumi can't save, the message stays
+queued and the queue says it won't come back if Lumi closes, with **Try again**. Turning
+**Auto-Save Chats** off forgets the saved queues, so nothing you remove or send while it's off comes
+back later. If Lumi closes before they're sent, the chat comes back paused with them,
 in order, and nothing in it is sent until you choose: **Resume** carries on with the reply Lumi
 was writing and then sends the queue, as after any reply; **Cancel task** drops that reply and
-sends the queue; **Steer now**, **Edit** and **Remove** work on each queued message as before. If
+sends the queue; **Steer now**, **Edit** and **Remove** work on each queued message as before, and
+a message you send while it's paused joins the end of the queue. If
 Lumi closed while a message was on its way to Copilot, that message is marked **Not delivered**
 instead of looking sent, and isn't sent again on its own, so it can't arrive twice; the messages
-still waiting join it, also **Not delivered**, rather than going ahead of it. **Edit** and
+still waiting join it, also **Not delivered**, rather than going ahead of it, even when a newer
+message has moved it into the chat's older history. **Edit** and
 **Remove** are saved before they take effect, so a message you took out doesn't come back; if Lumi
-can't save, the message stays queued and the queue says why.
+can't save, the message stays queued and the queue says why. Editing or forking from a point
+after a **Not delivered** message replays the conversation instead of cutting Copilot's session at
+that point, since Copilot may or may not have that message.
 
 ### Edit an earlier message
 

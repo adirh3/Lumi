@@ -1595,6 +1595,27 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task OpeningWithAutoSaveOff_ForgetsSavedQueues_OnDiskToo()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 0);
+        chat.QueuedSends = [new ChatMessage { Role = "user", Content = "queued" }];
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        // Lumi keeps no queue on disk while Auto-Save Chats is off; one left from before goes when a store opens.
+        var store = OpenStore();
+        var offline = new DataStore(new AppData { Settings = new UserSettings { AutoSaveChats = false } }, store);
+        Assert.Null(Assert.Single(offline.Data.Chats).QueuedSends);
+        await store.Writer.WhenAllSettled();
+        CloseStores();
+
+        var reopened = Assert.Single(OpenDataStore(out _).Data.Chats);
+        Assert.Equal(chat.Title, reopened.Title);
+        Assert.Null(reopened.QueuedSends);
+    }
+
+    [Fact]
     public async Task HistoryCut_KeepsAMessageAddedWhileItsWriteIsUnderWay()
     {
         var dataStore = OpenDataStore(out _);
