@@ -156,7 +156,7 @@ jobs:
           --results-directory BrowserResults
 
       - name: Upload browser evidence
-        if: ${{ always() }}
+        if: ${{ always() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: browser-${{ matrix.os }}
@@ -165,7 +165,7 @@ jobs:
           retention-days: 7
 
       - name: Upload UI QA evidence
-        if: ${{ always() }}
+        if: ${{ always() && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: ui-qa-${{ matrix.os }}
