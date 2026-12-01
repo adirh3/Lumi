@@ -214,6 +214,19 @@ public sealed class RemoteCommandResult
     /// <summary>The resulting state of a read acknowledgement, including when it leaves a chat unread.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? HasUnreadMessages { get; set; }
+    /// <summary>
+    /// Text the command hands back to the phone: the whole queued message that
+    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Text { get; set; }
+    /// <summary>
+    /// <see cref="RemoteProtocol.Actions.RemoveQueuedMessage"/> failed because the message has been
+    /// sent. A copy the phone holds for it then stays out of the draft; on any other failure the copy
+    /// goes back to the draft, so the message is never lost.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool QueuedMessageSent { get; set; }
     /// <summary>The saved agent after an agent configure, including a refusal during a desktop edit.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteAgentSelection? AgentSelection { get; set; }
