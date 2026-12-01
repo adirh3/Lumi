@@ -481,6 +481,76 @@ public sealed class ChatViewClipboardTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task DropVirtualEmailFile_AttachesMaterializedFileAndHidesDropOverlay()
+    {
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
+        await session.Dispatch(async () =>
+        {
+            using var vm = new ChatViewModel(new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false }
+            }), TestCopilot.Shared);
+            var view = new ChatView { DataContext = vm };
+            var window = new Window { Width = 1100, Height = 820, Content = view };
+            window.Show();
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                var dropOverlay = view.FindControl<Panel>("DropOverlay")!;
+                var emailBytes = "From: yariv@example.com\r\nSubject: Q4 Budget\r\n\r\nAttached."u8.ToArray();
+                var virtualEmail = DroppedFileMaterializerTests.FakeStorageFileProxy.Create(
+                    "RE: Q4/Budget?.eml",
+                    new Uri("virtual-file:///RE%3A%20Q4%2FBudget%3F.eml"),
+                    emailBytes,
+                    out var state);
+
+                using var transfer = new DataTransfer();
+                transfer.Add(DataTransferItem.CreateFile(virtualEmail));
+
+                var dragEnter = new DragEventArgs(
+                    DragDrop.DragEnterEvent,
+                    transfer,
+                    view,
+                    new Point(100, 100),
+                    KeyModifiers.None)
+                {
+                    DragEffects = DragDropEffects.Copy | DragDropEffects.Move
+                };
+                view.RaiseEvent(dragEnter);
+
+                Assert.Equal(DragDropEffects.Copy, dragEnter.DragEffects);
+                Assert.True(dropOverlay.IsVisible);
+
+                var drop = new DragEventArgs(
+                    DragDrop.DropEvent,
+                    transfer,
+                    view,
+                    new Point(100, 100),
+                    KeyModifiers.None)
+                {
+                    DragEffects = DragDropEffects.Copy | DragDropEffects.Move
+                };
+                view.RaiseEvent(drop);
+
+                Assert.False(dropOverlay.IsVisible);
+                Assert.Equal(DragDropEffects.Copy, drop.DragEffects);
+
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (vm.PendingAttachments.Count == 0)
+                    await Task.Delay(15, timeout.Token);
+
+                var attachedPath = Assert.Single(vm.PendingAttachments);
+                Assert.Equal("RE_ Q4_Budget_.eml", Path.GetFileName(attachedPath));
+                Assert.Equal(emailBytes, await File.ReadAllBytesAsync(attachedPath));
+                Assert.True(state.Disposed);
+                Assert.Single(vm.PendingAttachmentItems);
+                Assert.True(vm.HasPendingAttachments);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
