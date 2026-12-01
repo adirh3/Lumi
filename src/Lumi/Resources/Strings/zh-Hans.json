@@ -2946,6 +2946,7 @@
   "Discover_RemoveServerConfirm": "从你的连接器中移除 {0}？",
   "Discover_Update": "更新",
   "Discover_UpdateTo": "更新到 {0}",
+  "Discover_TurnOn": "启用",
   "Discover_Updated": "已更新到 {0}。",
   "Discover_UpToDate": "已是最新。",
   "Discover_UpdateFailed": "无法更新：{0}",

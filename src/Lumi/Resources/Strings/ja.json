@@ -2946,6 +2946,7 @@
   "Discover_RemoveServerConfirm": "コネクタから {0} を削除しますか？",
   "Discover_Update": "更新",
   "Discover_UpdateTo": "{0} に更新",
+  "Discover_TurnOn": "オンにする",
   "Discover_Updated": "{0} に更新しました。",
   "Discover_UpToDate": "すでに最新です。",
   "Discover_UpdateFailed": "更新できませんでした: {0}",

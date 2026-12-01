@@ -122,6 +122,17 @@ public sealed class PluginCatalogTests
     }
 
     [Fact]
+    public async Task Enable_TurnsOnThePluginBySpec_NotifiesSessions_AndReturnsTheRuntimesRecord()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { Enabled = false };
+        var service = fixture.Service(rpc, changed: () => rpc.Calls.Add("changed"));
+        var plugin = await service.EnableAsync(new("private-plugin", "private-plugin", "0.3.0", false, null, false), CancellationToken.None);
+        Assert.True(plugin?.Enabled);
+        Assert.Equal(["enable private-plugin@private-plugin", "changed", "list"], rpc.Calls);
+    }
+
+    [Fact]
     public async Task Browse_NonGitHubSourceStillListsTheRuntimePluginWithUnknownVersion()
     {
         using var fixture = new PluginCatalogFixture();
@@ -666,6 +677,9 @@ internal sealed class PluginCatalogRpc : IDisposable
     public bool FailList { get; set; }
     public bool FailUpdate { get; set; }
     public string? UpdatedVersion { get; set; } = "0.3.1";
+
+    /// <summary>Whether the runtime lists the plugin as on; asking it to enable the plugin turns it on.</summary>
+    public bool Enabled { get; set; } = true;
     public List<string> Calls { get; } = [];
 
     /// <summary>What the runtime does when asked to add a marketplace, before it answers.</summary>
@@ -740,13 +754,26 @@ internal sealed class PluginCatalogRpc : IDisposable
         return new { previousVersion = "0.3.0", newVersion = UpdatedVersion, skillsInstalled = 0 };
     }
 
+    [JsonRpcMethod("plugins.enable", UseSingleObjectParameterDeserialization = true)]
+    public object Enable(PluginNames request)
+    {
+        Calls.Add("enable " + string.Join(",", request.Names));
+        Enabled = true;
+        return new { };
+    }
+
+    public sealed class PluginNames
+    {
+        public List<string> Names { get; set; } = [];
+    }
+
     [JsonRpcMethod("plugins.list")]
     public object List()
     {
         Calls.Add("list");
         if (FailList)
             throw new InvalidOperationException("The installed plugin list is unavailable.");
-        return new { plugins = new[] { new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = true } } };
+        return new { plugins = new[] { new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled } } };
     }
 
     public void Dispose()

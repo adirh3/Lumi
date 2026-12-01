@@ -2946,6 +2946,7 @@
   "Discover_RemoveServerConfirm": "Remover {0} dos seus conectores?",
   "Discover_Update": "Atualizar",
   "Discover_UpdateTo": "Atualizar para {0}",
+  "Discover_TurnOn": "Ativar",
   "Discover_Updated": "Atualizado para {0}.",
   "Discover_UpToDate": "Já está atualizado.",
   "Discover_UpdateFailed": "Não foi possível atualizar: {0}",

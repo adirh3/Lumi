@@ -232,6 +232,21 @@ public sealed class PluginCatalogService
     }
 
     /// <summary>
+    /// Turns on a plugin the runtime lists as off (as it lists the plugins of a folder added as a
+    /// marketplace) and returns the runtime's record of it afterwards. The runtime ignores a plugin it
+    /// doesn't know, so only that record says whether the plugin is on.
+    /// </summary>
+    public async Task<PluginInstallation?> EnableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    {
+        await Client.Rpc.Plugins.EnableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
+        _pluginsChanged();
+
+        return (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(installed => installed.Name.Equals(plugin.Name, StringComparison.OrdinalIgnoreCase)
+                                         && installed.Marketplace.Equals(plugin.Marketplace, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
     /// Registers a marketplace (<c>owner/repo</c>, a Git URL or a local folder). The runtime first
     /// downloads a Git marketplace's whole repository, which takes long for a large one, so
     /// <paramref name="progress"/> reports what has reached disk every <see cref="ProgressInterval"/>.
