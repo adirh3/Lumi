@@ -29,9 +29,10 @@ internal static class BrowserDomScript
     // WebView2 never answers a script (or a DevTools Runtime.evaluate) whose result holds a lone UTF-16
     // surrogate: the call stays pending forever while the page keeps running. Page text is truncated
     // with slice(), which can cut an emoji in half, so every result is made well-formed first.
+    // Valid pairs are matched first so no lookbehind is needed: WebKitGTK before 2.40 can't parse one.
     internal const string WellFormedFunction = """
         const wellFormed = value => typeof value === 'string'
-            ? value.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD')
+            ? value.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g, found => found.length === 2 ? found : '\uFFFD')
             : Array.isArray(value) ? value.map(wellFormed)
             : value && typeof value === 'object'
                 ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, wellFormed(item)]))

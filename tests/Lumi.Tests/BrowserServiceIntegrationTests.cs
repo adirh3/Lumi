@@ -478,18 +478,29 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 var look = await browser.LookAsync().WaitAsync(answerWithin);
                 Assert.Contains(new string('a', 1499) + "\uFFFD", look);
 
-                Assert.Equal("a\uFFFD", await browser.EvaluateAsync("return 'a\\uD83D'").WaitAsync(answerWithin));
-                Assert.Equal("\U0001F64F", await browser.EvaluateAsync("return '\\uD83D\\uDE4F'").WaitAsync(answerWithin));
+                // Lone halves become U+FFFD wherever they are; a valid pair is kept, even right after a lone half.
+                Assert.Equal("\uFFFDa\uFFFD\U0001F64Fb\uFFFD", await browser.EvaluateAsync(
+                    "return '\\uDE4Fa\\uD83D\\uD83D\\uDE4Fb\\uD83D'").WaitAsync(answerWithin));
 
-                // Upload lists ambiguous inputs by label, cut at 60 characters: here inside the emoji too.
-                var label = new string('b', 59) + "\U0001F4CE file";
+                // Upload lists ambiguous inputs by label, cut at 60 characters (here at an emoji) for the caller
+                // to pass back as a target. A page's own label can hold a lone half too.
                 await browser.OpenAndSnapshotAsync("data:text/html;charset=utf-8," + Uri.EscapeDataString(
-                    "<html><body><label>" + label + "<input type=file></label><label>" + label +
-                    "<input type=file></label></body></html>")).WaitAsync(answerWithin);
+                    "<html><body><label>" + new string('b', 59) + "\U0001F4CE file<input type=file></label>" +
+                    "<input type=file aria-label=other></body></html>")).WaitAsync(answerWithin);
+                await browser.EvaluateAsync(
+                    "document.querySelector('[aria-label=other]').setAttribute('aria-label', 'Other \\uD83D')")
+                    .WaitAsync(answerWithin);
                 var file = Path.Combine(root, "upload.txt");
                 File.WriteAllText(file, "x");
                 var upload = await browser.UploadFileAsync(null, file).WaitAsync(answerWithin);
-                Assert.Contains(new string('b', 59) + "\uFFFD", upload);
+                var shown = new string('b', 59);
+                Assert.Contains("label=\"" + shown + "\"", upload);
+                Assert.Contains("label=\"Other \uFFFD\"", upload);
+
+                Assert.StartsWith("Uploaded 1 file(s)", await browser.UploadFileAsync(shown, file).WaitAsync(answerWithin));
+                Assert.Equal("1,0", await browser.EvaluateAsync(
+                    "return Array.from(document.querySelectorAll('input')).map(input => input.files.length).join()")
+                    .WaitAsync(answerWithin));
             }
             catch (Exception ex) { failure = ex; }
             finally
