@@ -3010,6 +3010,7 @@
   "Discover_RemoveServerConfirm": "Удалить {0} из ваших подключений?",
   "Discover_Update": "Обновление доступно",
   "Discover_UpdateTo": "Обновить до {0}",
+  "Discover_TurnOn": "Включить",
   "Discover_Updated": "Обновлено до {0}.",
   "Discover_UpToDate": "Уже обновлено.",
   "Discover_UpdateFailed": "Не удалось обновить: {0}",

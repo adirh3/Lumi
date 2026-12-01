@@ -3010,6 +3010,7 @@
   "Discover_RemoveServerConfirm": "إزالة {0} من موصلاتك؟",
   "Discover_Update": "تحديث",
   "Discover_UpdateTo": "تحديث إلى {0}",
+  "Discover_TurnOn": "تفعيل",
   "Discover_Updated": "حُدّث إلى {0}.",
   "Discover_UpToDate": "محدّث بالفعل.",
   "Discover_UpdateFailed": "تعذّر التحديث: {0}",

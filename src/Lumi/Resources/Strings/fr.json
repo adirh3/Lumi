@@ -3010,6 +3010,7 @@
   "Discover_RemoveServerConfirm": "Retirer {0} de vos connecteurs ?",
   "Discover_Update": "Mettre à jour",
   "Discover_UpdateTo": "Mettre à jour vers {0}",
+  "Discover_TurnOn": "Activer",
   "Discover_Updated": "Mis à jour vers {0}.",
   "Discover_UpToDate": "Déjà à jour.",
   "Discover_UpdateFailed": "Mise à jour impossible : {0}",

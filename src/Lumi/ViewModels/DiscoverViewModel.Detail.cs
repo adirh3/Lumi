@@ -65,6 +65,9 @@ public sealed partial class DiscoverViewModel
                              && (card.HasUpdate || card.IsUpdateUnknown);
     public bool IsUpdateUnknown => OpenCard?.IsUpdateUnknown == true;
     public bool CanRemove => OpenCard is { IsAdded: true, IsBusy: false } card && card.Installation?.IsManaged != true;
+    public bool IsDetailTurnedOff => OpenCard?.IsTurnedOff == true;
+    public bool ShowsDetailAddedChip => OpenCard?.ShowsAddedChip == true;
+    public bool CanTurnOn => OpenCard is { IsPlugin: true, IsTurnedOff: true, Installation.IsManaged: false, IsBusy: false };
     public bool HasParts => Parts.Count > 0;
     public bool HasNextSteps => NextSteps.Count > 0;
     public bool HasResult => !string.IsNullOrWhiteSpace(ResultMessage);
@@ -473,6 +476,45 @@ public sealed partial class DiscoverViewModel
     }
 
     [RelayCommand]
+    private async Task TurnOnAsync()
+    {
+        if (!CanTurnOn || OpenCard is not { Installation: { } installation } card)
+            return;
+
+        card.IsBusy = true;
+        ActionError = null;
+        ResultMessage = null;
+        NotifyDetail();
+        try
+        {
+            var plugin = await _plugins.EnableAsync(installation, CancellationToken.None);
+            if (plugin is not { Enabled: true })
+                throw new InvalidOperationException(Loc.Setup_TurnedOff);
+
+            _installed.RemoveAll(existing => DiscoverCard.PluginKey(existing.Name, existing.Marketplace) == card.Key);
+            _installed.Add(plugin);
+            card.Installation = plugin;
+            if (IsOpen(card))
+            {
+                ResultMessage = Loc.Discover_PluginAdded;
+                ShowInstalledParts(card);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Discover] Turning on '{installation.Spec}' failed: {ex}");
+            if (IsOpen(card))
+                ActionError = string.Format(CultureInfo.CurrentCulture, Loc.Setup_Failed, Describe(ex));
+        }
+        finally
+        {
+            card.IsBusy = false;
+            RefreshView();
+            NotifyDetail();
+        }
+    }
+
+    [RelayCommand]
     private void RequestRemove()
     {
         if (CanRemove)
@@ -602,6 +644,9 @@ public sealed partial class DiscoverViewModel
         OnPropertyChanged(nameof(CanUpdate));
         OnPropertyChanged(nameof(IsUpdateUnknown));
         OnPropertyChanged(nameof(CanRemove));
+        OnPropertyChanged(nameof(IsDetailTurnedOff));
+        OnPropertyChanged(nameof(ShowsDetailAddedChip));
+        OnPropertyChanged(nameof(CanTurnOn));
         OnPropertyChanged(nameof(HasParts));
         OnPropertyChanged(nameof(HasNextSteps));
         OnPropertyChanged(nameof(HasRequiredInputs));

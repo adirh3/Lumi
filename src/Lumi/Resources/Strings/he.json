@@ -3051,6 +3051,7 @@
   "Discover_RemoveServerConfirm": "להסיר את {0} מהמחברים שלך?",
   "Discover_Update": "עדכון",
   "Discover_UpdateTo": "עדכון לגרסה {0}",
+  "Discover_TurnOn": "הפעלה",
   "Discover_Updated": "עודכן לגרסה {0}.",
   "Discover_UpToDate": "כבר מעודכן.",
   "Discover_UpdateFailed": "לא ניתן לעדכן: {0}",

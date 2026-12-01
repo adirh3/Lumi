@@ -106,6 +106,42 @@ public sealed class DiscoverGridUiTests
     }
 
     [Fact]
+    public async Task PluginDetail_APluginCopilotListsAsOff_OffersTurnOn_AndTurningItOnEnablesIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc { Enabled = false };
+            var vm = PluginDetail(fixture, rpc, null);
+            var card = vm.OpenCard!;
+            card.Installation = card.Installation! with { Enabled = false, IsManaged = true };
+            Assert.False(vm.CanTurnOn);
+
+            card.Installation = card.Installation with { IsManaged = false };
+            Assert.True(card.IsAdded);
+            Assert.True(card.IsTurnedOff);
+            Assert.False(card.ShowsAddedChip);
+            Assert.True(vm.IsDetailTurnedOff);
+            Assert.False(vm.ShowsDetailAddedChip);
+            Assert.True(vm.CanTurnOn);
+            Assert.True(vm.CanRemove);
+
+            await vm.TurnOnCommand.ExecuteAsync(null);
+
+            Assert.Equal(["enable private-plugin@private-plugin", "list"], rpc.Calls);
+            Assert.True(card.Installation!.Enabled);
+            Assert.False(card.IsTurnedOff);
+            Assert.True(card.ShowsAddedChip);
+            Assert.False(vm.CanTurnOn);
+            Assert.True(vm.CanRemove);
+            Assert.Equal(Loc.Discover_PluginAdded, vm.ResultMessage);
+            Assert.False(vm.HasActionError);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PluginRefreshFailure_IsVisibleInEveryGalleryFilter()
     {
         using var session = HeadlessTestSession.Start();

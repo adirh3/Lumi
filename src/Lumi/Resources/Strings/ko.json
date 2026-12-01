@@ -3010,6 +3010,7 @@
   "Discover_RemoveServerConfirm": "커넥터에서 {0}을(를) 제거할까요?",
   "Discover_Update": "업데이트",
   "Discover_UpdateTo": "{0}(으)로 업데이트",
+  "Discover_TurnOn": "켜기",
   "Discover_Updated": "{0}(으)로 업데이트했어요.",
   "Discover_UpToDate": "이미 최신 버전이에요.",
   "Discover_UpdateFailed": "업데이트하지 못했어요: {0}",

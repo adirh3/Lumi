@@ -3063,6 +3063,7 @@
   "Discover_RemoveServerConfirm": "Remove {0} from your connectors?",
   "Discover_Update": "Update",
   "Discover_UpdateTo": "Update to {0}",
+  "Discover_TurnOn": "Turn on",
   "Discover_Updated": "Updated to {0}.",
   "Discover_UpToDate": "Already up to date.",
   "Discover_UpdateFailed": "Couldn't update: {0}",
