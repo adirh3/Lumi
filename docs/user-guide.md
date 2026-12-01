@@ -988,8 +988,8 @@ a message you send while it's paused joins the end of the queue. If
 Lumi closed while a message was on its way to Copilot, that message is marked **Not delivered**
 instead of looking sent, and isn't sent again on its own, so it can't arrive twice; the messages
 still waiting join it, also **Not delivered**, rather than going ahead of it, even when a newer
-message has moved it into the chat's older history. **Edit** and
-**Remove** are saved before they take effect, so a message you took out doesn't come back; if Lumi
+message has moved it into the chat's older history. **Edit** and **Remove**, on the PC or the
+phone, are saved before they take effect, so a message you took out doesn't come back; if Lumi
 can't save, the message stays queued and the queue says why. Editing or forking from a point
 after a **Not delivered** message replays the conversation instead of cutting Copilot's session at
 that point, since Copilot may or may not have that message.
@@ -1087,19 +1087,22 @@ arrow instead (or right-click it with a mouse) for a menu that opens from it, ab
 **Send to steer**, **Add to queue**, **Stop & send** and **Stop session**. While a starter still
 has blanks, the arrow moves to the next blank and the menu waits until they're filled in; Back
 closes it. **Add to queue** puts the draft in the PC's queue, to be sent as the next turn after the
-current reply, just as queuing it on the PC does. Queued messages appear above the phone's composer,
+current reply, just as queuing it on the PC does, and the PC saves it the same way, so it's still
+queued if Lumi on the PC restarts. Queued messages appear above the phone's composer,
 oldest first, with **Steer now**, **Edit** and **Remove**, as on the PC. **Edit** first copies the
 whole message to the phone, then has the PC take it out of the queue and returns it ahead of any
 current draft. Until the PC confirms it took the message out, its row keeps the copy: if the answer
-is lost, or the request doesn't reach the PC (say, the tunnel asks you to sign in again), tap **Edit**
+is lost, the PC can't save its queue, or the request doesn't reach the PC (say, the tunnel asks you
+to sign in again), tap **Edit**
 again, even after switching chats or signing in again in the web app. A message the PC has already sent
 stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply or chat
 references added on the PC, or one with a strategy, which the phone's composer cannot take back
 whole. A message with a strategy has no **Steer now** either: it waits for the reply, as on the PC.
 **Steer now** also shows only while the chat is open on the PC, since the PC steers only the chat it
 shows. If the PC turns down a queued message
-(say, the chat was just paused), it returns to the composer ahead of anything you typed since,
-with its files. **Stop & send** interrupts the current work and sends the draft as a fresh turn.
+(say, the chat was just paused, or the PC couldn't save its queue), it returns to the composer ahead
+of anything you typed since, with its files. **Stop & send** interrupts the current work and sends
+the draft as a fresh turn.
 **Stop session** stops the work and keeps the draft; with no draft, the square in the composer
 does the same. If a steered message is still waiting to take effect, **Send now** beside it
 interrupts the current turn and sends that same message as a fresh turn. **Send now**, queuing and

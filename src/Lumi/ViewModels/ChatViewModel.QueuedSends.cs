@@ -192,9 +192,10 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Saves the chat with its queue as it now stands: with Auto-Save Chats on, a change to the queue counts as kept
-    /// only once this has worked. If it fails, the queue says it isn't saved, with Try again, until a save succeeds.
+    /// only once this has worked. If it fails, the queue says it isn't saved, with Try again, until a save succeeds,
+    /// unless <paramref name="showUnsaved"/> is false because the caller takes the change back.
     /// </summary>
-    private async Task<bool> SaveQueueAsync(Chat chat)
+    private async Task<bool> SaveQueueAsync(Chat chat, bool showUnsaved = true)
     {
         if (!_dataStore.Data.Settings.AutoSaveChats)
             return true;
@@ -208,7 +209,8 @@ public partial class ChatViewModel
         catch (Exception error)
         {
             System.Diagnostics.Trace.TraceWarning($"[Queue] Saving the queue of {chat.Id} failed: {error}");
-            SetQueueError(chat.Id, Loc.Get("Chat_QueueNotSaved"), unsaved: true);
+            if (showUnsaved)
+                SetQueueError(chat.Id, Loc.Get("Chat_QueueNotSaved"), unsaved: true);
             return false;
         }
     }

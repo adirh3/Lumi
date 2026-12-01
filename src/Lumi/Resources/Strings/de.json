@@ -3674,6 +3674,7 @@
   "Remote_MessageSteered": "Nachricht eingesteuert.",
   "Remote_QueuedMessageGone": "Diese Nachricht in der Warteschlange wurde bereits gesendet oder entfernt.",
   "Remote_QueuedMessageNotEditable": "Diese Nachricht in der Warteschlange kann nur auf diesem Computer bearbeitet werden.",
+  "Remote_QueuedMessageNotSaved": "Lumi konnte die Warteschlange auf diesem Computer nicht speichern, deshalb wurde die Nachricht nicht eingereiht. Prüfe den freien Speicherplatz und versuche es erneut.",
   "Remote_QueuedMessageRemoved": "Nachricht aus der Warteschlange entfernt.",
   "Remote_ModelPinned": "Modell angeheftet.",
   "Remote_ModelUnavailable": "Dieses Modell ist auf diesem Computer nicht verfügbar.",

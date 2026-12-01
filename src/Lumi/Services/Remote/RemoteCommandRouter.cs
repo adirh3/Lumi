@@ -705,9 +705,11 @@ internal sealed class RemoteCommandRouter
                     && owner.GetResearchUnavailableReasonForChat(chat) is { } queueResearchReason)
                     return Fail(queueResearchReason, chat.Id);
 
-                return owner.QueueExternalMessage(chat, message, "Lumi Mobile", command.RequestId, runOptions)
-                    ? Success(Loc.Steer_Queued, chat.Id)
-                    : Fail(Loc.Remote_MessageStartFailed, chat.Id);
+                // Answered once the queue is saved with it. Turned down, nothing stays queued, so the phone keeps it.
+                return await owner.QueueExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId, runOptions)
+                        .ConfigureAwait(true) is { } queueError
+                    ? Fail(queueError, chat.Id)
+                    : Success(Loc.Steer_Queued, chat.Id);
             }
 
             var project = chat.ProjectId is { } projectId
@@ -938,9 +940,10 @@ internal sealed class RemoteCommandRouter
         || chat.Messages.Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal));
 
     /// <summary>
-    /// Takes a queued message out of the queue without sending it. A message that already left the
-    /// queue unsent stays out, so asking again after a lost answer succeeds even once that answer
-    /// has expired; only a message that has been sent fails, and says so.
+    /// Takes a queued message out of the queue without sending it, once the queue is saved without it, so
+    /// it can't come back after a restart. If that save fails it stays queued, and Edit's copy stays on the
+    /// phone. A message that already left the queue unsent stays out, so asking again after a lost answer
+    /// succeeds even once that answer has expired; only a message that has been sent fails, and says so.
     /// </summary>
     private async Task<RemoteCommandResult> RemoveQueuedMessageAsync(RemoteCommand command, CancellationToken cancellationToken)
     {
@@ -949,8 +952,14 @@ internal sealed class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (FindQueuedMessageHolder(chat.Id, messageId)?.RemoveWaitingSendById(chat.Id, messageId) == true
-            || await _dataStore.FindChatMessageAsync(chat, messageId, cancellationToken).ConfigureAwait(true) is null)
+        if (FindQueuedMessageHolder(chat.Id, messageId) is { } holder)
+        {
+            return await holder.RemoveWaitingSendByIdAsync(chat, messageId).ConfigureAwait(true)
+                ? Success(Loc.Remote_QueuedMessageRemoved, chat.Id)
+                : Fail(Loc.Get("Chat_QueueSaveFailed"), chat.Id);
+        }
+
+        if (await _dataStore.FindChatMessageAsync(chat, messageId, cancellationToken).ConfigureAwait(true) is null)
             return Success(Loc.Remote_QueuedMessageRemoved, chat.Id);
 
         var sent = Fail(Loc.Remote_QueuedMessageGone, chat.Id);
@@ -996,10 +1005,11 @@ internal sealed class RemoteCommandRouter
         if (await owner.SteerWaitingSendNowAsync(chat, messageId).ConfigureAwait(true))
             return Success(Loc.Remote_MessageSteered, chat.Id);
 
-        // A message with a strategy waits for the reply, as Steer now on the PC leaves it.
+        // A message with a strategy waits for the reply, as Steer now on the PC leaves it. Any other stays
+        // queued only when its move out of the queue couldn't be saved.
         return Fail(message.RunOptions != ChatRunOptions.None
             ? Loc.Get("Composer_RunWaitsForReply")
-            : Loc.Remote_MessageSteerFailed, chat.Id);
+            : Loc.Get("Chat_QueueSaveFailed"), chat.Id);
     }
 
     private async Task<RemoteCommandResult> UpdateInteractionAsync(RemoteCommand command, CancellationToken cancellationToken)

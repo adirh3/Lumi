@@ -3674,6 +3674,7 @@
   "Remote_MessageSteered": "وُجّهت الرسالة.",
   "Remote_QueuedMessageGone": "سبق أن أُرسلت هذه الرسالة المنتظرة أو أُزيلت.",
   "Remote_QueuedMessageNotEditable": "لا يمكن تعديل هذه الرسالة المنتظرة إلا على هذا الحاسوب.",
+  "Remote_QueuedMessageNotSaved": "تعذّر على Lumi حفظ قائمة الانتظار على هذا الحاسوب، فلم تُضَف الرسالة إليها. تحقق من مساحة القرص الحرة وحاول مجددًا.",
   "Remote_QueuedMessageRemoved": "أُزيلت الرسالة المنتظرة.",
   "Remote_ModelPinned": "ثُبت النموذج.",
   "Remote_ModelUnavailable": "هذا النموذج غير متاح على هذا الحاسوب.",

@@ -3730,6 +3730,7 @@
   "Remote_MessageSteered": "ההודעה הועברה להכוונת התגובה.",
   "Remote_QueuedMessageGone": "ההודעה שבתור כבר נשלחה או הוסרה.",
   "Remote_QueuedMessageNotEditable": "אפשר לערוך את ההודעה הזו שבתור רק במחשב הזה.",
+  "Remote_QueuedMessageNotSaved": "Lumi לא הצליח לשמור את התור במחשב הזה, ולכן ההודעה לא נוספה לתור. בדוק שיש מקום פנוי בדיסק ונסה שוב.",
   "Remote_QueuedMessageRemoved": "ההודעה הוסרה מהתור.",
   "Remote_ModelPinned": "המודל ננעץ.",
   "Remote_ModelUnavailable": "המודל הזה אינו זמין במחשב הזה.",

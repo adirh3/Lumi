@@ -3674,6 +3674,7 @@
   "Remote_MessageSteered": "メッセージの方針を反映しました。",
   "Remote_QueuedMessageGone": "そのキュー内のメッセージは、すでに送信済みか削除されています。",
   "Remote_QueuedMessageNotEditable": "このキュー内のメッセージは、この端末でのみ編集できます。",
+  "Remote_QueuedMessageNotSaved": "この端末でキューを保存できなかったため、メッセージはキューに追加されませんでした。ディスクの空き容量を確認して、もう一度お試しください。",
   "Remote_QueuedMessageRemoved": "キューからメッセージを削除しました。",
   "Remote_ModelPinned": "モデルをピン留めしました。",
   "Remote_ModelUnavailable": "そのモデルはこの端末で使えません。",

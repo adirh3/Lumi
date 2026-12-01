@@ -3729,6 +3729,7 @@
   "Remote_MessageSteered": "Message steered.",
   "Remote_QueuedMessageGone": "That queued message was already sent or removed.",
   "Remote_QueuedMessageNotEditable": "This queued message can only be edited on this computer.",
+  "Remote_QueuedMessageNotSaved": "Lumi couldn't save the queue on this computer, so the message wasn't queued. Check free disk space and try again.",
   "Remote_QueuedMessageRemoved": "Queued message removed.",
   "Remote_ModelPinned": "Model pinned.",
   "Remote_ModelUnavailable": "That model isn't available on this computer.",

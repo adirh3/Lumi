@@ -3674,6 +3674,7 @@
   "Remote_MessageSteered": "Message intégré au tour en cours.",
   "Remote_QueuedMessageGone": "Ce message en file a déjà été envoyé ou retiré.",
   "Remote_QueuedMessageNotEditable": "Ce message en file ne peut être modifié que sur cet ordinateur.",
+  "Remote_QueuedMessageNotSaved": "Lumi n’a pas pu enregistrer la file d’attente sur cet ordinateur ; le message n’y a pas été ajouté. Vérifiez l’espace disque et réessayez.",
   "Remote_QueuedMessageRemoved": "Message en file retiré.",
   "Remote_ModelPinned": "Modèle épinglé.",
   "Remote_ModelUnavailable": "Ce modèle n’est pas disponible sur cet ordinateur.",

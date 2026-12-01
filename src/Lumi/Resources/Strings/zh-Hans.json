@@ -3674,6 +3674,7 @@
   "Remote_MessageSteered": "消息已用于引导。",
   "Remote_QueuedMessageGone": "该排队消息已发送或已移除。",
   "Remote_QueuedMessageNotEditable": "此排队消息只能在此计算机上编辑。",
+  "Remote_QueuedMessageNotSaved": "Lumi 无法在此计算机上保存队列，因此消息未加入队列。请检查可用磁盘空间后重试。",
   "Remote_QueuedMessageRemoved": "已移除排队消息。",
   "Remote_ModelPinned": "模型已置顶。",
   "Remote_ModelUnavailable": "该模型在此计算机上不可用。",

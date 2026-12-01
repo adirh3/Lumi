@@ -3674,6 +3674,7 @@
   "Remote_MessageSteered": "Mensaje incorporado al turno en curso.",
   "Remote_QueuedMessageGone": "Ese mensaje en cola ya se envió o se quitó.",
   "Remote_QueuedMessageNotEditable": "Este mensaje en cola solo se puede editar en este equipo.",
+  "Remote_QueuedMessageNotSaved": "Lumi no pudo guardar la cola en este equipo, así que el mensaje no se puso en cola. Comprueba el espacio libre en disco e inténtalo de nuevo.",
   "Remote_QueuedMessageRemoved": "Mensaje en cola quitado.",
   "Remote_ModelPinned": "Modelo fijado.",
   "Remote_ModelUnavailable": "Ese modelo no está disponible en este equipo.",
