@@ -1933,17 +1933,33 @@ public partial class ChatView : UserControl
             return false;
 
         var added = false;
+        var virtualFiles = new List<IStorageFile>();
         foreach (var file in files)
         {
             var path = file.TryGetLocalPath();
-            if (string.IsNullOrWhiteSpace(path))
-                continue;
+            if (!string.IsNullOrWhiteSpace(path) && (File.Exists(path) || Directory.Exists(path)))
+            {
+                vm.AddAttachment(path);
+                added = true;
+            }
+            else if (file is IStorageFile storageFile)
+            {
+                virtualFiles.Add(storageFile);
+            }
+            else
+            {
+                file.Dispose();
+            }
+        }
 
-            if (!File.Exists(path) && !Directory.Exists(path))
-                continue;
-
-            vm.AddAttachment(path);
-            added = true;
+        if (virtualFiles.Count > 0)
+        {
+            var materialized = await DroppedFileMaterializer.MaterializeStorageFilesAsync(virtualFiles);
+            foreach (var path in materialized)
+            {
+                vm.AddAttachment(path);
+                added = true;
+            }
         }
 
         return added;
@@ -2375,7 +2391,7 @@ public partial class ChatView : UserControl
     }
 
     private static bool HasFiles(DragEventArgs e)
-        => e.DataTransfer.Formats.Contains(DataFormat.File);
+        => DroppedFileMaterializer.HasDroppableFiles(e.DataTransfer);
 
     private void OnDragEnter(object? sender, DragEventArgs e)
     {
@@ -2401,19 +2417,62 @@ public partial class ChatView : UserControl
     private void OnDrop(object? sender, DragEventArgs e)
     {
         if (_dropOverlay is not null) _dropOverlay.IsVisible = false;
-        if (DataContext is not ChatViewModel vm) return;
-
-        foreach (var item in e.DataTransfer.Items)
+        if (DataContext is not ChatViewModel vm)
         {
-            if (item.TryGetRaw(DataFormat.File) is IStorageItem storageItem)
-            {
-                var path = storageItem.TryGetLocalPath();
-                if (!string.IsNullOrWhiteSpace(path))
-                    vm.AddAttachment(path);
-            }
+            e.DragEffects = DragDropEffects.None;
+            return;
         }
 
-        FocusComposer();
+        var collected = DroppedFileMaterializer.CollectDrop(e.DataTransfer);
+        e.DragEffects = collected.HasAnyWork ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+
+        foreach (var path in collected.LocalPaths)
+            vm.AddAttachment(path);
+
+        if (collected.LocalPaths.Count > 0)
+            FocusComposer();
+
+        var targetChatId = vm.CurrentChat?.Id;
+
+        if (collected.VirtualFiles.Count > 0)
+        {
+            _ = AttachMaterializedFilesAsync(
+                vm,
+                targetChatId,
+                () => DroppedFileMaterializer.MaterializeStorageFilesAsync(collected.VirtualFiles));
+        }
+
+        if (collected.AsyncFallback is { } asyncFallback)
+        {
+            // Post so IDropTarget.Drop returns to OLE (letting the drag source exit DoDragDrop)
+            // before the background thread invokes GetData on the marshaled IDataObject.
+            Dispatcher.UIThread.Post(
+                () => _ = AttachMaterializedFilesAsync(vm, targetChatId, asyncFallback),
+                DispatcherPriority.Background);
+        }
+    }
+
+    private async Task AttachMaterializedFilesAsync(
+        ChatViewModel vm,
+        Guid? targetChatId,
+        Func<Task<List<string>>> materializeAsync)
+    {
+        try
+        {
+            var paths = await materializeAsync();
+            if (paths.Count == 0 || !ReferenceEquals(DataContext, vm) || vm.CurrentChat?.Id != targetChatId)
+                return;
+
+            foreach (var path in paths)
+                vm.AddAttachment(path);
+
+            FocusComposer();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[Drop] Failed to attach materialized files: {ex.Message}");
+        }
     }
 
     // ── Ctrl+F in-chat search ────────────────────────────
