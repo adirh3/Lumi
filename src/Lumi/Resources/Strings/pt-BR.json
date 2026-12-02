@@ -3019,6 +3019,7 @@
   "Discover_AddedToast": "{0} adicionado",
   "Discover_RemovedToast": "{0} removido",
   "Discover_PluginAdded": "Adicionado. Tudo o que traz está pronto em novas conversas.",
+  "Discover_PluginFolderMissing": "Ativado, mas o Copilot não encontra a pasta dele, então as conversas não podem usá-lo.",
   "Discover_ServerAdded": "Adicionado. Suas ferramentas estão ativas em novas conversas.",
   "Discover_SeeSkills": "Ver suas habilidades",
   "Discover_SeeLumis": "Ver seus agentes",

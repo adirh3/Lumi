@@ -3019,6 +3019,7 @@
   "Discover_AddedToast": "{0} 추가됨",
   "Discover_RemovedToast": "{0} 제거됨",
   "Discover_PluginAdded": "추가했어요. 포함된 모든 기능을 새 채팅에서 사용할 수 있어요.",
+  "Discover_PluginFolderMissing": "켜져 있지만 Copilot이 폴더를 찾지 못해 채팅에서 사용할 수 없어요.",
   "Discover_ServerAdded": "추가했어요. 새 채팅에서 도구가 켜져요.",
   "Discover_SeeSkills": "포함된 스킬 보기",
   "Discover_SeeLumis": "포함된 에이전트 보기",

@@ -105,7 +105,8 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
     }
 
     /// <summary>
-    /// The folders of every enabled installed plugin.
+    /// The folders of every enabled installed plugin (<see cref="PluginInstallLocator.ResolveRoot"/>,
+    /// which Discover also uses to say whether chats can get a plugin).
     /// </summary>
     /// <remarks>
     /// The runtime installs plugins into its home (<c>~/.copilot</c>) and loads them for sessions
@@ -124,8 +125,7 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
         var locations = PluginInstallLocator.Read(home);
         return plugins
             .Where(static plugin => plugin.Enabled && plugin.Installed != false)
-            .Select(plugin => PluginInstallLocator.Resolve(locations, home, plugin.Name, plugin.Marketplace)
-                ?? (Directory.Exists(plugin.RootPath) ? plugin.RootPath : null))
+            .Select(plugin => PluginInstallLocator.ResolveRoot(locations, home, plugin.Name, plugin.Marketplace, plugin.RootPath))
             .OfType<string>()
             .Distinct(CapabilityQuery.DirectoryComparer)
             .ToArray();

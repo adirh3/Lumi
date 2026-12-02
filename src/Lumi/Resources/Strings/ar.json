@@ -3019,6 +3019,7 @@
   "Discover_AddedToast": "أُضيف {0}",
   "Discover_RemovedToast": "أُزيل {0}",
   "Discover_PluginAdded": "أُضيفت. كل ما توفره جاهز في المحادثات الجديدة.",
+  "Discover_PluginFolderMissing": "مفعّل، لكن Copilot لا يجد مجلده، لذا لا يمكن للمحادثات استخدامه.",
   "Discover_ServerAdded": "أُضيف. أدواته مفعّلة في المحادثات الجديدة.",
   "Discover_SeeSkills": "رؤية مهاراتها",
   "Discover_SeeLumis": "رؤية وكلائها",

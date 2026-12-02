@@ -3060,6 +3060,7 @@
   "Discover_AddedToast": "{0} נוסף",
   "Discover_RemovedToast": "{0} הוסר",
   "Discover_PluginAdded": "נוסף. כל מה שהוא מביא מוכן בצ׳אטים חדשים.",
+  "Discover_PluginFolderMissing": "מופעל, אבל Copilot לא מוצא את התיקייה שלו, ולכן צ׳אטים לא יכולים להשתמש בו.",
   "Discover_ServerAdded": "נוסף. הכלים שלו פעילים בצ׳אטים חדשים.",
   "Discover_SeeSkills": "הכישורים שלו",
   "Discover_SeeLumis": "הסוכנים שלו",

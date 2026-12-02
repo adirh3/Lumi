@@ -495,8 +495,15 @@ public sealed partial class DiscoverViewModel
             card.Installation = plugin;
             if (IsOpen(card))
             {
-                ResultMessage = Loc.Discover_PluginAdded;
-                ShowInstalledParts(card);
+                if (plugin.IsAvailable)
+                {
+                    ResultMessage = Loc.Discover_PluginAdded;
+                    ShowInstalledParts(card);
+                }
+                else
+                {
+                    ActionError = Loc.Discover_PluginFolderMissing;
+                }
             }
         }
         catch (Exception ex)
