@@ -175,9 +175,17 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="Brush.Surface1Glass" Color="{DynamicResource Color.Surface1}" Opacity="0.72" />
+          <!-- "Needs you": a chat waits on the user (its dot, the hover card, the inbox). A warm apricot
+               beside the indigo accent, tinted rather than filled with Strata's brown warning surface. -->
+          <SolidColorBrush x:Key="Brush.NeedsYou" Color="#FFA772" />
+          <SolidColorBrush x:Key="Brush.NeedsYouSubtle" Color="#FFA772" Opacity="0.14" />
+          <SolidColorBrush x:Key="Brush.NeedsYouOn" Color="#2A1508" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="Brush.Surface1Glass" Color="{DynamicResource Color.Surface1}" Opacity="0.78" />
+          <SolidColorBrush x:Key="Brush.NeedsYou" Color="#E0682F" />
+          <SolidColorBrush x:Key="Brush.NeedsYouSubtle" Color="#E0682F" Opacity="0.11" />
+          <SolidColorBrush x:Key="Brush.NeedsYouOn" Color="#FFFFFF" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

@@ -254,7 +254,7 @@ public sealed class RemoteEventDeliveryTests
         using var cancellation = new CancellationTokenSource();
         var writer = client.RunAsync(cancellation.Token);
 
-        async Task<bool> DeliveredAsync(string marker, bool running, bool unread, bool listOnly = true)
+        async Task<bool> DeliveredAsync(string marker, bool running, bool unread, bool listOnly = true, bool awaiting = false)
         {
             Assert.True(client.EnqueueStatus(
                 new RemoteStatusFrames(
@@ -263,7 +263,7 @@ public sealed class RemoteEventDeliveryTests
                     null,
                     0,
                     0,
-                    new ChatListActivity(running, running, unread)),
+                    new ChatListActivity(running, running, unread, awaiting)),
                 listOnly));
             await BarrierAsync(client, stream);
             return stream.Text.Contains($"\"{marker}\"", StringComparison.Ordinal);
@@ -272,6 +272,9 @@ public sealed class RemoteEventDeliveryTests
         Assert.True(await DeliveredAsync("started", running: true, unread: false));
         // An agent step changes nothing the row shows.
         Assert.False(await DeliveredAsync("next-step", running: true, unread: false));
+        // A question it now waits on does: the row turns to the waiting dot.
+        Assert.True(await DeliveredAsync("asks", running: true, unread: false, awaiting: true));
+        Assert.True(await DeliveredAsync("answered", running: true, unread: false));
         Assert.True(await DeliveredAsync("finished", running: false, unread: true));
 
         // A phone with the chat open still receives every status.

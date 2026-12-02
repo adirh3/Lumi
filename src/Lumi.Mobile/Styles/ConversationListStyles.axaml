@@ -97,6 +97,10 @@
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextTertiary}" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
+  <!-- Waiting on the user (a question or approval, or a reply that asks for input): the desktop's apricot. -->
+  <Style Selector="Border.chat-row-dot.needs-you">
+    <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
   <Style Selector="PathIcon.chat-row-pin">
     <Setter Property="Width" Value="14" />
     <Setter Property="Height" Value="14" />

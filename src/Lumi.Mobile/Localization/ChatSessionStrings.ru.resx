@@ -257,6 +257,7 @@
   <data name="NoTextPreview" xml:space="preserve"><value>Нет текстового предварительного просмотра</value></data>
   <data name="SelectFile" xml:space="preserve"><value>Выберите файл</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>Просмотрите разницу здесь. Ваш репозиторий останется неизменным.</value></data>
+  <data name="WaitingForYouSuffix" xml:space="preserve"><value>, Ждёт вас</value></data>
   <data name="RunningSuffix" xml:space="preserve"><value>, Запущено</value></data>
   <data name="UnreadSuffix" xml:space="preserve"><value>, Непрочитано</value></data>
   <data name="Pinned" xml:space="preserve"><value>Закреплено</value></data>

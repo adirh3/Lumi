@@ -286,7 +286,9 @@ internal sealed class RemoteEventHub : IDisposable
             new ChatListActivity(
                 status.IsBusy || status.IsStreaming,
                 status.IsSessionActive || status.IsBusy || status.IsStreaming,
-                status.HasUnreadMessages));
+                status.HasUnreadMessages,
+                status.IsAwaitingInput,
+                status.ReplyAwaitsInput));
 
         static byte[] StatusFrameBytes(RemoteChatStatus value) =>
             Encoding.UTF8.GetBytes(new RemoteEventFrame(

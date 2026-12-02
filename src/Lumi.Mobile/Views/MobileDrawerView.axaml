@@ -218,20 +218,15 @@
                   <Border x:Name="ChatRowMarker" Grid.ColumnSpan="3" Classes="row-marker chat-pipe" Margin="-11,0,0,0"
                           IsVisible="{Binding IsSelected}" />
                   <Border x:Name="ChatRowDot" Classes="chat-row-dot" IsHitTestVisible="False"
-                          sa:LifecycleOpacityPulse.IsActive="{Binding IsRunning}">
-                    <Border.IsVisible>
-                      <MultiBinding Converter="{x:Static BoolConverters.Or}">
-                        <Binding Path="IsRunning" />
-                        <Binding Path="HasUnreadMessages" />
-                      </MultiBinding>
-                    </Border.IsVisible>
-                  </Border>
+                          Classes.needs-you="{Binding StateDotNeedsYou}"
+                          IsVisible="{Binding ShowsStateDot}"
+                          sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
                   <TextBlock x:Name="ChatRowTitle" Grid.Column="1" Text="{Binding Title}" Classes="conversation-title"
                              VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                   <StackPanel x:Name="ChatRowState" Grid.Column="2" Orientation="Horizontal" Spacing="8"
                               Margin="10,0,0,0" VerticalAlignment="Center">
                     <Border x:Name="BackgroundActivityIndicator" Classes="chat-row-background"
-                            IsVisible="{Binding HasBackgroundActivity}"
+                            IsVisible="{Binding ShowsBackgroundActivity}"
                             AutomationProperties.Name="{x:Static loc:ChatSessionStrings.ReadyWithBackgroundActivity}" />
                     <PathIcon x:Name="ChatRowPin" Classes="chat-row-pin"
                               IsVisible="{Binding IsPinned}"

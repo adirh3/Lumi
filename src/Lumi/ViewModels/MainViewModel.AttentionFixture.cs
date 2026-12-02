@@ -46,6 +46,7 @@ public partial class MainViewModel
             var reply = new Chat { Title = "Unread summary", HasUnreadMessages = true };
             reply.Messages.Add(new() { Role = "assistant", Content = "The synthetic summary is ready to read. No input is needed." });
             _dataStore.Data.Chats.Add(reply);
+            AddChatStateFixtures(project);
             RefreshChatList();
             SelectedNavIndex = 0;
             ChatVM.PromptText = "Keep this draft while I answer the waiting chats.";
@@ -55,6 +56,40 @@ public partial class MainViewModel
             Trace.TraceError("[NeedsYou fixture] {0}", error);
             ChatVM.StatusText = error.Message;
         }
+    }
+
+    /// <summary>The sidebar's other chat states beside the live requests: none of them runs anything.</summary>
+    private void AddChatStateFixtures(Project project)
+    {
+        var replyInput = new Chat { Title = "Plan the team offsite", HasUnreadMessages = true, ReplyAwaitsInput = true };
+        replyInput.Messages.Add(new() { Role = "user", Content = "Help me plan a two-day team offsite." });
+        replyInput.Messages.Add(new()
+        {
+            Role = "assistant",
+            Content = """
+                I sketched three directions. Tell me a little more and I'll narrow them down:
+
+                ```form
+                {"id":"offsite","title":"Dates, headcount and budget","fields":[{"id":"date","label":"Start date","type":"date"},{"id":"people","label":"People","type":"number","minimum":1}]}
+                ```
+                """
+        });
+        var working = new Chat { Title = "Refactor the markdown parser", ProjectId = project.Id };
+        working.Messages.Add(new() { Role = "user", Content = "Split the markdown parser into block and inline passes, and keep every test green." });
+        working.Messages.Add(new()
+        {
+            Role = "tool", ToolName = "powershell", ToolStatus = "InProgress",
+            Content = """{"command":"dotnet test","description":"Run the parser tests"}"""
+        });
+        working.IsRunning = true;
+        working.IsSessionActive = true;
+        var background = new Chat { Title = "Watch the nightly build", ProjectId = project.Id, IsSessionActive = true };
+        background.Messages.Add(new() { Role = "user", Content = "Start the nightly build and tell me when it finishes." });
+        background.Messages.Add(new() { Role = "assistant", Content = "The build is running in a background shell. I'll report when it finishes." });
+        var idle = new Chat { Title = "Notes from the design review" };
+        idle.Messages.Add(new() { Role = "user", Content = "Summarize the design review." });
+        idle.Messages.Add(new() { Role = "assistant", Content = "Three decisions: ship the new sidebar, keep one dot per chat, and explain each state on hover." });
+        _dataStore.Data.Chats.AddRange([replyInput, working, background, idle]);
     }
 
     private async Task FinishAttentionFixtureAsync(ChatViewModel owner, Task pending)

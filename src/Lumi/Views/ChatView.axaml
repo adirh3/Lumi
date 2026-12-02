@@ -3180,7 +3180,7 @@
       <Setter Property="Height" Value="7" />
       <Setter Property="CornerRadius" Value="4" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.WarningDefault}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
     <Style Selector="Button#LaunchpadNeedsYouButton TextBlock.launchpad-needs-you-label">
       <Setter Property="FontSize" Value="12.5" />
@@ -3201,12 +3201,12 @@
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
     </Style>
     <Style Selector="StackPanel#LaunchpadNeedsYouCard Button.waiting Border.launchpad-needs-you-tile">
-      <Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
     </Style>
     <Style Selector="StackPanel#LaunchpadNeedsYouCard PathIcon.launchpad-needs-you-icon">
       <Setter Property="Width" Value="15" />
       <Setter Property="Height" Value="15" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
     <Style Selector="StackPanel#LaunchpadNeedsYouCard Border.launchpad-needs-you-reply">
       <Setter Property="Width" Value="9" />
@@ -3226,7 +3226,7 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="StackPanel#LaunchpadNeedsYouCard Button.waiting TextBlock.launchpad-needs-you-state">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
     <Style Selector="StackPanel#LaunchpadNeedsYouCard TextBlock.launchpad-needs-you-meta">
       <Setter Property="FontSize" Value="11.5" />

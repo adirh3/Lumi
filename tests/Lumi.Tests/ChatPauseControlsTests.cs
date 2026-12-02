@@ -19,7 +19,7 @@ public sealed class ChatPauseControlsTests
         "Chat_ActivitySummary", "Chat_AllChats", "Chat_Actions", "Chat_PauseFailed", "Chat_ResumeFailed",
         "Chat_PauseAll", "Chat_ResumeAll",
         "Chat_PauseAllTooltip", "Chat_ResumeAllTooltip", "Chat_ActivityScope",
-        "Chat_PauseMenu", "Chat_ResumeMenu", "Chat_PausedIndicatorTooltip",
+        "Chat_PauseMenu", "Chat_ResumeMenu",
         "Chat_StopSession",
     ];
 
@@ -105,8 +105,8 @@ public sealed class ChatPauseControlsTests
         Assert.Equal("{Binding CanPause}", Attribute(pause, "IsVisible"));
         Assert.Equal("{Binding IsPaused}", Attribute(resume, "IsVisible"));
         Assert.Equal("{Binding IsPaused}", Attribute(Named(view, "PausedChatIndicator"), "IsVisible"));
-        Assert.Equal("{Binding ShowRunningIndicator}", Attribute(Named(view, "BusyIndicator"), "IsVisible"));
-        Assert.Equal("{Binding HasBackgroundActivity}", Attribute(Named(view, "BackgroundChatIndicator"), "IsVisible"));
+        Assert.Equal("{Binding ListShowsWorking}", Attribute(Named(view, "BusyIndicator"), "IsVisible"));
+        Assert.Equal("{Binding ListShowsBackground}", Attribute(Named(view, "BackgroundChatIndicator"), "IsVisible"));
     }
 
     [Fact]

@@ -1023,6 +1023,10 @@ public partial class ChatViewModel
         TryCompletePendingQuestion(questionId, answer);
     }
 
+    /// <summary>Answers a question this surface asked, wherever it was answered from; false when it isn't waiting here.</summary>
+    internal bool TryAnswerPendingQuestion(string questionId, string answer) =>
+        IsPendingQuestion(questionId) && TryCompletePendingQuestion(questionId, answer);
+
     private void PresentPendingQuestion(
         Guid chatId,
         string questionId,
