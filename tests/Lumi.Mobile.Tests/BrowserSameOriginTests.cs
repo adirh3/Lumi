@@ -68,6 +68,7 @@ public sealed class BrowserSameOriginTests
 
     [Theory]
     [InlineData(HttpStatusCode.Redirect, "text/html")]
+    [InlineData(HttpStatusCode.OK, "text/html")]
     [InlineData(HttpStatusCode.Unauthorized, "text/html")]
     [InlineData(HttpStatusCode.Forbidden, "text/html")]
     [InlineData(HttpStatusCode.Unauthorized, "application/json")]
@@ -85,6 +86,50 @@ public sealed class BrowserSameOriginTests
         Assert.Equal("test-pairing-token", client.Token);
         Assert.Contains("Microsoft account", client.StateMessage);
         Assert.Contains("Lumi pairing stays", client.StateMessage);
+        Assert.Equal(1, transport.RequestCount);
+    }
+
+    [Theory]
+    [InlineData(RemoteProtocol.Routes.Hello)]
+    [InlineData(RemoteProtocol.Routes.Events)]
+    [InlineData(RemoteProtocol.Routes.Snapshot)]
+    public async Task ChallengedConnectionReadCanRecoverOnceAfterAnOfflineLaunch(string route)
+    {
+        const string origin = "https://private-47654.uks1.devtunnels.ms";
+        var recovered = 0;
+        var transport = new CaptureHandler(HttpStatusCode.OK, "text/html", admitSecondRead: true);
+        using var client = new HttpClient(new BrowserSameOriginHandler(new Uri(origin), transport,
+            () => Task.FromResult(++recovered == 1)));
+        using var response = await client.GetAsync(origin + route);
+        Assert.Equal(2, transport.RequestCount);
+        Assert.Equal(1, recovered);
+        Assert.Contains("remote", response.Headers.GetValues(RemoteProtocol.ServerResponseHeader));
+    }
+
+    [Fact]
+    public async Task RepeatedChallengeStopsWithoutLoopingOrReplayingCommands()
+    {
+        const string origin = "https://private-47654.uks1.devtunnels.ms";
+        var recovered = 0;
+        var transport = new CaptureHandler(HttpStatusCode.Redirect, "text/html");
+        using var client = new HttpClient(new BrowserSameOriginHandler(new Uri(origin), transport,
+            () => { recovered++; return Task.FromResult(true); }));
+        await Assert.ThrowsAsync<RemoteGatewaySignInException>(() => client.GetAsync(origin + RemoteProtocol.Routes.Hello));
+        Assert.Equal(2, transport.RequestCount);
+        await Assert.ThrowsAsync<RemoteGatewaySignInException>(() => client.PostAsync(origin + RemoteProtocol.Routes.Command, null));
+        Assert.Equal(3, transport.RequestCount);
+        Assert.Equal(1, recovered);
+    }
+
+    [Fact]
+    public async Task AnHtmlFileIsNotAConnectionInterstitial()
+    {
+        const string origin = "https://private-47654.uks1.devtunnels.ms";
+        var transport = new CaptureHandler(HttpStatusCode.OK, "text/html");
+        using var client = new HttpClient(new BrowserSameOriginHandler(new Uri(origin), transport,
+            () => throw new InvalidOperationException("A file must not trigger connection recovery")));
+        using var response = await client.GetAsync(origin + RemoteProtocol.Routes.File);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(1, transport.RequestCount);
     }
 
@@ -569,7 +614,7 @@ public sealed class BrowserSameOriginTests
 
     private sealed class CaptureHandler(
         HttpStatusCode status = HttpStatusCode.OK, string contentType = "application/json",
-        bool isLumiResponse = false, bool loseFirstResponse = false) : HttpMessageHandler
+        bool isLumiResponse = false, bool loseFirstResponse = false, bool admitSecondRead = false) : HttpMessageHandler
     {
         private int _requestCount;
 
@@ -583,13 +628,15 @@ public sealed class BrowserSameOriginTests
                 new HttpRequestOptionsKey<IDictionary<string, object>>("WebAssemblyFetchOptions"),
                 out var fetchOptions);
             FetchOptions = fetchOptions;
-            if (Interlocked.Increment(ref _requestCount) == 1 && loseFirstResponse)
+            var count = Interlocked.Increment(ref _requestCount);
+            if (count == 1 && loseFirstResponse)
                 throw new HttpRequestException("The first command's response was lost.");
-            var response = new HttpResponseMessage(status)
+            var admitted = admitSecondRead && count == 2;
+            var response = new HttpResponseMessage(admitted ? HttpStatusCode.OK : status)
             {
-                Content = new StringContent("{}", System.Text.Encoding.UTF8, contentType)
+                Content = new StringContent("{}", Encoding.UTF8, admitted ? "application/json" : contentType)
             };
-            if (isLumiResponse)
+            if (isLumiResponse || admitted)
                 response.Headers.Add(RemoteProtocol.ServerResponseHeader, RemoteProtocol.ServerResponseValue);
             return Task.FromResult(response);
         }

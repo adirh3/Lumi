@@ -2,9 +2,10 @@ import { isPrivateDevTunnel, savedPairingToken } from './browserHost.js';
 import { signInToGateway } from './pwaHost.js';
 
 const renewBefore = 8 * 60 * 60 * 1000;
+const retryRenewalAfter = 5 * 60 * 1000;
 const signInAttempt = 'lumi.pwa.gateway-sign-in-attempt.v1';
 const storeName = 'access';
-let pending, renewalTimer;
+let pending, renewalTimer, restoration;
 
 async function store(mode, action) {
     const db = await new Promise((resolve, reject) => {
@@ -52,28 +53,40 @@ async function rememberedAccess() {
     }
 }
 
-function scheduleRenewal(expiresAt) {
+function scheduleMaintenance(delay) {
     clearTimeout(renewalTimer);
     if (!document.hidden)
-        renewalTimer = setTimeout(() => void maintainTunnelAccess(), Math.max(60_000, expiresAt - Date.now() - renewBefore));
+        renewalTimer = setTimeout(maintainTunnelAccess, Math.max(60_000, delay));
 }
 
 async function maintain(pairing) {
     const owner = await pairingKey(pairing);
     const previous = await readRecord(owner);
     if (previous?.expiresAt > Date.now() + renewBefore) {
-        scheduleRenewal(previous.expiresAt);
+        scheduleMaintenance(previous.expiresAt - Date.now() - renewBefore);
         return;
     }
-    // Only the paired desktop can issue the credential. No account or management token reaches this device.
-    const response = await fetch('/lumi/tunnel-access', {
-        method: 'POST', mode: 'same-origin', redirect: 'error', credentials: 'include', cache: 'no-store',
-        headers: { 'X-Lumi-Device-Token': pairing }, signal: AbortSignal.timeout(20_000)
-    });
-    if (!response.ok || response.headers.get('X-Lumi-Response') !== 'remote')
-        throw new Error(`Tunnel credential unavailable (HTTP ${response.status})`);
-    const { token, expiresAt: expiration } = await response.json();
-    const expiresAt = Date.parse(expiration);
+    let response, grant;
+    try {
+        response = await fetch('/lumi/tunnel-access', {
+            method: 'POST', mode: 'same-origin', redirect: 'manual', credentials: 'include', cache: 'no-store',
+            // Supply the Origin required by the issuer without sending the current page URL.
+            referrerPolicy: 'strict-origin', referrer: '',
+            headers: { 'X-Lumi-Device-Token': pairing }, signal: AbortSignal.timeout(20_000)
+        });
+        if (!response.ok || response.headers.get('X-Lumi-Response') !== 'remote')
+            throw new Error(`Tunnel credential unavailable (HTTP ${response.status})`);
+        grant = await response.json();
+    } catch (error) {
+        // A PC/issuer outage must not disarm a foreground browser's renewal timer.
+        const transient = !response || response.status === 408 || response.status === 429 || response.status >= 500
+            || response.ok && ['TypeError', 'TimeoutError', 'AbortError'].includes(error.name);
+        if (transient && savedPairingToken() === pairing)
+            scheduleMaintenance(retryRenewalAfter);
+        throw error;
+    }
+    const { token } = grant;
+    const expiresAt = Date.parse(grant.expiresAt);
     if (typeof token !== 'string' || !token.length || !Number.isFinite(expiresAt) || expiresAt <= Date.now())
         throw new Error('Invalid tunnel credential response');
     const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
@@ -85,7 +98,7 @@ async function maintain(pairing) {
     if (savedPairingToken() !== pairing)
         await forgetPairing(pairing);
     else
-        scheduleRenewal(expiresAt);
+        scheduleMaintenance(expiresAt - Date.now() - renewBefore);
 }
 
 export async function maintainTunnelAccess() {
@@ -117,26 +130,33 @@ async function hello(token) {
         signal: AbortSignal.timeout(4000)
     });
     const fromPc = response.headers.get('X-Lumi-Response') === 'remote';
-    const state = fromPc && response.status === 200 ? 'connected'
-        : response.type === 'opaqueredirect' || !fromPc && [401, 403].includes(response.status) ? 'sign-in' : 'unavailable';
+    const interstitial = response.status === 200 && /^text\/html(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '');
+    const challenged = response.type === 'opaqueredirect' || !fromPc && ([401, 403].includes(response.status) || interstitial);
     await response.body?.cancel();
+    return fromPc && response.status === 200 ? 'connected' : challenged ? 'sign-in' : 'unavailable';
+}
+
+async function restore() {
+    const access = await rememberedAccess();
+    if (!access)
+        return 'sign-in';
+    const state = await hello(access.token);
+    if (state === 'sign-in')
+        await forgetPairing(access.pairing);
     return state;
+}
+
+// The page bootstrap and a recovering live connection share one exchange. This path never navigates.
+export function restoreTunnelSession() {
+    return restoration ??= restore().finally(() => { restoration = undefined; });
 }
 
 export async function prepareTunnelLaunch() {
     if (!isPrivateDevTunnel())
         return;
-    let state = await hello();
-    if (state === 'sign-in') {
-        const access = await rememberedAccess();
-        if (access) {
-            state = await hello(access.token);
-            if (state === 'sign-in')
-                await forgetPairing(access.pairing);
-        }
-    }
+    const initial = await hello();
+    const state = initial === 'sign-in' ? await restoreTunnelSession() : initial;
     if (state === 'connected') {
-        void maintainTunnelAccess();
         sessionStorage.removeItem(signInAttempt);
     } else if (state === 'sign-in' && !new URLSearchParams(location.search).has('lumi-signin')
         && !sessionStorage.getItem(signInAttempt)) {
@@ -152,4 +172,3 @@ document.addEventListener('visibilitychange', () => {
     else
         void maintainTunnelAccess();
 });
-window.addEventListener('online', () => { if (!document.hidden) void maintainTunnelAccess(); });

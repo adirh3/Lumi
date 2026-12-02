@@ -8,7 +8,8 @@ const source = readFileSync(new URL('../../src/Lumi.Mobile.Browser/wwwroot/tunne
     .replace(/^import .*;$/gm, '').replace(/^export /gm, '');
 
 function browser() {
-    const records = new Map(), requests = [], session = new Map(), navigations = [];
+    const records = new Map(), requests = [], session = new Map(), navigations = [], timers = new Map();
+    let timerId = 0;
     const app = { pairing: 'first-pair', gate: true, status: 200, expires: Date.now() + 86400000 };
     const db = {
         close() {},
@@ -23,7 +24,7 @@ function browser() {
     };
     const ctx = vm.createContext({
         console, TextEncoder, TextDecoder, crypto: webcrypto, AbortSignal, URLSearchParams,
-        setTimeout: () => 1, clearTimeout() {}, window: { addEventListener() {} },
+        setTimeout(fn, ms) { timers.set(++timerId, { fn, ms }); return timerId; }, clearTimeout: id => timers.delete(id),
         document: { hidden: false, addEventListener() {} }, location: { search: '' },
         sessionStorage: { getItem: k => session.get(k), setItem: (k,v) => session.set(k,v), removeItem: k => session.delete(k) },
         indexedDB: { open() { const q = { result: db }; queueMicrotask(() => q.onsuccess()); return q; } },
@@ -35,17 +36,28 @@ function browser() {
                 assert.equal(options.method, 'POST');
                 assert.equal(options.headers['X-Lumi-Device-Token'], app.pairing);
                 if (app.waitForIssuer) await app.waitForIssuer;
+                if (app.issueStatus)
+                    return new Response(null, { status: app.issueStatus, headers: { 'X-Lumi-Response':'remote' } });
+                if (app.brokenIssueBody)
+                    return { ok: true, status: 200, headers: new Headers({ 'X-Lumi-Response':'remote' }),
+                        async json() { throw new TypeError('Connection closed while reading body'); } };
                 return Response.json({ token: 'fixture-connect', expiresAt: new Date(app.expires).toISOString() },
                     { headers: { 'X-Lumi-Response':'remote' } });
             }
             assert.equal(url, '/lumi/hello');
-            if (options.headers['X-Tunnel-Authorization'] === 'tunnel fixture-connect') app.gate = true;
+            if (options.headers['X-Tunnel-Authorization'] === 'tunnel fixture-connect' && !app.refuseCredential) app.gate = true;
             return app.gate ? new Response(null, { status: app.status, headers: {'X-Lumi-Response':'remote'} })
+                : app.html ? new Response('<html>Continue</html>', {headers: {'content-type':'text/html; charset=utf-8'}})
                 : { status: 0, type: 'opaqueredirect', headers: new Headers() };
         }
     });
     vm.runInContext(source, ctx);
-    return { app, records, requests, navigations, ctx };
+    return { app, records, requests, navigations, ctx, timers, async fireTimer() {
+        assert.equal(timers.size, 1);
+        const [[id, { fn }]] = timers;
+        timers.delete(id);
+        await fn();
+    } };
 }
 
 test('a remembered pairing restores the gateway once on a harmless read, not on an app action', async () => {
@@ -59,11 +71,40 @@ test('a remembered pairing restores the gateway once on a harmless read, not on 
     await ctx.prepareTunnelLaunch();
     assert.equal(navigations.length, 0);
     assert.equal(requests.filter(r => r.url === '/lumi/tunnel-access').length, 1);
+    const issue = requests.find(r => r.url === '/lumi/tunnel-access');
+    assert.deepEqual([issue.mode, issue.referrerPolicy, issue.referrer], ['same-origin', 'strict-origin', '']);
     const authorized = requests.filter(r => r.headers['X-Tunnel-Authorization']);
     assert.equal(authorized.length, 1);
     assert.deepEqual([authorized[0].url, authorized[0].redirect, authorized[0].credentials, authorized[0].mode],
         ['/lumi/hello','manual','include','same-origin']);
     assert.equal(authorized[0].headers['X-Lumi-Device-Token'], undefined);
+});
+
+test('HTML instead of a JSON hello tries the remembered credential before showing an interstitial', async () => {
+    for (const refused of [false, true]) {
+        const { app, ctx, requests, navigations, records } = browser();
+        await ctx.maintainTunnelAccess();
+        Object.assign(app, { gate: false, html: true, refuseCredential: refused });
+        await ctx.prepareTunnelLaunch();
+        assert.equal(requests.filter(r => r.headers['X-Tunnel-Authorization']).length, 1);
+        assert.equal(navigations.length, refused ? 1 : 0);
+        assert.equal(records.size, refused ? 0 : 1);
+    }
+});
+
+test('after an offline launch, connection reads share one non-navigating recovery', async () => {
+    const { app, ctx, requests, navigations } = browser();
+    await ctx.maintainTunnelAccess();
+    app.status = 503;
+    await ctx.prepareTunnelLaunch();
+    Object.assign(app, { status: 200, gate: false });
+    const outcomes = await Promise.all([ctx.restoreTunnelSession(), ctx.restoreTunnelSession()]);
+    assert.deepEqual(outcomes, ['connected', 'connected']);
+    assert.equal(requests.filter(r => r.headers['X-Tunnel-Authorization']).length, 1);
+    app.refuseCredential = true;
+    app.gate = false;
+    assert.equal(await ctx.restoreTunnelSession(), 'sign-in');
+    assert.deepEqual(navigations, []);
 });
 
 test('a different pairing cannot borrow remembered access; sign-in never loops', async () => {
@@ -116,4 +157,29 @@ test('near-expiry access renews once for simultaneous callers before the tunnel 
     await ctx.maintainTunnelAccess();
     assert.equal(requests.filter(r => r.url === '/lumi/tunnel-access').length, 2);
     assert.equal([...records.values()][0].expiresAt, app.expires);
+});
+
+test('a temporary outage during foreground renewal keeps the current grant and rearms maintenance', async () => {
+    const { app, ctx, records, timers, fireTimer } = browser();
+    app.expires = Date.now() + 60_000;
+    await ctx.maintainTunnelAccess();
+    app.issueStatus = 503;
+    await fireTimer();
+    assert.equal([...records.values()][0].expiresAt, app.expires);
+    assert.equal(timers.size, 1);
+    assert.ok([...timers.values()][0].ms >= 60_000);
+    app.issueStatus = undefined;
+    app.brokenIssueBody = true;
+    await fireTimer();
+    assert.equal(timers.size, 1);
+    app.brokenIssueBody = false;
+    app.expires = Date.now() + 86_400_000;
+    await fireTimer();
+    assert.equal([...records.values()][0].expiresAt, app.expires);
+    for (const status of [401, 403, 404]) {
+        const old = browser();
+        old.app.issueStatus = status;
+        await old.ctx.maintainTunnelAccess();
+        assert.equal(old.timers.size, 0, `Do not poll a revoked, denied or unsupported issuer (${status})`);
+    }
 });

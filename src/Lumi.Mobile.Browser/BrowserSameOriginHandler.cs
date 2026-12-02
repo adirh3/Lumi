@@ -5,7 +5,7 @@ using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.Browser;
 
-internal sealed class BrowserSameOriginHandler(Uri origin, HttpMessageHandler innerHandler)
+internal sealed class BrowserSameOriginHandler(Uri origin, HttpMessageHandler innerHandler, Func<Task<bool>>? restoreTunnelSession = null)
     : DelegatingHandler(innerHandler)
 {
     private static readonly HttpRequestOptionsKey<IDictionary<string, object>> FetchOptions =
@@ -33,21 +33,38 @@ internal sealed class BrowserSameOriginHandler(Uri origin, HttpMessageHandler in
         options["redirect"] = "manual";
         request.Options.Set(FetchOptions, options);
 
+        var privateTunnel = origin.Scheme == Uri.UriSchemeHttps && origin.IdnHost.EndsWith(".devtunnels.ms", StringComparison.Ordinal);
+        var connectionRead = request.Method == HttpMethod.Get && request.Content is null
+            && destination.AbsolutePath is RemoteProtocol.Routes.Hello or RemoteProtocol.Routes.Events or RemoteProtocol.Routes.Snapshot;
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (!privateTunnel || !NeedsGatewaySignIn(response, connectionRead))
+            return response;
+        response.Dispose();
+
+        // The PC may only become reachable after the cached app opens offline. Restore on the
+        // first challenged connection read, not on a timer; never replay a command or an upload.
+        if (connectionRead && restoreTunnelSession is not null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await restoreTunnelSession().WaitAsync(cancellationToken).ConfigureAwait(false))
+            {
+                response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                if (!NeedsGatewaySignIn(response, connectionRead))
+                    return response;
+                response.Dispose();
+            }
+        }
+        throw new RemoteGatewaySignInException(Strings.Get("BrowserGatewaySignIn"));
+    }
+
+    private static bool NeedsGatewaySignIn(HttpResponseMessage response, bool connectionRead)
+    {
         var isLumiResponse = response.Headers.TryGetValues(RemoteProtocol.ServerResponseHeader, out var source)
             && source.Contains(RemoteProtocol.ServerResponseValue, StringComparer.Ordinal);
-        if (origin.Scheme == Uri.UriSchemeHttps
-            && origin.IdnHost.EndsWith(".devtunnels.ms", StringComparison.Ordinal)
-            && ((int)response.StatusCode == 0
-                || response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Redirect
-                    or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect
-                || response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                && !isLumiResponse))
-        {
-            response.Dispose();
-            throw new RemoteGatewaySignInException(
-                Strings.Get("BrowserGatewaySignIn"));
-        }
-        return response;
+        return (int)response.StatusCode == 0 || response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Redirect
+            or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect
+            || !isLumiResponse && (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                || connectionRead && response.StatusCode == HttpStatusCode.OK
+                    && string.Equals(response.Content.Headers.ContentType?.MediaType, "text/html", StringComparison.OrdinalIgnoreCase));
     }
 }

@@ -60,7 +60,8 @@ internal static class Program
                 settings.DeviceName,
                 new BrowserSameOriginHandler(
                     new Uri(host.FixedBaseUrl!),
-                    new HttpClientHandler { AllowAutoRedirect = false }),
+                    new HttpClientHandler { AllowAutoRedirect = false },
+                    BrowserInterop.TryRestoreTunnelSession),
                 downloads);
             var shell = new MobileShellViewModel(
                 client,
@@ -96,6 +97,8 @@ internal static class Program
                     scriptFonts?.EnsureLoadedForLanguage(shell.Language);
                 else if (e.PropertyName == nameof(MobileShellViewModel.CanGoBack))
                     BrowserInterop.SetAppCanGoBack(shell.CanGoBack);
+                else if (e.PropertyName == nameof(MobileShellViewModel.IsConnected) && shell.IsConnected)
+                    _ = BrowserInterop.RememberTunnelPairing();
                 else if (e.PropertyName == nameof(MobileShellViewModel.CanApplyWebAppUpdate))
                 {
                     BrowserInterop.TryApplyAppUpdate();

@@ -1780,9 +1780,11 @@ Returning to a running app does not repeat the launch check. If Android reclaims
 the browser's graphics context in the background or during a fold change, Lumi
 reloads automatically on return behind its splash screen and restores your chat
 and draft (falling back to a manual reload prompt only if graphics fail
-repeatedly). If a running app needs a new gateway session, it stays open and
-offers **Sign in again**. Lumi does not copy or extend Microsoft's cookies, and
-the device stays paired.
+repeatedly). If the PC becomes reachable after an offline launch, a challenged
+connection read can restore the tunnel in the background too. The open app never
+navigates or repeats a send or upload to recover. If the remembered credential
+can't restore access, it offers **Sign in again**. Lumi does not copy or extend
+Microsoft's cookies, and the device stays paired.
 
 The web API transport explicitly includes same-origin browser credentials, uses
 Fetch `cache: no-store`, and keeps redirects manual. This applies to every live

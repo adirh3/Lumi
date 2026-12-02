@@ -631,6 +631,10 @@ internal static partial class BrowserInterop
     [JSImport("rememberTunnelPairing", "./browserHost.js")]
     internal static partial Task RememberTunnelPairing();
 
+    [JSImport("tryRestoreTunnelSession", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Promise<JSType.Boolean>>]
+    internal static partial Task<bool> TryRestoreTunnelSession();
+
     [JSImport("loadMobileResume", "./browserHost.js")]
     internal static partial string? LoadMobileResume(string pairingToken, string fingerprint);
 
