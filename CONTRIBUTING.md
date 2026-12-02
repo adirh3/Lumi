@@ -181,6 +181,10 @@ and validate the complete change, be able to explain it, and ensure they have
 the right to contribute the included material under its applicable license.
 State which checks you ran and which you could not run.
 
+If you use a coding agent to prepare or update a pull request, have it follow
+the repository's [Prepare Pull Request skill](.github/skills/Prepare%20Pull%20Request/SKILL.md)
+before opening or pushing.
+
 Bulk or autonomous PR submissions require prior maintainer approval, including
 automated cleanup campaigns. Maintainer-approved automation is welcome.
 Unsolicited mass submissions, unreviewed generated changes, speculative fixes
@@ -189,11 +193,16 @@ obligated to review every submission.
 
 ## Open a pull request
 
-Keep the PR to one coherent change. Explain the user-visible problem, your
-approach, any linked issue and what you checked (commands, OS/architecture and
-results, including checks you could not run). For UI changes, run the real UI,
-check bindings and interactions, and attach a redacted screenshot or short
-recording; include relevant light/dark or platform differences. Existing
+Keep the PR to one coherent change — prove the root cause first, drop
+speculative workarounds, and defer unrelated follow-ups. Run a fresh-context
+review over the final diff before submitting (an independent agent review or a
+clean full-diff self-review), and when pushing updates after review feedback,
+verify every open finding against the updated commit.
+Explain the user-visible problem, your approach, any linked issue (or agreed
+UX mockup) and what you checked (commands, OS/architecture and results,
+including checks you could not run). For UI changes, run the real UI, check
+bindings and interactions, and attach a redacted screenshot or short recording;
+include relevant light/dark or platform differences. Existing
 [MCP and UI harness guidance](AGENTS.md#lumi-mcp-and-ui-testing) can help.
 
 Update directly related documentation and localization. Remove credentials,

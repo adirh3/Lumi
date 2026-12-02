@@ -186,6 +186,10 @@ Lumi prefers the smallest complete solution: everything required for the request
 - Expand validation only when the changed surface, acceptance criteria, or an observed failure justifies it.
 - The task is complete when the requested behavior is verified, relevant validation passes, and no known in-scope blocker remains.
 
+### Pull Request Preparation
+
+When asked to create, open, prepare, or update a pull request (including addressing PR review feedback), follow the `Prepare Pull Request` skill (`.github/skills/Prepare Pull Request/SKILL.md`): keep one coherent scope, run a UX/design check for UI or flow changes, run an independent fresh-context code review over the full diff, and verify PR gates before opening or pushing.
+
 ## Build & Test
 
 ```bash
