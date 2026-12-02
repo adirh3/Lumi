@@ -563,16 +563,22 @@ public sealed partial class DiscoverViewModel
         NotifyDetail();
         try
         {
-            await _plugins.UninstallAsync(installation, CancellationToken.None);
+            // A plugin that runs from a folder added as a marketplace stays listed, turned off.
+            var remaining = await _plugins.UninstallAsync(installation, CancellationToken.None);
             _installed.RemoveAll(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == card.Key);
-            card.Installation = null;
-            Toast = string.Format(CultureInfo.CurrentCulture, Loc.Discover_RemovedToast, card.Title);
+            if (remaining is not null)
+                _installed.Add(remaining);
+            card.Installation = remaining;
+            if (remaining is null)
+                Toast = string.Format(CultureInfo.CurrentCulture, Loc.Discover_RemovedToast, card.Title);
             if (IsOpen(card))
             {
                 ResultMessage = null;
                 PostInstallMessage = null;
                 NextSteps.Clear();
-                if (card.Listing is not null)
+                if (remaining is not null)
+                    ShowInstalledParts(card);
+                else if (card.Listing is not null)
                     _ = InspectAsync(card, _detailVersion);
                 else
                     Parts.Clear();

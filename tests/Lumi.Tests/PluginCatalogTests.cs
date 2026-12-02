@@ -690,6 +690,12 @@ internal sealed class PluginCatalogRpc : IDisposable
 
     /// <summary>The folder the runtime reports the plugin runs from, as it does for a plugin from a local folder.</summary>
     public string? RootPath { get; set; }
+
+    /// <summary>
+    /// Whether uninstalling leaves the plugin listed, turned off, as the runtime does for a plugin that
+    /// runs from a folder added as a marketplace.
+    /// </summary>
+    public bool KeepsAfterUninstall { get; set; }
     public List<string> Calls { get; } = [];
 
     /// <summary>What the runtime does when asked to add a marketplace, before it answers.</summary>
@@ -787,6 +793,22 @@ internal sealed class PluginCatalogRpc : IDisposable
     public sealed class PluginSource
     {
         public string Source { get; set; } = "";
+    }
+
+    [JsonRpcMethod("plugins.uninstall", UseSingleObjectParameterDeserialization = true)]
+    public object Uninstall(PluginName request)
+    {
+        Calls.Add("uninstall " + request.Name);
+        if (KeepsAfterUninstall)
+            Enabled = false;
+        else
+            Listed = false;
+        return new { };
+    }
+
+    public sealed class PluginName
+    {
+        public string Name { get; set; } = "";
     }
 
     [JsonRpcMethod("plugins.list")]
