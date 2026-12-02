@@ -876,16 +876,17 @@ public sealed partial class BrowserService : IAsyncDisposable
         await WaitForActionLockAsync();
         try
         {
-            // CDP can await returned Promises; ExecuteScriptAsync cannot.
+            // CDP can await returned Promises; ExecuteScriptAsync cannot. The text is made well-formed
+            // because WebView2 never answers a result holding a lone surrogate (BrowserDomScript.WellFormedFunction).
             var wrappedScript =
-                "(async function(){try{" +
+                "(async function(){" + BrowserDomScript.WellFormedFunction + "\nreturn wellFormed(String(await (async function(){try{" +
                 "var __result__=await (async function(){" + javascript + "})();" +
                 "if(__result__===undefined)return '(undefined)';" +
                 "if(__result__===null)return '(null)';" +
                 "if(typeof __result__==='object'){" +
                 "try{return JSON.stringify(__result__,null,2)}catch(e){return String(__result__);}}" +
                 "return String(__result__);" +
-                "}catch(e){return 'JS Error: '+e.message+(e.stack?'\\n'+e.stack.split('\\n').slice(0,3).join('\\n'):'');}})()";
+                "}catch(e){return 'JS Error: '+e.message+(e.stack?'\\n'+e.stack.split('\\n').slice(0,3).join('\\n'):'');}})()));})()";
 
             var beforeEval = DateTime.UtcNow;
             var parameters = "{\"expression\":" + JsonQuote(wrappedScript) +
@@ -1445,7 +1446,10 @@ public sealed partial class BrowserService : IAsyncDisposable
             "  if(el.closest){var lab=el.closest('label'); if(lab){var lq=lab.querySelector('input[type=file]'); if(lq)return lq; if(lab.htmlFor){var lg=document.getElementById(lab.htmlFor); if(lg&&(lg.type||'').toLowerCase()==='file')return lg;}}}" +
             "  return null;" +
             " }" +
-            " function lbl(el){ try{ if(el.labels&&el.labels.length){return (el.labels[0].textContent||'').replace(/\\s+/g,' ').trim().slice(0,60);} }catch(e){} return ((el.getAttribute&&el.getAttribute('aria-label'))||el.name||el.id||'').slice(0,60); }" +
+            // Labels are shown cut to 60 characters for the caller to pass back as a target, so the cut
+            // never splits an emoji: half of one would no longer match the page's text.
+            " function clip(s){ s=String(s); var n=60; if(s.length>n&&(s.charCodeAt(n-1)&0xFC00)===0xD800)n--; return s.slice(0,n); }" +
+            " function lbl(el){ try{ if(el.labels&&el.labels.length){return clip((el.labels[0].textContent||'').replace(/\\s+/g,' ').trim());} }catch(e){} return clip((el.getAttribute&&el.getAttribute('aria-label'))||el.name||el.id||''); }" +
             " var allInputs=Array.from(document.querySelectorAll('input[type=file]'));" +
             " var resolved=null; var status='none'; var cands=[];" +
             " if(target){" +
@@ -1465,10 +1469,10 @@ public sealed partial class BrowserService : IAsyncDisposable
 
     /// <summary>JS expression returning a by-value description of the file-input resolution (status, capability, candidates).</summary>
     private static string BuildFileInputMetaExpression(string? target) =>
-        "(function(){" + FileInputResolutionPreambleJs(target) +
+        "(function(){" + BrowserDomScript.WellFormedFunction + "\nreturn wellFormed((function(){" + FileInputResolutionPreambleJs(target) +
         " return {status:status, multiple: resolved?!!resolved.multiple:false," +
         " candidates:cands};" +
-        "})()";
+        "})());})()";
 
     /// <summary>JS expression returning the resolved file-input element itself (for a CDP remote objectId).</summary>
     private static string BuildFileInputElementExpression(string? target) =>

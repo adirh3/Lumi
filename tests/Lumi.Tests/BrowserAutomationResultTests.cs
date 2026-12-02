@@ -187,6 +187,16 @@ public sealed class BrowserAutomationResultTests
     }
 
     [Fact]
+    public void DomScriptAvoidsRegexLookbehind()
+    {
+        // Linux runs this script in WebKitGTK, which can't parse lookbehind before 2.40: one such regex
+        // would fail every DOM tool there.
+        var script = BrowserDomScript.Build("look");
+        Assert.DoesNotContain("(?<=", script);
+        Assert.DoesNotContain("(?<!", script);
+    }
+
+    [Fact]
     public void ScriptArgumentsAreQuotedWithoutReflectionSerialization()
     {
         const string value = "quotes: \"' slash: \\ newline:\n separator:\u2028 </script>";
