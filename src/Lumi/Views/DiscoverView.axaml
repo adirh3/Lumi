@@ -677,6 +677,13 @@
                          Text="{loc:Str Discover_UpdateUnknown}" IsVisible="{Binding IsUpdateUnknown}" />
               <TextBlock x:Name="DiscoverTurnedOff" Classes="dc-body"
                          Text="{loc:Str Setup_TurnedOff}" IsVisible="{Binding IsDetailTurnedOff}" />
+              <Border x:Name="DiscoverFolderMissing" Classes="dc-banner neutral" IsVisible="{Binding IsDetailUnavailable}">
+                <DockPanel>
+                  <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.Folder}" Width="13" Height="13" Margin="0,2,10,0"
+                            VerticalAlignment="Top" Foreground="{DynamicResource Brush.WarningDefault}" />
+                  <TextBlock Classes="dc-body" Text="{loc:Str Discover_PluginFolderMissing}" />
+                </DockPanel>
+              </Border>
               <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                 <Button x:Name="DiscoverAddButton" AutomationProperties.Name="{Binding AddButtonText}" Classes="mg-button accent" Padding="16,8" Command="{Binding AddCommand}"
                         IsVisible="{Binding CanAdd}">
@@ -767,7 +774,7 @@
               </DockPanel>
             </Border>
 
-            <Border Classes="mg-section" IsVisible="{Binding IsPluginDetail}">
+            <Border Classes="mg-section" IsVisible="{Binding ShowsWhatItAdds}">
               <StackPanel Spacing="16">
                 <DockPanel>
                   <Border DockPanel.Dock="Left" Classes="mg-section-icon">
