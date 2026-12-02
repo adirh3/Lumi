@@ -223,15 +223,15 @@ export async function rememberTunnelPairing() {
     }
 }
 
-export async function tryRestoreTunnelSession() {
+export async function restoreTunnelSessionState() {
     if (!isPrivateDevTunnel())
-        return false;
+        return 'sign-in';
     try {
         const module = await import('/app/tunnelReconnect.js');
-        return await module.restoreTunnelSession() === 'connected';
+        return await module.restoreTunnelSession();
     } catch (error) {
         console.warn('[Lumi PWA] Could not restore the tunnel session.', error.name);
-        return false;
+        return 'unavailable';
     }
 }
 

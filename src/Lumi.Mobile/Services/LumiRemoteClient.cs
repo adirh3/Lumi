@@ -1685,8 +1685,12 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             {
                 lock (_subscriptionRequestGate)
                 {
-                    if (!IsEventStreamActive || State != RemoteLinkState.Connected
-                        || _routeEpoch != probe.RouteEpoch || ReceivedFrameCount != probe.FrameCount)
+                    if (!IsEventStreamActive || _routeEpoch != probe.RouteEpoch)
+                        return false;
+                    // A frame from the kept stream proves liveness, not that the gateway let
+                    // the foreground subscription through. Replace that route without replaying the POST.
+                    if (State != RemoteLinkState.GatewaySignInRequired
+                        && (State != RemoteLinkState.Connected || ReceivedFrameCount != probe.FrameCount))
                         return false;
 
                     // Begin cancellation while route creation is excluded, so the probe can only

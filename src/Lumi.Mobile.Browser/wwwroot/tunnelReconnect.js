@@ -59,6 +59,24 @@ function scheduleMaintenance(delay) {
         renewalTimer = setTimeout(maintainTunnelAccess, Math.max(60_000, delay));
 }
 
+const transientFetchError = error => ['TypeError', 'NetworkError', 'TimeoutError', 'AbortError'].includes(error.name);
+
+function gatewayChallenge(response) {
+    if (response.headers.get('X-Lumi-Response') === 'remote')
+        return false;
+    return response.type === 'opaqueredirect' || [401, 403].includes(response.status)
+        || response.status === 200 && /^text\/html(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '');
+}
+
+function requestGrant(pairing) {
+    return fetch('/lumi/tunnel-access', {
+        method: 'POST', mode: 'same-origin', redirect: 'manual', credentials: 'include', cache: 'no-store',
+        // Supply the Origin required by the issuer without sending the current page URL.
+        referrerPolicy: 'strict-origin', referrer: '',
+        headers: { 'X-Lumi-Device-Token': pairing }, signal: AbortSignal.timeout(20_000)
+    });
+}
+
 async function maintain(pairing) {
     const owner = await pairingKey(pairing);
     const previous = await readRecord(owner);
@@ -68,19 +86,25 @@ async function maintain(pairing) {
     }
     let response, grant;
     try {
-        response = await fetch('/lumi/tunnel-access', {
-            method: 'POST', mode: 'same-origin', redirect: 'manual', credentials: 'include', cache: 'no-store',
-            // Supply the Origin required by the issuer without sending the current page URL.
-            referrerPolicy: 'strict-origin', referrer: '',
-            headers: { 'X-Lumi-Device-Token': pairing }, signal: AbortSignal.timeout(20_000)
-        });
+        response = await requestGrant(pairing);
+        if (previous?.expiresAt > Date.now() && gatewayChallenge(response)) {
+            await response.body?.cancel();
+            const state = await restoreTunnelSession();
+            if (savedPairingToken() !== pairing)
+                return;
+            if (state === 'connected')
+                response = await requestGrant(pairing);
+            else if (state === 'unavailable') {
+                scheduleMaintenance(retryRenewalAfter);
+                throw new Error('The PC is unavailable for tunnel credential renewal');
+            }
+        }
         if (!response.ok || response.headers.get('X-Lumi-Response') !== 'remote')
             throw new Error(`Tunnel credential unavailable (HTTP ${response.status})`);
         grant = await response.json();
     } catch (error) {
         // A PC/issuer outage must not disarm a foreground browser's renewal timer.
-        const transient = !response || response.status === 408 || response.status === 429 || response.status >= 500
-            || response.ok && ['TypeError', 'TimeoutError', 'AbortError'].includes(error.name);
+        const transient = transientFetchError(error) || response?.status === 408 || response?.status === 429 || response?.status >= 500;
         if (transient && savedPairingToken() === pairing)
             scheduleMaintenance(retryRenewalAfter);
         throw error;
@@ -124,16 +148,21 @@ export async function maintainTunnelAccess() {
 // Never replay an app operation. A single harmless, same-origin read lets Microsoft's gateway
 // recognize the browser again before WASM needs its runtime files or starts the paired event stream.
 async function hello(token) {
-    const response = await fetch('/lumi/hello', {
-        mode: 'same-origin', redirect: 'manual', credentials: 'include', cache: 'no-store',
-        headers: token ? { 'X-Tunnel-Authorization': `tunnel ${token}` } : {},
-        signal: AbortSignal.timeout(4000)
-    });
-    const fromPc = response.headers.get('X-Lumi-Response') === 'remote';
-    const interstitial = response.status === 200 && /^text\/html(?:\s*;|$)/i.test(response.headers.get('Content-Type') ?? '');
-    const challenged = response.type === 'opaqueredirect' || !fromPc && ([401, 403].includes(response.status) || interstitial);
-    await response.body?.cancel();
-    return fromPc && response.status === 200 ? 'connected' : challenged ? 'sign-in' : 'unavailable';
+    try {
+        const response = await fetch('/lumi/hello', {
+            mode: 'same-origin', redirect: 'manual', credentials: 'include', cache: 'no-store',
+            headers: token ? { 'X-Tunnel-Authorization': `tunnel ${token}` } : {},
+            signal: AbortSignal.timeout(4000)
+        });
+        await response.body?.cancel();
+        if (gatewayChallenge(response))
+            return 'sign-in';
+        return response.status === 200 && response.headers.get('X-Lumi-Response') === 'remote'
+            ? 'connected' : 'unavailable';
+    } catch (error) {
+        if (!transientFetchError(error)) throw error;
+        return 'unavailable';
+    }
 }
 
 async function restore() {

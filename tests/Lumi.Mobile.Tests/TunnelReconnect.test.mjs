@@ -36,6 +36,8 @@ function browser() {
                 assert.equal(options.method, 'POST');
                 assert.equal(options.headers['X-Lumi-Device-Token'], app.pairing);
                 if (app.waitForIssuer) await app.waitForIssuer;
+                if (!app.gate)
+                    return { status: 0, type: 'opaqueredirect', headers: new Headers() };
                 if (app.issueStatus)
                     return new Response(null, { status: app.issueStatus, headers: { 'X-Lumi-Response':'remote' } });
                 if (app.brokenIssueBody)
@@ -45,6 +47,8 @@ function browser() {
                     { headers: { 'X-Lumi-Response':'remote' } });
             }
             assert.equal(url, '/lumi/hello');
+            if (options.headers['X-Tunnel-Authorization'] && app.restoreTimeout)
+                throw new DOMException('Timed out', 'TimeoutError');
             if (options.headers['X-Tunnel-Authorization'] === 'tunnel fixture-connect' && !app.refuseCredential) app.gate = true;
             return app.gate ? new Response(null, { status: app.status, headers: {'X-Lumi-Response':'remote'} })
                 : app.html ? new Response('<html>Continue</html>', {headers: {'content-type':'text/html; charset=utf-8'}})
@@ -104,6 +108,17 @@ test('after an offline launch, connection reads share one non-navigating recover
     app.refuseCredential = true;
     app.gate = false;
     assert.equal(await ctx.restoreTunnelSession(), 'sign-in');
+    assert.deepEqual(navigations, []);
+});
+
+test('a failed transport exchange stays retryable and never discards the stored grant', async () => {
+    const { app, ctx, records, navigations } = browser();
+    await ctx.maintainTunnelAccess();
+    app.status = 503;
+    assert.equal(await ctx.restoreTunnelSession(), 'unavailable');
+    app.restoreTimeout = true;
+    assert.equal(await ctx.restoreTunnelSession(), 'unavailable');
+    assert.equal(records.size, 1);
     assert.deepEqual(navigations, []);
 });
 
@@ -182,4 +197,26 @@ test('a temporary outage during foreground renewal keeps the current grant and r
         await old.ctx.maintainTunnelAccess();
         assert.equal(old.timers.size, 0, `Do not poll a revoked, denied or unsupported issuer (${status})`);
     }
+});
+
+test('renewal behind a closed gateway restores the current grant, without navigating or looping', async () => {
+    const { app, ctx, records, requests, timers, navigations, fireTimer } = browser();
+    app.expires = Date.now() + 3_600_000;
+    await ctx.maintainTunnelAccess();
+    Object.assign(app, { gate: false, restoreTimeout: true, expires: Date.now() + 86_400_000 });
+    await fireTimer();
+    assert.equal(timers.size, 1, 'A failed recovery read stays scheduled');
+    assert.equal(records.size, 1);
+    app.restoreTimeout = false;
+    await fireTimer();
+    assert.deepEqual(requests.slice(-3).map(r => r.url), ['/lumi/tunnel-access', '/lumi/hello', '/lumi/tunnel-access']);
+    assert.equal([...records.values()][0].expiresAt, app.expires);
+    assert.deepEqual(navigations, []);
+    // The PC rejecting the pairing is not a gateway rejection and must not start an exchange.
+    [...records.values()][0].expiresAt = Date.now() + 60_000;
+    app.issueStatus = 401;
+    const count = requests.length;
+    await fireTimer();
+    assert.equal(requests.length, count + 1);
+    assert.equal(timers.size, 0);
 });

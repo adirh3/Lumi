@@ -61,7 +61,7 @@ internal static class Program
                 new BrowserSameOriginHandler(
                     new Uri(host.FixedBaseUrl!),
                     new HttpClientHandler { AllowAutoRedirect = false },
-                    BrowserInterop.TryRestoreTunnelSession),
+                    BrowserInterop.RestoreTunnelSessionAsync),
                 downloads);
             var shell = new MobileShellViewModel(
                 client,

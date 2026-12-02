@@ -5,7 +5,17 @@ using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.Browser;
 
-internal sealed class BrowserSameOriginHandler(Uri origin, HttpMessageHandler innerHandler, Func<Task<bool>>? restoreTunnelSession = null)
+internal enum TunnelRestoration
+{
+    Connected,
+    SignInRequired,
+    Unavailable
+}
+
+internal sealed class BrowserSameOriginHandler(
+    Uri origin,
+    HttpMessageHandler innerHandler,
+    Func<Task<TunnelRestoration>>? restoreTunnelSession = null)
     : DelegatingHandler(innerHandler)
 {
     private static readonly HttpRequestOptionsKey<IDictionary<string, object>> FetchOptions =
@@ -34,10 +44,12 @@ internal sealed class BrowserSameOriginHandler(Uri origin, HttpMessageHandler in
         request.Options.Set(FetchOptions, options);
 
         var privateTunnel = origin.Scheme == Uri.UriSchemeHttps && origin.IdnHost.EndsWith(".devtunnels.ms", StringComparison.Ordinal);
+        var expectsProtocol = destination.AbsolutePath.StartsWith("/lumi/", StringComparison.Ordinal)
+            && destination.AbsolutePath is not (RemoteProtocol.Routes.File or RemoteProtocol.Routes.MarkdownImage or RemoteProtocol.Routes.ExplorerPicture);
         var connectionRead = request.Method == HttpMethod.Get && request.Content is null
             && destination.AbsolutePath is RemoteProtocol.Routes.Hello or RemoteProtocol.Routes.Events or RemoteProtocol.Routes.Snapshot;
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        if (!privateTunnel || !NeedsGatewaySignIn(response, connectionRead))
+        if (!privateTunnel || !NeedsGatewaySignIn(response, expectsProtocol))
             return response;
         response.Dispose();
 
@@ -46,10 +58,13 @@ internal sealed class BrowserSameOriginHandler(Uri origin, HttpMessageHandler in
         if (connectionRead && restoreTunnelSession is not null)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (await restoreTunnelSession().WaitAsync(cancellationToken).ConfigureAwait(false))
+            var restored = await restoreTunnelSession().WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (restored == TunnelRestoration.Unavailable)
+                throw new HttpRequestException(Strings.Get("CantReachLumi"), null, HttpStatusCode.ServiceUnavailable);
+            if (restored == TunnelRestoration.Connected)
             {
                 response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-                if (!NeedsGatewaySignIn(response, connectionRead))
+                if (!NeedsGatewaySignIn(response, expectsProtocol))
                     return response;
                 response.Dispose();
             }
@@ -57,14 +72,14 @@ internal sealed class BrowserSameOriginHandler(Uri origin, HttpMessageHandler in
         throw new RemoteGatewaySignInException(Strings.Get("BrowserGatewaySignIn"));
     }
 
-    private static bool NeedsGatewaySignIn(HttpResponseMessage response, bool connectionRead)
+    private static bool NeedsGatewaySignIn(HttpResponseMessage response, bool expectsProtocol)
     {
         var isLumiResponse = response.Headers.TryGetValues(RemoteProtocol.ServerResponseHeader, out var source)
             && source.Contains(RemoteProtocol.ServerResponseValue, StringComparer.Ordinal);
         return (int)response.StatusCode == 0 || response.StatusCode is HttpStatusCode.MovedPermanently or HttpStatusCode.Redirect
             or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect
             || !isLumiResponse && (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
-                || connectionRead && response.StatusCode == HttpStatusCode.OK
+                || expectsProtocol && response.StatusCode == HttpStatusCode.OK
                     && string.Equals(response.Content.Headers.ContentType?.MediaType, "text/html", StringComparison.OrdinalIgnoreCase));
     }
 }

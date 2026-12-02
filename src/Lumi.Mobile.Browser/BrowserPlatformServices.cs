@@ -631,9 +631,18 @@ internal static partial class BrowserInterop
     [JSImport("rememberTunnelPairing", "./browserHost.js")]
     internal static partial Task RememberTunnelPairing();
 
-    [JSImport("tryRestoreTunnelSession", "./browserHost.js")]
-    [return: JSMarshalAs<JSType.Promise<JSType.Boolean>>]
-    internal static partial Task<bool> TryRestoreTunnelSession();
+    [JSImport("restoreTunnelSessionState", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+    private static partial Task<string> RestoreTunnelSessionState();
+
+    internal static async Task<TunnelRestoration> RestoreTunnelSessionAsync() =>
+        (await RestoreTunnelSessionState()) switch
+        {
+            "connected" => TunnelRestoration.Connected,
+            "sign-in" => TunnelRestoration.SignInRequired,
+            "unavailable" => TunnelRestoration.Unavailable,
+            _ => throw new InvalidDataException(Strings.Get("UnreadableResponse"))
+        };
 
     [JSImport("loadMobileResume", "./browserHost.js")]
     internal static partial string? LoadMobileResume(string pairingToken, string fingerprint);

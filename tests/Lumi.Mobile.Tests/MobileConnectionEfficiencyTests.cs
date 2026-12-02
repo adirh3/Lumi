@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
+using Lumi.Mobile.Browser;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
@@ -47,6 +48,32 @@ public sealed class MobileConnectionEfficiencyTests
         Assert.Equal(0, desktop.Snapshots);
         Assert.Equal(1, shell.BootstrapSnapshotCount);
         Assert.True(shell.IsConnected);
+    }
+
+    [Fact]
+    public async Task AChallengedResumeProbeReopensTheForegroundStreamWithoutReplayingThePost()
+    {
+        using var temp = new TempDirectory();
+        var desktop = new EfficiencyDesktop();
+        var restorations = 0;
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider(), restoreTunnel: () =>
+        {
+            restorations++;
+            desktop.GatewayClosed = false;
+            return Task.FromResult(TunnelRestoration.Connected);
+        });
+        await shell.StartAsync();
+        await WaitUntilAsync(() => shell.IsConnected && shell.BootstrapSnapshotCount == 1);
+        await shell.NotifyApplicationDeactivatedAsync();
+        desktop.GatewayClosed = true;
+        await shell.NotifyApplicationActivatedAsync().WaitAsync(WaitTimeout);
+        await WaitUntilAsync(() => shell.IsConnected && shell.BootstrapSnapshotCount == 2);
+
+        Assert.Equal([RemoteProtocol.Routes.Subscription, RemoteProtocol.Routes.Events], desktop.Challenges.ToArray());
+        Assert.Equal(1, restorations);
+        Assert.Equal(2, desktop.Events);
+        Assert.False(Assert.Single(desktop.Subscriptions).IsForeground);
+        Assert.False(shell.IsGatewaySignInRequired);
     }
 
     [Fact]
@@ -1082,21 +1109,23 @@ public sealed class MobileConnectionEfficiencyTests
         ManualTimeProvider time,
         IRemoteNetworkMonitor? network = null,
         TimeSpan? giveUpAfter = null,
-        TimeSpan? requestDeadline = null)
+        TimeSpan? requestDeadline = null,
+        Func<Task<TunnelRestoration>>? restoreTunnel = null)
     {
         var store = new MobileSettingsStore(directory);
+        var origin = restoreTunnel is null ? "http://lumi.test:47653" : "https://fixture-47653.inc1.devtunnels.ms";
         store.Save(new MobileConnectionSettings
         {
             DeviceId = "device",
             DeviceName = "Phone",
-            BaseUrl = "http://lumi.test:47653",
+            BaseUrl = origin,
             Token = "token",
             HostName = "TEST-PC"
         });
         var client = new LumiRemoteClient(
             "device",
             "Phone",
-            desktop,
+            restoreTunnel is null ? desktop : new BrowserSameOriginHandler(new Uri(origin), desktop, restoreTunnel),
             requestDeadline: requestDeadline ?? WaitTimeout,
             uploadDeadline: WaitTimeout,
             routeVerifier: new TrustedRouteVerifier(),
@@ -1154,6 +1183,8 @@ public sealed class MobileConnectionEfficiencyTests
         public Func<RemoteCommand, Task<RemoteCommandResult>>? CommandResponder { get; init; }
         public bool PingOnForegroundReturn { get; init; } = true;
         public bool RejectForegroundSubscription { get; set; }
+        public volatile bool GatewayClosed;
+        public ConcurrentQueue<string> Challenges { get; } = new();
         public volatile bool FailEvents;
 
         /// <summary>
@@ -1229,6 +1260,11 @@ public sealed class MobileConnectionEfficiencyTests
             CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
+            if (GatewayClosed)
+            {
+                Challenges.Enqueue(uri.AbsolutePath);
+                return new HttpResponseMessage(HttpStatusCode.Redirect);
+            }
             switch (uri.AbsolutePath)
             {
                 case RemoteProtocol.Routes.Hello:
