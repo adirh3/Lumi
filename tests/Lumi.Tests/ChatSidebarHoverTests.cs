@@ -18,10 +18,10 @@ namespace Lumi.Tests;
 public sealed class ChatSidebarHoverTests
 {
     [Theory]
-    [InlineData("en", "Latest reply", "No assistant reply yet.", "Waiting for you")]
-    [InlineData("he", "התשובה האחרונה", "עדיין אין תשובה מהעוזר.", "ממתין לך")]
+    [InlineData("en", "Latest reply", "No assistant reply yet.", "Asking you a question", "New reply", "Up to date")]
+    [InlineData("he", "התשובה האחרונה", "עדיין אין תשובה מהעוזר.", "שואל אותך שאלה", "תשובה חדשה", "מעודכן")]
     public async Task HoverPreviewsOnlyThePointedChatWithoutOpeningIt(
-        string language, string latestReply, string noReply, string waiting)
+        string language, string latestReply, string noReply, string asking, string newReply, string upToDate)
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
@@ -102,33 +102,49 @@ public sealed class ChatSidebarHoverTests
                 await RenderCardAsync();
 
                 window.MouseMove(RowPoint(answered));
-                Assert.False(preview.IsOpen);
-                Assert.True(card.IsAttachedToVisualTree(), "The previous preview has started fading.");
-                await WaitFor(() => preview.IsOpen);
+                // Passing over a row doesn't move an open card; resting on it does.
+                Assert.True(preview.IsOpen);
+                Assert.Same(unanswered, preview.PlacementTarget!.DataContext);
+                await WaitFor(() => preview.IsOpen && preview.PlacementTarget?.DataContext == answered);
                 Assert.Same(answered, preview.PlacementTarget!.DataContext);
                 Assert.Equal("DNS switched. Waiting for the certificate.", excerpt.Text);
                 Assert.Contains(card.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == latestReply);
-                Assert.False(card.IsHitTestVisible);
+                Assert.Equal(newReply, status.Text);
                 Assert.Same(activeChat, vm.ChatVM.CurrentChat);
                 Assert.True(answered.HasUnreadMessages);
 
                 answered.IsAwaitingInput = true;
-                Assert.Equal(waiting, status.Text);
+                await WaitFor(() => status.Text == asking);
+                Assert.Equal(ChatListState.NeedsYouNow, answered.ListState);
                 answered.IsAwaitingInput = false;
                 answered.IsRunning = true;
-                Assert.Equal("DNS switched. Waiting for the certificate.", excerpt.Text);
+                // While it works, the card says what on.
+                await WaitFor(() => excerpt.Text == "Can you check this?");
                 answered.Messages.Add(new ChatMessage { Role = "assistant", Content = "The certificate is ready." });
                 answered.IsRunning = false;
                 await WaitFor(() => excerpt.Text == "The certificate is ready.");
                 Assert.True(preview.IsOpen);
-                Assert.False(status.IsVisible);
+                Assert.Equal(newReply, status.Text);
+
+                // The pointer can travel into the card and act there without the card closing.
+                await RenderCardAsync();
+                window.MouseMove(card.TranslatePoint(new Point(card.Bounds.Width / 2, 8), window)!.Value);
+                await Task.Delay(450);
+                Assert.True(preview.IsOpen);
+                var markRead = window.FindControl<Button>("ChatHoverMarkReadAction")!;
+                Assert.True(markRead.IsEffectivelyVisible);
+                markRead.Command!.Execute(markRead.CommandParameter);
+                Assert.False(answered.HasUnreadMessages);
+                await WaitFor(() => status.Text == upToDate);
+                Assert.True(preview.IsOpen);
+                Assert.Same(activeChat, vm.ChatVM.CurrentChat);
 
                 var anchor = Assert.IsAssignableFrom<Control>(preview.PlacementTarget);
                 await RenderCardAsync();
                 var position = card.PointToScreen(default);
 
                 window.MouseMove(new Point(window.Bounds.Width / 2, 60));
-                Assert.False(preview.IsOpen);
+                await WaitFor(() => !preview.IsOpen);
                 Assert.Same(anchor, preview.PlacementTarget);
                 Assert.Equal("The certificate is ready.", excerpt.Text);
                 using (window.CaptureRenderedFrame())
@@ -138,17 +154,15 @@ public sealed class ChatSidebarHoverTests
 
                 // Reproduce a new hover being displayed before the previous host has finished fading.
                 var replacement = RowFor(unanswered);
-                excerpt.Text = noReply;
                 preview.PlacementTarget = replacement;
                 Assert.False(card.IsAttachedToVisualTree());
                 preview.IsOpen = true;
                 await RenderCardAsync();
                 Assert.Same(replacement, preview.PlacementTarget);
-                Assert.Equal(noReply, excerpt.Text);
 
                 preview.IsOpen = false;
                 await WaitFor(() => !card.IsAttachedToVisualTree() && preview.PlacementTarget is null);
-                Assert.Null(excerpt.Text);
+                Assert.Null(card.DataContext);
             }
             finally
             {

@@ -243,15 +243,31 @@ public sealed class PopulatedTemplateRenderTests
                     Assert.Equal("last thing said", preview.Text);
                 }
 
-                // Background work after the reply: the desktop's ring at the row's end.
+                // Background work after the reply shows once it is read: the desktop's ring at the row's
+                // end, and only one mark at a time.
                 vm.IsSessionActive = true;
                 Dispatcher.UIThread.RunJobs();
+                Assert.False(background.IsEffectivelyVisible);
+                vm.HasUnreadMessages = false;
+                Dispatcher.UIThread.RunJobs();
                 Assert.True(background.IsEffectivelyVisible);
+                Assert.False(dot.IsEffectivelyVisible);
                 Assert.Equal(8, background.Bounds.Width);
                 Assert.Equal(8, background.Bounds.Height);
                 vm.IsSessionActive = false;
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(background.IsEffectivelyVisible);
+
+                // Waiting on the user: the desktop's apricot, pulsing while the session is blocked on it.
+                var accent = dot.Background;
+                vm.IsAwaitingInput = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(dot.IsEffectivelyVisible);
+                Assert.True(StrataTheme.Animation.LifecycleOpacityPulse.GetIsActive(dot));
+                Assert.Contains("needs-you", dot.Classes);
+                Assert.NotEqual(accent, dot.Background);
+                vm.IsAwaitingInput = false;
+                Dispatcher.UIThread.RunJobs();
 
                 // Read and idle: no mark at all.
                 vm.HasUnreadMessages = false;

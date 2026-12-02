@@ -461,6 +461,44 @@ public sealed class MobileUnreadSyncTests
                 RemoteJsonContext.Default.RemoteChatListState));
     }
 
+    [Fact]
+    public async Task RowsMarkWhatTheDesktopWaitsOnTheUserFor()
+    {
+        var chatId = Guid.NewGuid();
+        await using var desktop = new FakeLumiDesktop { Snapshot = Snapshot(chatId, unread: false) };
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.ChatReadStateV1);
+        desktop.Start();
+        await using var shell = CreateShell();
+        await PairAsync(shell, desktop);
+        var row = Assert.Single(Assert.Single(shell.ChatList.Groups).Chats);
+        Assert.False(row.ShowsStateDot);
+
+        // Blocked on a question while it runs: one pulsing apricot dot, and no background ring.
+        await Publish(new RemoteChatListState(chatId, IsRunning: true, IsSessionActive: true, false, IsAwaitingInput: true));
+        await WaitAsync(() => row.IsAwaitingInput);
+        Assert.True(row.ShowsStateDot && row.StateDotNeedsYou && row.StateDotPulses);
+        Assert.False(row.ShowsBackgroundActivity);
+
+        // Answered and working again: the blue pulse.
+        await Publish(new RemoteChatListState(chatId, IsRunning: true, IsSessionActive: true, false));
+        await WaitAsync(() => !row.IsAwaitingInput);
+        Assert.True(row.StateDotPulses);
+        Assert.False(row.StateDotNeedsYou);
+
+        // An unread reply that asks for input: a still apricot dot, which turns blue once the form is gone.
+        await Publish(new RemoteChatListState(chatId, false, false, true, ReplyAwaitsInput: true));
+        await WaitAsync(() => row.ReplyAwaitsInput && row.HasUnreadMessages);
+        Assert.True(row.ShowsStateDot && row.StateDotNeedsYou);
+        Assert.False(row.StateDotPulses);
+        await Publish(new RemoteChatListState(chatId, false, false, true));
+        await WaitAsync(() => !row.ReplyAwaitsInput);
+        Assert.True(row.ShowsStateDot);
+        Assert.False(row.StateDotNeedsYou);
+
+        Task Publish(RemoteChatListState state) => desktop.PushAsync(RemoteProtocol.Events.ChatListState,
+            JsonSerializer.Serialize(state, RemoteJsonContext.Default.RemoteChatListState));
+    }
+
     private static RemoteSnapshot Snapshot(Guid chatId, bool unread) => new()
     {
         Chats = new RemoteChatPage

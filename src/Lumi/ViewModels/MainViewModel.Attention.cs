@@ -25,6 +25,10 @@ public partial class MainViewModel
         ? $"{Loc.Get("NeedsYou_Description")} ({Loc.AdaptKeyboardHint("Ctrl+Shift+I")})"
         : UnreadTooltipText;
 
+    /// <summary>Answers a waiting question from outside its chat (the sidebar's hover card), as its card would.</summary>
+    internal bool AnswerPendingQuestion(string questionId, string answer) =>
+        _chatSurfaceRegistry.SnapshotSurfaces().Any(surface => surface.TryAnswerPendingQuestion(questionId, answer));
+
     private void RefreshNotifications()
     {
         if (_isDisposed)

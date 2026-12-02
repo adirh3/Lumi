@@ -44,6 +44,8 @@ public sealed class AnimationLifecycleRegressionTests
         new("Views/ChatView.axaml", "#Transcript Border#SingleStepLine.single-step-line", 1, 0.35, 1.6, Easing: "SineEaseInOut"),
         new("Views/MainWindow.axaml", "Border#PillBusyDot", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#BusyIndicator", 1, 0.3, 1.2, "Alternate"),
+        new("Views/MainWindow.axaml", "Border#NeedsYouNowIndicator", 1, 0.35, 0.9, "Alternate"),
+        new("Views/MainWindow.axaml", "Border#ChatHoverCard Border.chat-state-dot.live", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#ProjectBusyIndicator", 1, 0.3, 1.2, "Alternate"),
     ];
 

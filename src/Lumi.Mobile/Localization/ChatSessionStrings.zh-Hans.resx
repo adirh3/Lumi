@@ -257,6 +257,7 @@
   <data name="NoTextPreview" xml:space="preserve"><value>没有文本预览</value></data>
   <data name="SelectFile" xml:space="preserve"><value>选择文件</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>在此查看差异。仓库不会改变。</value></data>
+  <data name="WaitingForYouSuffix" xml:space="preserve"><value>，等待你处理</value></data>
   <data name="RunningSuffix" xml:space="preserve"><value>，运行中</value></data>
   <data name="UnreadSuffix" xml:space="preserve"><value>，未读</value></data>
   <data name="Pinned" xml:space="preserve"><value>已置顶</value></data>

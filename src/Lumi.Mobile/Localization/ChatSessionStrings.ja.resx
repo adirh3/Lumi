@@ -699,6 +699,7 @@
   <data name="GitReadOnlyHelp" xml:space="preserve">
     <value>ここで差分を確認できます。リポジトリは変更されません。</value>
   </data>
+  <data name="WaitingForYouSuffix" xml:space="preserve"><value>、あなたの対応待ち</value></data>
   <data name="RunningSuffix" xml:space="preserve">
     <value>、実行中</value>
   </data>
