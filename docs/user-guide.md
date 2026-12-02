@@ -1630,7 +1630,7 @@ requirements are unchanged.
 
 ### Private mobile web app with Microsoft Dev Tunnels
 
-The existing Avalonia mobile PWA also works over an **owner-only Microsoft Dev
+The existing Avalonia mobile PWA also works over a **private Microsoft Dev
 Tunnel**, without Tailscale on the phone. In **Settings > Mobile**, turn on phone
 access and select **Microsoft Dev Tunnel**, then **Web app**.
 
@@ -1729,11 +1729,17 @@ Lumi creates or reuses only its own profile-specific tunnel and verifies that
 **both the tunnel and its HTTP port have no additional access grants before
 hosting**. Unexpected ports, protocols, permissions, account changes, or cluster
 relocation stop setup rather than silently changing the access policy.
-It never enables anonymous,
-organization/tenant-wide, or shared-token access, and never reuses an existing
-tunnel with unknown permissions. All PWA assets and API routes are behind
-Microsoft's sign-in gate; paired-device bearer authentication, expiry/attempt
-limits on pairing, and device revocation remain in force.
+It never enables anonymous or organization/tenant-wide access or reuses a
+tunnel with unknown permissions. Pairing also lets that browser remember a
+short-lived Microsoft **connect-only** credential for the PC's private tunnel.
+The PC issues it only to a currently paired device at the active tunnel origin.
+An already-paired browser gets it on its next successful connection; no new code
+or separate setting is needed.
+It authorizes reaching the tunnel, not reading chats or running commands: those
+still require the separate Lumi pairing. Revoking a device closes its live
+streams and denies private data and renewal immediately; an already-issued
+tunnel credential can reach the gateway until it expires. No host, management
+or Microsoft account credential is given to a phone.
 
 The PWA manifest link uses `crossorigin="use-credentials"` so Edge/Chromium
 includes the signed-in Microsoft session when checking installability. Browsers
@@ -1759,12 +1765,15 @@ streams, commands, and downloaded files are **not** service-worker cached; the P
 tunnel sign-in, and device pairing are still required for live use. Plain HTTP
 LAN addresses do not support service workers; HTTPS and localhost do.
 
-On a fresh launch through a private Dev Tunnel, the browser checks Microsoft's
-gateway before opening Lumi. If Microsoft still remembers your account, it can
-renew the tunnel session automatically; otherwise it may ask you to sign in.
-After a successful check, the installed app uses its verified cached version.
-If the gateway is slow or unavailable, the installed app falls back to that
-cache after a short wait. With browser storage available, it restores the last
+On a fresh launch through a private Dev Tunnel, the installed app opens its
+verified local shell first. If the browser has lost its tunnel session, one
+same-origin background request presents the remembered connect credential
+before the runtime loads. Normal API and event-stream requests still use the
+device's Lumi pairing. The browser renews its credential while it can reach
+the PC (Microsoft currently issues it for about 24 hours). If both the browser
+session and the credential have expired, or site data was removed, Microsoft's
+normal sign-in is needed again. An unavailable PC is not a reason to sign in.
+With browser storage available, Lumi restores the last
 screen, chat, reading position, and current message draft. Chat history is
 fetched from the PC, not saved in that checkpoint.
 Returning to a running app does not repeat the launch check. If Android reclaims
@@ -1856,7 +1865,8 @@ redirects with Lumi credentials. Host-header validation is not relaxed to allow
 arbitrary public hostnames.
 
 The URL is reachable at Microsoft's public gateway, but Lumi is **not publicly
-accessible**: Microsoft authenticates and authorizes the tunnel owner first.
+accessible**: Microsoft requires the owner's browser session or the short-lived
+connect credential issued for a paired browser.
 HTTPS terminates at Microsoft's gateway and the relay connection to the PC is
 encrypted; this is not Tailscale's device-to-device WireGuard trust model.
 Do not manually broaden the managed tunnel's access rules or issue/share tunnel

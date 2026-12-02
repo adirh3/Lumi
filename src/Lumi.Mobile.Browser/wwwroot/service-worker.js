@@ -4,8 +4,6 @@ const cachePrefix = 'lumi-pwa-';
 const cacheName = cachePrefix + self.lumiAssetVersion;
 const appUrl = new URL(self.registration.scope);
 const shellUrl = new URL('index.html', appUrl).href;
-const isPrivateTunnel = appUrl.protocol === 'https:' && appUrl.hostname.endsWith('.devtunnels.ms');
-const gatewayWaitMs = 2500;
 const assetUrls = new Set(self.lumiAssets.map(asset => new URL(asset.url, appUrl).href));
 const workerPrefix = new URL('render-worker/', appUrl).href;
 const userAgent = self.navigator?.userAgent ?? '';
@@ -29,7 +27,7 @@ self.addEventListener('install', event => {
         if (asset.url.startsWith('fonts/scripts/'))
             return false;
         if (asset.url.startsWith('render-worker/'))
-            return precacheWorker;
+            return precacheWorker || (useWorkerByDefault && asset.url.endsWith('/renderWorkerRuntime.js'));
         if (asset.url.startsWith('_framework/'))
             return !useWorkerByDefault;
         return updating || !lazyAssets.has(new URL(asset.url, appUrl).href);
@@ -93,40 +91,6 @@ self.addEventListener('message', event => {
     })());
 });
 
-async function openPrivateApp(request) {
-    let shell;
-    try {
-        shell = await (await caches.open(cacheName)).match(shellUrl);
-    } catch (error) {
-        console.warn('[Lumi PWA] Could not read the cached shell; opening through the tunnel.', error);
-    }
-
-    // Let the browser complete Microsoft's sign-in before WASM boots. Bound the wait only
-    // when there's a verified shell to fall back to, and stop the timer when headers arrive.
-    const controller = shell && new AbortController();
-    const timer = controller && setTimeout(() => controller.abort(), gatewayWaitMs);
-    try {
-        const response = await fetch(request, {
-            cache: 'no-store', redirect: 'manual', ...(controller && { signal: controller.signal })
-        });
-        if (shell && response.status === 200 && response.headers.get('X-Lumi-Response') === 'remote')
-            return shell; // Keep the worker's verified version, even if a newer build is on the PC.
-        if (shell && [502, 503, 504].includes(response.status)) {
-            console.warn(`[Lumi PWA] The private tunnel returned HTTP ${response.status}; opening the cached shell.`);
-            return shell;
-        }
-        return response; // Includes Microsoft's redirects and any page that needs user action.
-    } catch (error) {
-        if (!shell)
-            throw error;
-        console.warn('[Lumi PWA] The private tunnel is unavailable; opening the cached shell.', error);
-        return shell;
-    } finally {
-        if (controller)
-            clearTimeout(timer);
-    }
-}
-
 self.addEventListener('fetch', event => {
     const request = event.request;
     const url = new URL(request.url);
@@ -145,11 +109,6 @@ self.addEventListener('fetch', event => {
     if (isAppNavigation
         && (url.searchParams.has('lumi-refresh') || url.searchParams.has('lumi-signin')))
         return;
-
-    if (isAppNavigation && isPrivateTunnel) {
-        event.respondWith(openPrivateApp(request));
-        return;
-    }
 
     url.search = '';
     if (url.href.startsWith(workerPrefix) || lazyAssets.has(url.href)) {
@@ -212,8 +171,14 @@ self.addEventListener('fetch', event => {
     }
 
     event.respondWith((async () => {
-        const cache = await caches.open(cacheName);
-        return await cache.match(isAppNavigation ? shellUrl : url.href) ?? fetch(request);
+        try {
+            const cached = await (await caches.open(cacheName)).match(isAppNavigation ? shellUrl : url.href);
+            if (cached)
+                return cached;
+        } catch (error) {
+            console.warn('[Lumi PWA] Could not read the verified app cache; using the network.', error);
+        }
+        return fetch(request);
     })());
 });
 

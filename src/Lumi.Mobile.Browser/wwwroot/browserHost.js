@@ -184,7 +184,7 @@ export function getStorageItem(key) {
 const connectionStorageKey = 'lumi.mobile.connection.v1';
 const resumeStorageKey = 'lumi.mobile.resume.v1';
 
-function savedPairingToken() {
+export function savedPairingToken() {
     try {
         return JSON.parse(localStorage.getItem(connectionStorageKey))?.token;
     } catch (error) {
@@ -195,11 +195,31 @@ function savedPairingToken() {
 
 export function saveMobileConnection(value) {
     try {
-        if (savedPairingToken() !== JSON.parse(value).token)
+        const previous = savedPairingToken();
+        const changed = previous !== JSON.parse(value).token;
+        if (changed)
             localStorage.removeItem(resumeStorageKey);
         localStorage.setItem(connectionStorageKey, value);
+        if (changed && previous && isPrivateDevTunnel())
+            void import('/app/tunnelReconnect.js').then(module => module.forgetPairing(previous))
+                .catch(error => console.warn('[Lumi PWA] Could not discard the former tunnel credential.', error.name));
     } catch (error) {
         console.warn('[Lumi PWA] Could not save the browser connection settings.', error);
+    }
+}
+
+export function isPrivateDevTunnel() {
+    return globalThis.location?.protocol === 'https:' && globalThis.location.hostname.endsWith('.devtunnels.ms');
+}
+
+export async function rememberTunnelPairing() {
+    if (isPrivateDevTunnel()) {
+        try {
+            const module = await import('/app/tunnelReconnect.js');
+            await module.maintainTunnelAccess();
+        } catch (error) {
+            console.warn('[Lumi PWA] Pairing is saved but tunnel reconnect is not available.', error.name);
+        }
     }
 }
 

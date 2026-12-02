@@ -115,6 +115,12 @@ internal sealed class BrowserMobileSettingsStore(string origin) : IMobileSetting
                 MobileSettingsJsonContext.Default.MobileConnectionSettings));
     }
 
+    public async Task SavePairingAsync(MobileConnectionSettings settings)
+    {
+        Save(settings);
+        await BrowserInterop.RememberTunnelPairing();
+    }
+
     public MobileResumeState? LoadResume(string pairingToken)
     {
         if (BrowserInterop.LoadMobileResume(pairingToken, Fingerprint(pairingToken)) is not { Length: > 0 } json)
@@ -621,6 +627,9 @@ internal static partial class BrowserInterop
 
     [JSImport("saveMobileConnection", "./browserHost.js")]
     internal static partial void SaveMobileConnection(string value);
+
+    [JSImport("rememberTunnelPairing", "./browserHost.js")]
+    internal static partial Task RememberTunnelPairing();
 
     [JSImport("loadMobileResume", "./browserHost.js")]
     internal static partial string? LoadMobileResume(string pairingToken, string fingerprint);

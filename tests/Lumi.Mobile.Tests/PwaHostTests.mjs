@@ -762,7 +762,7 @@ test('a failed worker entry module falls back without executing any of its impor
             throw new Error('Failed to fetch browserHost.js');
         }
     };
-    const run = source('startup.js').replace('void import(', 'loadModule(');
+    const run = source('startup.js').replace("await import(new URL('./main.js'", "await loadModule(new URL('./main.js'");
     await vm.runInNewContext(run, context);
     assert.deepEqual(navigations, ['https://lumi.test/app/?lumi-chat=chat&renderer=copy-free']);
 });
@@ -1676,12 +1676,13 @@ test('install integrity-checks credentialed static assets and never forcibly act
 
 test('Android Chromium precaches the shell but downloads only the renderer actually opened', async () => {
     const runtime = workerEntry.replace('index.html', '_framework/runtime.wasm');
-    const assets = ['index.html', 'render-worker-entry.json', '_framework/runtime.wasm', workerEntry, runtime]
+    const bootstrap = workerEntry.replace('index.html', 'renderWorkerRuntime.js');
+    const assets = ['index.html', 'render-worker-entry.json', '_framework/runtime.wasm', workerEntry, runtime, bootstrap]
         .map(url => ({ url, hash: `sha256-${url}` }));
     const app = worker({ missingCache: true, userAgent: 'Android Chrome/145', assets });
     await app.lifecycle('install');
     assert.deepEqual(app.requests.map(request => request.url), [
-        'https://lumi.test/app/index.html', 'https://lumi.test/app/render-worker-entry.json'
+        'https://lumi.test/app/index.html', 'https://lumi.test/app/render-worker-entry.json', 'https://lumi.test/app/' + bootstrap
     ]);
     const entryUrl = 'https://lumi.test/app/' + workerEntry;
     await app.fetch(`${entryUrl}?lumi-chat=one`, { mode: 'navigate' });
@@ -2372,7 +2373,7 @@ test('warm icon navigation and WASM resources use the installed cache without ne
     assert.equal(app.network.length, 0);
 });
 
-test('a private launch checks the real gateway before using the installed shell', async () => {
+test('a private launch opens the installed shell without any document request to the gateway', async () => {
     const origin = 'https://private-47654.uks1.devtunnels.ms';
     const launches = ['/app/', '/app/index.html?source=icon'];
     const app = worker({ scope: origin + '/app/', networkHeaders: { 'X-Lumi-Response': 'remote' } });
@@ -2380,32 +2381,18 @@ test('a private launch checks the real gateway before using the installed shell'
         const result = await app.fetch(origin + launch, { mode: 'navigate' });
         assert.deepEqual(result, { cached: origin + '/app/index.html' });
     }
-    assert.deepEqual(app.network.map(request => request.url), launches.map(launch => origin + launch));
-    for (const options of app.networkOptions) {
-        assert.equal(options.cache, 'no-store');
-        assert.equal(options.redirect, 'manual');
-        assert.equal(options.signal.aborted, false, 'Do not abort a response whose headers have arrived');
-    }
-    assert.equal(app.timers.size, 0);
+    assert.equal(app.network.length, 0);
     assert.equal(app.requests.length, 0);
 });
 
-test('a private launch lets the browser handle Microsoft sign-in even when the app is cached', async () => {
+test('a private launch without a verified shell leaves the real gateway response to the browser', async () => {
     const origin = 'https://private-47654.uks1.devtunnels.ms';
-    for (const missingCache of [false, true]) {
-        // A gateway interstitial can be 200. Only a response identified as Lumi can use its shell.
-        for (const [status, type] of [[200, 'basic'], [401, 'basic'], [403, 'basic'], [0, 'opaqueredirect']]) {
-            const app = worker({
-                scope: origin + '/app/', missingCache, networkStatus: status, networkType: type, networkHeaders: {}
-            });
-            const result = await app.fetch(origin + '/app/', { mode: 'navigate' });
-            assert.equal(result.status, status);
-            assert.equal(result.type, type);
-            assert.equal(result.cached, undefined);
-            assert.equal(app.network.length, 1);
-            assert.equal(app.networkOptions[0].signal === undefined, missingCache);
-            assert.equal(app.warnings.length, 0);
-        }
+    for (const [status, type] of [[200, 'basic'], [401, 'basic'], [403, 'basic'], [0, 'opaqueredirect']]) {
+        const app = worker({ scope: origin + '/app/', missingCache: true, networkStatus: status, networkType: type });
+        const result = await app.fetch(origin + '/app/', { mode: 'navigate' });
+        assert.equal(result.status, status);
+        assert.equal(result.type, type);
+        assert.equal(app.network.length, 1);
     }
 });
 
@@ -2418,32 +2405,13 @@ test('a private launch works offline with cached assets but does not cache a gat
         const app = worker({ scope: origin + '/app/', ...options });
         assert.deepEqual(await app.fetch(origin + '/app/', { mode: 'navigate' }),
             { cached: origin + '/app/index.html' });
-        assert.equal(app.network.length, 1);
-        assert.equal(app.warnings.length, 1);
+        assert.equal(app.network.length, 0);
         assert.equal(app.requests.length, 0);
     }
     const missing = worker({
         scope: origin + '/app/', missingCache: true, networkError: new Error('Offline')
     });
     await assert.rejects(missing.fetch(origin + '/app/', { mode: 'navigate' }), /Offline/);
-});
-
-test('a stalled private gateway stops blocking a launch when the verified shell is available', async () => {
-    const origin = 'https://private-47654.uks1.devtunnels.ms';
-    const app = worker({
-        scope: origin + '/app/',
-        fetchNetwork: (_, { signal }) => new Promise((_, reject) =>
-            signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
-    });
-    const opening = app.fetch(origin + '/app/', { mode: 'navigate' });
-    await settle();
-    assert.equal(app.timers.size, 1);
-    const [deadline] = app.timers.values();
-    assert.ok(deadline.ms > 0 && deadline.ms <= 3000);
-    deadline.callback();
-    assert.deepEqual(await opening, { cached: origin + '/app/index.html' });
-    assert.equal(app.networkOptions[0].signal.aborted, true);
-    assert.equal(app.warnings.length, 1);
 });
 
 test('private navigation sign-in does not put WASM or live APIs on the document network path', async () => {

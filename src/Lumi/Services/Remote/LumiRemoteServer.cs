@@ -64,6 +64,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private readonly object _deviceAuthorizationGate = new();
     private readonly object _commandGate = new();
     private readonly SemaphoreSlim _uploadGate = new(1, 1);
+    private readonly SemaphoreSlim _tunnelAccessGate = new(1, 1);
+    private readonly Dictionary<string, (RemoteDevTunnelState Host, RemoteTunnelAccess Access, DateTimeOffset IssuedAt)> _deviceTunnelAccess = [];
     private readonly Dictionary<CommandDedupKey, CommandDedupEntry> _commandRequests = [];
     private IReadOnlySet<IPAddress> _tailscaleAddresses = new HashSet<IPAddress>();
     private IPAddress? _selectedLocalNetworkAddress;
@@ -467,6 +469,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     {
         if (DevTunnelOrigin is null)
         {
+            lock (_deviceAuthorizationGate)
+                _deviceTunnelAccess.Clear();
             foreach (var stream in _streams.Values)
                 stream.Dispose();
         }
@@ -743,6 +747,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         if (!TryAuthorize(request, out _))
             return RemoteHttpPreflightResult.Reject(401, Loc.Remote_PairDeviceFirst);
 
+        if (path == RemoteProtocol.Routes.TunnelAccess)
+            return RemoteHttpPreflightResult.Allow(0);
+
         if (path == RemoteProtocol.Routes.Upload)
         {
             if (request.ContentLength is < 0 or > RemoteProtocol.MaxUploadBytes)
@@ -851,6 +858,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             switch (path)
             {
+                case RemoteProtocol.Routes.TunnelAccess:
+                    await HandleTunnelAccessAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
                 case RemoteProtocol.Routes.Snapshot:
                     await HandleSnapshotAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
@@ -1098,6 +1108,68 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             JsonSerializer.Serialize(response, RemoteJsonContext.Default.RemotePairResponse),
             cancellationToken,
             status).ConfigureAwait(false);
+    }
+
+    private async Task HandleTunnelAccessAsync(
+        RemoteHttpContext context, RemotePairedDevice device, CancellationToken cancellationToken)
+    {
+        if (context.Request.Method != "POST")
+        {
+            await context.WriteEmptyAsync(405,
+                new Dictionary<string, string> { ["Allow"] = "POST", ["Cache-Control"] = "no-store" }, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+        var host = _devTunnel.State;
+        if (!_dataStore.Data.Settings.RemoteUseDevTunnel || host.IssueConnectAccess is not { } issue
+            || host.Origin is null || !string.Equals(context.Request.Header("Origin"), host.Origin, StringComparison.OrdinalIgnoreCase))
+        {
+            await WriteErrorAsync(context, 403, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        RemoteTunnelAccess? access = null;
+        bool authorized;
+        await _tunnelAccessGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_deviceAuthorizationGate)
+            {
+                authorized = IsDeviceAuthorizedLocked(device);
+                if (_deviceTunnelAccess.TryGetValue(device.DeviceId, out var cached) && ReferenceEquals(cached.Host, host)
+                    && cached.IssuedAt > DateTimeOffset.UtcNow.AddMinutes(-1) && cached.Access.ExpiresAt > DateTimeOffset.UtcNow)
+                    access = cached.Access;
+            }
+            if (authorized && ReferenceEquals(host, _devTunnel.State) && access is null)
+            {
+                access = await issue(cancellationToken).ConfigureAwait(false);
+                // Issuance can outlive a revocation, re-pair, or a change of tunnel.
+                lock (_deviceAuthorizationGate)
+                {
+                    authorized = IsDeviceAuthorizedLocked(device);
+                    if (authorized && ReferenceEquals(host, _devTunnel.State))
+                        _deviceTunnelAccess[device.DeviceId] = (host, access, DateTimeOffset.UtcNow);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or UnauthorizedAccessException or HttpRequestException)
+        {
+            Trace.TraceWarning($"[Remote] Could not issue a Dev Tunnel connect credential ({ex.GetType().Name}).");
+            await WriteErrorAsync(context, 503, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        finally
+        {
+            _tunnelAccessGate.Release();
+        }
+        if (!authorized)
+            await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken).ConfigureAwait(false);
+        else if (access is null || !ReferenceEquals(host, _devTunnel.State) || !_dataStore.Data.Settings.RemoteUseDevTunnel)
+            await WriteErrorAsync(context, 403, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+        else
+            await context.WriteJsonAsync(JsonSerializer.Serialize(access, RemoteJsonContext.Default.RemoteTunnelAccess), cancellationToken)
+                .ConfigureAwait(false);
     }
 
     private async Task HandleSnapshotAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -3400,6 +3472,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     private void DisposeDeviceStreamsLocked(string deviceId)
     {
+        _deviceTunnelAccess.Remove(deviceId);
         foreach (var stream in _streams.Values.Where(stream =>
                      string.Equals(stream.DeviceId, deviceId, StringComparison.Ordinal)))
         {

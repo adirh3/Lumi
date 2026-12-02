@@ -296,8 +296,10 @@ internal static class RemoteDevTunnelCli
                 throw new RemoteDevTunnelCliException(
                     Loc.Get("Remote_DevTunnelSignInResetRequired"), canRetry: false, requiresSignInReset: true);
             }
+            // A failed token command's output must not escape into logs, setup UI or an HTTP error.
             throw new RemoteDevTunnelCliException(
-                Loc.Get("Remote_DevTunnelCliFailed", error), requiresSignIn, canRetry);
+                arguments is ["token", ..] ? Loc.Get("Remote_DevTunnelInvalidResponse") : Loc.Get("Remote_DevTunnelCliFailed", error),
+                requiresSignIn, canRetry);
         }
         return NormalizeOutput(result.Output);
     }

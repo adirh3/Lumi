@@ -2407,7 +2407,7 @@ public sealed partial class MobileShellViewModel :
         _settings.BaseUrl = baseUrl;
         _settings.Token = Client.Token ?? "";
         _settings.HostName = hostName;
-        _store.Save(_settings);
+        await _store.SavePairingAsync(_settings);
 
         HostName = hostName;
         _canAdoptDesktopActiveChat = true;

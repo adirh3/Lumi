@@ -282,6 +282,22 @@ public sealed class RemoteEndToEndTests
         Assert.NotNull(await rig.Client.GetSnapshotAsync(CancellationToken.None));
     });
 
+    [Fact]
+    public Task TunnelCredentialRouteRequiresPairingAndAnActivePrivateTunnel() => RunAsync(async rig =>
+    {
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        var url = rig.BaseUrl + RemoteProtocol.Routes.TunnelAccess;
+        using var anonymous = await http.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        await PairAsync(rig);
+        http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
+        http.DefaultRequestHeaders.Add("Origin", "https://other-47653.inc1.devtunnels.ms");
+        using var pairedLan = await http.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.Forbidden, pairedLan.StatusCode);
+        using var wrongMethod = await http.GetAsync(url);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
+    });
+
     /// <summary>Reserves a port from the OS ephemeral range so parallel runs never collide.</summary>
     private static int FreePort()
     {

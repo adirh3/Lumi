@@ -256,6 +256,9 @@ function navigateToApp(marker) {
     const url = new URL(appUrl);
     url.searchParams.set(marker, '1');
     const current = new URL(window.location.href).searchParams;
+    const chat = current.get('lumi-chat');
+    if (marker === 'lumi-signin' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(chat ?? ''))
+        url.searchParams.set('lumi-chat', chat);
     const workerFrames = current.get('workerframes');
     if (workerFrames === '1' || workerFrames === '0' || workerFrames === 'clock')
         url.searchParams.set('workerframes', workerFrames);

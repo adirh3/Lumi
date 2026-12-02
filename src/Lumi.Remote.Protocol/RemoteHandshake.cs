@@ -135,6 +135,12 @@ public sealed class RemotePairResponse
     public string UserName { get; set; } = "";
 }
 
+public sealed class RemoteTunnelAccess
+{
+    public string Token { get; set; } = "";
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
 /// <summary>Envelope for every <c>/lumi/command</c> call.</summary>
 public sealed class RemoteCommand
 {

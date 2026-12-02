@@ -11,6 +11,12 @@ public interface IMobileSettingsStore
     MobileConnectionSettings Load();
 
     void Save(MobileConnectionSettings settings);
+
+    Task SavePairingAsync(MobileConnectionSettings settings)
+    {
+        Save(settings);
+        return Task.CompletedTask;
+    }
 }
 
 internal interface IMobileResumeStore
