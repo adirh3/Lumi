@@ -146,7 +146,7 @@ public sealed class DiscoverGridUiTests
     }
 
     [Fact]
-    public async Task PluginDetail_TurningOnAPluginWhoseFolderIsGone_SaysChatsCantUseIt_InsteadOfReady()
+    public async Task PluginDetail_TurningOnAPluginWhoseFolderIsGone_ShowsItUnavailable_NotInstalledOrReady()
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
@@ -161,11 +161,75 @@ public sealed class DiscoverGridUiTests
             await vm.TurnOnCommand.ExecuteAsync(null);
 
             Assert.Equal(["enable private-plugin@private-plugin", "list"], rpc.Calls);
-            Assert.Equal(Loc.Discover_PluginFolderMissing, vm.ActionError);
-            Assert.Null(vm.ResultMessage);
             Assert.True(card.Installation!.Enabled);
             Assert.False(card.Installation.IsAvailable);
+            Assert.False(card.ShowsAddedChip);
+            Assert.False(vm.ShowsDetailAddedChip);
+            Assert.Null(vm.ResultMessage);
+            Assert.False(vm.HasActionError);
+            Assert.True(card.IsUnavailable);
+            Assert.True(vm.IsDetailUnavailable);
+            Assert.False(vm.ShowsWhatItAdds);
             Assert.False(vm.CanTurnOn);
+            Assert.True(vm.CanRemove);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PluginGallery_AnOnPluginWhoseFolderIsGone_OpensUnavailable_UntilCopilotFindsItAgain()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc();
+            fixture.WriteCatalog("0.3.0");
+            var vm = PluginGallery(fixture, rpc);
+            await vm.EnsureLoadedAsync();
+            var card = Assert.Single(vm.PluginPreview);
+            var view = new DiscoverView { DataContext = vm };
+            var window = new Window { Content = view, Width = 1100, Height = 900 };
+            window.Show();
+            try
+            {
+                bool Shows(string text)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    return Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == text).IsEffectivelyVisible;
+                }
+
+                card.OpenCommand.Execute(null);
+
+                Assert.Same(card, vm.OpenCard);
+                Assert.True(card.IsAdded);
+                Assert.False(card.ShowsAddedChip);
+                Assert.False(vm.ShowsDetailAddedChip);
+                Assert.True(card.IsUnavailable);
+                Assert.True(vm.IsDetailUnavailable);
+                Assert.False(vm.HasActionError);
+                Assert.True(vm.CanRemove);
+                Assert.True(Shows(Loc.Discover_PluginFolderMissing));
+                Assert.False(Shows(Loc.Discover_WhatItAdds));
+
+                rpc.RootPath = Directory.CreateDirectory(Path.Combine(fixture.Root, "local-plugin")).FullName;
+                await vm.RefreshCommand.ExecuteAsync(null);
+
+                Assert.Same(card, vm.OpenCard);
+                Assert.False(card.IsUnavailable);
+                Assert.True(card.ShowsAddedChip);
+                Assert.False(vm.IsDetailUnavailable);
+                Assert.True(vm.ShowsDetailAddedChip);
+                Assert.False(Shows(Loc.Discover_PluginFolderMissing));
+                Assert.True(Shows(Loc.Discover_WhatItAdds));
+                Assert.True(Shows(Loc.Discover_WhatItAddedCaption));
+            }
+            finally
+            {
+                view.DataContext = null;
+                window.Close();
+            }
         }, CancellationToken.None);
     }
 

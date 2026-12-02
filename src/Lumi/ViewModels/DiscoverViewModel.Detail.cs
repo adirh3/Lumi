@@ -67,6 +67,7 @@ public sealed partial class DiscoverViewModel
     public bool CanRemove => OpenCard is { IsAdded: true, IsBusy: false } card && card.Installation?.IsManaged != true;
     public bool IsDetailTurnedOff => OpenCard?.IsTurnedOff == true;
     public bool ShowsDetailAddedChip => OpenCard?.ShowsAddedChip == true;
+    public bool IsDetailUnavailable => OpenCard?.IsUnavailable == true;
     public bool CanTurnOn => OpenCard is { IsPlugin: true, IsTurnedOff: true, Installation.IsManaged: false, IsBusy: false };
     public bool HasParts => Parts.Count > 0;
     public bool HasNextSteps => NextSteps.Count > 0;
@@ -76,6 +77,9 @@ public sealed partial class DiscoverViewModel
     public bool HasRequiredInputs => RequiredInputs.Count > 0;
     public bool HasDetailLogo => DetailLogo is not null;
     public bool ShowsNothingToPreview => IsPluginDetail && !IsInspecting && !IsPreviewUnavailable && Parts.Count == 0 && !HasHooks;
+
+    /// <summary>A plugin whose folder is missing gives chats nothing, so there is nothing to list.</summary>
+    public bool ShowsWhatItAdds => IsPluginDetail && !IsDetailUnavailable;
 
     public string DetailMeta
     {
@@ -493,17 +497,10 @@ public sealed partial class DiscoverViewModel
             _installed.RemoveAll(existing => DiscoverCard.PluginKey(existing.Name, existing.Marketplace) == card.Key);
             _installed.Add(plugin);
             card.Installation = plugin;
-            if (IsOpen(card))
+            if (IsOpen(card) && plugin.IsAvailable)
             {
-                if (plugin.IsAvailable)
-                {
-                    ResultMessage = Loc.Discover_PluginAdded;
-                    ShowInstalledParts(card);
-                }
-                else
-                {
-                    ActionError = Loc.Discover_PluginFolderMissing;
-                }
+                ResultMessage = Loc.Discover_PluginAdded;
+                ShowInstalledParts(card);
             }
         }
         catch (Exception ex)
@@ -658,11 +655,13 @@ public sealed partial class DiscoverViewModel
         OnPropertyChanged(nameof(CanRemove));
         OnPropertyChanged(nameof(IsDetailTurnedOff));
         OnPropertyChanged(nameof(ShowsDetailAddedChip));
+        OnPropertyChanged(nameof(IsDetailUnavailable));
         OnPropertyChanged(nameof(CanTurnOn));
         OnPropertyChanged(nameof(HasParts));
         OnPropertyChanged(nameof(HasNextSteps));
         OnPropertyChanged(nameof(HasRequiredInputs));
         OnPropertyChanged(nameof(ShowsNothingToPreview));
+        OnPropertyChanged(nameof(ShowsWhatItAdds));
         OnPropertyChanged(nameof(DetailMeta));
         OnPropertyChanged(nameof(AddButtonText));
         OnPropertyChanged(nameof(RemoveButtonText));

@@ -119,7 +119,10 @@ public sealed partial class DiscoverCard : ObservableObject
     /// <summary>Copilot lists the plugin but has it turned off, as it lists the plugins of a folder added as a marketplace.</summary>
     public bool IsTurnedOff => Installation is { Enabled: false };
 
-    public bool ShowsAddedChip => IsAdded && !IsTurnedOff;
+    /// <summary>Copilot has the plugin on, but its folder is gone, so chats can't load it.</summary>
+    public bool IsUnavailable => Installation is { Enabled: true, IsAvailable: false };
+
+    public bool ShowsAddedChip => IsAdded && !IsTurnedOff && !IsUnavailable;
     public bool HasAvatar => Avatar is not null;
 
     /// <summary>The marketplace lists a newer version than the one installed.</summary>
@@ -183,6 +186,7 @@ public sealed partial class DiscoverCard : ObservableObject
     {
         OnPropertyChanged(nameof(IsAdded));
         OnPropertyChanged(nameof(IsTurnedOff));
+        OnPropertyChanged(nameof(IsUnavailable));
         OnPropertyChanged(nameof(ShowsAddedChip));
         OnPropertyChanged(nameof(HasUpdate));
         OnPropertyChanged(nameof(IsUpdateUnknown));
