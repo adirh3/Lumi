@@ -549,6 +549,24 @@ public partial class DataStore
         }
     }
 
+    /// <summary>
+    /// Whether the queue saved with the chat holds the message, read once every save of the chat queued so far has
+    /// settled. Only with Auto-Save Chats on: off, a saved queue never comes back (see <see cref="ForgetQueuedSends"/>).
+    /// </summary>
+    internal Task<bool> IsQueuedSendSavedAsync(Chat chat, Guid messageId)
+        => _chatStore is null || !_data.Settings.AutoSaveChats
+            ? Task.FromResult(false)
+            : _chatStore.HasQueuedSendAsync(chat.Id, messageId);
+
+    /// <summary>
+    /// Whether a restart would find the message, in the transcript or in the queue saved with the chat, read once every
+    /// save of the chat queued so far has settled.
+    /// </summary>
+    internal async Task<bool> IsMessageSavedAsync(Chat chat, Guid messageId)
+        => _chatStore is not null
+           && (await _chatStore.FindMessageAsync(chat.Id, messageId).ConfigureAwait(false) is not null
+               || await IsQueuedSendSavedAsync(chat, messageId).ConfigureAwait(false));
+
     /// <summary>Assistant messages with text in the whole chat: its stored history and its live tail.</summary>
     internal int CountAnsweredAssistantMessages(Chat chat)
         => HistoryCountsOf(chat).AnsweredAssistantMessages

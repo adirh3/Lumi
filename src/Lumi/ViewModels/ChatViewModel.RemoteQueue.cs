@@ -27,7 +27,8 @@ public partial class ChatViewModel
     /// draft goes with the message and leaves the draft, as a phone send does. Returns why it wasn't
     /// queued, or null. Nothing sends the message before its save settles (see <see cref="BeginQueueChange"/>).
     /// If the save fails it comes back out, so the phone keeps it, with its files and strategy, instead of the
-    /// PC holding it where a restart would lose it.
+    /// PC holding it where a restart would lose it; unless another save that held it landed meanwhile and can't
+    /// be undone, which keeps it here instead (see <see cref="TakeBackUnsavedExternalSendAsync"/>).
     /// </summary>
     internal async Task<string?> QueueExternalMessageAsync(
         Chat chat,
@@ -52,7 +53,7 @@ public partial class ChatViewModel
         BeginQueueChange(chat.Id);
         try
         {
-            if (!await SaveQueueAsync(chat, showUnsaved: false) && TakeBackUnsavedExternalSend(chat, message))
+            if (!await SaveQueueAsync(chat, showUnsaved: false) && await TakeBackUnsavedExternalSendAsync(chat, message))
                 return Loc.Get("Remote_QueuedMessageNotSaved");
         }
         finally
@@ -67,22 +68,63 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Takes back a phone message whose save failed, from wherever it is by now: the queue, or the transcript, where
-    /// a Pause during the save held it, with a save of its own that may not land either. False when the PC moved it
-    /// on itself meanwhile (Edit or Remove here), which saves before it counts.
+    /// a Pause during the save held it, with a save of its own. True once no saved copy of it is left either, as the
+    /// chat is saved without it behind every save that could hold it; only then may the phone keep it. If that save
+    /// fails too while one that held it landed (Pause's, say), a restart would bring it back, so it goes back where it
+    /// was and stays queued here: false, as when the PC moved it on itself meanwhile (Edit or Remove here), which
+    /// saves before it counts.
     /// </summary>
-    private bool TakeBackUnsavedExternalSend(Chat chat, ChatMessage message)
+    private async Task<bool> TakeBackUnsavedExternalSendAsync(Chat chat, ChatMessage message)
     {
-        if (RemoveWaitingSend(chat.Id, message))
+        var queuedAt = _waitingSends.TryGetValue(chat.Id, out var waiting) ? waiting.IndexOf(message) : -1;
+        var heldAt = queuedAt < 0 && _queuedBusySendPrompts.TryGetValue(chat.Id, out var held) ? held.IndexOf(message) : -1;
+        if (queuedAt >= 0)
+        {
+            RemoveWaitingSend(chat.Id, message);
             PersistWaitingSends(chat);
-        else if (IsQueuedBusySend(chat.Id, message))
+        }
+        else if (heldAt >= 0)
+        {
             RemoveQueuedBusySend(chat.Id, message);
+        }
         else
+        {
             return false;
+        }
 
-        // In case another save of the chat that did hold it landed meanwhile, the next one writes it out again.
-        QueueSaveChat(chat, saveIndex: false);
         SyncQueuedSends();
-        return true;
+        if (await SaveQueueAsync(chat, showUnsaved: false))
+            return true;
+
+        bool saved;
+        try
+        {
+            saved = await _dataStore.IsMessageSavedAsync(chat, message.Id);
+        }
+        catch (Exception error)
+        {
+            // Unknown, so it stays here rather than the phone keeping a message a restart might bring back.
+            System.Diagnostics.Trace.TraceWarning($"[Queue] Reading whether {message.Id} is saved failed: {error}");
+            saved = true;
+        }
+
+        if (!saved)
+            return true;
+
+        if (queuedAt >= 0)
+        {
+            ReturnToQueue(chat, message, queuedAt);
+            return false;
+        }
+
+        // Held as before, and written again by the next save, whatever saves ran meanwhile.
+        if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
+            _queuedBusySendPrompts[chat.Id] = deferred = [];
+        deferred.Insert(Math.Min(heldAt, deferred.Count), message);
+        message.MarkChanged();
+        AddQueuedSendToTranscript(chat, message);
+        SyncQueuedSends();
+        return false;
     }
 
     /// <summary>The queued message with this id, while it still waits here.</summary>

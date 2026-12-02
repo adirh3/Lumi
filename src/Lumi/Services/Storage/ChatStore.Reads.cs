@@ -98,6 +98,14 @@ internal sealed partial class ChatStore
             return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
         }, false);
 
+    /// <summary>Whether the queue saved with the chat holds the message.</summary>
+    public Task<bool> HasQueuedSendAsync(Guid chatId, Guid messageId)
+        => ReadAsync(chatId, (connection, chatKey) => ScalarLong(connection, """
+            SELECT EXISTS (
+                SELECT 1 FROM chats, json_each(chats.metadata, '$.queuedSends') AS queued
+                WHERE chats.chat_key = $chat AND json_extract(queued.value, '$.id') = $id);
+            """, chatKey, ("$id", messageId.ToString())) == 1, false);
+
     /// <summary>Reads the messages with positions in [<paramref name="fromSeq"/>, <paramref name="toSeqExclusive"/>).</summary>
     public Task<List<ChatMessage>> ReadRangeAsync(Guid chatId, long fromSeq, long toSeqExclusive)
         => ReadAsync(chatId, (connection, chatKey) => ReadMessages(connection,

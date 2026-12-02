@@ -4864,13 +4864,31 @@ public sealed partial class DeferredSendQueueTests
                     Assert.Same(elsewhere, main.ChatVM.CurrentChat);
                     Assert.False(chat.IsPaused);
 
-                    // A removal isn't confirmed while the message is still saved, so an unfinished Edit keeps its copy...
+                    // A removal isn't confirmed while the message is still saved, so an unfinished Edit keeps its copy,
+                    // even for a second phone asking while the first one's removal is being saved...
                     using (FailChatSaves(database))
                     {
-                        var notRemoved = await RemoveAsync();
-                        Assert.False(notRemoved.Ok);
-                        Assert.False(notRemoved.QueuedMessageSent);
-                        Assert.Equal(Loc.Get("Chat_QueueSaveFailed"), notRemoved.Error);
+                        var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                        Task<RemoteCommandResult> first, second;
+                        try
+                        {
+                            first = RemoveAsync();
+                            second = RemoveAsync();
+                            Assert.False(second.IsCompleted);
+                        }
+                        finally
+                        {
+                            writer.TrySetResult();
+                        }
+
+                        await busy;
+                        foreach (var notRemoved in await Task.WhenAll(first, second))
+                        {
+                            Assert.False(notRemoved.Ok);
+                            Assert.False(notRemoved.QueuedMessageSent);
+                            Assert.Equal(Loc.Get("Chat_QueueSaveFailed"), notRemoved.Error);
+                        }
                         await store.Writer.WhenAllSettled();
                     }
                     Assert.Equal(["remove me", "keep me"], ReadStoredQueue(database));
@@ -4984,6 +5002,217 @@ public sealed partial class DeferredSendQueueTests
         }
     }
 
+    [Fact]
+    public async Task APhoneRemovalIsConfirmedOnlyOnceNoQueueHoldsTheMessage_WhileAnotherRemovalOfItIsSaved()
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-overlapping-removals", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                using var store = new ChatStore(database);
+                var data = OpenQueueDataStore(store);
+                var chat = new Chat { Title = "Removed twice" };
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                data.Data.Chats.Add(chat);
+                await data.SaveChatAsync(chat);
+                using var main = new MainViewModel(data, TestCopilot.Shared, new UpdateService(),
+                    startBackgroundJobs: false, initializeCopilotOnStartup: false);
+                var owner = main.ChatVM;
+                owner.CurrentChat = chat;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                var runtime = (ChatRuntimeState)typeof(ChatViewModel)
+                    .GetMethod("GetOrCreateRuntimeState", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(owner, [chat.Id])!;
+                runtime.IsBusy = true;
+                runtime.TurnInProgress = true;
+                var router = new RemoteCommandRouter(data, main);
+                Task<RemoteCommandResult> RemoveAsync(ChatMessage message) => router.ExecuteAsync(
+                    new RemoteCommand(RemoteProtocol.Actions.RemoveQueuedMessage)
+                        .With("chatId", chat.Id.ToString())
+                        .With("messageId", message.Id.ToString()),
+                    CancellationToken.None);
+                void AssertNotRemoved(RemoteCommandResult answer)
+                {
+                    Assert.False(answer.Ok);
+                    Assert.False(answer.QueuedMessageSent);
+                    Assert.Equal(Loc.Get("Chat_QueueSaveFailed"), answer.Error);
+                }
+
+                owner.PromptText = "saved";
+                await owner.QueueMessageCommand.ExecuteAsync(null);
+                var saved = Assert.Single(owner.QueuedSends).Message;
+                await store.Writer.WhenAllSettled();
+
+                using (FailChatSaves(database))
+                {
+                    owner.PromptText = "never saved";
+                    await owner.QueueMessageCommand.ExecuteAsync(null);
+                    var unsaved = owner.QueuedSends[1].Message;
+                    Assert.True(owner.CanRetryQueueSave);
+
+                    // Remove here while the writer is busy, and the phone asks too: it hears only once the removal is
+                    // saved, and that save fails, so the message is still in the queue saved with the chat.
+                    var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                    Task removingHere;
+                    Task<RemoteCommandResult> phone;
+                    try
+                    {
+                        removingHere = owner.RemoveQueuedSendAsync(saved);
+                        phone = RemoveAsync(saved);
+                        Assert.False(phone.IsCompleted);
+                    }
+                    finally
+                    {
+                        writer.TrySetResult();
+                    }
+
+                    await busy;
+                    await removingHere;
+                    AssertNotRemoved(await phone);
+
+                    // Two phones remove the message whose own save failed, so only this window holds it: the second
+                    // hears the first's outcome rather than finding it nowhere while that removal is saved.
+                    writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                    Task<RemoteCommandResult> first, second;
+                    try
+                    {
+                        first = RemoveAsync(unsaved);
+                        second = RemoveAsync(unsaved);
+                        Assert.False(second.IsCompleted);
+                    }
+                    finally
+                    {
+                        writer.TrySetResult();
+                    }
+
+                    await busy;
+                    foreach (var answer in await Task.WhenAll(first, second))
+                        AssertNotRemoved(answer);
+                    Assert.Equal([saved, unsaved], owner.QueuedSends.Select(item => item.Message));
+                    await store.Writer.WhenAllSettled();
+                    Assert.Equal(["saved"], ReadStoredQueue(database));
+                }
+
+                // With writes back, a removal is confirmed with the queue already saved without it.
+                Assert.True((await RemoveAsync(saved)).Ok);
+                Assert.Equal(["never saved"], ReadStoredQueue(database));
+                await store.Writer.WhenAllSettled();
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APhoneMessagePauseSavedWhileItsOwnSaveFailed_IsTurnedDownOnlyOnceNoSavedCopyIsLeft(bool cleanupFails)
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-phone-mixed", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                var chat = new Chat { Title = "Held by Pause" };
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                using var store = new ChatStore(database);
+                using var host = DeferredSendHost.Create(chat, OpenQueueDataStore(store));
+                using var rpc = new AbortRpc();
+                host.AttachSession(rpc);
+                host.MarkRuntimeBusy(turnInProgress: true);
+                await host.DataStore.SaveChatAsync(chat);
+                await store.Writer.WhenAllSettled();
+
+                // Only the phone's own save fails, the one with the message in the queue; Pause's, which holds it in the
+                // transcript instead, lands. The save taking it out of the transcript again is held, or fails as well.
+                ExecuteSql(database, """
+                    CREATE TRIGGER test_fail_queue_saves BEFORE UPDATE ON chats
+                    WHEN json_array_length(NEW.metadata, '$.queuedSends') > 0
+                    BEGIN SELECT RAISE(ABORT, 'The disk is full.'); END;
+                    """);
+                if (cleanupFails)
+                {
+                    ExecuteSql(database, """
+                        CREATE TRIGGER test_fail_removing_it BEFORE DELETE ON messages
+                        WHEN json_extract(OLD.body, '$.content') = 'from the phone'
+                        BEGIN SELECT RAISE(ABORT, 'The disk is full.'); END;
+                        """);
+                }
+
+                var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var cleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Task<string?> queueing;
+                Task holdingCleanup;
+                try
+                {
+                    var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                    queueing = host.ViewModel.QueueExternalMessageAsync(chat, "from the phone", "Lumi Mobile", "phone-1");
+                    host.ViewModel.SetChatPaused(chat, true);
+                    writer.TrySetResult();
+
+                    // Pause's save lands, the phone's fails. Before this thread lets the message be taken back, the writer
+                    // is held again, so the save taking it out of the transcript waits behind that.
+                    Assert.True(SpinWait.SpinUntil(() => CountStoredMessages(database, "from the phone") == 1, TimeSpan.FromSeconds(5)));
+                    holdingCleanup = store.Writer.Enqueue(null, (_, _) => cleanup.Task.Wait());
+                    await WaitUntilAsync(() => !chat.Messages.Any(message => message.Content == "from the phone"));
+
+                    // Taken back, but Pause's copy is still on disk: no answer until that is settled.
+                    Assert.Equal(1, CountStoredMessages(database, "from the phone"));
+                    Assert.False(queueing.IsCompleted);
+                    await busy;
+                }
+                finally
+                {
+                    writer.TrySetResult();
+                    cleanup.TrySetResult();
+                }
+
+                await holdingCleanup;
+                var answer = await queueing;
+                await store.Writer.WhenAllSettled();
+
+                if (cleanupFails)
+                {
+                    // A restart would bring it back held, so it stays held here, and the phone hears it was queued.
+                    Assert.Null(answer);
+                    Assert.Equal(1, CountStoredMessages(database, "from the phone"));
+                    var held = Assert.Single(chat.Messages, message => message.Content == "from the phone");
+                    Assert.True(held.IsPendingPausedSend);
+                    Assert.Contains("from the phone", host.QueuedPrompts());
+                }
+                else
+                {
+                    // Turned down once no copy is left, so the phone keeps the only one.
+                    Assert.Equal(Loc.Get("Remote_QueuedMessageNotSaved"), answer);
+                    Assert.Equal(0, CountStoredMessages(database, "from the phone"));
+                    Assert.DoesNotContain(chat.Messages, message => message.Content == "from the phone");
+                    Assert.DoesNotContain("from the phone", host.QueuedPrompts());
+                }
+
+                Assert.True(chat.IsPaused);
+                Assert.Empty(host.ViewModel.QueuedSends);
+                Assert.Empty(ReadStoredQueue(database));
+                Assert.Equal(0, rpc.SendCount);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static Task PersistChatRowsAsync(DataStore data, Chat chat)
         => (Task)typeof(DataStore)
             .GetMethod("PersistChatRowsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -5022,6 +5251,17 @@ public sealed partial class DeferredSendQueueTests
         while (reader.Read())
             queue.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
         return queue;
+    }
+
+    /// <summary>How many transcript rows stored in the database hold this text, whatever the writer is doing.</summary>
+    private static long CountStoredMessages(string database, string content)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM messages WHERE json_extract(body, '$.content') = $content;";
+        command.Parameters.AddWithValue("$content", content);
+        return (long)command.ExecuteScalar()!;
     }
 
     private static void ExecuteSql(string database, string sql)
