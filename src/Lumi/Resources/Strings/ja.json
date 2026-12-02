@@ -2984,6 +2984,7 @@
   "Discover_AddedToast": "{0} を追加しました",
   "Discover_RemovedToast": "{0} を削除しました",
   "Discover_PluginAdded": "追加しました。すべての機能を新しいチャットで使えます。",
+  "Discover_PluginFolderMissing": "オンになっていますが、Copilot がフォルダーを見つけられないため、チャットでは使えません。",
   "Discover_ServerAdded": "追加しました。新しいチャットでツールがオンになります。",
   "Discover_SeeSkills": "スキルを見る",
   "Discover_SeeLumis": "エージェントを見る",

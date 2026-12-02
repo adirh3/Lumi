@@ -2984,6 +2984,7 @@
   "Discover_AddedToast": "{0} hinzugefügt",
   "Discover_RemovedToast": "{0} entfernt",
   "Discover_PluginAdded": "Hinzugefügt. Alle enthaltenen Erweiterungen sind in neuen Chats bereit.",
+  "Discover_PluginFolderMissing": "Aktiviert, aber Copilot findet den Ordner nicht, daher können Chats es nicht verwenden.",
   "Discover_ServerAdded": "Hinzugefügt. Seine Tools sind in neuen Chats aktiv.",
   "Discover_SeeSkills": "Fähigkeiten ansehen",
   "Discover_SeeLumis": "Agenten ansehen",

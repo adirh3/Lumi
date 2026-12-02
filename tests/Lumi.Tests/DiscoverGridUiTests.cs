@@ -113,7 +113,11 @@ public sealed class DiscoverGridUiTests
         {
             Loc.Load("en");
             using var fixture = new PluginCatalogFixture();
-            using var rpc = new PluginCatalogRpc { Enabled = false };
+            using var rpc = new PluginCatalogRpc
+            {
+                Enabled = false,
+                RootPath = Directory.CreateDirectory(Path.Combine(fixture.Root, "local-plugin")).FullName,
+            };
             var vm = PluginDetail(fixture, rpc, null);
             var card = vm.OpenCard!;
             card.Installation = card.Installation! with { Enabled = false, IsManaged = true };
@@ -138,6 +142,30 @@ public sealed class DiscoverGridUiTests
             Assert.True(vm.CanRemove);
             Assert.Equal(Loc.Discover_PluginAdded, vm.ResultMessage);
             Assert.False(vm.HasActionError);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PluginDetail_TurningOnAPluginWhoseFolderIsGone_SaysChatsCantUseIt_InsteadOfReady()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc { Enabled = false };
+            var vm = PluginDetail(fixture, rpc, null);
+            var card = vm.OpenCard!;
+            card.Installation = card.Installation! with { Enabled = false };
+
+            await vm.TurnOnCommand.ExecuteAsync(null);
+
+            Assert.Equal(["enable private-plugin@private-plugin", "list"], rpc.Calls);
+            Assert.Equal(Loc.Discover_PluginFolderMissing, vm.ActionError);
+            Assert.Null(vm.ResultMessage);
+            Assert.True(card.Installation!.Enabled);
+            Assert.False(card.Installation.IsAvailable);
+            Assert.False(vm.CanTurnOn);
         }, CancellationToken.None);
     }
 

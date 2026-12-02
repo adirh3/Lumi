@@ -2984,6 +2984,7 @@
   "Discover_AddedToast": "已添加 {0}",
   "Discover_RemovedToast": "已移除 {0}",
   "Discover_PluginAdded": "已添加。其所有内容都已可在新聊天中使用。",
+  "Discover_PluginFolderMissing": "已启用，但 Copilot 找不到它的文件夹，因此聊天无法使用它。",
   "Discover_ServerAdded": "已添加。其工具已在新聊天中启用。",
   "Discover_SeeSkills": "查看其技能",
   "Discover_SeeLumis": "查看其智能体",

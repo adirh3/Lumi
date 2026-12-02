@@ -2984,6 +2984,7 @@
   "Discover_AddedToast": "Добавлено {0}",
   "Discover_RemovedToast": "Удалено {0}",
   "Discover_PluginAdded": "Добавлено. Все, что оно приносит, готово в новых чатах.",
+  "Discover_PluginFolderMissing": "Включено, но Copilot не находит его папку, поэтому чаты не могут его использовать.",
   "Discover_ServerAdded": "Добавлено. Его инструменты включены в новых чатах.",
   "Discover_SeeSkills": "Посмотреть его навыки",
   "Discover_SeeLumis": "Посмотреть его агентов",

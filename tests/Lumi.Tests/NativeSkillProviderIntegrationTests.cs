@@ -14,6 +14,7 @@ using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
+using Lumi.Services.Discover;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -192,8 +193,9 @@ public sealed class NativeSkillProviderIntegrationTests
         Directory.CreateDirectory(Path.Combine(source, ".github", "plugin"));
         Directory.CreateDirectory(Path.Combine(pluginRoot, "skills", "folder-skill"));
         Directory.CreateDirectory(Path.Combine(pluginRoot, "agents"));
+        // folder-missing has no folder, as when a plugin's folder is moved or deleted after it was added.
         await File.WriteAllTextAsync(Path.Combine(source, ".github", "plugin", "marketplace.json"),
-            """{"name":"lumi-folder-source","owner":{"name":"Lumi tests"},"plugins":[{"name":"folder-control","source":"./plugins/folder-control","version":"1.0.0","description":"Isolated folder plugin."}]}""", ct);
+            """{"name":"lumi-folder-source","owner":{"name":"Lumi tests"},"plugins":[{"name":"folder-control","source":"./plugins/folder-control","version":"1.0.0","description":"Isolated folder plugin."},{"name":"folder-missing","source":"./plugins/folder-missing","version":"1.0.0","description":"Plugin whose folder is gone."}]}""", ct);
         await File.WriteAllTextAsync(Path.Combine(pluginRoot, "plugin.json"),
             """{"name":"folder-control","version":"1.0.0","description":"Isolated folder plugin.","mcpServers":"./.mcp.json"}""", ct);
         await File.WriteAllTextAsync(Path.Combine(pluginRoot, "skills", "folder-skill", "SKILL.md"),
@@ -237,9 +239,16 @@ public sealed class NativeSkillProviderIntegrationTests
         Assert.Empty(off.SessionPluginRoots!);
 
         await client.Rpc.Plugins.EnableAsync(["folder-control@lumi-folder-source"], null, ct);
+        await client.Rpc.Plugins.EnableAsync(["folder-missing@lumi-folder-source"], null, ct);
         var on = await capabilities.LoadAsync(new CapabilityQuery([root]), ct);
         Assert.True(on.IsAvailable);
         Assert.Equal(pluginRoot, Assert.Single(on.SessionPluginRoots!), CapabilityQuery.DirectoryComparer);
+        var installed = await new PluginCatalogService(() => client, static () => { }, runtimeHome: () => runtimeHome)
+            .ListInstalledAsync(ct);
+        Assert.True(Assert.Single(installed, plugin => plugin.Name == "folder-control").IsAvailable);
+        var missing = Assert.Single(installed, plugin => plugin.Name == "folder-missing");
+        Assert.True(missing.Enabled);
+        Assert.False(missing.IsAvailable);
 
         var config = SessionConfigBuilder.Build(
             "Isolated folder plugin control.", "gpt-4o-mini", root, null, [], [], [], null,

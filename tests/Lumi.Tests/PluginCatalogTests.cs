@@ -657,7 +657,11 @@ internal sealed class PluginCatalogFixture : IDisposable
         });
 
     public PluginCatalogService Service(PluginCatalogRpc rpc, GitHubRepoReader? reader = null, Action? changed = null)
-        => new(() => rpc.Client, changed ?? (() => { }), reader ?? new GitHubRepoReader(_http, static () => "fixture-token"));
+        => new(
+            () => rpc.Client,
+            changed ?? (() => { }),
+            reader ?? new GitHubRepoReader(_http, static () => "fixture-token"),
+            runtimeHome: () => Path.Combine(Root, "copilot-home"));
 
     public void Dispose()
     {
@@ -683,6 +687,9 @@ internal sealed class PluginCatalogRpc : IDisposable
 
     /// <summary>Whether the runtime lists the plugin at all, even after installing it.</summary>
     public bool Listed { get; set; } = true;
+
+    /// <summary>The folder the runtime reports the plugin runs from, as it does for a plugin from a local folder.</summary>
+    public string? RootPath { get; set; }
     public List<string> Calls { get; } = [];
 
     /// <summary>What the runtime does when asked to add a marketplace, before it answers.</summary>
@@ -789,7 +796,7 @@ internal sealed class PluginCatalogRpc : IDisposable
         if (FailList)
             throw new InvalidOperationException("The installed plugin list is unavailable.");
         object[] plugins = Listed
-            ? [new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled }]
+            ? [new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled, rootPath = RootPath }]
             : [];
         return new { plugins };
     }
