@@ -19,6 +19,12 @@ public sealed class RemoteChat
     /// <summary>The session has active work, including attached background processes or agents.</summary>
     public bool IsSessionActive { get; set; }
     public bool HasUnreadMessages { get; set; }
+    /// <summary>The session is blocked on the user: a question, form or approval waits for an answer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsAwaitingInput { get; set; }
+    /// <summary>The latest finished reply ends with a form or a pick the user hasn't answered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReplyAwaitsInput { get; set; }
     public string? LastModelUsed { get; set; }
     public string? Preview { get; set; }
 }
@@ -53,7 +59,17 @@ public sealed class RemoteChatPage
     public bool ReplaceFirstPage { get; set; }
 }
 
-public sealed record RemoteChatListState(Guid ChatId, bool IsRunning, bool IsSessionActive, bool? HasUnreadMessages);
+/// <summary>
+/// A chat-list row's live state. The waiting-on-the-user flags are left out when false, so a PC from before
+/// them and one with nothing waiting send the same frame.
+/// </summary>
+public sealed record RemoteChatListState(
+    Guid ChatId,
+    bool IsRunning,
+    bool IsSessionActive,
+    bool? HasUnreadMessages,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsAwaitingInput = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ReplyAwaitsInput = false);
 
 /// <summary>Live per-chat runtime state pushed on <see cref="RemoteProtocol.Events.ChatStatus"/>.</summary>
 public sealed class RemoteChatStatus
@@ -63,6 +79,9 @@ public sealed class RemoteChatStatus
     public bool IsBusy { get; set; }
     public bool IsStreaming { get; set; }
     public bool IsAwaitingInput { get; set; }
+    /// <summary>The latest finished reply ends with a form or a pick the user hasn't answered.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReplyAwaitsInput { get; set; }
     /// <summary>Remains true after the main assistant is ready until all session work finishes.</summary>
     public bool IsSessionActive { get; set; }
     /// <summary>Whether this host accepts the mobile queue action.</summary>

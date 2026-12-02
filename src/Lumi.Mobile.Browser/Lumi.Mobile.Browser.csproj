@@ -26,7 +26,7 @@
 
   <Target Name="ValidateRenderWorker" BeforeTargets="PrepareForBuild"
           Condition="'$(LumiPwaRenderWorker)' == 'true'">
-    <Error Condition="'$(AvaloniaVersion)' != '12.2.0' Or '$(WasmEnableThreads)' != 'true'"
+    <Error Condition="'$(AvaloniaVersion)' != '12.2.1' Or '$(WasmEnableThreads)' != 'true'"
            Text="Requalify the render worker against a new Avalonia version or WebAssembly runtime." />
   </Target>
 

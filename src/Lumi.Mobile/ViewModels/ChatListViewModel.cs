@@ -22,15 +22,36 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
+    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
+    [NotifyPropertyChangedFor(nameof(StateDotPulses))]
+    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     private bool _isRunning;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     private bool _isSessionActive;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     [NotifyPropertyChangedFor(nameof(ReadStateActionLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
+    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
+    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     private bool _hasUnreadMessages;
+    /// <summary>The PC's session is blocked on the user: a question, form or approval.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
+    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
+    [NotifyPropertyChangedFor(nameof(StateDotPulses))]
+    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
+    private bool _isAwaitingInput;
+    /// <summary>The latest reply ends with a form or a pick the user hasn't answered.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
+    private bool _replyAwaitsInput;
     [ObservableProperty] private bool _isSelected;
     [ObservableProperty] private int _messageCount;
     [ObservableProperty] private DateTimeOffset _updatedAt;
@@ -44,10 +65,20 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     public bool HasBackgroundActivity => IsSessionActive && !IsRunning;
 
+    // The row's one dot, in the desktop's order (Chat.ListState): waiting on the user now (orange,
+    // pulsing), working (blue, pulsing), a reply that asks for input (orange), unread (blue).
+    public bool ShowsStateDot => IsAwaitingInput || IsRunning || HasUnreadMessages;
+    public bool StateDotNeedsYou => IsAwaitingInput || !IsRunning && HasUnreadMessages && ReplyAwaitsInput;
+    public bool StateDotPulses => IsAwaitingInput || IsRunning;
+
+    /// <summary>The background ring shows only once nothing louder is.</summary>
+    public bool ShowsBackgroundActivity => HasBackgroundActivity && !HasUnreadMessages && !IsAwaitingInput;
+
     public string ReadStateActionLabel => Strings.Get(HasUnreadMessages ? "MarkAsRead" : "MarkAsUnread");
 
     public string AccessibilityName => Title
-        + (IsRunning ? Strings.Get("RunningSuffix") : "")
+        + (IsAwaitingInput || StateDotNeedsYou ? Strings.Get("WaitingForYouSuffix") : "")
+        + (IsRunning && !IsAwaitingInput ? Strings.Get("RunningSuffix") : "")
         + (HasBackgroundActivity ? $", {ChatSessionStrings.ReadyWithBackgroundActivity}" : "")
         + (HasUnreadMessages ? Strings.Get("UnreadSuffix") : "");
 
@@ -69,6 +100,8 @@ public sealed partial class ChatListItemViewModel : ObservableObject
         IsRunning = chat.IsRunning;
         IsSessionActive = chat.IsSessionActive || chat.IsRunning;
         HasUnreadMessages = chat.HasUnreadMessages;
+        IsAwaitingInput = chat.IsAwaitingInput;
+        ReplyAwaitsInput = chat.ReplyAwaitsInput;
         MessageCount = chat.MessageCount;
         UpdatedAt = chat.UpdatedAt;
         LastModelUsed = chat.LastModelUsed;
@@ -468,6 +501,21 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             chat.IsSessionActive = isSessionActive;
         if (_realizedChats.TryGetValue(chatId, out var realized))
             realized.IsSessionActive = isSessionActive;
+    }
+
+    /// <summary>What the chat waits on the user for, as the PC's list and status say.</summary>
+    public void SetAwaitingUser(Guid chatId, bool isAwaitingInput, bool replyAwaitsInput)
+    {
+        foreach (var chat in _source.SelectMany(group => group.Chats).Where(chat => chat.Id == chatId))
+        {
+            chat.IsAwaitingInput = isAwaitingInput;
+            chat.ReplyAwaitsInput = replyAwaitsInput;
+        }
+        if (_realizedChats.TryGetValue(chatId, out var realized))
+        {
+            realized.IsAwaitingInput = isAwaitingInput;
+            realized.ReplyAwaitsInput = replyAwaitsInput;
+        }
     }
 
     public void PromoteChat(RemoteChat incoming, bool isNewChat = false)

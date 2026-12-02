@@ -179,6 +179,8 @@ internal static class RemoteProjector
             IsSessionActive = owner?.IsSessionActive == true
                               || chat.IsSessionActive || chat.IsRunning || isRunning,
             HasUnreadMessages = chat.HasUnreadMessages,
+            IsAwaitingInput = chat.IsAwaitingInput || chat.IsAwaitingApproval,
+            ReplyAwaitsInput = chat.ReplyAwaitsInput,
             LastModelUsed = chat.LastModelUsed,
             Preview = GetChatPreview(chat, owner)
         };
@@ -285,6 +287,7 @@ internal static class RemoteProjector
             IsBusy = isActive ? chatVm.IsBusy : chat.IsRunning || chatVm.IsAssistantBusy(chatId),
             IsStreaming = isActive && chatVm.IsStreaming,
             IsAwaitingInput = chat.IsAwaitingInput,
+            ReplyAwaitsInput = chat.ReplyAwaitsInput,
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
                               || isActive && (chatVm.IsSessionActive || chatVm.IsBusy || chatVm.IsStreaming),
             SupportsQueuedSends = true,
@@ -2470,6 +2473,7 @@ internal static class RemoteProjector
             IsBusy = transcript.Status.IsBusy,
             IsStreaming = transcript.Status.IsStreaming,
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
+            ReplyAwaitsInput = transcript.Status.ReplyAwaitsInput,
             IsSessionActive = transcript.Status.IsSessionActive,
             SupportsQueuedSends = transcript.Status.SupportsQueuedSends,
             QueuedMessages = transcript.Status.QueuedMessages,
@@ -2787,6 +2791,7 @@ internal static class RemoteProjector
             IsBusy = status.IsBusy,
             IsStreaming = status.IsStreaming,
             IsAwaitingInput = status.IsAwaitingInput,
+            ReplyAwaitsInput = status.ReplyAwaitsInput,
             IsSessionActive = status.IsSessionActive,
             SupportsQueuedSends = status.SupportsQueuedSends,
             QueuedMessages = BoundQueuedMessages(status.QueuedMessages),

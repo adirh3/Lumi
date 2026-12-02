@@ -11,28 +11,46 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Lumi.Localization;
 using Lumi.Models;
 using Lumi.ViewModels;
 using Microsoft.Data.Sqlite;
 
 namespace Lumi.Views;
 
+/// <summary>
+/// The card that opens beside a hovered chat row: what state the chat is in, the words that matter in
+/// that state, and what can be done about it. The pointer can travel from the row into the card, so it
+/// closes only after a short grace once the pointer has left both.
+/// </summary>
 public partial class MainWindow
 {
+    private static readonly TimeSpan ChatHoverOpenDelay = TimeSpan.FromMilliseconds(450);
+    private static readonly TimeSpan ChatHoverCloseGrace = TimeSpan.FromMilliseconds(280);
+    private static readonly TimeSpan ChatHoverRetargetDelay = TimeSpan.FromMilliseconds(160);
+    private static readonly TimeSpan ChatHoverActivityInterval = TimeSpan.FromSeconds(1.5);
+
     private ListBoxItem? _chatHoverRow;
+    private ListBoxItem? _chatHoverPendingRow;
     private Chat? _chatHoverChat;
+    private ChatHoverCardViewModel? _chatHoverCard;
     private CancellationTokenSource? _chatHoverCancellation;
+    private DispatcherTimer? _chatHoverCloseTimer;
+    private DispatcherTimer? _chatHoverRetargetTimer;
+    private DispatcherTimer? _chatHoverActivityTimer;
 
     private void InitializeChatHoverPreview()
     {
         ChatHoverPreview = this.GetControl<Popup>(nameof(ChatHoverPreview));
-        ChatHoverTitle = this.GetControl<TextBlock>(nameof(ChatHoverTitle));
-        ChatHoverStatus = this.GetControl<TextBlock>(nameof(ChatHoverStatus));
-        ChatHoverReplyMeta = this.GetControl<Grid>(nameof(ChatHoverReplyMeta));
-        ChatHoverReplyTime = this.GetControl<TextBlock>(nameof(ChatHoverReplyTime));
-        ChatHoverReplyText = this.GetControl<TextBlock>(nameof(ChatHoverReplyText));
+        ChatHoverCard = this.GetControl<Border>(nameof(ChatHoverCard));
         ChatHoverPreview.Closed += OnChatHoverPreviewClosed;
+        // The card binds to its own view model, never to the window's.
+        ChatHoverCard.DataContext = null;
+        ChatHoverCard.PointerEntered += (_, _) =>
+        {
+            CancelChatHoverClose();
+            CancelChatHoverRetarget();
+        };
+        ChatHoverCard.PointerExited += (_, _) => ScheduleChatHoverClose();
     }
 
     private void OnChatListHoverMoved(object? sender, PointerEventArgs e)
@@ -42,37 +60,87 @@ public partial class MainWindow
 
         var row = source.FindAncestorOfType<ListBoxItem>(includeSelf: true);
         var buttons = e.GetCurrentPoint(this).Properties;
-        if (row?.DataContext is not Chat chat
+        if (buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed || buttons.IsMiddleButtonPressed
             || DataContext is not MainViewModel { IsSidebarCollapsed: false } vm
-            || buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed || buttons.IsMiddleButtonPressed
-            || HasChatRowToolTip(source, row))
+            || row is not null && HasChatRowToolTip(source, row))
         {
             DismissChatHoverPreview();
             return;
         }
 
-        if (ReferenceEquals(row, _chatHoverRow))
+        if (row?.DataContext is not Chat chat)
+        {
+            // Between rows, or on the way to the card.
+            ScheduleChatHoverClose();
             return;
+        }
 
+        if (ReferenceEquals(row, _chatHoverRow))
+        {
+            CancelChatHoverClose();
+            CancelChatHoverRetarget();
+            return;
+        }
+
+        if (ChatHoverPreview.IsOpen)
+        {
+            // The pointer may only be crossing this row on its way into the card: move the card once it rests here.
+            ScheduleChatHoverRetarget(row);
+            return;
+        }
+
+        BeginChatHover(vm, row, chat, delay: true);
+    }
+
+    private void BeginChatHover(MainViewModel vm, ListBoxItem row, Chat chat, bool delay)
+    {
         DismissChatHoverPreview();
         _chatHoverRow = row;
         _chatHoverChat = chat;
         row.PointerExited += OnChatListHoverExited;
         row.DataContextChanged += OnChatHoverTargetChanged;
         row.DetachedFromVisualTree += OnChatHoverTargetChanged;
-        chat.PropertyChanged += OnChatHoverIdentityChanged;
-        LoadChatHoverPreview(vm, row, chat);
+        chat.PropertyChanged += OnChatHoverChatChanged;
+        _chatHoverCard = new ChatHoverCardViewModel(vm, chat);
+        _chatHoverCard.Dismissed += DismissChatHoverPreview;
+        LoadChatHoverPreview(vm, row, delay);
     }
 
-    private void LoadChatHoverPreview(MainViewModel vm, ListBoxItem row, Chat chat)
+    private void ScheduleChatHoverRetarget(ListBoxItem row)
     {
+        if (ReferenceEquals(row, _chatHoverPendingRow))
+            return;
+        _chatHoverPendingRow = row;
+        _chatHoverRetargetTimer ??= new DispatcherTimer(ChatHoverRetargetDelay, DispatcherPriority.Normal, (_, _) =>
+        {
+            _chatHoverRetargetTimer?.Stop();
+            var pending = _chatHoverPendingRow;
+            _chatHoverPendingRow = null;
+            if (pending is { IsPointerOver: true, DataContext: Chat pendingChat } && !ChatHoverCard.IsPointerOver
+                && DataContext is MainViewModel { IsSidebarCollapsed: false } current)
+                BeginChatHover(current, pending, pendingChat, delay: false);
+        });
+        _chatHoverRetargetTimer.Stop();
+        _chatHoverRetargetTimer.Start();
+    }
+
+    private void CancelChatHoverRetarget()
+    {
+        _chatHoverRetargetTimer?.Stop();
+        _chatHoverPendingRow = null;
+    }
+
+    private void LoadChatHoverPreview(MainViewModel vm, ListBoxItem row, bool delay)
+    {
+        if (_chatHoverCard is not { } card)
+            return;
         var token = ReplaceCancellationTokenSource(ref _chatHoverCancellation).Token;
-        _ = ShowChatHoverPreviewAsync(vm, row, chat, delay: !ChatHoverPreview.IsOpen, token);
+        _ = ShowChatHoverPreviewAsync(vm, row, card, delay, token);
     }
 
     private static bool HasChatRowToolTip(Visual source, ListBoxItem row)
     {
-        // The small project/tag/activity badges still show their own tips.
+        // The small project/tag badges still show their own tips.
         for (var visual = source; visual is not null && !ReferenceEquals(visual, row); visual = visual.GetVisualParent())
         {
             if (visual is Control control && ToolTip.GetTip(control) is not null)
@@ -82,15 +150,19 @@ public partial class MainWindow
     }
 
     private async Task ShowChatHoverPreviewAsync(
-        MainViewModel vm, ListBoxItem row, Chat chat, bool delay, CancellationToken token)
+        MainViewModel vm, ListBoxItem row, ChatHoverCardViewModel card, bool delay, CancellationToken token)
     {
+        var chat = card.Chat;
         ChatMessage? reply = null;
+        ChatMessage? prompt = null;
         var unavailable = false;
         try
         {
             if (delay)
-                await Task.Delay(TimeSpan.FromMilliseconds(450), token);
+                await Task.Delay(ChatHoverOpenDelay, token);
             reply = await vm.DataStore.ReadLatestChatReplyAsync(chat, token);
+            if (chat.ListState is ChatListState.Working or ChatListState.NeedsYouNow)
+                prompt = await vm.DataStore.ReadLastChatMessageAsync(chat, "user", withText: true, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -98,67 +170,87 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is SqliteException or JsonException or IOException or UnauthorizedAccessException)
         {
-            Trace.TraceWarning("[Chat hover] Could not read the latest reply for {0}: {1}", chat.Id, ex.Message);
+            Trace.TraceWarning("[Chat hover] Could not read the latest messages of {0}: {1}", chat.Id, ex.Message);
             unavailable = true;
         }
 
-        if (token.IsCancellationRequested)
+        if (token.IsCancellationRequested || !ReferenceEquals(card, _chatHoverCard))
             return;
-        if (!row.IsPointerOver || !row.IsEffectivelyVisible || !row.IsAttachedToVisualTree())
+        if (!row.IsEffectivelyVisible || !row.IsAttachedToVisualTree()
+            || !row.IsPointerOver && !ChatHoverCard.IsPointerOver)
         {
             DismissChatHoverPreview();
             return;
         }
 
-        var excerpt = ManagementText.PlainPreview(reply?.Content, 240);
-        ChatHoverReplyText.Text = excerpt.Length > 0
-            ? excerpt
-            : Loc.Get(reply is not null || unavailable ? "Sidebar_ChatHoverUnavailable" : "Sidebar_ChatHoverNoReply");
-        ChatHoverReplyMeta.IsVisible = excerpt.Length > 0;
-        ChatHoverReplyTime.Text = reply?.Timestamp.ToLocalTime().ToString("g", Loc.Culture);
-        UpdateChatHoverIdentity(chat);
+        card.Refresh(reply, unavailable, prompt);
+        ChatHoverCard.DataContext = card;
         ChatHoverPreview.PlacementTarget = row;
         ChatHoverPreview.IsOpen = true;
+        UpdateChatHoverActivityTimer();
     }
 
-    private void UpdateChatHoverIdentity(Chat chat)
+    private void OnChatHoverChatChanged(object? sender, PropertyChangedEventArgs e)
     {
-        ChatHoverTitle.Text = string.IsNullOrWhiteSpace(chat.Title) ? Loc.Sidebar_NewChat : chat.Title;
-        var status = chat switch
-        {
-            { IsAwaitingApproval: true } or { IsAwaitingInput: true } => Loc.Get("TranscriptRail_Waiting"),
-            { IsPaused: true } => Loc.Get("Chat_Paused"),
-            { IsRunning: true } => Loc.Get("ToolGroup_Working"),
-            { HasBackgroundActivity: true } => Loc.Get("Chat_BackgroundActivity"),
-            _ => null
-        };
-        ChatHoverStatus.Text = status;
-        ChatHoverStatus.IsVisible = status is not null;
-    }
-
-    private void OnChatHoverIdentityChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (_chatHoverChat is not { } chat || !ReferenceEquals(sender, chat))
+        if (!ReferenceEquals(sender, _chatHoverChat) || _chatHoverRow is not { } row || DataContext is not MainViewModel vm)
             return;
-
-        if (e.PropertyName == nameof(Chat.IsRunning) && !chat.IsRunning
-            && _chatHoverRow is { } row && DataContext is MainViewModel vm)
-        {
-            LoadChatHoverPreview(vm, row, chat);
-        }
-        else if (ChatHoverPreview.IsOpen && e.PropertyName is nameof(Chat.Title) or nameof(Chat.IsAwaitingApproval)
-                or nameof(Chat.IsAwaitingInput) or nameof(Chat.IsPaused) or nameof(Chat.IsRunning)
-                or nameof(Chat.HasBackgroundActivity))
-        {
-            UpdateChatHoverIdentity(chat);
-        }
+        if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.Title))
+            LoadChatHoverPreview(vm, row, delay: !ChatHoverPreview.IsOpen);
     }
 
-    private void OnChatListHoverExited(object? sender, PointerEventArgs e) => DismissChatHoverPreview();
+    /// <summary>While the chat works, keeps the card's "now" line on the step it is taking.</summary>
+    private void UpdateChatHoverActivityTimer()
+    {
+        var live = ChatHoverPreview.IsOpen
+                   && _chatHoverCard?.State is ChatListState.Working or ChatListState.Background;
+        if (!live)
+        {
+            _chatHoverActivityTimer?.Stop();
+            return;
+        }
+
+        _chatHoverActivityTimer ??= new DispatcherTimer(ChatHoverActivityInterval, DispatcherPriority.Background, (_, _) =>
+        {
+            if (_chatHoverCard is { } card && ChatHoverPreview.IsOpen)
+                card.ActivityText = ChatHoverCardViewModel.CurrentActivity(card.Chat);
+            else
+                _chatHoverActivityTimer?.Stop();
+        });
+        _chatHoverActivityTimer.Start();
+    }
+
+    private void OnChatListHoverExited(object? sender, PointerEventArgs e) => ScheduleChatHoverClose();
     private void OnChatHoverTargetChanged(object? sender, EventArgs e) => DismissChatHoverPreview();
+
+    private void ScheduleChatHoverClose()
+    {
+        if (_chatHoverRow is null)
+            return;
+        if (!ChatHoverPreview.IsOpen)
+        {
+            // Nothing shows yet, so there is no card to reach: forget the pending one.
+            DismissChatHoverPreview();
+            return;
+        }
+
+        _chatHoverCloseTimer ??= new DispatcherTimer(ChatHoverCloseGrace, DispatcherPriority.Normal, (_, _) =>
+        {
+            _chatHoverCloseTimer?.Stop();
+            if (ChatHoverCard.IsPointerOver || _chatHoverRow?.IsPointerOver == true)
+                return;
+            DismissChatHoverPreview();
+        });
+        _chatHoverCloseTimer.Stop();
+        _chatHoverCloseTimer.Start();
+    }
+
+    private void CancelChatHoverClose() => _chatHoverCloseTimer?.Stop();
 
     private void DismissChatHoverPreview()
     {
+        _chatHoverCloseTimer?.Stop();
+        _chatHoverActivityTimer?.Stop();
+        CancelChatHoverRetarget();
         if (_chatHoverRow is not { } row)
             return;
 
@@ -167,9 +259,12 @@ public partial class MainWindow
         row.DataContextChanged -= OnChatHoverTargetChanged;
         row.DetachedFromVisualTree -= OnChatHoverTargetChanged;
         if (_chatHoverChat is { } chat)
-            chat.PropertyChanged -= OnChatHoverIdentityChanged;
+            chat.PropertyChanged -= OnChatHoverChatChanged;
+        if (_chatHoverCard is { } card)
+            card.Dismissed -= DismissChatHoverPreview;
         _chatHoverRow = null;
         _chatHoverChat = null;
+        _chatHoverCard = null;
         ChatHoverPreview.IsOpen = false;
     }
 
@@ -182,10 +277,7 @@ public partial class MainWindow
                 return;
 
             ChatHoverPreview.PlacementTarget = null;
-            ChatHoverTitle.Text = null;
-            ChatHoverStatus.Text = null;
-            ChatHoverReplyTime.Text = null;
-            ChatHoverReplyText.Text = null;
+            ChatHoverCard.DataContext = null;
         }, DispatcherPriority.Background);
     }
 }

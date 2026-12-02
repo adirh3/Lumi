@@ -346,7 +346,7 @@ public sealed class AttentionInboxTests
             if (pending || unread)
             {
                 var dot = window.FindControl<Border>("NotificationStatusDot")!;
-                Assert.True(Application.Current.TryGetResource(pending ? "Brush.WarningDefault" : "Brush.AccentDefault",
+                Assert.True(Application.Current.TryGetResource(pending ? "Brush.NeedsYou" : "Brush.AccentDefault",
                     window.ActualThemeVariant, out var expectedDot));
                 Assert.Equal(expectedDot, dot.Background);
                 toggle.Command!.Execute(null);
@@ -385,6 +385,74 @@ public sealed class AttentionInboxTests
                 sessions.Release(owner);
             Loc.Load("en");
         }
+    });
+
+    [Fact]
+    public Task HoverCardAnswersASingleChoiceQuestionWithoutOpeningItsChat() => Run(async () =>
+    {
+        var pending = new Chat { Title = "Waiting" };
+        var store = new DataStore(Data(pending));
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        await Settle();
+        var owner = await sessions.AcquireChatAsync(pending);
+        var waiting = Ask(owner, pending, "Which option?");
+        await Settle();
+        var activeChat = main.ChatVM.CurrentChat;
+
+        var card = new ChatHoverCardViewModel(main, pending);
+        card.Refresh(reply: null, replyUnavailable: false, prompt: null);
+        Assert.Equal(ChatListState.NeedsYouNow, card.State);
+        Assert.Equal("Which option?", card.Callout);
+        Assert.Equal(["Yes", "No"], card.QuickAnswers);
+        Assert.True(card.AllowsOtherAnswer);
+        Assert.False(card.HasPrimary);
+
+        card.AnswerCommand.Execute("No");
+        Assert.Contains("No", (await waiting)?.ToString());
+        await Settle();
+        Assert.Empty(main.AttentionInbox.Requests);
+        Assert.NotEqual(ChatListState.NeedsYouNow, pending.ListState);
+        Assert.Same(activeChat, main.ChatVM.CurrentChat);
+
+        // A question that stopped waiting is answered in its chat instead.
+        card.Refresh(reply: null, replyUnavailable: false, prompt: null);
+        Assert.Empty(card.QuickAnswers);
+        sessions.Release(owner);
+    });
+
+    [Fact]
+    public Task HoverCardShowsAQuestionWholeOrLeavesItToTheChat() => Run(async () =>
+    {
+        var fits = new Chat { Title = "Fits" };
+        var tooLong = new Chat { Title = "Too long" };
+        var store = new DataStore(Data(fits, tooLong));
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        await Settle();
+        var longQuestion = string.Join(" ", Enumerable.Repeat("Should the migration keep the legacy index?", 12));
+        var question = longQuestion[..(ChatHoverCardViewModel.MaxQuickQuestionLength - 10)].TrimEnd();
+        var fitsOwner = await sessions.AcquireChatAsync(fits);
+        var longOwner = await sessions.AcquireChatAsync(tooLong);
+        _ = Ask(fitsOwner, fits, question);
+        _ = Ask(longOwner, tooLong, longQuestion);
+        await Settle();
+
+        var whole = new ChatHoverCardViewModel(main, fits);
+        whole.Refresh(reply: null, replyUnavailable: false, prompt: null);
+        Assert.Equal(question, whole.Callout);
+        Assert.Equal(0, whole.CalloutMaxLines);
+        Assert.Equal(["Yes", "No"], whole.QuickAnswers);
+
+        var glance = new ChatHoverCardViewModel(main, tooLong);
+        glance.Refresh(reply: null, replyUnavailable: false, prompt: null);
+        Assert.Empty(glance.QuickAnswers);
+        Assert.True(glance.HasPrimary);
+        Assert.Equal(3, glance.CalloutMaxLines);
+        sessions.Release(fitsOwner);
+        sessions.Release(longOwner);
     });
 
     private static MainViewModel Main(DataStore store, ChatSurfaceRegistry registry, ChatSessionStore sessions)

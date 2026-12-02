@@ -475,6 +475,13 @@ public sealed partial class MobileShellViewModel :
                 SearchChatList.SetSessionActive(Chat.ChatId, Chat.IsSessionActive);
             }
 
+            if (e.PropertyName == nameof(MobileChatViewModel.IsAwaitingInput))
+            {
+                var replyAwaitsInput = ChatList.FindLoadedChat(Chat.ChatId)?.ReplyAwaitsInput == true;
+                ChatList.SetAwaitingUser(Chat.ChatId, Chat.IsAwaitingInput, replyAwaitsInput);
+                SearchChatList.SetAwaitingUser(Chat.ChatId, Chat.IsAwaitingInput, replyAwaitsInput);
+            }
+
             if (e.PropertyName is nameof(MobileChatViewModel.ChatId))
             {
                 SearchChatList.SelectedChatId = Chat.ChatId;
@@ -4085,6 +4092,7 @@ public sealed partial class MobileShellViewModel :
                 {
                     list.SetRunning(state.ChatId, state.IsRunning);
                     list.SetSessionActive(state.ChatId, state.IsSessionActive);
+                    list.SetAwaitingUser(state.ChatId, state.IsAwaitingInput, state.ReplyAwaitsInput);
                 }
             }
 
@@ -4105,6 +4113,8 @@ public sealed partial class MobileShellViewModel :
                         SearchChatList.SetSessionActive(
                             status.ChatId,
                             status.IsSessionActive || status.IsBusy || status.IsStreaming);
+                        ChatList.SetAwaitingUser(status.ChatId, status.IsAwaitingInput, status.ReplyAwaitsInput);
+                        SearchChatList.SetAwaitingUser(status.ChatId, status.IsAwaitingInput, status.ReplyAwaitsInput);
                         if (status.HasUnreadMessages is { } unread)
                         {
                             _pendingReadStateResults.Remove(status.ChatId);

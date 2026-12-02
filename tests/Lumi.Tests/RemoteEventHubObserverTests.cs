@@ -261,6 +261,23 @@ public sealed class RemoteEventHubObserverTests
                             row => row.Id == chat.Id);
                     }
 
+                    // What the chat waits on the user for reaches the list too, without opening the chat.
+                    baseline = stream.Text.Length;
+                    chat.IsAwaitingInput = true;
+                    Flush(hub);
+                    WriteBarrierAndWait(hub, stream);
+                    Assert.True(LastStatus(stream.Text[baseline..]).IsAwaitingInput);
+                    Assert.True(RemoteProjector.BuildChat(dataStore, chat, main).IsAwaitingInput);
+                    baseline = stream.Text.Length;
+                    chat.IsAwaitingInput = false;
+                    chat.ReplyAwaitsInput = true;
+                    Flush(hub);
+                    WriteBarrierAndWait(hub, stream);
+                    var replyStatus = LastStatus(stream.Text[baseline..]);
+                    Assert.False(replyStatus.IsAwaitingInput);
+                    Assert.True(replyStatus.ReplyAwaitsInput);
+                    Assert.True(RemoteProjector.BuildChat(dataStore, chat, main).ReplyAwaitsInput);
+
                     baseline = stream.Text.Length;
                     Flush(hub);
                     WriteBarrierAndWait(hub, stream);

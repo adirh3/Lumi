@@ -257,6 +257,7 @@
   <data name="NoTextPreview" xml:space="preserve"><value>אין תצוגה מקדימה של טקסט</value></data>
   <data name="SelectFile" xml:space="preserve"><value>בחירת קובץ</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>אפשר לבדוק כאן את ההבדלים. המאגר שלך נשאר ללא שינוי.</value></data>
+  <data name="WaitingForYouSuffix" xml:space="preserve"><value>, ממתין לך</value></data>
   <data name="RunningSuffix" xml:space="preserve"><value>, פועל</value></data>
   <data name="UnreadSuffix" xml:space="preserve"><value>, לא נקרא</value></data>
   <data name="Pinned" xml:space="preserve"><value>מוצמדות</value></data>

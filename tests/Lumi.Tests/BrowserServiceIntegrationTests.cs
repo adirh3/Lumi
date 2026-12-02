@@ -437,6 +437,90 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         Assert.True(completed, "Native test body did not complete.");
     }
 
+    [SkippableFact]
+    public async Task TextCutInsideAnEmojiDoesNotHangBrowserCalls()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Exception? failure = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await session.RunAsync(async () =>
+        {
+            Window? window = null;
+            BrowserService? browser = null;
+            try
+            {
+                window = new Window { Title = "Lumi isolated surrogate test", Width = 800, Height = 600 };
+                window.Show();
+                browser = new BrowserService(Path.Combine(root, "profile"));
+                browser.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
+                browser.SetBounds(0, 0, 780, 560);
+                // Without the fix a call that cuts the emoji never answers, so every call gets a deadline.
+                var answerWithin = TimeSpan.FromSeconds(20);
+
+                // The text preview keeps 1,500 characters, which ends between the emoji's two halves.
+                Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
+                    "data:text/html;charset=utf-8," + Uri.EscapeDataString(
+                        "<html><body><p>" + new string('a', 1499) + "\U0001F64F thanks</p></body></html>"))
+                    .WaitAsync(answerWithin));
+
+                var look = await browser.LookAsync().WaitAsync(answerWithin);
+                Assert.Contains(new string('a', 1499) + "\uFFFD", look);
+
+                // Lone halves become U+FFFD wherever they are; a valid pair is kept, even right after a lone half.
+                Assert.Equal("\uFFFDa\uFFFD\U0001F64Fb\uFFFD", await browser.EvaluateAsync(
+                    "return '\\uDE4Fa\\uD83D\\uD83D\\uDE4Fb\\uD83D'").WaitAsync(answerWithin));
+
+                // Upload lists ambiguous inputs by label, cut at 60 characters (here at an emoji) for the caller
+                // to pass back as a target. A page's own label can hold a lone half too.
+                await browser.OpenAndSnapshotAsync("data:text/html;charset=utf-8," + Uri.EscapeDataString(
+                    "<html><body><label>" + new string('b', 59) + "\U0001F4CE file<input type=file></label>" +
+                    "<input type=file aria-label=other></body></html>")).WaitAsync(answerWithin);
+                await browser.EvaluateAsync(
+                    "document.querySelector('[aria-label=other]').setAttribute('aria-label', 'Other \\uD83D')")
+                    .WaitAsync(answerWithin);
+                var file = Path.Combine(root, "upload.txt");
+                File.WriteAllText(file, "x");
+                var upload = await browser.UploadFileAsync(null, file).WaitAsync(answerWithin);
+                var shown = new string('b', 59);
+                Assert.Contains("label=\"" + shown + "\"", upload);
+                Assert.Contains("label=\"Other \uFFFD\"", upload);
+
+                Assert.StartsWith("Uploaded 1 file(s)", await browser.UploadFileAsync(shown, file).WaitAsync(answerWithin));
+                Assert.Equal("1,0", await browser.EvaluateAsync(
+                    "return Array.from(document.querySelectorAll('input')).map(input => input.files.length).join()")
+                    .WaitAsync(answerWithin));
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                if (browser is not null)
+                {
+                    // Without the fix the stuck call keeps the tab's lock, so closing the tab would wait forever
+                    // too; stop waiting for it so the test reports the call that hung.
+                    var dispose = browser.DisposeAsync().AsTask();
+                    if (failure is null) await dispose;
+                    else await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(10)));
+                }
+                window?.Close();
+            }
+        }, timeout.Token);
+
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     private async Task VerifyHardwareWebView(BrowserService browser, string phase)
     {
         var webView = browser.WebView ?? throw new InvalidOperationException("No live WebView for the GPU check.");

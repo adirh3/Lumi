@@ -2,7 +2,7 @@
 
 ## Avalonia dependency
 
-Lumi consumes official `Avalonia 12.2.0` from NuGet.org. The stable packages
+Lumi consumes official `Avalonia 12.2.1` from NuGet.org. The stable packages
 include both text fixes accepted in 12.1.4:
 [AvaloniaUI/Avalonia#22343](https://github.com/AvaloniaUI/Avalonia/pull/22343) and
 [AvaloniaUI/Avalonia#22344](https://github.com/AvaloniaUI/Avalonia/pull/22344).

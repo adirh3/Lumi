@@ -257,6 +257,7 @@
   <data name="NoTextPreview" xml:space="preserve"><value>Sin vista previa de texto</value></data>
   <data name="SelectFile" xml:space="preserve"><value>Selecciona un archivo</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>Revisa las diferencias aquí. Tu repositorio no cambia.</value></data>
+  <data name="WaitingForYouSuffix" xml:space="preserve"><value>, Te espera</value></data>
   <data name="RunningSuffix" xml:space="preserve"><value>, En ejecución</value></data>
   <data name="UnreadSuffix" xml:space="preserve"><value>, Sin leer</value></data>
   <data name="Pinned" xml:space="preserve"><value>Fijado</value></data>

@@ -203,4 +203,6 @@
     <GradientStop Offset="0.5" Color="#7AF5F5F7" />
     <GradientStop Offset="1" Color="#00F5F5F7" />
   </LinearGradientBrush>
+  <!-- A chat waits on the user, as the desktop's sidebar marks it. -->
+  <SolidColorBrush x:Key="Brush.NeedsYou" Color="#E0682F" />
 </ResourceDictionary>

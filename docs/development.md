@@ -88,7 +88,7 @@ plugin configuration, resetting native history, or adding a custom recovery retr
 Official [Avalonia 12.1.4](https://github.com/AvaloniaUI/Avalonia/releases/tag/12.1.4)
 introduced both accepted text fixes: batched input-method selection notifications
 and empty bounds for zero-length text ranges. Lumi and Strata use the official
-12.2.0 packages without a custom core override, local feed mapping or runtime patch.
+12.2.1 packages without a custom core override, local feed mapping or runtime patch.
 `Avalonia.Controls.DataGrid` is released independently and remains pinned to its
 published `12.1.2` release in Lumi and Strata. The focused input and
 text-layout regression tests are retained.
@@ -932,7 +932,7 @@ selected runtime from its versioned asset directory without changing documents.
 Use its `wwwroot` as `LUMI_REMOTE_WEB_ROOT` in an isolated
 Debug desktop to exercise the shipped pairing, update and fallback paths. A
 publish without `LumiPwaWorkerRoot` only has the copy-free renderer. The bundled
-threaded renderer is pinned to .NET 11.0.0 and Avalonia 12.2.0: requalify worker
+threaded renderer is pinned to .NET 11.0.0 and Avalonia 12.2.1: requalify worker
 pool readiness and dispatcher ownership before changing either. Avalonia 12.2
 owns the UI dispatcher and the separate canvas render worker. Lumi dispatches
 document callbacks to the UI worker in the threaded build; in the ordinary build,

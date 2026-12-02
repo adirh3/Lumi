@@ -1035,6 +1035,33 @@ public sealed class ProjectSandbox
     public List<SandboxFolder> Folders { get => _folders; set => _folders = value ?? []; }
 }
 
+/// <summary>
+/// How a chat stands in the sidebar, from most to least urgent: each row shows exactly one of these.
+/// </summary>
+public enum ChatListState
+{
+    /// <summary>Read, and nothing is running.</summary>
+    Idle,
+
+    /// <summary>Read; the reply is done but the session still runs background work (hollow dot).</summary>
+    Background,
+
+    /// <summary>A reply the user has not seen yet (blue dot).</summary>
+    Unread,
+
+    /// <summary>The assistant is working on a reply (blinking blue dot).</summary>
+    Working,
+
+    /// <summary>The user paused the chat (pause glyph).</summary>
+    Paused,
+
+    /// <summary>An unseen reply that ends with a form or a pick for the user (orange dot).</summary>
+    ReplyNeedsInput,
+
+    /// <summary>The running session is blocked on a question, form or approval (blinking orange dot).</summary>
+    NeedsYouNow
+}
+
 public class Chat : INotifyPropertyChanged
 {
     private string _title = Loc.Sidebar_NewChat;
@@ -1047,6 +1074,7 @@ public class Chat : INotifyPropertyChanged
     private bool _isPaused;
     private bool _isPausePending;
     private bool _hasUnreadMessages;
+    private bool _replyAwaitsInput;
     private bool _isPinned;
     private bool _showProjectBadge;
     private string? _projectBadgeText;
@@ -1257,10 +1285,14 @@ public class Chat : INotifyPropertyChanged
         {
             if (_isRunning == value) return;
             _isRunning = value;
+            // A new turn answers (or moves past) whatever the last reply asked for.
+            if (value)
+                _replyAwaitsInput = false;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRunning)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+            RaiseListStateChanged();
         }
     }
 
@@ -1276,6 +1308,7 @@ public class Chat : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSessionActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+            RaiseListStateChanged();
         }
     }
 
@@ -1294,6 +1327,7 @@ public class Chat : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+            RaiseListStateChanged();
         }
     }
 
@@ -1325,6 +1359,7 @@ public class Chat : INotifyPropertyChanged
             if (_isAwaitingInput == value) return;
             _isAwaitingInput = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAwaitingInput)));
+            RaiseListStateChanged();
         }
     }
 
@@ -1338,7 +1373,56 @@ public class Chat : INotifyPropertyChanged
             if (_isAwaitingApproval == value) return;
             _isAwaitingApproval = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAwaitingApproval)));
+            RaiseListStateChanged();
         }
+    }
+
+    /// <summary>
+    /// Runtime-only: the latest finished reply ends with a form or a pick (a <c>form</c> or
+    /// <c>results</c> block) the user has not answered. Cleared when the next turn starts.
+    /// </summary>
+    [JsonIgnore]
+    public bool ReplyAwaitsInput
+    {
+        get => _replyAwaitsInput;
+        set
+        {
+            if (_replyAwaitsInput == value) return;
+            _replyAwaitsInput = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReplyAwaitsInput)));
+            RaiseListStateChanged();
+        }
+    }
+
+    /// <summary>The one state the sidebar shows for this chat; see <see cref="ChatListState"/>.</summary>
+    [JsonIgnore]
+    public ChatListState ListState => this switch
+    {
+        { IsAwaitingInput: true } or { IsAwaitingApproval: true } => ChatListState.NeedsYouNow,
+        { IsPaused: true } => ChatListState.Paused,
+        { IsRunning: true } => ChatListState.Working,
+        { HasUnreadMessages: true, ReplyAwaitsInput: true } => ChatListState.ReplyNeedsInput,
+        { HasUnreadMessages: true } => ChatListState.Unread,
+        { IsSessionActive: true } => ChatListState.Background,
+        _ => ChatListState.Idle
+    };
+
+    [JsonIgnore] public bool ListShowsNeedsYouNow => ListState == ChatListState.NeedsYouNow;
+    [JsonIgnore] public bool ListShowsReplyNeedsInput => ListState == ChatListState.ReplyNeedsInput;
+    [JsonIgnore] public bool ListShowsWorking => ListState == ChatListState.Working;
+    [JsonIgnore] public bool ListShowsUnread => ListState == ChatListState.Unread;
+    [JsonIgnore] public bool ListShowsBackground => ListState == ChatListState.Background;
+
+    private void RaiseListStateChanged()
+    {
+        if (PropertyChanged is not { } handler)
+            return;
+        handler(this, new PropertyChangedEventArgs(nameof(ListState)));
+        handler(this, new PropertyChangedEventArgs(nameof(ListShowsNeedsYouNow)));
+        handler(this, new PropertyChangedEventArgs(nameof(ListShowsReplyNeedsInput)));
+        handler(this, new PropertyChangedEventArgs(nameof(ListShowsWorking)));
+        handler(this, new PropertyChangedEventArgs(nameof(ListShowsUnread)));
+        handler(this, new PropertyChangedEventArgs(nameof(ListShowsBackground)));
     }
 
     /// <summary>Runtime-only flag for an unseen reply or a chat manually marked as unread.</summary>
@@ -1359,9 +1443,12 @@ public class Chat : INotifyPropertyChanged
         if (_hasUnreadMessages == unread && MobileUnreadMark == mobileUnreadMark)
             return;
 
+        var changed = _hasUnreadMessages != unread;
         _hasUnreadMessages = unread;
         MobileUnreadMark = mobileUnreadMark;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasUnreadMessages)));
+        if (changed)
+            RaiseListStateChanged();
     }
 
     /// <summary>Runtime-only: whether the sidebar should show this chat's project folder badge (only in the "All projects" view).</summary>
