@@ -243,9 +243,10 @@ public sealed class NativeSkillProviderIntegrationTests
         var on = await capabilities.LoadAsync(new CapabilityQuery([root]), ct);
         Assert.True(on.IsAvailable);
         Assert.Equal(pluginRoot, Assert.Single(on.SessionPluginRoots!), CapabilityQuery.DirectoryComparer);
-        var installed = await new PluginCatalogService(() => client, static () => { }, runtimeHome: () => runtimeHome)
-            .ListInstalledAsync(ct);
-        Assert.True(Assert.Single(installed, plugin => plugin.Name == "folder-control").IsAvailable);
+        var catalog = new PluginCatalogService(() => client, static () => { }, runtimeHome: () => runtimeHome);
+        var installed = await catalog.ListInstalledAsync(ct);
+        var control = Assert.Single(installed, plugin => plugin.Name == "folder-control");
+        Assert.True(control.IsAvailable);
         var missing = Assert.Single(installed, plugin => plugin.Name == "folder-missing");
         Assert.True(missing.Enabled);
         Assert.False(missing.IsAvailable);
@@ -285,6 +286,13 @@ public sealed class NativeSkillProviderIntegrationTests
         {
             await session.DisposeAsync();
         }
+
+        // Removing it leaves its files, and Copilot lists it as off until its marketplace is removed.
+        var kept = await catalog.UninstallAsync(control, ct);
+        Assert.NotNull(kept);
+        Assert.False(kept.Enabled);
+        Assert.True(File.Exists(Path.Combine(pluginRoot, "plugin.json")));
+        Assert.Empty((await capabilities.LoadAsync(new CapabilityQuery([root]), ct)).SessionPluginRoots!);
     }
 
     [SkippableFact]

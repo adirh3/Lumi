@@ -197,6 +197,62 @@ public sealed class DiscoverGridUiTests
     }
 
     [Fact]
+    public async Task PluginDetail_RemovingAPluginCopilotStillLists_LeavesItOff_WithTurnOn()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc
+            {
+                KeepsAfterUninstall = true,
+                RootPath = Directory.CreateDirectory(Path.Combine(fixture.Root, "local-plugin")).FullName,
+            };
+            var vm = PluginDetail(fixture, rpc, null);
+            var card = vm.OpenCard!;
+
+            vm.RequestRemoveCommand.Execute(null);
+            await vm.ConfirmRemoveCommand.ExecuteAsync(null);
+
+            Assert.True(card.IsAdded);
+            Assert.True(card.IsTurnedOff);
+            Assert.False(card.ShowsAddedChip);
+            Assert.True(vm.IsDetailTurnedOff);
+            Assert.True(vm.CanTurnOn);
+            Assert.False(vm.CanAdd);
+            Assert.Null(vm.Toast);
+            Assert.False(vm.HasResult);
+            Assert.False(vm.HasActionError);
+            Assert.Equal(["uninstall private-plugin@private-plugin", "list"], rpc.Calls);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PluginDetail_RemovingAPluginCopilotNoLongerLists_OffersAddAgain()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc();
+            var vm = PluginDetail(fixture, rpc, null);
+            var card = vm.OpenCard!;
+
+            vm.RequestRemoveCommand.Execute(null);
+            await vm.ConfirmRemoveCommand.ExecuteAsync(null);
+
+            Assert.Equal(["uninstall private-plugin@private-plugin", "list"], rpc.Calls);
+            Assert.Null(card.Installation);
+            Assert.False(card.IsAdded);
+            Assert.True(vm.CanAdd);
+            Assert.Equal(string.Format(Loc.Discover_RemovedToast, card.Title), vm.Toast);
+            Assert.False(vm.HasActionError);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PluginRefreshFailure_IsVisibleInEveryGalleryFilter()
     {
         using var session = HeadlessTestSession.Start();

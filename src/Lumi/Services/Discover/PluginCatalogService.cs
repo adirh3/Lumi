@@ -225,16 +225,20 @@ public sealed class PluginCatalogService
         var result = await Client.Rpc.Plugins.InstallAsync(listing.Spec, null, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
 
-        var installed = (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(plugin => plugin.Name.Equals(listing.Name, StringComparison.OrdinalIgnoreCase)
-                                      && plugin.Marketplace.Equals(listing.Marketplace, StringComparison.OrdinalIgnoreCase));
+        var installed = await FindInstalledAsync(listing.Name, listing.Marketplace, cancellationToken).ConfigureAwait(false);
         return new PluginInstallOutcome(installed, result?.PostInstallMessage, result?.DeprecationWarning);
     }
 
-    public async Task UninstallAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    /// <summary>
+    /// Uninstalls a plugin and returns the runtime's record of it afterwards, or null once it's gone.
+    /// A plugin of a folder added as a marketplace runs from that folder, so it stays listed, turned off,
+    /// until the marketplace is removed.
+    /// </summary>
+    public async Task<PluginInstallation?> UninstallAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
         await Client.Rpc.Plugins.UninstallAsync(plugin.Spec, plugin.DirectSourceId, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PluginUpdateOutcome> UpdateAsync(PluginInstallation plugin, CancellationToken cancellationToken)
@@ -253,11 +257,13 @@ public sealed class PluginCatalogService
     {
         await Client.Rpc.Plugins.EnableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
-
-        return (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(installed => installed.Name.Equals(plugin.Name, StringComparison.OrdinalIgnoreCase)
-                                         && installed.Marketplace.Equals(plugin.Marketplace, StringComparison.OrdinalIgnoreCase));
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task<PluginInstallation?> FindInstalledAsync(string name, string marketplace, CancellationToken cancellationToken)
+        => (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(installed => installed.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                         && installed.Marketplace.Equals(marketplace, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Registers a marketplace (<c>owner/repo</c>, a Git URL or a local folder). The runtime first
