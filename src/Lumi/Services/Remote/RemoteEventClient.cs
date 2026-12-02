@@ -597,8 +597,8 @@ internal sealed class RemoteEventClient : IDisposable
         _deliveredListActivity[chatId] = frames.ListActivity;
         if (listOnly && UsesScopedPayloads)
         {
-            var (isRunning, isSessionActive, unread) = frames.ListActivity;
-            var state = new RemoteChatListState(chatId, isRunning, isSessionActive, unread);
+            var (isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput) = frames.ListActivity;
+            var state = new RemoteChatListState(chatId, isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput);
             return Encoding.UTF8.GetBytes(new RemoteEventFrame(
                 RemoteProtocol.Events.ChatListState,
                 JsonSerializer.Serialize(state, RemoteJsonContext.Default.RemoteChatListState)).ToWire());
@@ -711,8 +711,9 @@ internal sealed record RemoteStatusFrames(
     ulong PlanHash,
     ChatListActivity ListActivity = default);
 
-/// <summary>The running and unread markers a phone's chat-list row shows for a chat.</summary>
-internal readonly record struct ChatListActivity(bool IsRunning, bool IsSessionActive, bool? HasUnreadMessages);
+/// <summary>The running, unread and waiting-on-the-user markers a phone's chat-list row shows for a chat.</summary>
+internal readonly record struct ChatListActivity(
+    bool IsRunning, bool IsSessionActive, bool? HasUnreadMessages, bool IsAwaitingInput = false, bool ReplyAwaitsInput = false);
 
 /// <summary>The desktop's current first chat page with a content hash per row.</summary>
 internal sealed record RemoteChatPageFrames(

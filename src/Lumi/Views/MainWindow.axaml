@@ -1110,7 +1110,150 @@
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
     <Style Selector="Border#UnreadInboxRoot Border.unread-dot.pending">
-      <Setter Property="Background" Value="{DynamicResource Brush.WarningDefault}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+
+    <!-- ── Chat state dots ─────────────────────────────────
+         One per row and one in the hover card, so the card's dot reads as the row's, explained. -->
+    <Style Selector="Border#SidebarBorder Border.chat-state-dot, Border#ChatHoverCard Border.chat-state-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Margin" Value="0,0,7,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.chat-state-dot.needs-you, Border#ChatHoverCard Border.chat-state-dot.needs-you">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.chat-state-dot.background, Border#ChatHoverCard Border.chat-state-dot.background">
+      <Setter Property="Width" Value="7" />
+      <Setter Property="Height" Value="7" />
+      <Setter Property="CornerRadius" Value="3.5" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.chat-state-dot.idle, Border#ChatHoverCard Border.chat-state-dot.idle">
+      <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-state-dot.paused">
+      <Setter Property="Background" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-state-dot.live">
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+
+    <!-- ── Chat hover card ─────────────────────────────────
+         Opens beside a hovered chat row: the chat's state in words, what matters in that state, and
+         what can be done about it without opening the chat. -->
+    <Style Selector="Border#ChatHoverCard Border.chat-hover-state">
+      <Setter Property="Padding" Value="8,3,10,3" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Background" Value="{DynamicResource Brush.SurfaceSubtle}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-hover-state TextBlock">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-hover-state.accent">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-hover-state.accent TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-hover-state.warm">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-hover-state.warm TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Border.chat-hover-callout-fill">
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard TextBlock.chat-hover-body">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard TextBlock.chat-hover-body.muted">
+      <Setter Property="FontStyle" Value="Italic" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <!-- A question's choice, picked from the card. -->
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-option">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="11,7" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleDefault}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-option TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-option.other TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-option:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.NeedsYou}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-option:pointerover /template/ Border#PART_Aurora">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-option:pressed /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+      <Setter Property="RenderTransform" Value="scale(0.98)" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-action">
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-action PathIcon">
+      <Setter Property="Width" Value="11" />
+      <Setter Property="Height" Value="11" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-action TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- The way to what the chat waits on wears the same warmth as its dot. -->
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-action.warm">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYouOn}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-action.warm TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYouOn}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-action.warm:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+      <Setter Property="Opacity" Value="0.9" />
+      <Setter Property="BoxShadow" Value="0 3 10 0 #22000000" />
+    </Style>
+    <Style Selector="Border#ChatHoverCard Button.chat-hover-action.warm:pressed /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+      <Setter Property="Opacity" Value="0.8" />
+      <Setter Property="RenderTransform" Value="scale(0.98)" />
     </Style>
     <Style Selector="Border#SidebarBorder Border.unread-nav-badge, #SidebarRail Border.unread-nav-badge">
       <Setter Property="MinWidth" Value="15" />
@@ -1986,16 +2129,16 @@
                                           </Grid>
                                         </Border>
                                       </DockPanel>
+                                      <!-- The chat's state, one dot at a time (Chat.ListState): blue when unread,
+                                           blinking blue while it works, orange when it waits on the user (blinking
+                                           while its session is blocked on them), hollow while read with background
+                                           work still running. The hover card spells it out. -->
                                       <Border x:Name="UnreadIndicator" DockPanel.Dock="Left"
-                                              Width="6" Height="6" CornerRadius="3"
-                                              Background="{DynamicResource Brush.AccentDefault}"
-                                              VerticalAlignment="Center" Margin="0,0,7,0"
-                                              IsVisible="{Binding HasUnreadMessages}" />
+                                              Classes="chat-state-dot"
+                                              IsVisible="{Binding ListShowsUnread}" />
                                       <Border x:Name="BusyIndicator" DockPanel.Dock="Left"
-                                              Width="6" Height="6" CornerRadius="3"
-                                              Background="{DynamicResource Brush.AccentDefault}"
-                                              VerticalAlignment="Center" Margin="0,0,7,0"
-                                              IsVisible="{Binding ShowRunningIndicator}">
+                                              Classes="chat-state-dot"
+                                              IsVisible="{Binding ListShowsWorking}">
                                         <Border.Styles>
                                           <Style Selector="Border#BusyIndicator">
                                             <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
@@ -2006,6 +2149,25 @@
                                           </Style>
                                         </Border.Styles>
                                       </Border>
+                                      <Border x:Name="NeedsYouNowIndicator" DockPanel.Dock="Left"
+                                              Classes="chat-state-dot needs-you"
+                                              IsVisible="{Binding ListShowsNeedsYouNow}">
+                                        <Border.Styles>
+                                          <Style Selector="Border#NeedsYouNowIndicator">
+                                            <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+                                            <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
+                                            <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.9" />
+                                            <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+                                            <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+                                          </Style>
+                                        </Border.Styles>
+                                      </Border>
+                                      <Border x:Name="ReplyNeedsInputIndicator" DockPanel.Dock="Left"
+                                              Classes="chat-state-dot needs-you"
+                                              IsVisible="{Binding ListShowsReplyNeedsInput}" />
+                                      <Border x:Name="BackgroundChatIndicator" DockPanel.Dock="Left"
+                                              Classes="chat-state-dot background"
+                                              IsVisible="{Binding ListShowsBackground}" />
                                       <PathIcon x:Name="PausedChatIndicator"
                                                 DockPanel.Dock="Left"
                                                 Data="{StaticResource Icon.Pause}"
@@ -2014,18 +2176,7 @@
                                                 VerticalAlignment="Center"
                                                 Foreground="{DynamicResource Brush.TextSecondary}"
                                                 IsVisible="{Binding IsPaused}"
-                                                AutomationProperties.Name="{loc:Str Chat_Paused}"
-                                                ToolTip.Tip="{loc:Str Chat_PausedIndicatorTooltip}" />
-                                      <!-- An action in this chat waits for the user's approval. -->
-                                      <sc:StrataLineIcon x:Name="ApprovalNeededIndicator"
-                                                         DockPanel.Dock="Left"
-                                                         Data="{x:Static sc:StrataIcons.Shield}"
-                                                         Width="12" Height="12" StrokeThickness="2"
-                                                         Margin="0,0,6,0"
-                                                         VerticalAlignment="Center"
-                                                         Foreground="{DynamicResource Brush.WarningDefault}"
-                                                         IsVisible="{Binding IsAwaitingApproval}"
-                                                         AutomationProperties.Name="{loc:Str Approval_WaitingOne}" />
+                                                AutomationProperties.Name="{loc:Str Chat_Paused}" />
                                       <PathIcon x:Name="PinnedChatIndicator"
                                                 DockPanel.Dock="Right"
                                                 Classes="chat-row-pin"
@@ -2035,13 +2186,6 @@
                                                 VerticalAlignment="Center"
                                                 IsVisible="{Binding IsPinned}"
                                                 ToolTip.Tip="{loc:Str Chat_PinnedTooltip}" />
-                                      <Border x:Name="BackgroundChatIndicator" DockPanel.Dock="Right"
-                                              Width="7" Height="7" CornerRadius="3.5"
-                                              Margin="7,0,0,0" BorderThickness="1.5"
-                                              BorderBrush="{DynamicResource Brush.TextTertiary}"
-                                              VerticalAlignment="Center"
-                                              IsVisible="{Binding HasBackgroundActivity}"
-                                              ToolTip.Tip="{loc:Str Chat_BackgroundActivityTooltip}" />
                                       <TextBlock x:Name="ChatTitleText"
                                                  Classes="chat-row-title"
                                                  Classes.unread="{Binding HasUnreadMessages}"
@@ -3364,47 +3508,180 @@
     </Border>
 
     <Popup x:Name="ChatHoverPreview"
-           Placement="RightEdgeAlignedTop" HorizontalOffset="6"
-           ShouldUseOverlayLayer="True" IsHitTestVisible="False" WindowManagerAddShadowHint="False">
+           Placement="RightEdgeAlignedTop" HorizontalOffset="2"
+           ShouldUseOverlayLayer="True" WindowManagerAddShadowHint="False">
+      <!-- The pointer may cross into the card (MainWindow.ChatHoverPreview.cs), so it carries no tooltips:
+           a tip must never outlive the card it was shown on. -->
+      <Panel Margin="4,8,8,8" TextOptions.TextRenderingMode="Antialias">
+      <sc:StrataBackdropBlur CornerRadius="14" BlurRadius="28" Saturation="1.5" />
       <Border x:Name="ChatHoverCard"
-              Width="316" Padding="14,12" Margin="8"
-              IsHitTestVisible="False"
-              TextOptions.TextRenderingMode="Antialias"
+              x:DataType="vm:ChatHoverCardViewModel"
+              Width="316" Padding="14,12,14,12"
               Background="{DynamicResource Brush.SurfaceOverlay}"
               BorderBrush="{DynamicResource Brush.BorderDefault}" BorderThickness="1"
-              CornerRadius="14" BoxShadow="0 5 14 -3 #40000000">
-        <StackPanel Spacing="8">
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
-            <Border Width="28" Height="28" CornerRadius="8" VerticalAlignment="Top"
-                    Background="{DynamicResource Brush.SurfaceSubtle}">
-              <PathIcon Data="{StaticResource Icon.Chat}" Width="13" Height="13"
-                        Foreground="{DynamicResource Brush.TextSecondary}" />
-            </Border>
-            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-              <TextBlock x:Name="ChatHoverTitle" FontSize="{DynamicResource Font.SizeBody}"
-                         FontWeight="SemiBold" MaxLines="2"
-                         TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-              <TextBlock x:Name="ChatHoverStatus" FontSize="{DynamicResource Font.SizeCaption}"
-                         Foreground="{DynamicResource Brush.AccentDefault}"
-                         TextTrimming="CharacterEllipsis" />
+              CornerRadius="14" BoxShadow="0 18 44 -10 #59000000, 0 6 16 0 #24000000, inset 0 1 0 0 #0FFFFFFF"
+              AutomationProperties.Name="{Binding Title}"
+              AutomationProperties.HelpText="{Binding StateLabel}">
+        <StackPanel Spacing="10">
+          <!-- What state the chat is in: the row's dot, in words. -->
+          <Border x:Name="ChatHoverState" Classes="chat-hover-state"
+                  Classes.warm="{Binding NeedsYou}"
+                  Classes.accent="{Binding IsAccentState}">
+            <StackPanel Orientation="Horizontal">
+              <Border Classes="chat-state-dot needs-you live" IsVisible="{Binding IsNeedsYouNow}" />
+              <Border Classes="chat-state-dot needs-you" IsVisible="{Binding IsReplyNeedsInput}" />
+              <Border Classes="chat-state-dot live" IsVisible="{Binding IsWorking}" />
+              <Border Classes="chat-state-dot" IsVisible="{Binding IsUnread}" />
+              <Border Classes="chat-state-dot background" IsVisible="{Binding IsBackground}" />
+              <Border Classes="chat-state-dot paused" IsVisible="{Binding IsPaused}" />
+              <Border Classes="chat-state-dot idle" IsVisible="{Binding IsIdle}" />
+              <TextBlock x:Name="ChatHoverStatus" Text="{Binding StateLabel}" TextTrimming="CharacterEllipsis" />
             </StackPanel>
-          </Grid>
-          <Border Height="1" Background="{DynamicResource Brush.BorderDefault}" />
-          <StackPanel Spacing="4">
-            <Grid x:Name="ChatHoverReplyMeta" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBlock Text="{loc:Str Sidebar_ChatHoverLatestReply}"
+          </Border>
+
+          <StackPanel Spacing="2">
+            <TextBlock x:Name="ChatHoverTitle" Text="{Binding Title}"
+                       FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Brush.TextPrimary}"
+                       MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding ContextLine}" IsVisible="{Binding HasContextLine}"
+                       FontSize="{DynamicResource Font.SizeCaption}"
+                       Foreground="{DynamicResource Brush.TextTertiary}"
+                       TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+
+          <!-- What the chat asks of the user. -->
+          <Panel x:Name="ChatHoverCallout" IsVisible="{Binding HasCallout}">
+            <Border Classes="chat-hover-callout-fill" />
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="10,8">
+              <Panel Width="14" Height="14" VerticalAlignment="Top" Margin="0,1,0,0">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Shield}" StrokeThickness="1.8"
+                                   Foreground="{DynamicResource Brush.NeedsYou}"
+                                   IsVisible="{Binding IsApprovalAsk}" />
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Question}" StrokeThickness="1.8"
+                                   Foreground="{DynamicResource Brush.NeedsYou}"
+                                   IsVisible="{Binding IsQuestionAsk}" />
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Checklist}" StrokeThickness="1.8"
+                                   Foreground="{DynamicResource Brush.NeedsYou}"
+                                   IsVisible="{Binding IsReplyNeedsInput}" />
+              </Panel>
+              <TextBlock Grid.Column="1" x:Name="ChatHoverCalloutText" Text="{Binding Callout}"
+                         FontSize="{DynamicResource Font.SizeBody}"
+                         Foreground="{DynamicResource Brush.TextPrimary}"
+                         TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="{Binding CalloutMaxLines}" />
+            </Grid>
+          </Panel>
+
+          <!-- A single-choice question's choices: answered right here, as its card in the chat would. -->
+          <StackPanel x:Name="ChatHoverQuickAnswers" Spacing="4" IsVisible="{Binding HasQuickAnswers}">
+            <ItemsControl ItemsSource="{Binding QuickAnswers}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Spacing="4" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <Button Classes="chat-hover-option"
+                          Command="{Binding $parent[ItemsControl].((vm:ChatHoverCardViewModel)DataContext).AnswerCommand}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding}">
+                    <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <Button x:Name="ChatHoverOtherAnswer" Classes="chat-hover-option other"
+                    IsVisible="{Binding AllowsOtherAnswer}" Command="{Binding OpenCommand}"
+                    AutomationProperties.Name="{loc:Str ChatHover_OtherAnswer}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBlock Text="{loc:Str ChatHover_OtherAnswer}" TextTrimming="CharacterEllipsis" />
+                <sc:StrataLineIcon Grid.Column="1" Data="{x:Static sc:StrataIcons.ChevronRight}" Width="10" Height="10"
+                                   StrokeThickness="2" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.TextTertiary}" />
+              </Grid>
+            </Button>
+          </StackPanel>
+
+          <!-- The words that matter in this state: what it works on, or its latest reply. -->
+          <StackPanel Spacing="4" IsVisible="{Binding HasSection}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Text="{Binding SectionLabel}"
                          FontSize="{DynamicResource Font.SizeCaption}" FontWeight="SemiBold"
                          Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
-              <TextBlock x:Name="ChatHoverReplyTime" Grid.Column="1"
+              <TextBlock x:Name="ChatHoverReplyTime" Grid.Column="1" Text="{Binding SectionTime}"
                          FontSize="{DynamicResource Font.SizeCaption}"
                          Foreground="{DynamicResource Brush.TextTertiary}" />
             </Grid>
-            <TextBlock x:Name="ChatHoverReplyText" FontSize="{DynamicResource Font.SizeBody}"
-                       Foreground="{DynamicResource Brush.TextSecondary}"
+            <TextBlock x:Name="ChatHoverReplyText" Text="{Binding BodyText}"
+                       Classes="chat-hover-body" Classes.muted="{Binding BodyIsMuted}"
                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxLines="4" />
           </StackPanel>
+
+          <!-- The step it takes right now. -->
+          <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding HasActivity}">
+            <Border Classes="chat-state-dot live" Width="5" Height="5" CornerRadius="2.5" Margin="1,0,8,0" />
+            <TextBlock Grid.Column="1" x:Name="ChatHoverActivity" Text="{Binding ActivityText}"
+                       FontSize="{DynamicResource Font.SizeCaption}"
+                       Foreground="{DynamicResource Brush.AccentDefault}"
+                       TextTrimming="CharacterEllipsis" />
+          </Grid>
+
+          <!-- What can be done from here. -->
+          <WrapPanel x:Name="ChatHoverActions" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+            <Button x:Name="ChatHoverPrimaryAction" Classes="chat-hover-action warm"
+                    IsVisible="{Binding HasPrimary}" Command="{Binding OpenCommand}"
+                    AutomationProperties.Name="{Binding PrimaryLabel}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Reply}" Width="12" Height="12" StrokeThickness="2"
+                                   Foreground="{DynamicResource Brush.NeedsYouOn}" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding PrimaryLabel}" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ChatHoverPauseAction" Classes="subtle chat-hover-action"
+                    IsVisible="{Binding ShowsPause}" Command="{Binding TogglePauseCommand}"
+                    AutomationProperties.Name="{loc:Str ChatHover_Pause}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource Icon.Pause}" />
+                <TextBlock Text="{loc:Str ChatHover_Pause}" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ChatHoverResumeAction" Classes="subtle chat-hover-action"
+                    IsVisible="{Binding ShowsResume}" Command="{Binding TogglePauseCommand}"
+                    AutomationProperties.Name="{loc:Str ChatHover_Resume}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource Icon.Play}" FlowDirection="LeftToRight" />
+                <TextBlock Text="{loc:Str ChatHover_Resume}" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ChatHoverMarkReadAction" Classes="subtle chat-hover-action"
+                    IsVisible="{Binding ShowsMarkRead}" Command="{Binding MarkReadCommand}"
+                    AutomationProperties.Name="{loc:Str Menu_MarkAsRead}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource Icon.MailOpen}" />
+                <TextBlock Text="{loc:Str ChatHover_MarkRead}" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ChatHoverMarkUnreadAction" Classes="subtle chat-hover-action"
+                    IsVisible="{Binding ShowsMarkUnread}" Command="{Binding MarkUnreadCommand}"
+                    AutomationProperties.Name="{loc:Str Menu_MarkAsUnread}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource Icon.MailClosed}" />
+                <TextBlock Text="{loc:Str ChatHover_MarkUnread}" />
+              </StackPanel>
+            </Button>
+            <Button x:Name="ChatHoverNewWindowAction" Classes="subtle chat-hover-action"
+                    IsVisible="{Binding ShowsNewWindow}" Command="{Binding OpenInNewWindowCommand}"
+                    AutomationProperties.Name="{loc:Str Menu_OpenInNewWindow}">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <PathIcon Data="{StaticResource Icon.Window}" />
+                <TextBlock Text="{loc:Str ChatHover_NewWindow}" />
+              </StackPanel>
+            </Button>
+          </WrapPanel>
         </StackPanel>
       </Border>
+      </Panel>
     </Popup>
 
     <!-- ═══ Onboarding Overlay ═══ -->

@@ -8,6 +8,32 @@ namespace Lumi.Services;
 
 internal static class InteractiveResponseState
 {
+    /// <summary>
+    /// The title of the first form or pick a reply ends up asking the user for (a closed <c>form</c> or
+    /// <c>results</c> block), or null when it asks for nothing. Checklists, quizzes and calculators are
+    /// the user's to use or ignore, so they don't wait on anyone.
+    /// </summary>
+    public static string? FindInputTitle(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content) || !content.Contains("```", StringComparison.Ordinal))
+            return null;
+        foreach (var block in MarkdownParser.Parse(MarkdownParser.NormalizeLineEndings(content)))
+        {
+            if (block.Kind != MdBlockKind.Interactive || !block.IsClosed || block.Language is not ("form" or "results"))
+                continue;
+            try
+            {
+                var title = InteractiveDefinition.Parse(block.Language, block.Content).Title;
+                return string.IsNullOrWhiteSpace(title) ? block.Language : title;
+            }
+            catch (Exception error) when (error is FormatException or JsonException)
+            {
+                // A block the transcript can't show asks for nothing.
+            }
+        }
+        return null;
+    }
+
     public static InteractiveDefinition FindDefinition(ChatMessage message, string blockId)
     {
         if (message.ToolName == "ask_input" && message.InputKind is { } kind && message.InputDefinition is { } input)

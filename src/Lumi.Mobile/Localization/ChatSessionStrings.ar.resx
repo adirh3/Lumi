@@ -699,6 +699,7 @@
   <data name="GitReadOnlyHelp" xml:space="preserve">
     <value>راجع الفروقات هنا. يبقى مستودعك دون تغيير.</value>
   </data>
+  <data name="WaitingForYouSuffix" xml:space="preserve"><value>، بانتظارك</value></data>
   <data name="RunningSuffix" xml:space="preserve">
     <value>، قيد التشغيل</value>
   </data>

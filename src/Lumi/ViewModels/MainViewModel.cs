@@ -1803,7 +1803,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         else if (e.PropertyName is nameof(Chat.HasUnreadMessages) or nameof(Chat.Title))
             RefreshUnreadState();
         else if (e.PropertyName is not (nameof(Chat.IsSessionActive)
-            or nameof(Chat.IsPaused) or nameof(Chat.IsPausePending)))
+            or nameof(Chat.IsPaused) or nameof(Chat.IsPausePending)
+            // What a chat waits on the user for shows on paired phones' chat lists too.
+            or nameof(Chat.IsAwaitingInput) or nameof(Chat.IsAwaitingApproval) or nameof(Chat.ReplyAwaitsInput)))
             return;
 
         RefreshChatPauseCommands();
