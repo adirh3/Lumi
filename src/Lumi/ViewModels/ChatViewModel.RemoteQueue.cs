@@ -25,8 +25,9 @@ public partial class ChatViewModel
     /// Adds a phone message to the queue without consuming the desktop draft, and saves the queue with it
     /// before it counts as queued, as Add to queue does here. A strategy the phone chose from the chat's
     /// draft goes with the message and leaves the draft, as a phone send does. Returns why it wasn't
-    /// queued, or null. If the save fails the message leaves the queue again, so the phone keeps it, with
-    /// its files and strategy, instead of the PC holding it where a restart would lose it.
+    /// queued, or null. Nothing sends the message before its save settles (see <see cref="BeginQueueChange"/>).
+    /// If the save fails it comes back out, so the phone keeps it, with its files and strategy, instead of the
+    /// PC holding it where a restart would lose it.
     /// </summary>
     internal async Task<string?> QueueExternalMessageAsync(
         Chat chat,
@@ -48,17 +49,40 @@ public partial class ChatViewModel
         waiting.Add(message);
         PersistWaitingSends(chat);
         SyncQueuedSends();
-        // A failed save takes it back out, unless the PC moved it on meanwhile (Steer now, Pause), which keeps it.
-        if (!await SaveQueueAsync(chat, showUnsaved: false) && RemoveWaitingSend(chat.Id, message))
+        BeginQueueChange(chat.Id);
+        try
         {
-            PersistWaitingSends(chat);
-            SyncQueuedSends();
-            return Loc.Get("Remote_QueuedMessageNotSaved");
+            if (!await SaveQueueAsync(chat, showUnsaved: false) && TakeBackUnsavedExternalSend(chat, message))
+                return Loc.Get("Remote_QueuedMessageNotSaved");
+        }
+        finally
+        {
+            EndQueueChange(chat.Id);
         }
 
         if (runOptions != ChatRunOptions.None && chat.DraftRunOptions == runOptions)
             SetPersistedDraftRunOptions(chat, ChatRunOptions.None);
         return null;
+    }
+
+    /// <summary>
+    /// Takes back a phone message whose save failed, from wherever it is by now: the queue, or the transcript, where
+    /// a Pause during the save held it, with a save of its own that may not land either. False when the PC moved it
+    /// on itself meanwhile (Edit or Remove here), which saves before it counts.
+    /// </summary>
+    private bool TakeBackUnsavedExternalSend(Chat chat, ChatMessage message)
+    {
+        if (RemoveWaitingSend(chat.Id, message))
+            PersistWaitingSends(chat);
+        else if (IsQueuedBusySend(chat.Id, message))
+            RemoveQueuedBusySend(chat.Id, message);
+        else
+            return false;
+
+        // In case another save of the chat that did hold it landed meanwhile, the next one writes it out again.
+        QueueSaveChat(chat, saveIndex: false);
+        SyncQueuedSends();
+        return true;
     }
 
     /// <summary>The queued message with this id, while it still waits here.</summary>

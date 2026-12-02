@@ -50,8 +50,8 @@ public partial class ChatViewModel
     // transcript when it is sent, as the next turn.
     private readonly Dictionary<Guid, List<ChatMessage>> _waitingSends = new();
 
-    // Chats with a queue change whose save hasn't settled (an Edit, a Remove, a Steer now's handoff): the drain doesn't
-    // pass them until it does (see BeginQueueChange).
+    // Chats with a queue change whose save hasn't settled (an Edit, a Remove, a handoff, a message from the phone):
+    // neither the drain nor the turn-start flush passes them until it does (see BeginQueueChange).
     private readonly Dictionary<Guid, int> _unsettledQueueChanges = new();
 
     // Why a chat's queue couldn't be saved, shown in the queue until a save succeeds or the queue empties.
@@ -218,8 +218,13 @@ public partial class ChatViewModel
     [RelayCommand]
     private async Task RetryQueueSave()
     {
-        if (CurrentChat is { } chat)
-            await SaveQueueAsync(chat);
+        if (CurrentChat is not { } chat)
+            return;
+
+        // The queue as shown, not the chat's last copy of it: turning Auto-Save Chats off forgets that copy
+        // (DataStore.ForgetQueuedSends), and turning it on again writes nothing until the queue changes.
+        PersistWaitingSends(chat);
+        await SaveQueueAsync(chat);
     }
 
     /// <summary>
@@ -478,8 +483,8 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Marks a change to the chat's queue whose save hasn't settled: until <see cref="EndQueueChange"/>, the drain
-    /// doesn't pass the chat, so nothing overtakes the change or goes out before it is saved.
+    /// Marks a change to the chat's queue whose save hasn't settled: until <see cref="EndQueueChange"/>, neither the
+    /// drain nor the turn-start flush passes the chat, so nothing overtakes the change or goes out before it is saved.
     /// </summary>
     private void BeginQueueChange(Guid chatId)
         => _unsettledQueueChanges[chatId] = _unsettledQueueChanges.GetValueOrDefault(chatId) + 1;
@@ -525,8 +530,9 @@ public partial class ChatViewModel
         // In a paused chat it goes first once the chat resumes, held as Pause holds sends.
         message.IsPendingPausedSend = chat.IsPaused;
         EnterTranscript(chat, message, save: false);
-        // First in line from here, before its move is saved: the drain waits for the save, so a reply ending meanwhile
-        // can't send the next message ahead of it, and a Pause meanwhile holds it with the rest, ahead of them.
+        // First in line from here, before its move is saved: the drain and the turn-start flush wait for the save, so
+        // neither a reply ending nor a step starting meanwhile sends it, or the next message, before then, and a Pause
+        // meanwhile holds it with the rest, ahead of them.
         if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
             _queuedBusySendPrompts[chat.Id] = deferred = [];
         deferred.Insert(0, message);

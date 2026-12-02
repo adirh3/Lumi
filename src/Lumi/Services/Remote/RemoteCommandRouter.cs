@@ -929,7 +929,8 @@ internal sealed class RemoteCommandRouter
             .FirstOrDefault(surface => surface.FindWaitingSend(chatId, messageId) is not null);
 
     /// <summary>
-    /// A phone's queue request already queued its message: it still waits in a window, or it has
+    /// A phone's queue request already queued its message: it still waits in a window, or in the queue saved
+    /// with the chat (after a restart, until a window opens the chat and brings that queue back), or it has
     /// been sent since and is in the chat's live tail.
     /// </summary>
     private bool HoldsQueuedRequest(Chat chat, string requestId) =>
@@ -937,6 +938,7 @@ internal sealed class RemoteCommandRouter
             .SnapshotSurfaces()
             .Any(surface => surface.GetWaitingSends(chat.Id)
                 .Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal)))
+        || chat.QueuedSends?.Exists(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal)) == true
         || chat.Messages.Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal));
 
     /// <summary>
@@ -955,6 +957,14 @@ internal sealed class RemoteCommandRouter
         if (FindQueuedMessageHolder(chat.Id, messageId) is { } holder)
         {
             return await holder.RemoveWaitingSendByIdAsync(chat, messageId).ConfigureAwait(true)
+                ? Success(Loc.Remote_QueuedMessageRemoved, chat.Id)
+                : Fail(Loc.Get("Chat_QueueSaveFailed"), chat.Id);
+        }
+
+        // After a restart, until a window opens the chat, its queue is only what was saved with it.
+        if (chat.QueuedSends?.Exists(queued => queued.Id == messageId) == true)
+        {
+            return await _dataStore.RemoveSavedQueuedSendAsync(chat, messageId).ConfigureAwait(true)
                 ? Success(Loc.Remote_QueuedMessageRemoved, chat.Id)
                 : Fail(Loc.Get("Chat_QueueSaveFailed"), chat.Id);
         }

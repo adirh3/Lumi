@@ -694,8 +694,10 @@ public partial class ChatViewModel
             return;
 
         // One at a time rather than emptying the list up front, so a send arriving mid-flush lines up
-        // behind these instead of overtaking them.
-        while (TryDequeueBusySend(chatId, out var message))
+        // behind these instead of overtaking them. As for the drain, a change to the queue still being saved
+        // (a handoff, an Edit, a Remove, a message from the phone) settles first, checked before each one: nothing
+        // it moves is sent before its save, and what is left waits for the next step or the reply's end.
+        while (!_unsettledQueueChanges.ContainsKey(chatId) && TryDequeueBusySend(chatId, out var message))
         {
             if (CurrentChat is not { } chat || chat.Id != chatId || message.RunOptions != ChatRunOptions.None)
             {

@@ -521,6 +521,34 @@ public partial class DataStore
             ObserveFailure(_chatStore.ForgetQueuedSendsAsync(), "Forgetting saved queues");
     }
 
+    /// <summary>
+    /// Takes a message out of the queue saved with a chat that no window has brought its queue back into yet (after
+    /// a restart, until the chat is opened), and saves the chat without it. False if that save fails, which leaves
+    /// the saved queue as it was, so the message is still there after a restart.
+    /// </summary>
+    internal async Task<bool> RemoveSavedQueuedSendAsync(Chat chat, Guid messageId)
+    {
+        if (chat.QueuedSends is not { } saved || !saved.Exists(message => message.Id == messageId))
+            return true;
+
+        var kept = saved.Where(message => message.Id != messageId).ToList() is { Count: > 0 } rest ? rest : null;
+        chat.QueuedSends = kept;
+        MarkChatChanged(chat);
+        try
+        {
+            await SaveChatAsync(chat);
+            return true;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Trace.TraceWarning($"[Queue] Saving the queue of {chat.Id} without a removed message failed: {error}");
+            // Unless something changed the queue meanwhile, it is as saved again.
+            if (ReferenceEquals(chat.QueuedSends, kept))
+                chat.QueuedSends = saved;
+            return false;
+        }
+    }
+
     /// <summary>Assistant messages with text in the whole chat: its stored history and its live tail.</summary>
     internal int CountAnsweredAssistantMessages(Chat chat)
         => HistoryCountsOf(chat).AnsweredAssistantMessages

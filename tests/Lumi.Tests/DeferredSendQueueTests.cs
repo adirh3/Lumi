@@ -4676,6 +4676,314 @@ public sealed partial class DeferredSendQueueTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStepStartingWhileSteerNowsMoveIsSaved_SendsNothingBeforeTheMoveCommits(bool saveFails)
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-flush-barrier", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                var chat = new Chat { Title = "Steer now" };
+                using var store = new ChatStore(database);
+                using var host = DeferredSendHost.Create(chat, OpenQueueDataStore(store));
+                using var rpc = new AbortRpc();
+                host.AttachSession(rpc, subscribe: true);
+                host.MarkRuntimeBusy(turnInProgress: true);
+                foreach (var prompt in new[] { "first", "second" })
+                {
+                    host.ViewModel.PromptText = prompt;
+                    await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                }
+                await store.Writer.WhenAllSettled();
+
+                var failing = saveFails ? FailChatSaves(database) : null;
+                try
+                {
+                    // Steer now on "first" while the writer is busy, so its move out of the queue isn't saved yet...
+                    var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                    Task steering;
+                    try
+                    {
+                        steering = host.ViewModel.QueuedSends[0].SteerNowCommand.ExecuteAsync(null);
+
+                        // ...when the reply's next step starts: the turn-start flush sends nothing before that save lands.
+                        rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "next-step" } });
+                        Dispatcher.UIThread.RunJobs();
+                        Assert.NotSame(rpc.SendReceived.Task,
+                            await Task.WhenAny(rpc.SendReceived.Task, Task.Delay(TimeSpan.FromMilliseconds(500))));
+                        Assert.Equal(0, rpc.SendCount);
+                    }
+                    finally
+                    {
+                        writer.TrySetResult();
+                    }
+
+                    await busy;
+                    await steering;
+                }
+                finally
+                {
+                    failing?.Dispose();
+                }
+
+                if (saveFails)
+                {
+                    // Its move couldn't be saved, so it is back in its place, and Copilot never had it.
+                    Assert.Equal(0, rpc.SendCount);
+                    Assert.Equal(["first", "second"], host.ViewModel.QueuedSends.Select(item => item.Text));
+                    Assert.DoesNotContain(chat.Messages, message => message.Content == "first");
+                }
+                else
+                {
+                    // Saved, it is steered in once, and "second" still waits for the reply.
+                    await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    Assert.Equal(1, rpc.SendCount);
+                    Assert.Contains("first", rpc.SentMessages[0].GetProperty("prompt").GetString());
+                    Assert.Equal(["second"], host.ViewModel.QueuedSends.Select(item => item.Text));
+                }
+                await store.Writer.WhenAllSettled();
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task TryAgain_SavesTheQueueAsShown_EvenAfterAutoSaveWasTurnedOffAndOnMeanwhile()
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-retry-toggle", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                using var store = new ChatStore(database);
+                var data = OpenQueueDataStore(store);
+                var chat = new Chat { Title = "Unsaved" };
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                using var host = DeferredSendHost.Create(chat, data);
+                using var settings = new SettingsViewModel(data, TestCopilot.Shared, new BrowserService(), new UpdateService());
+                await data.SaveChatAsync(chat);
+                host.MarkRuntimeBusy(turnInProgress: true);
+                await store.Writer.WhenAllSettled();
+
+                using (FailChatSaves(database))
+                {
+                    host.ViewModel.PromptText = "keep me";
+                    await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                    Assert.True(host.ViewModel.CanRetryQueueSave);
+
+                    // Off and on again forgets the chat's copy of its queue; the queue on screen stays, still unsaved.
+                    settings.AutoSaveChats = false;
+                    settings.AutoSaveChats = true;
+                    await store.Writer.WhenAllSettled();
+                    Assert.Null(chat.QueuedSends);
+                    Assert.True(host.ViewModel.CanRetryQueueSave);
+                }
+
+                // With writes back, Try again saves the queue as shown: the warning goes because the queue is on disk.
+                await host.ViewModel.RetryQueueSaveCommand.ExecuteAsync(null);
+                Assert.False(host.ViewModel.HasQueueError);
+                Assert.False(host.ViewModel.CanRetryQueueSave);
+                await store.Writer.WhenAllSettled();
+                Assert.Equal(["keep me"], ReadStoredQueue(database));
+                Assert.Equal(["keep me"], host.ViewModel.QueuedSends.Select(item => item.Text));
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PhoneRetriesAfterARestart_FindTheSavedQueueBeforeAnyWindowBringsItBack()
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-phone-retry-restart", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                Guid chatId, removedId, keptId;
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var chat = new Chat { Title = "Queued from the phone" };
+                    chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi was answering" });
+                    var removed = new ChatMessage { Role = "user", Content = "remove me", Author = "Lumi Mobile", RemoteRequestId = "phone-remove" };
+                    var kept = new ChatMessage { Role = "user", Content = "keep me", Author = "Lumi Mobile", RemoteRequestId = "phone-keep" };
+                    chat.QueuedSends = [removed, kept];
+                    data.Data.Chats.Add(chat);
+                    await data.SaveChatAsync(chat);
+                    await store.Writer.WhenAllSettled();
+                    (chatId, removedId, keptId) = (chat.Id, removed.Id, kept.Id);
+                }
+
+                // Lumi restarts, and the phone asks again, as after lost answers, before any window opens the chat.
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var chat = Assert.Single(data.Data.Chats);
+                    var elsewhere = new Chat { Title = "Open on the PC" };
+                    data.Data.Chats.Add(elsewhere);
+                    using var main = new MainViewModel(data, TestCopilot.Shared, new UpdateService(),
+                        startBackgroundJobs: false, initializeCopilotOnStartup: false);
+                    main.ChatVM.CurrentChat = elsewhere;
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    Assert.Empty(main.ChatVM.GetWaitingSends(chatId));
+                    var router = new RemoteCommandRouter(data, main);
+                    Task<RemoteCommandResult> RemoveAsync() => router.ExecuteAsync(
+                        new RemoteCommand(RemoteProtocol.Actions.RemoveQueuedMessage)
+                            .With("chatId", chatId.ToString())
+                            .With("messageId", removedId.ToString()),
+                        CancellationToken.None);
+
+                    // An enqueue whose message is saved is acknowledged, not queued again or refused as paused.
+                    var retried = await router.ExecuteAsync(
+                        new RemoteCommand(RemoteProtocol.Actions.QueueMessage) { RequestId = "phone-keep" }
+                            .With("chatId", chatId.ToString())
+                            .With("message", "keep me"),
+                        CancellationToken.None);
+                    Assert.True(retried.Ok, retried.Error);
+                    Assert.Equal(Loc.Remote_MessageAlreadyAccepted, retried.Message);
+                    Assert.Same(elsewhere, main.ChatVM.CurrentChat);
+                    Assert.False(chat.IsPaused);
+
+                    // A removal isn't confirmed while the message is still saved, so an unfinished Edit keeps its copy...
+                    using (FailChatSaves(database))
+                    {
+                        var notRemoved = await RemoveAsync();
+                        Assert.False(notRemoved.Ok);
+                        Assert.False(notRemoved.QueuedMessageSent);
+                        Assert.Equal(Loc.Get("Chat_QueueSaveFailed"), notRemoved.Error);
+                        await store.Writer.WhenAllSettled();
+                    }
+                    Assert.Equal(["remove me", "keep me"], ReadStoredQueue(database));
+                    Assert.Equal([removedId, keptId], chat.QueuedSends!.Select(message => message.Id));
+
+                    // ...and is once the saved queue is saved without it.
+                    var removedNow = await RemoveAsync();
+                    Assert.True(removedNow.Ok, removedNow.Error);
+                    Assert.Equal(Loc.Remote_QueuedMessageRemoved, removedNow.Message);
+                    Assert.Equal(["keep me"], ReadStoredQueue(database));
+                    await store.Writer.WhenAllSettled();
+                }
+
+                // Opened after another restart, the chat comes back paused with only the message left.
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var reopened = data.Data.Chats.Single(candidate => candidate.Id == chatId);
+                    await data.LoadChatMessagesAsync(reopened);
+                    using var host = DeferredSendHost.Create(reopened, data);
+                    using var rpc = new AbortRpc();
+                    host.AttachSession(rpc);
+                    await host.ViewModel.LoadChatAsync(reopened);
+                    Assert.True(reopened.IsPaused);
+                    Assert.Equal([keptId], host.ViewModel.QueuedSends.Select(item => item.Message.Id));
+                    Assert.Equal(0, rpc.SendCount);
+                }
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APhoneMessageMovedOnWhileNeitherSaveLands_IsTurnedDown_AndNotKeptHere(bool replyEnds)
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-phone-moved", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                var chat = new Chat { Title = "Moved on meanwhile" };
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                using var store = new ChatStore(database);
+                using var host = DeferredSendHost.Create(chat, OpenQueueDataStore(store));
+                using var rpc = new AbortRpc();
+                host.AttachSession(rpc);
+                host.MarkRuntimeBusy(turnInProgress: true);
+                await host.DataStore.SaveChatAsync(chat);
+                await store.Writer.WhenAllSettled();
+
+                string? answer;
+                using (FailChatSaves(database))
+                {
+                    // The phone's message is being saved, behind a busy writer, when the PC pauses, which holds it in
+                    // the transcript with a save of its own, or when the reply ends, so the queue would go on. Neither
+                    // save lands.
+                    var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                    Task<string?> queueing;
+                    var drain = Task.CompletedTask;
+                    try
+                    {
+                        queueing = host.ViewModel.QueueExternalMessageAsync(chat, "from the phone", "Lumi Mobile", "phone-1");
+                        Assert.False(queueing.IsCompleted);
+                        if (replyEnds)
+                        {
+                            host.MarkRuntimeTerminal();
+                            host.ApplyDisplayedRuntimeState();
+                            drain = host.DrainAsync();
+                        }
+                        else
+                        {
+                            host.ViewModel.SetChatPaused(chat, true);
+                            Assert.Contains(chat.Messages, message => message.Content == "from the phone");
+                        }
+                    }
+                    finally
+                    {
+                        writer.TrySetResult();
+                    }
+
+                    await busy;
+                    answer = await queueing;
+                    await drain;
+                    await store.Writer.WhenAllSettled();
+                }
+
+                // Turned down, so the phone keeps it, and the PC keeps no copy of it, queued or held, nor sent it.
+                Assert.Equal(Loc.Get("Remote_QueuedMessageNotSaved"), answer);
+                Assert.Equal(!replyEnds, chat.IsPaused);
+                Assert.Empty(host.ViewModel.QueuedSends);
+                Assert.DoesNotContain("from the phone", host.QueuedPrompts());
+                Assert.DoesNotContain(chat.Messages, message => message.Content == "from the phone");
+                Assert.Empty(ReadStoredQueue(database));
+                Assert.DoesNotContain(await host.DataStore.ReadChatMessagesAsync(chat), message => message.Content == "from the phone");
+                Assert.Equal(0, rpc.SendCount);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static Task PersistChatRowsAsync(DataStore data, Chat chat)
         => (Task)typeof(DataStore)
             .GetMethod("PersistChatRowsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
