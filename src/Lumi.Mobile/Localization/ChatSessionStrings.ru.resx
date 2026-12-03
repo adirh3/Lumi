@@ -1,5 +1,11 @@
 <?xml version='1.0' encoding='utf-8'?>
 <root>
+  <data name="ChooseShareConversation" xml:space="preserve"><value>Выберите беседу</value></data>
+  <data name="ShareFilesToConversation" xml:space="preserve"><value>Файлы: {0}. Добавьте или измените текст перед отправкой.</value></data>
+  <data name="ShareTextToConversation" xml:space="preserve"><value>Текст из другого приложения. Измените его перед отправкой.</value></data>
+  <data name="SharedFileFailed" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="SharedFileName" xml:space="preserve"><value>Файл из другого приложения</value></data>
+  <data name="ReceiveShareFailed" xml:space="preserve"><value>Не удалось открыть содержимое. Попробуйте поделиться им ещё раз из другого приложения.</value></data>
   <data name="SendNow" xml:space="preserve"><value>Отправить сейчас</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>В очереди</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>Отправится после завершения этого ответа</value></data>

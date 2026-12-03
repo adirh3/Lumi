@@ -1189,6 +1189,14 @@ setup code to download the APK matching your desktop release. Install it, return
 the setup page, and tap **Open Lumi**. If the app is not installed, **Open Lumi**
 falls back to the official APK download, never an app-store listing.
 
+From another Android app, choose **Share > Lumi** to bring one or more files, a link,
+or text into Lumi. Choose an existing conversation from the list (or search for it),
+or start a new one. The shared content is added to that conversation's draft without
+replacing text or files already there. Edit or add your message, check the attachments,
+then tap **Send** yourself: sharing never sends a message automatically. **Cancel** in
+the conversation list discards a share before choosing its destination. Pair with your
+PC first if needed; file uploads use the same 64 MB per-file limit as the file picker.
+
 Announced files appear as file chips at the end of the reply that closes their turn (on
 their own when a turn has no closing reply), without changing transcript paging or download permissions.
 Inline screenshots are also available when that exact raster-image file was successfully

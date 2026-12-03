@@ -369,9 +369,9 @@ public sealed partial class MobileShellViewModel :
         };
         IsSidebarCollapsed = _settings.IsSidebarCollapsed;
 
-        ChatList.ChatActivated += OnChatActivated;
+        ChatList.ChatActivated += OnConversationPicked;
         ChatList.ChatRemoved += OnChatRemoved;
-        SearchChatList.ChatActivated += OnChatActivated;
+        SearchChatList.ChatActivated += OnConversationPicked;
         Client.StreamFrameReceived += OnFrameReceived;
         Client.StateChanged += OnClientStateChanged;
 
@@ -1587,6 +1587,8 @@ public sealed partial class MobileShellViewModel :
         try
         {
             ShowHome();
+            if (HasPendingShare && IsPaired)
+                IsNavigationOpen = true;
             // A docked list is in view without the drawer opening; the snapshot brings its chats.
             FollowChatListVisibility();
         }
@@ -2435,7 +2437,7 @@ public sealed partial class MobileShellViewModel :
         await _store.SavePairingAsync(_settings);
 
         HostName = hostName;
-        _canAdoptDesktopActiveChat = true;
+        _canAdoptDesktopActiveChat = !HasPendingShare;
         IsPaired = true;
 
         // A newly paired phone opens on the PC's chats, the app's home.

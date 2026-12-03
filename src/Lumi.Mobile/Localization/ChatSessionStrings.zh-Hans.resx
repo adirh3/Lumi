@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
+  <data name="ChooseShareConversation" xml:space="preserve"><value>选择对话</value></data>
+  <data name="ShareFilesToConversation" xml:space="preserve"><value>文件：{0}。发送前可添加或编辑文本。</value></data>
+  <data name="ShareTextToConversation" xml:space="preserve"><value>共享的文本。发送前可编辑。</value></data>
+  <data name="SharedFileFailed" xml:space="preserve"><value>{0}：{1}</value></data>
+  <data name="SharedFileName" xml:space="preserve"><value>共享的文件</value></data>
+  <data name="ReceiveShareFailed" xml:space="preserve"><value>无法打开共享内容。请尝试从其他应用重新共享。</value></data>
   <data name="SendNow" xml:space="preserve"><value>立即发送</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>已排队</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>此回复结束后发送</value></data>

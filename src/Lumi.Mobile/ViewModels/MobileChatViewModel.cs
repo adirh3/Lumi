@@ -522,6 +522,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         var hostGeneration = Volatile.Read(ref _hostGeneration);
         var surface = CurrentSurface;
+        _attachmentUploads.Add((hostGeneration, surface));
         _uploadsInFlight++;
         IsUploading = true;
         try
@@ -552,8 +553,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         finally
         {
+            _attachmentUploads.Remove((hostGeneration, surface));
             if (IsCurrentHost(hostGeneration) && IsCurrentSurface(surface))
-                IsUploading = false;
+                IsUploading = HasAttachmentUpload;
             _uploadsInFlight--;
             OnPropertyChanged(nameof(HasUnsentWork));
         }
@@ -2360,7 +2362,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             SupportsQueuedSends = false;
             QueuedMessages.Clear();
             SyncQueuedMessages(null);
-            IsUploading = false;
+            IsUploading = HasAttachmentUpload;
             _revision = -1;
             _transcriptVersion = null;
             _pendingEchoBaselineRevision = null;
