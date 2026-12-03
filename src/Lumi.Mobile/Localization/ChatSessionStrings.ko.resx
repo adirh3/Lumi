@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
+  <data name="ChooseShareConversation" xml:space="preserve"><value>대화 선택</value></data>
+  <data name="ShareFilesToConversation" xml:space="preserve"><value>파일: {0}개. 보내기 전에 텍스트를 추가하거나 편집하세요.</value></data>
+  <data name="ShareTextToConversation" xml:space="preserve"><value>공유된 텍스트입니다. 보내기 전에 편집하세요.</value></data>
+  <data name="SharedFileFailed" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="SharedFileName" xml:space="preserve"><value>공유 파일</value></data>
+  <data name="ReceiveShareFailed" xml:space="preserve"><value>공유된 콘텐츠를 열 수 없습니다. 다른 앱에서 다시 공유해 보세요.</value></data>
   <data name="SendNow" xml:space="preserve"><value>지금 보내기</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>대기열</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>이 응답이 끝나면 보내요</value></data>

@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
+  <data name="ChooseShareConversation" xml:space="preserve"><value>בחירת שיחה</value></data>
+  <data name="ShareFilesToConversation" xml:space="preserve"><value>קבצים: {0}. אפשר להוסיף או לערוך טקסט לפני השליחה.</value></data>
+  <data name="ShareTextToConversation" xml:space="preserve"><value>טקסט ששותף. אפשר לערוך אותו לפני השליחה.</value></data>
+  <data name="SharedFileFailed" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="SharedFileName" xml:space="preserve"><value>קובץ ששותף</value></data>
+  <data name="ReceiveShareFailed" xml:space="preserve"><value>לא ניתן לפתוח את התוכן ששותף. יש לנסות לשתף אותו שוב מהאפליקציה האחרת.</value></data>
   <data name="SendNow" xml:space="preserve"><value>שלח עכשיו</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>בתור</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>יישלח כשהתשובה הזאת תסתיים</value></data>

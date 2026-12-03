@@ -319,6 +319,7 @@
     "Lumi.Mobile.Tests.ConnectAddressTrustTests.LoopbackDoesNotRequireConfirmation",
     "Lumi.Mobile.Tests.ConnectAddressTrustTests.PairingCodeKeepsSixAsciiDigitsAndOnlyThenEnablesSubmit",
     "Lumi.Mobile.Tests.ConnectAddressTrustTests.TailscaleAddressesDoNotRequireTheLanTrustToggle",
+    "Lumi.Mobile.Tests.MobileSharingTests.AndroidShareUsesTheChosenConversationAndWaitsForExplicitSend",
     "Lumi.Mobile.Tests.RemoteClientEndToEndTests.AttachFailingMidUpload_ReportsInsteadOfThrowing",
     "Lumi.Mobile.Tests.RemoteClientEndToEndTests.AttachTooLarge_IsRefusedBeforeEncoding",
     "Lumi.Mobile.Tests.RemoteClientEndToEndTests.AttachedFile_UploadsOnPickAndIsNamedInTheMessage",
