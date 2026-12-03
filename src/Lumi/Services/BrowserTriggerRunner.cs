@@ -206,11 +206,17 @@ internal sealed class BrowserTriggerRunner : IDisposable
                         const AsyncFunction = (async function () {}).constructor;
                         let run;
                         if (/^(?:[\s(]|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*async\b/.test(source)) {
-                            try {
-                                const expression = source.replace(/;+(?=(?:\s|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*$)/, "");
-                                run = new AsyncFunction("state", "return (\n" + expression + "\n)(state);");
-                            } catch (error) {
-                                if (!(error instanceof SyntaxError)) throw error;
+                            const compileExpression = text => {
+                                try {
+                                    return new AsyncFunction("state", "return (\n" + text + "\n)(state);");
+                                } catch (error) {
+                                    if (!(error instanceof SyntaxError)) throw error;
+                                }
+                            };
+                            run = compileExpression(source);
+                            if (!run) {
+                                const expression = source.replace(/;+(?=(?:\s|\/\/[^\r\n]*|\/\*(?:[^*]|\*(?!\/))*\*\/)*$)/, "");
+                                if (expression !== source) run = compileExpression(expression);
                             }
                         }
                         // Only compilation can fall back to body syntax. Never execute the probe twice.

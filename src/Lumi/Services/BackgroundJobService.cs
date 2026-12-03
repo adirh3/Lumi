@@ -637,13 +637,15 @@ public sealed class BackgroundJobService : IDisposable
             && _dataStore.Data.Chats.Any(chat => chat.Id == sourceChatId);
     }
 
-    private bool IsJobStillRunnable(BackgroundJob job, long? configurationVersion = null)
+    private bool IsJobStillRunnable(BackgroundJob job, string triggerType, long? configurationVersion, Guid? targetChatId)
     {
         if (!_dataStore.SnapshotBackgroundJobs().Any(candidate => ReferenceEquals(candidate, job)))
             return false;
 
         lock (job.SyncRoot)
             return (configurationVersion is null || job.ConfigurationVersion == configurationVersion)
+                && job.TriggerType == triggerType
+                && (targetChatId is null || job.ChatId == targetChatId)
                 && job.IsEnabled && JobHasValidChat(job);
     }
 
@@ -744,9 +746,10 @@ public sealed class BackgroundJobService : IDisposable
     {
         triggerType ??= job.TriggerType;
         var configurationVersion = chatEventDelivery?.ConfigurationVersion ?? browserRun?.ConfigurationVersion;
-        bool StillRunnable() => chatEventDelivery is not null
+        var capturedInvocation = chatEventDelivery?.InvocationJob ?? browserRun?.InvocationJob;
+        bool StillRunnable(Guid? targetChatId = null) => chatEventDelivery is not null
             ? IsChatEventDeliveryStillRunnable(chatEventDelivery)
-            : IsJobStillRunnable(job, configurationVersion) && job.TriggerType == triggerType;
+            : IsJobStillRunnable(job, triggerType, configurationVersion, targetChatId);
         void Complete(string status, string summary, bool pause = false) =>
             CompleteRun(job, status, summary, DateTimeOffset.Now, triggerType, configurationVersion, pause);
         void SkipChanged() => Complete(BackgroundJobRunStatuses.Skipped, Loc.Jobs_ChangedBeforeInvocation);
@@ -773,7 +776,7 @@ public sealed class BackgroundJobService : IDisposable
                 }
 
                 var state = DataStore.ReadBrowserJobState(job.Id, browserRun.Probe.Url);
-                var result = await _browserTriggerRunner.RunAsync(browserRun.Probe, state, StillRunnable, ct);
+                var result = await _browserTriggerRunner.RunAsync(browserRun.Probe, state, () => StillRunnable(), ct);
                 lock (job.SyncRoot)
                 {
                     if (!StillRunnable())
@@ -823,33 +826,43 @@ public sealed class BackgroundJobService : IDisposable
                 return;
             }
 
-            BackgroundJob invocationJob;
-            lock (job.SyncRoot)
+            while (true)
             {
-                if (chatEventDelivery is null && !JobHasValidChat(job))
-                    throw new InvalidOperationException(Loc.Jobs_LinkedChatDeleted);
-                invocationJob = chatEventDelivery?.InvocationJob ?? browserRun?.InvocationJob ?? SnapshotInvocationJob(job);
-            }
+                Guid targetChatId;
+                lock (job.SyncRoot)
+                {
+                    if (chatEventDelivery is null && !JobHasValidChat(job))
+                        throw new InvalidOperationException(Loc.Jobs_LinkedChatDeleted);
+                    targetChatId = capturedInvocation?.ChatId ?? job.ChatId;
+                }
 
-            var targetChatId = invocationJob.ChatId;
-            var chatInvocationLock = GetChatInvocationLock(targetChatId);
-            await chatInvocationLock.WaitAsync(ct);
-            try
-            {
-                if (!await WaitForChatAvailableAsync(job, StillRunnable, targetChatId, ct))
+                bool CanDeliver() => StillRunnable(targetChatId);
+                var chatInvocationLock = GetChatInvocationLock(targetChatId);
+                await chatInvocationLock.WaitAsync(ct);
+                try
+                {
+                    if (await WaitForChatAvailableAsync(job, CanDeliver, targetChatId, ct))
+                    {
+                        BackgroundJob invocationJob;
+                        lock (job.SyncRoot)
+                            invocationJob = capturedInvocation ?? SnapshotInvocationJob(job);
+                        if (invocationJob.ChatId == targetChatId
+                            && await InvokeChatAsync(invocationJob, triggerContext, CanDeliver, ct))
+                            break;
+                    }
+                }
+                finally
+                {
+                    chatInvocationLock.Release();
+                }
+
+                // Time and shell wakes follow the latest linked chat. Browser and chat-event
+                // results belong to the configuration that produced them and must not be rerouted.
+                if (configurationVersion.HasValue || !StillRunnable())
                 {
                     SkipChanged();
                     return;
                 }
-                if (!await InvokeChatAsync(invocationJob, triggerContext, StillRunnable, configurationVersion.HasValue, ct))
-                {
-                    SkipChanged();
-                    return;
-                }
-            }
-            finally
-            {
-                chatInvocationLock.Release();
             }
 
             var summary = scriptResult is null
@@ -961,7 +974,6 @@ public sealed class BackgroundJobService : IDisposable
         BackgroundJob job,
         string triggerContext,
         Func<bool> stillRunnable,
-        bool validateBeforeSend,
         CancellationToken ct)
     {
         if (!stillRunnable())
@@ -987,18 +999,15 @@ public sealed class BackgroundJobService : IDisposable
                         return;
                     }
 
-                    Action? validateDelivery = validateBeforeSend
-                        ? () =>
-                        {
-                            if (!stillRunnable())
-                                throw new BackgroundJobDeliveryInvalidatedException();
-                        }
-                        : null;
                     await executor.SendBackgroundJobMessageAsync(
                         job,
                         triggerContext,
                         ct,
-                        validateDelivery);
+                        () =>
+                        {
+                            if (!stillRunnable())
+                                throw new BackgroundJobDeliveryInvalidatedException();
+                        });
                 }
                 finally
                 {

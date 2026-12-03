@@ -67,8 +67,10 @@ public sealed class BackgroundJobScriptTests
         }
     }
 
-    [Fact]
-    public async Task ScriptWake_WaitsForTheChatSelectedWhileTheScriptWasRunning()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScriptWake_FollowsTheCurrentChatWhileRunningOrWaiting(bool retargetWhileWaiting)
     {
         var original = new Chat { Title = "Original" };
         var destination = new Chat { Title = "Destination" };
@@ -82,6 +84,7 @@ public sealed class BackgroundJobScriptTests
         };
         var store = new DataStore(new AppData { Chats = [original, destination], BackgroundJobs = [job] });
         var checkedChats = new List<Guid>();
+        var checkingOriginal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Guid? wokenChat = null;
         using var service = new BackgroundJobService(store, new ChatEventHub(), (target, _, _) =>
         {
@@ -90,6 +93,11 @@ public sealed class BackgroundJobScriptTests
         }, isChatBusyOverride: chatId =>
         {
             checkedChats.Add(chatId);
+            if (retargetWhileWaiting && chatId == original.Id)
+            {
+                checkingOriginal.TrySetResult();
+                return true;
+            }
             return false;
         });
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -97,22 +105,33 @@ public sealed class BackgroundJobScriptTests
         {
             lock (job.SyncRoot)
             {
-                if (job.IsRunning && job.LastRunStatus == BackgroundJobRunStatuses.Watching)
-                {
-                    job.ChatId = destination.Id;
-                    job.MarkConfigurationChanged();
-                }
+                if (!retargetWhileWaiting && job.IsRunning && job.LastRunStatus == BackgroundJobRunStatuses.Watching)
+                    Retarget();
                 if (!job.IsRunning && job.LastRunAt is not null)
                     finished.TrySetResult();
             }
         };
 
         await service.RunDueJobsNowAsync();
+        if (retargetWhileWaiting)
+        {
+            await checkingOriginal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            lock (job.SyncRoot)
+                Retarget();
+        }
         await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal(BackgroundJobRunStatuses.Completed, job.LastRunStatus);
-        Assert.Equal(destination.Id, Assert.Single(checkedChats));
+        if (retargetWhileWaiting)
+            Assert.Equal(original.Id, checkedChats[0]);
+        Assert.Equal(destination.Id, checkedChats[^1]);
         Assert.Equal(destination.Id, wokenChat);
+
+        void Retarget()
+        {
+            job.ChatId = destination.Id;
+            job.MarkConfigurationChanged();
+        }
     }
 
     [Fact]
