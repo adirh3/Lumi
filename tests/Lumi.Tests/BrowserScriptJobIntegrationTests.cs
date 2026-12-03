@@ -134,7 +134,7 @@ public sealed class BrowserScriptJobIntegrationTests(NativeWindowTestSession ses
                     Assert.Equal("""{"cursor":1}""", DataStore.ReadBrowserJobState(job.Id, job.BrowserUrl));
                     Assert.Empty(wakes);
 
-                    job.ScriptContent = "async (state) => { state.n = 1; /* baseline */\n" + script + "\n} /* probe */";
+                    job.ScriptContent = "async (state) => { state.n = 1; /* baseline */ " + script + "\n} /* probe */";
                     await Tick();
                     Assert.Equal(BackgroundJobRunStatuses.Completed, job.LastRunStatus);
                     Assert.True(job.IsEnabled);
