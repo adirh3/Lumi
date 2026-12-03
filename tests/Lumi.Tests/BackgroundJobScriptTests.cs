@@ -68,6 +68,54 @@ public sealed class BackgroundJobScriptTests
     }
 
     [Fact]
+    public async Task ScriptWake_WaitsForTheChatSelectedWhileTheScriptWasRunning()
+    {
+        var original = new Chat { Title = "Original" };
+        var destination = new Chat { Title = "Destination" };
+        var job = new BackgroundJob
+        {
+            ChatId = original.Id,
+            Name = "Retargeted watcher",
+            TriggerType = BackgroundJobTriggerTypes.Script,
+            ScriptLanguage = BackgroundJobScriptLanguages.Command,
+            ScriptContent = "echo LUMI_INVOKE: ready"
+        };
+        var store = new DataStore(new AppData { Chats = [original, destination], BackgroundJobs = [job] });
+        var checkedChats = new List<Guid>();
+        Guid? wokenChat = null;
+        using var service = new BackgroundJobService(store, new ChatEventHub(), (target, _, _) =>
+        {
+            wokenChat = target.ChatId;
+            return Task.CompletedTask;
+        }, isChatBusyOverride: chatId =>
+        {
+            checkedChats.Add(chatId);
+            return false;
+        });
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.JobsChanged += () =>
+        {
+            lock (job.SyncRoot)
+            {
+                if (job.IsRunning && job.LastRunStatus == BackgroundJobRunStatuses.Watching)
+                {
+                    job.ChatId = destination.Id;
+                    job.MarkConfigurationChanged();
+                }
+                if (!job.IsRunning && job.LastRunAt is not null)
+                    finished.TrySetResult();
+            }
+        };
+
+        await service.RunDueJobsNowAsync();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(BackgroundJobRunStatuses.Completed, job.LastRunStatus);
+        Assert.Equal(destination.Id, Assert.Single(checkedChats));
+        Assert.Equal(destination.Id, wokenChat);
+    }
+
+    [Fact]
     public async Task RunScriptTriggerAsync_ProgressSaveFailure_TerminatesProcess()
     {
         var store = new DataStore(new AppData());

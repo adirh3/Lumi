@@ -2054,12 +2054,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task OpenJobTargetInBrowserAsync(Guid chatId, string url)
     {
-        if (!await OpenChatByIdAsync(chatId) || ChatVM.CurrentChat?.Id != chatId)
+        if (!await OpenChatByIdAsync(chatId) || !_chatSurfaceRegistry.TryGetOwner(chatId, out var surface))
             throw new InvalidOperationException(Loc.Get("Jobs_LinkedChatMissing"));
 
-        var browser = ChatVM.GetOrCreateBrowserService(chatId);
-        ChatVM.HasUsedBrowser = true;
-        ChatVM.RequestShowBrowser();
+        var browser = surface.GetOrCreateBrowserService(chatId);
+        surface.HasUsedBrowser = true;
+        surface.RequestShowBrowser();
         await browser.ManageTabsAsync("new", url: url);
     }
 

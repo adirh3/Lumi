@@ -246,6 +246,9 @@ public static class BackgroundJobSchedule
 
     private static DateTimeOffset? ComputeOnceRun(BackgroundJob job, DateTimeOffset now)
     {
+        if (job.IsBrowserScriptTriggered && job.LastRunStatus == BackgroundJobRunStatuses.AuthRequired)
+            return job.RunAt is { } retryAt && retryAt > now ? retryAt : now;
+
         if (job.RunAt is not { } runAt)
             return job.LastRunAt.HasValue ? null : now;
 

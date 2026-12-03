@@ -338,7 +338,8 @@ a schedule, and link the chat that should hear about changes. Use an optional CS
 ready selector when the page loads its content asynchronously. **Run now**
 checks immediately; automatic interval and dense cron schedules are spaced at
 least three minutes apart, with a little jitter. The total check timeout is
-30 seconds by default (5–60 seconds).
+30 seconds by default (5–60 seconds). Debug builds do not run jobs automatically,
+even when the Jobs page shows a next run; use **Run now** when testing there.
 
 Write either a JavaScript body with a `return` statement or a complete
 `async (state) => { ... }` function. It can read the DOM or `await` a

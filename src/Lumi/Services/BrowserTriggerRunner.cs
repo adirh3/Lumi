@@ -205,9 +205,9 @@ internal sealed class BrowserTriggerRunner : IDisposable
                         const source = {{Quote(probe.Script)}};
                         const AsyncFunction = (async function () {}).constructor;
                         let run;
-                        if (/^(?:\s|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*async\b/.test(source)) {
+                        if (/^(?:[\s(]|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*async\b/.test(source)) {
                             try {
-                                const expression = source.trimEnd().replace(/;+$/, "");
+                                const expression = source.replace(/;+(?=(?:\s|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)*$)/, "");
                                 run = new AsyncFunction("state", "return (\n" + expression + "\n)(state);");
                             } catch (error) {
                                 if (!(error instanceof SyntaxError)) throw error;

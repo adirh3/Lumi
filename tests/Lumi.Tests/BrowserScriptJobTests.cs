@@ -34,6 +34,27 @@ public sealed class BrowserScriptJobTests
     }
 
     [Fact]
+    public void OneTimeBrowserJobRetriesAfterSignInWithoutRepeatingAnAlreadyCompletedCheck()
+    {
+        var now = DateTimeOffset.Now;
+        var job = new BackgroundJob
+        {
+            TriggerType = BackgroundJobTriggerTypes.BrowserScript,
+            ScheduleType = BackgroundJobScheduleTypes.Once,
+            RunAt = now.AddMinutes(-10),
+            LastRunAt = now.AddMinutes(-5),
+            LastRunStatus = BackgroundJobRunStatuses.AuthRequired,
+            IsEnabled = false
+        };
+
+        Assert.Null(BackgroundJobSchedule.ComputeNextRun(job, now, afterRun: false));
+        job.IsEnabled = true;
+        Assert.Equal(now, BackgroundJobSchedule.ComputeNextRun(job, now, afterRun: false));
+        job.LastRunStatus = BackgroundJobRunStatuses.Skipped;
+        Assert.Null(BackgroundJobSchedule.ComputeNextRun(job, now, afterRun: true));
+    }
+
+    [Fact]
     public void BrowserProbeResultsKeepStateSeparateFromTheWake()
     {
         var skip = BrowserScriptResult.Parse("""{"invoke":false,"reason":"baseline","state":{"cursor":1}}""");

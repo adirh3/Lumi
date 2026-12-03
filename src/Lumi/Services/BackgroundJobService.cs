@@ -744,8 +744,6 @@ public sealed class BackgroundJobService : IDisposable
     {
         triggerType ??= job.TriggerType;
         var configurationVersion = chatEventDelivery?.ConfigurationVersion ?? browserRun?.ConfigurationVersion;
-        var invocationJob = chatEventDelivery?.InvocationJob ?? browserRun?.InvocationJob ?? job;
-        var targetChatId = invocationJob.ChatId;
         bool StillRunnable() => chatEventDelivery is not null
             ? IsChatEventDeliveryStillRunnable(chatEventDelivery)
             : IsJobStillRunnable(job, configurationVersion) && job.TriggerType == triggerType;
@@ -825,9 +823,15 @@ public sealed class BackgroundJobService : IDisposable
                 return;
             }
 
-            if (chatEventDelivery is null && !JobHasValidChat(job))
-                throw new InvalidOperationException(Loc.Jobs_LinkedChatDeleted);
+            BackgroundJob invocationJob;
+            lock (job.SyncRoot)
+            {
+                if (chatEventDelivery is null && !JobHasValidChat(job))
+                    throw new InvalidOperationException(Loc.Jobs_LinkedChatDeleted);
+                invocationJob = chatEventDelivery?.InvocationJob ?? browserRun?.InvocationJob ?? SnapshotInvocationJob(job);
+            }
 
+            var targetChatId = invocationJob.ChatId;
             var chatInvocationLock = GetChatInvocationLock(targetChatId);
             await chatInvocationLock.WaitAsync(ct);
             try
