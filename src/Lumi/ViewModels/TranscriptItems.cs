@@ -2107,6 +2107,9 @@ public partial class TypingIndicatorItem : TranscriptItem
     [ObservableProperty] private string _label;
     [ObservableProperty] private bool _isActive;
 
+    /// <summary>In My Lumi the indicator is a chat bubble of three dots, without a label.</summary>
+    public bool IsBubble { get; init; }
+
     /// <summary>An optional action offered beside the indicator, such as sending without a connector sign-in.</summary>
     [ObservableProperty] private string? _actionLabel;
     [ObservableProperty] private ICommand? _actionCommand;

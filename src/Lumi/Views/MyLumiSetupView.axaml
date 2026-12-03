@@ -1,0 +1,426 @@
+<!-- Meeting My Lumi. A stage shows who you'll be texting (its face floating in a glow of its colour, its name and
+     manner, and its hello typed the way it talks) beside the choices that make it yours: a name, a face and a manner.
+     The same sheet changes them later. Hosted, without a title bar, in a StrataDialog by the main window; its motion
+     lives in the code-behind and runs on the render thread. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:sa="using:StrataTheme.Animation"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:loc="using:Lumi.Localization"
+             x:Class="Lumi.Views.MyLumiSetupView"
+             x:DataType="vm:MyLumiViewModel"
+             x:CompileBindings="True">
+  <UserControl.Resources>
+    <!-- A round choice: a disc that lifts under the pointer, and a ring around it once chosen. No button
+         chrome of its own, so hovering never repaints its colour. -->
+    <ControlTheme x:Key="MyLumiRoundChoice" TargetType="Button">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <!-- The ring is the choice's own edge and the disc sits inside it, so nothing reaches past the button
+               for a parent to clip. -->
+          <Panel>
+            <Border Name="PART_Ring"
+                    CornerRadius="999"
+                    BorderThickness="2"
+                    BorderBrush="Transparent">
+              <Border.Transitions>
+                <Transitions>
+                  <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+                </Transitions>
+              </Border.Transitions>
+            </Border>
+            <Border Name="PART_Disc"
+                    Margin="4"
+                    CornerRadius="999"
+                    Background="{TemplateBinding Background}"
+                    RenderTransformOrigin="50%,50%">
+              <Border.Transitions>
+                <Transitions>
+                  <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                </Transitions>
+              </Border.Transitions>
+              <ContentPresenter Content="{TemplateBinding Content}"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center" />
+            </Border>
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#PART_Disc">
+        <Setter Property="RenderTransform" Value="scale(1.1)" />
+      </Style>
+      <Style Selector="^.selected /template/ Border#PART_Ring">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+      <Style Selector="^:focus-visible /template/ Border#PART_Ring">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentHover}" />
+      </Style>
+      <Style Selector="^.swatch">
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="28" />
+      </Style>
+      <Style Selector="^.swatch /template/ Border#PART_Disc">
+        <Setter Property="Margin" Value="3" />
+      </Style>
+      <Style Selector="^.swatch.selected /template/ Border#PART_Ring">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextSecondary}" />
+      </Style>
+    </ControlTheme>
+
+    <!-- A manner: its emoji in a little well, its name and a line about it, outlined in the accent once chosen. -->
+    <ControlTheme x:Key="MyLumiMannerChoice" TargetType="Button">
+      <Setter Property="Padding" Value="10,9,12,9" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="1"
+                  CornerRadius="14"
+                  Padding="{TemplateBinding Padding}">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+                <BrushTransition Property="Background" Duration="0:0:0.14" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Stretch"
+                              VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+      </Style>
+      <Style Selector="^.selected, ^.selected:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      </Style>
+      <Style Selector="^:focus-visible">
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentHover}" />
+      </Style>
+    </ControlTheme>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock.setup-label">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Margin" Value="0,0,0,9" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- The stage: a sunken pane the companion stands in, its colour washing down from above. -->
+    <Style Selector="Border#MyLumiStage">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+      <Setter Property="BorderThickness" Value="0,0,1,0" />
+    </Style>
+    <!-- Too narrow for two columns, the stage stands above the choices. -->
+    <Style Selector="Border#MyLumiStage.stacked">
+      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+    <!-- Meeting it, the companion stands at the top of its stage; editing has nothing to introduce, so it stands in the
+         middle. -->
+    <Style Selector="Border#MyLumiStage StackPanel#MyLumiHero">
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Border#MyLumiStage.editing StackPanel#MyLumiHero">
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.mylumi-pill">
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="11,4,12,4" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.mylumi-ability-icon">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Border.mylumi-ability-icon > sc|StrataLineIcon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="TextBlock.mylumi-ability">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="LineHeight" Value="17" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid x:Name="MyLumiSetupRoot" ColumnDefinitions="336,*">
+    <!-- ══ The stage: who you'll be texting ══ -->
+    <Border x:Name="MyLumiStage" ClipToBounds="True" Classes.editing="{Binding IsEditing}">
+      <Panel>
+        <DockPanel Margin="28,34,28,24">
+          <!-- What it can do, on first meeting: the consent, told plainly. -->
+          <StackPanel x:Name="MyLumiAbilities" DockPanel.Dock="Bottom" Spacing="8" IsVisible="{Binding !IsEditing}">
+            <TextBlock Text="{Binding AbilitiesTitle}" FontSize="12" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis"
+                       Margin="0,0,0,2" />
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+              <Border Classes="mylumi-ability-icon">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chat}" />
+              </Border>
+              <TextBlock Grid.Column="1" Classes="mylumi-ability" Text="{loc:Str MyLumi_AbilityTalk}" />
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+              <Border Classes="mylumi-ability-icon">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Layers}" />
+              </Border>
+              <TextBlock Grid.Column="1" Classes="mylumi-ability" Text="{loc:Str MyLumi_AbilityWork}" />
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+              <Border Classes="mylumi-ability-icon">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bell}" />
+              </Border>
+              <TextBlock Grid.Column="1" Classes="mylumi-ability" Text="{loc:Str MyLumi_AbilityFollowUp}" />
+            </Grid>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,2,0,0">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ShieldCheck}" Width="12" Height="12"
+                                 VerticalAlignment="Top" Margin="1,2,0,0"
+                                 Foreground="{DynamicResource Brush.TextTertiary}" />
+              <TextBlock Grid.Column="1" Text="{loc:Str MyLumi_SetupTrust}" FontSize="11" LineHeight="16"
+                         TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextTertiary}" />
+            </Grid>
+          </StackPanel>
+
+          <StackPanel x:Name="MyLumiHero">
+            <!-- Its face floats in a glow that breathes, under a wash of its colour that lights the stage from above
+                 it (wherever the face stands). The code-behind paints both. -->
+            <Panel Height="134" HorizontalAlignment="Center">
+              <Ellipse x:Name="MyLumiStageGlow"
+                       Width="560" Height="560"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Margin="0,-150,0,0"
+                       IsHitTestVisible="False" />
+              <Ellipse x:Name="MyLumiHalo"
+                       Width="184" Height="184"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsHitTestVisible="False"
+                       sa:LifecycleOpacityPulse.FromOpacity="1"
+                       sa:LifecycleOpacityPulse.ToOpacity="0.6"
+                       sa:LifecycleOpacityPulse.Duration="0:0:2.4"
+                       sa:LifecycleOpacityPulse.PlaybackDirection="Alternate"
+                       sa:LifecycleOpacityPulse.Easing="SineEaseInOut" />
+              <Panel x:Name="MyLumiHeroFloat" Width="96" Height="96"
+                     HorizontalAlignment="Center" VerticalAlignment="Center">
+                <lc:CompanionAvatarView x:Name="MyLumiHeroAvatar" Width="96" Height="96"
+                                        Profile="{Binding Draft}" Presence="Online" />
+              </Panel>
+            </Panel>
+            <TextBlock x:Name="MyLumiHeroName" Text="{Binding Draft.DisplayName}"
+                       FontSize="24" FontWeight="SemiBold" Margin="0,2,0,0"
+                       HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource Brush.TextPrimary}" />
+            <Border x:Name="MyLumiHeroManner" Classes="mylumi-pill" HorizontalAlignment="Center" Margin="0,6,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="{Binding Draft.PersonalityEmoji}" FontSize="13" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Draft.PersonalityTitle}" FontSize="12" FontWeight="Medium"
+                           VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+              </StackPanel>
+            </Border>
+
+            <!-- Its hello, typed the way it talks. The bubble always keeps its room, so typing moves nothing. -->
+            <Panel x:Name="MyLumiPreview" Margin="0,20,0,0">
+              <sc:StrataChatBubble x:Name="MyLumiPreviewBubble"
+                                   ShowsActions="False"
+                                   MaxWidthRatio="1"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Top">
+                <TextBlock Text="{Binding Draft.Sample}" TextWrapping="Wrap" FontSize="13" LineHeight="19" />
+              </sc:StrataChatBubble>
+              <sc:StrataTypingIndicator x:Name="MyLumiPreviewTyping"
+                                        Classes="bubble"
+                                        Margin="0"
+                                        IsVisible="False"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Top" />
+            </Panel>
+          </StackPanel>
+        </DockPanel>
+      </Panel>
+    </Border>
+
+    <!-- ══ The choices ══ -->
+    <DockPanel x:Name="MyLumiForm" Grid.Column="1" Margin="32,28,24,24">
+      <Grid x:Name="MyLumiSetupHeader" DockPanel.Dock="Top" ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="6" Margin="0,0,12,0">
+          <TextBlock Text="{Binding SetupHeadline}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBlock Text="{Binding SetupSubtitle}" FontSize="13" LineHeight="19" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextSecondary}" />
+        </StackPanel>
+        <Button x:Name="MyLumiSetupClose" Grid.Column="1"
+                Classes="subtle"
+                Padding="8" MinHeight="0" MinWidth="0"
+                Margin="0,-6,-6,0"
+                VerticalAlignment="Top"
+                Command="{Binding CancelSetupCommand}"
+                AutomationProperties.Name="{sc:InteractiveLabel close}">
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="13" Height="13"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
+        </Button>
+      </Grid>
+
+      <Grid x:Name="MyLumiSetupFooter" DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <Button x:Name="MyLumiSetupCancel" Grid.Column="1" Classes="subtle"
+                Content="{Binding SetupCancelLabel}"
+                Padding="16,9" MinHeight="0"
+                Command="{Binding CancelSetupCommand}" />
+        <Button x:Name="MyLumiSetupConfirm" Grid.Column="2" Classes="accent"
+                Padding="20,9" MinHeight="0"
+                Command="{Binding ConfirmSetupCommand}"
+                AutomationProperties.Name="{Binding SetupConfirmLabel}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{Binding SetupConfirmLabel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <TextBlock x:Name="MyLumiWave" Text="👋" FontSize="15" VerticalAlignment="Center"
+                       IsVisible="{Binding !IsEditing}" />
+          </StackPanel>
+        </Button>
+      </Grid>
+
+      <StackPanel Spacing="26" Margin="0,28,0,28">
+        <StackPanel x:Name="MyLumiNameSection">
+          <TextBlock Classes="setup-label" Text="{loc:Str MyLumi_SetupName}" />
+          <TextBox x:Name="MyLumiNameBox"
+                   Text="{Binding Draft.Name}"
+                   MaxLength="24"
+                   FontSize="14"
+                   PlaceholderText="{loc:Str MyLumi_SetupNamePlaceholder}"
+                   AutomationProperties.Name="{loc:Str MyLumi_SetupName}" />
+        </StackPanel>
+
+        <StackPanel x:Name="MyLumiFaceSection">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="setup-label" Text="{loc:Str MyLumi_SetupFace}" />
+            <!-- The colour an emoji face sits on, on the label's line: choosing the mark or a photo moves nothing. -->
+            <ItemsControl x:Name="MyLumiColorOptions" Grid.Column="1" ItemsSource="{Binding Colors}"
+                          IsVisible="{Binding Draft.UsesGlyph}" VerticalAlignment="Top" Margin="0,-7,-3,0">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <StackPanel Orientation="Horizontal" Spacing="2" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MyLumiChoice">
+                  <Button Theme="{StaticResource MyLumiRoundChoice}"
+                          Classes="swatch"
+                          Classes.selected="{Binding IsSelected}"
+                          Background="{Binding Brush}"
+                          Command="{Binding $parent[UserControl].((vm:MyLumiViewModel)DataContext).ChooseColorCommand}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Label}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+          <!-- Lumi's mark and a photo of your own, then a face from the emoji. -->
+          <Grid ColumnDefinitions="Auto,Auto,*">
+            <StackPanel Spacing="6">
+              <Button x:Name="MyLumiMarkOption"
+                      Theme="{StaticResource MyLumiRoundChoice}"
+                      Classes.selected="{Binding Draft.UsesMark}"
+                      Command="{Binding UseMarkCommand}"
+                      AutomationProperties.Name="{loc:Str MyLumi_SetupMark}">
+                <Image Source="{DynamicResource Image.LumiMark}" Width="26" Height="26"
+                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+              </Button>
+              <Button x:Name="MyLumiPhotoOption"
+                      Theme="{StaticResource MyLumiRoundChoice}"
+                      Classes.selected="{Binding Draft.HasImage}"
+                      Command="{Binding PickPhotoCommand}"
+                      AutomationProperties.Name="{loc:Str MyLumi_SetupPhoto}">
+                <sc:StrataLineIcon Width="18" Height="18" Data="{x:Static sc:StrataIcons.Camera}"
+                                   Foreground="{DynamicResource Brush.TextSecondary}" />
+              </Button>
+            </StackPanel>
+            <Border Grid.Column="1" Width="1" Margin="11,6" Background="{DynamicResource Brush.BorderSubtle}" />
+            <ItemsControl x:Name="MyLumiGlyphOptions" Grid.Column="2" ItemsSource="{Binding Glyphs}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <!-- Six a row: two even rows of faces. -->
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" MaxWidth="294"
+                             HorizontalAlignment="Left" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:MyLumiChoice">
+                  <Button Theme="{StaticResource MyLumiRoundChoice}"
+                          Classes.selected="{Binding IsSelected}"
+                          Command="{Binding $parent[UserControl].((vm:MyLumiViewModel)DataContext).ChooseGlyphCommand}"
+                          CommandParameter="{Binding}"
+                          AutomationProperties.Name="{Binding Label}">
+                    <!-- Sized here: the theme sizes bare strings as body text, too small for a face. -->
+                    <TextBlock Text="{Binding Label}" FontSize="21" />
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+        </StackPanel>
+
+        <StackPanel x:Name="MyLumiMannerSection">
+          <TextBlock Classes="setup-label" Text="{loc:Str MyLumi_SetupManner}" />
+          <ItemsControl x:Name="MyLumiMannerOptions" ItemsSource="{Binding Personalities}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MyLumiChoice">
+                <Button Theme="{StaticResource MyLumiMannerChoice}"
+                        Classes.selected="{Binding IsSelected}"
+                        Command="{Binding $parent[UserControl].((vm:MyLumiViewModel)DataContext).ChoosePersonalityCommand}"
+                        CommandParameter="{Binding}"
+                        AutomationProperties.Name="{Binding Label}">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Width="34" Height="34" CornerRadius="11" VerticalAlignment="Center"
+                            Background="{DynamicResource Brush.GlassFill}"
+                            BorderBrush="{DynamicResource Brush.GlassRim}" BorderThickness="1">
+                      <TextBlock Text="{Binding Emoji}" FontSize="17"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}" FontSize="13" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Detail}" FontSize="11.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource Brush.TextTertiary}" />
+                    </StackPanel>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </DockPanel>
+  </Grid>
+</UserControl>

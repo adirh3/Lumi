@@ -28,8 +28,8 @@ internal sealed class HeadlessMobileSession : IDisposable
 
     private HeadlessMobileSession(HeadlessUnitTestSession inner) => _inner = inner;
 
-    public static HeadlessMobileSession Start() =>
-        new(HeadlessUnitTestSession.StartNew(typeof(HeadlessMobileApp), AvaloniaTestIsolationLevel.PerTest));
+    public static HeadlessMobileSession Start(Type? app = null) =>
+        new(HeadlessUnitTestSession.StartNew(app ?? typeof(HeadlessMobileApp), AvaloniaTestIsolationLevel.PerTest));
 
     /// <summary>
     /// A throwaway settings store, deleted when the session ends.

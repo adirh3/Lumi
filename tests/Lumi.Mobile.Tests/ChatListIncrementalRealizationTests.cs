@@ -99,6 +99,41 @@ public sealed class ChatListIncrementalRealizationTests
     }
 
     [Fact]
+    public void SendingToMyLumiKeepsItFirstAmongThePinned_FaceAndAll()
+    {
+        var companionId = Guid.NewGuid();
+        var pinnedId = Guid.NewGuid();
+        var list = new ChatListViewModel(new NoOpSink());
+        list.Apply(
+        [
+            new RemoteChatGroup
+            {
+                Label = "Pinned",
+                Chats =
+                [
+                    new RemoteChat
+                    {
+                        Id = companionId, Title = "Pixel", IsCompanion = true,
+                        Companion = new RemoteCompanionProfile { Name = "Pixel", Glyph = "🦊", ColorId = "sunset" }
+                    },
+                    new RemoteChat { Id = pinnedId, Title = "Trip", IsPinned = true }
+                ]
+            },
+            new RemoteChatGroup { Label = "Today", Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Other" }] }
+        ]);
+
+        // A send promotes its chat from what the phone knows of it: its id, title and latest words.
+        list.PromoteChat(new RemoteChat { Id = companionId, Title = "Pixel", Preview = "hi", UpdatedAt = DateTimeOffset.Now });
+        list.PromoteChat(new RemoteChat { Id = pinnedId, Title = "Trip", Preview = "go", UpdatedAt = DateTimeOffset.Now });
+
+        Assert.Equal("Pinned", list.Groups[0].Label);
+        var pinned = list.Groups[0].Chats.OfType<ChatListItemViewModel>().ToList();
+        Assert.Equal([companionId, pinnedId], pinned.Select(static row => row.Id));
+        Assert.True(pinned[0].IsCompanion);
+        Assert.NotNull(pinned[0].CompanionFace);
+    }
+
+    [Fact]
     public void SessionActivitySurvivesPromotionAndUpdatesWithoutARebuild()
     {
         var id = Guid.NewGuid();

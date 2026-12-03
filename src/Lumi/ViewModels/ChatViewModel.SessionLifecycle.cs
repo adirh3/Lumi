@@ -1108,6 +1108,14 @@ public partial class ChatViewModel
             if (!wasBusy || chat.IsPaused)
                 return;
 
+            // My Lumi chose to say nothing (NO_REPLY after a reminder, a thanks): nothing new to read or hear, though
+            // what the user told it, news it answered with a reaction, may be worth remembering.
+            if (chat.IsCompanion && !stoppedByUser && LatestAnswerText(chat) is null)
+            {
+                QueueAutonomousMemoryCheckpoint(chat);
+                return;
+            }
+
             chat.ReplyAwaitsInput = !aborted && !stoppedByUser
                 && InteractiveResponseState.FindInputTitle(LatestAnswerText(chat)) is not null;
             if (!IsChatOnScreen(chat.Id))
@@ -1206,7 +1214,11 @@ public partial class ChatViewModel
                                 ChatLifecycleEventTypes.TurnStart);
                         }
                         if (IsDisplayedSession())
+                        {
                             ApplyDisplayedRuntimeState(runtime);
+                            // The turn has the user's messages: in My Lumi their ticks turn to seen.
+                            _transcriptBuilder.MarkCompanionSeen();
+                        }
                         if (runtime.SendQueuedNowWhenTurnStarts)
                         {
                             // "Send now" was clicked while session/MCP setup was still in progress.

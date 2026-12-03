@@ -167,6 +167,46 @@ public sealed class ChatSuggestionPersistenceTests
     }
 
     [Fact]
+    public async Task MyLumiOffersNoReplyChips_AndPhonesHearNoneAreComing()
+    {
+        using var session = HeadlessTestSession.Start();
+
+        await session.Dispatch(async () =>
+        {
+            var chat = CreateChatWithSuggestions("Pixel", ["Run code review"]);
+            chat.IsCompanion = true;
+            var data = new AppData
+            {
+                Settings = new UserSettings
+                {
+                    AutoSaveChats = false,
+                    EnableMemoryAutoSave = false
+                },
+                Chats = [chat]
+            };
+            var written = false;
+            using var viewModel = new ChatViewModel(new DataStore(data), TestCopilot.Shared)
+            {
+                FollowUpSuggestionGenerator = _ =>
+                {
+                    written = true;
+                    return Task.FromResult<List<string>?>(["Show me the details"]);
+                }
+            };
+            var settled = new List<IReadOnlyList<string>>();
+            viewModel.ChatEvents.SuggestionsSettled += (_, suggestions) => settled.Add(suggestions);
+
+            await viewModel.LoadChatAsync(chat);
+            Assert.False(viewModel.HasSuggestions);
+
+            viewModel.QueueChatCompletionFollowUps(chat);
+            Assert.False(written);
+            Assert.Empty(Assert.Single(settled));
+            Assert.False(viewModel.IsSuggestionsGenerating);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public void PendingChatSwitchSuppressesPreviousChatBackgroundSuggestions()
     {
         var activeChat = CreateCompletedChat("Active chat");

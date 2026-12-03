@@ -15,7 +15,8 @@ public sealed partial class MobileChatViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsUserMessageSelected), nameof(SelectedMessageText),
         nameof(HasSelectedMessageText), nameof(CanEditSelectedMessage),
-        nameof(MessageEditUnavailableReason), nameof(HasMessageEditUnavailableReason))]
+        nameof(MessageEditUnavailableReason), nameof(HasMessageEditUnavailableReason),
+        nameof(CanReactToSelectedMessage))]
     private TranscriptItemViewModel? _selectedMessage;
 
     /// <summary>A message's actions are in use: its menu, or the editor its Edit opened.</summary>
@@ -46,12 +47,28 @@ public sealed partial class MobileChatViewModel
 
     [ObservableProperty] private string _messageSelectionText = "";
 
-    public bool IsUserMessageSelected => SelectedMessage is UserTurnItemViewModel;
+    public bool IsUserMessageSelected => SelectedUserMessage is not null;
+
+    // The user's own message that is pressed: one of their turns, or one of their bubbles in My Lumi, whose message
+    // the phone receives whole.
+    private (string Id, string Text)? SelectedUserMessage => SelectedMessage switch
+    {
+        UserTurnItemViewModel user => (user.Id, user.Text),
+        CompanionBubbleItemViewModel { IsOutgoing: true } bubble => (bubble.Id, bubble.Text),
+        _ => null
+    };
+
+    /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu leads with reactions.</summary>
+    public bool CanReactToSelectedMessage => SelectedMessage is CompanionBubbleItemViewModel { CanReact: true };
+
+    /// <summary>The reactions a bubble's menu offers, as on the PC.</summary>
+    public IReadOnlyList<string> ReactionChoices { get; } = ["👍", "❤️", "😂", "😮", "🙏"];
 
     public string SelectedMessageText => SelectedMessage switch
     {
         UserTurnItemViewModel user => Strings.LocalizeMobileTruncation(user.Text) ?? "",
         AssistantItemViewModel assistant => assistant.SelectionText,
+        CompanionBubbleItemViewModel bubble => Strings.LocalizeMobileTruncation(bubble.Text) ?? "",
         _ => ""
     };
 
@@ -73,13 +90,13 @@ public sealed partial class MobileChatViewModel
 
     public bool HasMessageEditUnavailableReason => MessageEditUnavailableReason is not null;
 
-    public bool CanEditSelectedMessage => SelectedMessage is UserTurnItemViewModel user
+    public bool CanEditSelectedMessage => SelectedUserMessage is { } user
         && _sink.SupportsMessageEditing
         && Guid.TryParse(user.Id, out _)
         && !user.Text.Contains(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
         && !IsLoading && !IsSavingMessageEdit;
 
-    public string? MessageEditUnavailableReason => SelectedMessage is not UserTurnItemViewModel user ? null
+    public string? MessageEditUnavailableReason => SelectedUserMessage is not { } user ? null
         : !_sink.SupportsMessageEditing ? Strings.Get("MessageEditUnavailable")
         : user.Text.Contains(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
             ? Strings.Get("MessageEditTruncated")
@@ -89,13 +106,22 @@ public sealed partial class MobileChatViewModel
     [RelayCommand]
     private void OpenMessageActions(TranscriptItemViewModel item)
     {
-        if (item is not (UserTurnItemViewModel or AssistantItemViewModel) || HasOpenSheet
+        if (item is not (UserTurnItemViewModel or AssistantItemViewModel or CompanionBubbleItemViewModel) || HasOpenSheet
             || !Turns.Any(turn => turn.Items.Contains(item)))
             return;
 
         SelectedMessage = item;
         MessageActionError = null;
         IsMessageActionsOpen = true;
+    }
+
+    /// <summary>Reacts to the pressed bubble from its menu, then closes the menu.</summary>
+    [RelayCommand]
+    private void ReactToSelectedMessage(string? emoji)
+    {
+        if (SelectedMessage is CompanionBubbleItemViewModel { CanReact: true } bubble && !string.IsNullOrWhiteSpace(emoji))
+            ReactToBubble(bubble, emoji);
+        CloseMessageActions();
     }
 
     [RelayCommand]
@@ -120,7 +146,7 @@ public sealed partial class MobileChatViewModel
     [RelayCommand(CanExecute = nameof(CanSaveMessageEdit))]
     private async Task SaveMessageEditAsync()
     {
-        if (!CanSaveMessageEdit() || SelectedMessage is not UserTurnItemViewModel user)
+        if (!CanSaveMessageEdit() || SelectedUserMessage is not { } user)
             return;
 
         var chatId = ChatId;

@@ -534,6 +534,7 @@ public sealed partial class MobileShellViewModel :
             if (Chat.ChatId == chatId)
                 ReturnToLatestCommand.Execute(null);
         });
+        Chat.LinkedChatOpenRequested += (chatId, title) => _post(() => OpenChatFromNotification(chatId, title));
         Chat.ChatActivitySubmissionFailed += _failedChatId =>
             _post(() =>
             {

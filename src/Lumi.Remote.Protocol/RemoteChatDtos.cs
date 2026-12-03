@@ -27,7 +27,41 @@ public sealed class RemoteChat
     public bool ReplyAwaitsInput { get; set; }
     public string? LastModelUsed { get; set; }
     public string? Preview { get; set; }
+
+    /// <summary>The chat is My Lumi, the user's companion: one conversation of bubbles.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsCompanion { get; set; }
+
+    /// <summary>Who My Lumi is, for its row and its header. Only on <see cref="IsCompanion"/> chats.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteCompanionProfile? Companion { get; set; }
 }
+
+/// <summary>My Lumi's name and face as the user set them.</summary>
+public sealed class RemoteCompanionProfile
+{
+    public string Name { get; set; } = "";
+    /// <summary>An emoji face; null for Lumi's own mark (a photo also shows as the mark on the phone).</summary>
+    public string? Glyph { get; set; }
+    /// <summary>The colour a face sits on, one of <see cref="Colors"/>.</summary>
+    public string? ColorId { get; set; }
+    /// <summary>How it talks, by its manner's id ("warm", "playful", "crisp", "professional"); the phone words it.</summary>
+    public string? Personality { get; set; }
+
+    /// <summary>The colours a face can sit on, each a gradient between two colours; the PC and the phone draw them alike.</summary>
+    public static IReadOnlyList<RemoteCompanionColor> Colors { get; } =
+    [
+        new("violet", "#5D5CF2", "#D84DE8"),
+        new("sky", "#38BDF8", "#6366F1"),
+        new("mint", "#34D399", "#0EA5E9"),
+        new("sunset", "#FBBF24", "#F43F5E"),
+        new("rose", "#F472B6", "#A855F7"),
+        new("lime", "#A3E635", "#14B8A6"),
+    ];
+}
+
+/// <summary>One of My Lumi's face colours: a gradient from <see cref="From"/> to <see cref="To"/> (hex).</summary>
+public sealed record RemoteCompanionColor(string Id, string From, string To);
 
 /// <summary>A date bucket ("Today", "Yesterday", ...) mirroring the desktop sidebar grouping.</summary>
 public sealed class RemoteChatGroup
@@ -367,6 +401,24 @@ public sealed class RemoteTranscriptItem
     public RemoteInputRequest? InputRequest { get; set; }
     public RemoteInteractionReceipt? InteractionReceipt { get; set; }
     public Guid? LinkedChatId { get; set; }
+
+    /// <summary>My Lumi: the stored message this bubble shows (one reply can show as several bubbles).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MessageId { get; set; }
+    /// <summary>My Lumi: the emoji reaction on the message, shown on its last bubble.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reaction { get; set; }
+    /// <summary>My Lumi: the user changed this message after sending it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsEdited { get; set; }
+    /// <summary>My Lumi: Lumi has taken this message of the user's (it worked, replied or reacted after it).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsSeen { get; set; }
+    /// <summary>My Lumi: the message this one answers, as its quote shows it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuoteAuthor { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? QuoteText { get; set; }
 }
 
 /// <summary>One user turn plus everything the assistant produced in response.</summary>
@@ -430,6 +482,17 @@ public sealed class RemoteTranscript
 
     public List<RemoteTranscriptTurn> Turns { get; set; } = [];
     public RemoteChatStatus Status { get; set; } = new();
+
+    /// <summary>
+    /// The chat is My Lumi: its turns hold only what shows as bubbles (the user's messages, Lumi's, the
+    /// wakes between them and anything it asks), so the phone lays them out as a messaging app does.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsCompanion { get; set; }
+
+    /// <summary>Who My Lumi is, for the chat's header. Only on <see cref="IsCompanion"/> transcripts.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteCompanionProfile? Companion { get; set; }
 }
 
 /// <summary>Hot-path streaming delta so the phone updates without refetching the transcript.</summary>

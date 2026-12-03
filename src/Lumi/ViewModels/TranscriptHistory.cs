@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
 
 namespace Lumi.ViewModels;
@@ -25,6 +26,9 @@ public sealed record TranscriptSeed(
     /// on working after the next message. Those steps are part of the run's card, not of this build.
     /// </summary>
     public IReadOnlyList<EarlierToolCall> EarlierToolCalls { get; init; } = [];
+
+    /// <summary>When the exchange before this build started: My Lumi puts the time over an exchange after a pause.</summary>
+    public DateTimeOffset? PreviousExchangeAt { get; init; }
 }
 
 /// <summary>A tool call of an earlier exchange: its id, its parent's, and whether it is a sub-agent run.</summary>
@@ -141,6 +145,7 @@ internal sealed class TranscriptHistory
 {
     internal const int MaxHydratedMessages = 3_000;
     internal const int MaxHydratedSegments = 16;
+    internal const int MaxHydratedCompanionSegments = 400;
 
     /// <summary>
     /// The <see cref="TranscriptHistorySegment.StartSeq"/> of conversation before the chat's first user
@@ -382,7 +387,7 @@ internal sealed class TranscriptHistory
                 Placeholder = placeholder,
                 PlaceholderItem = item,
                 IsFirst = isFirst,
-                StartsWithUserMessage = TranscriptBuilder.ShowsAsUserMessage(
+                StartsWithUserMessage = StartsWithUsersOwnMessage(
                     messages[0].Role, messages[0].Author, messages[0].Content, messages[0].InteractionReceipt is not null),
                 FirstMessageStart = ChatStore.OutlineTextStart(messages[0].Content),
                 FirstMessageAt = messages[0].Timestamp,
@@ -622,6 +627,8 @@ internal sealed class TranscriptHistory
     {
         segment.Seed ??= _facts.SeedBefore(segment.StartSeq) with { EarlierToolCalls = segment.EarlierToolCalls ?? [] };
         var builder = _createBuilder();
+        // The exchange is laid out for its own chat, whatever the surface shows while it builds.
+        builder.IsCompanionChat = _chat?.IsCompanion == true;
         builder.KeepsRunDetailInStorage = true;
         builder.BeginRebuild(segment.IsFirst ? _forkOrigin : null, segment.Seed);
         _builds.Add(new ExchangeBuild(segment, messages, laterSteps, omittedBefore, builder, _createBuilder, complete, _generation, isRestore, settled)
@@ -886,6 +893,7 @@ internal sealed class TranscriptHistory
                 if (_continuation is null)
                 {
                     _continuation = createBuilder();
+                    _continuation.IsCompanionChat = Builder.IsCompanionChat;
                     _continuation.KeepsRunDetailInStorage = true;
                     _continuation.BeginRebuild(forkOrigin: null);
                     _continuation.ContinueRuns(Builder.RunsByToolCallId);
@@ -967,7 +975,9 @@ internal sealed class TranscriptHistory
 
     private void EnforceBudget(TranscriptHistorySegment? justBuilt)
     {
-        while (HydratedMessageCount > MaxHydratedMessages || HydratedSegmentCount > MaxHydratedSegments)
+        // My Lumi's exchanges are a message or two each: its messages are the budget, not its exchanges.
+        var maxSegments = _chat?.IsCompanion == true ? MaxHydratedCompanionSegments : MaxHydratedSegments;
+        while (HydratedMessageCount > MaxHydratedMessages || HydratedSegmentCount > maxSegments)
         {
             var victim = _segments
                 .Where(segment => segment.IsHydrated
@@ -1024,7 +1034,9 @@ internal sealed class TranscriptHistory
             var startSeq = s == 0 && outline[first].Role != "user" ? ChatStartSeq : outline[first].Seq;
             var endSeq = s + 1 < starts.Count ? outline[starts[s + 1]].Seq : tailStartSeq;
             var entries = outline.Skip(first).Take(last - first).ToList();
-            var height = EstimateHeight(entries, startSeq == ChatStartSeq ? 1 : startSeq, endSeq);
+            var height = _chat?.IsCompanion == true
+                ? CompanionLayoutEstimate.Exchange(entries, s > 0 ? outline[starts[s - 1]].Timestamp : null)
+                : EstimateHeight(entries, startSeq == ChatStartSeq ? 1 : startSeq, endSeq);
             var key = $"history:{(startSeq == ChatStartSeq ? "start" : startSeq.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
             var item = new HistoryPlaceholderItem(key, height);
             var placeholder = new TranscriptTurn("turn:" + key) { MeasuredHeight = height };
@@ -1044,7 +1056,7 @@ internal sealed class TranscriptHistory
                 Placeholder = placeholder,
                 PlaceholderItem = item,
                 IsFirst = s == 0,
-                StartsWithUserMessage = TranscriptBuilder.ShowsAsUserMessage(
+                StartsWithUserMessage = StartsWithUsersOwnMessage(
                     outline[first].Role, outline[first].Author, outline[first].TextStart, outline[first].IsReceipt),
                 FirstMessageStart = outline[first].TextStart,
                 FirstMessageAt = outline[first].Timestamp,
@@ -1054,6 +1066,12 @@ internal sealed class TranscriptHistory
             _segments.Add(segment);
         }
     }
+
+    // Whether an exchange starts with a message of the user's own, as its build would show it: in My Lumi, not one of
+    // the cues, wakes or other chats' messages its bubbles leave out.
+    private bool StartsWithUsersOwnMessage(string role, string? author, string? text, bool isReceipt)
+        => TranscriptBuilder.ShowsAsUserMessage(role, author, text, isReceipt)
+           && (_chat?.IsCompanion != true || CompanionText.IsUsersOwnMessage(author, text));
 
     /// <summary>
     /// A first guess at an exchange's height from its outline: the user's message, a "worked for" row
@@ -1146,32 +1164,43 @@ internal static class TranscriptHistoryDiagnostics
 /// </summary>
 internal sealed class TranscriptHistoryFacts
 {
-    public static TranscriptHistoryFacts Empty { get; } = new([], [], []);
+    public static TranscriptHistoryFacts Empty { get; } = new([], [], [], []);
 
     private static readonly StringComparer PathComparer = OperatingSystem.IsWindows()
         ? StringComparer.OrdinalIgnoreCase
         : StringComparer.Ordinal;
 
     private readonly long[] _userSeqs;
+    // When each of those user messages was sent, in the same order.
+    private readonly DateTimeOffset[] _userTimes;
     private readonly List<(long Seq, string Name)> _skills;
     private readonly List<(long Seq, string Path)> _deliverables;
 
-    private TranscriptHistoryFacts(long[] userSeqs, List<(long, string)> skills, List<(long, string)> deliverables)
+    private TranscriptHistoryFacts(
+        long[] userSeqs,
+        DateTimeOffset[] userTimes,
+        List<(long, string)> skills,
+        List<(long, string)> deliverables)
     {
         _userSeqs = userSeqs;
+        _userTimes = userTimes;
         _skills = skills;
         _deliverables = deliverables;
     }
 
     public static TranscriptHistoryFacts Create(IReadOnlyList<ChatOutlineEntry> outline, IReadOnlyList<ChatMessage> factRows)
     {
-        var userSeqs = outline.Where(static entry => entry.Role == "user").Select(static entry => entry.Seq).ToArray();
+        var users = outline.Where(static entry => entry.Role == "user").ToArray();
         var skills = new List<(long, string)>();
         var deliverables = new List<(long, string)>();
         foreach (var message in factRows)
             AddFacts(message, skills, deliverables);
 
-        return new TranscriptHistoryFacts(userSeqs, skills, deliverables);
+        return new TranscriptHistoryFacts(
+            users.Select(static entry => entry.Seq).ToArray(),
+            users.Select(static entry => entry.Timestamp).ToArray(),
+            skills,
+            deliverables);
     }
 
     /// <summary>
@@ -1180,9 +1209,9 @@ internal sealed class TranscriptHistoryFacts
     /// </summary>
     public TranscriptHistoryFacts Extend(IReadOnlyList<ChatMessage> messages)
     {
-        var userSeqs = _userSeqs
-            .Concat(messages.Where(static message => message.Role == "user").Select(static message => message.StorageSeq))
-            .ToArray();
+        var users = messages.Where(static message => message.Role == "user").ToArray();
+        var userSeqs = _userSeqs.Concat(users.Select(static message => message.StorageSeq)).ToArray();
+        var userTimes = _userTimes.Concat(users.Select(static message => message.Timestamp)).ToArray();
         var skills = new List<(long, string)>(_skills);
         var deliverables = new List<(long, string)>(_deliverables);
         foreach (var message in messages)
@@ -1191,15 +1220,19 @@ internal sealed class TranscriptHistoryFacts
                 AddFacts(message, skills, deliverables);
         }
 
-        return new TranscriptHistoryFacts(userSeqs, skills, deliverables);
+        return new TranscriptHistoryFacts(userSeqs, userTimes, skills, deliverables);
     }
 
     /// <summary>These facts without those at or after <paramref name="seq"/> (the history was cut there).</summary>
     public TranscriptHistoryFacts Before(long seq)
-        => new(
-            _userSeqs.Where(userSeq => userSeq < seq).ToArray(),
+    {
+        var kept = ExchangeIndexAt(seq);
+        return new(
+            _userSeqs[..kept],
+            _userTimes[..kept],
             _skills.Where(skill => skill.Seq < seq).ToList(),
             _deliverables.Where(deliverable => deliverable.Seq < seq).ToList());
+    }
 
     private static void AddFacts(ChatMessage message, List<(long, string)> skills, List<(long, string)> deliverables)
     {
@@ -1247,7 +1280,11 @@ internal sealed class TranscriptHistoryFacts
                 files.TryAdd(path, ExchangeIndexAt(fileSeq));
         }
 
-        return new TranscriptSeed(ExchangeIndexAt(seq), skills, files);
+        var exchange = ExchangeIndexAt(seq);
+        return new TranscriptSeed(exchange, skills, files)
+        {
+            PreviousExchangeAt = exchange > 0 ? _userTimes[exchange - 1] : null,
+        };
     }
 
     private static string? NormalizeAnnouncedPath(string path)

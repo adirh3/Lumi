@@ -58,6 +58,55 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task APhoneEditsMyLumisMessageInPlace_NeverRewindingItsConversation() => RunAsync(async () =>
+    {
+        // An app from before My Lumi shows it as an ordinary chat, whose edit would cut everything after the message.
+        var question = new ChatMessage { Role = "user", Content = "meet at 3?", SteerDelivery = MessageSteerState.Queued };
+        var answer = new ChatMessage { Role = "assistant", Content = "Sure, 3 works" };
+        var chat = new Chat { Title = "Pixel", IsCompanion = true, Messages = [question, answer] };
+        var settings = TestSettings();
+        settings.MyLumi = new MyLumiSettings { Enabled = true, ChatId = chat.Id };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        await main.OpenChatByIdAsync(chat.Id);
+
+        var result = await new RemoteCommandRouter(store, main).ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.EditMessage).With("chatId", chat.Id.ToString())
+                .With("messageId", question.Id.ToString()).With("message", "meet at 4?"),
+            CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal([question, answer], chat.Messages);
+        Assert.Equal("meet at 4?", question.Content);
+        Assert.NotNull(question.EditedAt);
+    });
+
+    [Fact]
+    public Task MyLumiTurnedOffTakesNothingNewFromAPhone_ItsConversationStays() => RunAsync(async () =>
+    {
+        var earlier = new ChatMessage { Role = "user", Content = "earlier" };
+        var chat = new Chat { Title = "Pixel", IsCompanion = true, Messages = [earlier] };
+        var settings = TestSettings();
+        settings.MyLumi = new MyLumiSettings { Enabled = false, ChatId = chat.Id };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var router = new RemoteCommandRouter(store, main);
+
+        var sent = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.SendMessage)
+            .With("chatId", chat.Id.ToString()).With("message", "hello?"), CancellationToken.None);
+        var edited = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.EditMessage)
+            .With("chatId", chat.Id.ToString()).With("messageId", earlier.Id.ToString()).With("message", "changed"),
+            CancellationToken.None);
+
+        Assert.False(sent.Ok);
+        Assert.False(edited.Ok);
+        Assert.Same(earlier, Assert.Single(chat.Messages));
+        Assert.Equal("earlier", earlier.Content);
+    });
+
+    [Fact]
     public Task PersistedMessageEditReceiptMakesAReplaySafeAfterRestart() => RunAsync(async () =>
     {
         var chat = new Chat { LastRemoteDeviceId = "phone", LastRemoteRequestId = "edit-request" };

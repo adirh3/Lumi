@@ -1821,6 +1821,13 @@ public partial class ChatViewModel
 
                 Guid? linkedId = null;
                 string? linkedTitle = null;
+                // My Lumi follows work it hands off without waiting from the moment that work's turn starts: it can't end
+                // before My Lumi listens. Work the chat turns away, or queues behind work it is finishing, isn't followed.
+                var following = false;
+                FeatureChangeResult? followChange = null;
+                Action<Guid, string>? followRun = !wait && IsCompanionChatId(chatId)
+                    ? (runChatId, runTitle) => (following, followChange) = FollowDelegatedChat(chatId, runChatId, runTitle)
+                    : null;
                 var result = await svc.ManageChatsAsync(
                     action,
                     identifier,
@@ -1847,10 +1854,15 @@ public partial class ChatViewModel
                     questionId: questionId,
                     answer: answer,
                     choices: choices,
-                    clearProject: clearProject);
+                    clearProject: clearProject,
+                    onTurnStarted: followRun);
 
                 if (linkedId is Guid lid)
                     StampLinkedChat(chatId, "manage_chats", lid, linkedTitle);
+                if (followChange is not null)
+                    await ApplyFeatureChangeAsync(followChange, chatId);
+                if (following)
+                    result += FollowNote;
 
                 return result;
             },

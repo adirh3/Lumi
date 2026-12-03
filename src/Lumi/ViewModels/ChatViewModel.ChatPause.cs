@@ -82,7 +82,8 @@ public partial class ChatViewModel
     public bool IsPaused => CurrentChat?.IsPaused == true;
     public bool IsPausePending => CurrentChat?.IsPausePending == true;
     public bool CanPauseChat => CurrentChat is not null && (IsBusy || IsSessionActive) && !IsPaused && !IsCurrentChatSwitchingModel;
-    public bool IsComposerBusy => (IsBusy && !IsPaused) || IsCurrentChatSwitchingModel;
+    // My Lumi is never "busy" to type to: Enter always sends (steering what it is doing), as texting does.
+    public bool IsComposerBusy => !IsCompanionChat && ((IsBusy && !IsPaused) || IsCurrentChatSwitchingModel);
     /// <summary>The pause bar, except while "Switch now" passes through a pause on its way to the new model.</summary>
     public bool ShowPauseStatus => IsPaused && !IsCurrentChatSwitchingModel;
     public bool IsTranscriptStreaming => IsStreaming && !IsPaused;

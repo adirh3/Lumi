@@ -1054,6 +1054,39 @@ or `LUMI_SKIP:` on either stream take precedence over JSON; ordinary stderr diag
 On Windows, the `powershell` interpreter is Windows PowerShell 5.1 (`powershell.exe`),
 not PowerShell 7 (`pwsh`).
 
+### My Lumi
+
+My Lumi is a Lumi of your own that you text like a friend, in one conversation. It is off until you meet it:
+choose **Meet My Lumi** at the top of the chat list (or Settings → Profile → **My Lumi**), give it a name (it
+is called Lumi until you rename it), a face — Lumi's mark, an emoji on a colour, or a photo — and a manner
+(warm, playful, crisp or professional). Beside your choices it already stands as you make it, its face in a glow of
+its colour, typing a hello the way the manner you chose talks, with what it can do. Choose **Say hello** and its
+chat opens with it typing its first message, in that name and manner. Its chat then stays pinned above your chats.
+
+It talks in short messages, as bubbles: yours on the right, its own on the left. Each reply is one message, the way a
+friend texts; it sends a second only when it has a second thing to say. After a pause (or on a new day)
+the time sits over the next message, and your newest message says how far it got — Sending…, Delivered, then
+Seen once My Lumi has taken it. Hover one of its bubbles and its quick reactions rise over the bubble's corner, one
+click away; beside any bubble its time and actions appear, to reply to that message, edit one of yours or copy it
+(on the phone, long-press to react or copy). It hears of your reactions with your next message and of an edit
+right away. It reacts too, and doesn't answer what needs no answer. While it works it can tell you so
+("checking 👀") and you can keep writing, as in any chat. Bigger work goes into an ordinary chat it starts for
+you, shown in the conversation as a card with that chat's title and state that opens it; when that chat finishes,
+My Lumi tells you how it went — or that it ran into trouble. Now and then it shares a picture, a card or a file, each as a message of its own,
+and numbers come as a chart you can read and switch to a table. It sets its own reminders and check-ins as
+background jobs when you ask, or offers to when something is worth following up, and it keeps Lumi tidy: tagging
+chats, moving them into projects and suggesting projects. While **Automatic Memories** is on (Settings →
+AI Features), what you tell it about your life, plans and preferences is remembered, as in any chat. It keeps up with your recent
+chats and where your work stands, so you can talk about them without explaining. It can do anything a Lumi chat
+can, and asks for approval as your approval settings say.
+
+The ⋯ in its header edits its name and face, opens its settings or stops what it is doing; a new name or manner
+counts from its next message, in the same conversation. Settings → Profile → **My Lumi** also picks the model it
+talks on (your default model until you choose one) and turns it off: its follow-ups pause, nothing wakes it and your
+conversation waits for when you turn it back on. A paired phone shows the same chat as bubbles, pictures included, first among
+your pinned chats; tap its name there to see its card — its face, how it's doing and its manner — or to stop what
+it is doing. Editing one of your messages from the phone changes it in place, as on the PC.
+
 ### Desktop motion
 
 Focusing the glass composer brings it forward: the whole composer, glass, text and tools together, grows

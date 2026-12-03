@@ -72,6 +72,12 @@ class Program
     /// </summary>
     public static bool NoBackgroundJobs { get; private set; }
 
+    /// <summary>
+    /// When true, this debug instance runs its scheduled and script jobs, which debug builds otherwise leave to the
+    /// installed Lumi. Meant for an isolated profile whose own jobs are paused, such as a copy of a real one.
+    /// </summary>
+    public static bool RunBackgroundJobs { get; private set; }
+
     /// <summary>Parsed options for the UI responsiveness harness (enabled via CLI flag, debug only).</summary>
     public static UiPerf.UiHarnessOptions? UiHarnessOptions { get; private set; }
 
@@ -164,6 +170,7 @@ class Program
         SkipOnboarding = QaSmokeOptions.Enabled || args.Contains("--skip-onboarding", StringComparer.OrdinalIgnoreCase)
             || args.Contains("--no-onboarding", StringComparer.OrdinalIgnoreCase);
         NoBackgroundJobs = args.Contains("--no-background-jobs", StringComparer.OrdinalIgnoreCase);
+        RunBackgroundJobs = !NoBackgroundJobs && args.Contains("--run-background-jobs", StringComparer.OrdinalIgnoreCase);
         if (OpenAgentDebugHarness)
         {
             EnsureIsolatedHarnessAppDataDir("agent-debug");

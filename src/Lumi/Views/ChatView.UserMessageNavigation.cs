@@ -86,7 +86,7 @@ public partial class ChatView
 
     // An older exchange that is only in storage stands in for the user message it starts with.
     private static bool IsUserTurn(TranscriptTurn turn)
-        => turn.Items.Any(static item => item is UserMessageItem) || ChatViewModel.StandsInForUserMessage(turn);
+        => turn.Items.Any(TranscriptRailMarks.IsUserMessage) || ChatViewModel.StandsInForUserMessage(turn);
 
     private void ResetUserMessageNavigation()
     {

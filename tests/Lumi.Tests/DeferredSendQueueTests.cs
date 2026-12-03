@@ -1047,6 +1047,7 @@ public sealed partial class DeferredSendQueueTests
                 };
 
                 var accepted = false;
+                var turnStarted = false;
                 try
                 {
                     await host.ViewModel.SendExternalMessageAsync(
@@ -1058,7 +1059,8 @@ public sealed partial class DeferredSendQueueTests
                             sendCancellation.Cancel();
                         },
                         remoteDeviceId: deviceId,
-                        remoteRequestId: requestId);
+                        remoteRequestId: requestId,
+                        onTurnStarted: () => turnStarted = true);
                 }
                 catch (OperationCanceledException) when (sendCancellation.IsCancellationRequested)
                 {
@@ -1066,6 +1068,8 @@ public sealed partial class DeferredSendQueueTests
 
                 Assert.True(configurationChanged);
                 Assert.True(accepted);
+                // Queued behind work the chat is finishing, the message has no turn yet.
+                Assert.False(turnStarted);
                 Assert.Equal(sessionId, host.Chat.CopilotSessionId);
                 Assert.True(host.HasCachedSession(rpc.Session));
                 Assert.Equal(0, rpc.DestroyCount);
@@ -1096,6 +1100,45 @@ public sealed partial class DeferredSendQueueTests
                 Assert.True(retry.Ok, retry.Error);
                 Assert.Single(host.Chat.Messages);
                 Assert.Single(host.QueuedPrompts());
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            await Task.Run(ui.Dispose);
+        }
+    }
+
+    [Fact]
+    public async Task ExternalSend_StartsTheMessagesTurn_BeforeSayingItWasTaken()
+    {
+        // Whoever follows the turn hears it began before the sender is answered, and before the turn can end.
+        var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                using var host = DeferredSendHost.Create();
+                using var cancellation = new CancellationTokenSource();
+                var turnStarted = false;
+                var startedWhenTaken = false;
+                try
+                {
+                    await host.ViewModel.SendExternalMessageAsync(
+                        host.Chat, "Plan a weekend in Eilat", "Lumi Manager", cancellation.Token,
+                        onAccepted: () =>
+                        {
+                            startedWhenTaken = turnStarted;
+                            // Stop at the acceptance boundary, before any model request.
+                            cancellation.Cancel();
+                        },
+                        onTurnStarted: () => turnStarted = true);
+                }
+                catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+                {
+                }
+
+                Assert.True(startedWhenTaken);
             }, CancellationToken.None);
         }
         finally
@@ -2372,6 +2415,46 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(1, rpc.AbortCount);
             Assert.False(host.Runtime.SendQueuedNowWhenTurnStarts);
             Assert.False(host.Runtime.IsSessionActive);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AssistantIdle_MyLumisReplyOfAReactionAlone_StillReachesTheMemoryAgent()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            // My Lumi answers some messages, news among them, with a reaction alone (NO_REPLY): nothing to read, but
+            // what the user said may be worth remembering. A message with nothing lasting is screened out without a
+            // model call, and the agent records the turn it looked at.
+            var chat = new Chat { Title = "Pixel", IsCompanion = true };
+            var said = new ChatMessage { Role = "user", Content = "haha nice 😄" };
+            var silence = new ChatMessage { Role = "assistant", Content = Lumi.Services.MyLumi.CompanionText.SilenceMarker };
+            chat.Messages.Add(said);
+            chat.Messages.Add(silence);
+            using var host = DeferredSendHost.Create(chat);
+            host.DataStore.Data.Settings.EnableMemoryAutoSave = true;
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            Dispatcher.UIThread.RunJobs();
+
+            string? LookedAt()
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                lock (typeof(MemoryAgentService).GetField("_checkpointSync", flags)!.GetValue(host.MemoryAgent)!)
+                {
+                    return ((Dictionary<Guid, string>)typeof(MemoryAgentService)
+                        .GetField("_lastCheckpointByChat", flags)!.GetValue(host.MemoryAgent)!).GetValueOrDefault(chat.Id);
+                }
+            }
+
+            for (var waited = 0; LookedAt() is null && waited < 2000; waited += 20)
+                await Task.Delay(20);
+            Assert.Equal($"{said.Id:N}:{silence.Id:N}", LookedAt());
         }, CancellationToken.None);
     }
 
@@ -3805,6 +3888,8 @@ public sealed partial class DeferredSendQueueTests
         public DataStore DataStore => GetField<DataStore>("_dataStore");
 
         public ChatEventHub ChatEvents => GetField<ChatEventHub>("_chatEvents");
+
+        public MemoryAgentService MemoryAgent => GetField<MemoryAgentService>("_memoryAgentService");
 
         public Chat Chat { get; }
 

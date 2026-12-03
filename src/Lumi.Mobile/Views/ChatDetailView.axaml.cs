@@ -1470,6 +1470,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.AttachmentPickRequested += OnPickAttachment;
         shell.Chat.ComposerFocusRequested += OnComposerFocusRequested;
         shell.Chat.ComposerCaretToEndRequested += OnComposerCaretToEndRequested;
+        shell.Chat.CopyTextRequested += OnCopyTextRequested;
         shell.StarterApplied += OnStarterApplied;
         shell.StarterNameFocusRequested += OnStarterNameFocusRequested;
         SynchronizeObservers();
@@ -1492,6 +1493,7 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.AttachmentPickRequested -= OnPickAttachment;
         _shell.Chat.ComposerFocusRequested -= OnComposerFocusRequested;
         _shell.Chat.ComposerCaretToEndRequested -= OnComposerCaretToEndRequested;
+        _shell.Chat.CopyTextRequested -= OnCopyTextRequested;
         _shell.StarterApplied -= OnStarterApplied;
         _shell.StarterNameFocusRequested -= OnStarterNameFocusRequested;
         _shell.PropertyChanged -= OnShellPropertyChanged;
@@ -2200,6 +2202,21 @@ public partial class ChatDetailView : UserControl
             if (CopyFeedback.TryGetValue(button, out var current) && ReferenceEquals(current, feedback))
                 button.Classes.Set("copied", false);
         }, TimeSpan.FromSeconds(1.6));
+    }
+
+    /// <summary>A bubble of My Lumi's asked to be copied.</summary>
+    private async void OnCopyTextRequested(string text)
+    {
+        try
+        {
+            await CopyMessageTextAsync(text);
+        }
+        catch (Exception ex)
+        {
+            if (_shell is { } shell)
+                shell.Chat.ErrorText = Strings.Get("CopyMessageFailed");
+            Trace.TraceWarning($"[Mobile] Bubble copy failed: {ex}");
+        }
     }
 
     private async Task CopyMessageTextAsync(string text)

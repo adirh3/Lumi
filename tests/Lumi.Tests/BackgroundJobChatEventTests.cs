@@ -12,6 +12,39 @@ namespace Lumi.Tests;
 public sealed class BackgroundJobChatEventTests
 {
     [Fact]
+    public async Task DispatchChatEventAsync_LeavesMyLumiAsleepWhileItIsTurnedOff()
+    {
+        var worker = new Chat { Title = "Worker" };
+        var companion = new Chat { Title = "Pixel", IsCompanion = true };
+        var job = CreateChatEventJob(worker.Id, companion.Id);
+        var data = new AppData
+        {
+            Settings = new UserSettings { MyLumi = new MyLumiSettings { Enabled = false, ChatId = companion.Id } },
+            Chats = [worker, companion],
+            BackgroundJobs = [job]
+        };
+        var invocations = 0;
+        using var service = new BackgroundJobService(
+            new DataStore(data),
+            new ChatEventHub(),
+            (_, _, _) =>
+            {
+                invocations++;
+                return Task.CompletedTask;
+            });
+        ChatLifecycleEvent Idle() => new(worker.Id, worker.Title, ChatLifecycleEventTypes.Idle, DateTimeOffset.Now);
+
+        // A follow-up set before (or while) My Lumi was turned off doesn't wake it...
+        await service.DispatchChatEventAsync(Idle());
+        Assert.Equal(0, invocations);
+        Assert.True(job.IsEnabled);
+
+        // ...and wakes it once it is back.
+        data.Settings.MyLumi.Enabled = true;
+        await service.DispatchChatEventAsync(Idle());
+        Assert.Equal(1, invocations);
+    }
+    [Fact]
     [Trait("Category", "CoreQA")]
     public async Task DispatchChatEventAsync_MatchingEventWakesTargetChatWithoutScheduling()
     {

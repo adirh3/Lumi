@@ -84,6 +84,7 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.HideSetup => await HideSetupAsync(command),
             RemoteProtocol.Actions.RetuneSetup => await RetuneSetupAsync(command),
             RemoteProtocol.Actions.UseStarter => await UseStarterAsync(command),
+            RemoteProtocol.Actions.ReactToMessage => await ReactToMessageAsync(command, cancellationToken),
             _ => Fail(Loc.Get("Remote_UnknownAction", command.Action))
         };
     }
@@ -108,6 +109,8 @@ internal sealed class RemoteCommandRouter
 
     private Chat? ResolveExplicitChat(RemoteCommand command) =>
         command.Arguments.ContainsKey("chatId") ? ResolveChat(command) : null;
+
+    private bool IsSleepingCompanion(Chat? chat) => _dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     /// <summary>
     /// Finds the surface that owns a chat without disturbing another window. Only chats with no
@@ -271,6 +274,38 @@ internal sealed class RemoteCommandRouter
         await _dataStore.SaveAsync().ConfigureAwait(true);
         _main.RefreshChatList();
         return Success(Loc.Remote_ChatRenamed, chat.Id);
+    }
+
+    /// <summary>
+    /// Reacts to a message in My Lumi from the phone, without opening the chat on the PC: a surface showing it
+    /// updates the bubble, and the save brings the reaction to the phone. The message may be in an older exchange
+    /// the phone read from storage.
+    /// </summary>
+    private async Task<RemoteCommandResult> ReactToMessageAsync(RemoteCommand command, CancellationToken cancellationToken)
+    {
+        if (ResolveExplicitChat(command) is not { IsCompanion: true } chat)
+            return Fail(Loc.Remote_ChatNotFound);
+        if (command.GetGuid("messageId") is not { } messageId)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
+        if (command.Get("emoji")?.Trim() is not { Length: > 0 and <= 16 } emoji)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "emoji"), chat.Id);
+
+        await _dataStore.LoadChatMessagesAsync(chat, cancellationToken).ConfigureAwait(true);
+        var owner = TryResolveRegisteredOwner(chat.Id);
+        var message = owner?.FindInteractionMessage(chat, messageId)
+            ?? chat.Messages.LastOrDefault(candidate => candidate.Id == messageId);
+        if (message is null
+            && await _dataStore.FindChatMessageAsync(chat, messageId, cancellationToken).ConfigureAwait(true) is { } stored)
+        {
+            // A message of an older exchange, only in storage: react to it in place so saving stores it.
+            _dataStore.AttachHistoryMessages(chat, [stored]);
+            message = stored;
+        }
+        if (message is null)
+            return Fail(Loc.Remote_ResourceNotFound, chat.Id);
+
+        (owner ?? _main.ChatVM).ReactToCompanionMessage(chat, message, emoji);
+        return new RemoteCommandResult { Ok = true, ChatId = chat.Id };
     }
 
     private async Task<RemoteCommandResult> PinChatAsync(RemoteCommand command)
@@ -505,7 +540,7 @@ internal sealed class RemoteCommandRouter
 
     private async Task<RemoteCommandResult> EditMessageAsync(RemoteCommand command, CancellationToken cancellationToken)
     {
-        if (ResolveExplicitChat(command) is not { } chat)
+        if (ResolveExplicitChat(command) is not { } chat || IsSleepingCompanion(chat))
             return Fail(Loc.Remote_ChatNotFound);
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
@@ -560,6 +595,9 @@ internal sealed class RemoteCommandRouter
         var chat = startsNewChat ? null : ResolveChat(command);
         if (!startsNewChat && command.Arguments.ContainsKey("chatId") && chat is null)
             return Fail(Loc.Remote_ChatNotFound);
+        // My Lumi turned off keeps its conversation, but takes no new messages until it is back.
+        if (IsSleepingCompanion(chat))
+            return Fail(Loc.Remote_ChatNotFound, chat!.Id);
 
         if (queue && chat is not null && command.RequestId is { Length: > 0 } queueRequestId
             && HoldsQueuedRequest(chat, queueRequestId))

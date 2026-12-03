@@ -221,6 +221,22 @@
                           Classes.needs-you="{Binding StateDotNeedsYou}"
                           IsVisible="{Binding ShowsStateDot}"
                           sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
+                  <!-- My Lumi leads with its face; its state dot stays on its leading edge. -->
+                  <ContentControl x:Name="ChatRowCompanionFace" Width="26" Height="26" Margin="0,0,10,0"
+                                  VerticalAlignment="Center" IsHitTestVisible="False"
+                                  IsVisible="{Binding IsCompanion}"
+                                  Content="{Binding CompanionFace}">
+                    <ContentControl.ContentTemplate>
+                      <DataTemplate x:DataType="vm:CompanionFace">
+                        <Panel>
+                          <sc:StrataAvatar Width="26" Height="26" Background="{Binding Background}"
+                                           Glyph="{Binding Glyph}" IsVisible="{Binding UsesGlyph}" />
+                          <sc:StrataAvatar Width="26" Height="26" Source="{x:Static views:LumiAppIcon.Image}"
+                                           IsVisible="{Binding UsesMark}" />
+                        </Panel>
+                      </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                  </ContentControl>
                   <TextBlock x:Name="ChatRowTitle" Grid.Column="1" Text="{Binding Title}" Classes="conversation-title"
                              VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                   <StackPanel x:Name="ChatRowState" Grid.Column="2" Orientation="Horizontal" Spacing="8"

@@ -180,11 +180,12 @@ public sealed class BackgroundJobService : IDisposable
         // The automatic scheduler is intentionally disabled in Debug builds. When Lumi is
         // debugged from multiple git worktrees, every open debug window would otherwise fire
         // each scheduled job, running it many times over. Manual "Run now" (RunDueJobsNowAsync)
-        // still works for testing jobs while debugging.
-        return;
-#else
-        _runnerTask = Task.Run(RunAsync);
+        // still works for testing jobs while debugging, and --run-background-jobs turns the
+        // scheduler on for one window whose profile's own jobs are paused.
+        if (!Program.RunBackgroundJobs)
+            return;
 #endif
+        _runnerTask = Task.Run(RunAsync);
     }
 
     public async Task RunDueJobsNowAsync(CancellationToken cancellationToken = default)
@@ -646,8 +647,14 @@ public sealed class BackgroundJobService : IDisposable
             return (configurationVersion is null || job.ConfigurationVersion == configurationVersion)
                 && job.TriggerType == triggerType
                 && (targetChatId is null || job.ChatId == targetChatId)
-                && job.IsEnabled && JobHasValidChat(job);
+                && job.IsEnabled && JobHasValidChat(job)
+                && !IsSleepingCompanion(job.ChatId);
     }
+
+    // My Lumi turned off keeps its chat and its jobs, but nothing wakes it until it is turned on again.
+    private bool IsSleepingCompanion(Guid chatId)
+        => !_dataStore.Data.Settings.MyLumi.Enabled
+           && _dataStore.Data.Settings.MyLumi.IsAsleep(_dataStore.Data.Chats.Find(chat => chat.Id == chatId));
 
     private bool IsChatEventDeliveryStillRunnable(ChatEventDelivery delivery)
     {
@@ -655,7 +662,7 @@ public sealed class BackgroundJobService : IDisposable
             return false;
 
         lock (delivery.Job.SyncRoot)
-            return IsChatEventDeliveryConfigurationCurrent(delivery);
+            return IsChatEventDeliveryConfigurationCurrent(delivery) && !IsSleepingCompanion(delivery.TargetChatId);
     }
 
     private bool IsChatEventDeliveryConfigurationCurrent(ChatEventDelivery delivery)

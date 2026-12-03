@@ -799,4 +799,37 @@
   <data name="Research" xml:space="preserve"><value>מחקר</value></data>
   <data name="ResearchDetail" xml:space="preserve"><value>לקבל דוח עם מקורות. פועל בנפרד.</value></data>
   <data name="ResearchRequiresCopilot" xml:space="preserve"><value>מחקר דורש מודל של GitHub Copilot וחשבון מחובר. הטיוטה לא נשלחה.</value></data>
+  <data name="CompanionTyping" xml:space="preserve">
+    <value>מקליד…</value>
+  </data>
+  <data name="CompanionOnline" xml:space="preserve">
+    <value>מחובר</value>
+  </data>
+  <data name="MessageNamed" xml:space="preserve">
+    <value>הודעה ל-{0}</value>
+  </data>
+  <data name="MessageEdited" xml:space="preserve">
+    <value>נערכה</value>
+  </data>
+  <data name="CompanionSeen" xml:space="preserve"><value>נקראה</value></data>
+  <data name="CompanionDelivered" xml:space="preserve"><value>נמסרה</value></data>
+  <data name="CompanionSending" xml:space="preserve"><value>שולחת…</value></data>
+  <data name="CompanionNotDelivered" xml:space="preserve"><value>לא נמסרה</value></data>
+  <data name="CompanionEdited" xml:space="preserve"><value>נערכה</value></data>
+  <data name="CompanionYesterday" xml:space="preserve"><value>אתמול</value></data>
+  <data name="CompanionWorking" xml:space="preserve"><value>בודק משהו…</value></data>
+  <data name="CompanionOpenChat" xml:space="preserve"><value>פתיחת {0}</value></data>
+  <data name="CompanionChatUpdate" xml:space="preserve"><value>עדכון מהשיחה „{0}”</value></data>
+  <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>עדכון משיחה אחרת</value></data>
+  <data name="CompanionCardManner" xml:space="preserve"><value>סגנון</value></data>
+  <data name="CompanionMannerWarm" xml:space="preserve"><value>חם</value></data>
+  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>ידידותי ומעודד</value></data>
+  <data name="CompanionMannerPlayful" xml:space="preserve"><value>שובב</value></data>
+  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>קליל, מצחיק, קצת חצוף</value></data>
+  <data name="CompanionMannerCrisp" xml:space="preserve"><value>תמציתי</value></data>
+  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>מעט מילים, ישר לעניין</value></data>
+  <data name="CompanionMannerProfessional" xml:space="preserve"><value>מקצועי</value></data>
+  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>רגוע, מדויק, בלי אימוג'י</value></data>
+  <data name="CompanionCardStop" xml:space="preserve"><value>עצירת מה שהוא עושה</value></data>
+  <data name="CompanionCardSetOnPc" xml:space="preserve"><value>את השם, הפנים והסגנון שלו משנים ב-Lumi במחשב.</value></data>
 </root>

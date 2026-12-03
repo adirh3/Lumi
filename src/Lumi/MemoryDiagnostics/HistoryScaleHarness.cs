@@ -628,6 +628,7 @@ internal sealed class HistoryScaleHarness
             var messages = (await _dataStore.ReadChatMessagesAsync(chat)).ToList();
             InteractionHistory.SettleInterrupted(messages);
             var builder = vm.CreateTranscriptBuilder(subagentRunsChanged: null);
+            builder.IsCompanionChat = chat.IsCompanion;
             var built = builder.Rebuild(
                 messages
                     .Where(static message => message.Role != "assistant" || !string.IsNullOrWhiteSpace(message.Content))

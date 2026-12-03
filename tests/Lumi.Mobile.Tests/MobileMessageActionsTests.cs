@@ -313,9 +313,8 @@ public sealed class MobileMessageActionsTests
             var dim = Assert.IsType<Avalonia.Media.CombinedGeometry>(scrim.Data);
             Assert.Equal(Avalonia.Media.GeometryCombineMode.Exclude, dim.GeometryCombineMode);
             Assert.Equal(new Rect(layer.Bounds.Size), Assert.IsType<Avalonia.Media.RectangleGeometry>(dim.Geometry1).Rect);
-            var hole = Assert.IsType<Avalonia.Media.RectangleGeometry>(dim.Geometry2);
-            AssertClose(lit, hole.Rect);
-            Assert.Equal(part.CornerRadius.TopLeft, hole.RadiusX);
+            Assert.NotNull(dim.Geometry2);
+            Assert.Equal(part.CornerRadius, chatView.MessageHighlightCorners);
 
             // Every row is a 48 dp target with its glyph in one column, centred on the label.
             var rows = new[] { "CopyMessageButton", "EditMessageButton", "SelectMessageTextButton" }
@@ -454,6 +453,83 @@ public sealed class MobileMessageActionsTests
         await send;
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("he")]
+    public Task MyLumisBubblesStayLitExactlyAsTheyAreDrawn_TightCornerAndAll(string language) =>
+        RunUiAsync(412, async (shell, view, window) =>
+        {
+            var id = Guid.NewGuid();
+            shell.Chat.Reset(id, "Pixel");
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = id, Revision = 1, IsCompanion = true,
+                Companion = new RemoteCompanionProfile { Name = "Pixel", Glyph = "🦊", ColorId = "sunset" },
+                Status = new RemoteChatStatus { ChatId = id },
+                Turns =
+                [
+                    new RemoteTranscriptTurn
+                    {
+                        Id = "t0",
+                        Items =
+                        [
+                            CompanionBubble("u0", RemoteProtocol.ItemKinds.User, "hi"),
+                            CompanionBubble("a0", RemoteProtocol.ItemKinds.Assistant, "Hey! Good to see you."),
+                            CompanionBubble("a1", RemoteProtocol.ItemKinds.Assistant, "How was the day?")
+                        ]
+                    }
+                ]
+            });
+            await SettleAsync(window);
+
+            var chatView = view.GetVisualDescendants().OfType<ChatDetailView>().Single();
+            var layer = Named<Panel>(view, "MessageMenuLayer");
+            var scrim = Named<Avalonia.Controls.Shapes.Path>(view, "MessageMenuScrim");
+            var bubbles = view.GetVisualDescendants().OfType<StrataChatBubble>()
+                .Where(bubble => bubble.Name == "CompanionBubble").ToList();
+            Assert.Equal(3, bubbles.Count);
+            foreach (var bubble in bubbles)
+            {
+                Hold(bubble);
+                await SettleAsync(window);
+                Assert.True(shell.Chat.IsMessageMenuOpen);
+                var part = bubble.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Bubble");
+                var lit = ScreenRect(part, layer);
+                AssertClose(lit, chatView.MessageHighlightBounds);
+                // The transcript keeps its sides in every language, so the corners are the bubble's own.
+                var drawn = part.CornerRadius;
+                Assert.Equal(drawn, chatView.MessageHighlightCorners);
+
+                // The page dims everywhere but the bubble: lit through its body and into each corner only
+                // as far as that corner's own curve (Lumi's tail corner is tight, the others round).
+                var dim = scrim.Data!;
+                Assert.False(dim.FillContains(lit.Center));
+                Assert.True(dim.FillContains(new Point(lit.Center.X, lit.Top - 2)));
+                AssertCornerFollowsItsCurve(dim, lit.TopLeft, 1, 1, drawn.TopLeft);
+                AssertCornerFollowsItsCurve(dim, lit.TopRight, -1, 1, drawn.TopRight);
+                AssertCornerFollowsItsCurve(dim, lit.BottomRight, -1, -1, drawn.BottomRight);
+                AssertCornerFollowsItsCurve(dim, lit.BottomLeft, 1, -1, drawn.BottomLeft);
+
+                shell.Chat.CloseMessageActionsCommand.Execute(null);
+                await SettleAsync(window);
+            }
+        }, language, rendered: true);
+
+    /// <summary>
+    /// Two DIPs in from both edges of a corner lies beyond its curve once the radius passes
+    /// 2 / (1 - 1/√2) ≈ 6.8: dimmed at a round corner, lit at a tight one.
+    /// </summary>
+    private static void AssertCornerFollowsItsCurve(Avalonia.Media.Geometry dim, Point corner, int x, int y, double radius) =>
+        Assert.True(dim.FillContains(new Point(corner.X + 2 * x, corner.Y + 2 * y)) == radius > 6.83,
+            $"The corner at {corner} (radius {radius}) is {(radius > 6.83 ? "lit beyond its curve" : "dimmed within it")}");
+
+    private static RemoteTranscriptItem CompanionBubble(string id, string kind, string text) => new()
+    {
+        Id = id, Kind = kind, Text = text, MessageId = id,
+        IsProgress = kind == RemoteProtocol.ItemKinds.Assistant ? false : null,
+        Timestamp = DateTimeOffset.Now
+    };
+
     private static Rect ScreenRect(Visual visual, Visual layer) =>
         new Rect(visual.Bounds.Size).TransformToAABB(visual.TransformToVisual(layer)!.Value);
 
@@ -490,9 +566,10 @@ public sealed class MobileMessageActionsTests
     };
 
     private static async Task RunUiAsync(double width, Func<MobileShellViewModel, MobileShellView, Window, Task> test,
-        string language = "en", bool light = false)
+        string language = "en", bool light = false, bool rendered = false)
     {
-        using var session = HeadlessMobileSession.Start();
+        // A rendered session draws with Skia, so geometry (such as the dim around a lit message) is real.
+        using var session = HeadlessMobileSession.Start(rendered ? typeof(MobileMotionRenderApp) : null);
         ExceptionDispatchInfo? failure = null;
         await session.Dispatch(async () =>
         {

@@ -296,6 +296,17 @@ public class ChatMessage
     /// send, resend, and transcript replay.
     /// </summary>
     public MessageReply? ReplyTo { get => _replyTo; set => SetPersisted(ref _replyTo, value); }
+    private string? _reaction;
+    /// <summary>
+    /// A reaction on this message, in My Lumi's bubbles: the user's on a message from Lumi, Lumi's on one
+    /// from the user (an emoji such as "❤️"). Null for none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Reaction { get => _reaction; set => SetPersisted(ref _reaction, value); }
+    private DateTimeOffset? _editedAt;
+    /// <summary>When the user last edited this message in My Lumi; null when it reads as sent.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? EditedAt { get => _editedAt; set => SetPersisted(ref _editedAt, value); }
     private List<ChatReference>? _referencedChats;
     /// <summary>
     /// Other chats the user brought into this message, or null for none. Their transcripts are read
@@ -444,6 +455,8 @@ public class ChatMessage
         IsPendingPausedSend = IsPendingPausedSend,
         RunOptions = RunOptions,
         ReplyTo = ReplyTo?.Clone(),
+        Reaction = Reaction,
+        EditedAt = EditedAt,
         ReferencedChats = ReferencedChats?.Select(static reference => reference.Clone()).ToList(),
         ActiveSkills = [..ActiveSkills.Select(static s => new SkillReference
         {
@@ -1075,6 +1088,14 @@ public class Chat : INotifyPropertyChanged
     private List<SandboxFolder> _sandboxFolders = [];
 
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>
+    /// This chat is the user's My Lumi: the one companion conversation, shown as chat bubbles, pinned
+    /// above the chat list and never part of a project.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsCompanion { get; set; }
+
     public string Title
     {
         get => _title;
@@ -2319,11 +2340,78 @@ public class UserSettings
     /// <summary>Minutes without input after which the user counts as away from this PC.</summary>
     public int PhoneNotificationAwayMinutes { get; set; } = 2;
 
+    // ── My Lumi ──
+    /// <summary>The user's companion: off until they meet it, then its name, face and manner.</summary>
+    public MyLumiSettings MyLumi { get => _myLumi; set => _myLumi = value ?? new(); }
+    private MyLumiSettings _myLumi = new();
+
     // ── Quota (cached, refreshed periodically) ──
     [JsonIgnore] public double? QuotaRemainingPercentage { get; set; }
     [JsonIgnore] public double? QuotaUsedRequests { get; set; }
     [JsonIgnore] public double? QuotaEntitlementRequests { get; set; }
     [JsonIgnore] public string? QuotaResetDate { get; set; }
+}
+
+/// <summary>
+/// My Lumi: the user's personal companion, one chat that reads like texting a person. Off until the
+/// user meets it. Its conversation is a <see cref="Chat"/> with <see cref="Chat.IsCompanion"/> set.
+/// </summary>
+public sealed class MyLumiSettings
+{
+    public const string DefaultName = "Lumi";
+    public const string PersonalityWarm = "warm";
+    public const string PersonalityPlayful = "playful";
+    public const string PersonalityCrisp = "crisp";
+    public const string PersonalityProfessional = "professional";
+    /// <summary>The avatar is Lumi's own mark, in the accent.</summary>
+    public const string AvatarMark = "";
+
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// Whether <paramref name="chat"/> is My Lumi's while it is turned off: its conversation is kept, but nothing (a
+    /// window, a phone, a job, another chat) starts a turn in it until it is turned on again.
+    /// </summary>
+    public bool IsAsleep(Chat? chat) => !Enabled && chat is { IsCompanion: true };
+
+    /// <summary>The companion's conversation; kept when My Lumi is turned off, so turning it on again continues it.</summary>
+    public Guid? ChatId { get; set; }
+
+    public string Name { get; set; } = DefaultName;
+
+    /// <summary>An emoji for the companion's face, or <see cref="AvatarMark"/> for Lumi's mark.</summary>
+    public string AvatarGlyph { get; set; } = AvatarMark;
+
+    /// <summary>The colour behind an emoji face, as an id of <c>RemoteCompanionProfile.Colors</c>.</summary>
+    public string AvatarColor { get; set; } = "violet";
+
+    /// <summary>A picture for the companion's face; overrides the glyph while the file exists.</summary>
+    public string? AvatarImagePath { get; set; }
+
+    /// <summary>How the companion talks: <see cref="PersonalityWarm"/>, playful, crisp or professional.</summary>
+    public string Personality { get; set; } = PersonalityWarm;
+
+    /// <summary>The model the companion talks on; empty follows the default chat model.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>How hard the companion thinks before it answers. Low keeps it quick, as chatting should be.</summary>
+    public string ReasoningEffort { get; set; } = "low";
+
+    /// <summary>The user closed the sidebar's invitation to meet My Lumi before turning it on.</summary>
+    public bool InviteDismissed { get; set; }
+
+    /// <summary>The companion's follow-ups that turning it off paused, resumed when it comes back.</summary>
+    public List<Guid> PausedJobIds { get; set; } = [];
+
+    /// <summary>When the companion last heard what has been happening across Lumi (see <c>TakeCompanionDigest</c>).</summary>
+    public DateTimeOffset? LastDigestAt { get; set; }
+
+    public MyLumiSettings Clone()
+    {
+        var clone = (MyLumiSettings)MemberwiseClone();
+        clone.PausedJobIds = [.. PausedJobIds];
+        return clone;
+    }
 }
 
 /// <summary>A phone or tablet that has been authorized to control this Lumi desktop.</summary>

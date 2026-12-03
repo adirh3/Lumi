@@ -84,6 +84,15 @@ internal static class RemoteContentVersions
     {
         var hash = new RemoteContentHash();
         hash.Add(chat.Title);
+        if (chat.IsCompanion)
+        {
+            // My Lumi's header and card show who it is: a new face or manner is a new transcript.
+            var profile = Lumi.ViewModels.MyLumiProfile.Current;
+            hash.Add(profile.DisplayName);
+            hash.Add(profile.UsesGlyph ? profile.Glyph : null);
+            hash.Add(profile.ColorId);
+            hash.Add(profile.Personality);
+        }
         hash.Add(compact);
         hash.Add(limit);
         hash.Add(showReasoning);
@@ -174,6 +183,8 @@ internal static class RemoteContentVersions
         hash.Add(message.InputAnswer?.Length ?? -1);
         hash.Add(message.InputCanceled);
         hash.Add(message.Model);
+        hash.Add(message.Reaction);
+        hash.Add(message.EditedAt?.UtcTicks ?? -1);
         hash.Add(message.Sources.Count);
         hash.Add(message.Attachments.Count);
         if (message.InteractionReceipt is { } receipt)

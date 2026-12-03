@@ -1,5 +1,4 @@
 using System;
-using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -29,22 +28,6 @@ public readonly record struct TranscriptTextContentDiagnosticsSnapshot(
 
 public sealed class TranscriptTextContent : ContentControl
 {
-    private static readonly Regex MarkdownBlockPattern = new(
-        @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+|```|~~~)",
-        RegexOptions.Compiled | RegexOptions.Multiline);
-
-    private static readonly Regex MarkdownInlinePattern = new(
-        @"(\[[^\]\r\n]+\]\([^)\r\n]+\)|`[^`\r\n]+`|\*\*[^*\r\n]+\*\*|__[^_\r\n]+__)",
-        RegexOptions.Compiled);
-
-    private static readonly Regex MarkdownTablePattern = new(
-        @"^\s*\|?.+\|.+\n\s*\|?\s*:?-{3,}",
-        RegexOptions.Compiled | RegexOptions.Multiline);
-
-    private static readonly Regex MarkdownRulePattern = new(
-        @"(^|\n)\s{0,3}([-*_])(?:\s*\2){2,}\s*(\n|$)",
-        RegexOptions.Compiled | RegexOptions.Multiline);
-
     public static readonly StyledProperty<string?> TextProperty =
         AvaloniaProperty.Register<TranscriptTextContent, string?>(nameof(Text));
 
@@ -155,13 +138,13 @@ public sealed class TranscriptTextContent : ContentControl
         var direction = StrataTextDirectionDetector.DetectLeading(text)
                         ?? StrataTextDirectionDetector.Detect(text);
 
-        if (ShouldRenderMarkdown(text) && (!PreferPlainText || RenderMarkdownWhileStreaming))
+        if (Lumi.Services.TranscriptMarkdown.ShouldRender(text) && (!PreferPlainText || RenderMarkdownWhileStreaming))
         {
             System.Threading.Interlocked.Increment(ref _diagnosticMarkdownBranchCount);
             _markdown.Markdown = text;
-            var markdownDirection = direction ?? FlowDirection.LeftToRight;
-            if (_markdown.FlowDirection != markdownDirection)
-                _markdown.FlowDirection = markdownDirection;
+            // Set as a local value even when it matches: before the control is attached the inherited value
+            // still reads LeftToRight, and an RTL window would otherwise flip English text once it attaches.
+            _markdown.FlowDirection = direction ?? FlowDirection.LeftToRight;
 
             if (!ReferenceEquals(Content, _markdown))
                 Content = _markdown;
@@ -177,26 +160,11 @@ public sealed class TranscriptTextContent : ContentControl
         System.Threading.Interlocked.Add(ref _diagnosticPlainTextCharacterCount, text.Length);
         System.Threading.Interlocked.Increment(ref _diagnosticPlainTextCount);
         _textBlock.Text = text;
-        if (_textBlock.FlowDirection != textDirection)
-            _textBlock.FlowDirection = textDirection;
+        _textBlock.FlowDirection = textDirection;
         if (_textBlock.TextAlignment != targetAlignment)
             _textBlock.TextAlignment = targetAlignment;
 
         if (!ReferenceEquals(Content, _textBlock))
             Content = _textBlock;
-    }
-
-    private static bool ShouldRenderMarkdown(string text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return false;
-
-        if (text.IndexOfAny(['`', '#', '*', '_', '[', '|', '>', '~']) < 0)
-            return false;
-
-        return MarkdownBlockPattern.IsMatch(text)
-            || MarkdownInlinePattern.IsMatch(text)
-            || MarkdownTablePattern.IsMatch(text)
-            || MarkdownRulePattern.IsMatch(text);
     }
 }

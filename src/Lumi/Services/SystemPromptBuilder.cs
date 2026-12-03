@@ -50,18 +50,22 @@ public static class SystemPromptBuilder
         List<Skill> allSkills, List<Skill> activeSkills, List<Memory> memories,
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
-        IReadOnlyList<Chat>? activeChats = null)
-        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats);
+        IReadOnlyList<Chat>? activeChats = null,
+        bool isCompanion = false)
+        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion);
 
     /// <param name="brief">The scope's brief from the daily context curator: the project's, or the one across
     /// projects for a chat outside them.</param>
     /// <param name="activeChats">The project's other chats active since that brief was written.</param>
+    /// <param name="isCompanion">The prompt is My Lumi's: its bubbles take a visual block only now and then and
+    /// never an interactive one, so the push to use them is left out, and its companion section closes the prompt.</param>
     internal static string Build(UserSettings settings, LumiAgent? agent, Project? project,
         List<Skill> allSkills, List<Skill> activeSkills, List<Memory> memories,
         PromptPlatform platform,
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
-        IReadOnlyList<Chat>? activeChats = null)
+        IReadOnlyList<Chat>? activeChats = null,
+        bool isCompanion = false)
     {
         var userName = settings.UserName ?? "there";
         var timeOfDay = GetTimeOfDay();
@@ -561,7 +565,7 @@ public static class SystemPromptBuilder
             - `send` — deliver a `message`/instruction to an existing chat (by id from `list`, or exact title). You can optionally override the `model`/`reasoningEffort` from that message onward; omit them to keep the chat's current selection.
             - `status` — detailed progress of one chat: running state, latest assistant reply snippet, recent tool activity, and message counts.
             - `create_tag` — add a named custom tag to the catalog, with an optional palette `color`, when the user asks. Use the returned tag id with `edit` to assign it to a chat.
-            - `edit` — change a chat's title and/or assign an existing custom tag with `tag` (id or exact name). You can tag the current chat too. `list` includes the complete tag catalog, even tags not assigned to a chat. Use `clearTag=true` to remove a tag.
+            - `edit` — change a chat's title and/or assign an existing custom tag with `tag` (id or exact name), or move it into a project with `project` (`clearProject=true` takes it out of its project). You can tag the current chat too. `list` includes the complete tag catalog, even tags not assigned to a chat. Use `clearTag=true` to remove a tag.
             - `pin` / `unpin` — control whether a chat stays at the top of its project.
             By default `create`/`send` run the target chat in the **background** and return immediately — the worker chat keeps going after your turn ends — so you can spin up several chats, then check back with `status` or `list`. Set `wait=true` to block for the reply (up to a timeout). Use `send` only for other chats, not the current chat. Only change chats or tags when the user asks.
 
@@ -601,6 +605,8 @@ public static class SystemPromptBuilder
             - Use `manage_memories` only when the user explicitly asks to manage memories directly.
             - Use `recall_memory` only when a memory listed by title is relevant and you need its details.
             """;
+        if (isCompanion)
+            prompt = WithoutRichPresentation(prompt);
         var promptBuilder = new StringBuilder(prompt);
 
         if (!string.IsNullOrWhiteSpace(settings.GlobalCustomInstructions))
@@ -730,8 +736,51 @@ public static class SystemPromptBuilder
             The fallback only fills a missing model. It never replaces an explicit or intentional model choice and does not require all subagents to use the same model.
             """);
 
+        if (isCompanion)
+        {
+            // Not the greeting's "there": the companion's section talks about the user ("the user's own Lumi").
+            var companionUser = string.IsNullOrWhiteSpace(settings.UserName) ? "the user" : settings.UserName.Trim();
+            promptBuilder.Append(MyLumi.MyLumiPrompt.Build(settings.MyLumi, companionUser));
+            return promptBuilder.ToString();
+        }
+
         promptBuilder.Append(ResponsePresentationReminder);
         return promptBuilder.ToString();
+    }
+
+    /// <summary>
+    /// The prompt without what only rich chats use: the writing style that reaches for headings and blocks, the
+    /// push to use visual blocks, the interactive-block guides, and URL deliverables as cards. My Lumi keeps the
+    /// visual blocks' formats (it may send one as a message of its own now and then), and its own section says when.
+    /// </summary>
+    private static string WithoutRichPresentation(string prompt)
+    {
+        prompt = RemoveSection(prompt, "## Writing Style", "## What You Can Do");
+        prompt = RemoveSection(prompt, "### Visualization guidelines", "## File Deliverables");
+        prompt = RemoveSection(prompt, "## Link Deliverables", "## Interactive Questions");
+        var explorerHint = prompt.IndexOf("4. When the research turns up several real options", StringComparison.Ordinal);
+        if (explorerHint >= 0)
+        {
+            var lineStart = prompt.LastIndexOf('\n', explorerHint) + 1;
+            var lineEnd = prompt.IndexOf('\n', explorerHint);
+            prompt = prompt.Remove(lineStart, (lineEnd < 0 ? prompt.Length : lineEnd + 1) - lineStart);
+        }
+
+        return prompt;
+    }
+
+    private static string RemoveSection(string prompt, string heading, string nextHeading)
+    {
+        var start = prompt.IndexOf(heading, StringComparison.Ordinal);
+        if (start < 0)
+            return prompt;
+        var end = prompt.IndexOf(nextHeading, start + heading.Length, StringComparison.Ordinal);
+        if (end < 0)
+            return prompt;
+
+        start = prompt.LastIndexOf('\n', start) + 1;
+        end = prompt.LastIndexOf('\n', end) + 1;
+        return prompt.Remove(start, end - start);
     }
 
     internal static string BuildBackgroundJobsContext(

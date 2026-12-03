@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Data;
 using Microsoft.Copilot;
+using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -364,6 +365,117 @@ public sealed class ChatOrchestrationServiceTests
     }
 
     [Fact]
+    public async Task ManageChatsTool_MyLumiFollowsAChatFromWhenItTakesTheWork_NeverOneThatTurnsItAway()
+    {
+        using var session = HeadlessTestSession.Start();
+        var companion = new Chat { Title = "Pixel", IsCompanion = true };
+        var onHold = new Chat { Title = "On hold", IsPaused = true };
+        var worker = new Chat { Title = "Trip ideas" };
+        var data = CreateData(companion, onHold, worker);
+        data.Settings.MyLumi.Enabled = true;
+        data.Settings.MyLumi.ChatId = companion.Id;
+        var (store, registry, sessionStore) = CreateEnvironment(data);
+        bool? followedWhenItsRunBegan = null;
+        Func<ChatViewModel, Chat, string, string, string?, string?, ChatRunOptions, CancellationToken, Task> send =
+            (_, chat, _, _, _, _, _, _) =>
+            {
+                followedWhenItsRunBegan = store.SnapshotBackgroundJobs().Any(job => job.SourceChatId == chat.Id);
+                return Task.CompletedTask;
+            };
+
+        using (registry)
+        using (sessionStore)
+        using (var service = new ChatOrchestrationService(store, registry, sessionStore, sendOverride: send))
+        {
+            sessionStore.OrchestrationService = service;
+            Exception? failure = null;
+            await session.Dispatch(async () =>
+            {
+                // The app speaks Hebrew; the job My Lumi keeps still reads as the model reads it back.
+                Loc.Load("he");
+                try
+                {
+                    using var myLumi = new ChatViewModel(store, TestCopilot.Shared) { OrchestrationService = service };
+
+                    // A paused chat turns the work away: nothing to follow, and My Lumi isn't told it will hear back.
+                    Assert.DoesNotContain("You'll be woken", await SendFromMyLumi(myLumi, companion, onHold));
+                    Assert.Empty(store.SnapshotBackgroundJobs());
+
+                    Assert.Contains("You'll be woken", await SendFromMyLumi(myLumi, companion, worker));
+                    await service.WaitForRunsAsync();
+                    // What the change posts for the UI runs while the surface is still alive.
+                    Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+                finally
+                {
+                    Loc.Load("en");
+                }
+            }, CancellationToken.None);
+            Assert.Null(failure);
+        }
+
+        // Followed before its run began, so even a run that ends at once wakes My Lumi.
+        Assert.True(followedWhenItsRunBegan);
+        var job = Assert.Single(store.SnapshotBackgroundJobs());
+        Assert.Equal((companion.Id, worker.Id), (job.ChatId, job.SourceChatId));
+        Assert.Equal(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            Loc.GetEnglish(nameof(Loc.MyLumi_FollowJobName)), worker.Title, worker.Id.ToString("N")[..4]), job.Name);
+        Assert.Contains("idle", job.ChatEventTypes);
+        Assert.Contains("error", job.ChatEventTypes);
+    }
+
+    [Fact]
+    public async Task ManageChatsTool_MyLumiHearsWhenAChatTurnsTheWorkAwayAtItsLastCheck()
+    {
+        // With only the user's own accounts allowed, a chat still on a Copilot model refuses the message only once its
+        // send runs, after the chat was reserved: My Lumi hears the refusal, follows nothing and expects no wake.
+        using var session = HeadlessTestSession.Start();
+        var companion = new Chat { Title = "Pixel", IsCompanion = true };
+        var worker = new Chat { Title = "Old notes", LastModelUsed = "gpt-5" };
+        var data = CreateData(companion, worker);
+        data.Settings.MyLumi.Enabled = true;
+        data.Settings.MyLumi.ChatId = companion.Id;
+        data.Settings.UseBYOKOnly = true;
+        var (store, registry, sessionStore) = CreateEnvironment(data);
+
+        using (registry)
+        using (sessionStore)
+        using (var service = new ChatOrchestrationService(store, registry, sessionStore))
+        {
+            sessionStore.OrchestrationService = service;
+            string? reply = null;
+            await session.Dispatch(async () =>
+            {
+                using var myLumi = new ChatViewModel(store, TestCopilot.Shared) { OrchestrationService = service };
+                reply = await SendFromMyLumi(myLumi, companion, worker);
+                await service.WaitForRunsAsync();
+            }, CancellationToken.None);
+
+            Assert.Contains(Loc.Byok_Error_ByokOnly, reply);
+            Assert.DoesNotContain("Started delivery", reply);
+            Assert.DoesNotContain("You'll be woken", reply);
+            Assert.Empty(store.SnapshotBackgroundJobs());
+        }
+    }
+
+    // What My Lumi's manage_chats tool replies when it hands a chat work without waiting.
+    private static async Task<string?> SendFromMyLumi(ChatViewModel myLumi, Chat companion, Chat to)
+    {
+        var buildTool = typeof(ChatViewModel).GetMethod("BuildManageChatsTool", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var tool = Assert.IsAssignableFrom<AIFunction>(buildTool.Invoke(myLumi, [companion.Id]));
+        return Assert.IsType<JsonElement>(await tool.InvokeAsync(new AIFunctionArguments
+        {
+            ["action"] = "send",
+            ["identifier"] = to.Id.ToString(),
+            ["message"] = "Plan a weekend in Eilat"
+        })).GetString();
+    }
+
+    [Fact]
     public async Task CreateTag_FinishesSavingIfTheTurnStopsAfterItStarts()
     {
         using var session = HeadlessTestSession.Start();
@@ -462,6 +574,27 @@ public sealed class ChatOrchestrationServiceTests
         }
     }
 
+    [Fact]
+    public async Task Edit_KeepsMyLumisOwnChatOutsideProjects()
+    {
+        using var session = HeadlessTestSession.Start();
+        var project = new Project { Name = "Anime" };
+        var companion = new Chat { Title = "Pixel", IsCompanion = true };
+        var data = CreateData(companion);
+        data.Projects.Add(project);
+        var (store, registry, sessionStore) = CreateEnvironment(data);
+
+        using (registry)
+        using (sessionStore)
+        using (var service = new ChatOrchestrationService(store, registry, sessionStore))
+        {
+            sessionStore.OrchestrationService = service;
+
+            var refused = await RunAsync(session, service, "edit", identifier: companion.Id.ToString(), project: "Anime");
+            Assert.Contains("stays outside projects", refused);
+            Assert.Null(companion.ProjectId);
+        }
+    }
     [Fact]
     public async Task List_FiltersByProject()
     {

@@ -61,12 +61,25 @@ internal static class TranscriptRailMarks
                     : null;
                 return new UserMessageMark(Preview(user.Content, files), user.Message.Timestamp);
             }
+
+            // In My Lumi, the user's message is its first bubble.
+            if (item is CompanionBubbleItem { IsOutgoing: true, Part: 0 } bubble)
+            {
+                var files = string.IsNullOrWhiteSpace(bubble.Text)
+                    ? string.Join(", ", bubble.Attachments.Select(static attachment => attachment.FileName))
+                    : null;
+                return new UserMessageMark(Preview(bubble.Text, files), bubble.Message.Timestamp);
+            }
         }
 
         return ChatViewModel.StandsInForUserMessage(turn) && turn.HistorySegment is TranscriptHistorySegment segment
             ? new UserMessageMark(Preview(segment.FirstMessageStart), segment.FirstMessageAt)
             : null;
     }
+
+    /// <summary>An item that shows one of the user's own messages: a user message, or one of the user's bubbles in My Lumi.</summary>
+    internal static bool IsUserMessage(TranscriptItem item)
+        => item is UserMessageItem or CompanionBubbleItem { IsOutgoing: true };
 
     /// <summary>The input mark of a transcript item, or null for an item that is not one.</summary>
     internal static InputMark? Describe(TranscriptItem item) => item switch

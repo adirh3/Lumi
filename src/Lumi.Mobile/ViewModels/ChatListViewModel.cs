@@ -56,6 +56,9 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty] private int _messageCount;
     [ObservableProperty] private DateTimeOffset _updatedAt;
     [ObservableProperty] private string? _lastModelUsed;
+    /// <summary>The row is My Lumi: its face leads it, and it stays first.</summary>
+    [ObservableProperty] private bool _isCompanion;
+    [ObservableProperty] private CompanionFace? _companionFace;
 
     public Guid Id { get; private set; }
 
@@ -105,6 +108,8 @@ public sealed partial class ChatListItemViewModel : ObservableObject
         MessageCount = chat.MessageCount;
         UpdatedAt = chat.UpdatedAt;
         LastModelUsed = chat.LastModelUsed;
+        IsCompanion = chat.IsCompanion;
+        CompanionFace = chat.IsCompanion ? CompanionFace.From(chat.Companion) : null;
         if (hadProject != HasProject)
             OnPropertyChanged(nameof(HasProject));
         if (hadAgent != HasAgent)
@@ -553,10 +558,14 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             IsRunning = incoming.IsRunning,
             IsSessionActive = incoming.IsSessionActive || incoming.IsRunning,
             HasUnreadMessages = existing?.HasUnreadMessages ?? incoming.HasUnreadMessages,
-            LastModelUsed = incoming.LastModelUsed ?? existing?.LastModelUsed
+            LastModelUsed = incoming.LastModelUsed ?? existing?.LastModelUsed,
+            IsCompanion = incoming.IsCompanion || existing?.IsCompanion == true,
+            Companion = incoming.Companion ?? existing?.Companion
         };
 
-        var targetLabel = promoted.IsPinned
+        // As the PC lists them: My Lumi is pinned whatever its own pin says, and stays the first pinned chat.
+        var pinned = promoted.IsPinned || promoted.IsCompanion;
+        var targetLabel = pinned
             ? _pinnedGroupLabel
             : _todayGroupLabel;
         var target = _source.FirstOrDefault(group =>
@@ -564,14 +573,14 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         if (target is null)
         {
             target = new RemoteChatGroup { Label = targetLabel };
-            var targetIndex = promoted.IsPinned ? 0 : _source.FindIndex(group =>
+            var targetIndex = pinned ? 0 : _source.FindIndex(group =>
                 !string.Equals(
                     group.Label,
                     _pinnedGroupLabel,
                     StringComparison.Ordinal));
             _source.Insert(targetIndex < 0 ? _source.Count : targetIndex, target);
         }
-        target.Chats.Insert(0, promoted);
+        target.Chats.Insert(!promoted.IsCompanion && target.Chats is [{ IsCompanion: true }, ..] ? 1 : 0, promoted);
 
         if (existing is null && isNewChat)
         {

@@ -872,7 +872,7 @@ public partial class DataStore
 
             state.PersistedTailSeqs = currentSeqs;
             chat.MessageCount = state.HistoryCount + currentSeqs.Count;
-            if (ChatPreviewHelper.FromMessages(messages) is { } preview)
+            if (ChatPreviewHelper.FromMessages(messages, chat.IsCompanion) is { } preview)
                 chat.Preview = preview;
             return new PreparedChatWrite(batch, state, written);
         }

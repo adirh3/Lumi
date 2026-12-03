@@ -95,6 +95,15 @@ public partial class ChatViewModel
             var message = chat.Messages[index];
             if (message.Role == "user")
                 break;
+            // My Lumi's reply is what its bubbles show: its last words or a message it sent while working,
+            // never a silence or words written alongside its work.
+            if (chat.IsCompanion)
+            {
+                if (message.Role is "assistant" or "tool"
+                    && Services.MyLumi.CompanionText.ShownText(message) is { } shown)
+                    return shown;
+                continue;
+            }
             if (message.Role == "assistant"
                 && message.IsProgress != true
                 && !string.IsNullOrWhiteSpace(message.Content))

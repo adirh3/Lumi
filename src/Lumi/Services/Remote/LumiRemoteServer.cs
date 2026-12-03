@@ -2035,7 +2035,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     // The phone already renders exactly this projection: skip the clone, the
                     // projection and the body, and send only what moves independently.
                     return new TranscriptCapture(
-                        new Chat { Id = chat.Id, Title = chat.Title },
+                        new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                         null,
                         new TranscriptSource(false, 0),
                         status,
@@ -2052,7 +2052,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             var transcriptWindow = _dataStore.GetTranscriptWindow(chat);
             return new TranscriptCapture(
-                new Chat { Id = chat.Id, Title = chat.Title },
+                new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 liveMessages?.Select(CloneMessageForRemote).ToList(),
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
                 status,
@@ -2102,17 +2102,21 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var window = compact
-            ? RemoteProjector.SelectCompactTranscriptWindow(
-                messages,
-                beforeMessageIndex,
-                maxMessages,
-                latestStatus: capture.Status,
-                runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds)
-            : RemoteProjector.SelectTranscriptWindow(
-                messages,
-                beforeMessageIndex,
-                maxMessages);
+        // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
+        // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
+        var window = capture.Chat.IsCompanion
+            ? RemoteProjector.SelectCompanionTranscriptWindow(messages, beforeMessageIndex, maxMessages)
+            : compact
+                ? RemoteProjector.SelectCompactTranscriptWindow(
+                    messages,
+                    beforeMessageIndex,
+                    maxMessages,
+                    latestStatus: capture.Status,
+                    runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds)
+                : RemoteProjector.SelectTranscriptWindow(
+                    messages,
+                    beforeMessageIndex,
+                    maxMessages);
         // Older history is read a page at a time; the window's whole turns are what its activity
         // rows and folded work are read from, and the whole chat says which local images it showed.
         IReadOnlyList<ChatMessage> activitySource = messages;
@@ -2245,7 +2249,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             var transcriptWindow = _dataStore.GetTranscriptWindow(chat);
             return new ActivityCapture(
-                new Chat { Id = chat.Id, Title = chat.Title },
+                new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 GetLiveTranscript(chat, owner).Messages?.Select(CloneMessageForRemote).ToList(),
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
                 workingDirectory,
@@ -3809,7 +3813,11 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 Content = skill.Content
             })],
             SteerDelivery = message.SteerDelivery,
-            CanSendNowWhenQueued = message.CanSendNowWhenQueued
+            CanSendNowWhenQueued = message.CanSendNowWhenQueued,
+            // My Lumi's bubbles show these; the projection only reads them.
+            Reaction = message.Reaction,
+            EditedAt = message.EditedAt,
+            ReplyTo = message.ReplyTo
         };
 
     private static T? Deserialize<T>(string body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)

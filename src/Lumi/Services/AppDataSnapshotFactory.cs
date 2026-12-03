@@ -148,6 +148,7 @@ internal static class AppDataSnapshotFactory
                 RemoteWebPushKey = settings.RemoteWebPushKey,
                 PhoneNotificationsEnabled = settings.PhoneNotificationsEnabled,
                 PhoneNotificationAwayMinutes = settings.PhoneNotificationAwayMinutes,
+                MyLumi = settings.MyLumi.Clone(),
             },
             Chats = includeChats
                 ? source.Chats.Select(CloneChatIndex).ToList()
@@ -458,6 +459,7 @@ internal static class AppDataSnapshotFactory
         return new Chat
         {
             Id = source.Id,
+            IsCompanion = source.IsCompanion,
             Title = source.Title,
             ProjectId = source.ProjectId,
             AgentId = source.AgentId,

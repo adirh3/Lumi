@@ -152,6 +152,6 @@ public partial class ChatViewModel
     }
 
     /// <summary>The prompt the model receives for <paramref name="message"/>: its text, framed as a reply when it is one.</summary>
-    private static string ComposeModelPrompt(string prompt, ChatMessage? message)
+    private string ComposeModelPrompt(string prompt, ChatMessage? message)
         => MessageReplyFormatter.ComposePrompt(prompt, message?.ReplyTo);
 }

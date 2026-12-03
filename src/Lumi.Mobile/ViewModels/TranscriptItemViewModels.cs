@@ -1160,7 +1160,10 @@ public static class TranscriptItemFactory
             Task<string>>? resolveInlineImages = null,
         Action<string, IReadOnlyList<RemoteInlineImage>>? releaseInlineImages = null,
         Action<JobWakeItemViewModel>? openJobWake = null,
-        Func<string, string?>? displayModel = null) => item.Kind switch
+        Func<string, string?>? displayModel = null,
+        CompanionBubbleContext? companion = null) => companion is not null && CreateCompanion(item, companion, openJobWake) is { } bubble
+        ? bubble
+        : item.Kind switch
     {
         RemoteProtocol.ItemKinds.User when RemoteJobWake.IsJobWake(item.Author, item.Text) =>
             new JobWakeItemViewModel(item, openJobWake),
@@ -1184,8 +1187,39 @@ public static class TranscriptItemFactory
             displayModel)
     };
 
+    /// <summary>
+    /// My Lumi's rows: bubbles for what the user and Lumi say and the files Lumi shares, a card for a chat it
+    /// started, and a quiet line for what woke it.
+    /// </summary>
+    private static TranscriptItemViewModel? CreateCompanion(
+        RemoteTranscriptItem item,
+        CompanionBubbleContext companion,
+        Action<JobWakeItemViewModel>? openJobWake) => item.Kind switch
+    {
+        RemoteProtocol.ItemKinds.User when RemoteJobWake.IsJobWake(item.Author, item.Text) =>
+            new CompanionEventItemViewModel(item, openJobWake),
+        RemoteProtocol.ItemKinds.User when RemoteChatSender.TitleOf(item.Author) is { } sender =>
+            new CompanionEventItemViewModel(item, sender),
+        RemoteProtocol.ItemKinds.User when item.InteractionReceipt is null => new CompanionBubbleItemViewModel(item, companion),
+        RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.File => new CompanionBubbleItemViewModel(item, companion),
+        RemoteProtocol.ItemKinds.Chat => new CompanionChatCardItemViewModel(item, companion.OpenChat),
+        _ => null
+    };
+
+    private static bool IsCompanionRow(RemoteTranscriptItem item) =>
+        item.Kind is RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.File or RemoteProtocol.ItemKinds.Chat
+        || item.Kind == RemoteProtocol.ItemKinds.User && item.InteractionReceipt is null;
+
     /// <summary>True when an existing row can be updated in place instead of being replaced.</summary>
-    public static bool CanReuse(TranscriptItemViewModel existing, RemoteTranscriptItem item) =>
+    public static bool CanReuse(TranscriptItemViewModel existing, RemoteTranscriptItem item, bool companion = false) =>
+        companion && IsCompanionRow(item)
+            ? existing.Id == item.Id && existing.Kind == item.Kind
+              && (existing is CompanionEventItemViewModel)
+                 == (RemoteJobWake.IsJobWake(item.Author, item.Text) || RemoteChatSender.TitleOf(item.Author) is not null)
+              && existing is CompanionBubbleItemViewModel or CompanionEventItemViewModel or CompanionChatCardItemViewModel
+            : CanReuseDefault(existing, item);
+
+    private static bool CanReuseDefault(TranscriptItemViewModel existing, RemoteTranscriptItem item) =>
         existing.Id == item.Id && existing.Kind == item.Kind
         && (existing is InteractionReceiptItemViewModel) == (item.InteractionReceipt is not null)
         && (existing is JobWakeItemViewModel) == (item.Kind == RemoteProtocol.ItemKinds.User
@@ -1248,6 +1282,8 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
     private readonly Func<string, string?>? _displayModel;
     private WorkSummaryItemViewModel? _workSummary;
     private readonly Action<TranscriptItemViewModel>? _openMessageActions;
+    // Set for My Lumi, whose rows are bubbles.
+    private readonly CompanionBubbleContext? _companion;
     private readonly HashSet<string> _workItemIds = new(StringComparer.Ordinal);
 
     public TranscriptTurnViewModel(
@@ -1263,9 +1299,11 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
         Action<string, IReadOnlyList<RemoteInlineImage>>? releaseInlineImages = null,
         Action<JobWakeItemViewModel>? openJobWake = null,
         Func<string, string?>? displayModel = null,
-        Action<TranscriptItemViewModel>? openMessageActions = null)
+        Action<TranscriptItemViewModel>? openMessageActions = null,
+        CompanionBubbleContext? companion = null)
     {
         Id = id;
+        _companion = companion;
         _openActivity = openActivity;
         _openSources = openSources;
         _resolveInlineImages = resolveInlineImages;
@@ -1301,7 +1339,7 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
         {
             var incoming = turn.Items[i];
 
-            if (i < Items.Count && TranscriptItemFactory.CanReuse(Items[i], incoming))
+            if (i < Items.Count && TranscriptItemFactory.CanReuse(Items[i], incoming, _companion is not null))
             {
                 Items[i].Update(incoming);
                 continue;
@@ -1314,8 +1352,10 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
                 _resolveInlineImages,
                 _releaseInlineImages,
                 _openJobWake,
-                _displayModel);
-            if (created is UserTurnItemViewModel or AssistantItemViewModel && _openMessageActions is not null)
+                _displayModel,
+                _companion);
+            if (created is UserTurnItemViewModel or AssistantItemViewModel or CompanionBubbleItemViewModel
+                && _openMessageActions is not null)
                 created.OpenActionsCommand = new RelayCommand(() => _openMessageActions(created));
             if (i < Items.Count)
             {

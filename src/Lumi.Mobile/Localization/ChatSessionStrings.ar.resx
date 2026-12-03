@@ -2101,4 +2101,37 @@
   <data name="Research" xml:space="preserve"><value>بحث</value></data>
   <data name="ResearchDetail" xml:space="preserve"><value>تقرير موثّق بالمصادر. يُنفّذ منفردًا.</value></data>
   <data name="ResearchRequiresCopilot" xml:space="preserve"><value>يتطلب البحث نموذج GitHub Copilot مع تسجيل الدخول. لم تُرسل مسودتك.</value></data>
+  <data name="CompanionTyping" xml:space="preserve">
+    <value>يكتب…</value>
+  </data>
+  <data name="CompanionOnline" xml:space="preserve">
+    <value>متصل</value>
+  </data>
+  <data name="MessageNamed" xml:space="preserve">
+    <value>رسالة إلى {0}</value>
+  </data>
+  <data name="MessageEdited" xml:space="preserve">
+    <value>معدّلة</value>
+  </data>
+  <data name="CompanionSeen" xml:space="preserve"><value>تمت القراءة</value></data>
+  <data name="CompanionDelivered" xml:space="preserve"><value>تم التسليم</value></data>
+  <data name="CompanionSending" xml:space="preserve"><value>جارٍ الإرسال…</value></data>
+  <data name="CompanionNotDelivered" xml:space="preserve"><value>لم يتم التسليم</value></data>
+  <data name="CompanionEdited" xml:space="preserve"><value>معدّلة</value></data>
+  <data name="CompanionYesterday" xml:space="preserve"><value>أمس</value></data>
+  <data name="CompanionWorking" xml:space="preserve"><value>يتحقق من شيء…</value></data>
+  <data name="CompanionOpenChat" xml:space="preserve"><value>فتح {0}</value></data>
+  <data name="CompanionChatUpdate" xml:space="preserve"><value>تحديث من «{0}»</value></data>
+  <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>تحديث من محادثة أخرى</value></data>
+  <data name="CompanionCardManner" xml:space="preserve"><value>الأسلوب</value></data>
+  <data name="CompanionMannerWarm" xml:space="preserve"><value>دافئ</value></data>
+  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>ودود ومشجّع</value></data>
+  <data name="CompanionMannerPlayful" xml:space="preserve"><value>مرح</value></data>
+  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>خفيف الظل، مضحك، وجريء قليلًا</value></data>
+  <data name="CompanionMannerCrisp" xml:space="preserve"><value>موجز</value></data>
+  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>كلمات قليلة، مباشرة إلى الهدف</value></data>
+  <data name="CompanionMannerProfessional" xml:space="preserve"><value>احترافي</value></data>
+  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>هادئ ودقيق، بلا رموز تعبيرية</value></data>
+  <data name="CompanionCardStop" xml:space="preserve"><value>إيقاف ما يفعله</value></data>
+  <data name="CompanionCardSetOnPc" xml:space="preserve"><value>غيّر اسمه ووجهه وأسلوبه في Lumi على جهاز الكمبيوتر.</value></data>
 </root>

@@ -1329,6 +1329,8 @@ public partial class ChatViewModel
 
     partial void OnCurrentChatChanged(Chat? value)
     {
+        // The surface's builder lays out the chat it shows from now on, a new chat's first message included.
+        _transcriptBuilder.IsCompanionChat = value?.IsCompanion == true;
         CancelVoice();
         OnPropertyChanged(nameof(IsPreparingEditedResend));
         if (value is null)
@@ -1357,6 +1359,7 @@ public partial class ChatViewModel
         if (_currentChatTitleSource is not null)
             _currentChatTitleSource.PropertyChanged += OnCurrentChatPropertyChanged;
 
+        NotifyCompanionChanged();
         OnPropertyChanged(nameof(IsWelcomeVisible));
         OnPropertyChanged(nameof(IsChatVisible));
         NotifyCheckoutChanged();

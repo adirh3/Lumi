@@ -448,6 +448,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public LibraryViewModel LibraryVM { get; }
     public SettingsViewModel SettingsVM { get; }
 
+    /// <summary>My Lumi: the companion's row above the chat list, its setup, and turning it on or off.</summary>
+    public MyLumiViewModel MyLumi { get; }
+
     /// <summary>The welcome. Each replay from Settings swaps in a fresh one.</summary>
     public OnboardingViewModel OnboardingVM
     {
@@ -578,6 +581,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             async chatId => await OpenChatByIdAsync(chatId));
         SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore);
         SettingsVM.LoginVM = LoginVM;
+        MyLumi = new MyLumiViewModel(
+            dataStore,
+            OpenChatByIdAsync,
+            () => ChatVM,
+            action => _chatSessionStore.ApplyToSurfaces(action),
+            RefreshChatList,
+            () => OpenNewChat(restoreDraftProject: false),
+            () => _backgroundJobService.Reschedule());
+        SettingsVM.MyLumi = MyLumi;
         // Available even when already onboarded, for the --onboarding flag; someone who has been
         // through it before can leave it early.
         _onboardingVM = CreateOnboardingViewModel(isReplay: settings.IsOnboarded);
@@ -602,6 +614,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (args.PropertyName is nameof(SettingsViewModel.SelectedPageIndex) or nameof(SettingsViewModel.IsSearching))
                 SyncSettingsPageWithNav();
+
+            // My Lumi talks on the default model until one is chosen for it.
+            if (args.PropertyName == nameof(SettingsViewModel.PreferredModel))
+            {
+                SettingsVM.NotifyMyLumiModelChanged();
+                MyLumi.ApplyModel();
+            }
 
             if (args.PropertyName == nameof(SettingsViewModel.IsDarkTheme))
                 IsDarkTheme = SettingsVM.IsDarkTheme;
@@ -893,6 +912,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         chatVm.SkillsPageRequested += ShowSkillsPage;
         chatVm.ManageApprovalsRequested += ShowPermissionsPage;
         chatVm.ManageSandboxRequested += ShowProjectSandbox;
+        chatVm.CompanionProfileEditRequested += OnCompanionProfileEditRequested;
+        chatVm.CompanionSettingsRequested += ShowMyLumiSettings;
     }
 
     private void DetachChatViewModel(ChatViewModel chatVm)
@@ -916,6 +937,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         chatVm.SkillsPageRequested -= ShowSkillsPage;
         chatVm.ManageApprovalsRequested -= ShowPermissionsPage;
         chatVm.ManageSandboxRequested -= ShowProjectSandbox;
+        chatVm.CompanionProfileEditRequested -= OnCompanionProfileEditRequested;
+        chatVm.CompanionSettingsRequested -= ShowMyLumiSettings;
+    }
+
+    private void OnCompanionProfileEditRequested() => MyLumi.EditProfileCommand.Execute(null);
+
+    /// <summary>My Lumi's settings: its group on Settings → Profile.</summary>
+    public void ShowMyLumiSettings()
+    {
+        SelectedNavIndex = 7;
+        SettingsVM.ShowSetting(0, "MyLumiGroup");
     }
 
     /// <summary>The approval picker's "Sandbox settings": the chat's project, at its sandbox.</summary>
@@ -1212,6 +1244,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         LibraryVM.MarkDirty();
         if (!_dataStore.Data.Chats.Any(chat => chat.Id == chatId))
             RefreshChatList();
+        else if (MyLumi?.Chat?.Id == chatId)
+            MyLumi.Refresh();
     }
 
     private void OnDataStoreChatsContentReset() => LibraryVM.MarkDirty();
@@ -1254,6 +1288,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _chatSurfaceRegistry.Dispose();
         ChatTagsVM.Dispose();
         SettingsVM.Dispose();
+        MyLumi?.Dispose();
         _ = _settingsBrowserService.DisposeAsync();
     }
 
@@ -1853,7 +1888,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void RebuildChatGroups()
     {
-        var chats = _dataStore.Data.Chats.AsEnumerable();
+        MyLumi?.Refresh();
+        var chats = _dataStore.Data.Chats.Where(static chat => !chat.IsCompanion);
 
         // Filter by project
         if (SelectedProjectFilter.HasValue)
@@ -2991,6 +3027,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnActiveChatIdChanged(Guid? value)
     {
+        MyLumi?.NoteActiveChat(value);
         if (SelectedNavIndex == 0)
             QueueNavigationRecord();
     }

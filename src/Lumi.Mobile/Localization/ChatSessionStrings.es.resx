@@ -799,4 +799,37 @@
   <data name="Research" xml:space="preserve"><value>Investigación</value></data>
   <data name="ResearchDetail" xml:space="preserve"><value>Informe con fuentes. Se ejecuta por separado.</value></data>
   <data name="ResearchRequiresCopilot" xml:space="preserve"><value>La investigación requiere un modelo de GitHub Copilot con sesión iniciada. No se ha enviado el borrador.</value></data>
+  <data name="CompanionTyping" xml:space="preserve">
+    <value>escribiendo…</value>
+  </data>
+  <data name="CompanionOnline" xml:space="preserve">
+    <value>en línea</value>
+  </data>
+  <data name="MessageNamed" xml:space="preserve">
+    <value>Mensaje para {0}</value>
+  </data>
+  <data name="MessageEdited" xml:space="preserve">
+    <value>editado</value>
+  </data>
+  <data name="CompanionSeen" xml:space="preserve"><value>Visto</value></data>
+  <data name="CompanionDelivered" xml:space="preserve"><value>Entregado</value></data>
+  <data name="CompanionSending" xml:space="preserve"><value>Enviando…</value></data>
+  <data name="CompanionNotDelivered" xml:space="preserve"><value>No entregado</value></data>
+  <data name="CompanionEdited" xml:space="preserve"><value>Editado</value></data>
+  <data name="CompanionYesterday" xml:space="preserve"><value>Ayer</value></data>
+  <data name="CompanionWorking" xml:space="preserve"><value>revisando algo…</value></data>
+  <data name="CompanionOpenChat" xml:space="preserve"><value>Abrir {0}</value></data>
+  <data name="CompanionChatUpdate" xml:space="preserve"><value>Novedades de «{0}»</value></data>
+  <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>Novedades de otro chat</value></data>
+  <data name="CompanionCardManner" xml:space="preserve"><value>Estilo</value></data>
+  <data name="CompanionMannerWarm" xml:space="preserve"><value>Cálido</value></data>
+  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>Amable y alentador</value></data>
+  <data name="CompanionMannerPlayful" xml:space="preserve"><value>Divertido</value></data>
+  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>Ligero, gracioso, un poco pícaro</value></data>
+  <data name="CompanionMannerCrisp" xml:space="preserve"><value>Directo</value></data>
+  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>Pocas palabras, al grano</value></data>
+  <data name="CompanionMannerProfessional" xml:space="preserve"><value>Profesional</value></data>
+  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Tranquilo, preciso, sin emojis</value></data>
+  <data name="CompanionCardStop" xml:space="preserve"><value>Detener lo que está haciendo</value></data>
+  <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Cambia su nombre, cara y estilo en Lumi en tu PC.</value></data>
 </root>

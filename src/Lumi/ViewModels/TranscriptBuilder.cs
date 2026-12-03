@@ -15,7 +15,7 @@ using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
 
-public class TranscriptBuilder
+public partial class TranscriptBuilder
 {
     private readonly DataStore _dataStore;
     private readonly Action<FileChangeItem> _showDiffAction;
@@ -182,8 +182,10 @@ public class TranscriptBuilder
         bool foldProgressMessages = true,
         Func<ChatMessage, EmbeddedAppItem?>? appItemFor = null,
         Action<string>? openJobAction = null,
-        Action<string>? openFilePreviewAction = null)
+        Action<string>? openFilePreviewAction = null,
+        CompanionBubbleActions? companionActions = null)
     {
+        _companionActions = companionActions;
         _dataStore = dataStore;
         _showDiffAction = showDiffAction;
         _submitQuestionAnswerAction = submitQuestionAnswerAction;
@@ -303,7 +305,8 @@ public class TranscriptBuilder
             FlushPendingFileChips(_fileChipTurn);
             _fileChipTurn.HasEnded = true;
         }
-        CollapseAllCompletedTurns(workingTurn);
+        if (!IsCompanionChat)
+            CollapseAllCompletedTurns(workingTurn);
         if (workingTurn is null)
             FinalizeCurrentTurn();
 
@@ -328,6 +331,7 @@ public class TranscriptBuilder
         if (seed is null)
             return;
 
+        ApplyCompanionSeed(seed);
         _fileChipTurn = new FileChipTurn(seed.ExchangeIndex, Guid.Empty);
         foreach (var skill in seed.ShownSkillNames)
             _shownSkillNames.Add(skill);
@@ -488,6 +492,7 @@ public class TranscriptBuilder
 
         _processedMessageIds.ExceptWith(messageIds);
         _shownApps.ExceptWith(messages);
+        ForgetCompanionMessages(messageIds);
         var runsChanged = false;
         for (var i = SubagentRuns.Count - 1; i >= 0; i--)
         {
@@ -564,6 +569,7 @@ public class TranscriptBuilder
         _shownSkillNames.Clear();
         _invokedSkills.Clear();
         _shownLinkedChatKeys.Clear();
+        ResetCompanionState();
         PublishLiveActivity();
     }
 
@@ -649,6 +655,12 @@ public class TranscriptBuilder
     {
         if (!_processedMessageIds.Add(msgVm.Message.Id))
             return;
+
+        if (IsCompanionChat)
+        {
+            ProcessCompanionMessage(msgVm);
+            return;
+        }
 
         foreach (var skill in msgVm.Message.ActiveSkills)
             RecordInvokedSkill(skill);
@@ -1987,6 +1999,11 @@ public class TranscriptBuilder
     {
         if (string.IsNullOrWhiteSpace(_pendingModelName))
             return;
+        if (IsCompanionChat)
+        {
+            _pendingModelName = null;
+            return;
+        }
 
         if (_currentTurn is not null && _currentTurn.Items.Any(static i => i is TurnModelItem))
         {
@@ -2004,7 +2021,7 @@ public class TranscriptBuilder
     public void AppendModelLabel(string? modelId)
     {
         var displayName = ChatViewModel.FormatModelDisplay(modelId);
-        if (string.IsNullOrWhiteSpace(displayName))
+        if (string.IsNullOrWhiteSpace(displayName) || IsCompanionChat)
             return;
 
         // Avoid duplicate model labels in the same turn (agentic multi-turn)
@@ -3155,10 +3172,12 @@ public class TranscriptBuilder
             {
                 ActionLabel = _typingActionLabel,
                 ActionCommand = _typingActionCommand,
+                IsBubble = IsCompanionChat,
             };
             _typingTurn = new TranscriptTurn("turn:typing");
             _typingTurn.Items.Add(_typingIndicator);
             _liveTarget.Add(_typingTurn);
+            UpdateCompanionTyping();
             PublishLiveActivity();
             return;
         }
@@ -3184,6 +3203,7 @@ public class TranscriptBuilder
 
         _typingIndicator = null;
         _typingTurn = null;
+        UpdateCompanionTyping();
         PublishLiveActivity();
     }
 

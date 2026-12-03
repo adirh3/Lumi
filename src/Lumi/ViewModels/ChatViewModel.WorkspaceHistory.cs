@@ -373,6 +373,7 @@ public partial class ChatViewModel
                 .ToList();
             InteractionHistory.SettleInterrupted(runMessages);
             var builder = CreateTranscriptBuilder(subagentRunsChanged: null);
+            builder.IsCompanionChat = chat.IsCompanion;
             builder.KeepsRunDetailInStorage = true;
             builder.BeginRebuild(forkOrigin: null);
             foreach (var message in runMessages)

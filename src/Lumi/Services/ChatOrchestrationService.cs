@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using Lumi.Models;
 using Lumi.Localization;
+using Lumi.Remote.Protocol;
 using Lumi.ViewModels;
 
 namespace Lumi.Services;
@@ -67,7 +68,13 @@ public sealed class ChatOrchestrationService : IDisposable
     /// so the shell can refresh the chat list / running indicators.</summary>
     public event Action? ChatsChanged;
 
-    /// <summary>Single entry point for the <c>manage_chats</c> tool.</summary>
+    /// <summary>
+    /// Single entry point for the <c>manage_chats</c> tool. <paramref name="onTurnStarted"/> hears, on the UI thread, when a
+    /// chat starts the turn for a message from create or send: past every check its send makes and before that turn can
+    /// end, so a caller can follow it without missing its end. It is never raised for a message the chat turns away, or
+    /// only queues behind work it is still finishing (whose end comes first). A call that doesn't wait still waits for the
+    /// chat to take or refuse the message, so it reports a refusal rather than a delivery.
+    /// </summary>
     public Task<string> ManageChatsAsync(
         string action,
         string? identifier = null,
@@ -94,7 +101,8 @@ public sealed class ChatOrchestrationService : IDisposable
         string? questionId = null,
         string? answer = null,
         string[]? choices = null,
-        bool clearProject = false)
+        bool clearProject = false,
+        Action<Guid, string>? onTurnStarted = null)
     {
         var normalized = NormalizeAction(action);
         var runOptions = ChatRunOptions.None;
@@ -111,8 +119,8 @@ public sealed class ChatOrchestrationService : IDisposable
         return normalized switch
         {
             "list" or "show" or "search" => ListChatsAsync(query ?? identifier, project, limit),
-            "create" or "new" => CreateChatAsync(title, message, project, agent, skills, model, reasoningEffort, runOptions, worktree, wait, timeoutSeconds, sourceChatId, onChatLinked, cancellationToken),
-            "send" or "message" or "reply" => SendMessageAsync(identifier, message, model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onChatLinked, cancellationToken),
+            "create" or "new" => CreateChatAsync(title, message, project, agent, skills, model, reasoningEffort, runOptions, worktree, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, cancellationToken),
+            "send" or "message" or "reply" => SendMessageAsync(identifier, message, model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, cancellationToken),
             "stop" => StopChatAsync(identifier, sourceChatId, cancellationToken),
             "steer" => SteerChatAsync(identifier, message, model, reasoningEffort, sourceChatId, cancellationToken),
             "answer" => AnswerQuestionAsync(identifier, questionId, answer, choices, sourceChatId, cancellationToken),
@@ -223,6 +231,8 @@ public sealed class ChatOrchestrationService : IDisposable
             var destination = ResolveProject(project);
             if (project is not null && destination is null)
                 return (Changed: false, Message: $"No project matches {Quote(project.Trim())}. Use manage_projects action=list to find the project.");
+            if (changeProject && chat.IsCompanion)
+                return (Changed: false, Message: "My Lumi's own chat stays outside projects.");
 
             ChatTag? resolvedTag = null;
             if (hasTag)
@@ -368,6 +378,7 @@ public sealed class ChatOrchestrationService : IDisposable
         int? timeoutSeconds,
         Guid? sourceChatId,
         Action<Guid, string>? onChatLinked,
+        Action<Guid, string>? onTurnStarted,
         CancellationToken cancellationToken)
     {
         var trimmedMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
@@ -460,7 +471,7 @@ public sealed class ChatOrchestrationService : IDisposable
             return header.ToString();
         }
 
-        var send = await StartOrRunAsync(created, trimmedMessage, model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, cancellationToken)
+        var send = await StartOrRunAsync(created, trimmedMessage, model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onTurnStarted, cancellationToken)
             .ConfigureAwait(false);
         return header.Append('\n').Append(send).ToString();
     }
@@ -507,6 +518,7 @@ public sealed class ChatOrchestrationService : IDisposable
         int? timeoutSeconds,
         Guid? sourceChatId,
         Action<Guid, string>? onChatLinked,
+        Action<Guid, string>? onTurnStarted,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(message))
@@ -519,7 +531,7 @@ public sealed class ChatOrchestrationService : IDisposable
         if (resolution.Chat.Id != sourceChatId)
             onChatLinked?.Invoke(resolution.Chat.Id, resolution.Chat.Title);
 
-        return await StartOrRunAsync(resolution.Chat, message.Trim(), model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, cancellationToken)
+        return await StartOrRunAsync(resolution.Chat, message.Trim(), model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onTurnStarted, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -532,6 +544,7 @@ public sealed class ChatOrchestrationService : IDisposable
         bool? wait,
         int? timeoutSeconds,
         Guid? sourceChatId,
+        Action<Guid, string>? onTurnStarted,
         CancellationToken cancellationToken)
     {
         if (sourceChatId is { } source && source == chat.Id)
@@ -542,6 +555,7 @@ public sealed class ChatOrchestrationService : IDisposable
 
         Task<string?>? runTask = null;
         string? error = null;
+        var accepted = onTurnStarted is null ? null : new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         await InvokeUiAsync(async () =>
         {
@@ -578,7 +592,20 @@ public sealed class ChatOrchestrationService : IDisposable
                     }
                     else
                     {
-                        runTask = StartRun(executor, reservation, chat, message, author, modelOverride, effortOverride, runOptions);
+                        runTask = StartRun(executor, reservation, chat, message, author, modelOverride, effortOverride, runOptions,
+                            onTurnStarted is null ? null : () =>
+                            {
+                                // Raised inside the chat's own turn start, which a follower that fails must never break.
+                                try
+                                {
+                                    onTurnStarted(chat.Id, chat.Title);
+                                }
+                                catch (Exception ex)
+                                {
+                                    Trace.TraceWarning("[Chat orchestration] Following {0} failed: {1}", chat.Id, ex);
+                                }
+                            },
+                            accepted is null ? null : () => accepted.TrySetResult());
                     }
                 }
                 finally
@@ -609,6 +636,13 @@ public sealed class ChatOrchestrationService : IDisposable
         var shouldWait = wait == true;
         if (!shouldWait)
         {
+            if (accepted is not null)
+            {
+                await Task.WhenAny(accepted.Task, runTask).ConfigureAwait(false);
+                if (!accepted.Task.IsCompleted && await runTask.ConfigureAwait(false) is { } refusal)
+                    return $"Chat {Quote(chat.Title)} did not take the message: {refusal}";
+            }
+
             return $"Started delivery to chat {Quote(chat.Title)} (id: {chat.Id}) in the background. "
                  + "Use manage_chats action=status with this id to track its progress.";
         }
@@ -887,7 +921,8 @@ public sealed class ChatOrchestrationService : IDisposable
     // ── run plumbing ──────────────────────────────────────────────────────────
 
     private Task<string?> StartRun(ChatViewModel executor, ChatViewModel.ExternalSendReservation reservation, Chat chat,
-        string message, string author, string? modelOverride, string? effortOverride, ChatRunOptions runOptions)
+        string message, string author, string? modelOverride, string? effortOverride, ChatRunOptions runOptions,
+        Action? onTurnStarted, Action? onAccepted)
     {
         // RunCoreAsync yields (await Task.Yield()) before running any of its body, guaranteeing this _runs
         // insertion happens-before the run's finally can remove it — even when the send fails synchronously.
@@ -896,7 +931,7 @@ public sealed class ChatOrchestrationService : IDisposable
         var projectId = chat.ProjectId;
         var projectDirectory = _dataStore.Data.Projects.FirstOrDefault(project => project.Id == projectId)?.WorkingDirectory;
         var task = RunCoreAsync(executor, reservation, chat, message, author, modelOverride, effortOverride,
-            runOptions, projectId, projectDirectory, _lifetimeCts.Token);
+            runOptions, projectId, projectDirectory, onTurnStarted, onAccepted, _lifetimeCts.Token);
         _runs[chat.Id] = new OrchestrationRun(_now(), executor, task);
         return task;
     }
@@ -912,6 +947,8 @@ public sealed class ChatOrchestrationService : IDisposable
         ChatRunOptions runOptions,
         Guid? projectId,
         string? projectDirectory,
+        Action? onTurnStarted,
+        Action? onAccepted,
         CancellationToken token)
     {
         // Yield before touching anything so StartRun records this run in _runs before the finally below can
@@ -923,11 +960,17 @@ public sealed class ChatOrchestrationService : IDisposable
         try
         {
             if (_sendOverride is { } send)
+            {
+                // The override stands in for the whole send, so the message has started its turn by the time it runs.
+                onTurnStarted?.Invoke();
+                onAccepted?.Invoke();
                 await send(executor, chat, message, author, modelOverride, effortOverride, runOptions, token).ConfigureAwait(true);
+            }
             else
                 await executor.SendExternalMessageAsync(chat, message, author, token, modelOverride, effortOverride,
+                    onAccepted: onAccepted,
                     reservationToken: reservation.Token, reservedProjectId: projectId, reservedProjectDirectory: projectDirectory,
-                    runOptions: runOptions).ConfigureAwait(true);
+                    runOptions: runOptions, onTurnStarted: onTurnStarted).ConfigureAwait(true);
             return null;
         }
         catch (OperationCanceledException)
@@ -977,14 +1020,8 @@ public sealed class ChatOrchestrationService : IDisposable
 
     private string BuildAuthor(Guid? sourceChatId)
     {
-        if (sourceChatId is { } id)
-        {
-            var source = _dataStore.Data.Chats.FirstOrDefault(c => c.Id == id);
-            if (source is not null)
-                return $"Lumi Manager · {source.Title}";
-        }
-
-        return "Lumi Manager";
+        var source = sourceChatId is { } id ? _dataStore.Data.Chats.FirstOrDefault(c => c.Id == id) : null;
+        return RemoteChatSender.AuthorFor(source?.Title);
     }
 
     private string DescribeReply(Chat chat)
