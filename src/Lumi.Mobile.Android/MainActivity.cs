@@ -35,7 +35,8 @@ namespace Lumi.Mobile.Android;
     Theme = "@style/MyTheme.NoActionBar",
     MainLauncher = true,
     Exported = true,
-    LaunchMode = LaunchMode.SingleTop,
+    // Sharesheets can request a new document/task; the process owns one shared Avalonia view.
+    LaunchMode = LaunchMode.SingleTask,
     WindowSoftInputMode = SoftInput.AdjustResize,
     ScreenOrientation = ScreenOrientation.FullUser,
     ConfigurationChanges = ConfigChanges.Orientation
