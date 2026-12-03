@@ -1307,34 +1307,13 @@ internal sealed class RemoteCommandRouter
         if (string.IsNullOrWhiteSpace(raw))
             return true;
 
-        foreach (var token in raw.Split(['\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            switch (RemoteProtocol.RunOptions.Canonicalize(token))
-            {
-                case RemoteProtocol.RunOptions.Autopilot:
-                    options |= ChatRunOptions.Autopilot;
-                    break;
-                case RemoteProtocol.RunOptions.Parallel:
-                    options |= ChatRunOptions.Parallel;
-                    break;
-                case RemoteProtocol.RunOptions.Research:
-                    options |= ChatRunOptions.Research;
-                    break;
-                default:
-                    error = Loc.Get("Remote_ArgumentInvalid", "runOptions");
-                    options = ChatRunOptions.None;
-                    return false;
-            }
-        }
+        if (ChatRunOptionsParser.TryParse(
+                raw.Split(['\r', '\n', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                out options))
+            return true;
 
-        if (options.HasFlag(ChatRunOptions.Research) && options != ChatRunOptions.Research)
-        {
-            error = Loc.Get("Remote_ArgumentInvalid", "runOptions");
-            options = ChatRunOptions.None;
-            return false;
-        }
-
-        return true;
+        error = Loc.Get("Remote_ArgumentInvalid", "runOptions");
+        return false;
     }
 
     private async Task<string?> PrepareProjectChangeAsync(

@@ -990,7 +990,7 @@ public partial class ChatViewModel
                 var freeText = allowFreeText ?? true;
                 var multiSelect = allowMultiSelect ?? false;
                 var questionId = Guid.NewGuid().ToString("N");
-                var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var tcs = new TaskCompletionSource<PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
                 TrackPendingQuestion(chatId, questionId, tcs);
                 IList<string> optionsList = options ?? Array.Empty<string>();
                 var optionsJson = System.Text.Json.JsonSerializer.Serialize(optionsList.ToList(), Lumi.Models.AppDataJsonContext.Default.ListString);
@@ -1013,7 +1013,7 @@ public partial class ChatViewModel
                     var answer = await tcs.Task;
                     await Dispatcher.UIThread.InvokeAsync(() =>
                         PersistQuestionAnswer(chatId, questionId, answer));
-                    return $"User answered: {answer}";
+                    return answer.ToolOutput;
                 }
                 finally
                 {
@@ -1091,20 +1091,20 @@ public partial class ChatViewModel
         ScrollToEndRequested?.Invoke();
     }
 
-    private void PersistQuestionAnswer(Guid chatId, string questionId, string answer)
+    private void PersistQuestionAnswer(Guid chatId, string questionId, PendingQuestionAnswer answer)
     {
         var chat = _dataStore.Data.Chats.Find(candidate => candidate.Id == chatId);
         var toolMessage = chat?.Messages.LastOrDefault(message =>
             message.ToolName == "ask_question"
             && message.QuestionId == questionId);
         if (toolMessage is not null)
-            toolMessage.ToolOutput = $"User answered: {answer}";
+            toolMessage.ToolOutput = answer.ToolOutput;
 
         if (CurrentChat?.Id == chatId)
         {
             foreach (var card in TranscriptTurns.SelectMany(turn => turn.EnumerateItems())
                          .OfType<QuestionItem>().Where(card => card.QuestionId == questionId))
-                card.ApplyAnswer(answer);
+                card.ApplyAnswer(answer.DisplayText);
         }
     }
 
@@ -1791,11 +1791,11 @@ public partial class ChatViewModel
     {
         return AIFunctionFactory.Create(
             async (
-                [Description("Action to perform: 'list' (chats and the tag catalog), 'create' (start a new chat), 'send', 'status', 'edit', 'create_tag', 'pin', or 'unpin'.")] string action,
-                [Description("For 'send'/'status'/'edit'/'pin'/'unpin': the target chat id (preferred) or its exact title. Ignored for 'list'/'create'.")] string? identifier = null,
+                [Description("Action: list, create, send, status, steer, stop, answer, edit, create_tag, pin, or unpin.")] string action,
+                [Description("For actions targeting an existing chat: its id (preferred) or exact title.")] string? identifier = null,
                 [Description("For 'create': the new chat title. For 'edit': an optional replacement title.")] string? title = null,
-                [Description("For 'create'/'send': the message to deliver to the chat. For 'create' this is the initial prompt (optional — omit to create an empty chat). For 'send' this is required.")] string? message = null,
-                [Description("For 'create': project id or exact name to place the chat in. Optional.")] string? project = null,
+                [Description("For send: start a new turn with this message. For steer: guide an active reply with this message. For create: optional initial message.")] string? message = null,
+                [Description("Project id or exact name: filter list, place a new chat with create, or move an existing chat with edit.")] string? project = null,
                 [Description("For 'create': Lumi agent id or exact name to run the chat as. Optional.")] string? agent = null,
                 [Description("For 'create': skill names or ids to attach to the chat. Optional.")] string[]? skills = null,
                 [Description("For 'create'/'send': model id override. For 'create' it sets the new chat's model (defaults to the user's preferred model). For 'send' it switches the target chat to this model from this message onward (defaults to the chat's current model).")] string? model = null,
@@ -1808,7 +1808,12 @@ public partial class ChatViewModel
                 [Description("For 'list': maximum number of chats to return (1-60, default 20).")] int? limit = null,
                 [Description("For 'create_tag': the new tag's name. For 'edit': existing tag id or exact name to assign. Use action=list to discover all tags, including unassigned tags.")] string? tag = null,
                 [Description("For 'edit': set true to remove the chat's assigned tag. Do not combine with tag.")] bool clearTag = false,
-                [Description("For 'create_tag': an optional hex color from Lumi's tag palette, listed in the tool description. Omit to use the default.")] string? color = null) =>
+                [Description("For 'create_tag': an optional hex color from Lumi's tag palette, listed in the tool description. Omit to use the default.")] string? color = null,
+                [Description("For send or create with a message. Strategy for this message only: [\"Autopilot\"], [\"Parallel\"], both together, or [\"Research\"] on its own (requires Copilot). Omit for a normal message.")] string[]? strategy = null,
+                [Description("For answer: copy the id of the live question from status for the same chat.")] string? questionId = null,
+                [Description("For answer: the answer text, or the exact label for a single choice. Free text must be allowed by the question.")] string? answer = null,
+                [Description("For answer: exact option labels from status. Send multiple labels only for a multi-select question.")] string[]? choices = null,
+                [Description("For edit: remove the chat from its project. Do not combine with project.")] bool clearProject = false) =>
             {
                 var svc = OrchestrationService;
                 if (svc is null)
@@ -1837,7 +1842,12 @@ public partial class ChatViewModel
                     color,
                     sourceChatId: chatId,
                     onChatLinked: (id, chatTitle) => { linkedId = id; linkedTitle = chatTitle; },
-                    cancellationToken: GetCurrentCancellationToken());
+                    cancellationToken: GetCurrentCancellationToken(),
+                    strategy: strategy,
+                    questionId: questionId,
+                    answer: answer,
+                    choices: choices,
+                    clearProject: clearProject);
 
                 if (linkedId is Guid lid)
                     StampLinkedChat(chatId, "manage_chats", lid, linkedTitle);
@@ -1845,9 +1855,14 @@ public partial class ChatViewModel
                 return result;
             },
             "manage_chats",
-            "Orchestrate other Lumi chats and manage chat tags on request. Actions: 'list' shows chats plus every available custom tag (including unassigned tags); 'create' starts a chat; 'send' delivers a message; 'status' reports progress; 'edit' changes the title and/or assigns an existing tag (or clears it); 'create_tag' adds a tag to the catalog without assigning it; 'pin' and 'unpin' control priority. "
-            + $"For 'create_tag', the optional color choices are {string.Join(", ", ChatTag.Palette)}. Use 'edit' to assign the new tag by its returned id. "
-            + "By default create/send run the target chat in the BACKGROUND and return immediately. Set wait=true to block for the reply. Use this when the user asks you to spin up, delegate to, track, edit, tag, or coordinate chats.",
+            """
+            Coordinate other Lumi chats on the user's behalf. Use list to find chat ids and tags, and status to inspect progress and any live blocking question.
+            Use create or send to start a new turn, optionally with a model, reasoning effort, or Strategy. Leave wait off if you need to handle questions while the target works.
+            Use steer to guide a reply already in progress, without restarting it, or stop to end the target chat's running work. If steer reports it queued the message, don't send it again.
+            Use answer with the questionId from status to submit a user-supplied answer or a decision the user delegated. Do not guess missing input or use answer for forms, tool approvals, or consent.
+            Use 'edit' to rename, move between projects, or assign or clear a tag; use 'pin' and 'unpin' to change priority. 'create_tag' creates a tag without assigning it.
+            """
+            + $" Optional create_tag colors: {string.Join(", ", ChatTag.Palette)}.",
             Lumi.Models.AppDataJsonContext.Default.Options);
     }
 

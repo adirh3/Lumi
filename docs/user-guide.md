@@ -986,6 +986,21 @@ and **Esc** returns to the composer. When the reply finishes, the oldest enters 
 transcript and is sent as the next turn. If the reply fails, queued messages enter the transcript
 marked **Not delivered**, so their text is kept.
 
+### Coordinate other chats
+
+When you ask Lumi to work with another chat, it uses `manage_chats`. The tool finds the chat by ID
+or exact title and does not switch the chat you're viewing.
+
+- `send` starts a new turn and accepts `model`, `reasoningEffort`, and `strategy`. A Strategy applies
+  only to that message; a model override changes the target chat's model going forward. `create`
+  accepts the same options for its initial message.
+- `steer` guides a reply in progress without restarting it. Lumi reports whether it submitted,
+  queued, or couldn't deliver the message. `stop` ends the target's active work.
+- `status` shows live blocking questions and their IDs. `answer` uses that ID to submit text or
+  listed choices on your behalf. It doesn't submit forms or grant tool approvals.
+- `edit` moves an existing chat with `project` (ID or exact name), or removes it from its project
+  with `clearProject: true`. It keeps the same chat and conversation.
+
 ### Edit an earlier message
 
 **Edit** on one of your messages puts it back in the composer, where you can change its text,

@@ -1570,10 +1570,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     /// <summary>Pending question completions keyed by question ID.</summary>
     private readonly object _pendingQuestionsSync = new();
-    private readonly Dictionary<string, TaskCompletionSource<string>> _pendingQuestions = new(StringComparer.Ordinal);
+    internal readonly record struct PendingQuestionAnswer(string Text, string? Author = null)
+    {
+        internal string ToolOutput => Author is null ? $"User answered: {Text}" : $"{Author} answered: {Text}";
+        internal string DisplayText => Author is null ? Text : ToolOutput;
+    }
+
+    private readonly Dictionary<string, TaskCompletionSource<PendingQuestionAnswer>> _pendingQuestions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Guid> _pendingQuestionChatIds = new(StringComparer.Ordinal);
 
-    private void TrackPendingQuestion(Guid chatId, string questionId, TaskCompletionSource<string> completion)
+    private void TrackPendingQuestion(Guid chatId, string questionId, TaskCompletionSource<PendingQuestionAnswer> completion)
     {
         lock (_pendingQuestionsSync)
         {
@@ -1607,17 +1613,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private bool TryCompletePendingQuestion(string questionId, string answer)
     {
-        TaskCompletionSource<string>? completion;
+        TaskCompletionSource<PendingQuestionAnswer>? completion;
         lock (_pendingQuestionsSync)
             _pendingQuestions.TryGetValue(questionId, out completion);
 
-        return completion?.TrySetResult(answer) == true;
+        return completion?.TrySetResult(new(answer)) == true;
     }
 
     private void RemovePendingQuestion(string questionId)
     {
         Guid chatId;
-        TaskCompletionSource<string>? completion;
+        TaskCompletionSource<PendingQuestionAnswer>? completion;
         lock (_pendingQuestionsSync)
         {
             _pendingQuestions.Remove(questionId, out completion);
@@ -2495,7 +2501,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         Func<UserInputRequest, UserInputInvocation, Task<UserInputResponse>> userInputHandler = async (request, invocation) =>
         {
             var questionId = Guid.NewGuid().ToString("N");
-            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tcs = new TaskCompletionSource<PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
             TrackPendingQuestion(inputHandlerChatId, questionId, tcs);
 
             var optionsList = request.Choices is { Count: > 0 } ? (IList<string>)request.Choices : Array.Empty<string>();
@@ -2517,7 +2523,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 var answer = await tcs.Task;
                 await Dispatcher.UIThread.InvokeAsync(() =>
                     PersistQuestionAnswer(inputHandlerChatId, questionId, answer));
-                return new Microsoft.Copilot.UserInputResponse { Answer = answer, WasFreeform = true };
+                return new Microsoft.Copilot.UserInputResponse
+                {
+                    Answer = answer.Text,
+                    WasFreeform = answer.Author is null || !optionsList.Contains(answer.Text, StringComparer.Ordinal)
+                };
             }
             finally
             {
@@ -6382,6 +6392,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         CurrentChat is { } chat
             ? StopGenerationInternal(chat, resolvePendingSteersAsFailed)
             : Task.FromResult<string?>(Loc.Status_NoChatToStop);
+
+    internal Task<string?> StopExternalChatAsync(Chat chat) =>
+        StopGenerationInternal(chat, resolvePendingSteersAsFailed: true);
 
     /// <summary>Core stop/abort path shared by the Stop button and the inline "Send now" steer action.</summary>
     /// <param name="resolvePendingSteersAsFailed">

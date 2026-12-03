@@ -800,7 +800,7 @@ public partial class ChatViewModel
     /// </summary>
     private bool CancelPendingQuestions(Chat chat)
     {
-        List<TaskCompletionSource<string>> pendingQuestions;
+        List<TaskCompletionSource<PendingQuestionAnswer>> pendingQuestions;
         List<(Guid ChatId, string QuestionId)> settled;
         lock (_pendingQuestionsSync)
         {

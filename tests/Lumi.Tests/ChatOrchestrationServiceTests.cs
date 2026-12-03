@@ -121,7 +121,9 @@ public sealed class ChatOrchestrationServiceTests
         string? tag = null,
         bool clearTag = false,
         string? color = null,
-        Guid? sourceChatId = null)
+        Guid? sourceChatId = null,
+        string[]? strategy = null,
+        bool clearProject = false)
     {
         string result = "";
         Exception? failure = null;
@@ -132,7 +134,7 @@ public sealed class ChatOrchestrationServiceTests
                 result = await service.ManageChatsAsync(
                     action, identifier, title, message, project, agent, skills, model,
                     reasoningEffort, worktree, wait, timeoutSeconds, maxMessages, query, limit, tag, clearTag, color, sourceChatId,
-                    cancellationToken: CancellationToken.None);
+                    cancellationToken: CancellationToken.None, strategy: strategy, clearProject: clearProject);
             }
             catch (Exception ex)
             {
@@ -858,6 +860,60 @@ public sealed class ChatOrchestrationServiceTests
     }
 
     [Fact]
+    public async Task Edit_MovesOpenChatAndCanClearItsProjectWithoutChangingItsIdentity()
+    {
+        using var session = HeadlessTestSession.Start();
+        var oldProject = new Project { Name = "Old project" };
+        var destination = new Project { Name = "New project" };
+        var chat = new Chat { Title = "Worker", ProjectId = oldProject.Id };
+        var data = CreateData(chat);
+        data.Projects.AddRange([oldProject, destination]);
+        var (store, registry, sessionStore) = CreateEnvironment(data);
+        using (registry)
+        using (sessionStore)
+        using (var service = new ChatOrchestrationService(store, registry, sessionStore))
+        {
+            ChatViewModel? openSurface = null;
+            await session.Dispatch(async () => { openSurface = await sessionStore.AcquireChatAsync(chat); }, CancellationToken.None);
+            Assert.NotNull(openSurface);
+            var failure = await RunAsync(session, service, "edit", chat.Id.ToString(),
+                title: "Not applied", project: "Missing");
+            Assert.Contains("No project matches", failure);
+            Assert.Equal("Worker", chat.Title);
+            Assert.Equal(oldProject.Id, chat.ProjectId);
+
+            var moved = await RunAsync(session, service, "edit", chat.Id.ToString(), project: destination.Name);
+            Assert.Contains(destination.Name, moved);
+            Assert.Equal(destination.Id, chat.ProjectId);
+            Assert.Equal(destination.Id.ToString(), openSurface.SelectedProjectValue);
+            Assert.Same(chat, Assert.Single(data.Chats));
+
+            var cleared = await RunAsync(session, service, "edit", chat.Id.ToString(), clearProject: true);
+            Assert.Contains("removed from its project", cleared);
+            Assert.Null(chat.ProjectId);
+            Assert.Null(openSurface.SelectedProjectValue);
+        }
+    }
+
+    [Theory]
+    [InlineData("Research", "Parallel")]
+    [InlineData("Autopilot", "Unknown")]
+    public async Task Create_RejectsInvalidStrategyBeforeCreatingAChat(string first, string second)
+    {
+        using var session = HeadlessTestSession.Start();
+        var (store, registry, sessionStore) = CreateEnvironment(CreateData());
+        using (registry)
+        using (sessionStore)
+        using (var service = new ChatOrchestrationService(store, registry, sessionStore))
+        {
+            var result = await RunAsync(session, service, "create", message: "Start work", strategy: [first, second]);
+
+            Assert.Contains("Research on its own", result);
+            Assert.Empty(store.Data.Chats);
+        }
+    }
+
+    [Fact]
     public async Task Send_FireAndForget_ReleasesBusyStateAfterRunCompletes()
     {
         using var session = HeadlessTestSession.Start();
@@ -865,8 +921,8 @@ public sealed class ChatOrchestrationServiceTests
         var (store, registry, sessionStore) = CreateEnvironment(CreateData(target));
 
         var sends = 0;
-        Func<ChatViewModel, Chat, string, string, string?, string?, CancellationToken, Task> completingSend =
-            (_, _, _, _, _, _, _) => { Interlocked.Increment(ref sends); return Task.CompletedTask; };
+        Func<ChatViewModel, Chat, string, string, string?, string?, ChatRunOptions, CancellationToken, Task> completingSend =
+            (_, _, _, _, _, _, _, _) => { Interlocked.Increment(ref sends); return Task.CompletedTask; };
 
         var firstBusyRejected = false;
         var secondBusyRejected = false;
@@ -908,7 +964,7 @@ public sealed class ChatOrchestrationServiceTests
     }
 
     [Fact]
-    public async Task Send_ForwardsModelAndEffortOverrideToSendPath()
+    public async Task Send_ForwardsModelEffortAndCombinedStrategyToSendPath()
     {
         using var session = HeadlessTestSession.Start();
         var target = new Chat { Title = "Worker" };
@@ -916,12 +972,14 @@ public sealed class ChatOrchestrationServiceTests
 
         string? capturedModel = null;
         string? capturedEffort = null;
+        var capturedStrategy = ChatRunOptions.None;
         var captured = 0;
-        Func<ChatViewModel, Chat, string, string, string?, string?, CancellationToken, Task> capturingSend =
-            (_, _, _, _, model, effort, _) =>
+        Func<ChatViewModel, Chat, string, string, string?, string?, ChatRunOptions, CancellationToken, Task> capturingSend =
+            (_, _, _, _, model, effort, strategy, _) =>
             {
                 capturedModel = model;
                 capturedEffort = effort;
+                capturedStrategy = strategy;
                 Interlocked.Increment(ref captured);
                 return Task.CompletedTask;
             };
@@ -938,7 +996,7 @@ public sealed class ChatOrchestrationServiceTests
                 {
                     await service.ManageChatsAsync(
                         "send", identifier: target.Id.ToString(), message: "go",
-                        model: "gpt-5.5", reasoningEffort: "high");
+                        model: "gpt-5.5", reasoningEffort: "high", strategy: ["autopilot", "Parallel"]);
                     await service.WaitForRunsAsync();
                 }
                 catch (Exception ex) { failure = ex; }
@@ -949,6 +1007,7 @@ public sealed class ChatOrchestrationServiceTests
         Assert.Equal(1, captured);
         Assert.Equal("gpt-5.5", capturedModel);
         Assert.Equal("high", capturedEffort);
+        Assert.Equal(ChatRunOptions.Autopilot | ChatRunOptions.Parallel, capturedStrategy);
     }
 
     [Fact]
@@ -960,8 +1019,8 @@ public sealed class ChatOrchestrationServiceTests
 
         string? capturedModel = "sentinel";
         string? capturedEffort = "sentinel";
-        Func<ChatViewModel, Chat, string, string, string?, string?, CancellationToken, Task> capturingSend =
-            (_, _, _, _, model, effort, _) =>
+        Func<ChatViewModel, Chat, string, string, string?, string?, ChatRunOptions, CancellationToken, Task> capturingSend =
+            (_, _, _, _, model, effort, _, _) =>
             {
                 capturedModel = model;
                 capturedEffort = effort;
@@ -1001,8 +1060,8 @@ public sealed class ChatOrchestrationServiceTests
         // leak a permanent _runs entry: SendExternalMessageAsync throwing at its own busy-guard before its
         // first await, so RunCoreAsync's finally ran (removing nothing) before StartRun recorded the run.
         var sends = 0;
-        Func<ChatViewModel, Chat, string, string, string?, string?, CancellationToken, Task> failingSend =
-            (_, _, _, _, _, _, _) => { Interlocked.Increment(ref sends); return Task.FromException(new InvalidOperationException("boom")); };
+        Func<ChatViewModel, Chat, string, string, string?, string?, ChatRunOptions, CancellationToken, Task> failingSend =
+            (_, _, _, _, _, _, _, _) => { Interlocked.Increment(ref sends); return Task.FromException(new InvalidOperationException("boom")); };
 
         var secondBusyRejected = false;
         Exception? failure = null;

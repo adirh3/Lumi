@@ -9,6 +9,28 @@ namespace Lumi.ViewModels;
 /// </summary>
 public partial class ChatViewModel
 {
+    internal IReadOnlyList<ChatMessage> GetPendingBlockingQuestions(Chat chat)
+    {
+        lock (_pendingQuestionsSync)
+        {
+            return chat.Messages.Where(message => message.ToolName == "ask_question"
+                && message.QuestionId is { } id
+                && _pendingQuestionChatIds.GetValueOrDefault(id) == chat.Id
+                && _pendingQuestions.TryGetValue(id, out var completion)
+                && !completion.Task.IsCompleted).ToArray();
+        }
+    }
+
+    internal bool TrySubmitManagedAnswer(Guid chatId, string questionId, string answer, string author)
+    {
+        lock (_pendingQuestionsSync)
+        {
+            return _pendingQuestionChatIds.GetValueOrDefault(questionId) == chatId
+                && _pendingQuestions.TryGetValue(questionId, out var completion)
+                && completion.TrySetResult(new(answer, author));
+        }
+    }
+
     internal IReadOnlyList<PendingChatRequest> GetPendingInputs()
     {
         var requests = new List<PendingChatRequest>();

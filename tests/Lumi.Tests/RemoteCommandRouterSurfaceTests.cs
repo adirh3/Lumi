@@ -2944,8 +2944,8 @@ public sealed class RemoteCommandRouterSurfaceTests
     public Task AnswerQuestionUsesTheDetachedPendingQuestionOwner() => RunAsync(async () =>
     {
         using var rig = await DetachedRig.CreateAsync();
-        var answer = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        GetPrivateField<Dictionary<string, TaskCompletionSource<string>>>(
+        var answer = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        GetPrivateField<Dictionary<string, TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>>>(
             rig.DetachedSurface,
             "_pendingQuestions").Add("question-1", answer);
         var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
@@ -2958,7 +2958,7 @@ public sealed class RemoteCommandRouterSurfaceTests
             CancellationToken.None);
 
         Assert.True(result.Ok, result.Error);
-        Assert.Equal("Detached answer", await answer.Task.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.Equal("Detached answer", (await answer.Task.WaitAsync(TimeSpan.FromSeconds(1))).Text);
         Assert.Same(rig.MainChat, rig.Main.ChatVM.CurrentChat);
     });
 

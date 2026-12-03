@@ -73,8 +73,8 @@ public sealed class ChatSurfaceRegistryTests
         using var surface = CreateSurface(questionChat, visible);
         using var registry = new ChatSurfaceRegistry();
         registry.Attach(surface);
-        var pendingQuestions = GetField<Dictionary<string, TaskCompletionSource<string>>>(surface, "_pendingQuestions");
-        pendingQuestions["question-1"] = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingQuestions = GetField<Dictionary<string, TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>>>(surface, "_pendingQuestions");
+        pendingQuestions["question-1"] = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         surface.CurrentChat = visible;
 
         Assert.True(registry.TryGetLiveOwner(questionChat.Id, out var owner));

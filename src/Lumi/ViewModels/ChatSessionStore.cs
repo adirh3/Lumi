@@ -299,6 +299,26 @@ public sealed class ChatSessionStore : IDisposable
             action(surface);
     }
 
+    internal bool TryMoveChatToProject(Chat chat, Guid? projectId)
+    {
+        if (chat.ProjectId == projectId)
+            return true;
+        if (_surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id)))
+            return false;
+
+        chat.ProjectId = projectId;
+        _dataStore.MarkChatChanged(chat);
+        // Refresh before saving so the project and any session changes are saved together.
+        ApplyToSurfaces(surface =>
+        {
+            if (surface.CurrentChat?.Id == chat.Id)
+                surface.OnCurrentChatProjectChangedExternally();
+            else
+                surface.OnBackgroundChatProjectChanged(chat);
+        });
+        return true;
+    }
+
     public void RefreshCapabilitiesAfterConnectionChange()
     {
         if (_isDisposed)
