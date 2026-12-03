@@ -178,10 +178,15 @@ public sealed class MobileSharingTests
         var sink = new RecordingSink();
         var chat = new MobileChatViewModel(sink, post: action => action());
         chat.Reset(Guid.NewGuid(), "Chosen");
-        var oversized = new MobileSharedFile("huge.bin", RemoteProtocol.MaxUploadBytes + 1,
-            _ => throw new InvalidOperationException("An oversized file must not be opened."));
+        var oversizedOpened = false;
+        var oversized = new MobileSharedFile("huge.bin", RemoteProtocol.MaxUploadBytes + 1, _ =>
+        {
+            oversizedOpened = true;
+            return Task.FromResult<Stream>(new MemoryStream([1]));
+        });
         var unreadable = new MobileSharedFile("denied.txt", null, _ => throw new IOException("Permission revoked."));
         await chat.StageShareAsync(new MobileShareRequest("Keep this", [oversized, unreadable, File("good.txt", [7])]));
+        Assert.False(oversizedOpened);
         Assert.Equal("Keep this", chat.PromptText);
         Assert.Equal("good.txt", Assert.Single(chat.Attachments).FileName);
         Assert.Contains("huge.bin", chat.ErrorText);
