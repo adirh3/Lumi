@@ -16,6 +16,13 @@ internal static class NativeBrowserLogic
     internal static bool IsEmbeddedBrowserAvailable =>
         OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOSVersionAtLeast(14);
 
+    internal static bool IsBrowserScriptAvailable =>
+#if WINDOWS
+        OperatingSystem.IsWindows() && IsEmbeddedBrowserAvailable;
+#else
+        false;
+#endif
+
     internal static string WrapScript(string script) =>
         "(function(){try{var r=(" + script + ");return JSON.stringify(r===undefined?null:r);}" +
         "catch(e){return \"null\";}})()";

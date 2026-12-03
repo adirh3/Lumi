@@ -1826,6 +1826,12 @@ public partial class DataStore
     /// </summary>
     public async Task DeleteAllChatFilesAsync()
     {
+        lock (_backgroundJobsSync)
+        {
+            foreach (var job in _data.BackgroundJobs)
+                DeleteBrowserJobState(job.Id);
+        }
+
         lock (_suggestionHistorySync)
         {
             _suggestionHistoryGeneration++;

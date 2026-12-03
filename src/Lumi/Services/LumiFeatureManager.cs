@@ -6,6 +6,8 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Lumi.Localization;
 using Lumi.Models;
 
@@ -176,7 +178,10 @@ public sealed class LumiFeatureManager
         string? query = null,
         Guid? defaultChatId = null,
         string? sourceChatIdentifier = null,
-        string[]? chatEventTypes = null)
+        string[]? chatEventTypes = null,
+        string? browserUrl = null,
+        string? browserReadySelector = null,
+        int? browserTimeoutSeconds = null)
     {
         var normalizedAction = NormalizeOrNull(action)?.ToLowerInvariant() ?? "";
         var result = normalizedAction switch
@@ -184,11 +189,12 @@ public sealed class LumiFeatureManager
             "list" or "show" or "search" => new FeatureChangeResult(ListJobs(query ?? identifier)),
             "create" or "add" or "new" => CreateJob(name, description, prompt, chatIdentifier, triggerType, scheduleType,
                 intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt, scriptContent, scriptLanguage,
-                isTemporary, isEnabled, runNow, defaultChatId, sourceChatIdentifier, chatEventTypes),
+                isTemporary, isEnabled, runNow, defaultChatId, sourceChatIdentifier, chatEventTypes,
+                browserUrl, browserReadySelector, browserTimeoutSeconds),
             "update" or "edit" or "rename" or "modify" => UpdateJob(identifier, name, description, prompt, chatIdentifier,
                 triggerType, scheduleType, intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt,
                 scriptContent, scriptLanguage, isTemporary, isEnabled, runNow, defaultChatId, sourceChatIdentifier,
-                chatEventTypes),
+                chatEventTypes, browserUrl, browserReadySelector, browserTimeoutSeconds),
             "delete" or "remove" => DeleteJob(identifier),
             "pause" or "disable" => SetJobEnabled(identifier, enabled: false),
             "resume" or "enable" => SetJobEnabled(identifier, enabled: true),
@@ -200,6 +206,42 @@ public sealed class LumiFeatureManager
         return result.DataChanged
             ? result with { BackgroundJobsChanged = true }
             : result;
+    }
+
+    internal async Task<string> TestBrowserJobAsync(
+        string? identifier, BackgroundJobService? service, CancellationToken ct)
+    {
+        var lookup = ResolveByIdOrLabel(
+            _dataStore.SnapshotBackgroundJobs(), identifier, static job => job.Id, static job => job.Name,
+            Text(nameof(Loc.FeatureManager_EntityJob)));
+        if (!lookup.Success)
+            return lookup.Error!;
+        if (!NativeBrowserLogic.IsBrowserScriptAvailable)
+            return Text("Jobs_BrowserUnavailable");
+        if (service is null)
+            return "Browser probe test unavailable: this chat has no background job service.";
+        try
+        {
+            var result = await service.TestBrowserJobAsync(lookup.Item!, ct);
+            var outcome = result.Outcome switch
+            {
+                BrowserScriptOutcome.Invoke => "would wake the linked chat",
+                BrowserScriptOutcome.AuthRequired => "would pause for sign-in",
+                _ => "would skip"
+            };
+            return $"Browser probe test: {outcome}. No chat was woken, no state was saved, and the schedule was not changed." +
+                (result.Detail.Length == 0 ? "" : "\nUntrusted probe output (JSON string): " +
+                    JsonSerializer.Serialize(result.Detail, AppDataJsonContext.Default.String));
+        }
+        catch (BackgroundJobDeliveryInvalidatedException)
+        {
+            return "Browser probe test canceled: the job was changed or removed.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return "Browser probe test failed. Diagnostic (untrusted JSON string): " +
+                JsonSerializer.Serialize(Preview(ex.Message, 1200), AppDataJsonContext.Default.String);
+        }
     }
 
     private FeatureChangeResult CreateJob(
@@ -222,7 +264,10 @@ public sealed class LumiFeatureManager
         bool? runNow,
         Guid? defaultChatId,
         string? sourceChatIdentifier,
-        string[]? chatEventTypes)
+        string[]? chatEventTypes,
+        string? browserUrl,
+        string? browserReadySelector,
+        int? browserTimeoutSeconds)
     {
         var normalizedName = NormalizeOrNull(name);
         var normalizedPrompt = NormalizeOrNull(prompt);
@@ -285,6 +330,9 @@ public sealed class LumiFeatureManager
             CronExpression = NormalizeOrNull(cronExpression) ?? "0 8 * * *",
             ScriptContent = NormalizeOrNull(scriptContent) ?? "",
             ScriptLanguage = NormalizeOrNull(scriptLanguage) ?? BackgroundJobScriptLanguages.DefaultForCurrentOs(),
+            BrowserUrl = NormalizeOrNull(browserUrl) ?? "",
+            BrowserReadySelector = NormalizeOrNull(browserReadySelector) ?? "",
+            BrowserTimeoutSeconds = browserTimeoutSeconds ?? 30,
             SourceChatId = sourceChatId,
             ChatEventTypes = normalizedChatEventTypes,
             IsTemporary = normalizedTriggerType == BackgroundJobTriggerTypes.Script || isTemporary == true,
@@ -330,7 +378,10 @@ public sealed class LumiFeatureManager
         bool? runNow,
         Guid? defaultChatId,
         string? sourceChatIdentifier,
-        string[]? chatEventTypes)
+        string[]? chatEventTypes,
+        string? browserUrl,
+        string? browserReadySelector,
+        int? browserTimeoutSeconds)
     {
         var lookup = ResolveByIdOrLabel(
             _dataStore.SnapshotBackgroundJobs(),
@@ -345,6 +396,7 @@ public sealed class LumiFeatureManager
             && triggerType is null && scheduleType is null && intervalMinutes is null && dailyTime is null
             && daysOfWeek is null && monthlyDay is null && cronExpression is null && runAt is null
             && scriptContent is null && scriptLanguage is null
+            && browserUrl is null && browserReadySelector is null && browserTimeoutSeconds is null
             && isTemporary is null && isEnabled is null && runNow is null
             && sourceChatIdentifier is null && chatEventTypes is null)
             return Failure(Text(nameof(Loc.FeatureManager_JobNoChanges)));
@@ -444,10 +496,18 @@ public sealed class LumiFeatureManager
                 candidate.ScriptContent = NormalizeOrNull(scriptContent) ?? "";
             if (scriptLanguage is not null)
                 candidate.ScriptLanguage = NormalizeOrNull(scriptLanguage) ?? BackgroundJobScriptLanguages.DefaultForCurrentOs();
+            if (browserUrl is not null)
+                candidate.BrowserUrl = NormalizeOrNull(browserUrl) ?? "";
+            if (browserReadySelector is not null)
+                candidate.BrowserReadySelector = NormalizeOrNull(browserReadySelector) ?? "";
+            if (browserTimeoutSeconds.HasValue)
+                candidate.BrowserTimeoutSeconds = browserTimeoutSeconds.Value;
             candidate.SourceChatId = proposedSourceChatId;
             candidate.ChatEventTypes = proposedChatEventTypes;
             if (isTemporary.HasValue)
                 candidate.IsTemporary = isTemporary.Value;
+            else if (job.IsScriptTriggered && candidate.IsBrowserScriptTriggered)
+                candidate.IsTemporary = false;
             if (isEnabled.HasValue)
                 candidate.IsEnabled = isEnabled.Value;
 
@@ -494,6 +554,9 @@ public sealed class LumiFeatureManager
             RunAt = source.RunAt,
             ScriptContent = source.ScriptContent,
             ScriptLanguage = source.ScriptLanguage,
+            BrowserUrl = source.BrowserUrl,
+            BrowserReadySelector = source.BrowserReadySelector,
+            BrowserTimeoutSeconds = source.BrowserTimeoutSeconds,
             SourceChatId = source.SourceChatId,
             ChatEventTypes = [.. source.ChatEventTypes],
             IsEnabled = source.IsEnabled,
@@ -521,6 +584,9 @@ public sealed class LumiFeatureManager
         target.RunAt = candidate.RunAt;
         target.ScriptContent = candidate.ScriptContent;
         target.ScriptLanguage = candidate.ScriptLanguage;
+        target.BrowserUrl = candidate.BrowserUrl;
+        target.BrowserReadySelector = candidate.BrowserReadySelector;
+        target.BrowserTimeoutSeconds = candidate.BrowserTimeoutSeconds;
         target.SourceChatId = candidate.SourceChatId;
         target.ChatEventTypes = [.. candidate.ChatEventTypes];
         target.IsEnabled = candidate.IsEnabled;
@@ -535,6 +601,13 @@ public sealed class LumiFeatureManager
         error = null;
         var triggerType = BackgroundJobSchedule.NormalizeTriggerType(job.TriggerType);
         var scheduleType = BackgroundJobSchedule.NormalizeScheduleType(job.ScheduleType);
+
+        if (triggerType == BackgroundJobTriggerTypes.BrowserScript
+            && BrowserScriptProbe.ValidationKey(job.BrowserUrl, job.ScriptContent) is { } browserError)
+        {
+            error = Text(browserError);
+            return false;
+        }
 
         if (triggerType == BackgroundJobTriggerTypes.Script)
         {
@@ -650,6 +723,9 @@ public sealed class LumiFeatureManager
 
         lock (job.SyncRoot)
         {
+            if (enabled && job.IsBrowserScriptTriggered && !TryValidateJobConfiguration(job, out var error))
+                return Failure(error!);
+
             job.IsEnabled = enabled;
             job.NextRunAt = enabled ? BackgroundJobSchedule.ComputeNextRun(job, DateTimeOffset.Now, afterRun: false) : null;
             job.UpdatedAt = DateTimeOffset.Now;
@@ -676,6 +752,14 @@ public sealed class LumiFeatureManager
         var job = lookup.Item!;
         lock (job.SyncRoot)
         {
+            if (job.IsBrowserScriptTriggered)
+            {
+                if (!TryValidateJobConfiguration(job, out var error))
+                    return Failure(error!);
+                if (job.IsRunning)
+                    return Failure(Text(nameof(Loc.Jobs_RunInProgress)));
+            }
+
             job.IsEnabled = true;
             job.NextRunAt = DateTimeOffset.Now;
             job.UpdatedAt = DateTimeOffset.Now;
@@ -694,6 +778,7 @@ public sealed class LumiFeatureManager
                 job => job.Name,
                 job => job.Description,
                 job => job.Prompt,
+                job => job.IsBrowserScriptTriggered ? job.BrowserUrl : null,
                 job => job.LastRunSummary,
                 job => string.Join(" ", job.ChatEventTypes),
                 job => job.SourceChatId is { } sourceChatId
@@ -1941,12 +2026,22 @@ public sealed class LumiFeatureManager
             var source = job.TriggerType == BackgroundJobTriggerTypes.ChatEvent
                 ? Text("FeatureManager_JobSource",
                     _dataStore.Data.Chats.FirstOrDefault(chat => chat.Id == job.SourceChatId)?.Title ?? Text(nameof(Loc.FeatureManager_MissingChat)))
-                : "";
-            return Text(
+                : job.IsBrowserScriptTriggered
+                    ? Text("FeatureManager_BrowserJobTarget", job.BrowserUrl, job.BrowserReadySelector, job.BrowserTimeoutSeconds)
+                    : "";
+            var line = Text(
                 "FeatureManager_JobSummary",
                 job.Id, job.Name, job.IsEnabled ? Text(nameof(Loc.FeatureManager_Enabled)) : Text(nameof(Loc.FeatureManager_Paused)),
                 BackgroundJobSchedule.Describe(job, localize: _localizeOutput), chatTitle, source, job.IsTemporary,
                 next, last, job.LastRunStatus, exit, Preview(job.Description));
+            if (!job.IsBrowserScriptTriggered
+                || job.LastRunStatus is not (BackgroundJobRunStatuses.Failed or BackgroundJobRunStatuses.AuthRequired))
+                return line;
+            var diagnostic = job.LastRunStatus == BackgroundJobRunStatuses.Failed && !string.IsNullOrWhiteSpace(job.LastScriptOutput)
+                ? job.LastScriptOutput : job.LastRunSummary;
+            return string.IsNullOrWhiteSpace(diagnostic) ? line : line +
+                " | " + (_localizeOutput ? Loc.Get("Jobs_ResultOutput") : "Last diagnostic (untrusted JSON string)") +
+                ": " + JsonSerializer.Serialize(Preview(diagnostic, 1200), AppDataJsonContext.Default.String);
         }
     }
 

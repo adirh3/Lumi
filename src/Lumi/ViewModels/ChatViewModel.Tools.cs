@@ -120,6 +120,7 @@ public partial class ChatViewModel
     private readonly HashSet<Guid> _pendingSessionReconfigurations = [];
     private readonly HashSet<Guid> _staleBackgroundJobPromptChats = [];
     private LumiFeatureManager FeatureManager => _lumiFeatureManager ??= new LumiFeatureManager(_dataStore);
+    internal Func<BackgroundJobService?>? GetBackgroundJobService { get; init; }
 
     /// <summary>
     /// Chat-orchestration backend that powers the <c>manage_chats</c> tool (create/list/status/send).
@@ -1225,7 +1226,11 @@ public partial class ChatViewModel
 
             AIFunctionFactory.Create(
                 async (
+#if WINDOWS
+                    [Description("Action: list, create, update, delete, pause, resume, run_now, or test. For a saved browser script job, test runs the real probe and reports its outcome without waking a chat, saving state, or changing the schedule. The JavaScript itself still executes.")] string action,
+#else
                     [Description("Action: list, create, update, delete, pause, resume, or run_now")] string action,
+#endif
                     [Description("Background job ID or exact name for update/delete/pause/resume/run_now. Omit for create/list.")] string? identifier = null,
                     [Description("Job name for create, or the new name for update.")] string? name = null,
                     [Description("Short human-readable purpose shown in the Jobs tab.")] string? description = null,
@@ -1233,29 +1238,47 @@ public partial class ChatViewModel
                     [Description("Optional target chat ID or exact title. If omitted, uses the current chat.")] string? chatIdentifier = null,
                     [Description("For chat_event triggers: source chat ID or exact title to observe. Must differ from the target chat.")] string? sourceChatIdentifier = null,
                     [Description("For chat_event triggers: event filters. Supported values: turn_start, turn_end, idle, error, aborted, or * for any. Defaults to idle.")] string[]? chatEventTypes = null,
+#if WINDOWS
+                    [Description("Trigger type: time, script, chat_event, or browser_script.")] string? triggerType = null,
+                    [Description("URL to probe in Lumi's signed-in browser profile (HTTP or HTTPS), required for browser_script.")] string? browserUrl = null,
+                    [Description("Optional CSS selector to wait for before running the browser probe; set an empty string to clear it.")] string? browserReadySelector = null,
+                    [Description("Total browser probe timeout in seconds (default 30, range 5 to 60).")] int? browserTimeoutSeconds = null,
+#else
                     [Description("Trigger type: time, script, or chat_event.")] string? triggerType = null,
-                    [Description("For time triggers: interval, daily, weekly, monthly, once, or cron.")] string? scheduleType = null,
-                    [Description("For interval time triggers: minutes between runs.")] int? intervalMinutes = null,
+#endif
+                    [Description("Schedule for jobs that run on a timer: interval, daily, weekly, monthly, once, or cron.")] string? scheduleType = null,
+                    [Description("Minutes between runs on an interval schedule.")] int? intervalMinutes = null,
                     [Description("For daily time triggers: local HH:mm time, e.g. 08:00.")] string? dailyTime = null,
                     [Description("For weekly time triggers: days like Mon,Wed,Fri, weekdays, weekends, or daily.")] string? daysOfWeek = null,
                     [Description("For monthly time triggers: day of month, 1-31. Short months use the last valid day.")] int? monthlyDay = null,
                     [Description("For advanced time triggers: five-field cron expression: minute hour day-of-month month day-of-week. Example: 0 8 * * Mon-Fri.")] string? cronExpression = null,
                     [Description("For once time triggers: local date/time, e.g. 2026-04-25 08:00.")] string? runAt = null,
+#if WINDOWS
+                    [Description("""For browser_script: JavaScript body with a return statement, or a complete async (state) => { ... } function. Return {invoke:true,message,state?}, {invoke:false,reason?,state?}, or {authRequired:true,reason?}. For script: one-shot shell script; output, stderr, and exit code wake the chat unless stdout requests a skip via {"invoke":false,"reason":"why not"} or LUMI_SKIP:. LUMI_INVOKE: and LUMI_SKIP: take precedence over JSON.""")] string? scriptContent = null,
+#else
                     [Description("""For script triggers: one-shot script content. Exit to wake the linked chat with stdout, stderr, and exit code. To control the wake explicitly, write one JSON object to stdout ({"invoke":true,"message":"what happened"} or {"invoke":false,"reason":"why not"}), or print a line beginning with LUMI_INVOKE: or LUMI_SKIP:. These line markers take precedence over JSON. Ordinary output, including JSON without an invoke flag, wakes the chat. For continued monitoring, create another script job after the wake.""")] string? scriptContent = null,
+#endif
 #if WINDOWS
                     [Description("For script triggers: powershell (Windows PowerShell 5.1, powershell.exe, not PowerShell 7), python, node, or command (cmd.exe).")] string? scriptLanguage = null,
 #else
                     [Description("For script triggers: command (shell), python, or node.")] string? scriptLanguage = null,
 #endif
-                    [Description("True for a temporary time job that pauses after a successful invocation. Script jobs are always one-shot.")] bool? isTemporary = null,
+                    [Description("True to pause a recurring job after it successfully wakes the chat. Shell script jobs are always one-shot.")] bool? isTemporary = null,
                     [Description("Whether the job should be enabled.")] bool? isEnabled = null,
                     [Description("Set true to queue the job immediately.")] bool? runNow = null,
-                    [Description("Optional text query for list filtering.")] string? query = null) =>
+                    [Description("Optional text query for list filtering.")] string? query = null,
+                    CancellationToken cancellationToken = default) =>
                 {
+                    if (string.Equals(action.Trim(), "test", StringComparison.OrdinalIgnoreCase))
+                        return await FeatureManager.TestBrowserJobAsync(identifier, GetBackgroundJobService?.Invoke(), cancellationToken);
                     var result = FeatureManager.ManageJobs(action, identifier, name, description, prompt, chatIdentifier,
                         triggerType, scheduleType, intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt,
                         scriptContent, scriptLanguage, isTemporary, isEnabled, runNow, query, defaultChatId: chatId,
-                        sourceChatIdentifier: sourceChatIdentifier, chatEventTypes: chatEventTypes);
+                        sourceChatIdentifier: sourceChatIdentifier, chatEventTypes: chatEventTypes
+#if WINDOWS
+                        , browserUrl: browserUrl, browserReadySelector: browserReadySelector, browserTimeoutSeconds: browserTimeoutSeconds
+#endif
+                        );
                     return await ApplyFeatureChangeAsync(result, chatId);
                 },
                 "manage_jobs",

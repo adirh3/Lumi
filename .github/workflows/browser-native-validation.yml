@@ -151,7 +151,7 @@ jobs:
           dotnet test tests/Lumi.Tests/Lumi.Tests.csproj
           --configuration Debug
           --no-build
-          --filter FullyQualifiedName~Lumi.Tests.BrowserServiceIntegrationTests
+          --filter "(FullyQualifiedName~Lumi.Tests.BrowserServiceIntegrationTests|FullyQualifiedName~Lumi.Tests.BrowserScriptJobIntegrationTests)"
           --logger "trx;LogFileName=webview2-integration.trx"
           --results-directory BrowserResults
 

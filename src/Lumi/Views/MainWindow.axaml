@@ -2366,6 +2366,8 @@
                                                      IsVisible="{Binding IsTimeTriggered}" />
                                   <sc:StrataLineIcon Classes="job-side-glyph" Data="{x:Static sc:StrataIcons.Terminal}"
                                                      IsVisible="{Binding IsScriptTriggered}" />
+                                  <sc:StrataLineIcon Classes="job-side-glyph" Data="{x:Static sc:StrataIcons.Globe}"
+                                                     IsVisible="{Binding IsBrowserScriptTriggered}" />
                                   <sc:StrataLineIcon Classes="job-side-glyph" Data="{x:Static sc:StrataIcons.Chats}"
                                                      IsVisible="{Binding IsChatEventTriggered}" />
                                 </Panel>

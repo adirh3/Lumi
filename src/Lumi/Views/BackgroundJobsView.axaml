@@ -60,6 +60,7 @@
                     <Panel>
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Clock}" IsVisible="{Binding IsTimeTriggered}" />
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Terminal}" IsVisible="{Binding IsScriptTriggered}" />
+                      <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Globe}" IsVisible="{Binding IsBrowserScriptTriggered}" />
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Chats}" IsVisible="{Binding IsChatEventTriggered}" />
                     </Panel>
                   </Border>
@@ -401,7 +402,7 @@
       <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="Panel#JobDetail RadioButton.job-trigger TextBlock.job-trigger-text">
       <Setter Property="FontSize" Value="11.5" />
@@ -705,6 +706,7 @@
                   <Panel>
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Clock}" IsVisible="{Binding IsTimeTrigger}" />
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Terminal}" IsVisible="{Binding IsScriptTrigger}" />
+                    <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Globe}" IsVisible="{Binding IsBrowserScriptTrigger}" />
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Chats}" IsVisible="{Binding IsChatEventTrigger}" />
                   </Panel>
                 </Border>
@@ -817,6 +819,14 @@
                 </Grid>
 
                 <TextBlock Classes="job-body" Text="{Binding SelectedLifecycleDescription}" />
+                <Button x:Name="JobsOpenBrowserResultTargetButton" Classes="mg-button" HorizontalAlignment="Left"
+                        IsVisible="{Binding CanOpenSavedBrowserTarget}" Command="{Binding OpenBrowserTargetCommand}"
+                        CommandParameter="{Binding SelectedJob}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" />
+                    <TextBlock Text="{loc:Str Jobs_BrowserOpenTarget}" />
+                  </StackPanel>
+                </Button>
 
                 <WrapPanel ItemSpacing="6" LineSpacing="6">
                   <Border Classes="mg-chip" IsVisible="{Binding HasSelectedStarted}">
@@ -888,7 +898,8 @@
                   </StackPanel>
                 </DockPanel>
 
-                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                <UniformGrid x:Name="JobTriggerOptions" Columns="3" ColumnSpacing="10" RowSpacing="10"
+                             SizeChanged="OnTriggerOptionsSizeChanged">
                   <RadioButton x:Name="JobsTimeTrigger" Classes="job-trigger" GroupName="JobTriggerType"
                                IsChecked="{Binding EditUsesTimeTrigger, Mode=TwoWay}">
                     <StackPanel Spacing="8">
@@ -901,7 +912,7 @@
                       </StackPanel>
                     </StackPanel>
                   </RadioButton>
-                  <RadioButton x:Name="JobsScriptTrigger" Grid.Column="1" Classes="job-trigger" GroupName="JobTriggerType"
+                  <RadioButton x:Name="JobsScriptTrigger" Classes="job-trigger" GroupName="JobTriggerType"
                                IsChecked="{Binding EditUsesScriptTrigger, Mode=TwoWay}">
                     <StackPanel Spacing="8">
                       <Border Classes="job-trigger-icon">
@@ -913,7 +924,7 @@
                       </StackPanel>
                     </StackPanel>
                   </RadioButton>
-                  <RadioButton x:Name="JobsChatEventTrigger" Grid.Column="2" Classes="job-trigger" GroupName="JobTriggerType"
+                  <RadioButton x:Name="JobsChatEventTrigger" Classes="job-trigger" GroupName="JobTriggerType"
                                IsChecked="{Binding EditUsesChatEventTrigger, Mode=TwoWay}">
                     <StackPanel Spacing="8">
                       <Border Classes="job-trigger-icon">
@@ -925,10 +936,59 @@
                       </StackPanel>
                     </StackPanel>
                   </RadioButton>
-                </Grid>
+                  <RadioButton x:Name="JobsBrowserScriptTrigger" Classes="job-trigger" GroupName="JobTriggerType"
+                               IsVisible="{Binding CanUseBrowserScript}" IsChecked="{Binding EditUsesBrowserScriptTrigger, Mode=TwoWay}">
+                    <StackPanel Spacing="8">
+                      <Border Classes="job-trigger-icon">
+                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" />
+                      </Border>
+                      <StackPanel Spacing="3">
+                        <TextBlock Classes="job-trigger-title" Text="{loc:Str Jobs_BrowserTrigger}" />
+                        <TextBlock Classes="job-trigger-text" Text="{loc:Str Jobs_BrowserTriggerDescription}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </RadioButton>
+                </UniformGrid>
+
+                <StackPanel x:Name="JobsBrowserScriptSettings" Spacing="14" IsVisible="{Binding IsBrowserScriptTrigger}">
+                  <StackPanel>
+                    <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_BrowserUrl}" />
+                    <TextBox x:Name="JobsBrowserUrlInput" Classes="mg-field" Text="{Binding EditBrowserUrl}"
+                             FlowDirection="LeftToRight" PlaceholderText="https://"
+                             AutomationProperties.Name="{loc:Str Jobs_BrowserUrl}" />
+                    <Button x:Name="JobsOpenBrowserTargetButton" Classes="mg-button" HorizontalAlignment="Left" Margin="0,6,0,0"
+                            IsVisible="{Binding CanOpenBrowserTarget}" Command="{Binding OpenBrowserTargetCommand}">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" />
+                        <TextBlock Text="{loc:Str Jobs_BrowserOpenTarget}" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <StackPanel>
+                      <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_BrowserSelector}" />
+                      <TextBox x:Name="JobsBrowserSelectorInput" Classes="mg-field mono"
+                               Text="{Binding EditBrowserReadySelector}" FlowDirection="LeftToRight"
+                               AutomationProperties.Name="{loc:Str Jobs_BrowserSelector}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                      <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_BrowserTimeout}" />
+                      <TextBox x:Name="JobsBrowserTimeoutInput" Classes="mg-field"
+                               Text="{Binding EditBrowserTimeoutSeconds}" AutomationProperties.Name="{loc:Str Jobs_BrowserTimeout}" />
+                    </StackPanel>
+                  </Grid>
+                  <StackPanel>
+                    <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_BrowserJavaScript}" />
+                    <TextBox x:Name="JobsBrowserJavaScriptEditor" Classes="mg-editor" Text="{Binding EditScriptContent}"
+                             FlowDirection="LeftToRight" TextWrapping="NoWrap" MinHeight="130" MaxHeight="420"
+                             PlaceholderText="return {invoke: false, state};"
+                             AutomationProperties.Name="{loc:Str Jobs_BrowserJavaScript}" />
+                    <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_BrowserScriptHint}" />
+                  </StackPanel>
+                </StackPanel>
 
                 <!-- On a schedule -->
-                <StackPanel x:Name="JobsScheduleSettings" Spacing="16" IsVisible="{Binding IsTimeTrigger}">
+                <StackPanel x:Name="JobsScheduleSettings" Spacing="16" IsVisible="{Binding IsScheduledTrigger}">
                   <StackPanel>
                     <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_FieldSchedule}" />
                     <Border Classes="mg-segmented" HorizontalAlignment="Left">
@@ -972,7 +1032,9 @@
                   <WrapPanel ItemSpacing="16" LineSpacing="12">
                     <StackPanel IsVisible="{Binding IsIntervalSchedule}">
                       <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_FieldIntervalMinutes}" />
-                      <TextBox Classes="mg-field" Text="{Binding EditIntervalMinutes}" Width="150" />
+                      <TextBox x:Name="JobsIntervalMinutesInput" Classes="mg-field" Text="{Binding EditIntervalMinutes}" Width="150" />
+                      <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_BrowserIntervalHint}"
+                                 IsVisible="{Binding IsBrowserScriptTrigger}" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsMonthlySchedule}">
                       <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_FieldMonthlyDay}" />
@@ -1109,6 +1171,7 @@
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_PreviewTime}" IsVisible="{Binding IsTimeTrigger}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_PreviewScript}" IsVisible="{Binding IsScriptTrigger}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_PreviewChatEvent}" IsVisible="{Binding IsChatEventTrigger}" />
+                      <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_BrowserPreview}" IsVisible="{Binding IsBrowserScriptTrigger}" />
                     </Panel>
                   </DockPanel>
                 </Border>

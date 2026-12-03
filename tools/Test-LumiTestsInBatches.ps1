@@ -51,6 +51,7 @@ $isolatedClasses = @(
     # Its native STA dispatcher must not reset dispatcher state owned by earlier headless tests.
     "Lumi.Tests.BackdropGpuLifecycleTests",
     "Lumi.Tests.BrowserServiceIntegrationTests",
+    "Lumi.Tests.BrowserScriptJobIntegrationTests",
     "Lumi.Tests.NativeWindowPlacementTests",
     "Lumi.Tests.ChatViewClipboardTests",
     "Lumi.Tests.ChatViewScrollBehaviorTests",

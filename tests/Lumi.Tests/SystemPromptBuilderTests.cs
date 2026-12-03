@@ -705,6 +705,17 @@ public sealed class SystemPromptBuilderTests
         Assert.DoesNotContain("Always use `steps` when you need 2+", prompt);
     }
 
+    [Theory]
+    [InlineData("Windows", true)]
+    [InlineData("MacOS", false)]
+    [InlineData("Linux", false)]
+    public void Build_OnlyAdvertisesBrowserScriptJobsOnWindows(string platformName, bool advertised)
+    {
+        var prompt = BuildForPlatform(Enum.Parse<SystemPromptBuilder.PromptPlatform>(platformName));
+        Assert.Equal(advertised, prompt.Contains("`browser_script`", StringComparison.Ordinal));
+        Assert.Equal(advertised, prompt.Contains("`browserReadySelector`", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void WindowsAutomationSections_MatchCurrentMainBaseline()
     {

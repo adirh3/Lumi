@@ -1574,6 +1574,7 @@ public static class BackgroundJobTriggerTypes
 {
     public const string Time = "time";
     public const string Script = "script";
+    public const string BrowserScript = "browser_script";
     public const string ChatEvent = "chat_event";
 }
 
@@ -1680,6 +1681,7 @@ public static class BackgroundJobRunStatuses
     public const string Skipped = "Skipped";
     public const string Failed = "Failed";
     public const string Waiting = "Waiting";
+    public const string AuthRequired = "AuthRequired";
 }
 
 public class BackgroundJob : INotifyPropertyChanged
@@ -1711,6 +1713,9 @@ public class BackgroundJob : INotifyPropertyChanged
     public DateTimeOffset? RunAt { get; set; }
     public string ScriptContent { get; set; } = "";
     public string ScriptLanguage { get; set; } = BackgroundJobScriptLanguages.DefaultForCurrentOs();
+    public string BrowserUrl { get; set; } = "";
+    public string BrowserReadySelector { get; set; } = "";
+    public int BrowserTimeoutSeconds { get; set; } = 30;
     public Guid? SourceChatId { get; set; }
     public List<string> ChatEventTypes { get; set; } = [];
     public bool IsEnabled { get; set; } = true;
@@ -1727,7 +1732,10 @@ public class BackgroundJob : INotifyPropertyChanged
     public int RunCount { get; set; }
 
     [JsonIgnore]
-    public bool IsTimeTriggered => !IsScriptTriggered && !IsChatEventTriggered;
+    public bool IsTimeTriggered => !IsScriptTriggered && !IsChatEventTriggered && !IsBrowserScriptTriggered;
+
+    [JsonIgnore]
+    public bool IsBrowserScriptTriggered => TriggerType == BackgroundJobTriggerTypes.BrowserScript;
 
     [JsonIgnore]
     public bool IsScriptTriggered => TriggerType == BackgroundJobTriggerTypes.Script;
@@ -1792,6 +1800,7 @@ public class BackgroundJob : INotifyPropertyChanged
                 BackgroundJobRunStatuses.Completed => Loc.Get("Jobs_LifecycleCompleted"),
                 BackgroundJobRunStatuses.Skipped => Loc.Get("Jobs_LifecycleSkipped"),
                 BackgroundJobRunStatuses.Failed => Loc.Get("Jobs_LifecycleFailed"),
+                BackgroundJobRunStatuses.AuthRequired => Loc.Get("Connector_Issue_NeedsSignIn").TrimEnd('.'),
                 _ when RunCount == 0 => Loc.Get("Jobs_LifecycleNotRun"),
                 _ => Loc.Get("Jobs_LifecycleIdle")
             };
@@ -1850,7 +1859,7 @@ public class BackgroundJob : INotifyPropertyChanged
 
     [JsonIgnore]
     public bool IsLifecycleFailed => !IsRunning
-        && (LastRunStatus == BackgroundJobRunStatuses.Failed || IsLifecycleInterrupted);
+        && (LastRunStatus is BackgroundJobRunStatuses.Failed or BackgroundJobRunStatuses.AuthRequired || IsLifecycleInterrupted);
 
     [JsonIgnore]
     public bool IsLifecycleNotRun => !IsRunning
@@ -1882,6 +1891,7 @@ public class BackgroundJob : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEnabled)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsTimeTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsScriptTriggered)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBrowserScriptTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatEventTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ScheduleDisplay)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActivationDisplay)));

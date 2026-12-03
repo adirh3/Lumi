@@ -540,6 +540,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _backgroundJobService = backgroundJobService;
         }
         _ownsBackgroundJobService = backgroundJobService is null;
+        _chatSessionStore.BackgroundJobs = _backgroundJobService;
         JobsVM = new BackgroundJobsViewModel(dataStore, _backgroundJobService);
         ChatTagsVM = new ChatTagsViewModel(dataStore);
         SkillsVM = new SkillsViewModel(dataStore);
@@ -675,6 +676,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RefreshFeatureManagementUi(refreshJobs: false);
         };
         JobsVM.OpenChatRequested += jobChatId => _ = OpenChatByIdAsync(jobChatId);
+        JobsVM.OpenBrowserRequested += OpenJobTargetInBrowserAsync;
         _backgroundJobService.JobsChanged += OnBackgroundJobServiceJobsChanged;
         _copilotService.ModelCatalogChanged += OnModelCatalogChanged;
 
@@ -2043,10 +2045,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             return await LoadChatAndShowAsync(chat);
         }
+
         catch (OperationCanceledException)
         {
             return false;
         }
+    }
+
+    private async Task OpenJobTargetInBrowserAsync(Guid chatId, string url)
+    {
+        if (!await OpenChatByIdAsync(chatId) || ChatVM.CurrentChat?.Id != chatId)
+            throw new InvalidOperationException(Loc.Get("Jobs_LinkedChatMissing"));
+
+        var browser = ChatVM.GetOrCreateBrowserService(chatId);
+        ChatVM.HasUsedBrowser = true;
+        ChatVM.RequestShowBrowser();
+        await browser.ManageTabsAsync("new", url: url);
     }
 
     private async Task<bool> ApplyChatNavigationEntryAsync(ChatNavigationState entry)

@@ -565,6 +565,8 @@ public partial class DataStore : IChatContentSearch
         lock (_backgroundJobsSync)
         {
             removed = _data.BackgroundJobs.Remove(job);
+            if (removed)
+                DeleteBrowserJobState(job.Id);
         }
 
         if (removed)
@@ -577,12 +579,76 @@ public partial class DataStore : IChatContentSearch
         int removed;
         lock (_backgroundJobsSync)
         {
-            removed = _data.BackgroundJobs.RemoveAll(job => job.ChatId == chatId || job.SourceChatId == chatId);
+            removed = _data.BackgroundJobs.RemoveAll(job =>
+            {
+                if (job.ChatId != chatId && job.SourceChatId != chatId)
+                    return false;
+                DeleteBrowserJobState(job.Id);
+                return true;
+            });
         }
 
         if (removed > 0)
             MarkBackgroundJobsChanged();
         return removed;
+    }
+
+    internal static string BrowserJobStatePath(Guid id) => Path.Combine(AppDirectory, "job-state", $"{id:N}.json");
+
+    internal static string ReadBrowserJobState(Guid id, string url)
+    {
+        FileStream stream;
+        try { stream = File.Open(BrowserJobStatePath(id), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+        catch (FileNotFoundException) { return "{}"; }
+        catch (DirectoryNotFoundException) { return "{}"; }
+        using (stream)
+        {
+            if (stream.Length > BrowserScriptResult.MaxStateBytes + 32 * 1024)
+                throw new IOException(Loc.Get("Jobs_BrowserStateTooLarge"));
+            using var document = JsonDocument.Parse(stream);
+            // Never hand the state of a previous target URL to a page after the job is edited.
+            if (!string.Equals(document.RootElement.GetProperty("url").GetString(), url, StringComparison.Ordinal))
+                return "{}";
+            var state = document.RootElement.GetProperty("state");
+            if (state.ValueKind != JsonValueKind.Object)
+                throw new JsonException(Loc.Get("Jobs_BrowserInvalidState"));
+            return state.GetRawText();
+        }
+    }
+
+    internal bool TrySaveBrowserJobState(BackgroundJob job, string url, string stateJson)
+    {
+        lock (_backgroundJobsSync)
+        {
+            if (!_data.BackgroundJobs.Contains(job) || !_data.Chats.Any(chat => chat.Id == job.ChatId))
+                return false;
+
+            var path = BrowserJobStatePath(job.Id);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, $"{{\"url\":{JsonSerializer.Serialize(url, AppDataJsonContext.Default.String)},\"state\":{stateJson}}}");
+                File.Move(temp, path, overwrite: true);
+                return true;
+            }
+            finally
+            {
+                TryDeleteBrowserJobFile(temp);
+            }
+        }
+    }
+
+    private static void DeleteBrowserJobState(Guid id) => TryDeleteBrowserJobFile(BrowserJobStatePath(id));
+
+    private static void TryDeleteBrowserJobFile(string path)
+    {
+        try { File.Delete(path); }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceError($"[BackgroundJobs] Could not delete browser job state '{path}': {ex.Message}");
+        }
     }
 
     /// <summary>
