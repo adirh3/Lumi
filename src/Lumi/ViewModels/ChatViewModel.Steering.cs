@@ -138,6 +138,7 @@ public partial class ChatViewModel
         else
         {
             activeChat.Messages.Add(userMsg);
+            _dataStore.NoteUnsavedPromptChange();
             messageViewModel = new ChatMessageViewModel(userMsg)
             {
                 SteerState = MessageSteerState.Steering

@@ -357,6 +357,7 @@
   <data name="AddFilesAndContext" xml:space="preserve">
     <value>إضافة ملفات ووكيل ومهارات والمزيد</value>
   </data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>إدراج</value></data>
   <data name="AddsToMessage" xml:space="preserve">
     <value>يضيف هذا إلى رسالتك</value>
   </data>

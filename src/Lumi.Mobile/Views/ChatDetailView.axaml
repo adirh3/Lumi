@@ -1711,6 +1711,34 @@
   </UserControl.Styles>
 
   <UserControl.Resources>
+    <ControlTheme x:Key="PromptCompletionActionTheme" TargetType="Button">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="MinWidth" Value="64" />
+      <Setter Property="Height" Value="48" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="AutomationProperties.HelpText" Value="{loc:Str AddsToMessage}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Border Name="AcceptPill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Padding="9,5" CornerRadius="{DynamicResource Radius.Full}"
+                    Background="{DynamicResource Brush.AccentSubtle}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <sc:StrataLineIcon Width="12" Height="12" Data="{x:Static sc:StrataIcons.Check}"
+                                   Foreground="{DynamicResource Brush.AccentText}" />
+                <TextBlock Text="{loc:Str UsePromptCompletion}" FontSize="12" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentText}" />
+              </StackPanel>
+            </Border>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pressed /template/ Border#AcceptPill">
+        <Setter Property="Opacity" Value="0.72" />
+      </Style>
+    </ControlTheme>
     <!-- A starter's badge, drawn on a 28 dp face that scales to wherever it sits: its project's initial on the project's
          hue, its agent's emoji, a sparkle, or the line icon the user gave it. -->
     <DataTemplate x:Key="LaunchpadBadgeFace" x:DataType="vm:LaunchpadBadge">

@@ -5159,6 +5159,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 RunOptions = runOptions
             };
             targetChat.Messages.Add(userMsg);
+            _dataStore.NoteUnsavedPromptChange();
             Messages.Add(new ChatMessageViewModel(userMsg));
             QueueSaveChat(targetChat, saveIndex: true, touchIndex: true);
             ChatUpdated?.Invoke();

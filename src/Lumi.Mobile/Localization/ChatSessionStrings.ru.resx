@@ -144,6 +144,7 @@
   <data name="MessageLumi" xml:space="preserve"><value>Напишите Lumi…</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>Добавить файлы, агента, навыки и больше</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>Добавить это к вашему сообщению</value></data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>Вставить</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Обновите Lumi на вашем компьютере, чтобы увидеть ваши обычные настройки здесь.</value></data>
   <data name="HowLumiWorked" xml:space="preserve"><value>Как работал Lumi</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Детали задания</value></data>

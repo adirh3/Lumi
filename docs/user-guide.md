@@ -895,6 +895,14 @@ existing visible handling.
 On desktop, click a suggestion to send it immediately. Right-click it to put its full text in the
 composer without sending, ready to edit. This replaces any text already in the composer.
 
+### Reuse a prompt
+
+Start typing a short, single-line prompt you've sent more than once. Lumi can show the rest in muted text
+right after the caret, using recent chat history from the same project (or from chats outside projects if you're not in one).
+Press **Tab** on desktop or tap **Use** inside the message field on your phone. The full prompt goes into your
+draft so you can edit it before sending. Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
+Matching runs on your PC without an AI model; your paired phone asks the PC for a match.
+
 ### Chat header and coding chats
 
 The floating header shows the chat's state; the composer holds what your next message can still

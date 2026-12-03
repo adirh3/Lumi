@@ -71,6 +71,7 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         editor.SetMinLines(1);
         editor.SetMaxLines(8);
         editor.SetSelection(editor.Text?.Length ?? 0);
+        editor.SelectionChanged = host.NotifyInputSelectionChanged;
 
         var state = new EditorState(
             editor,
@@ -109,7 +110,12 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
                     && !key.IsShiftPressed && !IsComposing(editor))
                 && host.RequestEnterFromNative();
         };
-        state.LayoutChangedHandler = (_, _) => QueueHeightUpdate(host, state);
+        state.LayoutChangedHandler = (_, _) =>
+        {
+            QueueHeightUpdate(host, state);
+            if (editor.HasCompletion)
+                host.NotifyInputSelectionChanged();
+        };
         state.TouchHandler = (_, args) =>
         {
             // This listener only protects focus; consuming the event bypasses EditText selection.
@@ -268,6 +274,7 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         // Android can dispose the native peer before Avalonia's deferred destruction callback.
         if (state.Editor.PeerReference.IsValid)
         {
+            state.Editor.SelectionChanged = null;
             state.Editor.TextChanged -= state.TextChangedHandler;
             state.Editor.KeyPress -= state.KeyHandler;
             state.Editor.EditorAction -= state.EditorActionHandler;
@@ -370,6 +377,19 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         return Math.Clamp(state.Editor.SelectionStart, 0, state.Editor.Text?.Length ?? 0);
     }
 
+    public bool CanCompletePrompt(NativeComposerEditorHost host) =>
+        _states.TryGetValue(host, out var state) && !state.IsDestroyed
+        && state.Editor.IsInsertionAtEnd && !IsComposing(state.Editor);
+
+    public bool PromptCompletionFits(NativeComposerEditorHost host) =>
+        _states.TryGetValue(host, out var state) && !state.IsDestroyed && state.Editor.CompletionPlacement() is not null;
+
+    public void ShowPromptCompletion(NativeComposerEditorHost host, string? suffix)
+    {
+        if (_states.TryGetValue(host, out var state) && !state.IsDestroyed)
+            state.Editor.ShowCompletion(suffix);
+    }
+
     public void FocusAt(NativeComposerEditorHost host, int caretIndex) =>
         FocusSelect(host, caretIndex, 0);
 
@@ -458,18 +478,88 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
 
     private sealed class ComposerEditText(Context context) : EditText(context)
     {
+        private string? _completion;
+        public bool HasCompletion => _completion is not null;
+        public Action? SelectionChanged { get; set; }
+        public bool IsInsertionAtEnd => Text is { } text
+            && SelectionStart == text.Length && SelectionEnd == text.Length;
+
+        public void ShowCompletion(string? suffix)
+        {
+            if (string.Equals(_completion, suffix, StringComparison.Ordinal))
+                return;
+            _completion = suffix;
+            Invalidate();
+        }
+
+        protected override void OnSelectionChanged(int selStart, int selEnd)
+        {
+            base.OnSelectionChanged(selStart, selEnd);
+            SelectionChanged?.Invoke();
+        }
+
+        protected override void OnDraw(Canvas canvas)
+        {
+            base.OnDraw(canvas);
+            if (_completion is not { } suffix || CompletionPlacement() is not { } placement)
+                return;
+
+            using var paint = new TextPaint(Paint) { Color = new Color(CurrentHintTextColor) };
+            var visible = TextUtils.Ellipsize(suffix, paint, placement.Width, TextUtils.TruncateAt.End);
+            if (string.IsNullOrEmpty(visible))
+                return;
+
+            paint.TextAlign = placement.Rtl ? global::Android.Graphics.Paint.Align.Right : global::Android.Graphics.Paint.Align.Left;
+            canvas.DrawText(visible, placement.X, placement.Baseline, paint);
+        }
+
+        public (float X, float Baseline, float Width, bool Rtl)? CompletionPlacement()
+        {
+            if (!HasFocus || !IsInsertionAtEnd || !HasCompletion
+                || Text is not { } text || Layout is not { LineCount: > 0 } layout || IsComposing(this))
+                return null;
+
+            var line = layout.GetLineForOffset(text.Length);
+            var rtl = layout.GetParagraphDirection(line) < 0;
+            var caret = CompoundPaddingLeft + layout.GetPrimaryHorizontal(text.Length);
+            var gap = Resources?.DisplayMetrics?.Density ?? 1;
+            var available = (rtl ? caret - ScrollX - CompoundPaddingLeft
+                : ScrollX + Width - CompoundPaddingRight - caret) - gap;
+            if (available < TextSize)
+                return null;
+
+            var baseline = Baseline + layout.GetLineBaseline(line) - layout.GetLineBaseline(0);
+            return (caret + (rtl ? -gap : gap), baseline, available, rtl);
+        }
+
         public override IInputConnection? OnCreateInputConnection(EditorInfo? outAttrs)
         {
             var connection = base.OnCreateInputConnection(outAttrs);
             // TextView adds NoEnterAction for multiline inputs, even when the IME action is Send.
             if (outAttrs is not null && (ImeOptions & ImeAction.ImeMaskAction) == ImeAction.Send)
                 outAttrs.ImeOptions &= ~ImeFlags.NoEnterAction;
-            return connection;
+            return connection is null ? null : new CompletionInputConnection(connection, this);
+        }
+
+        private sealed class CompletionInputConnection(IInputConnection connection, ComposerEditText editor)
+            : InputConnectionWrapper(connection, false)
+        {
+            public override bool FinishComposingText() => RefreshAfter(base.FinishComposingText());
+
+            public override bool CommitText(Java.Lang.ICharSequence? text, int newCursorPosition) =>
+                RefreshAfter(base.CommitText(text, newCursorPosition));
+
+            private bool RefreshAfter(bool handled)
+            {
+                if (handled)
+                    editor.Post(() => editor.SelectionChanged?.Invoke());
+                return handled;
+            }
         }
     }
 
     private sealed class EditorState(
-        EditText editor,
+        ComposerEditText editor,
         TopLevel? topLevel,
         AvaloniaView? avaloniaView)
     {
@@ -478,7 +568,7 @@ internal sealed class AndroidNativeComposerEditorFactory(Activity activity)
         private bool _avaloniaFocusableInTouchMode;
         private bool _isDestroyed;
 
-        public EditText Editor { get; } = editor;
+        public ComposerEditText Editor { get; } = editor;
         public TopLevel? TopLevel { get; } = topLevel;
         public bool IsDestroyed
         {

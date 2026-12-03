@@ -144,6 +144,7 @@
   <data name="MessageLumi" xml:space="preserve"><value>给 Lumi 发消息</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>添加文件、智能体、技能等</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>将此内容添加到消息中</value></data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>插入</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>更新计算机上的 Lumi，即可在此查看常用配置。</value></data>
   <data name="HowLumiWorked" xml:space="preserve"><value>Lumi 的工作过程</value></data>
   <data name="JobDetails" xml:space="preserve"><value>任务详情</value></data>

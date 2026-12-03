@@ -248,6 +248,35 @@ test('composer forwards Enter but leaves Shift+Enter and IME composition to the 
     assert.equal(prevented.mock.callCount(), 1);
 });
 
+test('composer completion follows native selection and composition without rewriting the draft', t => {
+    const changed = t.mock.fn();
+    const eligibility = t.mock.fn();
+    browserHost.configureNativeTextInputs(changed, undefined, undefined, eligibility);
+    browserHost.showNativeTextInput(1, 0, 0, 200, 80, 0, 0, 200, 80,
+        'Review', 'Message Lumi', true, 0, 'text', 'enter', false, false, false,
+        true, 'Inter', 16, 400, 'normal', 24, 0, 4, 4, 4, 4, 'start', 'ltr', false, 0, true);
+    const input = bodyChildren.find(item => item.tagName === 'TEXTAREA');
+    input.focus();
+    input.setSelectionRange(6, 6);
+    input.dispatch('selectionchange');
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), true);
+
+    input.setSelectionRange(2, 6);
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), false, 'A tap cannot use stale eligibility.');
+    document.dispatch('selectionchange');
+    input.setSelectionRange(6, 6);
+    input.dispatch('selectionchange');
+    input.dispatch('compositionstart');
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), false);
+    input.dispatch('compositionend');
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), true);
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Revie'), false);
+
+    assert.deepEqual(eligibility.mock.calls.map(call => call.arguments), [[1, true], [1, false],
+        [1, true], [1, false], [1, true]]);
+    assert.equal(changed.mock.callCount(), 0);
+});
+
 test('a forwarded but unhandled Enter keeps text typed before the managed answer', async t => {
     let decide;
     const changed = t.mock.fn(async () => {});

@@ -48,6 +48,7 @@ public partial class ChatView : UserControl
 
     private StrataChatShell? _chatShell;
     private StrataChatComposer? _composer;
+    private ComposerPromptCompletion? _promptCompletion;
     private Panel? _composerSpacer;
     private Panel? _dropOverlay;
     private ItemsControl? _transcript;
@@ -378,6 +379,7 @@ public partial class ChatView : UserControl
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        _promptCompletion?.Reset();
         UnsubscribeMountedTurns();
         UnsubscribeFromViewModel();
         ResetSearchState();
@@ -422,6 +424,9 @@ public partial class ChatView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        if (_composer is { } composer)
+            _promptCompletion = new ComposerPromptCompletion(composer, (prefix, token) =>
+                DataContext is ChatViewModel vm ? vm.FindPromptCompletionAsync(prefix, token) : Task.FromResult<string?>(null));
         AttachChatNavigation(TopLevel.GetTopLevel(this));
         Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
         UpdateLaunchpadActivation();
@@ -429,6 +434,8 @@ public partial class ChatView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _promptCompletion?.Dispose();
+        _promptCompletion = null;
         AttachChatNavigation(null);
         DetachTranscriptScrollViewer();
         UnsubscribeMountedTurns();
@@ -1055,6 +1062,8 @@ public partial class ChatView : UserControl
         {
             var currentChat = _subscribedVm?.CurrentChat;
             var chatReferenceChanged = !ReferenceEquals(currentChat, _lastObservedCurrentChat);
+            if (chatReferenceChanged)
+                _promptCompletion?.Reset();
             _lastObservedCurrentChat = currentChat;
 
             if (chatReferenceChanged)

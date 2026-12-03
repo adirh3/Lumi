@@ -4321,6 +4321,22 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
+    internal async Task<string?> FindPromptCompletionAsync(string prefix, CancellationToken cancellationToken)
+    {
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        var projectId = Guid.TryParse(Chat.ProjectValue, out var project) ? project : (Guid?)null;
+        try
+        {
+            var completion = await Client.FindPromptCompletionAsync(prefix, projectId, linked.Token);
+            return linked.IsCancellationRequested ? null : completion;
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     public async Task<RemoteFileSuggestions?> GetFileSuggestionsAsync(
         Guid? chatId,
         Guid? projectId,

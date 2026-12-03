@@ -93,7 +93,16 @@ public sealed class NativeComposerEditorHost
 
     internal bool IsInputFocused { get; private set; }
     internal event Action<bool>? InputFocusChanged;
+    internal event Action? InputSelectionChanged;
     internal event Func<bool>? EnterRequested;
+
+    internal bool CanCompletePrompt => IsInputFocused && Factory.CanCompletePrompt(this);
+
+    internal bool PromptCompletionFits => IsInputFocused && Factory.PromptCompletionFits(this);
+
+    internal void ShowPromptCompletion(string? suffix) => Factory.ShowPromptCompletion(this, suffix);
+
+    internal void NotifyInputSelectionChanged() => InputSelectionChanged?.Invoke();
 
     internal bool RequestEnterFromNative() => SendWithEnter && EnterRequested?.Invoke() == true;
 

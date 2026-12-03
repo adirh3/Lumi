@@ -224,6 +224,7 @@ public static class RemoteProtocol
 
         /// <summary>Authenticated bounded file autocomplete for an explicit chat or project.</summary>
         public const string FileSuggestions = "/lumi/file-suggestions";
+        public const string PromptCompletion = "/lumi/prompt-completion";
         public const string GitChanges = "/lumi/git-changes";
         public const string GitDiff = "/lumi/git-diff";
 
@@ -269,6 +270,7 @@ public static class RemoteProtocol
         public const string ScopedEventsV1 = "scoped-events-v1";
         public const string CompactTranscriptV1 = "compact-transcript-v1";
         public const string FileSuggestionsV1 = "file-suggestions-v1";
+        public const string PromptCompletionV1 = "prompt-completion-v1";
         public const string GitChangesV1 = "git-changes-v1";
         public const string InteractiveResponsesV1 = "interactive-responses-v1";
         public const string MessageEditingV1 = "message-editing-v1";
@@ -327,6 +329,7 @@ public static class RemoteProtocol
             ScopedEventsV1,
             CompactTranscriptV1,
             FileSuggestionsV1,
+            PromptCompletionV1,
             GitChangesV1,
             InteractiveResponsesV1,
             ConditionalTranscriptV1,

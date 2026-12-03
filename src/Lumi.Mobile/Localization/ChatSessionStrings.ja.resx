@@ -357,6 +357,7 @@
   <data name="AddFilesAndContext" xml:space="preserve">
     <value>ファイル、エージェント、スキルなどを追加</value>
   </data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>挿入</value></data>
   <data name="AddsToMessage" xml:space="preserve">
     <value>メッセージに追加します</value>
   </data>

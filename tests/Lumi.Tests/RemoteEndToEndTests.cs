@@ -202,6 +202,41 @@ public sealed class RemoteEndToEndTests
         System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lumi-remote-e2e", Guid.NewGuid().ToString("n"));
 
     [Fact]
+    public Task PromptCompletion_ReturnsOneScopedMatchOnlyToPairedDevices()
+    {
+        var project = new Project { Name = "Review" };
+        return RunAsync(async rig =>
+        {
+            using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+            using var response = await http.PostAsync(rig.BaseUrl + RemoteProtocol.Routes.PromptCompletion, null);
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+
+            await PairAsync(rig);
+            Assert.Equal("Review the current changes",
+                await rig.Client.FindPromptCompletionAsync("Review", project.Id, CancellationToken.None));
+            Assert.Equal("", await rig.Client.FindPromptCompletionAsync("Review", null, CancellationToken.None));
+
+            using var oversized = new HttpRequestMessage(HttpMethod.Post, rig.BaseUrl + RemoteProtocol.Routes.PromptCompletion);
+            oversized.Headers.TryAddWithoutValidation(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
+            oversized.Content = new StringContent(new string('x', RemotePromptCompletion.MaxJsonBytes + 1));
+            using var rejected = await http.SendAsync(oversized, HttpCompletionOption.ResponseHeadersRead);
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, rejected.StatusCode);
+        }, data =>
+        {
+            data.Projects.Add(project);
+            data.Chats.Add(new Chat
+            {
+                ProjectId = project.Id,
+                Messages =
+                [
+                    new() { Role = "user", Content = "Review the current changes" },
+                    new() { Role = "user", Content = "Review the current changes" }
+                ]
+            });
+        });
+    }
+
+    [Fact]
     public Task BrowserSignInReturnToApiOpensThePwaWithoutAuthorizingTheDevice() => RunAsync(async rig =>
     {
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });

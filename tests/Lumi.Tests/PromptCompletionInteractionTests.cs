@@ -1,0 +1,166 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Lumi.Views;
+using StrataTheme.Controls;
+using Xunit;
+
+namespace Lumi.Tests;
+
+[Collection("Headless UI")]
+public sealed class PromptCompletionInteractionTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Completion_FillsTheDraftWithoutSending(bool useKeyboard)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var composer = new StrataChatComposer();
+            var accept = useKeyboard ? null : new Button
+            {
+                IsVisible = false, Focusable = false, Width = 64, Height = 48,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+            };
+            var sends = 0;
+            composer.SendRequested += (_, _) => sends++;
+            var window = new Window
+            {
+                Width = 480,
+                Height = 250,
+                Content = composer
+            };
+            using var completion = new ComposerPromptCompletion(composer, (prefix, _) =>
+                Task.FromResult<string?>(prefix == "review" ? "Review the current changes" : null), touchAccept: accept);
+            window.Show();
+            try
+            {
+                composer.ApplyTemplate();
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                var originalMargin = input.Margin;
+                var ghost = composer.GetVisualDescendants().OfType<TextBlock>().Single(box => box.Name == "PromptCompletionGhost");
+                input.Focus();
+                window.KeyTextInput("review");
+                Assert.True(WaitUntil(() => ghost.IsVisible), "The inline completion did not appear.");
+                Assert.Equal(" the current changes", ghost.Text);
+                Assert.Same(input.GetVisualAncestors().First(v => v is Panel { Name: "PART_InputPanel" }),
+                    ghost.GetVisualAncestors().First(v => v is Panel { Name: "PART_InputPanel" }));
+                window.UpdateLayout();
+                var editorText = input.GetVisualDescendants().OfType<TextPresenter>().Single();
+                var caret = editorText.TextLayout.HitTestTextPosition("review".Length);
+                var ghostStart = ghost.TranslatePoint(default, editorText)!.Value;
+                Assert.InRange(ghostStart.X - caret.X, 0, 3);
+                Assert.InRange(ghostStart.Y - caret.Y, -2, 2);
+                Assert.Equal("review", composer.PromptText);
+
+                window.KeyTextInput(" the");
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(ghost.IsVisible, "A match should stay visible as the user types into it.");
+                Assert.Equal(" current changes", ghost.Text);
+
+                if (useKeyboard)
+                {
+                    input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                    Assert.False(ghost.IsVisible);
+                    input.SelectAll();
+                    window.KeyTextInput("review ");
+                    Dispatcher.UIThread.RunJobs();
+                    input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Back });
+                    Assert.True(WaitUntil(() => ghost.IsVisible), "Editing should restore completion.");
+                    input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+                }
+                else
+                {
+                    window.UpdateLayout();
+                    Assert.True(accept!.IsVisible);
+                    var panel = Assert.IsAssignableFrom<Panel>(accept.GetVisualParent());
+                    Assert.Equal("PART_InputPanel", panel.Name);
+                    var acceptStart = accept.TranslatePoint(default, panel)!.Value.X;
+                    var editorEnd = input.TranslatePoint(new Point(input.Bounds.Width, 0), panel)!.Value.X;
+                    Assert.True(editorEnd <= acceptStart + 0.1);
+                    var target = accept.TranslatePoint(new Point(accept.Bounds.Width / 2, accept.Bounds.Height / 2), window)!.Value;
+                    window.MouseDown(target, MouseButton.Left);
+                    window.MouseUp(target, MouseButton.Left);
+                }
+
+                Assert.Equal("review the current changes", composer.PromptText);
+                Assert.False(ghost.IsVisible);
+                Assert.True(input.IsFocused);
+                Assert.Equal(originalMargin, input.Margin);
+                Assert.Equal(0, sends);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MobileCompletion_LeavesItsTapTargetOutsideTheNativeEditorSurface()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var originalMargin = new Thickness(2);
+            var native = new NativeEditor { Margin = originalMargin, MinHeight = 48 };
+            var composer = new StrataChatComposer { EditorContent = native };
+            var accept = new Button
+            {
+                IsVisible = false, Focusable = false, Width = 64, Height = 48,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+            };
+            using var completion = new ComposerPromptCompletion(composer,
+                (_, _) => Task.FromResult<string?>("Review the current changes"),
+                touchAccept: accept, nativeCaretAtEnd: () => true,
+                showNativeSuffix: _ => { }, nativeSuffixFits: () => false);
+            var window = new Window { Width = 360, Height = 250, Content = composer };
+            window.Show();
+            try
+            {
+                composer.PromptText = "Review";
+                Assert.True(WaitUntil(() => accept.IsVisible));
+                window.UpdateLayout();
+                var editorEnd = native.TranslatePoint(new Point(native.Bounds.Width, 0), window)!.Value.X;
+                var acceptStart = accept.TranslatePoint(default, window)!.Value.X;
+                Assert.True(editorEnd <= acceptStart + 0.1);
+                Assert.False(accept.IsEnabled);
+                Assert.False(accept.IsHitTestVisible);
+                Assert.Equal(0, accept.Opacity);
+
+                composer.PromptText = "";
+                Assert.True(WaitUntil(() => !accept.IsVisible));
+                Assert.Equal(originalMargin, native.Margin);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    private sealed class NativeEditor : Border, IStrataComposerEditor
+    {
+        public int CaretIndex => 6;
+        public void FocusAt(int caretIndex) { }
+        public void FocusAtEnd() { }
+    }
+
+    private static bool WaitUntil(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (!condition() && DateTime.UtcNow < deadline)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(1);
+        }
+        return condition();
+    }
+}

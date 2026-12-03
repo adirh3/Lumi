@@ -253,6 +253,12 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
             session.FocusChanged(focused);
     }
 
+    internal void SetCompletionEligibilityFromBrowser(int id, bool ready)
+    {
+        if (_sessions.TryGetValue(id, out var session))
+            session.CompletionEligibilityChanged?.Invoke(ready);
+    }
+
     private void Remove(int id)
     {
         _sessions.Remove(id);
@@ -278,6 +284,12 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
         public int BrowserRevision { get; set; }
 
         public int CaretIndex => _disposed ? 0 : BrowserInterop.GetNativeTextInputCaretIndex(id);
+
+        public Action<bool>? CompletionEligibilityChanged { get; private set; }
+
+        public bool CanCompletePrompt(string draft) => !_disposed && BrowserInterop.CanCompleteNativePrompt(id, draft);
+
+        public void ObserveCompletionEligibility(Action<bool> changed) => CompletionEligibilityChanged = changed;
 
         public void Show(
             Rect bounds,
@@ -700,6 +712,9 @@ internal static partial class BrowserInterop
     [JSImport("getNativeTextInputCaretIndex", "./browserHost.js")]
     internal static partial int GetNativeTextInputCaretIndex(int id);
 
+    [JSImport("canCompleteNativePrompt", "./browserHost.js")]
+    internal static partial bool CanCompleteNativePrompt(int id, string draft);
+
     [JSImport("focusNativeTextInput", "./browserHost.js")]
     internal static partial void FocusNativeTextInput(int id, int caretIndex);
 
@@ -795,4 +810,8 @@ internal static partial class BrowserInterop
     [JSExport]
     internal static Task SetNativeTextInputFocus(int id, bool focused) =>
         BrowserUiThread.InvokeAsync(() => NativeTextInputOverlayPresenter?.SetFocusFromBrowser(id, focused));
+
+    [JSExport]
+    internal static Task SetNativeCompletionEligibility(int id, bool ready) =>
+        BrowserUiThread.InvokeAsync(() => NativeTextInputOverlayPresenter?.SetCompletionEligibilityFromBrowser(id, ready));
 }

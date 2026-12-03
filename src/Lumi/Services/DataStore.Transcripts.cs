@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services.Storage;
 
 namespace Lumi.Services;
@@ -773,6 +774,9 @@ public partial class DataStore
             write.Revert();
             throw;
         }
+
+        if (write.Batch.DeletedSeqs.Count > 0 || write.Batch.Upserts.Any(static message => message.Role == "user"))
+            ResetSuggestionHistory();
     }
 
     private sealed class PreparedChatWrite(ChatWriteBatch batch, ChatTranscriptState state, List<ChatMessage> written)
@@ -935,6 +939,8 @@ public partial class DataStore
 
             throw;
         }
+
+        ResetSuggestionHistory();
 
         // Everything stored before the cut is the chat's history now.
         var historyCount = await _chatStore.CountAsync(chat.Id, beforeSeq: cut).ConfigureAwait(true);
@@ -1494,11 +1500,17 @@ public partial class DataStore
     // ── Suggestions ─────────────────────────────────────────────────────────
 
     /// <summary>Shares the frequent-request history across chat surfaces; stale data is refreshed
-    /// once in the background. Rejected prompts never need to stay cached for the ranker.</summary>
+    /// once in the background. Only candidates for follow-ups or composer completion stay cached.</summary>
     internal Task<IReadOnlyList<UserPromptHistoryItem>> GetSuggestionHistoryAsync(
         IReadOnlyDictionary<Guid, IReadOnlyList<ChatMessage>> loadedMessageSnapshots)
     {
         ArgumentNullException.ThrowIfNull(loadedMessageSnapshots);
+        return GetSuggestionHistoryAsync(() => loadedMessageSnapshots, allowStale: true);
+    }
+
+    private Task<IReadOnlyList<UserPromptHistoryItem>> GetSuggestionHistoryAsync(
+        Func<IReadOnlyDictionary<Guid, IReadOnlyList<ChatMessage>>> snapshotMessages, bool allowStale)
+    {
         lock (_suggestionHistorySync)
         {
             var cached = _suggestionHistory;
@@ -1509,12 +1521,14 @@ public partial class DataStore
             if (refresh is null || refresh.IsCompleted)
             {
                 var generation = _suggestionHistoryGeneration;
+                var loadedMessageSnapshots = snapshotMessages();
                 refresh = Task.Run(async () =>
                 {
                     var history = await GetUserPromptHistoryAsync(
                         SuggestionHistoryScanLimit, loadedMessageSnapshots).ConfigureAwait(false);
                     IReadOnlyList<UserPromptHistoryItem> candidates = history
-                        .Where(static item => SuggestionHistoryRanker.IsCandidate(item.Content))
+                        .Where(static item => SuggestionHistoryRanker.IsCandidate(item.Content)
+                            || PromptCompletion.IsCandidate(item.Content))
                         .ToArray();
                     lock (_suggestionHistorySync)
                     {
@@ -1535,8 +1549,24 @@ public partial class DataStore
                     TaskScheduler.Default);
             }
 
-            return cached is null ? refresh : Task.FromResult(cached);
+            return cached is null || !allowStale ? refresh : Task.FromResult(cached);
         }
+    }
+
+    internal async Task<string?> FindPromptCompletionAsync(string prefix, Guid? projectId, CancellationToken cancellationToken)
+    {
+        if (!RemotePromptCompletion.CanComplete(prefix))
+            return null;
+
+        // Capture live UI-owned tails only on a cache miss. Stored history is read off the UI thread.
+        var history = await GetSuggestionHistoryAsync(() => _data.Chats
+            .Where(static chat => chat.Messages.Count > 0)
+            .ToDictionary(static chat => chat.Id,
+                static chat => (IReadOnlyList<ChatMessage>)chat.Messages
+                    .Where(static message => message.Role == "user").ToArray()), allowStale: false)
+            .WaitAsync(cancellationToken);
+        var chatIds = _data.Chats.Where(chat => chat.ProjectId == projectId).Select(chat => chat.Id).ToHashSet();
+        return PromptCompletion.Find(history, chatIds, prefix);
     }
 
     /// <summary>
@@ -1735,6 +1765,7 @@ public partial class DataStore
         MarkTranscriptDeleted(GetTranscriptState(chatId));
         if (_chatStore is null)
         {
+            ResetSuggestionHistory();
             ChatContentChanged?.Invoke(chatId);
             return;
         }
@@ -1752,6 +1783,7 @@ public partial class DataStore
         }
 
         await _chatStore.DeleteChatAsync(chatId).WaitAsync(cancellationToken).ConfigureAwait(false);
+        ResetSuggestionHistory();
     }
 
     /// <summary>
@@ -1819,12 +1851,13 @@ public partial class DataStore
                && value == chatId;
     }
 
-    /// <summary>
-    /// Deletes every stored chat transcript, and the legacy chats and index kept from before the chat
-    /// database. Every chat's transcript state becomes a tombstone. A store that only lives in memory
-    /// owns no database, so it leaves the saved profile's chats alone.
-    /// </summary>
-    public async Task DeleteAllChatFilesAsync()
+    internal void NoteUnsavedPromptChange()
+    {
+        if (!_data.Settings.AutoSaveChats)
+            ResetSuggestionHistory();
+    }
+
+    private void ResetSuggestionHistory()
     {
         lock (_backgroundJobsSync)
         {
@@ -1839,7 +1872,16 @@ public partial class DataStore
             _suggestionHistoryRefresh = null;
             _suggestionHistoryAt = DateTimeOffset.MinValue;
         }
+    }
 
+    /// <summary>
+    /// Deletes every stored chat transcript, and the legacy chats and index kept from before the chat
+    /// database. Every chat's transcript state becomes a tombstone. A store that only lives in memory
+    /// owns no database, so it leaves the saved profile's chats alone.
+    /// </summary>
+    public async Task DeleteAllChatFilesAsync()
+    {
+        ResetSuggestionHistory();
         lock (_transcriptStatesSync)
         {
             foreach (var state in _transcriptStates.Values)

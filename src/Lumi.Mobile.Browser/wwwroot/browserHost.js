@@ -298,6 +298,7 @@ let nativeTextInputChanged;
 let nativeTextInputKeyPressed;
 let nativeTextInputFocusChanged;
 let nativeInputSettled;
+let nativeCompletionEligibilityChanged;
 let activeNativeTextInputId;
 const nativeTextInputs = new Map();
 const nativeEditState = new WeakMap();
@@ -336,6 +337,31 @@ function publishNativeTextInput(id, input) {
         ++state.revision);
     trackNativeEdit(id, delivery);
 }
+
+export function canCompleteNativePrompt(id, draft) {
+    const input = nativeTextInputs.get(id);
+    return !!input && !browserRecoveryActive && document.activeElement === input
+        && !composingNativeTextInputs.has(id) && input.value === draft
+        && input.selectionStart === draft.length && input.selectionEnd === draft.length;
+}
+
+function publishCompletionEligibility(id, input) {
+    if (input.tagName !== 'TEXTAREA')
+        return;
+    const state = nativeEditState.get(input);
+    const ready = canCompleteNativePrompt(id, input.value);
+    if (ready !== state.completionReady) {
+        state.completionReady = ready;
+        nativeCompletionEligibilityChanged?.(id, ready);
+    }
+}
+
+document.addEventListener('selectionchange', () => {
+    const id = activeNativeTextInputId;
+    const input = nativeTextInputs.get(id);
+    if (input)
+        publishCompletionEligibility(id, input);
+});
 
 document.addEventListener('focusin', event => {
     if (activeNativeTextInputId !== undefined
@@ -404,35 +430,41 @@ function applyInputClip(input, x, y, width, height, clipX, clipY, clipWidth, cli
     input.style.webkitClipPath = clip;
 }
 
-export function configureNativeTextInputs(onChanged, onKeyPressed, onFocusChanged, onSettled) {
+export function configureNativeTextInputs(onChanged, onKeyPressed, onFocusChanged, onCompletionEligibility, onSettled) {
     nativeTextInputChanged = onChanged;
     nativeTextInputKeyPressed = onKeyPressed;
     nativeTextInputFocusChanged = onFocusChanged;
+    nativeCompletionEligibilityChanged = onCompletionEligibility;
     nativeInputSettled = onSettled;
 }
 
 function createNativeTextInput(id, multiline, browserRevision) {
     const input = document.createElement(multiline ? 'textarea' : 'input');
-    const state = { value: '', revision: browserRevision, forwardEnterKey: false };
+    const state = { value: '', revision: browserRevision, forwardEnterKey: false, completionReady: false };
     nativeEditState.set(input, state);
     input.className = 'lumi-native-text-input-overlay';
     if (!multiline)
         input.type = 'text';
+    input.addEventListener('selectionchange', () => publishCompletionEligibility(id, input));
     input.addEventListener('beforeinput', event => {
         if (event.isComposing || event.inputType === 'insertCompositionText')
             composingNativeTextInputs.add(id);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('input', event => {
         if (event.isComposing)
             composingNativeTextInputs.add(id);
         publishNativeTextInput(id, input);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('compositionstart', () => {
         composingNativeTextInputs.add(id);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('compositionend', () => {
         composingNativeTextInputs.delete(id);
         publishNativeTextInput(id, input);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('keydown', event => {
         if (browserRecoveryActive) {
@@ -486,6 +518,7 @@ function createNativeTextInput(id, multiline, browserRevision) {
         activeNativeTextInputId = id;
         input.classList.add('focused');
         nativeTextInputFocusChanged?.(id, true);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('blur', () => {
         composingNativeTextInputs.delete(id);
@@ -495,6 +528,7 @@ function createNativeTextInput(id, multiline, browserRevision) {
         input.classList.remove('focused');
         if (!browserRecoveryActive)
             nativeTextInputFocusChanged?.(id, false);
+        publishCompletionEligibility(id, input);
     });
     document.body.appendChild(input);
     nativeTextInputs.set(id, input);

@@ -439,6 +439,19 @@ public sealed class LumiRemoteClient : IAsyncDisposable
                 RemoteJsonContext.Default.RemoteGitDiff, cancellationToken)
             : Task.FromResult<RemoteGitDiff?>(null);
 
+    public async Task<string?> FindPromptCompletionAsync(string prefix, Guid? projectId, CancellationToken cancellationToken)
+    {
+        if (!_capabilities.Contains(RemoteProtocol.Capabilities.PromptCompletionV1) || BaseUrl is not { Length: > 0 })
+            return null;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, BaseUrl + RemoteProtocol.Routes.PromptCompletion)
+        {
+            Content = JsonContent(new RemotePromptCompletion(prefix, projectId), RemoteJsonContext.Default.RemotePromptCompletion)
+        };
+        ApplyAuth(request);
+        return await SendJsonAsync(request, RemoteJsonContext.Default.String, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task<RemoteFileSuggestions?> GetFileSuggestionsAsync(
         Guid? chatId,
         Guid? projectId,
@@ -2145,6 +2158,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         RemoteProtocol.Routes.Chats => RemoteProtocol.MaxChatsJsonBytes,
         RemoteProtocol.Routes.LibraryItem => RemoteProtocol.MaxLibraryItemJsonBytes,
         RemoteProtocol.Routes.FileSuggestions => RemoteProtocol.MaxFileSuggestionsJsonBytes,
+        RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
         RemoteProtocol.Routes.GitChanges or RemoteProtocol.Routes.GitDiff => RemoteProtocol.MaxGitJsonBytes,
         RemoteProtocol.Routes.Transcript => RemoteProtocol.MobileTranscriptJsonByteLimit + 64 * 1024,
         RemoteProtocol.Routes.Activity => RemoteProtocol.MaxActivityJsonBytes,

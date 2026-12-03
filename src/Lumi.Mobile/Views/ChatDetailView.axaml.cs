@@ -17,12 +17,14 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using Lumi.Mobile.Behaviors;
 using Lumi.Remote.Protocol;
+using Lumi.Views;
 using StrataTheme.Animation;
 using StrataTheme.Controls;
 
@@ -37,6 +39,7 @@ public partial class ChatDetailView : UserControl
     private MobilePresenceController? _presence;
     private MobileShellViewModel? _shell;
     private StrataChatComposer? _composer;
+    private ComposerPromptCompletion? _promptCompletion;
     private Button? _composerSendButton;
     private ContextMenu? _composerSendMenu;
     /// <summary>The send menu was asked for from a keyboard, so it opens on its first row and closing it returns to Send.</summary>
@@ -227,6 +230,23 @@ public partial class ChatDetailView : UserControl
         }
 
         _composer = composer;
+        var accept = new Button
+        {
+            Name = "PromptCompletionButton",
+            Theme = (ControlTheme)Resources["PromptCompletionActionTheme"]!,
+            IsVisible = false,
+        };
+        TouchScrollClickGuard.SetIsEnabled(accept, true);
+        _promptCompletion = new ComposerPromptCompletion(composer, (prefix, token) =>
+            _shell?.FindPromptCompletionAsync(prefix, token) ?? Task.FromResult<string?>(null),
+            touchAccept: accept,
+            nativeCaretAtEnd: () => _nativeComposerEditor?.CanCompletePrompt == true,
+            overlayCaretAtEnd: NativeTextInputOverlay.CanCompletePrompt,
+            showNativeSuffix: suffix => _nativeComposerEditor?.ShowPromptCompletion(suffix),
+            nativeSuffixFits: () => _nativeComposerEditor?.PromptCompletionFits == true,
+            canShow: () => ShouldShowNativeComposerEditor(_shell)
+                && _shell is { IsPaired: true, IsConnectionOffline: false, Chat.IsLoading: false,
+                    Chat.IsEditingMessage: false });
         composer.PropertyChanged += OnComposerPropertyChanged;
         composer.AddHandler(KeyDownEvent, OnComposerKeyDown, RoutingStrategies.Tunnel);
         composer.GotFocus += OnComposerGotFocus;
@@ -279,6 +299,7 @@ public partial class ChatDetailView : UserControl
         _nativeComposerEditor = editor;
         editor.PropertyChanged += OnNativeComposerEditorPropertyChanged;
         editor.InputFocusChanged += OnNativeInputFocusChanged;
+        editor.InputSelectionChanged += OnNativeInputSelectionChanged;
         editor.EnterRequested += OnNativeComposerEnterRequested;
         composer.EditorContent = editor;
         UpdateNativeComposerVisibility();
@@ -287,6 +308,8 @@ public partial class ChatDetailView : UserControl
 
     private void DetachNativeComposerEditor()
     {
+        _promptCompletion?.Dispose();
+        _promptCompletion = null;
         if (_composer is not null)
         {
             _composer.PropertyChanged -= OnComposerPropertyChanged;
@@ -324,6 +347,7 @@ public partial class ChatDetailView : UserControl
         {
             _nativeComposerEditor.PropertyChanged -= OnNativeComposerEditorPropertyChanged;
             _nativeComposerEditor.InputFocusChanged -= OnNativeInputFocusChanged;
+            _nativeComposerEditor.InputSelectionChanged -= OnNativeInputSelectionChanged;
             _nativeComposerEditor.EnterRequested -= OnNativeComposerEnterRequested;
         }
         if (_composer is not null
@@ -400,6 +424,8 @@ public partial class ChatDetailView : UserControl
         UpdateComposerFocus();
     }
 
+    private void OnNativeInputSelectionChanged() => _promptCompletion?.Refresh();
+
     private void UpdateComposerFocus()
     {
         if (_composer is null)
@@ -411,6 +437,7 @@ public partial class ChatDetailView : UserControl
                       || _composer is { IsCompact: false, IsKeyboardFocusWithin: true };
         _composer.IsCompact = !focused && string.IsNullOrEmpty(_composer.PromptText)
                               && _shell?.Chat.HasAttachments != true;
+        _promptCompletion?.Refresh();
     }
 
     private void OnComposerActionRequested(object? sender, RoutedEventArgs e) => ReleaseComposerFocus();
@@ -1417,6 +1444,7 @@ public partial class ChatDetailView : UserControl
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
+        _promptCompletion?.Reset();
 
         Detach();
 
@@ -1491,6 +1519,9 @@ public partial class ChatDetailView : UserControl
         object? sender,
         PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MobileShellViewModel.IsConnectionOffline) or nameof(MobileShellViewModel.IsPaired))
+            _promptCompletion?.Reset();
+
         if (e.PropertyName == nameof(MobileShellViewModel.HasPageOverlay))
         {
             if (_shell?.HasPageOverlay == true)
@@ -1648,6 +1679,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnChatSurfaceReset()
     {
+        _promptCompletion?.Reset();
         MobilePlatformServices.ClearTextSelectionGesture();
         MobilePlatformServices.TextSelectionPresenter.Dismiss();
         ReleaseComposerFocus();
@@ -1936,6 +1968,9 @@ public partial class ChatDetailView : UserControl
 
     private void OnChatPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(MobileChatViewModel.IsLoading) or nameof(MobileChatViewModel.IsEditingMessage))
+            _promptCompletion?.Refresh();
+
         if (e.PropertyName == nameof(MobileChatViewModel.ShowFollowUpSuggestions))
             OnFollowUpSuggestionsChanged();
 

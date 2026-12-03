@@ -220,6 +220,10 @@ internal interface INativeTextInputOverlaySession : IDisposable
 {
     int CaretIndex { get; }
 
+    bool CanCompletePrompt(string draft) => false;
+
+    void ObserveCompletionEligibility(Action<bool> changed) { }
+
     void Show(
         Rect bounds,
         Rect clipBounds,
@@ -318,6 +322,12 @@ internal interface INativeComposerEditorFactory
         string placeholder);
 
     int GetCaretIndex(NativeComposerEditorHost host);
+
+    bool CanCompletePrompt(NativeComposerEditorHost host) => false;
+
+    bool PromptCompletionFits(NativeComposerEditorHost host) => false;
+
+    void ShowPromptCompletion(NativeComposerEditorHost host, string? suffix) { }
 
     void FocusAt(NativeComposerEditorHost host, int caretIndex);
 

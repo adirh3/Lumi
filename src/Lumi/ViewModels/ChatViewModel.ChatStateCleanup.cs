@@ -472,6 +472,7 @@ public partial class ChatViewModel
         }
 
         chat.Messages.Add(message);
+        _dataStore.NoteUnsavedPromptChange();
         if (CurrentChat?.Id == chatId)
             Messages.Add(new ChatMessageViewModel(message));
 

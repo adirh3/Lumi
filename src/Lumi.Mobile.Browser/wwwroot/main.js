@@ -218,6 +218,7 @@ async function start() {
         notify(interop.SetNativeTextInputText),
         workerAssets ? interop.HandleNativeTextInputKeyAsync : interop.HandleNativeTextInputKey,
         notify(interop.SetNativeTextInputFocus),
+        notify(interop.SetNativeCompletionEligibility),
         tryApplyAppUpdate);
 
     await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);

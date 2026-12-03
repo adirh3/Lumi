@@ -98,6 +98,8 @@ public static class SuggestionHistoryRanker
 
     internal static bool IsCandidate(string content) => NormalizeForGrouping(content) is not null;
 
+    internal static bool IsTrivialRequest(string content) => TrivialPrompts.Contains(NormalizeRequest(content));
+
     /// <summary>
     /// A request reduced to what it asks for: lowercase, single-spaced, without leading filler or surrounding
     /// punctuation. Two messages with the same key ask for the same thing.

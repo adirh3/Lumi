@@ -754,7 +754,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return RemoteHttpPreflightResult.Allow(RemoteProtocol.MaxUploadBytes, streamBody: true);
         }
 
-        return RemoteHttpPreflightResult.Allow(RemoteHttpListener.OrdinaryRequestBodyLimitBytes);
+        return RemoteHttpPreflightResult.Allow(RemoteHttpListener.GetRequestBodyLimit(path));
     }
 
     private async Task HandleAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -862,6 +862,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     return;
                 case RemoteProtocol.Routes.FileSuggestions:
                     await HandleFileSuggestionsAsync(context, cancellationToken).ConfigureAwait(false);
+                    return;
+                case RemoteProtocol.Routes.PromptCompletion:
+                    await HandlePromptCompletionAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
                 case RemoteProtocol.Routes.GitChanges:
                 case RemoteProtocol.Routes.GitDiff:
@@ -1351,6 +1354,34 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             && RemoteMarkdownImageFiles.TryResolveLocalPath(message.Attachments[index], out var path)
                 ? path
                 : null;
+    }
+
+    private async Task HandlePromptCompletionAsync(RemoteHttpContext context, CancellationToken cancellationToken)
+    {
+        var request = string.Equals(context.Request.Method, "POST", StringComparison.Ordinal)
+            ? Deserialize(context.Request.Body, RemoteJsonContext.Default.RemotePromptCompletion)
+            : null;
+        if (request is null || !RemotePromptCompletion.CanComplete(request.Prefix))
+        {
+            await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentInvalid", "prefix"), cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var lookup = await Dispatcher.UIThread.InvokeAsync(() =>
+            request.ProjectId is { } projectId && _dataStore.Data.Projects.All(project => project.Id != projectId)
+                ? null
+                : _dataStore.FindPromptCompletionAsync(request.Prefix, request.ProjectId, cancellationToken),
+            DispatcherPriority.Background, cancellationToken);
+        if (lookup is null)
+        {
+            await WriteErrorAsync(context, 404, Loc.Remote_ProjectNotFound, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var completion = await lookup.ConfigureAwait(false);
+        await context.WriteJsonAsync(JsonSerializer.Serialize(completion ?? "", RemoteJsonContext.Default.String),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task HandleFileSuggestionsAsync(

@@ -84,6 +84,9 @@ public sealed class NativeTextInputOverlay
             controller.Blur();
     }
 
+    internal static bool CanCompletePrompt(TextBox textBox, string draft) =>
+        Controllers.TryGetValue(textBox, out var controller) && controller.CanCompletePrompt(draft);
+
     internal static Placement? GetVisiblePlacement(Control control, TopLevel topLevel)
     {
         if (IsOccludedByModal(control, topLevel))
@@ -252,6 +255,8 @@ public sealed class NativeTextInputOverlay
             return true;
         }
 
+        public bool CanCompletePrompt(string draft) => _hasNativeFocus && _session?.CanCompletePrompt(draft) == true;
+
         public void Blur()
         {
             _hasNativeFocus = false;
@@ -297,6 +302,7 @@ public sealed class NativeTextInputOverlay
                 OnNativeTextChanged,
                 OnNativeKeyPressed,
                 OnNativeFocusChanged);
+            _session.ObserveCompletionEligibility(ready => _textBox.Classes.Set("native-completion-ready", ready));
             foreach (var scrollViewer in _textBox.GetVisualAncestors().OfType<ScrollViewer>())
             {
                 scrollViewer.ScrollChanged += OnScrollChanged;
@@ -320,6 +326,7 @@ public sealed class NativeTextInputOverlay
             _session = null;
             _hasNativeFocus = false;
             _textBox.Classes.Set("native-input-overlay", false);
+            _textBox.Classes.Set("native-completion-ready", false);
             _textBox.Classes.Set("native-input-focused", false);
         }
 
