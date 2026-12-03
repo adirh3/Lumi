@@ -1756,6 +1756,8 @@ public partial class ChatViewModel
                     if (IsRootAgentEvent(externalToolRequest))
                         AdjustPendingToolCount(chat.Id, 1);
                     var externalToolStartedAt = DateTimeOffset.UtcNow;
+                    // Linked like any other call, so the sub-agent's end can settle it when no completion comes.
+                    var externalParentToolCallId = GetSubagentOutputToolCallId(externalToolRequest);
                     Dispatcher.UIThread.Post(() =>
                     {
                     var arguments = externalToolRequest.Data.Arguments?.ToString();
@@ -1778,6 +1780,7 @@ public partial class ChatViewModel
                         {
                             Role = "tool",
                             ToolCallId = externalToolRequest.Data.ToolCallId,
+                            ParentToolCallId = externalParentToolCallId,
                             ToolName = externalToolRequest.Data.ToolName,
                             ToolStatus = toolStatus,
                             ToolOutput = completedToolOutput,
@@ -1788,6 +1791,7 @@ public partial class ChatViewModel
                     }
                     else
                     {
+                        toolMsg.ParentToolCallId ??= externalParentToolCallId;
                         toolMsg.ToolName = externalToolRequest.Data.ToolName;
                         toolMsg.ToolStatus = toolStatus;
                         if (toolStatus == "Failed")
@@ -2080,7 +2084,13 @@ public partial class ChatViewModel
                         // settle it: MarkRuntimeTerminal above has just zeroed the execution depth,
                         // so nothing can still be running.
                         if (IsAuthoritativeSession())
+                        {
                             ReconcileInProgressSubagentTools(chat, "Completed");
+                            // Likewise any other call that never reported back (a cancelled agent's,
+                            // say): idle means nothing will. Shells still running in the background
+                            // are settled just below.
+                            StopAbandonedToolCalls(chat);
+                        }
 
                         // Session idle == all attached background work has drained, so any terminal
                         // cards still shown "running in background" for this chat are now finished.
@@ -2590,23 +2600,27 @@ public partial class ChatViewModel
                         Interlocked.Decrement(ref runtime.ActiveSubagentExecutionDepth);
                     CompleteSubagentStreams(subEnd.Data.ToolCallId);
                     var subagentCompletedAt = DateTimeOffset.UtcNow;
+                    var subagentStatus = subEnd.Data.Cancelled == true ? "Stopped" : "Completed";
                     Dispatcher.UIThread.Post(() =>
                     {
-                    // Mark ALL messages with this ToolCallId as Completed
+                    // Mark ALL messages with this ToolCallId
                     // (covers both ToolExecutionStart and SubagentStarted entries).
                     double? subagentDurationMs = null;
                     foreach (var msg in chat.Messages.Where(m => m.ToolCallId == subEnd.Data.ToolCallId))
                     {
                         msg.MarkToolFinished(subagentCompletedAt);
                         subagentDurationMs ??= msg.ToolDurationMs;
-                        msg.ToolStatus = "Completed";
+                        msg.ToolStatus = subagentStatus;
                     }
+                    StopAbandonedToolCalls(chat, subEnd.Data.ToolCallId);
                     if (IsDisplayedSession())
                     {
                         foreach (var vm in Messages.Where(m => m.Message.ToolCallId == subEnd.Data.ToolCallId))
                             vm.NotifyToolStatusChanged();
-                        _transcriptBuilder.UpdateSubagentToolStatus(subEnd.Data.ToolCallId, "Completed", subagentDurationMs);
+                        _transcriptBuilder.UpdateSubagentToolStatus(subEnd.Data.ToolCallId, subagentStatus, subagentDurationMs);
                     }
+                    // Saved now: the session may never reach idle (its own save) before Lumi closes.
+                    QueueSaveChat(chat, saveIndex: false);
                     });
                     break;
 
@@ -2627,12 +2641,14 @@ public partial class ChatViewModel
                         msg.ToolStatus = "Failed";
                         msg.ToolOutput = subFail.Data.Error;
                     }
+                    StopAbandonedToolCalls(chat, subFail.Data.ToolCallId);
                     if (IsDisplayedSession())
                     {
                         foreach (var vm in Messages.Where(m => m.Message.ToolCallId == subFail.Data.ToolCallId))
                             vm.NotifyToolStatusChanged();
                         _transcriptBuilder.UpdateSubagentToolStatus(subFail.Data.ToolCallId, "Failed", failedSubagentDurationMs, subFail.Data.Error);
                     }
+                    QueueSaveChat(chat, saveIndex: false);
                     });
                     break;
 

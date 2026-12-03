@@ -826,7 +826,8 @@ public partial class ChatViewModel
         return
         [
             AIFunctionFactory.Create(
-                () => Task.Run(_uiAutomation.ListWindows),
+                (CancellationToken cancellationToken) =>
+                    RunDesktopToolAsync(_ => _uiAutomation.ListWindows(), cancellationToken),
                 "ui_list_windows",
                 "List desktop windows with titles, process names, PIDs, minimized state and unambiguous hwnd: selectors. Skip this and inspect the named app directly when its title is known."),
 
@@ -834,9 +835,10 @@ public partial class ChatViewModel
                 ([Description("Unique window title (exact or partial match), or hwnd:0x... from ui_list_windows.")] string title,
                  [Description("Tree depth, 1-8, when compact=false. Compact inspection finds controls at all depths.")] int depth = 5,
                  [Description("Maximum elements to return, 1-500, default 160. Use ui_find for a missing specific target.")] int maxElements = 160,
-                 [Description("Default true: relevant visible controls at every depth, actions before long text. False: a hierarchical tree for layout/debugging.")] bool compact = true) =>
+                 [Description("Default true: relevant visible controls at every depth, actions before long text. False: a hierarchical tree for layout/debugging.")] bool compact = true,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolInspectWindow,
-                        () => _uiAutomation.InspectWindow(title, depth, maxElements, compact), title),
+                        () => _uiAutomation.InspectWindow(title, depth, maxElements, compact), cancellationToken, title),
                 "ui_inspect",
                 "First call for a named app: read its current controls and status directly. Automatically restores a minimized target without activating it, so the user need not restore it manually. Returns relevant controls at every depth with stable IDs, values and enabled/selected state. Follows owned dialogs. Use the result to answer status questions or choose actions; avoid redundant listing, searches or screenshots when this already contains the answer."),
 
@@ -847,55 +849,59 @@ public partial class ChatViewModel
                  [Description("Default false: background-safe automation, without activating windows or moving the pointer. Set true only when foreground keyboard/mouse interaction is acceptable to the user.")] bool allowForeground = false,
                  CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, allowForeground ? Loc.Desktop_AutomateForeground : Loc.Desktop_AutomateBackground,
-                        () => _uiAutomation.ExecuteSteps(title, steps, observe, cancellationToken, allowForeground), title,
-                        cancellationToken: cancellationToken),
+                        token => _uiAutomation.ExecuteSteps(title, steps, observe, token, allowForeground), cancellationToken, title),
                 "ui_do",
                 "Preferred desktop interaction tool: execute known actions in one call. Each action waits up to timeoutMs for its target to exist and become enabled, so batch Load then Apply rather than guessing a future status label. Explicit wait values match exactly. Background-safe by default; keyboard, double/right clicks and pointer-only controls require allowForeground=true. An opened context menu appears in the observation and its items can be targeted. Failures report requiresForeground and completedSteps. Never blindly replay completed actions. Inspect unknown UI, batch known actions, and verify the result.",
                 Lumi.Models.AppDataJsonContext.Default.Options),
 
             AIFunctionFactory.Create(
                 ([Description("Unique window title or hwnd:0x... selector.")] string title,
-                 [Description("Substring of name, automation ID, value, type, class or help text. Use id:AutomationId, name:Exact name or type:ControlType for targeted native search.")] string query) =>
-                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolFindElement, () => _uiAutomation.FindElements(title, query), title),
+                 [Description("Substring of name, automation ID, value, type, class or help text. Use id:AutomationId, name:Exact name or type:ControlType for targeted native search.")] string query,
+                 CancellationToken cancellationToken = default) =>
+                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolFindElement, () => _uiAutomation.FindElements(title, query), cancellationToken, title),
                 "ui_find",
                 "Search a window's UI using native provider-side filtering, without reading every control property individually. Matches values too, so grid cells and rows are found by their contents even when scrolled out of view. Returns stable element numbers. Prefer this for a known target or a large/deep tree."),
 
             AIFunctionFactory.Create(
                 ([Description("Element number from ui_inspect or ui_find")] int elementId,
-                 [Description("Default false. Allow foreground activation and a physical pointer fallback only when acceptable to the user.")] bool allowForeground = false) =>
+                 [Description("Default false. Allow foreground activation and a physical pointer fallback only when acceptable to the user.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolClickElement,
-                        () => _uiAutomation.ClickElement(elementId, allowForeground), elementId: elementId),
+                        () => _uiAutomation.ClickElement(elementId, allowForeground), cancellationToken, elementId: elementId),
                 "ui_click",
                 "Activate one indexed control using background-safe native patterns. Pointer-only controls report that foreground permission is required instead of stealing focus. Prefer ui_do for multiple actions."),
 
             AIFunctionFactory.Create(
                 ([Description("Element number from ui_inspect or ui_find")] int elementId,
                  [Description("Text to type or set in the element")] string text,
-                 [Description("Default false. Permit foreground keyboard fallback only when acceptable to the user.")] bool allowForeground = false) =>
+                 [Description("Default false. Permit foreground keyboard fallback only when acceptable to the user.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolTypeText,
-                        () => _uiAutomation.TypeText(elementId, text, allowForeground), elementId: elementId),
+                        () => _uiAutomation.TypeText(elementId, text, allowForeground), cancellationToken, elementId: elementId),
                 "ui_type",
                 "Replace an editable control's contents using its Value pattern, native undo-aware edit messages for documents, or focused keyboard input. Empty text clears the field. Target an Edit/Document, not the window. Prefer ui_do for several fields."),
 
             AIFunctionFactory.Create(
                 ([Description("Key combination to send, e.g. 'Ctrl+N', 'Ctrl+S', 'Alt+F4', 'Enter', 'Tab', 'Ctrl+Shift+T'. Single keys: A-Z, 0-9, F1-F12, Enter, Tab, Escape, Delete, Home, End, PageUp, PageDown, Up, Down, Left, Right, Space.")] string keys,
                  [Description("Optional element number to focus. If omitted, targets the last inspected window or its active owned dialog.")] int? elementId = null,
-                 [Description("Must be explicitly true for physical keyboard input. Default false leaves the desktop untouched.")] bool allowForeground = false) =>
+                 [Description("Must be explicitly true for physical keyboard input. Default false leaves the desktop untouched.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolPressKeys,
-                        () => _uiAutomation.SendKeys(keys, elementId, allowForeground), elementId: elementId),
+                        () => _uiAutomation.SendKeys(keys, elementId, allowForeground), cancellationToken, elementId: elementId),
                 "ui_press_keys",
                 "Send physical keyboard input to a verified target. Requires allowForeground=true; this may interrupt the user. Prefer background-safe UIA actions when possible."),
 
             AIFunctionFactory.Create(
-                ([Description("Element number from ui_inspect or ui_find")] int elementId) =>
-                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolReadElement, () => _uiAutomation.ReadElement(elementId), elementId: elementId),
+                ([Description("Element number from ui_inspect or ui_find")] int elementId, CancellationToken cancellationToken = default) =>
+                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolReadElement, () => _uiAutomation.ReadElement(elementId), cancellationToken, elementId: elementId),
                 "ui_read",
                 "Read detailed information about a UI element: type, name, value, toggle state, selection state, supported interactions, bounds, and more."),
 
             AIFunctionFactory.Create(
                 ([Description("Unique window title or hwnd:0x... selector.")] string title,
-                 [Description("Maximum image width, 320-4096 pixels; default 1600. Coordinates use the returned image dimensions.")] int maxWidth = 1600) =>
-                    CaptureDesktopToolAsync(chatId, title, maxWidth),
+                 [Description("Maximum image width, 320-4096 pixels; default 1600. Coordinates use the returned image dimensions.")] int maxWidth = 1600,
+                 CancellationToken cancellationToken = default) =>
+                    CaptureDesktopToolAsync(chatId, title, maxWidth, cancellationToken),
                 "ui_screenshot",
                 "Capture a window without focusing it and return the actual image to the model, with a captureId and image dimensions. Minimized targets are restored automatically without activation. Other windows are not included. Protected or some GPU-rendered windows may not support background capture. Use image-relative coordinates with ui_click_at; never guess coordinates from an old or resized image.",
                 Lumi.Models.AppDataJsonContext.Default.Options),
@@ -906,9 +912,10 @@ public partial class ChatViewModel
                  [Description("Vertical pixel coordinate in that image, from its top edge.")] double y,
                  [Description("left or right; default left.")] string button = "left",
                  [Description("1 or 2 for left clicks; right clicks require 1.")] int clickCount = 1,
-                 [Description("Must be explicitly true. Coordinate clicks activate the captured window and use the physical mouse.")] bool allowForeground = false) =>
+                 [Description("Must be explicitly true. Coordinate clicks activate the captured window and use the physical mouse.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolClickScreenshot,
-                        () => _uiAutomation.ClickAt(captureId, x, y, button, clickCount, allowForeground)),
+                        () => _uiAutomation.ClickAt(captureId, x, y, button, clickCount, allowForeground), cancellationToken),
                 "ui_click_at",
                 "Click a point identified in a ui_screenshot image. Explicit foreground permission is required. Rejects expired/superseded captures, changed window identity/geometry/DPI, out-of-image coordinates and covered points. Consumes the capture after clicking. Prefer semantic ui_do actions for non-intrusive background use."),
         ];

@@ -882,13 +882,43 @@ public partial class ChatViewModel
             ? runtime.RunningBackgroundShells
             : EmptyRunningBackgroundShells);
 
-    private bool MarkToolsStopped(Chat chat, IReadOnlyDictionary<string, DateTimeOffset> runningBackgroundShells)
+    /// <summary>
+    /// Settles calls that will never report back: those a sub-agent left when it ended
+    /// (<paramref name="parentToolCallId"/>), or any still open once the session is idle. Otherwise they show,
+    /// and are saved, as running forever. An unanswered question or form is left to expire through its tool.
+    /// </summary>
+    private void StopAbandonedToolCalls(Chat chat, string? parentToolCallId = null)
+    {
+        // A question or form the user already resolved has returned its result; only its completion was lost.
+        var finishedAt = DateTimeOffset.UtcNow;
+        foreach (var message in chat.Messages)
+        {
+            if (message.ToolName is not ("ask_question" or "ask_input")
+                || message.ToolStatus != "InProgress"
+                || string.IsNullOrEmpty(message.ToolOutput)
+                || (parentToolCallId is not null && message.ParentToolCallId != parentToolCallId))
+                continue;
+
+            message.MarkToolFinished(finishedAt);
+            message.ToolStatus = "Completed";
+            if (CurrentChat?.Id == chat.Id)
+                Messages.LastOrDefault(vm => ReferenceEquals(vm.Message, message))?.NotifyToolStatusChanged();
+        }
+
+        MarkToolsStopped(chat, EmptyRunningBackgroundShells, parentToolCallId, includeInputRequests: false);
+    }
+
+    private bool MarkToolsStopped(Chat chat, IReadOnlyDictionary<string, DateTimeOffset> runningBackgroundShells,
+        string? parentToolCallId = null, bool includeInputRequests = true)
     {
         List<Guid>? stoppedMessageIds = null;
         var stoppedAt = DateTimeOffset.UtcNow;
 
         foreach (var message in chat.Messages)
         {
+            if ((parentToolCallId is not null && message.ParentToolCallId != parentToolCallId)
+                || (!includeInputRequests && message.ToolName is "ask_question" or "ask_input"))
+                continue;
             DateTimeOffset shellStartedAt = default;
             var isRunningShell = message.ToolCallId is { } toolCallId
                                  && runningBackgroundShells.TryGetValue(toolCallId, out shellStartedAt);

@@ -1998,6 +1998,88 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    /// <summary>
+    /// A cancelled sub-agent's desktop call never gets external_tool.completed. It must end with its agent,
+    /// not show — and be saved — as running forever, while a sibling agent's work stays live.
+    /// </summary>
+    [Fact]
+    public async Task CancelledSubagent_StopsItsUnfinishedCalls_AndSessionIdleSettlesTheRest()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(() =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.MarkRuntimeBusy();
+
+            foreach (var agent in new[] { "cancelled", "sibling" })
+            {
+                rpc.Emit(new SubagentStartedEvent
+                {
+                    AgentId = agent,
+                    Data = new SubagentStartedData { ToolCallId = agent + "-agent", AgentName = "LogsMigration", AgentDisplayName = "Logs Migration", AgentDescription = "Migrates logs" }
+                });
+            }
+            rpc.Emit(new ExternalToolRequestedEvent
+            {
+                AgentId = "cancelled",
+                Data = new ExternalToolRequestedData
+                {
+                    RequestId = "stuck-request",
+                    SessionId = rpc.Session.SessionId,
+                    ToolCallId = "stuck-ui-do",
+                    ToolName = "ui_do"
+                }
+            });
+            rpc.Emit(new ToolExecutionStartEvent
+            {
+                AgentId = "sibling",
+                Data = new ToolExecutionStartData { ToolCallId = "sibling-shell", ToolName = "powershell" }
+            });
+            rpc.Emit(new ToolExecutionStartEvent
+            {
+                Data = new ToolExecutionStartData { ToolCallId = "orphan-shell", ToolName = "powershell" }
+            });
+            rpc.Emit(new SubagentCompletedEvent
+            {
+                Data = new SubagentCompletedData { ToolCallId = "cancelled-agent", AgentName = "LogsMigration", AgentDisplayName = "Logs Migration", Cancelled = true }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            string Status(string toolCallId) => host.Chat.Messages.Single(m => m.ToolCallId == toolCallId).ToolStatus!;
+            Assert.Equal("cancelled-agent", host.Chat.Messages.Single(m => m.ToolCallId == "stuck-ui-do").ParentToolCallId);
+            Assert.Equal("Stopped", Status("cancelled-agent"));
+            Assert.Equal("Stopped", Status("stuck-ui-do"));
+            Assert.Equal("InProgress", Status("sibling-agent"));
+            Assert.Equal("InProgress", Status("sibling-shell"));
+            Assert.Equal("InProgress", Status("orphan-shell"));
+
+            rpc.Emit(new SubagentCompletedEvent
+            {
+                Data = new SubagentCompletedData { ToolCallId = "sibling-agent", AgentName = "LogsMigration", AgentDisplayName = "Logs Migration" }
+            });
+            var answered = new ChatMessage
+            {
+                Role = "tool",
+                ToolName = "ask_question",
+                ToolStatus = "InProgress",
+                QuestionId = "answered-question",
+                ToolOutput = "User answered: Yes"
+            };
+            host.Chat.Messages.Add(answered);
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal("Completed", Status("sibling-agent"));
+            Assert.Equal("Stopped", Status("sibling-shell"));
+            Assert.Equal("Stopped", Status("orphan-shell"));
+            Assert.Equal("Completed", answered.ToolStatus);
+            Assert.True(TranscriptBuilder.ReadStoredQuestion(answered).IsAnswered);
+            Assert.DoesNotContain(host.Chat.Messages, m => m.ToolStatus == "InProgress");
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("Removed 1 image from the model request to stay within the 50-image request limit. User-provided images were prioritized over tool-generated images, with newer messages kept first.", null)]
     [InlineData("Removed 12 images from the model request to stay within the 100-image request limit.", "")]

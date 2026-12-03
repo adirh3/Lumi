@@ -81,7 +81,15 @@ public sealed partial class UIAutomationService
 #endif
         }
 #if WINDOWS
-        lock (DesktopLock)
+        try
+        {
+            EnterDesktop();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Serialize(false, error: ex.Message);
+        }
+        try
         {
             IntPtr window;
             try
@@ -128,6 +136,10 @@ public sealed partial class UIAutomationService
                 }
             }
             return Serialize(true, observation: observation);
+        }
+        finally
+        {
+            Monitor.Exit(DesktopLock);
         }
 #else
         return Serialize(false, error: NotSupported);

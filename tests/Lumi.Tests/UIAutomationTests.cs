@@ -8,6 +8,53 @@ namespace Lumi.Tests;
 
 public sealed class UIAutomationTests
 {
+    /// <summary>A native UI Automation call can block forever; the agent must still get an answer, and a
+    /// batch still running must see its token cancelled so it performs no further steps.</summary>
+    [Fact]
+    public async Task DesktopTool_ThatNeverReturns_TimesOutAndCancelsItsToken()
+    {
+        using var release = new ManualResetEventSlim();
+        CancellationToken seen = default;
+        try
+        {
+            var timedOut = await Assert.ThrowsAsync<TimeoutException>(() =>
+                Lumi.ViewModels.ChatViewModel.RunDesktopToolAsync(token =>
+                {
+                    seen = token;
+                    release.Wait();
+                    return "late";
+                }, CancellationToken.None, TimeSpan.FromMilliseconds(100)).WaitAsync(TimeSpan.FromSeconds(10)));
+
+            Assert.Equal(Lumi.ViewModels.ChatViewModel.DesktopToolTimeoutMessage, timedOut.Message);
+            Assert.True(seen.IsCancellationRequested);
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task DesktopTool_CancelledByTheSession_IsCancelledNotTimedOut()
+    {
+        using var release = new ManualResetEventSlim();
+        using var session = new CancellationTokenSource();
+        try
+        {
+            var call = Lumi.ViewModels.ChatViewModel.RunDesktopToolAsync(_ =>
+            {
+                release.Wait();
+                return "late";
+            }, session.Token);
+            session.Cancel();
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
     [Theory]
     [InlineData("click", "Save", null)]
     [InlineData("type", "17", "")]
