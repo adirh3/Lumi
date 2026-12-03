@@ -1,6 +1,8 @@
 #if WINDOWS
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Lumi.Services;
@@ -17,7 +19,8 @@ public sealed partial class BrowserService
         });
 
     private async Task<BrowserActionResult> RunDomActionAsync(
-        string operation, string? target = null, string? value = null, int limit = 50, bool preferDialog = true)
+        string operation, string? target = null, string? value = null, int limit = 50, bool preferDialog = true,
+        TimeSpan? pageTimeout = null)
     {
         long targetWaitMs = 0;
         try
@@ -43,7 +46,7 @@ public sealed partial class BrowserService
                     }
                     targetWaitMs = targetTimer.ElapsedMilliseconds;
                 }
-                var result = await ExecuteDomScriptAsync(operation, target, value, limit, preferDialog);
+                var result = await ExecuteDomScriptAsync(operation, target, value, limit, preferDialog, pageTimeout);
                 if (operation != "select" || !result.Pending)
                     return result with { TargetWaitMs = targetWaitMs };
 
@@ -66,16 +69,49 @@ public sealed partial class BrowserService
     }
 
     private async Task<BrowserActionResult> ExecuteDomScriptAsync(
-        string operation, string? target = null, string? value = null, int limit = 50, bool preferDialog = true)
+        string operation, string? target = null, string? value = null, int limit = 50, bool preferDialog = true,
+        TimeSpan? pageTimeout = null)
     {
-        var json = await InvokeOnUiThreadAsync(() =>
+        var json = await CallPageAsync(() =>
         {
             if (_isNavigating && operation is "probe" or "ready" or "wait")
                 return Task.FromResult("""{"ok":false,"message":"The document is navigating.","pending":true}""");
             var script = BrowserDomScript.Build(operation, target, value, limit, preferDialog);
             return _webView!.ExecuteScriptAsync(script);
-        });
+        }, pageTimeout);
         return BrowserActionResult.FromScript(json);
+    }
+
+    // WebView2 can leave a script or DevTools call unanswered for hours (seen on hidden tabs whose
+    // page froze, hung or was replaced while the call was pending). Every wait for the page is
+    // bounded, as the native engine's are, so the call fails and frees its tab instead of holding
+    // the tab's locks and stalling every later browser call, closing the tab included.
+    internal static TimeSpan PageResponseTimeout { get; set; } = TimeSpan.FromSeconds(15);
+
+    private Task<T> CallPageAsync<T>(Func<Task<T>> call, TimeSpan? timeout = null) =>
+        WithPageResponseTimeout(call, c => InvokeOnUiThreadAsync(c), TabId, timeout ?? PageResponseTimeout);
+
+    // The call is posted to the UI thread, which may only reach it after the bound has passed; it is
+    // then never started, so a call that already failed can't act on the page afterwards. One that did
+    // start may still finish, as the error says.
+    internal static async Task<T> WithPageResponseTimeout<T>(
+        Func<Task<T>> call, Func<Func<Task<T>>, Task<T>> dispatch, string tabId, TimeSpan timeout)
+    {
+        var state = new StrongBox<int>(); // 0 queued, 1 started, 2 expired
+        var pending = dispatch(() => Interlocked.CompareExchange(ref state.Value, 1, 0) == 0
+            ? call()
+            : Task.FromException<T>(new BrowserPageUnresponsiveException(tabId, timeout)));
+        try
+        {
+            return await pending.WaitAsync(timeout);
+        }
+        catch (TimeoutException)
+        {
+            Interlocked.CompareExchange(ref state.Value, 2, 0);
+            // The abandoned call may still complete or fault later; observe it so it isn't unobserved.
+            _ = pending.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            throw new BrowserPageUnresponsiveException(tabId, timeout);
+        }
     }
 
     private async Task<BrowserActionResult> WaitForDomElementAsync(string target, int timeoutMs)
@@ -84,15 +120,26 @@ public sealed partial class BrowserService
         var deadline = started + Math.Clamp(timeoutMs, 0, 30000);
         do
         {
-            var result = await RunDomActionAsync("wait", target);
+            // Each check gets only what is left of the wait, so an explicit wait never outlasts its own timeout.
+            var remaining = TimeSpan.FromMilliseconds(Math.Max(deadline - Environment.TickCount64, MinWaitCheckMs));
+            var bounded = remaining < PageResponseTimeout;
+            var result = await RunDomActionAsync("wait", target, pageTimeout: bounded ? remaining : null);
+            if (result.PageUnresponsive && bounded)
+                return BrowserActionResult.Failure(
+                    "Timeout waiting for a visible, enabled target: the page did not answer before the wait's timeout.")
+                    with { TargetWaitMs = Environment.TickCount64 - started, PageUnresponsive = true, SkipObservation = true };
             if (!result.Pending)
                 return result with { TargetWaitMs = Environment.TickCount64 - started };
             if (Environment.TickCount64 >= deadline) break;
-            await Task.Delay(100);
+            var delayMs = (int)Math.Min(100, Math.Max(0, deadline - Environment.TickCount64));
+            if (delayMs > 0)
+                await Task.Delay(delayMs);
         } while (true);
         return BrowserActionResult.Failure("Timeout waiting for a visible, enabled target.")
-            with { TargetWaitMs = Environment.TickCount64 - started };
+            with { TargetWaitMs = Environment.TickCount64 - started, SkipObservation = true };
     }
+
+    private const int MinWaitCheckMs = 250;
 
     private async Task<BrowserActionResult> WaitForDocumentReadyAsync(int maxWaitMs = 2500, int pollMs = 100)
     {
@@ -162,7 +209,7 @@ public sealed partial class BrowserService
                     result = BrowserActionResult.FromLegacy(await WaitForDownloadAsync(target));
                     break;
                 case "upload":
-                    result = BrowserActionResult.FromLegacy(await UploadFileCoreAsync(target, value));
+                    result = await UploadFileCoreAsync(target, value);
                     break;
                 default:
                     return BrowserActionResult.Failure("Unknown or unsupported browser action.");
@@ -175,7 +222,7 @@ public sealed partial class BrowserService
                 var validation = await RunDomActionAsync("validate_edits", value: action);
                 if (!validation.Succeeded)
                     return BrowserActionResult.Failure(action == "fill" ? validation.Message : result.Message + "\n" + validation.Message)
-                        with { TargetWaitMs = result.TargetWaitMs };
+                        with { TargetWaitMs = result.TargetWaitMs, PageUnresponsive = validation.PageUnresponsive };
             }
             return result;
         }
