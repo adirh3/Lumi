@@ -266,13 +266,47 @@ public class ChatForkFactoryTests
     {
         var source = CreateSourceChat();
         source.IsPaused = true;
-        var message = new ChatMessage { Role = "user", Content = "pending", IsPendingPausedSend = true };
+        var message = new ChatMessage { Role = "user", Content = "pending", IsPendingPausedSend = true, IsPendingDelivery = true };
 
         var fork = ChatForkFactory.CreateFork(source, [message]).Chat;
 
         Assert.False(fork.IsPaused);
-        Assert.False(Assert.Single(fork.Messages).IsPendingPausedSend);
+        var copy = Assert.Single(fork.Messages);
+        Assert.False(copy.IsPendingPausedSend);
+        // Never delivered, and the fork can't send it, so it reads as Not delivered there.
+        Assert.Equal(MessageSteerState.Failed, copy.SteerDelivery);
         Assert.True(message.IsPendingPausedSend);
+    }
+
+    [Fact]
+    public void CreateFork_ReplaysInsteadOfCuttingTheSession_WhenItKeepsAMessageNeverDelivered()
+    {
+        var source = CreateSourceChat();
+        List<ChatMessage> messages =
+        [
+            new() { Role = "user", Content = "Q" },
+            new() { Role = "assistant", Content = "answer Q" },
+            new() { Role = "user", Content = "A", IsPendingDelivery = true },
+            new() { Role = "user", Content = "B" },
+            new() { Role = "assistant", Content = "answer B" },
+            new() { Role = "user", Content = "C" },
+            new() { Role = "assistant", Content = "answer C" },
+        ];
+
+        // Copilot may or may not have A, so B's answer can't be found in its session by counting user turns.
+        Assert.True(ChatForkFactory.CreateFork(source, messages, messages[4].Id).ReplaysTranscript);
+
+        // Before A, or from A itself (which the branch doesn't keep), the count holds.
+        var beforeIt = ChatForkFactory.CreateFork(source, messages, messages[1].Id);
+        Assert.False(beforeIt.ReplaysTranscript);
+        Assert.Equal(1, beforeIt.SessionForkCutUserTurns);
+        var fromIt = ChatForkFactory.CreateFork(source, messages, messages[2].Id);
+        Assert.False(fromIt.ReplaysTranscript);
+        Assert.Equal(1, fromIt.SessionForkCutUserTurns);
+        Assert.Equal("A", fromIt.ComposerPrefill);
+
+        // A whole-chat copy forks the session whole, with no cut to find.
+        Assert.False(ChatForkFactory.CreateFork(source, messages).ReplaysTranscript);
     }
 
     [Fact]

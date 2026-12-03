@@ -28,13 +28,19 @@ namespace Lumi.Services;
 /// <param name="ComposerReferencedChats">
 /// The other chats the forked user message brought in, so the draft brings them in again.
 /// </param>
+/// <param name="ReplaysTranscript">
+/// True when a message-level cut can't be mapped onto the source's session: a user message the fork keeps was never
+/// confirmed delivered (Not delivered), so Copilot may or may not hold it and the turns can't be lined up by position.
+/// The fork then replays its copied transcript instead of forking the session.
+/// </param>
 public readonly record struct ForkPlan(
     Chat Chat,
     string? ComposerPrefill,
     int? SessionForkCutUserTurns,
     MessageReply? ComposerReply = null,
     IReadOnlyList<ChatReference>? ComposerReferencedChats = null,
-    ChatRunOptions ComposerRunOptions = ChatRunOptions.None);
+    ChatRunOptions ComposerRunOptions = ChatRunOptions.None,
+    bool ReplaysTranscript = false);
 
 /// <summary>
 /// Builds a forked copy of a <see cref="Chat"/> — an independent chat that carries the source
@@ -147,7 +153,8 @@ public static class ChatForkFactory
             sessionForkCutUserTurns,
             RepointReply(draft?.ReplyTo, copiedIds),
             draft?.ReferencedChats?.Select(static reference => reference.Clone()).ToList(),
-            draft?.RunOptions ?? ChatRunOptions.None);
+            draft?.RunOptions ?? ChatRunOptions.None,
+            ReplaysTranscript: throughMessageId is not null && fork.Messages.Any(static m => m is { Role: "user", IsPendingDelivery: true }));
     }
 
     internal static void ReconcileTag(Chat fork, IReadOnlyList<ChatTag> currentTags)
@@ -289,6 +296,9 @@ public static class ChatForkFactory
         // clickable while wired to a session that no longer exists.
         copy.IsStreaming = false;
         copy.IsPendingPausedSend = false;
+        // A queued message the source never delivered can't be delivered from the fork either.
+        if (copy.IsPendingDelivery)
+            copy.SteerDelivery = MessageSteerState.Failed;
         copy.ToolStatus = NormalizeToolStatus(copy.ToolStatus);
         if (copy.InteractionReceipt is { Status: "Submitted" or "Working" } receipt)
             receipt.Status = "Stopped";

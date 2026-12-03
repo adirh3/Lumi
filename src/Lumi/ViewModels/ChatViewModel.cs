@@ -2878,6 +2878,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 _suggestionDisplayChatId = chat.Id;
                 chat.HasUnreadMessages = false;
                 RestorePausedSendQueue(chat);
+                await RecoverQueuedSendsAsync(chat);
+                if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
+                    return;
                 SynchronizeDisplayedMessagesFromChat(chat, forceRebuild: true);
                 RestoreSuggestionsForChat(chat);
                 SweepInactiveChatStates();
@@ -2936,6 +2939,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 return;
 
             RestorePausedSendQueue(chat);
+            await RecoverQueuedSendsAsync(chat);
+            if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
+                return;
 
             // Yield so the UI thread can render the loading overlay before heavy synchronous work
             await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
@@ -4955,6 +4961,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             if (isSilentRetry)
                 return;
+            // Behind messages waiting above the composer (a queue the chat came back paused with), a send made while
+            // paused joins the end of that queue: held, it would be sent before them.
+            if (queuedMessage is null && consumeComposerPrompt && HasWaitingSends(pausedChat.Id))
+            {
+                await QueueComposerDraftAfterReplyAsync(pausedChat, prompt);
+                return;
+            }
             if (queuedMessage is null)
                 QueueBusySendPrompt(pausedChat.Id, prompt, runOptions: consumeComposerPrompt ? TakeDraftRunOptions() : runOptions);
             if (consumeComposerPrompt)
@@ -4977,7 +4990,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 if (queuedMessage is not null)
                     QueueBusySendPrompt(activeChat.Id, prompt, queuedMessage);
                 else
-                    QueueComposerDraftAfterReply(activeChat, prompt);
+                    await QueueComposerDraftAfterReplyAsync(activeChat, prompt);
                 return;
             }
             await SteerActiveTurnAsync(activeChat, prompt, consumeComposerPrompt, queuedMessage);
@@ -5359,6 +5372,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // for a steer being consumed (steers are only injected once the turn is already running).
             runtime.ExpectTurnStartUserEcho = true;
             await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
+            MarkTakenByCopilot(targetChat, userMsg);
             ClearPendingExternalSkillInjections();
         }
         catch (Exception ex) when (IsSessionNotFoundError(ex) && cts is not null && sendOptions is not null)
@@ -5409,6 +5423,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 // `runtime` is scoped to the try above, so re-fetch the same cached per-chat state here.
                 GetOrCreateRuntimeState(targetChat.Id).ExpectTurnStartUserEcho = true;
                 await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
+                MarkTakenByCopilot(targetChat, userMsg);
                 ClearPendingExternalSkillInjections();
             }
             catch (Exception retryEx)
@@ -5418,7 +5433,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
                     RestoreDisplayedSessionFromCache();
                     if (recovery.Recovered)
+                    {
+                        MarkTakenByCopilot(targetChat, userMsg);
                         return;
+                    }
 
                     ClearPendingTurnTracking(targetChat.Id);
                     HandleSendError(retryEx, cts.IsCancellationRequested, recovery.FailureMessage, chat: targetChat);
@@ -5438,7 +5456,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
             RestoreDisplayedSessionFromCache();
             if (recovery.Recovered)
-                    return;
+            {
+                MarkTakenByCopilot(targetChat, userMsg);
+                return;
+            }
 
             ClearPendingTurnTracking(targetChat.Id);
             HandleSendError(ex, cts?.IsCancellationRequested == true, recovery.FailureMessage, chat: targetChat);
@@ -7945,6 +7966,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         try
         {
+            // A message before the edited one read back Not delivered may or may not be in the session, so the session's
+            // turns can't be lined up with the chat's by position: the edit replays the retained transcript instead.
+            if (await _dataStore.HasUndeliveredUserMessagesAsync(chat))
+                return notRewound;
+
             var session = await GetOrResumeSessionAsync(chat, ct);
             if (session is null)
                 return notRewound;
@@ -8026,7 +8052,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         foreach (var msg in retainedContext)
         {
-            if (string.IsNullOrWhiteSpace(msg.Content))
+            // Not delivered: Copilot never had it, so a replacement session isn't told it was said. It stays in
+            // the transcript.
+            if (string.IsNullOrWhiteSpace(msg.Content) || msg.IsPendingDelivery)
                 continue;
 
             string role = msg.Role switch

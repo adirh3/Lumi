@@ -199,6 +199,10 @@ public partial class ChatViewModel
         ClearPendingQuestionTracking();
         _queuedBusySendPrompts.Clear();
         _waitingSends.Clear();
+        _unsettledQueueChanges.Clear();
+        _queueErrors.Clear();
+        _unsavedQueues.Clear();
+        _unconfirmedSteers.Clear();
         _inProgressMessages.Clear();
         DisposeVoice();
         _modelSelectionSaveCts?.Cancel();
@@ -455,8 +459,11 @@ public partial class ChatViewModel
         return message;
     }
 
-    /// <summary>Shows a waiting send at the end of the transcript with its "Queued…" pill.</summary>
-    private void AddQueuedSendToTranscript(Chat chat, ChatMessage message)
+    /// <summary>
+    /// Shows a waiting send at the end of the transcript with its "Queued…" pill. Without <paramref name="save"/>
+    /// the caller saves it, with whatever else moves along with it.
+    /// </summary>
+    private void AddQueuedSendToTranscript(Chat chat, ChatMessage message, bool save = true)
     {
         var chatId = chat.Id;
 
@@ -471,11 +478,15 @@ public partial class ChatViewModel
             chat.Messages.Add(streaming);
         }
 
+        // Saved with it until Copilot takes it, so a restart in between can't leave it looking sent.
+        message.IsPendingDelivery = true;
         chat.Messages.Add(message);
         if (CurrentChat?.Id == chatId)
             Messages.Add(new ChatMessageViewModel(message));
 
-        QueueSaveChat(chat, saveIndex: true, touchIndex: true);
+        chat.UpdatedAt = DateTimeOffset.Now;
+        if (save)
+            QueueSaveChat(chat, saveIndex: true);
         ChatUpdated?.Invoke();
         UserMessageSent?.Invoke();
     }
@@ -503,6 +514,11 @@ public partial class ChatViewModel
         if (!HasPendingSends(chatId))
             return;
 
+        // A change to the queue still being saved (an Edit, a Remove, a Steer now's handoff) settles first, and its end
+        // wakes the drain: nothing overtakes it, and nothing it moves goes out before it is saved.
+        if (_unsettledQueueChanges.ContainsKey(chatId))
+            return;
+
         if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.IsPaused == true
             || (CurrentChat?.Id == chatId && IsPaused))
             return;
@@ -522,9 +538,44 @@ public partial class ChatViewModel
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.
         // Deferred sends go first; a message queued to follow the reply enters the transcript only now.
-        if (!TryDequeueBusySend(chatId, out var message)
-            && !TryTakeWaitingSend(CurrentChat, out message))
-            return;
+        if (!TryDequeueBusySend(chatId, out var message))
+        {
+            var chat = CurrentChat!;
+            if (!TryTakeWaitingSend(chat, out var taken))
+                return;
+
+            // First in line while its move is saved, as a Steer now's handoff: a Pause meanwhile holds it ahead of the
+            // rest, and it is the one sent once the save lands.
+            if (!_queuedBusySendPrompts.TryGetValue(chatId, out var deferred))
+                _queuedBusySendPrompts[chatId] = deferred = [];
+            deferred.Insert(0, taken);
+            BeginQueueChange(chatId);
+            bool committed;
+            try
+            {
+                committed = await CommitQueueHandoffAsync(chat, taken, position: 0);
+            }
+            finally
+            {
+                // The drain itself goes on from here.
+                EndQueueChange(chatId, wakeDrain: false);
+            }
+
+            // Saving took a moment. If the chat can't start a turn now, the message waits first in line until it can;
+            // another change still being saved (a Steer now meanwhile) wakes the drain once it settles.
+            if (!committed
+                || _unsettledQueueChanges.ContainsKey(chatId)
+                || CurrentChat != chat
+                || chat.IsPaused
+                || _pendingWorktreeCreations.Contains(chatId)
+                || IsPreparingEditedResend
+                || IsExternalSendReserved(chatId)
+                || (IsChatRuntimeActive(chatId) && !CanStartTurnOnReadySession(chat))
+                || !TryDequeueBusySend(chatId, out message))
+            {
+                return;
+            }
+        }
 
         await SendMessageCore(message.Content, consumeComposerPrompt: false, message);
     }
@@ -643,8 +694,10 @@ public partial class ChatViewModel
             return;
 
         // One at a time rather than emptying the list up front, so a send arriving mid-flush lines up
-        // behind these instead of overtaking them.
-        while (TryDequeueBusySend(chatId, out var message))
+        // behind these instead of overtaking them. As for the drain, a change to the queue still being saved
+        // (a handoff, an Edit, a Remove, a message from the phone) settles first, checked before each one: nothing
+        // it moves is sent before its save, and what is left waits for the next step or the reply's end.
+        while (!_unsettledQueueChanges.ContainsKey(chatId) && TryDequeueBusySend(chatId, out var message))
         {
             if (CurrentChat is not { } chat || chat.Id != chatId || message.RunOptions != ChatRunOptions.None)
             {
@@ -963,6 +1016,7 @@ public partial class ChatViewModel
         // a remote-shutdown keeps CopilotSessionId for resume — a later Retry's turn-start echo could pop the
         // stale steer and flip it to a false "Steered into response".
         _pendingSteerConfirmations.Remove(chatId);
+        _unconfirmedSteers.Remove(chatId);
         ReleaseChatCancellation(chatId, cancelActiveRequest);
         ClearPendingTurnTracking(chatId);
         DisposeSessionSubscription(chatId);

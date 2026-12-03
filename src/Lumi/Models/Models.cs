@@ -314,6 +314,15 @@ public class ChatMessage
     public bool IsPendingPausedSend { get => _isPendingPausedSend; set => SetPersisted(ref _isPendingPausedSend, value); }
     private bool _isPendingPausedSend;
 
+    /// <summary>
+    /// A queued message shown in the transcript that Copilot has not taken yet. Saved, so one Lumi
+    /// closed on before Copilot took it is read back <see cref="MessageSteerState.Failed"/> (Not
+    /// delivered) instead of looking sent, and is never sent again on its own, so it can't arrive twice.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPendingDelivery { get => _isPendingDelivery; set => SetPersisted(ref _isPendingDelivery, value); }
+    private bool _isPendingDelivery;
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ChatRunOptions RunOptions { get => _runOptions; set => SetPersisted(ref _runOptions, value); }
     private ChatRunOptions _runOptions;
@@ -442,6 +451,7 @@ public class ChatMessage
         Attachments = [..Attachments],
         FailureDisposition = FailureDisposition,
         IsPendingPausedSend = IsPendingPausedSend,
+        IsPendingDelivery = IsPendingDelivery,
         RunOptions = RunOptions,
         ReplyTo = ReplyTo?.Clone(),
         ReferencedChats = ReferencedChats?.Select(static reference => reference.Clone()).ToList(),
@@ -1176,6 +1186,14 @@ public class Chat : INotifyPropertyChanged
     /// <summary>Last accepted mobile send receipt, persisted for idempotency across desktop restarts.</summary>
     public string? LastRemoteDeviceId { get; set; }
     public string? LastRemoteRequestId { get; set; }
+
+    /// <summary>Messages queued above the composer, oldest first, saved so they survive a restart. Null when nothing is queued.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<ChatMessage>? QueuedSends { get; set; }
+
+    /// <summary>The saved <see cref="QueuedSends"/> were read back this run; from then on the live queue is what counts.</summary>
+    [JsonIgnore]
+    internal bool HasRecoveredQueuedSends { get; set; }
 
     /// <summary>Last model used in this chat. Restored as the selected model when the chat is reopened.</summary>
     public string? LastModelUsed { get; set; }

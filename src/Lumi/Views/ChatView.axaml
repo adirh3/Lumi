@@ -2569,6 +2569,12 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
+    <Style Selector="Border#QueuedSendsPanel TextBlock.queue-error">
+      <Setter Property="Margin" Value="6,0,4,4" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
 
     <!-- Key hints: how to reach the rows, then, while a row has the keyboard, what each key does. -->
     <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint">
@@ -6312,6 +6318,26 @@
               <Border Classes="queue-key" Margin="5,0,0,0"><TextBlock Text="Del" /></Border>
               <TextBlock Text="{loc:Str Chat_QueuedRemove}" />
             </StackPanel>
+          </Grid>
+          <!-- Why the queue couldn't be saved; here, not the status line, so it shows once the reply has ended. While the
+               queue as shown isn't saved, Try again saves it. -->
+          <Grid x:Name="QueuedSendsErrorRow"
+                ColumnDefinitions="*,Auto"
+                ColumnSpacing="8"
+                IsVisible="{Binding HasQueueError}">
+            <TextBlock x:Name="QueuedSendsError"
+                       Classes="queue-error"
+                       VerticalAlignment="Center"
+                       Text="{Binding QueueError}" />
+            <Button x:Name="RetryQueueSaveButton"
+                    Grid.Column="1"
+                    Classes="subtle queue-steer"
+                    Margin="0,0,4,4"
+                    IsVisible="{Binding CanRetryQueueSave}"
+                    Command="{Binding RetryQueueSaveCommand}"
+                    AutomationProperties.Name="{loc:Str Common_TryAgain}">
+              <TextBlock Text="{loc:Str Common_TryAgain}" />
+            </Button>
           </Grid>
           <ListBox x:Name="QueuedSendsList"
                    ItemsSource="{Binding QueuedSends}"

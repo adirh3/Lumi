@@ -126,6 +126,9 @@ public partial class DataStore : IChatContentSearch
             DatabaseFile, legacyIndexChats, ChatsDir, BackupLegacyIndexOnce);
         _chatStore.ChatContentCommitted += OnChatContentCommitted;
         _data.Chats = storedChats;
+        // A queue saved before Auto-Save Chats was turned off is forgotten when it is; this catches one that wasn't.
+        if (!_data.Settings.AutoSaveChats)
+            ForgetQueuedSends();
         if (legacyIndexChats.Count > 0)
             Save();
         // One-time migration: previous Lumi versions auto-injected an "api-key" header for Azure

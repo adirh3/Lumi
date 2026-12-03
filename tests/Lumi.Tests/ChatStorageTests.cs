@@ -1044,6 +1044,31 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task QueuedMessagesNeverDelivered_ReadBackNotDelivered_InHistoryToo_WhileHeldSendsStayHeld()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 2, toolsPerExchange: 1);
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "cut off", IsPendingDelivery = true });
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "queued after it", IsPendingDelivery = true });
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "held", IsPendingDelivery = true, IsPendingPausedSend = true });
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        await reopened.LoadChatMessagesAsync(stored);
+
+        // The newer message starts the tail, so the one cut off before it is read from history.
+        Assert.Equal(["queued after it", "held"], stored.Messages.Where(static m => m.Role == "user").Select(static m => m.Content));
+        var all = await reopened.ReadChatMessagesAsync(stored);
+        Assert.Equal(
+            [("question 0", MessageSteerState.None), ("question 1", MessageSteerState.None), ("cut off", MessageSteerState.Failed),
+             ("queued after it", MessageSteerState.Failed), ("held", MessageSteerState.None)],
+            all.Where(static m => m.Role == "user").Select(static m => (m.Content, m.SteerDelivery)));
+        Assert.True(all.Single(static m => m.Content == "held").IsPendingPausedSend);
+    }
+
+    [Fact]
     public async Task NewChat_IsWholeInMemory_SoLoadingItNeverTrimsIt()
     {
         var dataStore = OpenDataStore(out _);
@@ -1539,6 +1564,55 @@ public sealed class ChatStorageTests : IDisposable
         await store.UpdateChatMetadataAsync([metadata]);
 
         Assert.DoesNotContain(store.LoadChats(), stored => stored.Chat.Id == chat.Id);
+    }
+
+    [Fact]
+    public async Task RowOnlySaves_KeepTheQueueThatTheChatsOwnSaveWrote()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 0);
+        chat.QueuedSends = [new ChatMessage { Role = "user", Content = "queued" }];
+        await dataStore.SaveChatAsync(chat);
+
+        // An index or settings save writes the row alone while the queue has moved on in memory. The stored queue
+        // changes only with the transcript its messages move into, in the chat's own save.
+        chat.QueuedSends = null;
+        chat.Title = "renamed";
+        await (Task)typeof(DataStore)
+            .GetMethod("PersistChatRowsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(dataStore, [new[] { chat.Id }, Array.Empty<Guid>()])!;
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        Assert.Equal("renamed", stored.Title);
+        Assert.Equal(["queued"], stored.QueuedSends!.Select(static message => message.Content));
+
+        stored.QueuedSends = null;
+        await reopened.SaveChatAsync(stored);
+        CloseStores();
+        Assert.Null(Assert.Single(OpenDataStore(out _).Data.Chats).QueuedSends);
+    }
+
+    [Fact]
+    public async Task OpeningWithAutoSaveOff_ForgetsSavedQueues_OnDiskToo()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 0);
+        chat.QueuedSends = [new ChatMessage { Role = "user", Content = "queued" }];
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        // Lumi keeps no queue on disk while Auto-Save Chats is off; one left from before goes when a store opens.
+        var store = OpenStore();
+        var offline = new DataStore(new AppData { Settings = new UserSettings { AutoSaveChats = false } }, store);
+        Assert.Null(Assert.Single(offline.Data.Chats).QueuedSends);
+        await store.Writer.WhenAllSettled();
+        CloseStores();
+
+        var reopened = Assert.Single(OpenDataStore(out _).Data.Chats);
+        Assert.Equal(chat.Title, reopened.Title);
+        Assert.Null(reopened.QueuedSends);
     }
 
     [Fact]
@@ -2505,6 +2579,7 @@ public sealed class ChatStorageTests : IDisposable
             ReferencedChats = [new ChatReference { ChatId = Guid.NewGuid(), Title = "other" }],
             FailureDisposition = SessionFailureDisposition.RebuildSession,
             IsPendingPausedSend = true,
+            IsPendingDelivery = true,
         };
         return message;
     }

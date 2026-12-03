@@ -107,6 +107,8 @@ public partial class DataStore
             if (known.Add(stored.Chat.Id))
                 _data.Chats.Add(stored.Chat);
         }
+        if (!_data.Settings.AutoSaveChats)
+            ForgetQueuedSends();
     }
 
     // ── Startup ─────────────────────────────────────────────────────────────
@@ -382,7 +384,7 @@ public partial class DataStore
             foreach (var chat in SnapshotChatsByRecency())
             {
                 if (dirty.Contains(chat.Id))
-                    rows.Add((chat.Id, chat.UpdatedAt.ToUnixTimeMilliseconds(), ChatStorageJson.SerializeChat(chat)));
+                    rows.Add((chat.Id, chat.UpdatedAt.ToUnixTimeMilliseconds(), ChatStorageJson.SerializeChatRow(chat)));
             }
 
             await store.UpdateChatMetadataAsync(rows).ConfigureAwait(false);
@@ -457,6 +459,113 @@ public partial class DataStore
         var counts = await _chatStore.CountConversationAsync(chat.Id, message.StorageSeq).ConfigureAwait(true);
         return counts.UserMessages;
     }
+
+    /// <summary>
+    /// A user message never confirmed delivered: saved as on its way to Copilot and read back Not delivered (see
+    /// <see cref="ChatMessage.IsPendingDelivery"/>), not a send Pause holds. Copilot may or may not have it.
+    /// </summary>
+    internal static bool IsUndelivered(ChatMessage message)
+        => message is { Role: "user", IsPendingDelivery: true, IsPendingPausedSend: false };
+
+    /// <summary>
+    /// Whether a user message before <paramref name="before"/> (by default, anywhere in the chat), in the live tail or in
+    /// stored history, was never confirmed delivered (<see cref="IsUndelivered"/>). Copilot may or may not have such a
+    /// message, so the chat's user turns can't be matched to its session's by position across it.
+    /// </summary>
+    internal async Task<bool> HasUndeliveredUserMessagesAsync(Chat chat, ChatMessage? before = null)
+    {
+        var index = before is null ? chat.Messages.Count : chat.Messages.FindIndex(candidate => candidate.Id == before.Id);
+        long beforeSeq;
+        if (index >= 0)
+        {
+            if (chat.Messages.Take(index).Any(IsUndelivered))
+                return true;
+            if (_chatStore is null)
+                return false;
+            var window = GetTranscriptWindow(chat);
+            beforeSeq = window.IsLoaded ? window.TailStartSeq : long.MaxValue;
+        }
+        else
+        {
+            if (_chatStore is null || before!.StorageSeq <= 0)
+                throw new InvalidOperationException("The message is not part of the chat.");
+            beforeSeq = before.StorageSeq;
+        }
+
+        return await _chatStore.HasUndeliveredUserMessagesAsync(chat.Id, beforeSeq).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Whether stored history, older than the live tail, holds a user message never confirmed delivered
+    /// (<see cref="IsUndelivered"/>) that entered the transcript at or after <paramref name="since"/>.
+    /// </summary>
+    internal Task<bool> HasUndeliveredHistoryMessagesSinceAsync(Chat chat, DateTimeOffset since)
+    {
+        var window = GetTranscriptWindow(chat);
+        return _chatStore is null || !window.IsLoaded
+            ? Task.FromResult(false)
+            : _chatStore.HasUndeliveredUserMessagesAsync(chat.Id, window.TailStartSeq, since.ToUnixTimeMilliseconds());
+    }
+
+    /// <summary>
+    /// Forgets every chat's saved queue, on disk and in what each chat's next save writes, and nothing else. Lumi keeps
+    /// queued messages on disk only while Auto-Save Chats is on: a copy saved before it was turned off would come back
+    /// after a restart once the queue had moved on unsaved (a message removed, or sent), so it goes when the setting
+    /// does. Nothing new is written, and the queues on screen stay as they are.
+    /// </summary>
+    internal void ForgetQueuedSends()
+    {
+        foreach (var chat in _data.Chats)
+            chat.QueuedSends = null;
+        if (_chatStore is not null)
+            ObserveFailure(_chatStore.ForgetQueuedSendsAsync(), "Forgetting saved queues");
+    }
+
+    /// <summary>
+    /// Takes a message out of the queue saved with a chat that no window has brought its queue back into yet (after
+    /// a restart, until the chat is opened), and saves the chat without it. False if that save fails, which leaves
+    /// the saved queue as it was, so the message is still there after a restart.
+    /// </summary>
+    internal async Task<bool> RemoveSavedQueuedSendAsync(Chat chat, Guid messageId)
+    {
+        if (chat.QueuedSends is not { } saved || !saved.Exists(message => message.Id == messageId))
+            return true;
+
+        var kept = saved.Where(message => message.Id != messageId).ToList() is { Count: > 0 } rest ? rest : null;
+        chat.QueuedSends = kept;
+        MarkChatChanged(chat);
+        try
+        {
+            await SaveChatAsync(chat);
+            return true;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            Trace.TraceWarning($"[Queue] Saving the queue of {chat.Id} without a removed message failed: {error}");
+            // Unless something changed the queue meanwhile, it is as saved again.
+            if (ReferenceEquals(chat.QueuedSends, kept))
+                chat.QueuedSends = saved;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether the queue saved with the chat holds the message, read once every save of the chat queued so far has
+    /// settled. Only with Auto-Save Chats on: off, a saved queue never comes back (see <see cref="ForgetQueuedSends"/>).
+    /// </summary>
+    internal Task<bool> IsQueuedSendSavedAsync(Chat chat, Guid messageId)
+        => _chatStore is null || !_data.Settings.AutoSaveChats
+            ? Task.FromResult(false)
+            : _chatStore.HasQueuedSendAsync(chat.Id, messageId);
+
+    /// <summary>
+    /// Whether a restart would find the message, in the transcript or in the queue saved with the chat, read once every
+    /// save of the chat queued so far has settled.
+    /// </summary>
+    internal async Task<bool> IsMessageSavedAsync(Chat chat, Guid messageId)
+        => _chatStore is not null
+           && (await _chatStore.FindMessageAsync(chat.Id, messageId).ConfigureAwait(false) is not null
+               || await IsQueuedSendSavedAsync(chat, messageId).ConfigureAwait(false));
 
     /// <summary>Assistant messages with text in the whole chat: its stored history and its live tail.</summary>
     internal int CountAnsweredAssistantMessages(Chat chat)

@@ -2674,8 +2674,8 @@ public sealed class RemoteCommandRouterSurfaceTests
         var queuedChat = rig.DetachedChat;
         MarkBusy(owner, queuedChat);
         owner.IsBusy = true;
-        Assert.True(owner.QueueExternalMessage(queuedChat, "first", "Lumi Mobile"));
-        Assert.True(owner.QueueExternalMessage(queuedChat, "second", "Lumi Mobile"));
+        Assert.Null(await owner.QueueExternalMessageAsync(queuedChat, "first", "Lumi Mobile"));
+        Assert.Null(await owner.QueueExternalMessageAsync(queuedChat, "second", "Lumi Mobile"));
         owner.PromptText = "with a file";
         owner.AddAttachment(Path.Combine(Path.GetTempPath(), "queued-on-the-pc.txt"));
         await owner.QueueMessageCommand.ExecuteAsync(null);

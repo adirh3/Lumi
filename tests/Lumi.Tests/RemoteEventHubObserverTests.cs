@@ -19,13 +19,14 @@ public sealed class RemoteEventHubObserverTests
     public async Task QueueChangesReachThePhoneWithoutTouchingTheTranscript()
     {
         using var session = HeadlessTestSession.Start();
-        await session.Dispatch(() =>
+        await session.Dispatch(async () =>
         {
             var chat = Chat("Queued messages");
             var store = new DataStore(new AppData { Chats = [chat] });
             using var main = new MainViewModel(
                 store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
             main.ChatVM.CurrentChat = chat;
+            MarkReplying(main.ChatVM, chat);
             using var hub = new RemoteEventHub(store, main, () => []);
             Dispatcher.UIThread.RunJobs();
             var stream = new RecordingStream();
@@ -39,7 +40,7 @@ public sealed class RemoteEventHubObserverTests
                 WriteBarrierAndWait(hub, stream);
                 var baseline = stream.Text.Length;
 
-                Assert.True(main.ChatVM.QueueExternalMessage(chat, "first", "Lumi Mobile"));
+                Assert.Null(await main.ChatVM.QueueExternalMessageAsync(chat, "first", "Lumi Mobile"));
                 Flush(hub);
                 WriteBarrierAndWait(hub, stream);
                 var first = Assert.Single(LastStatus(stream.Text[baseline..]).QueuedMessages!);
@@ -47,14 +48,14 @@ public sealed class RemoteEventHubObserverTests
                 Assert.NotNull(main.ChatVM.FindWaitingSend(chat.Id, first.Id));
 
                 baseline = stream.Text.Length;
-                Assert.True(main.ChatVM.QueueExternalMessage(chat, "second", "Lumi Mobile"));
+                Assert.Null(await main.ChatVM.QueueExternalMessageAsync(chat, "second", "Lumi Mobile"));
                 Flush(hub);
                 WriteBarrierAndWait(hub, stream);
                 Assert.Equal(["first", "second"],
                     LastStatus(stream.Text[baseline..]).QueuedMessages!.Select(message => message.Text));
 
                 baseline = stream.Text.Length;
-                Assert.True(main.ChatVM.RemoveWaitingSendById(chat.Id, first.Id));
+                Assert.True(await main.ChatVM.RemoveWaitingSendByIdAsync(chat, first.Id));
                 Flush(hub);
                 WriteBarrierAndWait(hub, stream);
                 Assert.Equal("second", Assert.Single(LastStatus(stream.Text[baseline..]).QueuedMessages!).Text);
@@ -73,7 +74,7 @@ public sealed class RemoteEventHubObserverTests
     public async Task SteerNowReachesThePhoneOnlyWhileTheWindowHoldingTheQueueShowsItsChat()
     {
         using var session = HeadlessTestSession.Start();
-        await session.Dispatch(() =>
+        await session.Dispatch(async () =>
         {
             var chat = Chat("Queued messages");
             var other = Chat("Another chat");
@@ -81,6 +82,7 @@ public sealed class RemoteEventHubObserverTests
             using var main = new MainViewModel(
                 store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
             main.ChatVM.CurrentChat = chat;
+            MarkReplying(main.ChatVM, chat);
             using var hub = new RemoteEventHub(store, main, () => []);
             Dispatcher.UIThread.RunJobs();
             var stream = new RecordingStream();
@@ -94,7 +96,7 @@ public sealed class RemoteEventHubObserverTests
                 WriteBarrierAndWait(hub, stream);
                 var baseline = stream.Text.Length;
 
-                Assert.True(main.ChatVM.QueueExternalMessage(chat, "steer me in", "Lumi Mobile"));
+                Assert.Null(await main.ChatVM.QueueExternalMessageAsync(chat, "steer me in", "Lumi Mobile"));
                 Flush(hub);
                 WriteBarrierAndWait(hub, stream);
                 Assert.True(Assert.Single(StatusOf(chat, stream.Text[baseline..]).QueuedMessages!).CanSteerNow);
@@ -1662,6 +1664,18 @@ public sealed class RemoteEventHubObserverTests
         chat.MessageCount = 1;
         return chat;
     }
+
+    /// <summary>The chat's reply is running, as it is whenever the phone queues a message.</summary>
+    private static void MarkReplying(ChatViewModel surface, Chat chat) =>
+        ((Dictionary<Guid, ChatRuntimeState>)typeof(ChatViewModel)
+            .GetField("_runtimeStates", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(surface)!)[chat.Id] = new ChatRuntimeState
+        {
+            Chat = chat,
+            IsBusy = true,
+            TurnInProgress = true,
+            IsStreaming = true
+        };
 
     private static void Pump(Task task)
     {

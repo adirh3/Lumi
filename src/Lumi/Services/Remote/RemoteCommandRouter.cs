@@ -22,8 +22,19 @@ internal sealed class RemoteCommandRouter
     private readonly record struct ProjectSelection(bool IsSpecified, Guid? ProjectId);
     private readonly record struct AgentSelection(bool IsSpecified, LumiAgent? Agent, string? ExternalName);
 
+    private enum QueuedRemoval
+    {
+        Removed,
+        NotSaved,
+        Sent,
+    }
+
     private readonly DataStore _dataStore;
     private readonly MainViewModel _main;
+
+    // Removals of queued messages the phones asked for, by chat and message, while they are saved. Commands run on the
+    // UI thread, one at a time between awaits.
+    private readonly Dictionary<(Guid ChatId, Guid MessageId), Task<QueuedRemoval>> _queuedRemovals = [];
     private readonly Func<
         ChatViewModel,
         Chat,
@@ -705,9 +716,11 @@ internal sealed class RemoteCommandRouter
                     && owner.GetResearchUnavailableReasonForChat(chat) is { } queueResearchReason)
                     return Fail(queueResearchReason, chat.Id);
 
-                return owner.QueueExternalMessage(chat, message, "Lumi Mobile", command.RequestId, runOptions)
-                    ? Success(Loc.Steer_Queued, chat.Id)
-                    : Fail(Loc.Remote_MessageStartFailed, chat.Id);
+                // Answered once the queue is saved with it. Turned down, nothing stays queued, so the phone keeps it.
+                return await owner.QueueExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId, runOptions)
+                        .ConfigureAwait(true) is { } queueError
+                    ? Fail(queueError, chat.Id)
+                    : Success(Loc.Steer_Queued, chat.Id);
             }
 
             var project = chat.ProjectId is { } projectId
@@ -927,7 +940,8 @@ internal sealed class RemoteCommandRouter
             .FirstOrDefault(surface => surface.FindWaitingSend(chatId, messageId) is not null);
 
     /// <summary>
-    /// A phone's queue request already queued its message: it still waits in a window, or it has
+    /// A phone's queue request already queued its message: it still waits in a window, or in the queue saved
+    /// with the chat (after a restart, until a window opens the chat and brings that queue back), or it has
     /// been sent since and is in the chat's live tail.
     /// </summary>
     private bool HoldsQueuedRequest(Chat chat, string requestId) =>
@@ -935,12 +949,16 @@ internal sealed class RemoteCommandRouter
             .SnapshotSurfaces()
             .Any(surface => surface.GetWaitingSends(chat.Id)
                 .Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal)))
+        || chat.QueuedSends?.Exists(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal)) == true
         || chat.Messages.Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal));
 
     /// <summary>
-    /// Takes a queued message out of the queue without sending it. A message that already left the
-    /// queue unsent stays out, so asking again after a lost answer succeeds even once that answer
-    /// has expired; only a message that has been sent fails, and says so.
+    /// Takes a queued message out of the queue without sending it, once the queue is saved without it, so
+    /// it can't come back after a restart. If that save fails it stays queued, and Edit's copy stays on the
+    /// phone. A message that already left the queue unsent stays out, so asking again after a lost answer
+    /// succeeds even once that answer has expired; only a message that has been sent fails, and says so.
+    /// A second request to remove the same message while a first one is saving (another phone's, say) hears
+    /// that removal's outcome.
     /// </summary>
     private async Task<RemoteCommandResult> RemoveQueuedMessageAsync(RemoteCommand command, CancellationToken cancellationToken)
     {
@@ -949,13 +967,66 @@ internal sealed class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (FindQueuedMessageHolder(chat.Id, messageId)?.RemoveWaitingSendById(chat.Id, messageId) == true
-            || await _dataStore.FindChatMessageAsync(chat, messageId, cancellationToken).ConfigureAwait(true) is null)
-            return Success(Loc.Remote_QueuedMessageRemoved, chat.Id);
+        var key = (chat.Id, messageId);
+        QueuedRemoval outcome;
+        if (_queuedRemovals.TryGetValue(key, out var removing))
+        {
+            outcome = await removing.ConfigureAwait(true);
+        }
+        else
+        {
+            var removal = RemoveQueuedMessageCoreAsync(chat, messageId, cancellationToken);
+            _queuedRemovals[key] = removal;
+            try
+            {
+                outcome = await removal.ConfigureAwait(true);
+            }
+            finally
+            {
+                _queuedRemovals.Remove(key);
+            }
+        }
 
-        var sent = Fail(Loc.Remote_QueuedMessageGone, chat.Id);
-        sent.QueuedMessageSent = true;
-        return sent;
+        // An answer of its own for each request, which the server stamps with that request's id.
+        return outcome switch
+        {
+            QueuedRemoval.Removed => Success(Loc.Remote_QueuedMessageRemoved, chat.Id),
+            QueuedRemoval.NotSaved => Fail(Loc.Get("Chat_QueueSaveFailed"), chat.Id),
+            _ => new RemoteCommandResult
+            {
+                Ok = false,
+                Error = Loc.Remote_QueuedMessageGone,
+                ChatId = chat.Id,
+                QueuedMessageSent = true,
+            },
+        };
+    }
+
+    private async Task<QueuedRemoval> RemoveQueuedMessageCoreAsync(Chat chat, Guid messageId, CancellationToken cancellationToken)
+    {
+        if (FindQueuedMessageHolder(chat.Id, messageId) is { } holder)
+        {
+            return await holder.RemoveWaitingSendByIdAsync(chat, messageId).ConfigureAwait(true)
+                ? QueuedRemoval.Removed
+                : QueuedRemoval.NotSaved;
+        }
+
+        // After a restart, until a window opens the chat, its queue is only what was saved with it.
+        if (chat.QueuedSends?.Exists(queued => queued.Id == messageId) == true)
+        {
+            return await _dataStore.RemoveSavedQueuedSendAsync(chat, messageId).ConfigureAwait(true)
+                ? QueuedRemoval.Removed
+                : QueuedRemoval.NotSaved;
+        }
+
+        // Nothing here holds it now, but a removal of it on the PC may still be saving, or have failed: it is out only
+        // once the queue saved with the chat no longer holds it either, which a missing transcript row doesn't show.
+        if (await _dataStore.IsQueuedSendSavedAsync(chat, messageId).ConfigureAwait(true))
+            return QueuedRemoval.NotSaved;
+
+        return await _dataStore.FindChatMessageAsync(chat, messageId, cancellationToken).ConfigureAwait(true) is null
+            ? QueuedRemoval.Removed
+            : QueuedRemoval.Sent;
     }
 
     /// <summary>
@@ -996,10 +1067,11 @@ internal sealed class RemoteCommandRouter
         if (await owner.SteerWaitingSendNowAsync(chat, messageId).ConfigureAwait(true))
             return Success(Loc.Remote_MessageSteered, chat.Id);
 
-        // A message with a strategy waits for the reply, as Steer now on the PC leaves it.
+        // A message with a strategy waits for the reply, as Steer now on the PC leaves it. Any other stays
+        // queued only when its move out of the queue couldn't be saved.
         return Fail(message.RunOptions != ChatRunOptions.None
             ? Loc.Get("Composer_RunWaitsForReply")
-            : Loc.Remote_MessageSteerFailed, chat.Id);
+            : Loc.Get("Chat_QueueSaveFailed"), chat.Id);
     }
 
     private async Task<RemoteCommandResult> UpdateInteractionAsync(RemoteCommand command, CancellationToken cancellationToken)

@@ -66,6 +66,11 @@ public partial class ChatViewModel
         {
             try
             {
+                // Not delivered before it: the edit can't find its turn in the session by position, so it replays the
+                // transcript and puts nothing back (see TryRewindEditedHistoryAsync).
+                if (await _dataStore.HasUndeliveredUserMessagesAsync(chat, message))
+                    return;
+
                 var userMessagesBefore = await _dataStore.CountUserMessagesBeforeAsync(chat, message);
                 var read = ReadFilesToPutBackAsync(
                     chat, sessionId, provider, providerModelId, wireModelId,

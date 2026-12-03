@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Lumi.Localization;
 using Lumi.Models;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -7,7 +8,8 @@ namespace Lumi.ViewModels;
 
 /// <summary>
 /// What the phone does with the desktop's queue. Each adapter acts on the queue exactly as the
-/// desktop's own queue actions do, so the queue keeps its desktop lifetime and behavior.
+/// desktop's own queue actions do, so the queue keeps its desktop lifetime and behavior, and the
+/// phone hears that an action worked only once its change to the queue is saved.
 /// </summary>
 public partial class ChatViewModel
 {
@@ -20,10 +22,15 @@ public partial class ChatViewModel
         !chat.IsPaused && IsChatRuntimeActive(chat.Id) && !CanStartTurnOnReadySession(chat);
 
     /// <summary>
-    /// Adds a phone message to the queue without consuming the desktop draft. A strategy the phone
-    /// chose from the chat's draft goes with the message and leaves the draft, as a phone send does.
+    /// Adds a phone message to the queue without consuming the desktop draft, and saves the queue with it
+    /// before it counts as queued, as Add to queue does here. A strategy the phone chose from the chat's
+    /// draft goes with the message and leaves the draft, as a phone send does. Returns why it wasn't
+    /// queued, or null. Nothing sends the message before its save settles (see <see cref="BeginQueueChange"/>).
+    /// If the save fails it comes back out, so the phone keeps it, with its files and strategy, instead of the
+    /// PC holding it where a restart would lose it; unless another save that held it landed meanwhile and can't
+    /// be undone, which keeps it here instead (see <see cref="TakeBackUnsavedExternalSendAsync"/>).
     /// </summary>
-    internal bool QueueExternalMessage(
+    internal async Task<string?> QueueExternalMessageAsync(
         Chat chat,
         string prompt,
         string author,
@@ -34,17 +41,90 @@ public partial class ChatViewModel
         if (BlockSendForByokOnly(chat, ResolveSelectedModelForChat(chat), prompt, consumeComposerPrompt: false)
             || BuildQueuedSend(chat, prompt, author, explicitAttachmentPaths: [], runOptions) is not { } message)
         {
-            return false;
+            return Loc.Remote_MessageStartFailed;
         }
 
         message.RemoteRequestId = remoteRequestId;
         if (!_waitingSends.TryGetValue(chat.Id, out var waiting))
             _waitingSends[chat.Id] = waiting = [];
         waiting.Add(message);
+        PersistWaitingSends(chat);
+        SyncQueuedSends();
+        BeginQueueChange(chat.Id);
+        try
+        {
+            if (!await SaveQueueAsync(chat, showUnsaved: false) && await TakeBackUnsavedExternalSendAsync(chat, message))
+                return Loc.Get("Remote_QueuedMessageNotSaved");
+        }
+        finally
+        {
+            EndQueueChange(chat.Id);
+        }
+
         if (runOptions != ChatRunOptions.None && chat.DraftRunOptions == runOptions)
             SetPersistedDraftRunOptions(chat, ChatRunOptions.None);
+        return null;
+    }
+
+    /// <summary>
+    /// Takes back a phone message whose save failed, from wherever it is by now: the queue, or the transcript, where
+    /// a Pause during the save held it, with a save of its own. True once no saved copy of it is left either, as the
+    /// chat is saved without it behind every save that could hold it; only then may the phone keep it. If that save
+    /// fails too while one that held it landed (Pause's, say), a restart would bring it back, so it goes back where it
+    /// was and stays queued here: false, as when the PC moved it on itself meanwhile (Edit or Remove here), which
+    /// saves before it counts.
+    /// </summary>
+    private async Task<bool> TakeBackUnsavedExternalSendAsync(Chat chat, ChatMessage message)
+    {
+        var queuedAt = _waitingSends.TryGetValue(chat.Id, out var waiting) ? waiting.IndexOf(message) : -1;
+        var heldAt = queuedAt < 0 && _queuedBusySendPrompts.TryGetValue(chat.Id, out var held) ? held.IndexOf(message) : -1;
+        if (queuedAt >= 0)
+        {
+            RemoveWaitingSend(chat.Id, message);
+            PersistWaitingSends(chat);
+        }
+        else if (heldAt >= 0)
+        {
+            RemoveQueuedBusySend(chat.Id, message);
+        }
+        else
+        {
+            return false;
+        }
+
         SyncQueuedSends();
-        return true;
+        if (await SaveQueueAsync(chat, showUnsaved: false))
+            return true;
+
+        bool saved;
+        try
+        {
+            saved = await _dataStore.IsMessageSavedAsync(chat, message.Id);
+        }
+        catch (Exception error)
+        {
+            // Unknown, so it stays here rather than the phone keeping a message a restart might bring back.
+            System.Diagnostics.Trace.TraceWarning($"[Queue] Reading whether {message.Id} is saved failed: {error}");
+            saved = true;
+        }
+
+        if (!saved)
+            return true;
+
+        if (queuedAt >= 0)
+        {
+            ReturnToQueue(chat, message, queuedAt);
+            return false;
+        }
+
+        // Held as before, and written again by the next save, whatever saves ran meanwhile.
+        if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
+            _queuedBusySendPrompts[chat.Id] = deferred = [];
+        deferred.Insert(Math.Min(heldAt, deferred.Count), message);
+        message.MarkChanged();
+        AddQueuedSendToTranscript(chat, message);
+        SyncQueuedSends();
+        return false;
     }
 
     /// <summary>The queued message with this id, while it still waits here.</summary>
@@ -53,19 +133,17 @@ public partial class ChatViewModel
             ? waiting.Find(message => message.Id == messageId)
             : null;
 
-    /// <summary>Drops a queued message another device chose to remove.</summary>
-    internal bool RemoveWaitingSendById(Guid chatId, Guid messageId)
-    {
-        if (FindWaitingSend(chatId, messageId) is not { } message || !RemoveWaitingSend(chatId, message))
-            return false;
-
-        SyncQueuedSends();
-        return true;
-    }
+    /// <summary>
+    /// Takes out a queued message another device chose to remove, or to edit there, saving the queue
+    /// without it first, as Remove and Edit do here. False when it isn't queued here, or when the save
+    /// failed, which leaves it in its place and says so in the queue.
+    /// </summary>
+    internal async Task<bool> RemoveWaitingSendByIdAsync(Chat chat, Guid messageId)
+        => FindWaitingSend(chat.Id, messageId) is { } message && await TakeOutOfQueueAsync(chat, message) >= 0;
 
     /// <summary>
-    /// Steers a queued message another device chose to send now, as Steer now does here; the chat must
-    /// be open here. True once the message has left the queue.
+    /// Steers a queued message another device chose to send now, as Steer now does here, which saves its
+    /// move out of the queue first; the chat must be open here. True once the message has left the queue.
     /// </summary>
     internal async Task<bool> SteerWaitingSendNowAsync(Chat chat, Guid messageId)
     {
