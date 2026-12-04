@@ -257,7 +257,7 @@ function notificationCaches() {
 function viewportHost({
     height = 844, visibleHeight = height, offsetTop = 0, scale = 1,
     top = 59, right = 0, bottom = 34, left = 0, standalone = false,
-    active = { tagName: 'BODY' }
+    active = { tagName: 'BODY' }, userAgent = ''
 } = {}) {
     const inputs = [];
     const frames = new Map();
@@ -266,10 +266,17 @@ function viewportHost({
     const bounds = { height, bottom: height, width: 390, left: 0, top: 0 };
     const out = { getBoundingClientRect: () => bounds };
     const viewport = eventTarget({ height: visibleHeight, offsetTop, scale });
+    const rootStyle = new Map();
     const document = eventTarget({
         hidden: false,
         activeElement: active,
-        documentElement: { dataset: {}, appendChild() {} },
+        documentElement: {
+            dataset: {}, appendChild() {},
+            style: {
+                getPropertyValue: key => rootStyle.get(key) ?? '',
+                setProperty: (key, value) => rootStyle.set(key, value)
+            }
+        },
         body: { appendChild: input => inputs.push(input) },
         getElementById: () => out,
         createElement: tag => eventTarget({
@@ -288,7 +295,7 @@ function viewportHost({
         }
     });
     const context = vm.createContext({
-        document, window, navigator: { standalone }, queueMicrotask, Event,
+        document, window, navigator: { standalone, userAgent }, queueMicrotask, Event,
         getComputedStyle: () => ({
             paddingTop: `${top}px`, paddingRight: `${right}px`,
             paddingBottom: `${bottom}px`, paddingLeft: `${left}px`
@@ -354,13 +361,45 @@ test('keyboard overlap uses the current canvas and visual viewport offset withou
 });
 
 test('standalone home-indicator exclusion and pinch zoom do not open a phantom keyboard', () => {
-    for (const [visibleHeight, scale] of [[810, 1], [809.5, 1], [422, 2]]) {
+    for (const [visibleHeight, scale] of [[810, 1], [809.5, 1], [785, 1], [422, 2]]) {
         const app = viewportHost({
-            visibleHeight, scale, standalone: true, active: { tagName: 'TEXTAREA' }
+            visibleHeight, scale, standalone: true, userAgent: 'iPhone', active: { tagName: 'TEXTAREA' }
         });
         app.publish();
         assert.equal(app.insets[0][4], 0);
         assert.equal(app.document.documentElement.dataset.lumiStandalone, 'true');
+    }
+});
+
+test('iPhone Home Screen apps and tabs use the visible height and cancel WebKit keyboard panning once', () => {
+    for (const [standalone, height, visibleHeight, top, bottom, offsets] of [
+        [true, 956, 543, 62, 34, [413, 351]],
+        [false, 793, 443, 0, 0, [350]]
+    ]) {
+        const app = viewportHost({
+            height, top, bottom, standalone, userAgent: 'iPhone', active: { tagName: 'TEXTAREA' }
+        });
+        app.configure();
+        const pan = () => app.document.documentElement.style.getPropertyValue('--lumi-keyboard-pan');
+
+        // Replay the device's pans and re-report after CSS has already aligned the canvas.
+        app.viewport.height = visibleHeight;
+        for (const [offset, rectTop] of [...offsets.map(offset => [offset, -offset]), [offsets.at(-1), 0]]) {
+            app.viewport.offsetTop = offset;
+            app.bounds.top = rectTop;
+            app.bounds.bottom = height + rectTop;
+            app.viewport.dispatch('scroll');
+            app.flush();
+            assert.deepEqual(app.insets.at(-1), [top, 0, bottom, 0, height - visibleHeight, height]);
+            assert.equal(pan(), `${offset}px`);
+        }
+
+        app.viewport.height = height;
+        app.viewport.offsetTop = 0;
+        app.viewport.dispatch('resize');
+        app.flush();
+        assert.deepEqual(app.insets.at(-1), [top, 0, bottom, 0, 0, height]);
+        assert.equal(pan(), '');
     }
 });
 

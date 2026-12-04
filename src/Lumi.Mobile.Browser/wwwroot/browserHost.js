@@ -1,5 +1,6 @@
 const safeAreaProbe = document.createElement('div');
 const uiText = (key, fallback) => globalThis.lumiLocalization?.text(key, fallback) ?? fallback;
+const isIPhone = /iPhone|iPod/.test(navigator.userAgent ?? '');
 safeAreaProbe.className = 'safe-area-probe';
 document.documentElement.appendChild(safeAreaProbe);
 
@@ -797,13 +798,25 @@ export function publishViewportInsets(callback) {
     const editing = active?.isContentEditable
         || active && !active.readOnly && !active.disabled
         && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
-    // The dynamic-height canvas can already exclude Safari chrome or a resized keyboard.
-    // Only inset what still overlaps it, using the same CSS-pixel coordinates as the editor.
-    const overlap = editing && viewport && Math.abs(viewport.scale - 1) < 0.01
-        ? Math.max(0, bounds.bottom - viewport.height - viewport.offsetTop)
-        : 0;
-    // Standalone Safari can exclude the home indicator from visualViewport, even with no IME.
-    const keyboardInset = overlap > bottom + 1 ? overlap : 0;
+    const editingAtDefaultScale = editing && viewport && Math.abs(viewport.scale - 1) < 0.01;
+    let keyboardInset = 0;
+    if (isIPhone) {
+        // The fixed canvas doesn't shrink with the keyboard, but its rect moves with WebKit's pan.
+        // Put it and the native editors back at the visible top. The viewport height already
+        // ends above the keyboard toolbar; a safe-area-only height change is not an IME.
+        const heightLoss = editingAtDefaultScale ? bounds.height - viewport.height : 0;
+        if (heightLoss > top + bottom + 1)
+            keyboardInset = heightLoss;
+        const pan = keyboardInset ? `${Math.max(0, viewport.offsetTop)}px` : '';
+        const rootStyle = document.documentElement.style;
+        if (rootStyle.getPropertyValue('--lumi-keyboard-pan') !== pan)
+            rootStyle.setProperty('--lumi-keyboard-pan', pan);
+    } else if (editingAtDefaultScale) {
+        // The dynamic-height canvas can already exclude browser chrome or a resized keyboard.
+        const overlap = bounds.bottom - viewport.height - viewport.offsetTop;
+        if (overlap > bottom + 1)
+            keyboardInset = overlap;
+    }
     callback(top, right, bottom, left, keyboardInset, bounds.height);
 }
 
