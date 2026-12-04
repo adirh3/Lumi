@@ -354,6 +354,19 @@ body {
   cursor: pointer;
 }
 
+.lumi-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+#lumi-recovery-home:not([hidden]) + #lumi-reload {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+}
+
 .lumi-recovery .lumi-recovery-note {
   margin-top: 24px;
   font-size: 14px;

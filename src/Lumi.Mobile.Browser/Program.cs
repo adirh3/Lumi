@@ -52,6 +52,11 @@ internal static class Program
         };
         App.ShellFactory = () =>
         {
+            Dispatcher.UIThread.UnhandledException += (_, error) =>
+            {
+                if (!error.Handled)
+                    BrowserInterop.ShowRuntimeRecovery();
+            };
             var store = new BrowserMobileSettingsStore(host.FixedBaseUrl!);
             var settings = store.Load();
             var downloads = new BrowserRemoteDownloadStore();
@@ -66,7 +71,10 @@ internal static class Program
             var shell = new MobileShellViewModel(
                 client,
                 new BrowserDiscoveryClient(),
-                store);
+                store)
+            {
+                RecoverToChatList = entry.Query.Split('?', '&').Contains("lumi-home=1", StringComparer.Ordinal)
+            };
             scriptFonts?.EnsureLoadedForLanguage(shell.Language);
             var lastTheme = (Theme: shell.Theme, Elevated: shell.UsesElevatedTopChrome);
             BrowserInterop.SetTheme(lastTheme.Theme.ToString(), lastTheme.Elevated);

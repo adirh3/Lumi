@@ -607,6 +607,7 @@
   <data name="WebOffline" xml:space="preserve"><value>오프라인이에요. 인터넷에 연결하고 다시 시도하세요.</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi를 시작하지 못했어요: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>브라우저가 Lumi 표시를 멈췄어요. 다시 불러와 연결하세요.</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi가 예기치 않게 멈췄어요. 이 화면을 다시 열지 않고 채팅 목록으로 돌아가거나, 다시 불러와 시도하세요.</value></data>
   <data name="MessageText" xml:space="preserve"><value>메시지 텍스트</value></data>
   <data name="TextInput" xml:space="preserve"><value>텍스트 입력</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>웹 앱 새로고침 중...</value></data>

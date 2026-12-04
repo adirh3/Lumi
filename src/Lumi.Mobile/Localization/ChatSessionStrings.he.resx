@@ -611,6 +611,7 @@
   <data name="WebOffline" xml:space="preserve"><value>אין חיבור לרשת. יש להתחבר לאינטרנט ולנסות שוב.</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>לא ניתן להפעיל את Lumi: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>הדפדפן הפסיק להציג את Lumi. יש לטעון מחדש כדי להתחבר שוב.</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi הפסיקה לפעול באופן בלתי צפוי. אפשר לחזור לרשימת השיחות בלי לפתוח שוב את המסך הזה, או לטעון מחדש כדי לנסות שוב.</value></data>
   <data name="MessageText" xml:space="preserve"><value>טקסט ההודעה</value></data>
   <data name="TextInput" xml:space="preserve"><value>הזנת טקסט</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>מרענן את אפליקציית הרשת...</value></data>

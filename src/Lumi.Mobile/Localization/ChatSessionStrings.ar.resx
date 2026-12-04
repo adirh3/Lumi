@@ -1752,6 +1752,9 @@
   <data name="WebStartFailed" xml:space="preserve">
     <value>تعذّر بدء Lumi: ‏{0}</value>
   </data>
+  <data name="WebRuntimeStopped" xml:space="preserve">
+    <value>توقف Lumi بشكل غير متوقع. يمكنك العودة إلى محادثاتك دون فتح هذه الشاشة مجددًا، أو إعادة التحميل للمحاولة مرة أخرى.</value>
+  </data>
   <data name="WebContextLost" xml:space="preserve">
     <value>توقف متصفحك عن عرض Lumi. أعد التحميل للاتصال مجددًا.</value>
   </data>

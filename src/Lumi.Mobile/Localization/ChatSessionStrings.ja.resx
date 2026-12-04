@@ -1752,6 +1752,9 @@
   <data name="WebStartFailed" xml:space="preserve">
     <value>Lumi を起動できませんでした: {0}</value>
   </data>
+  <data name="WebRuntimeStopped" xml:space="preserve">
+    <value>Lumi が予期せず停止しました。この画面を開かずにチャット一覧に戻るか、再読み込みしてもう一度お試しください。</value>
+  </data>
   <data name="WebContextLost" xml:space="preserve">
     <value>ブラウザーでの表示が停止しました。再読み込みして再接続してください。</value>
   </data>

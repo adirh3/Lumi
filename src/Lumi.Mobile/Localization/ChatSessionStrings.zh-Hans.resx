@@ -611,6 +611,7 @@
   <data name="WebOffline" xml:space="preserve"><value>你已离线。请连接网络后重试。</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi 无法启动：{0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>浏览器已停止显示 Lumi。重新加载以恢复连接。</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi 意外停止了。你可以返回聊天列表而不重新打开此界面，也可以重新加载以重试。</value></data>
   <data name="MessageText" xml:space="preserve"><value>消息文本</value></data>
   <data name="TextInput" xml:space="preserve"><value>文本输入</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>正在刷新网页应用...</value></data>

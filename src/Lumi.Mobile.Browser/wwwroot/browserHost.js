@@ -8,6 +8,7 @@ if (navigator.standalone === true)
     document.documentElement.dataset.lumiStandalone = 'true';
 
 let browserRecoveryActive = false;
+let runtimeStopped = false;
 let pendingGraphicsRecovery = false;
 const graphicsRecoveryKey = 'lumi.pwa.graphics-recovery.v1';
 const graphicsRecoveryWindowMs = 20_000;
@@ -70,12 +71,24 @@ export function showBrowserRecovery(message) {
     recovery.hidden = false;
     if (!recovery.open)
         recovery.showModal();
-    document.getElementById('lumi-reload').focus();
+    document.getElementById(runtimeStopped ? 'lumi-recovery-home' : 'lumi-reload').focus();
+}
+
+export function isRuntimeStopped() { return runtimeStopped; }
+
+// The runtime can report one abort through several paths. Never restart a failing chat on its own.
+export function showRuntimeRecovery() {
+    if (runtimeStopped)
+        return;
+    runtimeStopped = true;
+    document.getElementById('lumi-recovery-home').hidden = false;
+    document.getElementById('lumi-recovery-message').setAttribute('data-lumi-string', 'WebRuntimeStopped');
+    showBrowserRecovery(uiText('WebRuntimeStopped',
+        'Lumi stopped unexpectedly. Go back to your chats without reopening this screen, or reload to try it again.'));
 }
 
 export function recoverFromGraphicsLoss({
     canFallbackToCopyFree = false,
-    skipSameRendererRetry = false,
     onReload,
     onFallback,
     message
@@ -91,7 +104,7 @@ export function recoverFromGraphicsLoss({
             showBrowserRecovery(recoveryMessage);
             return;
         }
-        if (!skipSameRendererRetry && count === 0 && onReload && writeGraphicsRecoveryCount(1)) {
+        if (count === 0 && onReload && writeGraphicsRecoveryCount(1)) {
             showReconnectingSplash();
             onReload();
             return;

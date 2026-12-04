@@ -33,7 +33,8 @@ internal sealed record MobileResumeState(
     Guid ChatId,
     string Draft,
     MobileResumePosition? Position,
-    IReadOnlyList<MobileResumeQueuedEdit>? QueuedEdits = null);
+    IReadOnlyList<MobileResumeQueuedEdit>? QueuedEdits = null,
+    Dictionary<Guid, string>? RecoveryDrafts = null);
 
 internal sealed record MobileResumePosition(int EndMessageIndex, bool WasLatestWindow, double Offset);
 

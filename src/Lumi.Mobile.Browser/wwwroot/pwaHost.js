@@ -252,19 +252,46 @@ export function setTheme(preference, elevated) {
 darkPreference.addEventListener('change', applyTheme);
 applyTheme();
 
-function navigateToApp(marker) {
-    const url = new URL(appUrl);
-    url.searchParams.set(marker, '1');
+const guidPattern = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const isNotificationPick = pick => typeof pick === 'string' && /^\d{13}\./.test(pick) && guidPattern.test(pick.slice(14));
+
+function keepRendererChoice(url, copyFree) {
     const current = new URL(window.location.href).searchParams;
-    const chat = current.get('lumi-chat');
-    if (marker === 'lumi-signin' && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(chat ?? ''))
-        url.searchParams.set('lumi-chat', chat);
     const workerFrames = current.get('workerframes');
     if (workerFrames === '1' || workerFrames === '0' || workerFrames === 'clock')
         url.searchParams.set('workerframes', workerFrames);
-    if (current.get('renderer') === 'copy-free')
+    if (copyFree || current.get('renderer') === 'copy-free')
         url.searchParams.set('renderer', 'copy-free');
-    window.location.assign(url.href);
+}
+
+function navigateToApp(marker, copyFree = false) {
+    const url = new URL(appUrl);
+    if (marker)
+        url.searchParams.set(marker, '1');
+    const current = new URL(window.location.href).searchParams;
+    const chat = current.get('lumi-chat');
+    if (current.get('lumi-home') === '1')
+        url.searchParams.set('lumi-home', '1');
+    else if (marker === 'lumi-signin' && guidPattern.test(chat ?? '')) {
+        url.searchParams.set('lumi-chat', chat);
+        const pick = current.get('lumi-pick');
+        if (isNotificationPick(pick))
+            url.searchParams.set('lumi-pick', pick);
+    }
+    keepRendererChoice(url, copyFree);
+    if (!marker || marker === 'lumi-home' || url.searchParams.has('lumi-pick'))
+        window.location.replace(url.href);
+    else
+        window.location.assign(url.href);
+}
+
+export function openRecoveryChatList(copyFree = false) {
+    navigateToApp('lumi-home', copyFree);
+}
+
+export function retryAfterCrash(copyFree = false) {
+    // A stopped runtime needs a fresh document, not a cache repair or a repeated notification.
+    navigateToApp(undefined, copyFree);
 }
 
 export function reloadWebApp() {
@@ -313,7 +340,12 @@ export function configureAppLifecycle(onActiveChanged) {
     publish();
 
     const url = new URL(window.location.href);
-    if (url.searchParams.has('lumi-refresh') || url.searchParams.has('lumi-signin')) {
+    if (url.searchParams.has('lumi-refresh') || url.searchParams.has('lumi-signin') || url.searchParams.has('lumi-home')) {
+        if (url.searchParams.get('lumi-home') === '1') {
+            url.searchParams.delete('lumi-chat');
+            url.searchParams.delete('lumi-pick');
+        }
+        url.searchParams.delete('lumi-home');
         url.searchParams.delete('lumi-refresh');
         url.searchParams.delete('lumi-signin');
         window.history.replaceState(window.history.state, '', url.href);
@@ -592,25 +624,17 @@ export function clearChatNotifications(tag) {
 // A suggestion picked in a reply's notification, which the service worker left for the app. It goes in
 // the chat it was offered for, only once the app is in front (so never from a locked phone), and only
 // shortly after the tap.
-const pendingSendLifetimeMs = 5 * 60 * 1000;
-
-async function takePendingSend(chatId) {
+async function takePendingSend(chatId, pick) {
     if (typeof caches === 'undefined')
         return null;
     try {
         const cache = await caches.open(notificationCache);
-        const url = new URL('pending-send.json', appUrl).href;
+        const url = new URL(`pending-send.json?pick=${pick}`, appUrl).href;
         const saved = await cache.match(url);
-        if (!saved)
+        if (!saved || !await cache.delete(url))
             return null;
-        await cache.delete(url);
         const pending = await saved.json();
-        return pending?.chatId === chatId
-            && typeof pending.text === 'string'
-            && typeof pending.at === 'number'
-            && Date.now() - pending.at < pendingSendLifetimeMs
-            ? pending.text
-            : null;
+        return pending?.chatId === chatId && typeof pending.text === 'string' ? pending.text : null;
     } catch (error) {
         console.warn('[Lumi PWA] A suggestion from a notification could not be read.', error);
         return null;
@@ -631,29 +655,51 @@ function whenVisible(callback) {
     document.addEventListener('visibilitychange', shown);
 }
 
-export function configureNotificationClicks(openChat, sendFromNotification) {
-    const open = (chatId, title) => {
-        if (typeof chatId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(chatId))
+let openNotifiedChat;
+
+export function listenForNotificationClicks(isStopped, retryWithCopyFree) {
+    navigator.serviceWorker?.addEventListener('message', ({ data }) => {
+        if (data?.type !== 'lumi-open-chat' || !guidPattern.test(data.chatId ?? ''))
             return;
-        openChat(chatId, typeof title === 'string' ? title : '');
-        whenVisible(() => void takePendingSend(chatId).then(text => {
-            if (text)
-                sendFromNotification(chatId, text);
-        }));
-    };
-    // A tap on a notification while the app is open arrives from the service worker.
-    navigator.serviceWorker?.addEventListener('message', event => {
-        if (event.data?.type === 'lumi-open-chat')
-            open(event.data.chatId, event.data.title);
+        if (openNotifiedChat && !isStopped()) {
+            openNotifiedChat(data.chatId, data.title, data.pick);
+            return;
+        }
+        // A fresh tap with no usable UI is a cold launch. Only the new page may take its reply.
+        const url = new URL(appUrl);
+        url.searchParams.set('lumi-chat', data.chatId);
+        if (isNotificationPick(data.pick))
+            url.searchParams.set('lumi-pick', data.pick);
+        keepRendererChoice(url, isStopped() && retryWithCopyFree());
+        window.location.replace(url.href);
     });
     navigator.serviceWorker?.startMessages?.();
+}
 
+export function configureNotificationClicks(openChat, sendFromNotification) {
+    openNotifiedChat = (chatId, title, pick) => {
+        if (typeof chatId !== 'string' || !guidPattern.test(chatId))
+            return;
+        openChat(chatId, typeof title === 'string' ? title : '');
+        // A plain tap only opens the chat, even if a crash left an earlier suggestion in the cache.
+        if (!isNotificationPick(pick))
+            return;
+        whenVisible(() => void takePendingSend(chatId, pick).then(text => {
+            if (text)
+                whenVisible(() => {
+                    if (Date.now() < Number.parseInt(pick, 10))
+                        sendFromNotification(chatId, text);
+                });
+        }));
+    };
     // A tap that had to open the app names the chat in the address.
     const url = new URL(window.location.href);
     const chatId = url.searchParams.get('lumi-chat');
-    if (chatId !== null) {
+    const pick = url.searchParams.get('lumi-pick');
+    if (chatId !== null || pick !== null) {
         url.searchParams.delete('lumi-chat');
+        url.searchParams.delete('lumi-pick');
         window.history.replaceState(window.history.state, '', url.href);
-        open(chatId, '');
+        openNotifiedChat(chatId, '', pick);
     }
 }

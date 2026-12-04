@@ -611,6 +611,7 @@
   <data name="WebOffline" xml:space="preserve"><value>Você está offline. Conecte à internet e tente novamente.</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>O Lumi não conseguiu iniciar: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>Seu navegador parou de exibir o Lumi. Recarregue para reconectar.</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>O Lumi parou inesperadamente. Volte às suas conversas sem reabrir esta tela ou recarregue para tentar novamente.</value></data>
   <data name="MessageText" xml:space="preserve"><value>Texto da mensagem</value></data>
   <data name="TextInput" xml:space="preserve"><value>Entrada de texto</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>Atualizando o aplicativo web...</value></data>

@@ -295,10 +295,19 @@ self.addEventListener('push', event => {
 
 async function leaveSuggestionForApp(chatId, text) {
     try {
+        const now = Date.now();
+        // The expiry in the key lets the next pick discard abandoned replies without reading their text.
+        const pick = `${now + 5 * 60_000}.${self.crypto.randomUUID()}`;
         const cache = await caches.open(notificationCacheName);
-        await cache.put(pendingSendUrl, new Response(
-            JSON.stringify({ chatId, text, at: Date.now() }),
+        for (const old of await cache.keys(pendingSendUrl, { ignoreSearch: true })) {
+            const expiry = Number.parseInt(new URL(old.url).searchParams.get('pick'), 10);
+            if (!(expiry > now))
+                await cache.delete(old);
+        }
+        await cache.put(`${pendingSendUrl}?pick=${pick}`, new Response(
+            JSON.stringify({ chatId, text }),
             { headers: { 'Content-Type': 'application/json' } }));
+        return pick;
     } catch (error) {
         console.warn('[Lumi PWA] The picked suggestion could not be handed to the app.', error);
     }
@@ -310,8 +319,7 @@ self.addEventListener('notificationclick', event => {
     const picked = /^suggest:(\d+)$/.exec(event.action ?? '');
     const suggestion = chatId && picked ? suggestions?.[Number(picked[1])] : undefined;
     event.waitUntil((async () => {
-        if (typeof suggestion === 'string')
-            await leaveSuggestionForApp(chatId, suggestion);
+        const pick = typeof suggestion === 'string' ? await leaveSuggestionForApp(chatId, suggestion) : undefined;
 
         const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
         const app = windows.find(client => client.url.startsWith(appUrl.href));
@@ -322,13 +330,15 @@ self.addEventListener('notificationclick', event => {
                 console.warn('[Lumi PWA] The app could not be brought forward.', error);
             }
             if (chatId)
-                app.postMessage({ type: 'lumi-open-chat', chatId, title });
+                app.postMessage({ type: 'lumi-open-chat', chatId, title, ...(pick ? { pick } : {}) });
             return;
         }
 
         const url = new URL('./', appUrl);
         if (chatId)
             url.searchParams.set('lumi-chat', chatId);
+        if (pick)
+            url.searchParams.set('lumi-pick', pick);
         await self.clients.openWindow(url.href);
     })());
 });

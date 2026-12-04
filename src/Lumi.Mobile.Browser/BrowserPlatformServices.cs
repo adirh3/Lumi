@@ -759,6 +759,9 @@ internal static partial class BrowserInterop
                 shell.NotifyApplicationDeactivated();
         });
 
+    [JSImport("showRuntimeRecovery", "./browserHost.js")]
+    internal static partial void ShowRuntimeRecovery();
+
     [JSImport("setAppCanGoBack", "./pwaHost.js")]
     internal static partial void SetAppCanGoBack(bool value);
 

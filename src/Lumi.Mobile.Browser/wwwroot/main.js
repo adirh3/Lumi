@@ -4,7 +4,9 @@ import {
     configureNativeTextInputs,
     configureViewportInsets,
     hasPendingNativeInput,
-    recoverFromGraphicsLoss
+    isRuntimeStopped,
+    recoverFromGraphicsLoss,
+    showRuntimeRecovery
 } from './browserHost.js';
 
 window.dispatchEvent(new Event('lumi-pwa-main'));
@@ -64,15 +66,18 @@ async function selectWorkerAssets() {
 }
 
 function reportWorkerFailure(error, { contextLost = false } = {}) {
-    if (workerFailed)
+    if (workerFailed || isRuntimeStopped())
         return;
     workerFailed = true;
     console.error('[Lumi PWA] Render worker failed.', error);
     retryStartup = useCopyFreeRenderer;
     if (workerStarted) {
+        if (!contextLost) {
+            showRuntimeRecovery();
+            return;
+        }
         recoverFromGraphicsLoss({
             canFallbackToCopyFree: true,
-            skipSameRendererRetry: !contextLost,
             onReload: () => window.location.reload(),
             onFallback: useCopyFreeRenderer,
             message: uiText('WebContextLost', 'Your browser stopped displaying Lumi. Reload to reconnect.')
@@ -82,13 +87,25 @@ function reportWorkerFailure(error, { contextLost = false } = {}) {
     }
 }
 
-configureBrowserRecovery(() => retryStartup(), { onAutoReload: () => window.location.reload() });
 document.getElementById('startup-retry').addEventListener('click', () => retryStartup());
+
+function observeRuntimeFailure(error) {
+    // The single-threaded runtime can reject with Emscripten's ExitStatus without calling onExit.
+    if ((typeof WebAssembly !== 'undefined' && error instanceof WebAssembly.RuntimeError)
+        || (error?.name === 'ExitStatus' && Number.isInteger(error.status))) {
+        if (error.status !== 0)
+            showRuntimeRecovery();
+        return true;
+    }
+    return false;
+}
 
 const showFatalError = error => {
     console.error(error);
+    if (observeRuntimeFailure(error))
+        return;
     const splash = document.querySelector('.lumi-splash');
-    if (!splash || splash.classList.contains('splash-close'))
+    if (isRuntimeStopped() || !splash || splash.classList.contains('splash-close'))
         return;
     const message = String(error?.message || error);
     const status = splash.querySelector('span');
@@ -105,10 +122,20 @@ window.addEventListener('error', event => showFatalError(event.error || event.me
 window.addEventListener('unhandledrejection', event => showFatalError(event.reason));
 
 const notify = callback => (...args) => {
-    const result = callback(...args);
-    if (typeof result?.then === 'function')
-        void result.catch(error => console.error('[Lumi PWA] Browser event failed.', error));
-    return result;
+    if (isRuntimeStopped())
+        return;
+    try {
+        const result = callback(...args);
+        if (typeof result?.then === 'function')
+            void result.catch(error => {
+                console.error('[Lumi PWA] Browser event failed.', error);
+                observeRuntimeFailure(error);
+            });
+        return result;
+    } catch (error) {
+        observeRuntimeFailure(error);
+        throw error;
+    }
 };
 
 async function start() {
@@ -125,8 +152,11 @@ async function start() {
         configureNotificationClicks,
         configureWebAppInstallation,
         checkAppUpdate,
+        listenForNotificationClicks,
+        openRecoveryChatList,
         registerAppCache,
         reloadWebApp,
+        retryAfterCrash,
         tryApplyAppUpdate
     } = await import('./pwaHost.js');
     retryStartup = reloadWebApp;
@@ -136,6 +166,11 @@ async function start() {
 
     const workerAssets = await workerSelection;
     const runtimeAssets = workerAssets ?? hostAssets;
+    const retryWithCopyFree = () => !!workerAssets && (!workerStarted || workerFailed);
+    listenForNotificationClicks(isRuntimeStopped, retryWithCopyFree);
+    configureBrowserRecovery(() => isRuntimeStopped() ? retryAfterCrash(retryWithCopyFree()) : retryStartup(),
+        { onAutoReload: () => window.location.reload() });
+    document.getElementById('lumi-recovery-home').addEventListener('click', () => openRecoveryChatList(retryWithCopyFree()));
     if (workerAssets && firstCache && !navigator.serviceWorker.controller) {
         // Let a genuinely first install intercept the large runtime downloads, but do not stall
         // a bypass-SW reload (such as a foldable Phone<->Tablet UA switch) when an active worker
@@ -173,6 +208,10 @@ async function start() {
     }
 
     const runtime = await dotnet
+        .withModuleConfig({
+            onAbort: showRuntimeRecovery,
+            onExit: code => { if (code !== 0) showRuntimeRecovery(); }
+        })
         .withDiagnosticTracing(false)
         .withApplicationCulture(globalThis.lumiLocalization?.language ?? 'en')
         // Standalone WASM otherwise leaves the UI's satellite resource assemblies unloaded.
@@ -182,10 +221,10 @@ async function start() {
         .withEnvironmentVariable('MONO_GC_PARAMS', 'nursery-size=16m')
         .withApplicationArgumentsFromQuery()
         .create();
+    if (workerFailed || isRuntimeStopped())
+        return;
     if (workerAssets) {
         clearTimeout(startupTimeout);
-        if (workerFailed)
-            return;
         startupTimeout = setTimeout(() => reportWorkerFailure(new Error('Render worker startup timed out.')), 30000);
         verifyRuntime(runtime);
     }
@@ -216,15 +255,28 @@ async function start() {
 
     configureNativeTextInputs(
         notify(interop.SetNativeTextInputText),
-        workerAssets ? interop.HandleNativeTextInputKeyAsync : interop.HandleNativeTextInputKey,
+        notify(workerAssets ? interop.HandleNativeTextInputKeyAsync : interop.HandleNativeTextInputKey),
         notify(interop.SetNativeTextInputFocus),
         notify(interop.SetNativeCompletionEligibility),
         tryApplyAppUpdate);
 
-    await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);
+    try {
+        const exitCode = await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);
+        if (exitCode) {
+            console.error('[Lumi PWA] The app exited with code', exitCode);
+            showRuntimeRecovery();
+            return;
+        }
+    } catch (error) {
+        console.error('[Lumi PWA] The app entry point failed.', error);
+        showRuntimeRecovery();
+        return;
+    }
+    if (workerFailed || isRuntimeStopped())
+        return;
     if (workerAssets && await canvas !== 'webgl2')
         throw new Error('The render worker requires WebGL 2.');
-    if (workerFailed)
+    if (workerFailed || isRuntimeStopped())
         return;
 
     // Only an explicitly instrumented fixture build exports this control channel.
@@ -245,10 +297,11 @@ async function start() {
     }
 
     configureAppLifecycle(notify(interop.SetApplicationActive));
-    configureAppBack(interop.RequestAppBack);
-    const nativeInputIsSettled = () => !workerFailed && !hasPendingNativeInput();
+    configureAppBack(notify(interop.RequestAppBack));
+    const nativeInputIsSettled = () => !workerFailed && !isRuntimeStopped() && !hasPendingNativeInput();
+    const canApplyAppUpdate = notify(interop.CanApplyAppUpdate);
     configureAppUpdates(
-        async () => nativeInputIsSettled() && await interop.CanApplyAppUpdate() === true && nativeInputIsSettled(),
+        async () => nativeInputIsSettled() && await canApplyAppUpdate() === true && nativeInputIsSettled(),
         notify(interop.SetAppUpdateState));
     configureNotificationClicks(notify(interop.OpenChatFromNotification), notify(interop.SendFromNotification));
     configureWebAppInstallation(notify(interop.WebAppInstallationChanged));
@@ -266,7 +319,7 @@ async function start() {
         retryStartup = reloadWebApp;
         let splashClosed = false;
         const closeSplash = () => {
-            if (splashClosed)
+            if (splashClosed || isRuntimeStopped())
                 return;
             splashClosed = true;
             delete document.documentElement.dataset.lumiRenderBoot;

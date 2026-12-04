@@ -8,29 +8,44 @@ public sealed partial class MobileShellViewModel
 {
     private IDisposable? _resumeSave;
     private MobileResumeState? _savedResume;
+    private Dictionary<Guid, string>? _recoveryDrafts;
     private MobileResumePosition? _resumePosition;
     private bool _restoringViewport;
     private int? _resumeTranscriptEnd;
     private bool _resumeStarted;
 
     internal bool KeepsWebAppResume => _store is IMobileResumeStore;
+    internal bool RecoverToChatList { get; init; }
     internal bool HasRestoredTranscriptOffset => _restoringViewport && !_resumeTranscriptEnd.HasValue;
 
     internal void ShowStartupSurface()
     {
         var saved = IsPaired ? (_store as IMobileResumeStore)?.LoadResume(_settings.Token) : null;
-        if (saved is null)
+        _savedResume = saved;
+        _recoveryDrafts = saved?.RecoveryDrafts;
+        if (RecoverToChatList)
+        {
+            // Neither this checkpoint nor the desktop's active chat may select the failed transcript.
+            _canAdoptDesktopActiveChat = false;
+            if (saved is { Draft.Length: > 0 })
+            {
+                _recoveryDrafts = _recoveryDrafts is null ? [] : new(_recoveryDrafts);
+                _recoveryDrafts[saved.ChatId] = saved.Draft;
+            }
+            if (IsPaired && IsSidebarCollapsed)
+                YieldSidebar(collapsed: false);
+            ShowLaunchHome();
+        }
+        else if (saved is null)
         {
             ShowLaunchHome();
         }
         else
         {
-            _savedResume = saved;
             _canAdoptDesktopActiveChat = false;
             Chat.Reset(saved.ChatId, Strings.Get(saved.ChatId == Guid.Empty ? "NewChat" : "Chat"),
                 isLoading: saved.ChatId != Guid.Empty);
             Chat.PromptText = saved.Draft ?? "";
-            Chat.RestoreQueuedEdits(saved.QueuedEdits);
             ChatList.SelectedChatId = saved.ChatId;
             SearchChatList.SelectedChatId = saved.ChatId;
             if (saved.ChatId != Guid.Empty && saved.Position is { EndMessageIndex: > 0, Offset: >= 0 } position
@@ -63,7 +78,21 @@ public sealed partial class MobileShellViewModel
                 _isOpeningAtLaunch = false;
             }
         }
+        Chat.RestoreQueuedEdits(saved?.QueuedEdits);
         _resumeStarted = true;
+        if (RecoverToChatList)
+            SaveResumeState();
+    }
+
+    private string? TakeRecoveryDraft(Guid chatId)
+    {
+        if (_recoveryDrafts is not { } drafts || !drafts.TryGetValue(chatId, out var draft))
+            return null;
+
+        var remaining = new Dictionary<Guid, string>(drafts);
+        remaining.Remove(chatId);
+        _recoveryDrafts = remaining.Count == 0 ? null : remaining;
+        return draft;
     }
 
     internal void RememberTranscriptPosition(double offset, bool isPinnedToBottom)
@@ -112,7 +141,7 @@ public sealed partial class MobileShellViewModel
         var state = new MobileResumeState(
             Page == MobilePage.Search ? MobilePage.Chat : Page, Library.Scope, SettingsSection,
             Page == MobilePage.Search || IsDrawerOpen, Chat.ChatId, Chat.PromptText, _resumePosition,
-            Chat.CaptureQueuedEdits());
+            Chat.CaptureQueuedEdits(), _recoveryDrafts);
         if (state != _savedResume && store.SaveResume(_settings.Token, state))
             _savedResume = state;
     }

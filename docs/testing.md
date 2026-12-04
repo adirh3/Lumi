@@ -523,6 +523,17 @@ release-package certification: this suite tests a headed Debug app, not the
 installer or a signed/trimmed artifact. Android currently has build, protocol,
 and client coverage; there is no claim of Android device/emulator UI coverage.
 PWA checks are publish/JavaScript checks, not a real-browser UI suite.
+
+For changes to rich-reply parsing, open a synthetic chat in the **Release AOT** PWA in both
+the default Android renderer and `?renderer=copy-free`. Include an incomplete card that finishes
+normally and a completed reply containing a malformed card. Check that the surrounding text
+appears and that typing a draft and reopening the chat restores it. A still-visible canvas or a
+passing desktop parser test does not prove the WebAssembly UI survived a parsing error.
+For crash recovery, stop the runtime in an **isolated** browser fixture with a saved draft.
+Retry the same failure twice: neither failure should cause a navigation on its own. **Back to
+chats** must not request the failed transcript, even if the desktop still has it selected;
+choosing the chat explicitly should restore the saved draft without sending it.
+
 Microphone capture, hardware/OS permission prompts, and real-device or packaged
 upgrade testing remain separate coverage gaps. Live model/agent assessments
 are not merge gates and are not used as substitutes for coded assertions.

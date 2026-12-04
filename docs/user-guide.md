@@ -1220,6 +1220,14 @@ This confirmation is read-only: it does not resend the message, and newer draft 
 are preserved. Android uses the managed HTTP transport so stopping a live connection
 does not leave foreground reconnection waiting on a native streaming read.
 
+If the mobile web app stops unexpectedly, the browser shows a recovery screen instead of
+automatically reloading the same chat. **Back to chats** opens the list without loading the
+previous conversation, even if it is still open on the PC. A saved draft comes back when you
+choose its chat, or **New chat** for an unsent first message. **Reload Lumi** retries the screen
+you selected. If the render worker itself failed, either button uses the fallback renderer.
+Neither action unpairs the phone or resends a message. Tapping a notification opens its chat;
+only tapping a suggestion can send it. The last keystrokes before a crash may not have been saved.
+
 To save battery, the phone keeps one quiet connection and only asks for what changed.
 A short app switch (file picker, share sheet, another app for under a minute) keeps
 the live stream if it still responds. Lumi gives the background update and resume check

@@ -1817,6 +1817,11 @@ public sealed partial class MobileShellViewModel :
     /// </summary>
     private void FollowChatListVisibility()
     {
+        // Closing or docking the list can expose the recovered new-chat composer without selecting a row.
+        if (_resumeStarted && IsChatPage && !IsDrawerOverlay && Chat.ChatId == Guid.Empty
+            && Chat.PromptText.Length == 0 && TakeRecoveryDraft(Guid.Empty) is { } draft)
+            Chat.PromptText = draft;
+
         var shown = IsDrawerVisible;
         if (shown == _isChatListShown)
             return;
@@ -2782,6 +2787,7 @@ public sealed partial class MobileShellViewModel :
         _resumeSave?.Dispose();
         _resumeSave = null;
         _savedResume = null;
+        _recoveryDrafts = null;
         _pendingReadStateResults.Clear();
         _adoptedChatSummary = null;
         IsWebAppInstallPromptOpen = false;
@@ -3305,6 +3311,8 @@ public sealed partial class MobileShellViewModel :
         var activation = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
         Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty, restoreBlankDraft: restoreBlankDraft);
+        if (TakeRecoveryDraft(chatId) is { } draft)
+            Chat.PromptText = draft;
 
         // Picking a chat is the drawer's whole purpose, so get out of the way and show it.
         ShowActivatedChat(ownsSubscription: chatId != Guid.Empty);
@@ -3359,6 +3367,8 @@ public sealed partial class MobileShellViewModel :
             {
                 _chatActivationOwnsSubscription = false;
             }
+            // Retry must return to this selection even if its first render fails before the typing debounce.
+            SaveResumeState();
         }
     }
 
@@ -3433,6 +3443,8 @@ public sealed partial class MobileShellViewModel :
 
     private void OnChatRemoved(Guid chatId)
     {
+        if (TakeRecoveryDraft(chatId) is not null)
+            QueueResumeSave();
         // The deleted chat may be in Back history without being the current transcript.
         if (_pageHistory.Count > 0)
         {

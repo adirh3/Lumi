@@ -611,6 +611,7 @@
   <data name="WebOffline" xml:space="preserve"><value>Du bist offline. Verbinde dich mit dem Internet und versuche es erneut.</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi konnte nicht starten: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>Dein Browser zeigt Lumi nicht mehr an. Lade zum Wiederverbinden neu.</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi wurde unerwartet beendet. Kehre zu deinen Chats zurück, ohne diese Ansicht erneut zu öffnen, oder lade sie neu, um es noch einmal zu versuchen.</value></data>
   <data name="MessageText" xml:space="preserve"><value>Nachrichtentext</value></data>
   <data name="TextInput" xml:space="preserve"><value>Texteingabe</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>Web-App wird aktualisiert...</value></data>

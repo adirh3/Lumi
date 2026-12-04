@@ -6,6 +6,7 @@ let recovery;
 let message;
 let host;
 let reloadButton;
+let recoveryHome;
 let reload;
 let errors;
 let bodyChildren;
@@ -62,14 +63,16 @@ beforeEach(async t => {
     splash = element('div');
     splash.classList.add('splash-close');
     splash.querySelector = () => ({ textContent: '' });
-    message = { textContent: '' };
+    message = Object.assign(element('p'), { textContent: '' });
     host = { addEventListener: t.mock.fn() };
     reloadButton = element('button');
+    recoveryHome = Object.assign(element('button'), { hidden: true });
     reload = t.mock.fn();
     const elements = {
         out: host,
         'lumi-recovery': recovery,
         'lumi-recovery-message': message,
+        'lumi-recovery-home': recoveryHome,
         'lumi-reload': reloadButton
     };
     const document = {
@@ -198,6 +201,21 @@ test('runtime errors remain visible independently of the renderer-hidden startup
     browserHost.showBrowserRecovery('Lumi could not start: <unexpected response>');
     assert.equal(recovery.hidden, false);
     assert.equal(message.textContent, 'Lumi could not start: <unexpected response>');
+    assert.equal(reload.mock.callCount(), 0);
+});
+
+test('a stopped runtime supersedes pending graphics recovery and leaves the chat list action in focus', () => {
+    document.hidden = true;
+    browserHost.configureBrowserRecovery();
+    loseContext();
+    browserHost.showRuntimeRecovery();
+    browserHost.showRuntimeRecovery();
+    document.hidden = false;
+    document.dispatch('visibilitychange');
+    loseContext();
+    assert.equal(recovery.showModal.mock.callCount(), 1);
+    assert.equal(recoveryHome.hidden, false);
+    assert.equal(document.activeElement, recoveryHome);
     assert.equal(reload.mock.callCount(), 0);
 });
 
