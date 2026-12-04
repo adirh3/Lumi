@@ -244,8 +244,10 @@ public sealed class ChatTagsPaginationTests
         }, default);
     }
 
-    [Fact]
-    public async Task ManageChatsEdit_PreservesLoadedChatPage()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManageChatsEdit_PreservesLoadedChatPage(bool moveToProject)
     {
         using var session = HeadlessTestSession.Start();
         var now = DateTimeOffset.Now;
@@ -257,6 +259,7 @@ public sealed class ChatTagsPaginationTests
             })
             .ToArray();
         var tag = new ChatTag { Name = "Priority" };
+        var project = new Project { Name = "Planning" };
         var store = new DataStore(new AppData
         {
             Settings = new UserSettings
@@ -265,7 +268,8 @@ public sealed class ChatTagsPaginationTests
                 EnableMemoryAutoSave = false
             },
             Chats = [.. chats],
-            ChatTags = [tag]
+            ChatTags = [tag],
+            Projects = [project]
         });
 
         await session.Dispatch(async () =>
@@ -289,13 +293,15 @@ public sealed class ChatTagsPaginationTests
             var result = await orchestration.ManageChatsAsync(
                 "edit",
                 identifier: chats[^1].Id.ToString(),
-                tag: tag.Name);
+                tag: tag.Name,
+                project: moveToProject ? project.Name : null);
             Dispatcher.UIThread.RunJobs();
 
             Assert.Contains("tag: \"Priority\"", result);
             Assert.Equal(75, main.ChatGroups.Sum(group => group.Chats.Count));
             Assert.False(main.HasMoreChats);
             Assert.Equal(tag.Id, chats[^1].TagId);
+            Assert.Equal(moveToProject ? project.Name : null, chats[^1].ProjectBadgeText);
         }, default);
     }
 }

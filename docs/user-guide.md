@@ -999,7 +999,8 @@ or exact title and does not switch the chat you're viewing.
 - `status` shows live blocking questions and their IDs. `answer` uses that ID to submit text or
   listed choices on your behalf. It doesn't submit forms or grant tool approvals.
 - `edit` moves an existing chat with `project` (ID or exact name), or removes it from its project
-  with `clearProject: true`. It keeps the same chat and conversation.
+  with `clearProject: true`. It keeps the same chat and conversation, and updates the sidebar
+  without resetting the pages you've already loaded.
 
 ### Edit an earlier message
 

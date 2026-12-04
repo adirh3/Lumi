@@ -1813,9 +1813,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Fired when the orchestration service creates a managed chat or a managed run starts/finishes.
-    /// Refreshes the sidebar chat list, wires running-state subscriptions for any new chats, and
-    /// recomputes project running indicators so orchestrated work is visible in the UI.
+    /// Refreshes sidebar rows and project state after managed chat changes without resetting pagination.
     /// </summary>
     private void OnOrchestrationChatsChanged()
     {
@@ -1823,8 +1821,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_isDisposed)
                 return;
-            SubscribeChatRunningState();
-            RefreshChatList();
+            RefreshLoadedChatList();
             ProjectsVM.RefreshSelectedProjectChats();
             RefreshProjectRunningState();
         });
@@ -1873,8 +1870,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void RefreshChatList()
     {
-        SubscribeChatRunningState();
         _chatLoadLimit = ChatPageSize;
+        RefreshLoadedChatList();
+    }
+
+    private void RefreshLoadedChatList()
+    {
+        SubscribeChatRunningState();
         RebuildChatGroups();
         RefreshUnreadState();
     }
