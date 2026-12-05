@@ -23,8 +23,11 @@ beforeEach(async t => {
     const element = tagName => {
         const listeners = new Map();
         const classes = new Set();
+        let value = '';
         return {
-            tagName: tagName.toUpperCase(), style: {}, value: '', disabled: false, open: false,
+            tagName: tagName.toUpperCase(), style: {}, disabled: false, open: false,
+            get value() { return value; },
+            set value(text) { value = this.tagName === 'TEXTAREA' ? text.replace(/\r\n?/g, '\n') : text; },
             classList: {
                 add: (...names) => names.forEach(n => classes.add(n)),
                 remove: (...names) => names.forEach(n => classes.delete(n)),
@@ -246,6 +249,34 @@ test('multiline fields that do not forward Enter leave rapid typing and newlines
     input.dispatch('keydown', { key: 'Enter', preventDefault: prevented });
     assert.equal(keyed.mock.callCount(), 0);
     assert.equal(prevented.mock.callCount(), 0);
+});
+
+test('resizing a multiline edit from Windows preserves selection and does not report a false edit', t => {
+    const changed = t.mock.fn();
+    browserHost.configureNativeTextInputs(changed);
+    const text = 'First line\r\nSecond line\r\nThird line';
+    function show(height) {
+        browserHost.showNativeTextInput(1, 0, 0, 200, height, 0, 0, 200, height,
+            text, '', true, 0, 'text', 'enter', false, false, false,
+            true, 'Inter', 16, 400, 'normal', 24, 0, 4, 4, 4, 4, 'start', 'ltr', false);
+    }
+    show(140);
+    const input = bodyChildren.find(item => item.tagName === 'TEXTAREA');
+    input.focus();
+    input.setSelectionRange(11, 24);
+    show(80);
+    assert.deepEqual([input.selectionStart, input.selectionEnd], [11, 24]);
+    assert.equal(browserHost.getNativeTextInputCaretIndex(1), 12);
+    input.blur();
+    assert.equal(changed.mock.callCount(), 0);
+
+    browserHost.selectNativeTextInput(1, 12, 26);
+    assert.deepEqual([input.selectionStart, input.selectionEnd], [11, 24]);
+    input.value = input.value.slice(0, 11) + 'replacement';
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatch('input');
+    assert.deepEqual(changed.mock.calls[0].arguments, [1, input.value, input.value.length, 1]);
+    assert.equal(browserHost.getNativeTextInputCaretIndex(1), input.value.length);
 });
 
 test('composer forwards Enter but leaves Shift+Enter and IME composition to the browser', t => {

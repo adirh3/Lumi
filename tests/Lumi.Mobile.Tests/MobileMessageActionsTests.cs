@@ -280,6 +280,49 @@ public sealed class MobileMessageActionsTests
             Assert.False(shell.Chat.DismissTopmostSheet());
         }, language, light);
 
+    private static readonly string LongMessage = string.Join("\n\n", Enumerable.Range(1, 16)
+        .Select(i => $"Paragraph {i}: a long message needs room to scroll and to be edited."));
+
+    [Theory]
+    [InlineData(412, 800, "en", 262, false)]
+    [InlineData(884, 800, "he", 300, false)]
+    [InlineData(852, 393, "en", 145, false)]
+    [InlineData(852, 393, "he", 145, true)]
+    public Task LongMessageEditorFitsAboveTheKeyboardAndKeepsItsActionsReachable(
+        double width, double height, string language, double keyboardTop, bool hostResizesViewport) =>
+        RunUiAsync(width, async (shell, view, window) =>
+        {
+            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            await SettleAsync(window);
+            Tap(window, Named<Button>(view, "EditMessageButton"));
+            await SettleAsync(window);
+
+            if (hostResizesViewport)
+                window.Height = keyboardTop;
+            view.ApplyPlatformInsets(new Thickness(0, 36, 0, 20), hostResizesViewport ? 0 : height - keyboardTop);
+            await SettleAsync(window);
+
+            var editor = Named<TextBox>(view, "MessageEditTextBox");
+            Assert.Equal(LongMessage, editor.Text);
+            var placement = NativeTextInputOverlay.GetVisiblePlacement(editor, window);
+            Assert.NotNull(placement);
+            Assert.Equal(placement.Value.Bounds, placement.Value.ClipBounds);
+            Assert.True(placement.Value.Bounds.Height >= (hostResizesViewport ? 30 : 48),
+                $"Editor bounds: {placement.Value.Bounds}");
+            Assert.True(placement.Value.Bounds.Bottom <= keyboardTop, $"Editor bounds: {placement.Value.Bounds}");
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height,
+                $"Editor: {editor.Bounds}, scroll bounds: {scroll.Bounds}, extent: {scroll.Extent}, viewport: {scroll.Viewport}");
+            var save = Named<Button>(view, "SaveMessageEditButton");
+            var saveBounds = ScreenRect(save, window);
+            Assert.True(saveBounds.Bottom <= keyboardTop && saveBounds.Height >= 48, $"Save bounds: {saveBounds}");
+            Assert.True(saveBounds.Top > placement.Value.Bounds.Bottom,
+                $"Save bounds: {saveBounds}; editor bounds: {placement.Value.Bounds}");
+            AssertButtonHit(window, save);
+            Tap(window, Named<Button>(view, "CancelMessageEditButton"));
+            Assert.False(shell.Chat.IsMessageEditorOpen);
+        }, language, userText: LongMessage, height: height);
+
     [Theory]
     [InlineData(412, "en")]
     [InlineData(884, "he")]
@@ -566,7 +609,8 @@ public sealed class MobileMessageActionsTests
     };
 
     private static async Task RunUiAsync(double width, Func<MobileShellViewModel, MobileShellView, Window, Task> test,
-        string language = "en", bool light = false, bool rendered = false)
+        string language = "en", bool light = false, bool rendered = false, string userText = "Original user message",
+        double height = 800)
     {
         // A rendered session draws with Skia, so geometry (such as the dim around a lit message) is real.
         using var session = HeadlessMobileSession.Start(rendered ? typeof(MobileMotionRenderApp) : null);
@@ -586,12 +630,12 @@ public sealed class MobileMessageActionsTests
             await shell.Client.HelloAsync(server.BaseUrl, CancellationToken.None);
             shell.IsPaired = shell.IsConnected = shell.IsHostReady = true;
             shell.Chat.Reset(Guid.NewGuid(), "Message actions");
-            shell.Chat.ApplyTranscript(Transcript(shell.Chat.ChatId));
+            shell.Chat.ApplyTranscript(Transcript(shell.Chat.ChatId, userText));
             shell.IsDrawerOpen = false;
             var view = new MobileShellView { DataContext = shell };
             var window = new Window
             {
-                Width = width, Height = 800, Content = view,
+                Width = width, Height = height, Content = view,
                 RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark
             };
             try
@@ -643,15 +687,21 @@ public sealed class MobileMessageActionsTests
 
     private static void Tap(Window window, Button button)
     {
+        var point = AssertButtonHit(window, button);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Pump(window);
+    }
+
+    private static Point AssertButtonHit(Window window, Button button)
+    {
         var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
         var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
         Assert.True(ReferenceEquals(hit, button) || hit.GetVisualAncestors().Contains(button),
             $"{button.Name} at {point} ({button.Bounds}) is covered by "
             + $"{hit.GetType().Name} {(hit as Control)?.Name}; "
             + $"ancestry: {string.Join(" > ", hit.GetVisualAncestors().OfType<Control>().Select(control => control.Name ?? control.GetType().Name))}");
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Pump(window);
+        return point;
     }
 
     private sealed class RecordingSelectionPresenter : ITextSelectionPresenter

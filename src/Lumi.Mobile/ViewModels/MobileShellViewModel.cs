@@ -2095,6 +2095,8 @@ public sealed partial class MobileShellViewModel :
         NotifyFilePreviewLayoutChanged();
         SyncChatHiddenByPreview();
         OnPropertyChanged(nameof(SafeAreaSheetMargin));
+        OnPropertyChanged(nameof(IsMessageEditCompact));
+        OnPropertyChanged(nameof(MessageEditSheetMargin));
         NotifyNavigationLayoutChanged();
         NotifySettingsSectionChanged();
         OnPropertyChanged(nameof(HingeGapWidth));
@@ -2229,6 +2231,20 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
+    public bool IsMessageEditCompact =>
+        UsableContentHeight > 0 && UsableContentHeight - SafeArea.Top - SafeArea.Bottom < 230;
+
+    public Thickness MessageEditSheetMargin
+    {
+        get
+        {
+            var margin = SafeAreaSheetMargin;
+            return IsMessageEditCompact
+                ? new Thickness(margin.Left, SafeArea.Top, margin.Right, SafeArea.Bottom)
+                : margin;
+        }
+    }
+
     /// <summary>Keep the picker over its navigation pane, including on a physical book hinge.</summary>
     public Thickness ProjectPickerSheetMargin
     {
@@ -2275,6 +2291,8 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(SafeAreaBottom));
         OnPropertyChanged(nameof(SafeAreaSides));
         OnPropertyChanged(nameof(SafeAreaSheetMargin));
+        OnPropertyChanged(nameof(IsMessageEditCompact));
+        OnPropertyChanged(nameof(MessageEditSheetMargin));
         OnPropertyChanged(nameof(ProjectPickerSheetMargin));
         NotifyIslandsChanged();
     }

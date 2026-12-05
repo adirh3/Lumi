@@ -1161,8 +1161,9 @@ around the pressed message and a compact menu floats beside it; touch anywhere e
 or press Back to close it. **Edit** opens an editor sheet and keeps your current
 composer draft and attachments untouched: change the message, then choose **Save and
 resend** to replace it and the messages after it, or **Cancel** to leave the
-conversation unchanged. Editing needs an updated desktop host and is unavailable for
-text truncated on the phone.
+conversation unchanged. The editor scrolls long messages within the space above the
+keyboard, keeping both actions in view. Editing needs an updated desktop host and is
+unavailable for text truncated on the phone.
 **Select text** opens Android's native selection handles and copy toolbar; the
 desktop simulator has a read-only selection sheet. Ordinary touch scrolling never
 starts text selection.

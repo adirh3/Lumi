@@ -77,7 +77,7 @@ body {
   user-select: text;
 }
 
-.lumi-native-text-input-overlay.focused {
+.lumi-native-text-input-overlay:is(.focused, .draw-unfocused-text) {
   opacity: 1;
   color: #18181c;
   caret-color: #18181c;
@@ -90,7 +90,7 @@ body {
   -webkit-text-fill-color: #7e7e8e;
 }
 
-.lumi-native-text-input-overlay.focused.dark {
+.lumi-native-text-input-overlay:is(.focused, .draw-unfocused-text).dark {
   color: #f2f2f7;
   caret-color: #f2f2f7;
   -webkit-text-fill-color: #f2f2f7;

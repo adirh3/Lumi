@@ -243,7 +243,12 @@
     <Setter Property="Opacity" Value="1" />
   </Style>
 
-  <Style Selector="TextBox.native-input-overlay.native-input-focused /template/ TextPresenter#PART_TextPresenter">
+  <Style Selector="TextBox#MessageEditTextBox:not(.native-input-overlay)">
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+  </Style>
+
+  <Style Selector="TextBox.native-input-overlay.native-input-focused /template/ TextPresenter#PART_TextPresenter,
+                   TextBox.native-input-overlay.native-input-text /template/ TextPresenter#PART_TextPresenter">
     <Setter Property="Opacity" Value="0" />
   </Style>
 

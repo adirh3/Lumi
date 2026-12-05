@@ -369,6 +369,8 @@ function trackNativeEdit(id, delivery) {
     });
 }
 
+const textareaValue = value => value.replace(/\r\n?/g, '\n');
+
 function publishNativeTextInput(id, input) {
     if (browserRecoveryActive || !nativeTextInputChanged)
         return;
@@ -376,6 +378,7 @@ function publishNativeTextInput(id, input) {
     if (state.value === input.value)
         return;
     state.value = input.value;
+    state.crlfText = '';
     const delivery = nativeTextInputChanged(
         id,
         input.value,
@@ -386,9 +389,10 @@ function publishNativeTextInput(id, input) {
 
 export function canCompleteNativePrompt(id, draft) {
     const input = nativeTextInputs.get(id);
+    const value = input?.tagName === 'TEXTAREA' ? textareaValue(draft) : draft;
     return !!input && !browserRecoveryActive && document.activeElement === input
-        && !composingNativeTextInputs.has(id) && input.value === draft
-        && input.selectionStart === draft.length && input.selectionEnd === draft.length;
+        && !composingNativeTextInputs.has(id) && input.value === value
+        && input.selectionStart === value.length && input.selectionEnd === value.length;
 }
 
 function publishCompletionEligibility(id, input) {
@@ -486,7 +490,7 @@ export function configureNativeTextInputs(onChanged, onKeyPressed, onFocusChange
 
 function createNativeTextInput(id, multiline, browserRevision) {
     const input = document.createElement(multiline ? 'textarea' : 'input');
-    const state = { value: '', revision: browserRevision, forwardEnterKey: false, completionReady: false };
+    const state = { value: '', crlfText: '', revision: browserRevision, forwardEnterKey: false, completionReady: false };
     nativeEditState.set(input, state);
     input.className = 'lumi-native-text-input-overlay';
     if (!multiline)
@@ -615,7 +619,9 @@ export function showNativeTextInput(
     direction,
     dark,
     browserRevision = 0,
-    forwardEnterKey = false) {
+    forwardEnterKey = false,
+    drawUnfocusedText = false,
+    accessibleName = '') {
     if (browserRecoveryActive)
         return;
     let input = nativeTextInputs.get(id);
@@ -660,20 +666,26 @@ export function showNativeTextInput(
     input.style.textAlign = textAlignment || 'start';
     input.dir = direction || 'ltr';
     input.classList.toggle('dark', dark);
+    input.classList.toggle('draw-unfocused-text', drawUnfocusedText);
     if (!multiline)
         input.type = sensitive ? 'password' : 'text';
-    input.setAttribute('aria-label', placeholder || uiText('TextInput', 'Text input'));
+    input.setAttribute('aria-label', accessibleName || placeholder || uiText('TextInput', 'Text input'));
 
     // Layout can carry older text. A managed change made after seeing this edit (e.g. Send
     // clearing the field) must still be applied, even if its acknowledgement is in flight.
     const state = nativeEditState.get(input);
     state.forwardEnterKey = forwardEnterKey;
-    if (!composingNativeTextInputs.has(id) && browserRevision >= state.revision && input.value !== value) {
-        const caret = input.selectionStart ?? value.length;
-        state.value = value;
-        input.value = value;
-        const clamped = Math.min(caret, value.length);
-        input.setSelectionRange(clamped, clamped);
+    if (!composingNativeTextInputs.has(id) && browserRevision >= state.revision) {
+        const text = multiline ? textareaValue(value) : value;
+        // A textarea exposes CRLF as LF. Keep the original only to translate managed caret offsets.
+        state.crlfText = multiline && value.includes('\r\n') ? value : '';
+        if (input.value !== text) {
+            const caret = input.selectionStart ?? text.length;
+            state.value = text;
+            input.value = text;
+            const clamped = Math.min(caret, text.length);
+            input.setSelectionRange(clamped, clamped);
+        }
     }
 }
 
@@ -705,7 +717,14 @@ export function destroyNativeTextInput(id) {
 }
 
 export function getNativeTextInputCaretIndex(id) {
-    return nativeTextInputs.get(id)?.selectionStart ?? 0;
+    const input = nativeTextInputs.get(id);
+    let index = input?.selectionStart ?? 0;
+    const crlfText = input && nativeEditState.get(input).crlfText;
+    if (crlfText) {
+        for (let i = crlfText.indexOf('\r\n'); i >= 0 && i < index; i = crlfText.indexOf('\r\n', i + 2))
+            index++;
+    }
+    return index;
 }
 
 export function focusNativeTextInput(id, caretIndex) {
@@ -725,6 +744,11 @@ export function selectNativeTextInput(id, start, end) {
     }
     activeNativeTextInputId = id;
     input.focus({ preventScroll: true });
+    const crlfText = nativeEditState.get(input).crlfText;
+    if (crlfText) {
+        start = textareaValue(crlfText.slice(0, Math.max(0, start))).length;
+        end = textareaValue(crlfText.slice(0, Math.max(0, end))).length;
+    }
     const from = Math.max(0, Math.min(start, input.value.length));
     const to = Math.max(from, Math.min(end, input.value.length));
     input.setSelectionRange(from, to);

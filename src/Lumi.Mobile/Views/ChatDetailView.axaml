@@ -371,6 +371,36 @@
     <Style Selector="sc|StrataBottomSheet ScrollViewer.sheet-scroll">
       <Setter Property="MaxHeight" Value="560" />
     </Style>
+    <!-- In a short viewport, keep the warning by the buttons instead of taking height from the editor. -->
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact /template/ Border#PART_Handle">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet Grid#MessageEditPanel">
+      <Setter Property="Margin" Value="{DynamicResource Mobile.Sheet.ContentMargin}" />
+      <Setter Property="RowSpacing" Value="12" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact Grid#MessageEditPanel">
+      <Setter Property="Margin" Value="16,0,16,4" />
+      <Setter Property="RowSpacing" Value="4" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact TextBox#MessageEditTextBox">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="12,4" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet DockPanel#MessageEditActions">
+      <Setter Property="DockPanel.Dock" Value="Top" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact DockPanel#MessageEditActions">
+      <Setter Property="DockPanel.Dock" Value="Right" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact ScrollViewer#MessageEditStatus">
+      <Setter Property="MaxHeight" Value="48" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+    </Style>
     <Style Selector="sc|StrataBottomSheet.side-panel ScrollViewer.plan-scroll,
                      sc|StrataBottomSheet.side-panel ScrollViewer.sheet-scroll">
       <Setter Property="MaxHeight" Value="Infinity" />
@@ -4175,34 +4205,46 @@
 
     <!-- Editing a message the menu's Edit opened: dismissing it ends the message's actions. -->
     <sc:StrataBottomSheet x:Name="MessageEditSheet" Classes="safe-area"
+                          Classes.compact="{Binding IsMessageEditCompact}"
                           IsVisible="{Binding $self.IsPresented}"
                           IsOpen="{Binding Chat.IsMessageEditorOpen, Mode=TwoWay}"
-                          SheetMargin="{Binding SafeAreaSheetMargin}"
+                          SheetMargin="{Binding MessageEditSheetMargin}"
                           Title="{loc:Str EditMessage}"
                           Description="{loc:Str MessageEditWarning}">
       <Border Padding="{Binding SafeAreaSides}">
-        <StackPanel x:Name="MessageEditPanel" Margin="{DynamicResource Mobile.Sheet.ContentMargin}" Spacing="16">
-          <TextBox x:Name="MessageEditTextBox" Classes="mobile"
+        <Grid x:Name="MessageEditPanel" RowDefinitions="*,Auto">
+          <TextBox x:Name="MessageEditTextBox" Classes="mobile native-input-text"
                    Text="{Binding Chat.EditedMessageText, Mode=TwoWay}"
                    IsEnabled="{Binding !Chat.IsSavingMessageEdit}"
                    AutomationProperties.Name="{loc:Str EditMessage}"
                    AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
-                   MinHeight="120" MaxHeight="280"
-                   MaxLength="{x:Static proto:RemoteProtocol.MobileUserTextLimit}"
-                   ScrollViewer.VerticalScrollBarVisibility="Auto" />
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-            <Button x:Name="CancelMessageEditButton" Classes="touch subtle"
-                    Content="{loc:Str Cancel}" Command="{Binding Chat.CancelMessageEditCommand}" />
-            <Button x:Name="SaveMessageEditButton" Grid.Column="1" Classes="touch accent"
-                    Command="{Binding Chat.SaveMessageEditCommand}">
-              <TextBlock Text="{loc:Str SaveAndResend}" TextWrapping="Wrap" TextAlignment="Center" />
-            </Button>
-          </Grid>
-          <TextBlock Text="{Binding Chat.MessageActionError}" TextWrapping="Wrap"
-                     IsVisible="{Binding Chat.MessageActionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                     FontSize="{DynamicResource Font.SizeMeta}"
-                     Foreground="{DynamicResource Brush.DangerDefault}" />
-        </StackPanel>
+                   MaxHeight="280"
+                   MaxLength="{x:Static proto:RemoteProtocol.MobileUserTextLimit}" />
+          <DockPanel Grid.Row="1">
+            <DockPanel x:Name="MessageEditActions">
+              <Button x:Name="CancelMessageEditButton" DockPanel.Dock="Left" Margin="0,0,8,0" Classes="touch subtle"
+                      Content="{loc:Str Cancel}" Command="{Binding Chat.CancelMessageEditCommand}" />
+              <Button x:Name="SaveMessageEditButton" Classes="touch accent"
+                      AutomationProperties.HelpText="{loc:Str MessageEditWarning}"
+                      Command="{Binding Chat.SaveMessageEditCommand}">
+                <TextBlock Text="{loc:Str SaveAndResend}" TextWrapping="Wrap" TextAlignment="Center" />
+              </Button>
+            </DockPanel>
+            <ScrollViewer x:Name="MessageEditStatus" HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Hidden">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding Chat.MessageActionError}" TextWrapping="Wrap"
+                           IsVisible="{Binding Chat.MessageActionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           Margin="0,4,0,0" FontSize="{DynamicResource Font.SizeMeta}"
+                           Foreground="{DynamicResource Brush.DangerDefault}" />
+                <TextBlock Text="{loc:Str MessageEditWarning}" TextWrapping="Wrap"
+                           IsVisible="{Binding IsMessageEditCompact}"
+                           FontSize="{DynamicResource Font.SizeMeta}"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Grid>
       </Border>
     </sc:StrataBottomSheet>
 

@@ -340,7 +340,9 @@ internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputO
                 options.Direction,
                 options.IsDark,
                 BrowserRevision,
-                options.ForwardEnterKey);
+                options.ForwardEnterKey,
+                options.DrawUnfocusedText,
+                options.AccessibleName);
         }
 
         public void Hide()
@@ -723,7 +725,9 @@ internal static partial class BrowserInterop
         string direction,
         bool dark,
         int browserRevision,
-        bool forwardEnterKey);
+        bool forwardEnterKey,
+        bool drawUnfocusedText,
+        string accessibleName);
 
     [JSImport("hideNativeTextInput", "./browserHost.js")]
     internal static partial void HideNativeTextInput(int id);

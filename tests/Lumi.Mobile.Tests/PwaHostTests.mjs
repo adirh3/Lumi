@@ -281,12 +281,22 @@ function viewportHost({
         },
         body: { appendChild: input => inputs.push(input) },
         getElementById: () => out,
-        createElement: tag => eventTarget({
-            tagName: tag.toUpperCase(), style: {}, value: '',
-            classList: { add() {}, remove() {}, toggle() {} },
-            setAttribute() {},
-            setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
-        })
+        createElement: tag => {
+            const classes = new Set();
+            const attributes = new Map();
+            return eventTarget({
+                tagName: tag.toUpperCase(), style: {}, value: '',
+                classList: {
+                    add: name => classes.add(name),
+                    remove: name => classes.delete(name),
+                    toggle: (name, add) => add ? classes.add(name) : classes.delete(name),
+                    contains: name => classes.has(name)
+                },
+                setAttribute: (name, value) => attributes.set(name, value),
+                getAttribute: name => attributes.get(name),
+                setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+            });
+        }
     });
     const window = eventTarget({
         visualViewport: viewport,
@@ -473,6 +483,25 @@ test('native editors prevent Safari focus zoom while preserving larger typograph
     }
     assert.equal(app.inputs.length, 1);
     assert.ok(!/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/i.test(source('index.html')));
+});
+
+test('the long message editor owns its visible text even before focus', () => {
+    const app = viewportHost();
+    const value = 'A long paragraph.\n\n'.repeat(20);
+    const args = [
+        1, 20, 90, 350, 120, 20, 90, 350, 120, value, '', true, 5000,
+        'text', 'enter', false, true, true, true,
+        'Inter', 16, 400, 'normal', 20, 0, 12, 14, 12, 14, 'left', 'ltr', false, 0, false
+    ];
+    app.context.showNativeTextInput(...args, true, 'Edit message');
+    const [input] = app.inputs;
+    assert.equal(input.value, value);
+    assert.equal(input.getAttribute('aria-label'), 'Edit message');
+    assert.ok(input.classList.contains('draw-unfocused-text'));
+    assert.ok(!input.classList.contains('focused'));
+
+    app.context.showNativeTextInput(2, ...args.slice(1));
+    assert.ok(!app.inputs[1].classList.contains('draw-unfocused-text'));
 });
 
 test('canceling the native file picker resolves its wait and allows another selection', async () => {

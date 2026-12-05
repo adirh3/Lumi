@@ -214,7 +214,9 @@ internal readonly record struct NativeTextInputOverlayOptions(
     string TextAlignment,
     string Direction,
     bool IsDark,
-    bool ForwardEnterKey);
+    bool ForwardEnterKey,
+    bool DrawUnfocusedText,
+    string AccessibleName);
 
 internal interface INativeTextInputOverlaySession : IDisposable
 {
