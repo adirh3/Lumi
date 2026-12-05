@@ -1005,7 +1005,7 @@ public sealed partial class BrowserService : IAsyncDisposable
     {
         await EnsureInitializedAsync();
         var dy = direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? -pixels : pixels;
-        await InvokeOnUiThreadAsync(() => _webView!.ExecuteScriptAsync($"window.scrollBy(0, {dy})"));
+        await CallPageAsync(() => _webView!.ExecuteScriptAsync($"window.scrollBy(0, {dy})"));
         return $"Scrolled {direction} by {pixels}px";
     }
 
@@ -1051,6 +1051,8 @@ public sealed partial class BrowserService : IAsyncDisposable
     private async Task<string> ObservePageCoreAsync(bool diagnostics = false)
     {
         var readiness = await WaitForDocumentReadyAsync();
+        if (readiness.PageUnresponsive)
+            return readiness.ToDisplayText();
         var snapshotTimer = Stopwatch.StartNew();
         var snapshot = (await RunDomActionAsync("look")).ToDisplayText();
         var text = readiness.Succeeded ? snapshot :
@@ -1115,8 +1117,9 @@ public sealed partial class BrowserService : IAsyncDisposable
 
         var outcome = await ExecuteActionAsync(new(act, target, value));
         var result = $"Tab: {TabId}\n" + outcome.ToDisplayText(diagnostics);
+        // A page that just failed to answer (or an expired wait) should not wait out a fresh observation.
         if (!outcome.Succeeded)
-            return result + (quiet ? "" : "\n\n" + await ObservePageCoreAsync(diagnostics));
+            return result + (quiet || outcome.ShouldSkipObservation ? "" : "\n\n" + await ObservePageCoreAsync(diagnostics));
 
         if (autoLook)
         {
@@ -1179,22 +1182,23 @@ public sealed partial class BrowserService : IAsyncDisposable
     {
         if (_tabOwner is null)
             return await CaptureActiveTab().UploadFileAsync(target, filesValue);
-        return await RunOperationAsync(() => UploadFileCoreAsync(target, filesValue));
+        return await RunOperationAsync(async () => (await UploadFileCoreAsync(target, filesValue)).ToDisplayText());
     }
 
-    private async Task<string> UploadFileCoreAsync(string? target, string? filesValue)
+    private async Task<BrowserActionResult> UploadFileCoreAsync(string? target, string? filesValue)
     {
         var rawPaths = ParseFilePaths(filesValue);
         if (rawPaths.Count == 0)
-            return "Error: upload needs file path(s) in the value parameter (absolute paths; a JSON array for multiple files, or a single path)";
+            return BrowserActionResult.Failure("upload needs file path(s) in the value parameter (absolute paths; a JSON array for multiple files, or a single path)");
 
         var paths = ValidateUploadPaths(rawPaths, out var policyError);
         if (policyError is not null)
-            return policyError;
+            return BrowserActionResult.FromLegacy(policyError);
 
         await EnsureInitializedAsync();
         await WaitForActionLockAsync();
         string? objectId = null;
+        var pageUnresponsive = false;
         try
         {
             // 1. Resolve the file input by value first so we can detect ambiguity / capability issues
@@ -1204,12 +1208,17 @@ public sealed partial class BrowserService : IAsyncDisposable
             string metaJson;
             try
             {
-                metaJson = await InvokeOnUiThreadAsync(() =>
+                metaJson = await CallPageAsync(() =>
                     _webView!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", metaParams));
+            }
+            catch (BrowserPageUnresponsiveException ex)
+            {
+                pageUnresponsive = true;
+                return BrowserActionResult.FromException(ex);
             }
             catch (Exception ex)
             {
-                return $"Error: could not evaluate page to find the file input — {ex.Message}";
+                return BrowserActionResult.Failure($"could not evaluate page to find the file input — {ex.Message}");
             }
 
             string status;
@@ -1221,7 +1230,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                 using var doc = JsonDocument.Parse(metaJson);
                 var root = doc.RootElement;
                 if (root.TryGetProperty("exceptionDetails", out _))
-                    return "Error: page script error while locating the file input";
+                    return BrowserActionResult.Failure("page script error while locating the file input");
                 var meta = root.GetProperty("result").GetProperty("value");
                 status = meta.TryGetProperty("status", out var st) ? st.GetString() ?? "none" : "none";
                 inputMultiple = meta.TryGetProperty("multiple", out var mu) && mu.ValueKind == JsonValueKind.True;
@@ -1233,22 +1242,22 @@ public sealed partial class BrowserService : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                return $"Error: could not interpret file-input lookup result — {ex.Message}";
+                return BrowserActionResult.Failure($"could not interpret file-input lookup result — {ex.Message}");
             }
 
             if (status == "none")
             {
-                return target is null
-                    ? "Error: no file input (<input type=file>) found on the page. Click the page's upload button first so the input appears, then retry — or pass a CSS selector / button text as the target."
-                    : $"Error: no file input found for target '{target}'. Pass a CSS selector for the <input type=file>, the upload button's visible text, or omit the target if the page has exactly one file input.";
+                return BrowserActionResult.Failure(target is null
+                    ? "no file input (<input type=file>) found on the page. Click the page's upload button first so the input appears, then retry — or pass a CSS selector / button text as the target."
+                    : $"no file input found for target '{target}'. Pass a CSS selector for the <input type=file>, the upload button's visible text, or omit the target if the page has exactly one file input.");
             }
 
             if (status == "ambiguous")
-                return BuildAmbiguityError(candidates, hasCandidates);
+                return BrowserActionResult.FromLegacy(BuildAmbiguityError(candidates, hasCandidates));
 
             // 2. Enforce the input's own capability: a single-file input must not receive many files.
             if (paths.Count > 1 && !inputMultiple)
-                return $"Error: the selected file input does not accept multiple files, but {paths.Count} were provided. Upload a single file, or target an input with the 'multiple' attribute.";
+                return BrowserActionResult.Failure($"the selected file input does not accept multiple files, but {paths.Count} were provided. Upload a single file, or target an input with the 'multiple' attribute.");
 
             // 3. Obtain a CDP remote handle for the resolved input, then set the files on it. No native
             //    dialog is shown; CDP dispatches input/change events so framework components react.
@@ -1257,12 +1266,17 @@ public sealed partial class BrowserService : IAsyncDisposable
             string elemJson;
             try
             {
-                elemJson = await InvokeOnUiThreadAsync(() =>
+                elemJson = await CallPageAsync(() =>
                     _webView!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", elemParams));
+            }
+            catch (BrowserPageUnresponsiveException ex)
+            {
+                pageUnresponsive = true;
+                return BrowserActionResult.FromException(ex);
             }
             catch (Exception ex)
             {
-                return $"Error: could not obtain a handle to the file input — {ex.Message}";
+                return BrowserActionResult.Failure($"could not obtain a handle to the file input — {ex.Message}");
             }
 
             try
@@ -1278,18 +1292,25 @@ public sealed partial class BrowserService : IAsyncDisposable
             }
 
             if (string.IsNullOrEmpty(objectId))
-                return "Error: the file input could not be resolved to a live element (the page may have changed). Re-open the page and retry.";
+                return BrowserActionResult.Failure("the file input could not be resolved to a live element (the page may have changed). Re-open the page and retry.");
 
             var filesJson = string.Join(",", paths.Select(JsonQuote));
             var setParams = "{\"objectId\":" + JsonQuote(objectId) + ",\"files\":[" + filesJson + "]}";
             try
             {
-                await InvokeOnUiThreadAsync(() =>
+                await CallPageAsync(() =>
                     _webView!.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles", setParams));
+            }
+            catch (BrowserPageUnresponsiveException ex)
+            {
+                pageUnresponsive = true;
+                return BrowserActionResult.Failure(
+                    $"Upload outcome is unconfirmed because the file-attachment command may already have been dispatched. {ex.Message}")
+                    with { PageUnresponsive = true };
             }
             catch (Exception ex)
             {
-                return $"Error: failed to set files on the input — {ex.Message}";
+                return BrowserActionResult.Failure($"failed to set files on the input — {ex.Message}");
             }
 
             // 4. Read back what actually got attached for a trustworthy confirmation.
@@ -1299,7 +1320,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                 var fnParams = "{\"objectId\":" + JsonQuote(objectId) +
                     ",\"functionDeclaration\":" + JsonQuote("function(){return Array.from(this.files||[]).map(function(f){return f.name;}).join(', ');}") +
                     ",\"returnByValue\":true}";
-                var fnJson = await InvokeOnUiThreadAsync(() =>
+                var fnJson = await CallPageAsync(() =>
                     _webView!.CallDevToolsProtocolMethodAsync("Runtime.callFunctionOn", fnParams));
                 using var doc = JsonDocument.Parse(fnJson);
                 if (doc.RootElement.TryGetProperty("result", out var r) &&
@@ -1310,22 +1331,30 @@ public sealed partial class BrowserService : IAsyncDisposable
                         attached = names!;
                 }
             }
+            catch (BrowserPageUnresponsiveException ex)
+            {
+                pageUnresponsive = true;
+                return BrowserActionResult.Failure(
+                    $"File attachment was dispatched, but confirmation read-back did not complete; upload outcome is unconfirmed. {ex.Message}")
+                    with { PageUnresponsive = true };
+            }
             catch
             {
                 // confirmation read-back is best-effort
             }
 
-            return $"Uploaded {paths.Count} file(s) to the file input: {attached}";
+            return BrowserActionResult.Success($"Uploaded {paths.Count} file(s) to the file input: {attached}");
         }
         finally
         {
-            // Always release the DevTools remote object so repeated uploads don't leak handles.
-            if (!string.IsNullOrEmpty(objectId))
+            // Always release the DevTools remote object so repeated uploads don't leak handles,
+            // unless the page already stopped answering (cleanup would only wait out another bound).
+            if (!string.IsNullOrEmpty(objectId) && !pageUnresponsive)
             {
                 try
                 {
                     var releaseParams = "{\"objectId\":" + JsonQuote(objectId) + "}";
-                    await InvokeOnUiThreadAsync(() =>
+                    await CallPageAsync(() =>
                         _webView!.CallDevToolsProtocolMethodAsync("Runtime.releaseObject", releaseParams));
                 }
                 catch
@@ -2026,8 +2055,11 @@ public sealed partial class BrowserService : IAsyncDisposable
             return;
         }
 
-        await _initLock.WaitAsync().ConfigureAwait(false);
-        await _actionLock.WaitAsync().ConfigureAwait(false);
+        // Closing must not wait forever behind an operation the page never answers. Page calls are
+        // bounded, but a tab is closed after a short wait even if one is still in flight: it then
+        // fails against the closed controller instead of keeping the tab, and its caller, waiting.
+        var hasInitLock = await _initLock.WaitAsync(DisposeLockTimeout).ConfigureAwait(false);
+        var hasActionLock = await _actionLock.WaitAsync(DisposeLockTimeout).ConfigureAwait(false);
         try
         {
             lock (_parentHwndSync)
@@ -2047,12 +2079,16 @@ public sealed partial class BrowserService : IAsyncDisposable
         }
         finally
         {
-            _actionLock.Release();
-            _initLock.Release();
+            if (hasActionLock)
+                _actionLock.Release();
+            if (hasInitLock)
+                _initLock.Release();
             // Do not dispose these semaphores: late browser/tool calls may already be
             // waiting and need to observe _isDisposed cleanly instead of racing disposal.
         }
     }
+
+    internal static TimeSpan DisposeLockTimeout { get; set; } = TimeSpan.FromSeconds(5);
 }
 
 #endif

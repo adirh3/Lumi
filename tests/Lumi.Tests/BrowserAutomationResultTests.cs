@@ -207,4 +207,72 @@ public sealed class BrowserAutomationResultTests
         Assert.Equal(value, literal.RootElement.GetString());
         Assert.DoesNotContain("</script>", script);
     }
+
+#if WINDOWS
+    [Fact]
+    public async Task UnansweredPageCallFailsAsUnresponsiveTabWithinItsBound()
+    {
+        var neverAnswered = new TaskCompletionSource<string>();
+
+        var error = await Assert.ThrowsAsync<BrowserPageUnresponsiveException>(() =>
+            BrowserService.WithPageResponseTimeout(() => neverAnswered.Task, call => call(), "tab-7", TimeSpan.FromMilliseconds(50)));
+
+        var shown = BrowserActionResult.FromException(error).ToDisplayText();
+        Assert.StartsWith("Error: Tab tab-7 did not answer", shown);
+        Assert.Contains("not retried", shown);
+        Assert.Equal(
+            "Error: The browser operation timed out; any executed action was not retried.",
+            BrowserActionResult.FromException(new TimeoutException()).ToDisplayText());
+        Assert.True(BrowserActionResult.FromException(error).PageUnresponsive);
+        Assert.True(BrowserActionResult.FromException(error).ShouldSkipObservation);
+        Assert.False(BrowserActionResult.FromException(new TimeoutException()).PageUnresponsive);
+    }
+
+    [Fact]
+    public async Task PageCallThatReachesTheUiThreadAfterItsBoundIsNeverStarted()
+    {
+        Func<Task<string>>? queued = null;
+        var started = false;
+
+        await Assert.ThrowsAsync<BrowserPageUnresponsiveException>(() =>
+            BrowserService.WithPageResponseTimeout(
+                () => { started = true; return Task.FromResult("acted"); },
+                call => { queued = call; return new TaskCompletionSource<string>().Task; },
+                "tab-7", TimeSpan.FromMilliseconds(50)));
+
+        await Assert.ThrowsAsync<BrowserPageUnresponsiveException>(queued!);
+        Assert.False(started);
+    }
+
+    [Fact]
+    public async Task UnresponsivePageStopsStepsWithoutAnotherObservation()
+    {
+        var calls = 0;
+        var observations = 0;
+        var output = await BrowserAutomationBatch.ExecuteAsync(
+            """[{"action":"click"},{"action":"click"}]""",
+            _ => { calls++; throw new BrowserPageUnresponsiveException("tab-7", TimeSpan.FromSeconds(15)); },
+            () => { observations++; return Task.FromResult("fresh observation"); });
+        Assert.Equal(1, calls);
+        Assert.Equal(0, observations);
+        Assert.Contains("did not answer", output);
+        Assert.Contains("Unexecuted steps: 2 (click)", output);
+    }
+
+    [Fact]
+    public async Task ExpiredWaitStopsStepsWithoutAnotherObservation()
+    {
+        var observations = 0;
+        var output = await BrowserAutomationBatch.ExecuteAsync(
+            """[{"action":"wait","target":"#never","value":"500"},{"action":"click","target":"#next"}]""",
+            _ => Task.FromResult(
+                BrowserActionResult.Failure("Timeout waiting for a visible, enabled target.")
+                    with { SkipObservation = true }),
+            () => { observations++; return Task.FromResult("fresh observation"); });
+        Assert.Equal(0, observations);
+        Assert.Contains("Timeout waiting for a visible, enabled target.", output);
+        Assert.DoesNotContain("fresh observation", output);
+        Assert.Contains("Unexecuted steps: 2 (click)", output);
+    }
+#endif
 }

@@ -521,6 +521,108 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
+    [SkippableFact]
+    public async Task HungPageFailsBrowserCallsAndClosesInsteadOfStallingTheTab()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var previousPageTimeout = BrowserService.PageResponseTimeout;
+        var previousDisposeTimeout = BrowserService.DisposeLockTimeout;
+        Exception? failure = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await session.RunAsync(async () =>
+        {
+            Window? window = null;
+            BrowserService? browser = null;
+            try
+            {
+                window = new Window { Title = "Lumi isolated hung page test", Width = 800, Height = 600 };
+                window.Show();
+                browser = new BrowserService(Path.Combine(root, "profile"));
+                browser.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
+                browser.SetBounds(0, 0, 780, 560);
+
+                // An explicit wait that expires on a live page returns directly without another observation.
+                Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
+                    "data:text/html," + Uri.EscapeDataString("<html><body><button>ok</button></body></html>")));
+                var expiredWait = await browser.DoAsync("wait", "#never", "400").WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.Contains("Timeout waiting for a visible, enabled target.", expiredWait);
+                Assert.DoesNotContain("Interactive elements", expiredWait);
+
+                // An upload whose page hangs when files are attached reports unconfirmed and skips cleanup/snapshot.
+                var uploadFile = Path.Combine(root, "upload.txt");
+                File.WriteAllText(uploadFile, "x");
+                Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
+                    "data:text/html," + Uri.EscapeDataString(
+                        "<html><body><input type='file' onchange='for(;;){}'></body></html>")));
+                BrowserService.PageResponseTimeout = TimeSpan.FromSeconds(2);
+                var uploadTimer = Stopwatch.StartNew();
+                var uploadResult = await browser.DoAsync("upload", null, uploadFile).WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.Contains("unconfirmed", uploadResult, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("Interactive elements", uploadResult);
+                // Must not stack extra timeouts for Runtime.releaseObject cleanup or automatic observation.
+                Assert.True(uploadTimer.Elapsed < TimeSpan.FromSeconds(5), $"Upload took {uploadTimer.Elapsed}.");
+
+                // The page's main thread is now hung; look fails within its bound repeatedly.
+                for (var attempt = 0; attempt < 2; attempt++)
+                {
+                    var timer = Stopwatch.StartNew();
+                    var look = await browser.LookAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                    Assert.Contains("did not answer within 2 s", look);
+                    Assert.InRange(timer.Elapsed, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(5));
+                }
+
+                // An explicit wait shorter than PageResponseTimeout uses its own remaining budget.
+                BrowserService.PageResponseTimeout = TimeSpan.FromSeconds(15);
+                var waitTimer = Stopwatch.StartNew();
+                var hungWait = await browser.DoAsync("wait", "#never", "1000").WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.Contains("page did not answer before the wait's timeout", hungWait);
+                Assert.DoesNotContain("Interactive elements", hungWait);
+                Assert.True(waitTimer.Elapsed < TimeSpan.FromSeconds(5), $"Wait took {waitTimer.Elapsed}.");
+
+                // Closing the tab does not wait behind a call still waiting for the page.
+                BrowserService.PageResponseTimeout = TimeSpan.FromSeconds(20);
+                BrowserService.DisposeLockTimeout = TimeSpan.FromSeconds(1);
+                var hungTab = browser.Tabs.Single().Id;
+                var pending = browser.LookAsync();
+                await Task.Delay(300);
+                Assert.False(pending.IsCompleted);
+                var closeTimer = Stopwatch.StartNew();
+                var tabs = await browser.ManageTabsAsync("close", hungTab).WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.True(closeTimer.Elapsed < TimeSpan.FromSeconds(10), $"Close took {closeTimer.Elapsed}.");
+                Assert.DoesNotContain(hungTab, tabs);
+                Assert.StartsWith("Tab: ", await pending.WaitAsync(TimeSpan.FromSeconds(30)));
+
+                BrowserService.PageResponseTimeout = previousPageTimeout;
+                Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
+                    "data:text/html," + Uri.EscapeDataString("<html><body><button>fresh</button></body></html>")));
+                Assert.Contains("fresh", await browser.LookAsync());
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                BrowserService.PageResponseTimeout = previousPageTimeout;
+                BrowserService.DisposeLockTimeout = previousDisposeTimeout;
+                if (browser is not null) await browser.DisposeAsync();
+                window?.Close();
+            }
+        }, timeout.Token);
+
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     private async Task VerifyHardwareWebView(BrowserService browser, string phase)
     {
         var webView = browser.WebView ?? throw new InvalidOperationException("No live WebView for the GPU check.");
