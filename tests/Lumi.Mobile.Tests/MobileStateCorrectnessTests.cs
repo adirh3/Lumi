@@ -1698,7 +1698,7 @@ public sealed class MobileStateCorrectnessTests
         const int limit = 1024;
         await using var source = new CountingReadStream(limit + 500);
 
-        var read = await ChatDetailView.ReadBoundedAsync(source, limit);
+        var read = await MobileAttachmentReader.ReadBoundedAsync(source, limit);
         await using var buffer = read.Buffer;
 
         Assert.True(read.IsTooLarge);

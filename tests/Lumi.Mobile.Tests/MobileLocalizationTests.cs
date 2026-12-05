@@ -22,6 +22,49 @@ namespace Lumi.Mobile.Tests;
 public sealed class MobileLocalizationTests
 {
     [Theory]
+    [InlineData("en", "Choose a conversation", FlowDirection.LeftToRight)]
+    [InlineData("he", "בחירת שיחה", FlowDirection.RightToLeft)]
+    public async Task IncomingShareShowsALocalizedChooserAndStagesTheOriginalTextOnlyAfterPicking(
+        string language, string title, FlowDirection direction)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var cultures = new CultureScope();
+            var store = new MemorySettingsStore();
+            store.Settings.Language = language;
+            await using var shell = new MobileShellViewModel(store: store, post: action => action());
+            shell.IsPaired = true;
+            shell.ReceiveShare(new MobileShareRequest("Original shared text", []));
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 360, Height = 780, Content = view };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var drawer = view.FindControl<MobileDrawerView>("DrawerContent")!;
+                var banner = drawer.FindControl<Border>("IncomingShareBanner")!;
+                Assert.True(banner.IsEffectivelyVisible);
+                Assert.Equal(direction, drawer.FlowDirection);
+                var project = drawer.FindControl<Button>("DrawerProjectButton")!;
+                Assert.True(banner.TranslatePoint(default, window)!.Value.Y >=
+                    project.TranslatePoint(new Point(0, project.Bounds.Height), window)!.Value.Y);
+                Assert.Contains(banner.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == title);
+                Assert.Empty(shell.Chat.PromptText);
+                drawer.FindControl<Button>("DrawerNewChatButton")!.Command!.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(banner.IsVisible);
+                Assert.Equal("Original shared text", shell.Chat.PromptText);
+                Assert.False(shell.Chat.SendCommand.IsRunning);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData("en", "Send with Enter", FlowDirection.LeftToRight)]
     [InlineData("he", "שליחה באמצעות Enter", FlowDirection.RightToLeft)]
     [InlineData("ru", "Отправлять по Enter", FlowDirection.LeftToRight)]
