@@ -40,13 +40,19 @@ public sealed record PluginListing(
 }
 
 /// <summary>An installed plugin as the runtime reports it.</summary>
+/// <param name="IsAvailable">
+/// Whether session setup finds the plugin's folder (<see cref="PluginInstallLocator.ResolveRoot"/>), so
+/// chats can get it once it is on. The runtime keeps listing a plugin from a local folder, and turns it
+/// on, after that folder is gone.
+/// </param>
 public sealed record PluginInstallation(
     string Name,
     string Marketplace,
     string? Version,
     bool Enabled,
     string? DirectSourceId,
-    bool IsManaged)
+    bool IsManaged,
+    bool IsAvailable = true)
 {
     public string Spec => string.IsNullOrEmpty(Marketplace) ? Name : $"{Name}@{Marketplace}";
 }
@@ -92,6 +98,7 @@ public sealed class PluginCatalogService
     private readonly GitHubRepoReader _reader;
     private readonly PluginInspector _inspector;
     private readonly MarketplaceDownloads? _downloads;
+    private readonly Func<string> _runtimeHome;
     private readonly ConcurrentDictionary<string, Task<IReadOnlyList<MarketplaceListing>>> _manifests = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _failedRefreshes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Task<PluginContents>> _contents = new(StringComparer.OrdinalIgnoreCase);
@@ -106,17 +113,20 @@ public sealed class PluginCatalogService
     }
 
     /// <param name="downloads">The runtime's marketplace downloads; without them, an add can't be measured or stopped.</param>
+    /// <param name="runtimeHome">The runtime's home, where session setup finds installed plugins.</param>
     internal PluginCatalogService(
         Func<CopilotClient?> client,
         Action pluginsChanged,
         GitHubRepoReader? reader = null,
-        MarketplaceDownloads? downloads = null)
+        MarketplaceDownloads? downloads = null,
+        Func<string>? runtimeHome = null)
     {
         _client = client;
         _pluginsChanged = pluginsChanged;
         _reader = reader ?? new GitHubRepoReader();
         _inspector = new PluginInspector(_reader);
         _downloads = downloads;
+        _runtimeHome = runtimeHome ?? (static () => CopilotService.RuntimeHomeDirectory);
     }
 
     /// <summary>How often an add checks the download's progress.</summary>
@@ -195,15 +205,18 @@ public sealed class PluginCatalogService
     public async Task<IReadOnlyList<PluginInstallation>> ListInstalledAsync(CancellationToken cancellationToken)
     {
         var result = await Client.Rpc.Plugins.ListAsync(cancellationToken).ConfigureAwait(false);
+        var home = _runtimeHome();
+        var locations = PluginInstallLocator.Read(home);
         return (result?.Plugins ?? [])
             .Where(static plugin => plugin.Installed != false && !string.IsNullOrWhiteSpace(plugin.Name))
-            .Select(static plugin => new PluginInstallation(
+            .Select(plugin => new PluginInstallation(
                 plugin.Name,
                 plugin.Marketplace ?? "",
                 plugin.Version,
                 plugin.Enabled,
                 plugin.DirectSourceId,
-                plugin.Managed == true))
+                plugin.Managed == true,
+                PluginInstallLocator.ResolveRoot(locations, home, plugin.Name, plugin.Marketplace, plugin.RootPath) is not null))
             .ToArray();
     }
 
@@ -212,16 +225,20 @@ public sealed class PluginCatalogService
         var result = await Client.Rpc.Plugins.InstallAsync(listing.Spec, null, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
 
-        var installed = (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(plugin => plugin.Name.Equals(listing.Name, StringComparison.OrdinalIgnoreCase)
-                                      && plugin.Marketplace.Equals(listing.Marketplace, StringComparison.OrdinalIgnoreCase));
+        var installed = await FindInstalledAsync(listing.Name, listing.Marketplace, cancellationToken).ConfigureAwait(false);
         return new PluginInstallOutcome(installed, result?.PostInstallMessage, result?.DeprecationWarning);
     }
 
-    public async Task UninstallAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    /// <summary>
+    /// Uninstalls a plugin and returns the runtime's record of it afterwards, or null once it's gone.
+    /// A plugin of a folder added as a marketplace runs from that folder, so it stays listed, turned off,
+    /// until the marketplace is removed.
+    /// </summary>
+    public async Task<PluginInstallation?> UninstallAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
         await Client.Rpc.Plugins.UninstallAsync(plugin.Spec, plugin.DirectSourceId, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PluginUpdateOutcome> UpdateAsync(PluginInstallation plugin, CancellationToken cancellationToken)
@@ -230,6 +247,23 @@ public sealed class PluginCatalogService
         _pluginsChanged();
         return new PluginUpdateOutcome(result?.PreviousVersion, result?.NewVersion);
     }
+
+    /// <summary>
+    /// Turns on a plugin the runtime lists as off (as it lists the plugins of a folder added as a
+    /// marketplace) and returns the runtime's record of it afterwards. The runtime ignores a plugin it
+    /// doesn't know, so only that record says whether the plugin is on.
+    /// </summary>
+    public async Task<PluginInstallation?> EnableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    {
+        await Client.Rpc.Plugins.EnableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
+        _pluginsChanged();
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PluginInstallation?> FindInstalledAsync(string name, string marketplace, CancellationToken cancellationToken)
+        => (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(installed => installed.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                         && installed.Marketplace.Equals(marketplace, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Registers a marketplace (<c>owner/repo</c>, a Git URL or a local folder). The runtime first
@@ -450,6 +484,15 @@ public static class PluginInstallLocator
         var conventional = Path.Combine(runtimeHome, "installed-plugins", marketplace, name);
         return Directory.Exists(conventional) ? conventional : null;
     }
+
+    /// <summary>
+    /// The folder session setup loads a plugin from: where the runtime installed it, else the folder a
+    /// plugin from a local folder runs from (<paramref name="rootPath"/>, the root the runtime reports).
+    /// Null when neither exists, so chats can't get the plugin.
+    /// </summary>
+    public static string? ResolveRoot(
+        IReadOnlyDictionary<string, string> locations, string runtimeHome, string name, string? marketplace, string? rootPath)
+        => Resolve(locations, runtimeHome, name, marketplace) ?? (Directory.Exists(rootPath) ? rootPath : null);
 
     private static string Key(string name, string? marketplace) => $"{name}@{marketplace}";
 }

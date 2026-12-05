@@ -14,6 +14,7 @@ using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
+using Lumi.Services.Discover;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -175,6 +176,123 @@ public sealed class NativeSkillProviderIntegrationTests
             await session.DisposeAsync();
             await client.Rpc.Plugins.UninstallAsync(pluginName, installed.DirectSourceId);
         }
+    }
+
+    [SkippableFact]
+    public async Task PluginsAddedFromAFolder_ReachNewChats_OnceTurnedOn()
+    {
+        using var fake = new LazyMcpRuntimeTests.FakeMcp();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var ct = deadline.Token;
+        var root = Directory.CreateDirectory(Path.Combine(TestProfile.Root, $"folder-plugin-{Guid.NewGuid():N}")).FullName;
+        var runtimeHome = Path.Combine(root, "runtime");
+        // A folder added as a marketplace, with its plugin in a subfolder. Copilot runs the plugin
+        // from here instead of copying it into installed-plugins.
+        var source = Path.Combine(root, "source");
+        var pluginRoot = Path.Combine(source, "plugins", "folder-control");
+        Directory.CreateDirectory(Path.Combine(source, ".github", "plugin"));
+        Directory.CreateDirectory(Path.Combine(pluginRoot, "skills", "folder-skill"));
+        Directory.CreateDirectory(Path.Combine(pluginRoot, "agents"));
+        // folder-missing has no folder, as when a plugin's folder is moved or deleted after it was added.
+        await File.WriteAllTextAsync(Path.Combine(source, ".github", "plugin", "marketplace.json"),
+            """{"name":"lumi-folder-source","owner":{"name":"Lumi tests"},"plugins":[{"name":"folder-control","source":"./plugins/folder-control","version":"1.0.0","description":"Isolated folder plugin."},{"name":"folder-missing","source":"./plugins/folder-missing","version":"1.0.0","description":"Plugin whose folder is gone."}]}""", ct);
+        await File.WriteAllTextAsync(Path.Combine(pluginRoot, "plugin.json"),
+            """{"name":"folder-control","version":"1.0.0","description":"Isolated folder plugin.","mcpServers":"./.mcp.json"}""", ct);
+        await File.WriteAllTextAsync(Path.Combine(pluginRoot, "skills", "folder-skill", "SKILL.md"),
+            "---\nname: folder-skill\ndescription: Isolated folder plugin skill.\n---\n\nFOLDER_SKILL_BODY", ct);
+        await File.WriteAllTextAsync(Path.Combine(pluginRoot, "agents", "folder-agent.agent.md"),
+            "---\nname: folder-agent\ndescription: Isolated folder plugin agent.\n---\n\nFolder agent.", ct);
+        var echo = fake.Definition(lazy: false).Config;
+        await File.WriteAllTextAsync(Path.Combine(pluginRoot, ".mcp.json"), JsonSerializer.Serialize(new
+        {
+            mcpServers = new Dictionary<string, object>
+            {
+                ["folder-tools"] = new
+                {
+                    type = "stdio",
+                    command = echo.Command,
+                    args = echo.Args,
+                    cwd = echo.WorkingDirectory,
+                    env = echo.Env,
+                    tools = new[] { "*" },
+                }
+            }
+        }), ct);
+        var runtime = RuntimeConnection.ForSpawnedStdio(TestCopilot.BundledRuntimePath);
+        runtime.BaseDirectory = runtimeHome;
+        runtime.WorkingDirectory = root;
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent,
+            Runtime = runtime,
+            GitHub = new ClientGitHubOptions { UseLoggedInUser = false },
+            Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error },
+        });
+        await client.StartAsync(ct);
+        var capabilities = new CopilotSdkCapabilityProvider(() => client, () => runtimeHome);
+
+        await client.Rpc.Plugins.Marketplaces.AddAsync(source, null, ct);
+        Assert.False(Assert.Single((await client.Rpc.Plugins.ListAsync(ct)).Plugins,
+            plugin => plugin.Name == "folder-control").Enabled);
+        var off = await capabilities.LoadAsync(new CapabilityQuery([root]), ct);
+        Assert.True(off.IsAvailable);
+        Assert.Empty(off.SessionPluginRoots!);
+
+        await client.Rpc.Plugins.EnableAsync(["folder-control@lumi-folder-source"], null, ct);
+        await client.Rpc.Plugins.EnableAsync(["folder-missing@lumi-folder-source"], null, ct);
+        var on = await capabilities.LoadAsync(new CapabilityQuery([root]), ct);
+        Assert.True(on.IsAvailable);
+        Assert.Equal(pluginRoot, Assert.Single(on.SessionPluginRoots!), CapabilityQuery.DirectoryComparer);
+        var catalog = new PluginCatalogService(() => client, static () => { }, runtimeHome: () => runtimeHome);
+        var installed = await catalog.ListInstalledAsync(ct);
+        var control = Assert.Single(installed, plugin => plugin.Name == "folder-control");
+        Assert.True(control.IsAvailable);
+        var missing = Assert.Single(installed, plugin => plugin.Name == "folder-missing");
+        Assert.True(missing.Enabled);
+        Assert.False(missing.IsAvailable);
+
+        var config = SessionConfigBuilder.Build(
+            "Isolated folder plugin control.", "gpt-4o-mini", root, null, [], [], [], null,
+            null, null, null, provider: new Microsoft.Copilot.ProviderConfig
+            {
+                Type = "openai",
+                WireApi = "completions",
+                BaseUrl = "https://lumi-plugin-test.invalid/v1",
+                ApiKey = "synthetic-test-key",
+            }, pluginDirectories: on.SessionPluginRoots);
+        config.Hooks.EnableRepositoryHooks = false;
+        config.Extensions.Enabled = false;
+        var session = await client.CreateSessionAsync(config, ct);
+        try
+        {
+            Assert.Single((await session.Rpc.Skills.ListAsync(ct)).Skills,
+                skill => skill.Name.Contains("folder-skill", StringComparison.Ordinal));
+            Assert.Single((await session.Rpc.Agent.ListAsync(cancellationToken: ct)).Agents,
+                agent => agent.Name.Contains("folder-agent", StringComparison.Ordinal));
+            string? serverName = null;
+            while (serverName is null)
+            {
+                var server = Assert.Single((await session.Rpc.Mcp.ListAsync(ct)).Servers,
+                    item => item.Name.Contains("folder-tools", StringComparison.Ordinal));
+                Assert.True(string.IsNullOrWhiteSpace(server.Error), server.Error);
+                if (server.Status.Value == "connected")
+                    serverName = server.Name;
+                else
+                    await Task.Delay(100, ct);
+            }
+            Assert.Contains((await session.Rpc.Mcp.ListToolsAsync(serverName, ct)).Tools, tool => tool.Name == "echo");
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+
+        // Removing it leaves its files, and Copilot lists it as off until its marketplace is removed.
+        var kept = await catalog.UninstallAsync(control, ct);
+        Assert.NotNull(kept);
+        Assert.False(kept.Enabled);
+        Assert.True(File.Exists(Path.Combine(pluginRoot, "plugin.json")));
+        Assert.Empty((await capabilities.LoadAsync(new CapabilityQuery([root]), ct)).SessionPluginRoots!);
     }
 
     [SkippableFact]

@@ -122,6 +122,17 @@ public sealed class PluginCatalogTests
     }
 
     [Fact]
+    public async Task Enable_TurnsOnThePluginBySpec_NotifiesSessions_AndReturnsTheRuntimesRecord()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { Enabled = false };
+        var service = fixture.Service(rpc, changed: () => rpc.Calls.Add("changed"));
+        var plugin = await service.EnableAsync(new("private-plugin", "private-plugin", "0.3.0", false, null, false), CancellationToken.None);
+        Assert.True(plugin?.Enabled);
+        Assert.Equal(["enable private-plugin@private-plugin", "changed", "list"], rpc.Calls);
+    }
+
+    [Fact]
     public async Task Browse_NonGitHubSourceStillListsTheRuntimePluginWithUnknownVersion()
     {
         using var fixture = new PluginCatalogFixture();
@@ -646,7 +657,11 @@ internal sealed class PluginCatalogFixture : IDisposable
         });
 
     public PluginCatalogService Service(PluginCatalogRpc rpc, GitHubRepoReader? reader = null, Action? changed = null)
-        => new(() => rpc.Client, changed ?? (() => { }), reader ?? new GitHubRepoReader(_http, static () => "fixture-token"));
+        => new(
+            () => rpc.Client,
+            changed ?? (() => { }),
+            reader ?? new GitHubRepoReader(_http, static () => "fixture-token"),
+            runtimeHome: () => Path.Combine(Root, "copilot-home"));
 
     public void Dispose()
     {
@@ -666,6 +681,21 @@ internal sealed class PluginCatalogRpc : IDisposable
     public bool FailList { get; set; }
     public bool FailUpdate { get; set; }
     public string? UpdatedVersion { get; set; } = "0.3.1";
+
+    /// <summary>Whether the runtime lists the plugin as on; asking it to enable the plugin turns it on.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Whether the runtime lists the plugin at all, even after installing it.</summary>
+    public bool Listed { get; set; } = true;
+
+    /// <summary>The folder the runtime reports the plugin runs from, as it does for a plugin from a local folder.</summary>
+    public string? RootPath { get; set; }
+
+    /// <summary>
+    /// Whether uninstalling leaves the plugin listed, turned off, as the runtime does for a plugin that
+    /// runs from a folder added as a marketplace.
+    /// </summary>
+    public bool KeepsAfterUninstall { get; set; }
     public List<string> Calls { get; } = [];
 
     /// <summary>What the runtime does when asked to add a marketplace, before it answers.</summary>
@@ -740,13 +770,57 @@ internal sealed class PluginCatalogRpc : IDisposable
         return new { previousVersion = "0.3.0", newVersion = UpdatedVersion, skillsInstalled = 0 };
     }
 
+    [JsonRpcMethod("plugins.enable", UseSingleObjectParameterDeserialization = true)]
+    public object Enable(PluginNames request)
+    {
+        Calls.Add("enable " + string.Join(",", request.Names));
+        Enabled = true;
+        return new { };
+    }
+
+    public sealed class PluginNames
+    {
+        public List<string> Names { get; set; } = [];
+    }
+
+    [JsonRpcMethod("plugins.install", UseSingleObjectParameterDeserialization = true)]
+    public object Install(PluginSource request)
+    {
+        Calls.Add("install " + request.Source);
+        return new { skillsInstalled = 0 };
+    }
+
+    public sealed class PluginSource
+    {
+        public string Source { get; set; } = "";
+    }
+
+    [JsonRpcMethod("plugins.uninstall", UseSingleObjectParameterDeserialization = true)]
+    public object Uninstall(PluginName request)
+    {
+        Calls.Add("uninstall " + request.Name);
+        if (KeepsAfterUninstall)
+            Enabled = false;
+        else
+            Listed = false;
+        return new { };
+    }
+
+    public sealed class PluginName
+    {
+        public string Name { get; set; } = "";
+    }
+
     [JsonRpcMethod("plugins.list")]
     public object List()
     {
         Calls.Add("list");
         if (FailList)
             throw new InvalidOperationException("The installed plugin list is unavailable.");
-        return new { plugins = new[] { new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = true } } };
+        object[] plugins = Listed
+            ? [new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled, rootPath = RootPath }]
+            : [];
+        return new { plugins };
     }
 
     public void Dispose()
