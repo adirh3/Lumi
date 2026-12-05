@@ -3985,8 +3985,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             var previousDeviceId = targetChat.LastRemoteDeviceId;
             var previousRequestId = targetChat.LastRemoteRequestId;
+            var previousUpdatedAt = targetChat.UpdatedAt;
             targetChat.LastRemoteDeviceId = remoteDeviceId;
             targetChat.LastRemoteRequestId = remoteRequestId;
+            targetChat.UpdatedAt = DateTimeOffset.Now;
             try
             {
                 _dataStore.MarkChatChanged(targetChat);
@@ -3997,6 +3999,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             {
                 targetChat.LastRemoteDeviceId = previousDeviceId;
                 targetChat.LastRemoteRequestId = previousRequestId;
+                targetChat.UpdatedAt = previousUpdatedAt;
                 if (clearedDraftRunOptions && targetChat.DraftRunOptions == ChatRunOptions.None)
                     targetChat.DraftRunOptions = previousDraftRunOptions;
                 targetChat.Messages.Remove(userMsg);

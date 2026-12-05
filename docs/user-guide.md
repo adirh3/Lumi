@@ -1123,6 +1123,9 @@ In the mobile app or web app, **Settings → Send with Enter** lets Enter send a
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
 choice is independent of the desktop's send-key setting.
 
+Sending in an older chat brings it back to the top of your recent chats, below pinned chats.
+While the list is open, replies and background activity update rows without continually reordering them.
+
 While Lumi is replying, tap the arrow with a draft to steer the reply. Press and hold the
 arrow instead (or right-click it with a mouse) for a menu that opens from it, above your draft:
 **Send to steer**, **Add to queue**, **Stop & send** and **Stop session**. While a starter still

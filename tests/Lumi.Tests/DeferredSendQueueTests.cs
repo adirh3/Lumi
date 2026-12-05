@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.IO.Pipelines;
 using System.Linq;
 using System.Reflection;
@@ -14,6 +15,7 @@ using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1108,8 +1110,10 @@ public sealed partial class DeferredSendQueueTests
         }
     }
 
-    [Fact]
-    public async Task ExternalSend_StartsTheMessagesTurn_BeforeSayingItWasTaken()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExternalSend_StartsTheTurnAndPublishesItsRecencyBeforeAcceptance(bool fromPhone)
     {
         // Whoever follows the turn hears it began before the sender is answered, and before the turn can end.
         var ui = HeadlessTestSession.Start();
@@ -1118,20 +1122,42 @@ public sealed partial class DeferredSendQueueTests
             await ui.Dispatch(async () =>
             {
                 await TestCopilot.Shared.ConnectAsync();
-                using var host = DeferredSendHost.Create();
+                using var storage = fromPhone
+                    ? new ChatStore(Path.Combine(TestProfile.Root, $"remote-send-{Guid.NewGuid():N}.db"))
+                    : null;
+                using var host = DeferredSendHost.Create(new Chat
+                {
+                    Title = "Continuing an older chat",
+                    UpdatedAt = DateTimeOffset.Now.AddDays(-2),
+                    Messages = [new() { Role = "user", Content = "Previous message" }],
+                    MessageCount = 1
+                }, storage);
+                var recent = new Chat { Title = "Another chat", UpdatedAt = DateTimeOffset.Now.AddMinutes(-1) };
+                host.DataStore.Data.Chats.Add(recent);
+                using var main = new MainViewModel(
+                    host.DataStore, TestCopilot.Shared, new UpdateService(),
+                    initializeCopilotOnStartup: false);
                 using var cancellation = new CancellationTokenSource();
                 var turnStarted = false;
                 var startedWhenTaken = false;
+                RemoteChatPage? pageWhenTaken = null;
+                DateTimeOffset? persistedActivityWhenTaken = null;
                 try
                 {
                     await host.ViewModel.SendExternalMessageAsync(
-                        host.Chat, "Plan a weekend in Eilat", "Lumi Manager", cancellation.Token,
+                        host.Chat, "Plan a weekend in Eilat", fromPhone ? "Lumi Mobile" : "Lumi Manager",
+                        cancellation.Token,
                         onAccepted: () =>
                         {
                             startedWhenTaken = turnStarted;
+                            pageWhenTaken = RemoteProjector.BuildChatPage(host.DataStore, main, 0, 2, null, null);
+                            persistedActivityWhenTaken = storage?.LoadChats()
+                                .Single(row => row.Chat.Id == host.Chat.Id).Chat.UpdatedAt;
                             // Stop at the acceptance boundary, before any model request.
                             cancellation.Cancel();
                         },
+                        remoteDeviceId: fromPhone ? "phone" : null,
+                        remoteRequestId: fromPhone ? "accepted-send" : null,
                         onTurnStarted: () => turnStarted = true);
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -1139,6 +1165,12 @@ public sealed partial class DeferredSendQueueTests
                 }
 
                 Assert.True(startedWhenTaken);
+                Assert.NotNull(pageWhenTaken);
+                Assert.Equal(pageWhenTaken.TodayGroupLabel, pageWhenTaken.Groups[0].Label);
+                Assert.Equal([host.Chat.Id, recent.Id],
+                    pageWhenTaken.Groups.SelectMany(group => group.Chats).Select(chat => chat.Id));
+                if (fromPhone)
+                    Assert.Equal(pageWhenTaken.Groups[0].Chats[0].UpdatedAt, persistedActivityWhenTaken);
             }, CancellationToken.None);
         }
         finally
@@ -3897,9 +3929,9 @@ public sealed partial class DeferredSendQueueTests
 
         public ChatMessage QuestionMessage { get; private set; } = null!;
 
-        public static DeferredSendHost Create(Chat? restoredChat = null)
+        public static DeferredSendHost Create(Chat? restoredChat = null, ChatStore? storage = null)
         {
-            var dataStore = new DataStore(new AppData
+            var data = new AppData
             {
                 Settings = new UserSettings
                 {
@@ -3907,7 +3939,8 @@ public sealed partial class DeferredSendQueueTests
                     EnableMemoryAutoSave = false,
                     NotificationsEnabled = false
                 }
-            });
+            };
+            var dataStore = storage is null ? new DataStore(data) : new DataStore(data, storage);
 
             var chat = restoredChat ?? new Chat { Title = "deferred" };
             dataStore.Data.Chats.Add(chat);
