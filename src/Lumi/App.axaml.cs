@@ -1222,19 +1222,23 @@ public partial class App : Application
         if (_chatWindows.TryGetValue(chatId, out var chatWindow))
         {
             FocusChatWindow(chatWindow);
+            if (chatWindow.DataContext is ChatWindowViewModel { ChatVM.CurrentChat: { } chat }
+                && chat.Id == chatId)
+                chat.HasUnreadMessages = false;
             return true;
         }
 
         foreach (var window in _windows)
         {
             if (window.DataContext is not MainViewModel vm
-                || vm.ChatVM.CurrentChat?.Id != chatId)
+                || vm.ChatVM.CurrentChat is not { } chat || chat.Id != chatId)
             {
                 continue;
             }
 
             vm.SelectedNavIndex = 0;
             FocusMainWindow(window);
+            chat.HasUnreadMessages = false;
             return true;
         }
 

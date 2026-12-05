@@ -1118,7 +1118,7 @@ public partial class ChatViewModel
 
             chat.ReplyAwaitsInput = !aborted && !stoppedByUser
                 && InteractiveResponseState.FindInputTitle(LatestAnswerText(chat)) is not null;
-            if (!IsChatOnScreen(chat.Id))
+            if (!DesktopPresence.IsViewingChat(chat.Id, _dataStore.Data.Settings.PhoneNotificationAwayMinutes))
                 chat.HasUnreadMessages = true;
             if (_dataStore.Data.Settings.NotificationsEnabled)
             {

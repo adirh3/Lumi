@@ -2451,6 +2451,36 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
+    public async Task AssistantIdle_LeavesAReplyUnreadInAChatWithoutAnActiveDesktopWindow()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.ViewModel.AddDisplayHost();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            host.Chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "The work is done." });
+
+            var unreadAtNotification = new TaskCompletionSource<bool>();
+            host.ChatEvents.AttentionRaised += attention =>
+            {
+                if (attention.ChatId == host.Chat.Id && attention.Kind == ChatAttentionKind.Reply)
+                    unreadAtNotification.TrySetResult(host.Chat.HasUnreadMessages);
+            };
+
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(host.ViewModel.IsDisplayedSurface);
+            Assert.True(await unreadAtNotification.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.True(host.Chat.HasUnreadMessages);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AssistantIdle_MyLumisReplyOfAReactionAlone_StillReachesTheMemoryAgent()
     {
         using var ui = HeadlessTestSession.Start();

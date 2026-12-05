@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
 using Lumi.Services.Remote;
 
 namespace Lumi.ViewModels;
@@ -46,7 +47,7 @@ public partial class SettingsViewModel
 
     private void InitializePhoneNotifications(UserSettings settings)
     {
-        PhoneAwayChoices = PhoneNotificationCenter.AwayMinuteChoices
+        PhoneAwayChoices = DesktopPresence.AwayMinuteChoices
             .Select(static minutes => new PhoneAwayChoice(minutes, Loc.Get("PhoneNotification_AwayMinutes", minutes)))
             .ToArray();
         // Loading, not changing: skip the change handlers that save and tell the server.
@@ -58,7 +59,7 @@ public partial class SettingsViewModel
 
     private PhoneAwayChoice AwayChoiceFor(int minutes) =>
         PhoneAwayChoices.FirstOrDefault(choice => choice.Minutes == minutes)
-        ?? PhoneAwayChoices.First(choice => choice.Minutes == PhoneNotificationCenter.DefaultAwayMinutes);
+        ?? PhoneAwayChoices.First(choice => choice.Minutes == DesktopPresence.DefaultAwayMinutes);
 
     partial void OnPhoneNotificationsEnabledChanged(bool value)
     {

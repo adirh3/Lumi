@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Input;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -277,6 +280,54 @@ public sealed class MainWindowTrayBehaviorTests
                 await PumpAsync();
                 Assert.True(window.IsVisible);
                 Assert.Equal(WindowState.Normal, window.WindowState);
+                Assert.Same(window, Assert.Single(GetAppWindows(app)));
+            }
+            finally
+            {
+                CloseWindow(window, viewModel);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExplicitlyOpeningTheSelectedChatClearsUnreadAfterMinimizing(bool fromSidebar)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var (window, viewModel) = CreateWindow(minimizeToTray: true);
+            var app = CreateAppWithWindow(window);
+            var chat = new Chat { Title = "Reply ready" };
+            viewModel.DataStore.Data.Chats.Add(chat);
+            viewModel.IsOnboarded = true;
+            viewModel.RefreshChatList();
+            window.Show();
+            try
+            {
+                Assert.True(await viewModel.OpenChatByIdAsync(chat.Id));
+                window.WindowState = WindowState.Minimized;
+                chat.HasUnreadMessages = true;
+
+                app.ShowMainWindow();
+                Assert.True(chat.HasUnreadMessages);
+
+                if (fromSidebar)
+                {
+                    await PumpAsync();
+                    var row = Assert.Single(window.GetVisualDescendants().OfType<ListBoxItem>(),
+                        item => ReferenceEquals(item.DataContext, chat) && item.IsEffectivelyVisible);
+                    row.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                }
+                else
+                {
+                    window.WindowState = WindowState.Minimized;
+                    app.ShowMainWindow(chat.Id);
+                }
+
+                Assert.Equal(WindowState.Normal, window.WindowState);
+                Assert.False(chat.HasUnreadMessages);
                 Assert.Same(window, Assert.Single(GetAppWindows(app)));
             }
             finally

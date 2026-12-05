@@ -863,6 +863,9 @@ opening it. Closed/open envelope icons distinguish the two actions. Opening the
 chat or choosing **Mark all as read** also clears the mark. Like automatic unread
 indicators, these marks last for the current app session.
 
+A reply that finishes while you're away stays unread on both devices, even if
+you left that chat open on the PC. Receiving a phone notification doesn't mark it read.
+
 On the Android app or mobile web app, press and hold a chat in the list or tap
 the title of an open chat to find the same actions. The mark updates the PC's
 unread inbox and the phone's list. **Mark as unread** from the open chat returns

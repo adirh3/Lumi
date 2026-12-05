@@ -2068,7 +2068,11 @@ public partial class MainWindow : DpiAwareWindow
         if (e.Key == Key.Enter && row.DataContext is Chat chat)
         {
             if (vm.ActiveChatId == chat.Id)
+            {
+                if (chat.HasUnreadMessages)
+                    vm.MarkChatReadCommand.Execute(chat);
                 _chatView?.FocusComposer();
+            }
             else
                 vm.OpenChatCommand.Execute(chat);
             e.Handled = true;
