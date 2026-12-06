@@ -201,6 +201,9 @@ public static class RemoteProtocol
         /// <summary>Unauthenticated: exchanges a pairing code for a long-lived device token.</summary>
         public const string Pair = "/lumi/pair";
 
+        /// <summary>Authenticated PWA enrollment/renewal on the desktop's active private Dev Tunnel.</summary>
+        public const string TunnelAccess = "/lumi/tunnel-access";
+
         /// <summary>Authenticated snapshot of everything the client needs to render.</summary>
         public const string Snapshot = "/lumi/snapshot";
 
@@ -224,6 +227,7 @@ public static class RemoteProtocol
 
         /// <summary>Authenticated bounded file autocomplete for an explicit chat or project.</summary>
         public const string FileSuggestions = "/lumi/file-suggestions";
+        public const string PromptCompletion = "/lumi/prompt-completion";
         public const string GitChanges = "/lumi/git-changes";
         public const string GitDiff = "/lumi/git-diff";
 
@@ -269,6 +273,7 @@ public static class RemoteProtocol
         public const string ScopedEventsV1 = "scoped-events-v1";
         public const string CompactTranscriptV1 = "compact-transcript-v1";
         public const string FileSuggestionsV1 = "file-suggestions-v1";
+        public const string PromptCompletionV1 = "prompt-completion-v1";
         public const string GitChangesV1 = "git-changes-v1";
         public const string InteractiveResponsesV1 = "interactive-responses-v1";
         public const string MessageEditingV1 = "message-editing-v1";
@@ -321,12 +326,21 @@ public static class RemoteProtocol
         /// </summary>
         public const string RunOptionsV1 = "run-options-v1";
 
+        /// <summary>
+        /// My Lumi reaches the phone as a chat of bubbles: <see cref="RemoteChat.IsCompanion"/> and
+        /// <see cref="RemoteChat.Companion"/> name it, its transcript (<see cref="RemoteTranscript.IsCompanion"/>) holds
+        /// only the messages it shows, with their reactions, edits and quotes, and <see cref="Actions.ReactToMessage"/>
+        /// reacts to one. A phone without it shows the same chat as an ordinary one.
+        /// </summary>
+        public const string CompanionChatV1 = "companion-chat-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
             ScopedEventsV1,
             CompactTranscriptV1,
             FileSuggestionsV1,
+            PromptCompletionV1,
             GitChangesV1,
             InteractiveResponsesV1,
             ConditionalTranscriptV1,
@@ -338,7 +352,8 @@ public static class RemoteProtocol
             ExplorerPicturesV1,
             LaunchpadV2,
             ScopedPayloadsV1,
-            RunOptionsV1
+            RunOptionsV1,
+            CompanionChatV1
         ];
     }
 
@@ -564,6 +579,12 @@ public static class RemoteProtocol
 
         /// <summary>The user picked a starter (<c>id</c>) for a new chat in a project (<c>projectId</c>) or none.</summary>
         public const string UseStarter = "use_starter";
+
+        /// <summary>
+        /// Reacts to a message in My Lumi (<c>chatId</c>, <c>messageId</c>) with an <c>emoji</c>; the same emoji
+        /// again takes the reaction back. Lumi hears of a reaction to its own words with the next message.
+        /// </summary>
+        public const string ReactToMessage = "react_to_message";
     }
 
     /// <summary>Discriminators for <see cref="RemoteNotification.Kind"/>.</summary>
@@ -682,5 +703,8 @@ public static class RemoteProtocol
 
         /// <summary>A file Lumi produced and announced, shown as a tappable attachment chip.</summary>
         public const string File = "file";
+
+        /// <summary>A chat My Lumi started or handed work to, as a card that opens it (<c>LinkedChatId</c>, <c>Label</c>).</summary>
+        public const string Chat = "chat";
     }
 }

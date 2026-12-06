@@ -144,6 +144,7 @@
   <data name="MessageLumi" xml:space="preserve"><value>给 Lumi 发消息</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>添加文件、智能体、技能等</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>将此内容添加到消息中</value></data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>插入</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>更新计算机上的 Lumi，即可在此查看常用配置。</value></data>
   <data name="HowLumiWorked" xml:space="preserve"><value>Lumi 的工作过程</value></data>
   <data name="JobDetails" xml:space="preserve"><value>任务详情</value></data>
@@ -610,6 +611,7 @@
   <data name="WebOffline" xml:space="preserve"><value>你已离线。请连接网络后重试。</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi 无法启动：{0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>浏览器已停止显示 Lumi。重新加载以恢复连接。</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi 意外停止了。你可以返回聊天列表而不重新打开此界面，也可以重新加载以重试。</value></data>
   <data name="MessageText" xml:space="preserve"><value>消息文本</value></data>
   <data name="TextInput" xml:space="preserve"><value>文本输入</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>正在刷新网页应用...</value></data>
@@ -798,4 +800,37 @@
   <data name="Research" xml:space="preserve"><value>研究</value></data>
   <data name="ResearchDetail" xml:space="preserve"><value>生成带引用的报告，单独运行。</value></data>
   <data name="ResearchRequiresCopilot" xml:space="preserve"><value>研究需要使用已登录的 GitHub Copilot 模型。草稿未发送。</value></data>
+  <data name="CompanionTyping" xml:space="preserve">
+    <value>正在输入…</value>
+  </data>
+  <data name="CompanionOnline" xml:space="preserve">
+    <value>在线</value>
+  </data>
+  <data name="MessageNamed" xml:space="preserve">
+    <value>给 {0} 发消息</value>
+  </data>
+  <data name="MessageEdited" xml:space="preserve">
+    <value>已编辑</value>
+  </data>
+  <data name="CompanionSeen" xml:space="preserve"><value>已读</value></data>
+  <data name="CompanionDelivered" xml:space="preserve"><value>已送达</value></data>
+  <data name="CompanionSending" xml:space="preserve"><value>正在发送…</value></data>
+  <data name="CompanionNotDelivered" xml:space="preserve"><value>未送达</value></data>
+  <data name="CompanionEdited" xml:space="preserve"><value>已编辑</value></data>
+  <data name="CompanionYesterday" xml:space="preserve"><value>昨天</value></data>
+  <data name="CompanionWorking" xml:space="preserve"><value>正在查看…</value></data>
+  <data name="CompanionOpenChat" xml:space="preserve"><value>打开 {0}</value></data>
+  <data name="CompanionChatUpdate" xml:space="preserve"><value>来自“{0}”的更新</value></data>
+  <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>来自另一个聊天的更新</value></data>
+  <data name="CompanionCardManner" xml:space="preserve"><value>风格</value></data>
+  <data name="CompanionMannerWarm" xml:space="preserve"><value>温暖</value></data>
+  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>友好又暖心</value></data>
+  <data name="CompanionMannerPlayful" xml:space="preserve"><value>俏皮</value></data>
+  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>轻松幽默，有点调皮</value></data>
+  <data name="CompanionMannerCrisp" xml:space="preserve"><value>干脆</value></data>
+  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>话不多，直奔主题</value></data>
+  <data name="CompanionMannerProfessional" xml:space="preserve"><value>专业</value></data>
+  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
+  <data name="CompanionCardStop" xml:space="preserve"><value>停止当前操作</value></data>
+  <data name="CompanionCardSetOnPc" xml:space="preserve"><value>可在电脑上的 Lumi 中更改它的名字、头像和风格。</value></data>
 </root>

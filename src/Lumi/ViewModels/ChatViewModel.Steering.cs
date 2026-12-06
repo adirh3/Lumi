@@ -33,7 +33,9 @@ public partial class ChatViewModel
             ApplyModelSelection(message.Model, message.ReasoningEffort, message.ContextWindowTier);
     }
 
-    private async Task<bool> SteerActiveTurnAsync(
+    internal enum SteerResult { Rejected, Queued, Submitted, Failed }
+
+    private async Task<SteerResult> SteerActiveTurnAsync(
         Chat activeChat,
         string prompt,
         bool consumeComposerPrompt,
@@ -49,12 +51,13 @@ public partial class ChatViewModel
                 prompt,
                 consumeComposerPrompt))
         {
-            return false;
+            return SteerResult.Rejected;
         }
 
         var chatId = activeChat.Id;
+        var isCurrent = CurrentChat?.Id == chatId;
 
-        if (!_sessionCache.TryGetValue(chatId, out var session))
+        if (!_sessionCache.TryGetValue(chatId, out var session) && isCurrent)
             session = _activeSession;
 
         _runtimeStates.TryGetValue(chatId, out var runtime);
@@ -78,7 +81,11 @@ public partial class ChatViewModel
 
         if (hasQueuedSends || session is null || runtime is null || !CanSteerImmediately(runtime) || sessionProviderMismatch)
         {
-            QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId);
+            // This surface can send into an off-screen runtime, but it can only drain its displayed chat's queue.
+            if (!isCurrent)
+                return SteerResult.Rejected;
+            if (QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId) is null)
+                return SteerResult.Rejected;
             if (CurrentChat?.Id == chatId && CanStartTurnOnReadySession(activeChat))
                 ScheduleQueuedBusySendDrain(chatId);
             if (consumeComposerPrompt)
@@ -87,7 +94,7 @@ public partial class ChatViewModel
                 _chatDrafts.Remove(chatId);
             }
 
-            return true;
+            return SteerResult.Queued;
         }
 
         var attachments = queuedMessage is not null
@@ -105,7 +112,7 @@ public partial class ChatViewModel
             if (queuedViewModel is null)
             {
                 QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId);
-                return true;
+                return SteerResult.Queued;
             }
         }
 
@@ -115,7 +122,9 @@ public partial class ChatViewModel
             Content = prompt,
             Author = authorOverride ?? _dataStore.Data.Settings.UserName ?? Loc.Author_You,
             RemoteRequestId = remoteRequestId,
-            ActiveSkills = BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames),
+            ActiveSkills = isCurrent
+                ? BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames)
+                : BuildSkillReferences(activeChat.ActiveSkillIds, activeChat.ActiveExternalSkillNames),
             ReplyTo = consumeComposerPrompt ? TakePendingReply(chatId) : null,
             ReferencedChats = consumeComposerPrompt ? TakeReferencedChats(chatId) : null
         };
@@ -144,25 +153,29 @@ public partial class ChatViewModel
         else
         {
             activeChat.Messages.Add(userMsg);
+            _dataStore.NoteUnsavedPromptChange();
             messageViewModel = new ChatMessageViewModel(userMsg)
             {
                 SteerState = MessageSteerState.Steering
             };
-            Messages.Add(messageViewModel);
+            if (isCurrent)
+                Messages.Add(messageViewModel);
         }
 
-        // Register before SendAsync so a consumption event cannot race ahead of the pending entry.
-        RegisterPendingSteer(chatId, messageViewModel);
         QueueSaveChat(activeChat, saveIndex: true, touchIndex: true);
         ChatUpdated?.Invoke();
-        UserMessageSent?.Invoke();
+        if (isCurrent)
+            UserMessageSent?.Invoke();
 
         if (consumeComposerPrompt)
         {
             PromptText = "";
             _chatDrafts.Remove(chatId);
         }
-        ClearSuggestions();
+        if (isCurrent)
+            ClearSuggestions();
+        else
+            ClearPersistedSuggestions(activeChat);
 
         var token = _ctsSources.TryGetValue(chatId, out var cts)
             ? cts.Token
@@ -173,18 +186,17 @@ public partial class ChatViewModel
             // Inside the try: `token` belongs to the turn being steered, so pressing Stop while
             // activation is in flight must be handled like a failed steer rather than escaping to
             // the dispatcher's unhandled-exception path.
-            var skillDirectives = await ActivateTurnExternalSkillsAsync(
-                session,
-                activeChat,
-                sessionLostHistory: false,
-                token);
+            var skillDirectives = isCurrent
+                ? await ActivateTurnExternalSkillsAsync(session, activeChat, sessionLostHistory: false, token)
+                : string.Empty;
 
             var referencedChats = await BuildReferencedChatsContextAsync(userMsg, token);
             var interactionContext = await BuildInteractionContextAsync(activeChat, token);
             var sendOptions = new MessageOptions
             {
                 Prompt = skillDirectives + ComposeModelPrompt(prompt, userMsg) + referencedChats
-                    + BuildSendPromptAdditions(targetChat: activeChat) + interactionContext,
+                    + BuildSendPromptAdditions(consumePendingSkillInjections: CurrentChat?.Id == chatId, targetChat: activeChat)
+                    + interactionContext,
                 Mode = Microsoft.Copilot.Rpc.SendMode.Immediate.Value
             };
             ApplyMessageAttachments(sendOptions, attachments);
@@ -193,37 +205,35 @@ public partial class ChatViewModel
             await AcquireByokRateSlotAsync(activeChat, token);
 
             // Stop or session setup may have changed ownership while skills/rate limiting were awaited.
-            if (!CanSteerImmediately(runtime))
-            {
-                RequeueMaterializedSteer(chatId, prompt, userMsg, messageViewModel);
-                return true;
-            }
-
             // Revalidate the route/session consistency after the rate-limit await: the user (or a
             // configuration change) could have flipped the model/provider while we were waiting for a
-            // slot. If so, do NOT inject into the now-stale session — unregister the pending steer,
-            // restore its state, and requeue the prompt for a fresh turn.
-            if (!IsCachedSessionProviderConsistentWithSelection(chatId, session!))
+            // slot. If so, do NOT inject into the now-stale session; requeue the prompt if possible.
+            if (!CanSteerImmediately(runtime) || !IsCachedSessionProviderConsistentWithSelection(chatId, session!))
             {
+                if (CurrentChat?.Id != chatId)
+                {
+                    SetPendingSteerState(messageViewModel, MessageSteerState.Failed);
+                    return SteerResult.Failed;
+                }
                 RequeueMaterializedSteer(chatId, prompt, userMsg, messageViewModel);
-                return true;
+                return SteerResult.Queued;
             }
 
+            // Register only at submission: an idle/turn-end event during preparation can't confirm
+            // an unsent steer, but a consumption event from SendAsync must find it.
+            RegisterPendingSteer(chatId, messageViewModel);
             await session.SendAsync(sendOptions, token);
-            ClearPendingExternalSkillInjections();
-            return true;
+            if (isCurrent && CurrentChat?.Id == chatId)
+                ClearPendingExternalSkillInjections();
+            return SteerResult.Submitted;
         }
         catch (Exception ex)
         {
             UnregisterPendingSteer(chatId, messageViewModel);
-            if (messageViewModel.SteerState == MessageSteerState.Steering)
-                messageViewModel.SteerState = MessageSteerState.Failed;
+            SetPendingSteerState(messageViewModel, MessageSteerState.Failed);
 
             Debug.WriteLine($"[Steer] Immediate send failed for chat {chatId}: {ex.Message}");
-            // The message is already persisted and visible with a Failed delivery state. Treat the
-            // command as accepted so the phone does not restore the same text into the composer and
-            // duplicate it on retry; the transcript-level status is the delivery result.
-            return true;
+            return SteerResult.Failed;
         }
     }
 
@@ -265,13 +275,18 @@ public partial class ChatViewModel
     /// process the user's steering text only afterward. This method keeps all of the desktop path's
     /// routing, provider-consistency, queue-ordering, attachment, and confirmation safeguards.</para>
     /// </summary>
-    internal Task<bool> SteerExternalMessageAsync(Chat targetChat, string prompt, string author, string? requestId = null)
+    internal async Task<bool> SteerExternalMessageAsync(Chat targetChat, string prompt, string author, string? requestId = null)
     {
         ArgumentNullException.ThrowIfNull(targetChat);
         if (CurrentChat?.Id != targetChat.Id)
             throw new InvalidOperationException("The target chat must be active before it can be steered.");
 
-        return SteerActiveTurnAsync(
+        // A failed attempt is already in the transcript. Don't restore it to the phone's composer.
+        return await SteerManagedMessageAsync(targetChat, prompt, author, requestId) != SteerResult.Rejected;
+    }
+
+    internal Task<SteerResult> SteerManagedMessageAsync(Chat targetChat, string prompt, string author, string? requestId = null) =>
+        SteerActiveTurnAsync(
             targetChat,
             prompt,
             consumeComposerPrompt: false,
@@ -279,8 +294,6 @@ public partial class ChatViewModel
             authorOverride: author,
             explicitAttachmentPaths: [],
             remoteRequestId: requestId);
-    }
-
     internal async Task<bool> StopAndSendExternalMessageAsync(
         Chat targetChat,
         string prompt,
@@ -366,8 +379,7 @@ public partial class ChatViewModel
         ChatMessageViewModel messageViewModel)
     {
         UnregisterPendingSteer(chatId, messageViewModel);
-        if (messageViewModel.SteerState == MessageSteerState.Steering)
-            messageViewModel.SteerState = MessageSteerState.Queued;
+        SetPendingSteerState(messageViewModel, MessageSteerState.Queued);
         messageViewModel.CanSendNowWhenQueued = true;
 
         // The message has already been inserted into the transcript and owns the consumed attachment
@@ -475,8 +487,7 @@ public partial class ChatViewModel
         pendingMessages.RemoveAt(index);
         if (pendingMessages.Count == 0)
             _pendingSteerConfirmations.Remove(chatId);
-        if (message.SteerState == MessageSteerState.Steering)
-            message.SteerState = MessageSteerState.Steered;
+        SetPendingSteerState(message, MessageSteerState.Steered);
     }
 
     private void ResolvePendingSteersAsDelivered(Guid chatId)
@@ -496,10 +507,14 @@ public partial class ChatViewModel
             return;
 
         foreach (var message in pendingMessages)
-        {
-            if (message.SteerState == MessageSteerState.Steering)
-                message.SteerState = resolvedState;
-        }
+            SetPendingSteerState(message, resolvedState);
+    }
+
+    private void SetPendingSteerState(ChatMessageViewModel pending, MessageSteerState state)
+    {
+        var message = ResolveQueuedViewModel(pending.Message) ?? pending;
+        if (message.SteerState == MessageSteerState.Steering)
+            message.SteerState = state;
     }
 
     private static bool CanSteerImmediately(ChatRuntimeState runtime)

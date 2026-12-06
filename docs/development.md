@@ -331,6 +331,46 @@ without disabling acceleration or supplying a test-only handoff. The native
 regressions also close a real primary window with and without a surviving
 secondary, and overlap a detached close with another browser's new tab.
 
+### Browser script jobs (Windows)
+
+In **Jobs → New job**, pick **Browser script**, add the URL and JavaScript, choose
+a schedule, and link the chat that should hear about changes. Use an optional CSS
+ready selector when the page loads its content asynchronously. **Run now**
+checks immediately; automatic interval and dense cron schedules are spaced at
+least three minutes apart, with a little jitter. The total check timeout is
+30 seconds by default (5–60 seconds). Debug builds do not run jobs automatically,
+even when the Jobs page shows a next run; use **Run now** when testing there.
+
+Write either a JavaScript body with a `return` statement or a complete
+`async (state) => { ... }` function. It can read the DOM or `await` a
+same-origin `fetch`. Return
+`{invoke: false, reason, state}` for a baseline or no change (no model call),
+`{invoke: true, message, state}` to wake the chat, or `{authRequired: true, reason}`
+to pause for sign-in. `state` is an optional JSON object (up to 64 KB);
+it starts as `{}`, is scoped to the job and its URL, and lives under `job-state`
+in the Lumi profile, not in `data.json`. Keep IDs or cursors there, not credentials.
+Messages reach the linked chat as untrusted page data. **Temporary** makes a
+job stop after a wake; an unchanged run does not stop it.
+
+An agent can use `manage_jobs` with `action: "test"` and a saved job's ID or
+name to execute the real probe without waking the chat, saving state, or
+changing the schedule. The JavaScript itself still runs, so test read-only probes
+unless site changes are intended. `list` includes the latest failure diagnostic.
+
+The runner shares the Workspace browser's signed-in profile but never opens a
+visible tab. It serializes checks through one hidden desktop-sized WebView2 and
+disposes it after 15 seconds of inactivity. Known sign-in redirects pause the
+job; for other cross-origin redirects, set the final URL explicitly so the
+script and its state never run on an unexpected origin. **Open in Lumi browser**
+opens the site in the linked chat, so you can sign in and resume the job.
+
+The Windows loopback integration test uses a real WebView2 and no real accounts
+or model calls. Run it in a fresh test process, separate from headless UI tests:
+
+```powershell
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~BrowserScriptJobIntegrationTests
+```
+
 ### Windows computer-use automation
 
 Windows desktop tools use native UI Automation patterns, cached UI properties,

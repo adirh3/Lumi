@@ -1,0 +1,447 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Services;
+using Lumi.Remote.Protocol;
+using StrataTheme.Controls;
+using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
+
+namespace Lumi.Mobile.ViewModels;
+
+/// <summary>What My Lumi's rows can do on the phone, supplied by the chat that shows them.</summary>
+/// <param name="Picture">The picture a file Lumi shared is, from the chat's <see cref="CompanionPictures"/>.</param>
+public sealed record CompanionBubbleContext(
+    Action<CompanionBubbleItemViewModel, string> React,
+    Action<string> Copy,
+    Action<Guid, string> OpenChat,
+    Func<RemoteAttachment, Task<Bitmap?>>? Picture = null);
+
+/// <summary>
+/// The pictures My Lumi shared in the open chat, each brought over from the PC and decoded once. The phone builds its
+/// rows again whenever the window of messages it shows moves on, and a picture must not be fetched again, or fall back
+/// to its file, each time. Pictures no row shows are let go, but for the few that left the view last.
+/// </summary>
+public sealed class CompanionPictures(Func<RemoteAttachment, CancellationToken, Task<string?>> download) : IDisposable
+{
+    // Decoded no larger than a phone shows a picture: about a screen's width in pixels, a little taller.
+    private static readonly PixelSize Size = new(1280, 1600);
+
+    // A picture that leaves the view can come back (a long turn's steps fold away), so the last few stay a while.
+    private const int KeptOutOfView = 2;
+
+    private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+    private long _generation;
+
+    /// <summary>The picture a file Lumi shared is, once it has arrived; null when it can't be had.</summary>
+    public Task<Bitmap?> Get(RemoteAttachment file)
+    {
+        var key = Key(file);
+        if (!_entries.TryGetValue(key, out var entry))
+        {
+            var cancel = new CancellationTokenSource();
+            entry = new Entry(LoadAsync(file, cancel), cancel);
+            _entries.Add(key, entry);
+        }
+
+        entry.LastShown = _generation;
+        return entry.Load;
+    }
+
+    /// <summary>Lets go of the pictures no row shows any more, but for the few that left the view last.</summary>
+    public void Keep(IEnumerable<RemoteAttachment> shown)
+    {
+        _generation++;
+        foreach (var file in shown)
+        {
+            if (_entries.TryGetValue(Key(file), out var entry))
+                entry.LastShown = _generation;
+        }
+
+        foreach (var (key, entry) in _entries
+                     .Where(pair => pair.Value.LastShown != _generation)
+                     .OrderByDescending(pair => pair.Value.LastShown)
+                     .Skip(KeptOutOfView)
+                     .ToList())
+        {
+            _entries.Remove(key);
+            entry.Release();
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var entry in _entries.Values)
+            entry.Release();
+        _entries.Clear();
+    }
+
+    private async Task<Bitmap?> LoadAsync(RemoteAttachment file, CancellationTokenSource cancel)
+    {
+        var token = cancel.Token;
+        string? path = null;
+        try
+        {
+            path = await download(file, token).ConfigureAwait(true);
+            if (path is null || token.IsCancellationRequested)
+                return null;
+
+            var picture = await StrataImageViewport.LoadImageAsync(path, Size, token).ConfigureAwait(true);
+            if (!token.IsCancellationRequested)
+                return picture;
+            picture.Dispose();
+            return null;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception ex)
+        {
+            // Its file stays in the bubble, and opens as before.
+            Trace.TraceWarning($"[Mobile] Could not show a picture My Lumi shared: {ex.Message}");
+            return null;
+        }
+        finally
+        {
+            // Only the decoded picture is kept.
+            if (path is not null)
+            {
+                try { File.Delete(path); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+            cancel.Dispose();
+        }
+    }
+
+    private static string Key(RemoteAttachment file) => $"{file.MessageId:N}/{file.FileName}";
+
+    private sealed class Entry(Task<Bitmap?> load, CancellationTokenSource cancel)
+    {
+        public Task<Bitmap?> Load { get; } = load;
+        public long LastShown { get; set; }
+
+        /// <summary>A load still running lets go of what it decodes; a picture already here is let go now.</summary>
+        public void Release()
+        {
+            // Loads finish on the UI thread, as this runs, so a running one still holds its cancellation.
+            if (!Load.IsCompleted)
+                cancel.Cancel();
+            else if (Load.IsCompletedSuccessfully)
+                Load.Result?.Dispose();
+        }
+    }
+}
+
+/// <summary>
+/// A row of My Lumi's chat that reads as a message: a bubble, a chat card, a quiet event line. After a pause in
+/// the conversation the first row carries the time above it, as messaging apps show it.
+/// </summary>
+public interface ICompanionRow
+{
+    DateTimeOffset? Timestamp { get; }
+
+    /// <summary>The row starts an exchange: a message of the user's, or a wake. The time goes over these.</summary>
+    bool StartsExchange { get; }
+
+    string? TimeHeader { get; set; }
+}
+/// <summary>
+/// My Lumi's face as the PC describes it: an emoji on one of the shared gradients, or Lumi's own mark, with the
+/// manner the user gave it (its id; the phone words it).
+/// </summary>
+public sealed record CompanionFace(string Name, string? Glyph, IBrush Background, string? Manner = null)
+{
+    public static CompanionFace From(RemoteCompanionProfile? profile)
+    {
+        var colors = RemoteCompanionProfile.Colors;
+        var color = colors.FirstOrDefault(candidate => candidate.Id == profile?.ColorId) ?? colors[0];
+        return new CompanionFace(
+            string.IsNullOrWhiteSpace(profile?.Name) ? "Lumi" : profile!.Name,
+            string.IsNullOrWhiteSpace(profile?.Glyph) ? null : profile!.Glyph,
+            new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                GradientStops = [new GradientStop(Color.Parse(color.From), 0), new GradientStop(Color.Parse(color.To), 1)],
+            },
+            profile?.Personality);
+    }
+
+    public bool UsesMark => Glyph is null;
+    public bool UsesGlyph => Glyph is not null;
+}
+
+/// <summary>
+/// One bubble in My Lumi: a message of the user's (right) or of Lumi's (left), a file Lumi shared, or one of its
+/// charts or cards, with its reaction, quote and receipt, drawn by the same Strata bubble as on the PC.
+/// </summary>
+public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewModel, ICompanionRow
+{
+    private readonly CompanionBubbleContext _context;
+    private int _pictureVersion;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasText), nameof(IsMedia))]
+    private string _text = "";
+
+    [ObservableProperty] private bool _isContinuation;
+    [ObservableProperty] private StrataBubbleDelivery _delivery;
+    [ObservableProperty] private string? _reaction;
+    [ObservableProperty] private bool _isEdited;
+    [ObservableProperty] private string? _quoteAuthor;
+    [ObservableProperty] private string? _quoteText;
+
+    /// <summary>The caption under the bubble: how far the user's newest message got, and "Edited".</summary>
+    [ObservableProperty] private string? _receipt;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
+    private string? _timeHeader;
+
+    public CompanionBubbleItemViewModel(RemoteTranscriptItem item, CompanionBubbleContext context) : base(item)
+    {
+        _context = context;
+        IsOutgoing = item.Kind == RemoteProtocol.ItemKinds.User;
+        ReactCommand = new RelayCommand<string>(emoji =>
+        {
+            if (!string.IsNullOrWhiteSpace(emoji))
+                _context.React(this, emoji);
+        });
+        CopyCommand = new RelayCommand(() => _context.Copy(Text));
+        Update(item);
+    }
+
+    public bool IsOutgoing { get; }
+    public bool IsIncoming => !IsOutgoing;
+    public bool StartsExchange => IsOutgoing;
+    public DateTimeOffset? Timestamp { get; private set; }
+    public bool HasTimeHeader => !string.IsNullOrEmpty(TimeHeader);
+
+    /// <summary>The stored message this bubble shows; a reaction goes to it.</summary>
+    public string? MessageId { get; private set; }
+
+    /// <summary>A mid-turn message's delivery as the PC reports it (Queued, Steering, Steered, Failed).</summary>
+    public string? SteerState { get; private set; }
+
+    /// <summary>The PC says Lumi has taken this message: it worked, replied or reacted after it.</summary>
+    public bool IsSeen { get; private set; }
+
+    /// <summary>The phone's own copy of a message it just sent, until the PC confirms it.</summary>
+    public bool IsLocalEcho { get; internal set; }
+
+    /// <summary>Lumi's words (not a file it shared) can take a reaction once the PC knows the message.</summary>
+    public bool CanReact => IsIncoming && MessageId is not null && !IsLocalEcho && Kind == RemoteProtocol.ItemKinds.Assistant;
+
+    public System.Collections.ObjectModel.ObservableCollection<RemoteAttachment> Attachments { get; } = [];
+    public bool HasAttachments => Attachments.Count > 0;
+    public bool HasText => !string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>A picture Lumi shared, shown in the bubble once it arrives from the PC; its file stands in until then.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPicture), nameof(ShowsFiles), nameof(PictureName))]
+    private Bitmap? _picture;
+
+    /// <summary>The shared file the picture is, which a tap opens in the preview.</summary>
+    public RemoteAttachment? PictureFile { get; private set; }
+
+    public string? PictureName => PictureFile?.FileName;
+
+    public bool HasPicture => Picture is not null;
+    public bool ShowsFiles => HasAttachments && !HasPicture;
+
+    /// <summary>A file Lumi shared, or a chart, a card or a picture: framed closely, at full width.</summary>
+    public bool IsMedia => IsIncoming && (HasAttachments && !HasText || IsMediaText(Text));
+
+    public IRelayCommand<string> ReactCommand { get; }
+    public IRelayCommand CopyCommand { get; }
+
+    public override void Update(RemoteTranscriptItem item)
+    {
+        IsLocalEcho = false;
+        if (IsOutgoing)
+        {
+            var content = RemoteUserMessageContent.Parse(item.Text, item.Author);
+            Text = content.Text;
+            ReplaceAttachments((item.Attachments ?? []).Concat(content.Attachments.Where(file =>
+                item.Attachments?.Any(existing => existing.Path == file.Path) != true)));
+        }
+        else
+        {
+            Text = item.Text ?? "";
+            ReplaceAttachments(item.Kind == RemoteProtocol.ItemKinds.File ? item.Attachments ?? [] : []);
+        }
+        ShowPicture(Attachments is [{ MessageId: not null } shared] && IsIncoming
+                    && FilePreviewContent.Classify(shared.FileName) == FilePreviewKind.Image
+            ? shared
+            : null);
+
+        MessageId = item.MessageId;
+        SteerState = item.SteerState;
+        IsSeen = item.IsSeen;
+        Timestamp = item.Timestamp;
+        Reaction = item.Reaction;
+        IsEdited = item.IsEdited;
+        QuoteAuthor = item.QuoteAuthor;
+        QuoteText = item.QuoteText;
+        OnPropertyChanged(nameof(CanReact));
+        OnPropertyChanged(nameof(IsMedia));
+    }
+
+    /// <summary>The reaction the phone shows at once, before the PC confirms it; the same emoji again takes it back.</summary>
+    internal void ToggleReaction(string emoji) =>
+        Reaction = string.Equals(Reaction, emoji, StringComparison.Ordinal) ? null : emoji;
+
+    private void ReplaceAttachments(IEnumerable<RemoteAttachment> attachments)
+    {
+        Attachments.Clear();
+        foreach (var attachment in attachments)
+            Attachments.Add(attachment);
+        OnPropertyChanged(nameof(HasAttachments));
+        OnPropertyChanged(nameof(ShowsFiles));
+    }
+
+    private void ShowPicture(RemoteAttachment? file)
+    {
+        if (file is null
+                ? PictureFile is null
+                : PictureFile is { } shown && shown.MessageId == file.MessageId && shown.FileName == file.FileName)
+            return;
+
+        _pictureVersion++;
+        Picture = null;
+        PictureFile = file;
+        OnPropertyChanged(nameof(PictureFile));
+        OnPropertyChanged(nameof(PictureName));
+        if (file is null || _context.Picture is not { } pictures)
+            return;
+
+        // A picture the chat already holds shows at once, so a row built again never falls back to its file.
+        var load = pictures(file);
+        if (load.IsCompletedSuccessfully)
+            Picture = load.Result;
+        else
+            _ = ShowWhenLoadedAsync(load, _pictureVersion);
+    }
+
+    private async Task ShowWhenLoadedAsync(Task<Bitmap?> load, int version)
+    {
+        var picture = await load.ConfigureAwait(true);
+        if (version == _pictureVersion)
+            Picture = picture;
+    }
+
+    // The chat's pictures own the bitmap: a row only stops showing it.
+    public override void Dispose()
+    {
+        _pictureVersion++;
+        Picture = null;
+        PictureFile = null;
+    }
+
+    private static bool IsMediaText(string? text)
+    {
+        var trimmed = text?.Trim() ?? "";
+        return trimmed.Length > 6 && trimmed.StartsWith("```", StringComparison.Ordinal) && trimmed.EndsWith("```", StringComparison.Ordinal)
+               // A picture on a line of its own, as the PC tells one apart.
+               || trimmed.IndexOf('\n') < 0 && MarkdownParser.TryParseStandaloneImage(trimmed, out _, out _);
+    }
+}
+
+/// <summary>A chat My Lumi started or handed work to: a card with its title that opens it.</summary>
+public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewModel, ICompanionRow
+{
+    private readonly Action<Guid, string>? _open;
+
+    [ObservableProperty] private string _title = "";
+    [ObservableProperty] private bool _isContinuation;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
+    private string? _timeHeader;
+
+    public CompanionChatCardItemViewModel(RemoteTranscriptItem item, Action<Guid, string>? open) : base(item)
+    {
+        _open = open;
+        Update(item);
+    }
+
+    public Guid? ChatId { get; private set; }
+    public DateTimeOffset? Timestamp { get; private set; }
+    public bool StartsExchange => false;
+    public bool HasTimeHeader => !string.IsNullOrEmpty(TimeHeader);
+    public string AccessibilityName => Strings.Get("CompanionOpenChat", Title);
+
+    public override void Update(RemoteTranscriptItem item)
+    {
+        Title = string.IsNullOrWhiteSpace(item.Label) ? Strings.Get("Chat") : item.Label.Trim();
+        ChatId = item.LinkedChatId;
+        Timestamp = item.Timestamp;
+        OnPropertyChanged(nameof(AccessibilityName));
+    }
+
+    [RelayCommand]
+    private void Open()
+    {
+        if (ChatId is { } chatId)
+            _open?.Invoke(chatId, Title);
+    }
+}
+
+/// <summary>
+/// What woke My Lumi, as a quiet line between the bubbles: a job or a finished chat (which the line opens), or an
+/// update another chat sent it.
+/// </summary>
+public sealed partial class CompanionEventItemViewModel : TranscriptItemViewModel, ICompanionRow
+{
+    private readonly JobWakeItemViewModel? _wake;
+    private readonly Action<JobWakeItemViewModel>? _open;
+    private readonly string? _sender;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
+    private string? _timeHeader;
+
+    public CompanionEventItemViewModel(RemoteTranscriptItem item, Action<JobWakeItemViewModel>? open) : base(item)
+    {
+        _wake = new JobWakeItemViewModel(item);
+        _open = open;
+        Update(item);
+    }
+
+    /// <summary>An update another chat sent Lumi, named by that chat's title ("" when it had none).</summary>
+    public CompanionEventItemViewModel(RemoteTranscriptItem item, string sender) : base(item)
+    {
+        _sender = sender;
+        Update(item);
+    }
+
+    public string Label => _wake?.Details.JobName
+        ?? (string.IsNullOrEmpty(_sender) ? Strings.Get("CompanionChatUpdateUnnamed") : Strings.Get("CompanionChatUpdate", _sender));
+
+    public string AccessibilityName => _wake is null ? Label : Strings.Get("JobWakeNamed", Label);
+
+    /// <summary>Another chat sent this; the line wears the chat icon rather than the clock.</summary>
+    public bool IsChatUpdate => _wake is null;
+
+    public DateTimeOffset? Timestamp { get; private set; }
+    public bool StartsExchange => true;
+    public bool HasTimeHeader => !string.IsNullOrEmpty(TimeHeader);
+
+    public override void Update(RemoteTranscriptItem item)
+    {
+        _wake?.Update(item);
+        Timestamp = item.Timestamp;
+        OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(AccessibilityName));
+    }
+
+    [RelayCommand]
+    private void Open()
+    {
+        if (_wake is not null)
+            _open?.Invoke(_wake);
+    }
+}

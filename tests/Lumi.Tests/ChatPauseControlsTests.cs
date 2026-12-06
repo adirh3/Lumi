@@ -81,7 +81,8 @@ public sealed class ChatPauseControlsTests
         var cancelEdit = Named(view, "CancelEditButton");
         Assert.Equal("{Binding CancelComposerEditCommand}", Attribute(cancelEdit, "Command"));
         Assert.Equal("{loc:Str Chat_EditCancel}", Attribute(cancelEdit, "AutomationProperties.Name"));
-        Assert.Equal("{Binding IsEditingMessage}", Attribute(composer, "IsEditing"));
+        // The composer edits as one for an earlier message and for My Lumi's edit of a sent bubble.
+        Assert.Equal("{Binding IsComposerEditing}", Attribute(composer, "IsEditing"));
         Assert.Equal("{Binding CancelComposerEditCommand}", Attribute(composer, "CancelEditCommand"));
         Assert.Equal("{Binding SendMessageCommand}", Attribute(composer, "SendCommand"));
         Assert.DoesNotContain(view.Descendants(),

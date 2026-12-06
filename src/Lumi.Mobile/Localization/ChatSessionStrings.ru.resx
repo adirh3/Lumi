@@ -144,6 +144,7 @@
   <data name="MessageLumi" xml:space="preserve"><value>Напишите Lumi…</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>Добавить файлы, агента, навыки и больше</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>Добавить это к вашему сообщению</value></data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>Вставить</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Обновите Lumi на вашем компьютере, чтобы увидеть ваши обычные настройки здесь.</value></data>
   <data name="HowLumiWorked" xml:space="preserve"><value>Как работал Lumi</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Детали задания</value></data>
@@ -610,6 +611,7 @@
   <data name="WebOffline" xml:space="preserve"><value>Вы не подключены к интернету. Подключитесь к интернету и попробуйте снова.</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi не может запуститься: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>Ваш браузер перестал отображать Lumi. Перезагрузите для восстановления соединения.</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi неожиданно остановилось. Вернитесь к списку чатов, не открывая этот экран, или перезагрузите страницу, чтобы попробовать ещё раз.</value></data>
   <data name="MessageText" xml:space="preserve"><value>Текст сообщения</value></data>
   <data name="TextInput" xml:space="preserve"><value>Текст ввода</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>Обновление веб-приложения...</value></data>
@@ -798,4 +800,37 @@
   <data name="Research" xml:space="preserve"><value>Исследование</value></data>
   <data name="ResearchDetail" xml:space="preserve"><value>Отчёт с источниками. Запускается отдельно.</value></data>
   <data name="ResearchRequiresCopilot" xml:space="preserve"><value>Для исследования нужен вход в GitHub Copilot и его модель. Черновик не отправлен.</value></data>
+  <data name="CompanionTyping" xml:space="preserve">
+    <value>печатает…</value>
+  </data>
+  <data name="CompanionOnline" xml:space="preserve">
+    <value>в сети</value>
+  </data>
+  <data name="MessageNamed" xml:space="preserve">
+    <value>Сообщение для {0}</value>
+  </data>
+  <data name="MessageEdited" xml:space="preserve">
+    <value>изменено</value>
+  </data>
+  <data name="CompanionSeen" xml:space="preserve"><value>Прочитано</value></data>
+  <data name="CompanionDelivered" xml:space="preserve"><value>Доставлено</value></data>
+  <data name="CompanionSending" xml:space="preserve"><value>Отправка…</value></data>
+  <data name="CompanionNotDelivered" xml:space="preserve"><value>Не доставлено</value></data>
+  <data name="CompanionEdited" xml:space="preserve"><value>Изменено</value></data>
+  <data name="CompanionYesterday" xml:space="preserve"><value>Вчера</value></data>
+  <data name="CompanionWorking" xml:space="preserve"><value>кое-что проверяет…</value></data>
+  <data name="CompanionOpenChat" xml:space="preserve"><value>Открыть {0}</value></data>
+  <data name="CompanionChatUpdate" xml:space="preserve"><value>Новости из «{0}»</value></data>
+  <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>Новости из другого чата</value></data>
+  <data name="CompanionCardManner" xml:space="preserve"><value>Манера</value></data>
+  <data name="CompanionMannerWarm" xml:space="preserve"><value>Тёплый</value></data>
+  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>Дружелюбный и ободряющий</value></data>
+  <data name="CompanionMannerPlayful" xml:space="preserve"><value>Игривый</value></data>
+  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>Лёгкий, смешной, немного дерзкий</value></data>
+  <data name="CompanionMannerCrisp" xml:space="preserve"><value>Краткий</value></data>
+  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>Мало слов, сразу к делу</value></data>
+  <data name="CompanionMannerProfessional" xml:space="preserve"><value>Деловой</value></data>
+  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Спокойный, точный, без эмодзи</value></data>
+  <data name="CompanionCardStop" xml:space="preserve"><value>Остановить текущую работу</value></data>
+  <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Имя, облик и манеру можно изменить в Lumi на компьютере.</value></data>
 </root>

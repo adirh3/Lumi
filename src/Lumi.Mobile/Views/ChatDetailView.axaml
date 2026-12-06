@@ -371,6 +371,36 @@
     <Style Selector="sc|StrataBottomSheet ScrollViewer.sheet-scroll">
       <Setter Property="MaxHeight" Value="560" />
     </Style>
+    <!-- In a short viewport, keep the warning by the buttons instead of taking height from the editor. -->
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact /template/ Border#PART_Handle">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet Grid#MessageEditPanel">
+      <Setter Property="Margin" Value="{DynamicResource Mobile.Sheet.ContentMargin}" />
+      <Setter Property="RowSpacing" Value="12" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact Grid#MessageEditPanel">
+      <Setter Property="Margin" Value="16,0,16,4" />
+      <Setter Property="RowSpacing" Value="4" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact TextBox#MessageEditTextBox">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="12,4" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet DockPanel#MessageEditActions">
+      <Setter Property="DockPanel.Dock" Value="Top" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact DockPanel#MessageEditActions">
+      <Setter Property="DockPanel.Dock" Value="Right" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#MessageEditSheet.compact ScrollViewer#MessageEditStatus">
+      <Setter Property="MaxHeight" Value="48" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+    </Style>
     <Style Selector="sc|StrataBottomSheet.side-panel ScrollViewer.plan-scroll,
                      sc|StrataBottomSheet.side-panel ScrollViewer.sheet-scroll">
       <Setter Property="MaxHeight" Value="Infinity" />
@@ -457,6 +487,33 @@
     <Style Selector="Border#MessageMenu.message-menu TextBlock.message-menu-caption">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <!-- A reaction in a bubble's menu: a large emoji in a round touch target, lifted when pressed. -->
+    <Style Selector="Border#MessageMenu.message-menu Button.message-menu-reaction">
+      <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="RenderTransformOrigin" Value="50%,70%" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="999">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border#MessageMenu.message-menu Button.message-menu-reaction:pressed">
+      <Setter Property="Background" Value="{DynamicResource Brush.SheetRowPressed}" />
+      <Setter Property="RenderTransform" Value="scale(1.15)" />
     </Style>
 
     <!-- The jump-to-latest control floats over moving history, so it is the floating glass with its own
@@ -1417,6 +1474,90 @@
       <Setter Property="RenderTransform" Value="scale(1)" />
     </Style>
 
+    <!-- My Lumi: what woke it sits between the bubbles as a quiet glass line. -->
+    <Style Selector="Button#CompanionEventPill.companion-event">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Padding" Value="12,4" />
+    </Style>
+    <!-- After a pause, the time sits centred over the next message. -->
+    <Style Selector="TextBlock.companion-time">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,16,0,4" />
+    </Style>
+    <!-- A chat My Lumi started: a bubble of Lumi's, the whole of it one touch target that opens the chat. -->
+    <Style Selector="sc|StrataChatBubble#CompanionChatCard.chat-card /template/ Border#PART_Bubble">
+      <Setter Property="Padding" Value="8" />
+    </Style>
+    <!-- A picture My Lumi shared fills its bubble, rounded inside the bubble's own corners; a tap opens it. -->
+    <Style Selector="Button#CompanionBubblePicture.companion-picture">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Background="Transparent"
+                            Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button#CompanionBubblePicture Border.companion-picture-frame">
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="ClipToBounds" Value="True" />
+      <Setter Property="MaxHeight" Value="420" />
+    </Style>
+    <Style Selector="Button#CompanionChatCardButton.companion-chat-card">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Background="Transparent"
+                            Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="Center" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button#CompanionChatCardButton Border.companion-chat-card-icon">
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+    </Style>
+    <Style Selector="Button#CompanionChatCardButton Border.companion-chat-card-icon sc|StrataLineIcon">
+      <Setter Property="Width" Value="19" />
+      <Setter Property="Height" Value="19" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Button#CompanionChatCardButton TextBlock.companion-chat-card-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="2" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Button#CompanionChatCardButton sc|StrataLineIcon.companion-chat-card-chevron">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
     <!--
       ══ Transcript work on glass ══════════════════════════════════════════════════════════════
       The desktop transcript's language at touch size: everything Lumi did sits on Strata's glass
@@ -1711,6 +1852,34 @@
   </UserControl.Styles>
 
   <UserControl.Resources>
+    <ControlTheme x:Key="PromptCompletionActionTheme" TargetType="Button">
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="MinWidth" Value="64" />
+      <Setter Property="Height" Value="48" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="AutomationProperties.HelpText" Value="{loc:Str AddsToMessage}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="Transparent">
+            <Border Name="AcceptPill" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Padding="9,5" CornerRadius="{DynamicResource Radius.Full}"
+                    Background="{DynamicResource Brush.AccentSubtle}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <sc:StrataLineIcon Width="12" Height="12" Data="{x:Static sc:StrataIcons.Check}"
+                                   Foreground="{DynamicResource Brush.AccentText}" />
+                <TextBlock Text="{loc:Str UsePromptCompletion}" FontSize="12" FontWeight="SemiBold"
+                           VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentText}" />
+              </StackPanel>
+            </Border>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pressed /template/ Border#AcceptPill">
+        <Setter Property="Opacity" Value="0.72" />
+      </Style>
+    </ControlTheme>
     <!-- A starter's badge, drawn on a 28 dp face that scales to wherever it sits: its project's initial on the project's
          hue, its agent's emoji, a sparkle, or the line icon the user gave it. -->
     <DataTemplate x:Key="LaunchpadBadgeFace" x:DataType="vm:LaunchpadBadge">
@@ -1895,6 +2064,117 @@
       </StackPanel>
     </DataTemplate>
 
+    <!-- My Lumi: the PC's bubbles at touch size. A long press opens the phone's own message menu (reactions on
+         Lumi's bubbles, then copy); the time sits over an exchange after a pause, and the user's newest message
+         says how far it got. -->
+    <DataTemplate DataType="vm:CompanionBubbleItemViewModel">
+      <StackPanel>
+        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <sc:StrataChatBubble x:Name="CompanionBubble"
+                             ShowsActions="False"
+                             IsOutgoing="{Binding IsOutgoing}"
+                             IsContinuation="{Binding IsContinuation}"
+                             IsMedia="{Binding IsMedia}"
+                             Receipt="{Binding Receipt}"
+                             Delivery="{Binding Delivery}"
+                             Reaction="{Binding Reaction}"
+                             QuoteAuthor="{Binding QuoteAuthor}"
+                             QuoteText="{Binding QuoteText}"
+                             MaxWidthRatio="0.84"
+                             behaviors:NativeTextSelection.IsEnabled="True"
+                             behaviors:NativeTextSelection.Text="{Binding Text}"
+                             behaviors:NativeTextSelection.Command="{Binding OpenActionsCommand}">
+          <StackPanel Spacing="6">
+            <Button x:Name="CompanionBubblePicture" Classes="companion-picture"
+                    IsVisible="{Binding HasPicture}"
+                    behaviors:TouchScrollClickGuard.IsEnabled="True"
+                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.OpenFilePreviewCommand}"
+                    CommandParameter="{Binding PictureFile}"
+                    AutomationProperties.Name="{Binding PictureName}">
+              <Border Classes="companion-picture-frame">
+                <Image Source="{Binding Picture}" Stretch="Uniform" />
+              </Border>
+            </Button>
+            <ItemsControl x:Name="CompanionBubbleFiles" ItemsSource="{Binding Attachments}"
+                          IsVisible="{Binding ShowsFiles}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="proto:RemoteAttachment">
+                  <sc:StrataFileAttachment Classes="transcript-file"
+                                           FileName="{Binding FileName}"
+                                           FileSize="{Binding Extension, Converter={x:Static views:FileTypeLabelConverter.Instance}}"
+                                           IconImage="{Binding FileName, Converter={x:Static views:FileTypeIconConverter.Instance}}"
+                                           Status="Completed"
+                                           IsRemovable="False" OpenRequested="OnAttachmentOpenRequested" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="CompanionOutgoingText"
+                       Text="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
+                       IsVisible="{Binding IsOutgoing}"
+                       TextWrapping="Wrap"
+                       FontSize="{DynamicResource Font.SizeBody}"
+                       LineHeight="{DynamicResource Font.LineHeightBody}" />
+            <sc:StrataMarkdown x:Name="CompanionIncomingText"
+                               IsVisible="{Binding IsIncoming}"
+                               Markdown="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
+                               IsInline="True"
+                               RetainContentOnDetach="True" />
+          </StackPanel>
+        </sc:StrataChatBubble>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- My Lumi: a chat it started or handed work to. A bubble of Lumi's that opens the chat. -->
+    <DataTemplate DataType="vm:CompanionChatCardItemViewModel">
+      <StackPanel>
+        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <sc:StrataChatBubble x:Name="CompanionChatCard" Classes="chat-card"
+                             ShowsActions="False"
+                             IsContinuation="{Binding IsContinuation}"
+                             MaxWidthRatio="0.84">
+          <Button x:Name="CompanionChatCardButton" Classes="companion-chat-card"
+                  behaviors:TouchScrollClickGuard.IsEnabled="True"
+                  Command="{Binding OpenCommand}"
+                  AutomationProperties.Name="{Binding AccessibilityName}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <Border Classes="companion-chat-card-icon">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chat}" />
+              </Border>
+              <TextBlock Grid.Column="1" Classes="companion-chat-card-title" Text="{Binding Title}" />
+              <sc:StrataLineIcon Grid.Column="2" Classes="companion-chat-card-chevron"
+                                 Data="{x:Static sc:StrataIcons.ChevronRight}" />
+            </Grid>
+          </Button>
+        </sc:StrataChatBubble>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- My Lumi: a job or a chat it started woke it. A quiet line between the bubbles; it opens what woke it. -->
+    <DataTemplate DataType="vm:CompanionEventItemViewModel">
+      <StackPanel>
+        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <Button x:Name="CompanionEventPill" Classes="companion-event" HorizontalAlignment="Center" Margin="0,10,0,4"
+                Command="{Binding OpenCommand}"
+                AutomationProperties.Name="{Binding AccessibilityName}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2" VerticalAlignment="Center"
+                               Data="{x:Static sc:StrataIcons.Clock}"
+                               IsVisible="{Binding !IsChatUpdate}"
+                               Foreground="{DynamicResource Brush.TextTertiary}" />
+            <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2" VerticalAlignment="Center"
+                               Data="{x:Static sc:StrataIcons.Chat}"
+                               IsVisible="{Binding IsChatUpdate}"
+                               Foreground="{DynamicResource Brush.TextTertiary}" />
+            <TextBlock Text="{Binding Label}" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                       FontSize="{DynamicResource Font.SizeCaption}" FontWeight="Medium"
+                       Foreground="{DynamicResource Brush.TextSecondary}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </DataTemplate>
     <!-- A job that woke this chat, on the desktop's glass card; it opens what the job brought. -->
     <DataTemplate DataType="vm:JobWakeItemViewModel">
       <Button x:Name="JobWakeEvent" Classes="transcript-card" Margin="0,14,0,8"
@@ -2245,7 +2525,7 @@
                   Classes.no-mark="{Binding !HasChatHeaderMark}"
                   AutomationProperties.Name="{Binding ChatDetailsTitle, StringFormat={loc:Str ChatDetailsNamed}}"
                   AutomationProperties.HelpText="{loc:Str ChatDetailsHelp}"
-                  Command="{Binding Chat.OpenRunSettingsSheetCommand}">
+                  Command="{Binding Chat.OpenChatDetailsCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border x:Name="HeaderMark" Classes="chat-mark" Margin="0,0,10,0"
                         IsVisible="{Binding HasChatHeaderMark}"
@@ -2253,6 +2533,26 @@
                   <TextBlock Text="{Binding ChatHeaderMark.Glyph}"
                              Foreground="{Binding ChatHeaderMark.Foreground}" />
                 </Border>
+                <!-- My Lumi's face, as in a messaging app's header. -->
+                <ContentControl x:Name="HeaderCompanionFace" Width="34" Height="34" Margin="-4,0,10,0"
+                                IsVisible="{Binding Chat.IsCompanion}"
+                                Content="{Binding Chat.CompanionFace}">
+                  <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:CompanionFace">
+                      <Panel>
+                        <sc:StrataAvatar Width="34" Height="34"
+                                         Background="{Binding Background}"
+                                         Glyph="{Binding Glyph}"
+                                         Presence="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
+                                         IsVisible="{Binding UsesGlyph}" />
+                        <sc:StrataAvatar Width="34" Height="34"
+                                         Source="{x:Static views:LumiAppIcon.Image}"
+                                         Presence="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
+                                         IsVisible="{Binding UsesMark}" />
+                      </Panel>
+                    </DataTemplate>
+                  </ContentControl.ContentTemplate>
+                </ContentControl>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                   <!-- The project takes only the room the title leaves, so it trims away first. -->
                   <DockPanel>
@@ -2262,6 +2562,10 @@
                                Text="{Binding Chat.ProjectName}"
                                IsVisible="{Binding Chat.ProjectName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                   </DockPanel>
+                  <TextBlock x:Name="HeaderCompanionStatus" Text="{Binding Chat.CompanionStatusText}"
+                             IsVisible="{Binding Chat.IsCompanion}"
+                             FontSize="{DynamicResource Font.SizeCaption}"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
                   <Grid x:Name="NewChatWorktreeIndicator" ColumnDefinitions="Auto,*"
                         IsVisible="{Binding Chat.ShowNewChatWorktree}">
                     <sc:StrataLineIcon Width="13" Height="13" Margin="0,0,5,0"
@@ -2274,7 +2578,9 @@
                                TextTrimming="CharacterEllipsis" />
                   </Grid>
                 </StackPanel>
+                <!-- My Lumi's header is a messaging app's: its face and name open its card, with no chevron. -->
                 <PathIcon x:Name="HeaderControlsIcon" Grid.Column="2" Classes="chat-header-chevron"
+                          IsVisible="{Binding !Chat.IsCompanion}"
                           Data="{DynamicResource Mobile.Icon.ChevronDown}" />
               </Grid>
           </Button>
@@ -2527,9 +2833,10 @@
             </Border>
           </Panel>
           <sc:StrataTypingIndicator x:Name="ChatTyping" Classes="mobile-working" Margin="8,0,8,8"
+                                    Classes.bubble="{Binding Chat.IsCompanion}"
                                     Label="{Binding Chat.WorkingStatusText}"
-                                    IsActive="{Binding Chat.IsWorking}"
-                                    IsVisible="{Binding Chat.IsWorking}"
+                                    IsActive="{Binding Chat.ShowsWorkingIndicator}"
+                                    IsVisible="{Binding Chat.ShowsWorkingIndicator}"
                                     AutomationProperties.Name="{Binding Chat.WorkingStatusText}" />
           <Panel x:Name="ModelSwitchBar" Margin="0,0,0,6" IsVisible="{Binding Chat.ShowModelSwitch}">
             <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="18" />
@@ -2617,7 +2924,8 @@
                                CanAttach="True"
                                AttachCommand="{Binding Chat.PickAttachmentCommand}"
                                CanVoice="False"
-                               Placeholder="{loc:Str MessageLumi}"
+                               IsMessaging="{Binding Chat.IsCompanion}"
+                               Placeholder="{Binding Chat.ComposerPlaceholder}"
                                SendCommand="{Binding Chat.SendCommand}"
                                StopCommand="{Binding Chat.StopCommand}"
                                StopAndSendCommand="{Binding Chat.StopAndSendCommand}"
@@ -2674,6 +2982,7 @@
           <sc:StrataChatComposer.ToolbarContent>
               <!-- The model, beside send as on the desktop: its name and a chevron that opens the picker. -->
               <Button x:Name="ComposerModelButton" Classes="composer-model"
+                      IsVisible="{Binding !Chat.IsCompanion}"
                       AutomationProperties.Name="{Binding Chat.ModelDisplayName, StringFormat={loc:Str ModelNamed}}"
                       Command="{Binding Chat.OpenModelSheetCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -3896,34 +4205,46 @@
 
     <!-- Editing a message the menu's Edit opened: dismissing it ends the message's actions. -->
     <sc:StrataBottomSheet x:Name="MessageEditSheet" Classes="safe-area"
+                          Classes.compact="{Binding IsMessageEditCompact}"
                           IsVisible="{Binding $self.IsPresented}"
                           IsOpen="{Binding Chat.IsMessageEditorOpen, Mode=TwoWay}"
-                          SheetMargin="{Binding SafeAreaSheetMargin}"
+                          SheetMargin="{Binding MessageEditSheetMargin}"
                           Title="{loc:Str EditMessage}"
                           Description="{loc:Str MessageEditWarning}">
       <Border Padding="{Binding SafeAreaSides}">
-        <StackPanel x:Name="MessageEditPanel" Margin="{DynamicResource Mobile.Sheet.ContentMargin}" Spacing="16">
-          <TextBox x:Name="MessageEditTextBox" Classes="mobile"
+        <Grid x:Name="MessageEditPanel" RowDefinitions="*,Auto">
+          <TextBox x:Name="MessageEditTextBox" Classes="mobile native-input-text"
                    Text="{Binding Chat.EditedMessageText, Mode=TwoWay}"
                    IsEnabled="{Binding !Chat.IsSavingMessageEdit}"
                    AutomationProperties.Name="{loc:Str EditMessage}"
                    AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
-                   MinHeight="120" MaxHeight="280"
-                   MaxLength="{x:Static proto:RemoteProtocol.MobileUserTextLimit}"
-                   ScrollViewer.VerticalScrollBarVisibility="Auto" />
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-            <Button x:Name="CancelMessageEditButton" Classes="touch subtle"
-                    Content="{loc:Str Cancel}" Command="{Binding Chat.CancelMessageEditCommand}" />
-            <Button x:Name="SaveMessageEditButton" Grid.Column="1" Classes="touch accent"
-                    Command="{Binding Chat.SaveMessageEditCommand}">
-              <TextBlock Text="{loc:Str SaveAndResend}" TextWrapping="Wrap" TextAlignment="Center" />
-            </Button>
-          </Grid>
-          <TextBlock Text="{Binding Chat.MessageActionError}" TextWrapping="Wrap"
-                     IsVisible="{Binding Chat.MessageActionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                     FontSize="{DynamicResource Font.SizeMeta}"
-                     Foreground="{DynamicResource Brush.DangerDefault}" />
-        </StackPanel>
+                   MaxHeight="280"
+                   MaxLength="{x:Static proto:RemoteProtocol.MobileUserTextLimit}" />
+          <DockPanel Grid.Row="1">
+            <DockPanel x:Name="MessageEditActions">
+              <Button x:Name="CancelMessageEditButton" DockPanel.Dock="Left" Margin="0,0,8,0" Classes="touch subtle"
+                      Content="{loc:Str Cancel}" Command="{Binding Chat.CancelMessageEditCommand}" />
+              <Button x:Name="SaveMessageEditButton" Classes="touch accent"
+                      AutomationProperties.HelpText="{loc:Str MessageEditWarning}"
+                      Command="{Binding Chat.SaveMessageEditCommand}">
+                <TextBlock Text="{loc:Str SaveAndResend}" TextWrapping="Wrap" TextAlignment="Center" />
+              </Button>
+            </DockPanel>
+            <ScrollViewer x:Name="MessageEditStatus" HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Hidden">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding Chat.MessageActionError}" TextWrapping="Wrap"
+                           IsVisible="{Binding Chat.MessageActionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           Margin="0,4,0,0" FontSize="{DynamicResource Font.SizeMeta}"
+                           Foreground="{DynamicResource Brush.DangerDefault}" />
+                <TextBlock Text="{loc:Str MessageEditWarning}" TextWrapping="Wrap"
+                           IsVisible="{Binding IsMessageEditCompact}"
+                           FontSize="{DynamicResource Font.SizeMeta}"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+              </StackPanel>
+            </ScrollViewer>
+          </DockPanel>
+        </Grid>
       </Border>
     </sc:StrataBottomSheet>
 
@@ -3973,6 +4294,24 @@
           <Border x:Name="MessageMenu" Classes="message-menu"
                   FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}">
             <StackPanel>
+              <!-- A bubble of My Lumi's leads with reactions, as a messaging app's menu does. -->
+              <ItemsControl x:Name="MessageMenuReactions" ItemsSource="{Binding Chat.ReactionChoices}"
+                            IsVisible="{Binding Chat.CanReactToSelectedMessage}" Margin="6,6,6,4">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="x:String">
+                    <Button Classes="message-menu-reaction"
+                            Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.ReactToSelectedMessageCommand}"
+                            CommandParameter="{Binding}"
+                            AutomationProperties.Name="{Binding}">
+                      <!-- Sized here: the theme sizes bare strings as body text, too small for an emoji. -->
+                      <TextBlock Text="{Binding}" FontSize="25" />
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
               <Button x:Name="CopyMessageButton" Classes="message-menu-item"
                       IsEnabled="{Binding Chat.HasSelectedMessageText}" Click="OnCopyMessageClick">
                 <Grid ColumnDefinitions="24,*" ColumnSpacing="14">

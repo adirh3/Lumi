@@ -14,6 +14,53 @@ namespace Lumi.Tests;
 
 public sealed class RemoteDevTunnelTests
 {
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("other-account")]
+    [InlineData("extra-port")]
+    [InlineData("port-grant")]
+    [InlineData("wrong-scope")]
+    [InlineData("wrong-tunnel")]
+    [InlineData("expired")]
+    public async Task BrowserReconnectIssuesOnlyConnectForTheVerifiedSinglePort(string scenario)
+    {
+        const string id = "lumi-0123456789abcdef0123456789abcdef.uks1";
+        var calls = new List<string[]>();
+        var expiry = (scenario == "expired" ? DateTimeOffset.UtcNow.AddMinutes(-1) : DateTimeOffset.UtcNow.AddDays(1))
+            .ToString("yyyy-MM-dd HH:mm:ss 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
+        Task<string> Run(string[] args, CancellationToken ct)
+        {
+            calls.Add(args);
+            return Task.FromResult(args[0] switch
+            {
+                "user" => JsonSerializer.Serialize(new { status = "Logged in", provider = "microsoft", username = "owner",
+                    objectId = scenario == "other-account" ? "different" : "owner-id", tenantId = "tenant" }),
+                "port" => scenario == "extra-port"
+                    ? """{"ports":[{"portNumber":49001,"protocol":"http"},{"portNumber":49002,"protocol":"http"}]}"""
+                    : """{"ports":[{"portNumber":49001,"protocol":"http"}]}""",
+                "access" => scenario == "port-grant" && args.Contains("-p")
+                    ? """{"accessControlEntries":[{"type":"Anonymous"}]}""" : """{"accessControlEntries":[]}""",
+                "token" => JsonSerializer.Serialize(new { tunneldId = scenario == "wrong-tunnel" ? "other" : id,
+                    scope = scenario == "wrong-scope" ? "manage" : "connect", expiration = expiry, token = "fixture.connect.only" }),
+                _ => throw new InvalidOperationException("Unexpected CLI command")
+            });
+        }
+        var issue = RemoteDevTunnelHost.IssueConnectAccessAsync(id, 49001, ("owner", "owner-id", "tenant"), Run, CancellationToken.None);
+        if (scenario == "valid")
+        {
+            var result = await issue;
+            Assert.Equal("fixture.connect.only", result.Token);
+            Assert.True(result.ExpiresAt > DateTimeOffset.UtcNow);
+        }
+        else
+            await Assert.ThrowsAnyAsync<InvalidOperationException>(() => issue);
+
+        if (scenario is "other-account" or "extra-port" or "port-grant")
+            Assert.DoesNotContain(calls, args => args[0] == "token");
+        else
+            Assert.Equal(["token", id, "--scope", "connect", "--json"], Assert.Single(calls, args => args[0] == "token"));
+    }
+
     [Fact]
     public void NewTunnelArgumentsCannotGrantAccessOrReuseAnotherTunnel()
     {

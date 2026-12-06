@@ -60,6 +60,8 @@ async function recoverCachedApp() {
         stage = uiText('WebOpeningStage', 'Opening Lumi');
         const destination = new URL(app.href);
         const current = new URL(window.location.href).searchParams;
+        if (current.get('lumi-home') === '1')
+            destination.searchParams.set('lumi-home', '1');
         const workerFrames = current.get('workerframes');
         if (workerFrames === '1' || workerFrames === '0' || workerFrames === 'clock')
             destination.searchParams.set('workerframes', workerFrames);

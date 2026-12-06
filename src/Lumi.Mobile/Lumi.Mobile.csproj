@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Lumi\Views\ComposerPromptCompletion.cs" Link="Views\ComposerPromptCompletion.cs" />
     <ProjectReference Include="..\..\Strata\src\StrataTheme\StrataTheme.csproj" />
     <ProjectReference Include="..\Lumi.Remote.Protocol\Lumi.Remote.Protocol.csproj" />
   </ItemGroup>

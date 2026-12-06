@@ -863,6 +863,9 @@ opening it. Closed/open envelope icons distinguish the two actions. Opening the
 chat or choosing **Mark all as read** also clears the mark. Like automatic unread
 indicators, these marks last for the current app session.
 
+A reply that finishes while you're away stays unread on both devices, even if
+you left that chat open on the PC. Receiving a phone notification doesn't mark it read.
+
 On the Android app or mobile web app, press and hold a chat in the list or tap
 the title of an open chat to find the same actions. The mark updates the PC's
 unread inbox and the phone's list. **Mark as unread** from the open chat returns
@@ -894,6 +897,14 @@ existing visible handling.
 
 On desktop, click a suggestion to send it immediately. Right-click it to put its full text in the
 composer without sending, ready to edit. This replaces any text already in the composer.
+
+### Reuse a prompt
+
+Start typing a short, single-line prompt you've sent more than once. Lumi can show the rest in muted text
+right after the caret, using recent chat history from the same project (or from chats outside projects if you're not in one).
+Press **Tab** on desktop or tap **Use** inside the message field on your phone. The full prompt goes into your
+draft so you can edit it before sending. Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
+Matching runs on your PC without an AI model; your paired phone asks the PC for a match.
 
 ### Chat header and coding chats
 
@@ -994,6 +1005,22 @@ can't save, the message stays queued and the queue says why. Editing or forking 
 after a **Not delivered** message replays the conversation instead of cutting Copilot's session at
 that point, since Copilot may or may not have that message.
 
+### Coordinate other chats
+
+When you ask Lumi to work with another chat, it uses `manage_chats`. The tool finds the chat by ID
+or exact title and does not switch the chat you're viewing.
+
+- `send` starts a new turn and accepts `model`, `reasoningEffort`, and `strategy`. A Strategy applies
+  only to that message; a model override changes the target chat's model going forward. `create`
+  accepts the same options for its initial message.
+- `steer` guides a reply in progress without restarting it. Lumi reports whether it submitted,
+  queued, or couldn't deliver the message. `stop` ends the target's active work.
+- `status` shows live blocking questions and their IDs. `answer` uses that ID to submit text or
+  listed choices on your behalf. It doesn't submit forms or grant tool approvals.
+- `edit` moves an existing chat with `project` (ID or exact name), or removes it from its project
+  with `clearProject: true`. It keeps the same chat and conversation, and updates the sidebar
+  without resetting the pages you've already loaded.
+
 ### Edit an earlier message
 
 **Edit** on one of your messages puts it back in the composer, where you can change its text,
@@ -1047,6 +1074,39 @@ or `LUMI_SKIP:` on either stream take precedence over JSON; ordinary stderr diag
 On Windows, the `powershell` interpreter is Windows PowerShell 5.1 (`powershell.exe`),
 not PowerShell 7 (`pwsh`).
 
+### My Lumi
+
+My Lumi is a Lumi of your own that you text like a friend, in one conversation. It is off until you meet it:
+choose **Meet My Lumi** at the top of the chat list (or Settings → Profile → **My Lumi**), give it a name (it
+is called Lumi until you rename it), a face — Lumi's mark, an emoji on a colour, or a photo — and a manner
+(warm, playful, crisp or professional). Beside your choices it already stands as you make it, its face in a glow of
+its colour, typing a hello the way the manner you chose talks, with what it can do. Choose **Say hello** and its
+chat opens with it typing its first message, in that name and manner. Its chat then stays pinned above your chats.
+
+It talks in short messages, as bubbles: yours on the right, its own on the left. Each reply is one message, the way a
+friend texts; it sends a second only when it has a second thing to say. After a pause (or on a new day)
+the time sits over the next message, and your newest message says how far it got — Sending…, Delivered, then
+Seen once My Lumi has taken it. Hover one of its bubbles and its quick reactions rise over the bubble's corner, one
+click away; beside any bubble its time and actions appear, to reply to that message, edit one of yours or copy it
+(on the phone, long-press to react or copy). It hears of your reactions with your next message and of an edit
+right away. It reacts too, and doesn't answer what needs no answer. While it works it can tell you so
+("checking 👀") and you can keep writing, as in any chat. Bigger work goes into an ordinary chat it starts for
+you, shown in the conversation as a card with that chat's title and state that opens it; when that chat finishes,
+My Lumi tells you how it went — or that it ran into trouble. Now and then it shares a picture, a card or a file, each as a message of its own,
+and numbers come as a chart you can read and switch to a table. It sets its own reminders and check-ins as
+background jobs when you ask, or offers to when something is worth following up, and it keeps Lumi tidy: tagging
+chats, moving them into projects and suggesting projects. While **Automatic Memories** is on (Settings →
+AI Features), what you tell it about your life, plans and preferences is remembered, as in any chat. It keeps up with your recent
+chats and where your work stands, so you can talk about them without explaining. It can do anything a Lumi chat
+can, and asks for approval as your approval settings say.
+
+The ⋯ in its header edits its name and face, opens its settings or stops what it is doing; a new name or manner
+counts from its next message, in the same conversation. Settings → Profile → **My Lumi** also picks the model it
+talks on (your default model until you choose one) and turns it off: its follow-ups pause, nothing wakes it and your
+conversation waits for when you turn it back on. A paired phone shows the same chat as bubbles, pictures included, first among
+your pinned chats; tap its name there to see its card — its face, how it's doing and its manner — or to stop what
+it is doing. Editing one of your messages from the phone changes it in place, as on the PC.
+
 ### Desktop motion
 
 Focusing the glass composer brings it forward: the whole composer, glass, text and tools together, grows
@@ -1081,6 +1141,9 @@ you've seen).
 In the mobile app or web app, **Settings → Send with Enter** lets Enter send a message on
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
 choice is independent of the desktop's send-key setting.
+
+Sending in an older chat brings it back to the top of your recent chats, below pinned chats.
+While the list is open, replies and background activity update rows without continually reordering them.
 
 While Lumi is replying, tap the arrow with a draft to steer the reply. Press and hold the
 arrow instead (or right-click it with a mouse) for a menu that opens from it, above your draft:
@@ -1120,8 +1183,9 @@ around the pressed message and a compact menu floats beside it; touch anywhere e
 or press Back to close it. **Edit** opens an editor sheet and keeps your current
 composer draft and attachments untouched: change the message, then choose **Save and
 resend** to replace it and the messages after it, or **Cancel** to leave the
-conversation unchanged. Editing needs an updated desktop host and is unavailable for
-text truncated on the phone.
+conversation unchanged. The editor scrolls long messages within the space above the
+keyboard, keeping both actions in view. Editing needs an updated desktop host and is
+unavailable for text truncated on the phone.
 **Select text** opens Android's native selection handles and copy toolbar; the
 desktop simulator has a read-only selection sheet. Ordinary touch scrolling never
 starts text selection.
@@ -1181,6 +1245,14 @@ request ID in the desktop transcript before clearing its draft or adopting its n
 This confirmation is read-only: it does not resend the message, and newer draft edits
 are preserved. Android uses the managed HTTP transport so stopping a live connection
 does not leave foreground reconnection waiting on a native streaming read.
+
+If the mobile web app stops unexpectedly, the browser shows a recovery screen instead of
+automatically reloading the same chat. **Back to chats** opens the list without loading the
+previous conversation, even if it is still open on the PC. A saved draft comes back when you
+choose its chat, or **New chat** for an unsent first message. **Reload Lumi** retries the screen
+you selected. If the render worker itself failed, either button uses the fallback renderer.
+Neither action unpairs the phone or resends a message. Tapping a notification opens its chat;
+only tapping a suggestion can send it. The last keystrokes before a crash may not have been saved.
 
 To save battery, the phone keeps one quiet connection and only asks for what changed.
 A short app switch (file picker, share sheet, another app for under a minute) keeps
@@ -1319,8 +1391,10 @@ indicator; other surfaces retain the full safe area, and keyboard spacing is unc
 The browser's measured safe areas remain authoritative instead of being overwritten
 by native resize notifications. Keyboard overlap is measured against the actual
 canvas only while an editable field is focused, so browser resizing, zoom, or a
-dismissed keyboard does not add a second bottom gap. Android browsers resize the app above
-the keyboard, as Android apps do, instead of panning the whole page up to the editor.
+dismissed keyboard does not add a second bottom gap. In iPhone Home Screen apps and
+Safari tabs, Lumi keeps the chat anchored and uses the visible height above the
+keyboard toolbar. Android browsers resize the app above the keyboard, as Android
+apps do, instead of panning the whole page up to the editor.
 Pairing and other browser fields scroll into view when the keyboard reduces their
 available space, keeping the keyboard open and the caret in place.
 Native browser editors use at least 16 CSS pixels to avoid Safari's automatic focus zoom
@@ -1641,7 +1715,7 @@ requirements are unchanged.
 
 ### Private mobile web app with Microsoft Dev Tunnels
 
-The existing Avalonia mobile PWA also works over an **owner-only Microsoft Dev
+The existing Avalonia mobile PWA also works over a **private Microsoft Dev
 Tunnel**, without Tailscale on the phone. In **Settings > Mobile**, turn on phone
 access and select **Microsoft Dev Tunnel**, then **Web app**.
 
@@ -1740,11 +1814,17 @@ Lumi creates or reuses only its own profile-specific tunnel and verifies that
 **both the tunnel and its HTTP port have no additional access grants before
 hosting**. Unexpected ports, protocols, permissions, account changes, or cluster
 relocation stop setup rather than silently changing the access policy.
-It never enables anonymous,
-organization/tenant-wide, or shared-token access, and never reuses an existing
-tunnel with unknown permissions. All PWA assets and API routes are behind
-Microsoft's sign-in gate; paired-device bearer authentication, expiry/attempt
-limits on pairing, and device revocation remain in force.
+It never enables anonymous or organization/tenant-wide access or reuses a
+tunnel with unknown permissions. Pairing also lets that browser remember a
+short-lived Microsoft **connect-only** credential for the PC's private tunnel.
+The PC issues it only to a currently paired device at the active tunnel origin.
+An already-paired browser gets it on its next successful connection; no new code
+or separate setting is needed.
+It authorizes reaching the tunnel, not reading chats or running commands: those
+still require the separate Lumi pairing. Revoking a device closes its live
+streams and denies private data and renewal immediately; an already-issued
+tunnel credential can reach the gateway until it expires. No host, management
+or Microsoft account credential is given to a phone.
 
 The PWA manifest link uses `crossorigin="use-credentials"` so Edge/Chromium
 includes the signed-in Microsoft session when checking installability. Browsers
@@ -1770,21 +1850,26 @@ streams, commands, and downloaded files are **not** service-worker cached; the P
 tunnel sign-in, and device pairing are still required for live use. Plain HTTP
 LAN addresses do not support service workers; HTTPS and localhost do.
 
-On a fresh launch through a private Dev Tunnel, the browser checks Microsoft's
-gateway before opening Lumi. If Microsoft still remembers your account, it can
-renew the tunnel session automatically; otherwise it may ask you to sign in.
-After a successful check, the installed app uses its verified cached version.
-If the gateway is slow or unavailable, the installed app falls back to that
-cache after a short wait. With browser storage available, it restores the last
+On a fresh launch through a private Dev Tunnel, the installed app opens its
+verified local shell first. If the browser has lost its tunnel session, one
+same-origin background request presents the remembered connect credential
+before the runtime loads. Normal API and event-stream requests still use the
+device's Lumi pairing. The browser renews its credential while it can reach
+the PC (Microsoft currently issues it for about 24 hours). If both the browser
+session and the credential have expired, or site data was removed, Microsoft's
+normal sign-in is needed again. An unavailable PC is not a reason to sign in.
+With browser storage available, Lumi restores the last
 screen, chat, reading position, and current message draft. Chat history is
 fetched from the PC, not saved in that checkpoint.
 Returning to a running app does not repeat the launch check. If Android reclaims
 the browser's graphics context in the background or during a fold change, Lumi
 reloads automatically on return behind its splash screen and restores your chat
 and draft (falling back to a manual reload prompt only if graphics fail
-repeatedly). If a running app needs a new gateway session, it stays open and
-offers **Sign in again**. Lumi does not copy or extend Microsoft's cookies, and
-the device stays paired.
+repeatedly). If the PC becomes reachable after an offline launch, a challenged
+connection read can restore the tunnel in the background too. The open app never
+navigates or repeats a send or upload to recover. If the remembered credential
+can't restore access, it offers **Sign in again**. Lumi does not copy or extend
+Microsoft's cookies, and the device stays paired.
 
 The web API transport explicitly includes same-origin browser credentials, uses
 Fetch `cache: no-store`, and keeps redirects manual. This applies to every live
@@ -1867,7 +1952,8 @@ redirects with Lumi credentials. Host-header validation is not relaxed to allow
 arbitrary public hostnames.
 
 The URL is reachable at Microsoft's public gateway, but Lumi is **not publicly
-accessible**: Microsoft authenticates and authorizes the tunnel owner first.
+accessible**: Microsoft requires the owner's browser session or the short-lived
+connect credential issued for a paired browser.
 HTTPS terminates at Microsoft's gateway and the relay connection to the PC is
 encrypted; this is not Tailscale's device-to-device WireGuard trust model.
 Do not manually broaden the managed tunnel's access rules or issue/share tunnel

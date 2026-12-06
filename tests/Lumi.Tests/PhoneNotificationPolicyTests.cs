@@ -1,5 +1,6 @@
 using System;
 using Lumi.Remote.Protocol;
+using Lumi.Services;
 using Lumi.Services.Remote;
 using Xunit;
 
@@ -42,6 +43,16 @@ public sealed class PhoneNotificationPolicyTests
     [Fact]
     public void AReplyTheUserSawOnThePcNeverGoesOut() =>
         Assert.Equal(PhoneNotificationDecision.Drop, Decide(TimeSpan.Zero, TimeSpan.FromSeconds(1), seenOnDesktop: true));
+
+    [Fact]
+    public void AHandsOffWaitKeepsTheDesktopPresentWithoutDiscardingAPendingNotification()
+    {
+        var idle = TimeSpan.FromSeconds(40);
+        var presence = new DesktopPresenceState(idle, IsLocked: false);
+        Assert.False(presence.IsAway(AwayAfter));
+        Assert.Equal(PhoneNotificationDecision.Wait,
+            Decide(TimeSpan.Zero, idle, seenOnDesktop: presence.HasRecentInput()));
+    }
 
     [Fact]
     public void AQuestionTheUserSawStillWaitsForAnAnswer() =>

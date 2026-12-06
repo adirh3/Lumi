@@ -144,6 +144,7 @@
   <data name="MessageLumi" xml:space="preserve"><value>Nachricht an Lumi</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>Dateien, Agenten, Fähigkeiten und mehr hinzufügen</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>Fügt dies deiner Nachricht hinzu</value></data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>Einfügen</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Aktualisiere Lumi auf deinem Computer, um hier deine üblichen Konfigurationen zu sehen.</value></data>
   <data name="HowLumiWorked" xml:space="preserve"><value>So hat Lumi gearbeitet</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Auftragsdetails</value></data>
@@ -610,6 +611,7 @@
   <data name="WebOffline" xml:space="preserve"><value>Du bist offline. Verbinde dich mit dem Internet und versuche es erneut.</value></data>
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi konnte nicht starten: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>Dein Browser zeigt Lumi nicht mehr an. Lade zum Wiederverbinden neu.</value></data>
+  <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi wurde unerwartet beendet. Kehre zu deinen Chats zurück, ohne diese Ansicht erneut zu öffnen, oder lade sie neu, um es noch einmal zu versuchen.</value></data>
   <data name="MessageText" xml:space="preserve"><value>Nachrichtentext</value></data>
   <data name="TextInput" xml:space="preserve"><value>Texteingabe</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>Web-App wird aktualisiert...</value></data>
@@ -798,4 +800,37 @@
   <data name="Research" xml:space="preserve"><value>Recherche</value></data>
   <data name="ResearchDetail" xml:space="preserve"><value>Bericht mit Quellen. Läuft separat.</value></data>
   <data name="ResearchRequiresCopilot" xml:space="preserve"><value>Recherche erfordert ein angemeldetes GitHub-Copilot-Modell. Dein Entwurf wurde nicht gesendet.</value></data>
+  <data name="CompanionTyping" xml:space="preserve">
+    <value>schreibt…</value>
+  </data>
+  <data name="CompanionOnline" xml:space="preserve">
+    <value>online</value>
+  </data>
+  <data name="MessageNamed" xml:space="preserve">
+    <value>Nachricht an {0}</value>
+  </data>
+  <data name="MessageEdited" xml:space="preserve">
+    <value>bearbeitet</value>
+  </data>
+  <data name="CompanionSeen" xml:space="preserve"><value>Gelesen</value></data>
+  <data name="CompanionDelivered" xml:space="preserve"><value>Zugestellt</value></data>
+  <data name="CompanionSending" xml:space="preserve"><value>Wird gesendet…</value></data>
+  <data name="CompanionNotDelivered" xml:space="preserve"><value>Nicht zugestellt</value></data>
+  <data name="CompanionEdited" xml:space="preserve"><value>Bearbeitet</value></data>
+  <data name="CompanionYesterday" xml:space="preserve"><value>Gestern</value></data>
+  <data name="CompanionWorking" xml:space="preserve"><value>prüft gerade etwas…</value></data>
+  <data name="CompanionOpenChat" xml:space="preserve"><value>{0} öffnen</value></data>
+  <data name="CompanionChatUpdate" xml:space="preserve"><value>Update aus „{0}“</value></data>
+  <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>Update aus einem anderen Chat</value></data>
+  <data name="CompanionCardManner" xml:space="preserve"><value>Art</value></data>
+  <data name="CompanionMannerWarm" xml:space="preserve"><value>Herzlich</value></data>
+  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>Freundlich und ermutigend</value></data>
+  <data name="CompanionMannerPlayful" xml:space="preserve"><value>Verspielt</value></data>
+  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>Locker, witzig, ein bisschen frech</value></data>
+  <data name="CompanionMannerCrisp" xml:space="preserve"><value>Knapp</value></data>
+  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>Wenige Worte, direkt zur Sache</value></data>
+  <data name="CompanionMannerProfessional" xml:space="preserve"><value>Professionell</value></data>
+  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Ruhig, präzise, ohne Emoji</value></data>
+  <data name="CompanionCardStop" xml:space="preserve"><value>Aktuelle Arbeit stoppen</value></data>
+  <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Name, Gesicht und Art änderst du in Lumi auf deinem PC.</value></data>
 </root>

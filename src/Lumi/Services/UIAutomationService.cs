@@ -47,22 +47,40 @@ public sealed partial class UIAutomationService : IDisposable
         return _automation;
     }
 
+    private static readonly TimeSpan DesktopBusyTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Takes the desktop for one operation. A native call that never returns keeps it, so later calls
+    /// give up instead of queueing forever — and instead of acting long after their caller stopped waiting.
+    /// </summary>
+    private static void EnterDesktop()
+    {
+        if (!Monitor.TryEnter(DesktopLock, DesktopBusyTimeout))
+            throw new InvalidOperationException(
+                "Desktop automation is still busy with an earlier action that has not finished. This request did not run.");
+    }
+
     // UIA cache requests are thread-local; a whole operation stays synchronous under this lock.
     // The SDK wrappers run these operations on a worker, never on Avalonia's dispatcher.
     private string RunLocked(Func<string> operation)
     {
-        lock (DesktopLock)
+        try
         {
+            EnterDesktop();
             try
             {
                 ThrowIfDisposed();
                 return operation();
             }
-            catch (Exception ex)
+            finally
             {
-                Trace.TraceWarning($"[UIAutomation] {ex}");
-                return $"UI automation failed: {ex.Message}";
+                Monitor.Exit(DesktopLock);
             }
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[UIAutomation] {ex}");
+            return $"UI automation failed: {ex.Message}";
         }
     }
 

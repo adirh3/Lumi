@@ -1,0 +1,27 @@
+<!-- My Lumi's face: Lumi's mark in the accent, an emoji on its colour, or the user's photo, with a dot
+     while it is free and a ring while it works. Shows MyLumiProfile.Current unless given a profile. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:sc="using:StrataTheme.Controls"
+             x:Class="Lumi.Views.Controls.CompanionAvatarView"
+             x:DataType="vm:MyLumiProfile"
+             x:CompileBindings="True"
+             Width="36" Height="36"
+             ClipToBounds="False">
+  <Panel x:Name="AvatarRoot">
+    <sc:StrataAvatar x:Name="MarkAvatar"
+                     Width="NaN"
+                     Height="NaN"
+                     Source="{DynamicResource Image.LumiMark}"
+                     Background="Transparent"
+                     IsVisible="{Binding UsesMark}" />
+    <sc:StrataAvatar x:Name="FaceAvatar"
+                     Width="NaN"
+                     Height="NaN"
+                     Glyph="{Binding Glyph}"
+                     Source="{Binding Image}"
+                     Background="{Binding AvatarBackground}"
+                     IsVisible="{Binding !UsesMark}" />
+  </Panel>
+</UserControl>

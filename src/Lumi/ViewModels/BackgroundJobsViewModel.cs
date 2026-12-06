@@ -30,6 +30,7 @@ public partial class BackgroundJobsViewModel : ObservableObject
 
     public event Action? JobsChanged;
     public event Action<Guid>? OpenChatRequested;
+    internal event Func<Guid, string, Task>? OpenBrowserRequested;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSelectedJob))]
@@ -76,6 +77,9 @@ public partial class BackgroundJobsViewModel : ObservableObject
     [ObservableProperty] private string _editRunAt = "";
     [ObservableProperty] private int _editScriptLanguageIndex;
     [ObservableProperty] private string _editScriptContent = "";
+    [ObservableProperty] private string _editBrowserUrl = "";
+    [ObservableProperty] private string _editBrowserReadySelector = "";
+    [ObservableProperty] private int _editBrowserTimeoutSeconds = 30;
     [ObservableProperty] private string _editChatEventTypes = ChatLifecycleEventTypes.Idle;
     [ObservableProperty] private bool _editIsEnabled = true;
     [ObservableProperty] private bool _editIsTemporary;
@@ -87,6 +91,9 @@ public partial class BackgroundJobsViewModel : ObservableObject
     public bool IsTimeTrigger => EditTriggerTypeIndex == 0;
     public bool IsScriptTrigger => EditTriggerTypeIndex == 1;
     public bool IsChatEventTrigger => EditTriggerTypeIndex == 2;
+    public bool IsBrowserScriptTrigger => EditTriggerTypeIndex == 3;
+    public bool IsScheduledTrigger => IsTimeTrigger || IsBrowserScriptTrigger;
+    public bool CanUseBrowserScript => NativeBrowserLogic.IsBrowserScriptAvailable;
     public bool CanUseTemporaryToggle => !IsScriptTrigger;
     public bool EditUsesTimeTrigger
     {
@@ -103,6 +110,11 @@ public partial class BackgroundJobsViewModel : ObservableObject
         get => EditTriggerTypeIndex == 2;
         set { if (value) EditTriggerTypeIndex = 2; }
     }
+    public bool EditUsesBrowserScriptTrigger
+    {
+        get => IsBrowserScriptTrigger;
+        set { if (value) EditTriggerTypeIndex = 3; }
+    }
     public bool IsIntervalSchedule => EditScheduleTypeIndex == 0;
     public bool IsDailySchedule => EditScheduleTypeIndex == 1;
     public bool IsWeeklySchedule => EditScheduleTypeIndex == 2;
@@ -118,9 +130,14 @@ public partial class BackgroundJobsViewModel : ObservableObject
     public string SelectedStartedText => SelectedJob?.LastRunStartedAt?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "";
     public bool HasSelectedStarted => SelectedJob?.LastRunStartedAt is not null;
     public string SelectedExitCodeText => SelectedJob?.LastScriptExitCode?.ToString(CultureInfo.CurrentCulture) ?? "";
-    public bool HasSelectedExitCode => SelectedJob?.LastScriptExitCode is not null;
+    public bool HasSelectedExitCode => IsSelectedScriptJob && SelectedJob?.LastScriptExitCode is not null;
     public string SelectedScriptOutput => SelectedJob?.LastScriptOutput ?? "";
-    public bool HasSelectedScriptOutput => IsSelectedScriptJob && !string.IsNullOrWhiteSpace(SelectedJob?.LastScriptOutput);
+    public bool HasSelectedScriptOutput => SelectedJob is { IsScriptTriggered: true } or { IsBrowserScriptTriggered: true }
+        && !string.IsNullOrWhiteSpace(SelectedJob.LastScriptOutput);
+    public bool CanOpenBrowserTarget => CanUseBrowserScript && IsBrowserScriptTrigger
+        && EditChat is not null && BrowserScriptProbe.TryGetUrl(EditBrowserUrl, out _);
+    public bool CanOpenSavedBrowserTarget => CanUseBrowserScript && SelectedJob is { IsBrowserScriptTriggered: true }
+        && BrowserScriptProbe.TryGetUrl(SelectedJob.BrowserUrl, out _);
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
     public bool HasActiveFilters => !string.IsNullOrWhiteSpace(SearchQuery)
         || ActivationFilterIndex != 0
@@ -422,17 +439,21 @@ public partial class BackgroundJobsViewModel : ObservableObject
             RefreshList();
     }
 
-    partial void OnEditTriggerTypeIndexChanged(int value)
+    partial void OnEditTriggerTypeIndexChanged(int oldValue, int newValue)
     {
         OnPropertyChanged(nameof(IsTimeTrigger));
         OnPropertyChanged(nameof(IsScriptTrigger));
         OnPropertyChanged(nameof(IsChatEventTrigger));
+        OnPropertyChanged(nameof(IsBrowserScriptTrigger));
+        OnPropertyChanged(nameof(IsScheduledTrigger));
+        OnPropertyChanged(nameof(CanOpenBrowserTarget));
         OnPropertyChanged(nameof(CanUseTemporaryToggle));
         OnPropertyChanged(nameof(EditUsesTimeTrigger));
         OnPropertyChanged(nameof(EditUsesScriptTrigger));
         OnPropertyChanged(nameof(EditUsesChatEventTrigger));
-        if (value == 1)
-            EditIsTemporary = true;
+        OnPropertyChanged(nameof(EditUsesBrowserScriptTrigger));
+        if (oldValue == 1 && newValue == 3 && SelectedJob?.IsScriptTriggered == true)
+            EditIsTemporary = false;
         RefreshTriggerPreview();
         UpdateDirtyState();
     }
@@ -518,6 +539,7 @@ public partial class BackgroundJobsViewModel : ObservableObject
             {
                 BackgroundJobTriggerTypes.Script => 1,
                 BackgroundJobTriggerTypes.ChatEvent => 2,
+                BackgroundJobTriggerTypes.BrowserScript => 3,
                 _ => 0
             };
             EditScheduleTypeIndex = job.ScheduleType switch
@@ -537,6 +559,9 @@ public partial class BackgroundJobsViewModel : ObservableObject
             EditRunAt = job.RunAt?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture) ?? "";
             EditScriptLanguageIndex = ScriptLanguageToIndex(job.ScriptLanguage);
             EditScriptContent = job.ScriptContent;
+            EditBrowserUrl = job.BrowserUrl;
+            EditBrowserReadySelector = job.BrowserReadySelector;
+            EditBrowserTimeoutSeconds = job.BrowserTimeoutSeconds;
             EditChatEventTypes = ChatLifecycleEventTypes.Describe(job.ChatEventTypes);
             EditIsEnabled = job.IsEnabled;
             _hydratedIsEnabled = job.IsEnabled;
@@ -609,6 +634,9 @@ public partial class BackgroundJobsViewModel : ObservableObject
             EditRunAt = DateTimeOffset.Now.AddHours(1).ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture);
             EditScriptLanguageIndex = ScriptLanguageToIndex(BackgroundJobScriptLanguages.DefaultForCurrentOs());
             EditScriptContent = "";
+            EditBrowserUrl = "";
+            EditBrowserReadySelector = "";
+            EditBrowserTimeoutSeconds = 30;
             EditChatEventTypes = ChatLifecycleEventTypes.Idle;
             EditIsEnabled = true;
             _hydratedIsEnabled = true;
@@ -665,7 +693,13 @@ public partial class BackgroundJobsViewModel : ObservableObject
             return true;
         }
 
-        if (!IsTimeTrigger)
+        if (IsBrowserScriptTrigger && BrowserScriptProbe.ValidationKey(EditBrowserUrl, EditScriptContent) is { } browserError)
+        {
+            ValidationMessage = Loc.Get(browserError);
+            return false;
+        }
+
+        if (!IsScheduledTrigger)
             return true;
 
         if ((IsDailySchedule || IsWeeklySchedule || IsMonthlySchedule)
@@ -738,7 +772,7 @@ public partial class BackgroundJobsViewModel : ObservableObject
             out _,
             defaultToIdle: true);
         DateTimeOffset? parsedRunAt = null;
-        if (IsTimeTrigger && IsOnceSchedule && !TryParseRunAt(EditRunAt, out parsedRunAt))
+        if (IsScheduledTrigger && IsOnceSchedule && !TryParseRunAt(EditRunAt, out parsedRunAt))
         {
             ValidationMessage = Loc.Jobs_ValidationRunAt;
             return;
@@ -751,11 +785,7 @@ public partial class BackgroundJobsViewModel : ObservableObject
             job.Description = EditDescription.Trim();
             job.Prompt = EditPrompt.Trim();
             job.ChatId = EditChat.Id;
-            job.TriggerType = IsScriptTrigger
-                ? BackgroundJobTriggerTypes.Script
-                : IsChatEventTrigger
-                    ? BackgroundJobTriggerTypes.ChatEvent
-                    : BackgroundJobTriggerTypes.Time;
+            job.TriggerType = EditedTriggerType;
             job.ScheduleType = IndexToScheduleType(EditScheduleTypeIndex);
             job.IntervalMinutes = Math.Max(1, EditIntervalMinutes);
             job.DailyTime = string.IsNullOrWhiteSpace(EditDailyTime) ? "08:00" : EditDailyTime.Trim();
@@ -764,6 +794,9 @@ public partial class BackgroundJobsViewModel : ObservableObject
             job.CronExpression = string.IsNullOrWhiteSpace(EditCronExpression) ? "0 8 * * *" : EditCronExpression.Trim();
             job.ScriptContent = EditScriptContent.Trim();
             job.ScriptLanguage = IndexToScriptLanguage(EditScriptLanguageIndex);
+            job.BrowserUrl = EditBrowserUrl.Trim();
+            job.BrowserReadySelector = EditBrowserReadySelector.Trim();
+            job.BrowserTimeoutSeconds = EditBrowserTimeoutSeconds;
             job.SourceChatId = IsChatEventTrigger ? EditSourceChat!.Id : null;
             job.ChatEventTypes = IsChatEventTrigger ? chatEventTypes : [];
             job.IsEnabled = EditIsEnabled;
@@ -839,6 +872,8 @@ public partial class BackgroundJobsViewModel : ObservableObject
             return;
         if (!job.IsEnabled && !EnsureLinkedChatExists(job))
             return;
+        if (!job.IsEnabled && !EnsureBrowserConfiguration(job))
+            return;
         if (!job.IsEnabled
             && job.TriggerType == BackgroundJobTriggerTypes.ChatEvent
             && job.SourceChatId is { } sourceChatId
@@ -885,12 +920,17 @@ public partial class BackgroundJobsViewModel : ObservableObject
         job ??= SelectedJob;
         if (job is null)
             return;
-        if (!EnsureLinkedChatExists(job))
+        if (!EnsureLinkedChatExists(job) || !EnsureBrowserConfiguration(job))
             return;
 
         ValidationMessage = "";
         lock (job.SyncRoot)
         {
+            if (job.IsBrowserScriptTriggered && job.IsRunning)
+            {
+                ValidationMessage = Loc.Jobs_RunInProgress;
+                return;
+            }
             job.IsEnabled = true;
             job.NextRunAt = DateTimeOffset.Now;
             job.UpdatedAt = DateTimeOffset.Now;
@@ -924,6 +964,7 @@ public partial class BackgroundJobsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSelectedExitCode));
         OnPropertyChanged(nameof(SelectedScriptOutput));
         OnPropertyChanged(nameof(HasSelectedScriptOutput));
+        OnPropertyChanged(nameof(CanOpenSavedBrowserTarget));
         OnPropertyChanged(nameof(SelectedActivationStatus));
         OnPropertyChanged(nameof(IsSelectedJobEnabled));
         OnPropertyChanged(nameof(IsSelectedJobPaused));
@@ -945,6 +986,37 @@ public partial class BackgroundJobsViewModel : ObservableObject
 
         ValidationMessage = "";
         OpenChatRequested?.Invoke(job.ChatId);
+    }
+
+    [RelayCommand]
+    private async Task OpenBrowserTarget(BackgroundJob? savedJob)
+    {
+        var chatId = savedJob?.ChatId ?? EditChat?.Id;
+        if (!CanUseBrowserScript || chatId is null
+            || !BrowserScriptProbe.TryGetUrl(savedJob?.BrowserUrl ?? EditBrowserUrl, out var url))
+            return;
+
+        ValidationMessage = "";
+        try
+        {
+            if (OpenBrowserRequested is { } open)
+                await open(chatId.Value, url.AbsoluteUri);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            System.Diagnostics.Trace.TraceError($"[BackgroundJobs] Could not open browser job target: {ex.Message}");
+            ValidationMessage = Loc.Get("Jobs_BrowserOpenFailed");
+        }
+    }
+
+    private bool EnsureBrowserConfiguration(BackgroundJob job)
+    {
+        if (job.IsBrowserScriptTriggered && BrowserScriptProbe.ValidationKey(job.BrowserUrl, job.ScriptContent) is { } key)
+        {
+            ValidationMessage = Loc.Get(key);
+            return false;
+        }
+        return true;
     }
 
     private bool EnsureLinkedChatExists(BackgroundJob job)

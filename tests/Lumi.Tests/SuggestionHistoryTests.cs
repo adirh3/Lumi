@@ -10,6 +10,53 @@ namespace Lumi.Tests;
 public class SuggestionHistoryTests
 {
     [Fact]
+    public async Task PromptCompletion_UpdatesWhenTheSamePromptIsSentWithoutAutosave()
+    {
+        const string text = "Review the current changes";
+        var chat = new Chat { Messages = [new() { Role = "user", Content = text }] };
+        var store = new DataStore(new AppData { Settings = new() { AutoSaveChats = false }, Chats = [chat] });
+        Assert.Null(await store.FindPromptCompletionAsync("Review", null, CancellationToken.None));
+
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = text });
+        store.NoteUnsavedPromptChange();
+
+        Assert.Equal(text, await store.FindPromptCompletionAsync("Review", null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task PromptCompletion_UsesRepeatedAuthoredPromptsFromTheCurrentProject()
+    {
+        var project = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var chat = new Chat
+        {
+            ProjectId = project,
+            Messages =
+            [
+                new() { Role = "user", Content = "Run tests", Timestamp = now },
+                new() { Role = "user", Content = "run tests", Timestamp = now.AddDays(-1) },
+                new() { Role = "user", Content = "Run the full build", Timestamp = now.AddMinutes(1) },
+                new() { Role = "user", Author = "Lumi Job", Content = "Run the full build", Timestamp = now.AddMinutes(2) },
+                new() { Role = "assistant", Content = "Run the full build", Timestamp = now.AddMinutes(3) }
+            ]
+        };
+        var otherChat = new Chat
+        {
+            Messages = Enumerable.Range(0, 3).Select(_ => new ChatMessage
+            {
+                Role = "user", Content = "Run the full build", Timestamp = now
+            }).ToList()
+        };
+        var store = new DataStore(new AppData { Chats = [chat, otherChat] });
+
+        Assert.Equal("Run tests", await store.FindPromptCompletionAsync("run t", project, CancellationToken.None));
+        Assert.Equal("Run the full build", await store.FindPromptCompletionAsync("Run t", null, CancellationToken.None));
+        Assert.Null(await store.FindPromptCompletionAsync("Run tests", project, CancellationToken.None));
+        Assert.Null(await store.FindPromptCompletionAsync("Run the", project, CancellationToken.None));
+        Assert.Null(await store.FindPromptCompletionAsync("Run t", Guid.NewGuid(), CancellationToken.None));
+    }
+
+    [Fact]
     public async Task SuggestionHistory_ConcurrentSurfacesShareOneSnapshot()
     {
         var chat = new Chat

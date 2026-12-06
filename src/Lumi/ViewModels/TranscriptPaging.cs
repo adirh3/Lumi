@@ -58,6 +58,10 @@ internal static class TranscriptPageWeightEstimator
         if (turn.MeasuredHeight > 0)
             return turn.MeasuredHeight;
 
+        // My Lumi's messages are short bubbles, a fraction of the smallest turn of an ordinary chat.
+        if (turn.Items.Count > 0 && turn.Items.All(static item => item is CompanionTranscriptItem))
+            return CompanionLayoutEstimate.Turn(turn.Items);
+
         return Math.Max(TranscriptLayoutMetrics.MinimumEstimatedTurnHeight, EstimateTurnWeight(turn) * pixelsPerWeightUnit);
     }
 

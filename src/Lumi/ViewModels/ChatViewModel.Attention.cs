@@ -9,6 +9,28 @@ namespace Lumi.ViewModels;
 /// </summary>
 public partial class ChatViewModel
 {
+    internal IReadOnlyList<ChatMessage> GetPendingBlockingQuestions(Chat chat)
+    {
+        lock (_pendingQuestionsSync)
+        {
+            return chat.Messages.Where(message => message.ToolName == "ask_question"
+                && message.QuestionId is { } id
+                && _pendingQuestionChatIds.GetValueOrDefault(id) == chat.Id
+                && _pendingQuestions.TryGetValue(id, out var completion)
+                && !completion.Task.IsCompleted).ToArray();
+        }
+    }
+
+    internal bool TrySubmitManagedAnswer(Guid chatId, string questionId, string answer, string author)
+    {
+        lock (_pendingQuestionsSync)
+        {
+            return _pendingQuestionChatIds.GetValueOrDefault(questionId) == chatId
+                && _pendingQuestions.TryGetValue(questionId, out var completion)
+                && completion.TrySetResult(new(answer, author));
+        }
+    }
+
     internal IReadOnlyList<PendingChatRequest> GetPendingInputs()
     {
         var requests = new List<PendingChatRequest>();
@@ -73,6 +95,15 @@ public partial class ChatViewModel
             var message = chat.Messages[index];
             if (message.Role == "user")
                 break;
+            // My Lumi's reply is what its bubbles show: its last words or a message it sent while working,
+            // never a silence or words written alongside its work.
+            if (chat.IsCompanion)
+            {
+                if (message.Role is "assistant" or "tool"
+                    && Services.MyLumi.CompanionText.ShownText(message) is { } shown)
+                    return shown;
+                continue;
+            }
             if (message.Role == "assistant"
                 && message.IsProgress != true
                 && !string.IsNullOrWhiteSpace(message.Content))

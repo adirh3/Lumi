@@ -534,6 +534,7 @@ public sealed partial class MobileShellViewModel :
             if (Chat.ChatId == chatId)
                 ReturnToLatestCommand.Execute(null);
         });
+        Chat.LinkedChatOpenRequested += (chatId, title) => _post(() => OpenChatFromNotification(chatId, title));
         Chat.ChatActivitySubmissionFailed += _failedChatId =>
             _post(() =>
             {
@@ -1816,6 +1817,11 @@ public sealed partial class MobileShellViewModel :
     /// </summary>
     private void FollowChatListVisibility()
     {
+        // Closing or docking the list can expose the recovered new-chat composer without selecting a row.
+        if (_resumeStarted && IsChatPage && !IsDrawerOverlay && Chat.ChatId == Guid.Empty
+            && Chat.PromptText.Length == 0 && TakeRecoveryDraft(Guid.Empty) is { } draft)
+            Chat.PromptText = draft;
+
         var shown = IsDrawerVisible;
         if (shown == _isChatListShown)
             return;
@@ -2089,6 +2095,8 @@ public sealed partial class MobileShellViewModel :
         NotifyFilePreviewLayoutChanged();
         SyncChatHiddenByPreview();
         OnPropertyChanged(nameof(SafeAreaSheetMargin));
+        OnPropertyChanged(nameof(IsMessageEditCompact));
+        OnPropertyChanged(nameof(MessageEditSheetMargin));
         NotifyNavigationLayoutChanged();
         NotifySettingsSectionChanged();
         OnPropertyChanged(nameof(HingeGapWidth));
@@ -2223,6 +2231,20 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
+    public bool IsMessageEditCompact =>
+        UsableContentHeight > 0 && UsableContentHeight - SafeArea.Top - SafeArea.Bottom < 230;
+
+    public Thickness MessageEditSheetMargin
+    {
+        get
+        {
+            var margin = SafeAreaSheetMargin;
+            return IsMessageEditCompact
+                ? new Thickness(margin.Left, SafeArea.Top, margin.Right, SafeArea.Bottom)
+                : margin;
+        }
+    }
+
     /// <summary>Keep the picker over its navigation pane, including on a physical book hinge.</summary>
     public Thickness ProjectPickerSheetMargin
     {
@@ -2269,6 +2291,8 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(SafeAreaBottom));
         OnPropertyChanged(nameof(SafeAreaSides));
         OnPropertyChanged(nameof(SafeAreaSheetMargin));
+        OnPropertyChanged(nameof(IsMessageEditCompact));
+        OnPropertyChanged(nameof(MessageEditSheetMargin));
         OnPropertyChanged(nameof(ProjectPickerSheetMargin));
         NotifyIslandsChanged();
     }
@@ -2407,7 +2431,7 @@ public sealed partial class MobileShellViewModel :
         _settings.BaseUrl = baseUrl;
         _settings.Token = Client.Token ?? "";
         _settings.HostName = hostName;
-        _store.Save(_settings);
+        await _store.SavePairingAsync(_settings);
 
         HostName = hostName;
         _canAdoptDesktopActiveChat = true;
@@ -2781,6 +2805,7 @@ public sealed partial class MobileShellViewModel :
         _resumeSave?.Dispose();
         _resumeSave = null;
         _savedResume = null;
+        _recoveryDrafts = null;
         _pendingReadStateResults.Clear();
         _adoptedChatSummary = null;
         IsWebAppInstallPromptOpen = false;
@@ -3304,6 +3329,8 @@ public sealed partial class MobileShellViewModel :
         var activation = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
         Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty, restoreBlankDraft: restoreBlankDraft);
+        if (TakeRecoveryDraft(chatId) is { } draft)
+            Chat.PromptText = draft;
 
         // Picking a chat is the drawer's whole purpose, so get out of the way and show it.
         ShowActivatedChat(ownsSubscription: chatId != Guid.Empty);
@@ -3358,6 +3385,8 @@ public sealed partial class MobileShellViewModel :
             {
                 _chatActivationOwnsSubscription = false;
             }
+            // Retry must return to this selection even if its first render fails before the typing debounce.
+            SaveResumeState();
         }
     }
 
@@ -3432,6 +3461,8 @@ public sealed partial class MobileShellViewModel :
 
     private void OnChatRemoved(Guid chatId)
     {
+        if (TakeRecoveryDraft(chatId) is not null)
+            QueueResumeSave();
         // The deleted chat may be in Back history without being the current transcript.
         if (_pageHistory.Count > 0)
         {
@@ -4316,6 +4347,22 @@ public sealed partial class MobileShellViewModel :
         }
 
         catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    internal async Task<string?> FindPromptCompletionAsync(string prefix, CancellationToken cancellationToken)
+    {
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        var projectId = Guid.TryParse(Chat.ProjectValue, out var project) ? project : (Guid?)null;
+        try
+        {
+            var completion = await Client.FindPromptCompletionAsync(prefix, projectId, linked.Token);
+            return linked.IsCancellationRequested ? null : completion;
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
             return null;
         }

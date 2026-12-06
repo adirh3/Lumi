@@ -477,6 +477,9 @@ public partial class ChatViewModel
     /// <summary>Returns the display name of the current project, or null.</summary>
     public string? GetCurrentProjectName() => GetCurrentProject()?.Name;
 
+    internal Task<string?> FindPromptCompletionAsync(string prefix, CancellationToken cancellationToken) =>
+        _dataStore.FindPromptCompletionAsync(prefix, GetCurrentProject()?.Id, cancellationToken);
+
     /// <summary>Selects an agent by name (called from composer autocomplete).</summary>
     public void SelectAgentByName(string name)
     {

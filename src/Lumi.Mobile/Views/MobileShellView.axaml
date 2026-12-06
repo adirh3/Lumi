@@ -357,6 +357,89 @@
         </Border>
       </sc:StrataBottomSheet>
 
+      <!-- My Lumi's card, as a messaging app shows who you're talking to: its face, its name, how it's doing and
+           how it talks. Its name, face and manner are set up on the PC; while it works, it can be stopped here. -->
+      <sc:StrataBottomSheet x:Name="CompanionCardSheet"
+                            Classes="safe-area"
+                            IsOpen="{Binding Chat.IsCompanionCardOpen, Mode=TwoWay}">
+        <sc:StrataBottomSheet.Styles>
+          <Style Selector="TextBlock.companion-card-name">
+            <Setter Property="FontSize" Value="{DynamicResource Font.SizeHeadline}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+          </Style>
+          <Style Selector="TextBlock.companion-card-status">
+            <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+          </Style>
+          <Style Selector="TextBlock.companion-card-status.working">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+          </Style>
+        </sc:StrataBottomSheet.Styles>
+        <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="0,0,0,12">
+            <!-- Its face and name, laid out only while there is a companion to show. -->
+            <ContentControl x:Name="CompanionCardIdentity" Content="{Binding Chat.CompanionFace}">
+              <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:CompanionFace">
+                  <StackPanel>
+                    <Panel Width="96" Height="96" HorizontalAlignment="Center">
+                      <sc:StrataAvatar Width="96" Height="96"
+                                       Background="{Binding Background}"
+                                       Glyph="{Binding Glyph}"
+                                       Presence="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
+                                       IsVisible="{Binding UsesGlyph}" />
+                      <sc:StrataAvatar Width="96" Height="96"
+                                       Source="{x:Static views:LumiAppIcon.Image}"
+                                       Presence="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
+                                       IsVisible="{Binding UsesMark}" />
+                    </Panel>
+                    <TextBlock Classes="companion-card-name" Margin="20,14,20,0" Text="{Binding Name}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ContentControl.ContentTemplate>
+            </ContentControl>
+            <TextBlock x:Name="CompanionCardStatus" Classes="companion-card-status" Margin="20,2,20,0"
+                       Classes.working="{Binding Chat.IsWorking}"
+                       Text="{Binding Chat.CompanionStatusText}" />
+
+            <Border x:Name="CompanionCardManner" Classes="sheet-card" Margin="16,22,16,0">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <sc:StrataLineIcon Width="22" Height="22" VerticalAlignment="Top" Margin="0,1,0,0"
+                                   Foreground="{DynamicResource Brush.TextSecondary}"
+                                   Data="{x:Static sc:StrataIcons.Smile}" />
+                <StackPanel Grid.Column="1" Spacing="2">
+                  <TextBlock Text="{loc:Str CompanionCardManner}" Classes="muted"
+                             FontSize="{DynamicResource Font.SizeCaption}" />
+                  <TextBlock Text="{Binding Chat.CompanionMannerTitle}" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Chat.CompanionMannerDescription}" Classes="sheet-body" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="22,12,22,0">
+              <sc:StrataLineIcon Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,0,0"
+                                 Foreground="{DynamicResource Brush.TextTertiary}"
+                                 Data="{x:Static sc:StrataIcons.Monitor}" />
+              <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardSetOnPc}" Classes="muted"
+                         FontSize="{DynamicResource Font.SizeCaption}" TextWrapping="Wrap" />
+            </Grid>
+
+            <Button x:Name="CompanionCardStopButton" Classes="sheet-item destructive" Margin="8,14,8,0"
+                    IsVisible="{Binding Chat.IsWorking}"
+                    Command="{Binding Chat.StopCompanionCommand}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <sc:StrataLineIcon Width="22" Height="22" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.DangerDefault}"
+                                   Data="{x:Static sc:StrataIcons.Stop}" />
+                <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardStop}" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+          </StackPanel>
+        </ScrollViewer>
+      </sc:StrataBottomSheet>
+
       <!-- The desktop's model picker as a sheet: pinned models first, then each provider or account, each
            row with its cost, context size and pin; how hard the chosen model thinks and how much it keeps
            in view stay docked beneath the list, as the picker's footer does. Picking a model closes the

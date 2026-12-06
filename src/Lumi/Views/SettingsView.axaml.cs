@@ -481,6 +481,7 @@ public partial class SettingsView : UserControl, IDisposable
         [Loc.Setting_AutoSaveChats] = vm => vm.RevertAutoSaveChatsCommand.Execute(null),
         ["PhoneNotificationsSetting"] = vm => vm.RevertPhoneNotificationsEnabledCommand.Execute(null),
         ["PhoneNotificationAwaySetting"] = vm => vm.RevertPhoneNotificationAwayCommand.Execute(null),
+        ["MyLumiModelSetting"] = vm => vm.RevertMyLumiModelCommand.Execute(null),
     };
 
     protected override void OnDataContextChanged(EventArgs e)

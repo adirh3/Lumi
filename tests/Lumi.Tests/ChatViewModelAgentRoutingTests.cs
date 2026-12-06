@@ -880,6 +880,18 @@ public sealed class ChatViewModelAgentRoutingTests
     }
 
     [Fact]
+    public void BuildCustomTools_BrowserJobFieldsMatchHostCapability()
+    {
+        using var harness = CreateHarness(new AppData());
+        var tool = InvokeBuildCustomTools(harness.ViewModel).Single(tool => tool.Name == "manage_jobs");
+        var fields = tool.JsonSchema.GetProperty("properties");
+        var available = NativeBrowserLogic.IsBrowserScriptAvailable;
+        Assert.Equal(available, fields.TryGetProperty("browserUrl", out _));
+        Assert.Equal(available, fields.TryGetProperty("browserReadySelector", out _));
+        Assert.Equal(available, fields.TryGetProperty("browserTimeoutSeconds", out _));
+    }
+
+    [Fact]
     public void BuildCustomTools_BrowserDownloadGuidanceMatchesHostCapabilities()
     {
         using var harness = CreateHarness(new AppData());

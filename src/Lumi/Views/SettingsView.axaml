@@ -123,6 +123,62 @@
         </sc:StrataSetting>
       </sc:StrataSettingGroup>
 
+      <!-- My Lumi: the companion you text. Meet it here as well as from the sidebar; once met, change who it is,
+           the model it talks on, or turn it off (its chat and follow-ups wait for it to come back). -->
+      <sc:StrataSettingGroup x:Name="MyLumiGroup"
+                             Header="{loc:Str SettingsGroup_MyLumi}" Description="{loc:Str SettingsGroupDesc_MyLumi}"
+                             st:SettingsChrome.Icon="{StaticResource St.Icon.Chat}"
+                             st:SettingsChrome.SearchText="{loc:Str Settings_MyLumi_Search}">
+        <sc:StrataSetting Header="{loc:Str Setting_MyLumiCompanion}" Description="{loc:Str SettingDesc_MyLumiCompanion}">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center"
+                        IsVisible="{Binding MyLumi.IsEnabled, FallbackValue=False}">
+              <ctrl:CompanionAvatarView Width="32" Height="32" Profile="{Binding MyLumi.Profile}" />
+              <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="SettingsMyLumiName" Text="{Binding MyLumi.Profile.DisplayName}" FontWeight="SemiBold"
+                           FontSize="13" Foreground="{DynamicResource Brush.TextPrimary}" />
+                <TextBlock Text="{Binding MyLumi.Profile.PersonalityTitle}" FontSize="11.5"
+                           Foreground="{DynamicResource Brush.TextTertiary}" />
+              </StackPanel>
+            </StackPanel>
+            <Button x:Name="SettingsMyLumiEditButton" Classes="mg-button motion-action" Content="{loc:Str MyLumi_SettingsEdit}"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding MyLumi.IsEnabled, FallbackValue=False}"
+                    Command="{Binding MyLumi.EditProfileCommand}" />
+            <Button x:Name="SettingsMyLumiMeetButton" Classes="mg-button motion-action accent" Content="{loc:Str MyLumi_SettingsMeet}"
+                    VerticalAlignment="Center"
+                    IsVisible="{Binding !MyLumi.IsEnabled, FallbackValue=False}"
+                    Command="{Binding MyLumi.MeetCommand}" />
+          </StackPanel>
+        </sc:StrataSetting>
+        <sc:StrataSetting x:Name="MyLumiModelSetting"
+                          Header="{loc:Str Setting_MyLumiModel}" Description="{loc:Str SettingDesc_MyLumiModel}"
+                          IsVisible="{Binding MyLumi.IsEnabled, FallbackValue=False}"
+                          IsModified="{Binding IsMyLumiModelModified}">
+          <sc:StrataModelPicker x:Name="SettingsMyLumiModelPicker"
+                                Width="300"
+                                Models="{Binding ModelOptions}"
+                                PickerOpenedCommand="{Binding RefreshModelCatalogCommand}"
+                                SelectedModel="{Binding MyLumiModel, Mode=TwoWay}">
+            <sc:StrataModelPicker.ModelItemTemplate>
+              <DataTemplate x:DataType="vm:ModelOption">
+                <TextBlock Text="{Binding DisplayName}" ToolTip.Tip="{Binding ProviderName}" />
+              </DataTemplate>
+            </sc:StrataModelPicker.ModelItemTemplate>
+            <sc:StrataModelPicker.SelectedModelTemplate>
+              <DataTemplate>
+                <TextBlock Text="{Binding $parent[sc:StrataModelPicker].SelectedModelDisplayName}" />
+              </DataTemplate>
+            </sc:StrataModelPicker.SelectedModelTemplate>
+          </sc:StrataModelPicker>
+        </sc:StrataSetting>
+        <sc:StrataSetting Header="{loc:Str Setting_MyLumiTurnOff}" Description="{loc:Str SettingDesc_MyLumiTurnOff}"
+                          IsVisible="{Binding MyLumi.IsEnabled, FallbackValue=False}">
+          <Button x:Name="SettingsMyLumiTurnOffButton" Classes="mg-button motion-action" Content="{loc:Str MyLumi_SettingsTurnOff}"
+                  Command="{Binding MyLumi.TurnOffCommand}" />
+        </sc:StrataSetting>
+      </sc:StrataSettingGroup>
+
       <sc:StrataSettingGroup Header="{loc:Str SettingsGroup_Language}" Description="{loc:Str SettingsGroupDesc_Language}"
                              st:SettingsChrome.Icon="{StaticResource St.Icon.Globe}">
         <sc:StrataSetting Header="{loc:Str Setting_Language}" Description="{loc:Str SettingDesc_Language}">

@@ -357,6 +357,7 @@
   <data name="AddFilesAndContext" xml:space="preserve">
     <value>ファイル、エージェント、スキルなどを追加</value>
   </data>
+  <data name="UsePromptCompletion" xml:space="preserve"><value>挿入</value></data>
   <data name="AddsToMessage" xml:space="preserve">
     <value>メッセージに追加します</value>
   </data>
@@ -1751,6 +1752,9 @@
   <data name="WebStartFailed" xml:space="preserve">
     <value>Lumi を起動できませんでした: {0}</value>
   </data>
+  <data name="WebRuntimeStopped" xml:space="preserve">
+    <value>Lumi が予期せず停止しました。この画面を開かずにチャット一覧に戻るか、再読み込みしてもう一度お試しください。</value>
+  </data>
   <data name="WebContextLost" xml:space="preserve">
     <value>ブラウザーでの表示が停止しました。再読み込みして再接続してください。</value>
   </data>
@@ -2100,4 +2104,37 @@
   <data name="Research" xml:space="preserve"><value>調査</value></data>
   <data name="ResearchDetail" xml:space="preserve"><value>出典付きのレポートを作成。単独で実行します。</value></data>
   <data name="ResearchRequiresCopilot" xml:space="preserve"><value>調査にはサインイン済みの GitHub Copilot モデルが必要です。下書きは送信されていません。</value></data>
+  <data name="CompanionTyping" xml:space="preserve">
+    <value>入力中…</value>
+  </data>
+  <data name="CompanionOnline" xml:space="preserve">
+    <value>オンライン</value>
+  </data>
+  <data name="MessageNamed" xml:space="preserve">
+    <value>{0} にメッセージ</value>
+  </data>
+  <data name="MessageEdited" xml:space="preserve">
+    <value>編集済み</value>
+  </data>
+  <data name="CompanionSeen" xml:space="preserve"><value>既読</value></data>
+  <data name="CompanionDelivered" xml:space="preserve"><value>配信済み</value></data>
+  <data name="CompanionSending" xml:space="preserve"><value>送信中…</value></data>
+  <data name="CompanionNotDelivered" xml:space="preserve"><value>未配信</value></data>
+  <data name="CompanionEdited" xml:space="preserve"><value>編集済み</value></data>
+  <data name="CompanionYesterday" xml:space="preserve"><value>昨日</value></data>
+  <data name="CompanionWorking" xml:space="preserve"><value>確認中…</value></data>
+  <data name="CompanionOpenChat" xml:space="preserve"><value>{0} を開く</value></data>
+  <data name="CompanionChatUpdate" xml:space="preserve"><value>「{0}」からの更新</value></data>
+  <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>別のチャットからの更新</value></data>
+  <data name="CompanionCardManner" xml:space="preserve"><value>話し方</value></data>
+  <data name="CompanionMannerWarm" xml:space="preserve"><value>あたたかい</value></data>
+  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>親しみやすく、励ましてくれる</value></data>
+  <data name="CompanionMannerPlayful" xml:space="preserve"><value>おちゃめ</value></data>
+  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>軽やかで面白く、ちょっと生意気</value></data>
+  <data name="CompanionMannerCrisp" xml:space="preserve"><value>簡潔</value></data>
+  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>言葉は少なく、要点だけ</value></data>
+  <data name="CompanionMannerProfessional" xml:space="preserve"><value>プロフェッショナル</value></data>
+  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>落ち着いて正確、絵文字なし</value></data>
+  <data name="CompanionCardStop" xml:space="preserve"><value>今の作業を止める</value></data>
+  <data name="CompanionCardSetOnPc" xml:space="preserve"><value>名前、顔、話し方は PC の Lumi で変更できます。</value></data>
 </root>

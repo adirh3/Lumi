@@ -268,6 +268,13 @@ public sealed partial class MobileChatViewModel
     [RelayCommand]
     private void OpenAddSheet()
     {
+        // My Lumi's + only attaches: its chat has no project, agent or connectors to choose.
+        if (IsCompanion)
+        {
+            PickAttachment();
+            return;
+        }
+
         CanPickProject = CanChangeProjectSelection;
         OnPropertyChanged(nameof(SupportsRunOptions));
         IsAddSheetOpen = true;

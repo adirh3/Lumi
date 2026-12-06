@@ -31,6 +31,10 @@ public sealed class LumiDebugBridgeClient
     {
         Timeout = TimeSpan.FromSeconds(15)
     };
+    private static readonly HttpClient BrowserProbeHttp = new()
+    {
+        Timeout = TimeSpan.FromSeconds(90)
+    };
 
     public static string StatusFilePath { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -154,7 +158,14 @@ public sealed class LumiDebugBridgeClient
         };
         request.Headers.Add("X-Lumi-Debug-Token", discovery.Token);
 
-        using var response = await Http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var client = action == "configure_feature"
+            && arguments is { ValueKind: JsonValueKind.Object } args
+            && args.TryGetProperty("resource", out var resource) && resource.ValueKind == JsonValueKind.String
+            && resource.GetString() is "jobs" or "background_jobs"
+            && args.TryGetProperty("action", out var operation) && operation.ValueKind == JsonValueKind.String
+            && string.Equals(operation.GetString(), "test", StringComparison.OrdinalIgnoreCase)
+            ? BrowserProbeHttp : Http;
+        using var response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
             throw new InvalidOperationException($"Lumi debug bridge returned {(int)response.StatusCode}: {body}");

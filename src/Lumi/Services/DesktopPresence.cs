@@ -1,5 +1,9 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Lumi.ViewModels;
 
 namespace Lumi.Services;
 
@@ -8,7 +12,44 @@ namespace Lumi.Services;
 /// is the time since the last keyboard, mouse or touch input in this session; null where the
 /// platform does not report it.
 /// </summary>
-internal readonly record struct DesktopPresenceState(TimeSpan? IdleFor, bool IsLocked);
+internal readonly record struct DesktopPresenceState(TimeSpan? IdleFor, bool IsLocked)
+{
+    private static readonly TimeSpan RecentInputWindow = TimeSpan.FromSeconds(15);
+
+    public bool HasRecentInput(TimeSpan fallbackIdle = default) =>
+        !IsLocked && (IdleFor ?? fallbackIdle) < RecentInputWindow;
+
+    public bool IsAway(TimeSpan awayAfter) => IsLocked || IdleFor >= awayAfter;
+}
+
+internal static class DesktopPresence
+{
+    internal static IReadOnlyList<int> AwayMinuteChoices { get; } = [1, 2, 5, 10];
+    internal const int DefaultAwayMinutes = 2;
+
+    public static TimeSpan AwayAfter(int minutes) => TimeSpan.FromMinutes(
+        AwayMinuteChoices.Contains(minutes) ? minutes : DefaultAwayMinutes);
+
+    public static bool IsViewingChat(Guid chatId, int awayMinutes) =>
+        ActiveTranscriptChatId() == chatId
+        && !SystemDesktopPresenceProbe.Instance.Read().IsAway(AwayAfter(awayMinutes));
+
+    public static Guid? ActiveTranscriptChatId()
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
+            return null;
+
+        var foreground = desktop.Windows.FirstOrDefault(window =>
+            window.IsActive && window.IsVisible && window.WindowState != WindowState.Minimized);
+        return foreground?.DataContext switch
+        {
+            MainViewModel { SelectedNavIndex: 0, IsOnboarded: true, WhatsNewVM.IsOpen: false } main =>
+                main.ChatVM.CurrentChat?.Id,
+            ChatWindowViewModel { HasOpenDialog: false } detached => detached.ChatVM.CurrentChat?.Id,
+            _ => null
+        };
+    }
+}
 
 internal interface IDesktopPresenceProbe
 {

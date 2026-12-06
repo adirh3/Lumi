@@ -133,8 +133,9 @@ not a standalone AI host.
 Use Tailscale or an explicitly configured local-network connection for native
 Android. On macOS, Lumi also detects Tailscale directly from `Tailscale.app` in
 `/Applications` or `~/Applications`; installing its command on PATH is not required.
-**Microsoft Dev Tunnel mode is for the PWA only**, requires the owner's
-Microsoft sign-in, and is not the native Android transport. See the
+**Microsoft Dev Tunnel mode is for the PWA only.** The owner signs in and pairs
+the browser once; a paired browser can reconnect after it closes without
+showing Microsoft again while its tunnel credential is current. See the
 [mobile reference](docs/user-guide.md#mobile-conversations) and
 [Dev Tunnel setup](docs/user-guide.md#private-mobile-web-app-with-microsoft-dev-tunnels);
 UI details in those guides follow `main`.

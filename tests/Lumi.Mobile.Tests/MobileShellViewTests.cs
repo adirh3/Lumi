@@ -948,6 +948,40 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
+    public async Task BrowserBlurUpdatesTheCaretWithoutTakingFocusBack()
+    {
+        var presenter = new RecordingNativeTextInputOverlayPresenter();
+        MobilePlatformServices.TextInputOverlayPresenter = presenter;
+        try
+        {
+            await Run((_, window) =>
+            {
+                var editor = new TextBox { Classes = { "mobile" }, AcceptsReturn = true, Text = "First line\nSecond line" };
+                window.Content = editor;
+                Pump(window);
+                Assert.True(editor.Focus());
+                Pump(window);
+                Assert.True(editor.IsFocused);
+                var native = Assert.Single(presenter.Sessions, session => session.IsShown);
+                native.FocusAt(3);
+                Assert.NotEqual(native.CaretIndex, editor.CaretIndex);
+                var focusCount = native.FocusRequestCount;
+
+                native.Blur();
+                Pump(window);
+
+                Assert.Equal(3, editor.CaretIndex);
+                Assert.Equal(focusCount, native.FocusRequestCount);
+                Assert.False(native.FocusRequested);
+            });
+        }
+        finally
+        {
+            MobilePlatformServices.ResetTextInputOverlayPresenter(presenter);
+        }
+    }
+
+    [Fact]
     public async Task BrowserUpdateDisablesNativeInputsUntilActivationFails()
     {
         var presenter = new RecordingNativeTextInputOverlayPresenter();

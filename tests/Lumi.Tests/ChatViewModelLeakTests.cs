@@ -408,7 +408,7 @@ public sealed class ChatViewModelLeakTests
                 break;
             case "question":
                 InvokePrivate(vm, "TrackPendingQuestion", chat.Id, "idle-question",
-                    new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously));
+                    new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously));
                 break;
             case "queued":
                 GetField<Dictionary<Guid, List<ChatMessage>>>(vm, "_queuedBusySendPrompts")[chat.Id] =
@@ -2139,9 +2139,9 @@ public sealed class ChatViewModelLeakTests
         chat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "ask_question", QuestionId = "q-1" });
         chat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "ask_question", QuestionId = "q-2" });
 
-        var pendingQuestions = GetField<Dictionary<string, TaskCompletionSource<string>>>(vm, "_pendingQuestions");
-        var first = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var second = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingQuestions = GetField<Dictionary<string, TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>>>(vm, "_pendingQuestions");
+        var first = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         pendingQuestions["q-1"] = first;
         pendingQuestions["q-2"] = second;
 
@@ -2219,7 +2219,7 @@ public sealed class ChatViewModelLeakTests
 
         GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates")[questionChat.Id] =
             new ChatRuntimeState { Chat = questionChat };
-        var pendingQuestion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingQuestion = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         InvokePrivate(vm, "TrackPendingQuestion", questionChat.Id, "q-switch", pendingQuestion);
 
         InvokePrivate(vm, "SweepInactiveChatStates");
@@ -2232,7 +2232,7 @@ public sealed class ChatViewModelLeakTests
         questionItem.SelectedAnswer = "Keep going";
         questionItem.IsAnswered = true;
 
-        Assert.Equal("Keep going", await pendingQuestion.Task.WaitAsync(TimeSpan.FromSeconds(1)));
+        Assert.Equal("Keep going", (await pendingQuestion.Task.WaitAsync(TimeSpan.FromSeconds(1))).Text);
         Assert.Equal("InProgress", questionChat.Messages[0].ToolStatus);
         Assert.True(GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates").ContainsKey(questionChat.Id));
     }
@@ -2244,7 +2244,7 @@ public sealed class ChatViewModelLeakTests
         using var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
         var chat = new Chat { Title = "unprojected-question" };
         dataStore.Data.Chats.Add(chat);
-        var pendingQuestion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pendingQuestion = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         InvokePrivate(vm, "TrackPendingQuestion", chat.Id, "q-unprojected", pendingQuestion);
 
         InvokePrivate(vm, "CancelPendingQuestions", chat);
@@ -2269,7 +2269,7 @@ public sealed class ChatViewModelLeakTests
         chat.Messages.Add(question);
         dataStore.Data.Chats.Add(chat);
 
-        InvokePrivate(vm, "PersistQuestionAnswer", chat.Id, "q-answer", "Continue");
+        InvokePrivate(vm, "PersistQuestionAnswer", chat.Id, "q-answer", new ChatViewModel.PendingQuestionAnswer("Continue"));
 
         Assert.Equal("User answered: Continue", question.ToolOutput);
     }

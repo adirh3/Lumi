@@ -67,6 +67,73 @@ public sealed class BackgroundJobScriptTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScriptWake_FollowsTheCurrentChatWhileRunningOrWaiting(bool retargetWhileWaiting)
+    {
+        var original = new Chat { Title = "Original" };
+        var destination = new Chat { Title = "Destination" };
+        var job = new BackgroundJob
+        {
+            ChatId = original.Id,
+            Name = "Retargeted watcher",
+            TriggerType = BackgroundJobTriggerTypes.Script,
+            ScriptLanguage = BackgroundJobScriptLanguages.Command,
+            ScriptContent = "echo LUMI_INVOKE: ready"
+        };
+        var store = new DataStore(new AppData { Chats = [original, destination], BackgroundJobs = [job] });
+        var checkedChats = new List<Guid>();
+        var checkingOriginal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Guid? wokenChat = null;
+        using var service = new BackgroundJobService(store, new ChatEventHub(), (target, _, _) =>
+        {
+            wokenChat = target.ChatId;
+            return Task.CompletedTask;
+        }, isChatBusyOverride: chatId =>
+        {
+            checkedChats.Add(chatId);
+            if (retargetWhileWaiting && chatId == original.Id)
+            {
+                checkingOriginal.TrySetResult();
+                return true;
+            }
+            return false;
+        });
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.JobsChanged += () =>
+        {
+            lock (job.SyncRoot)
+            {
+                if (!retargetWhileWaiting && job.IsRunning && job.LastRunStatus == BackgroundJobRunStatuses.Watching)
+                    Retarget();
+                if (!job.IsRunning && job.LastRunAt is not null)
+                    finished.TrySetResult();
+            }
+        };
+
+        await service.RunDueJobsNowAsync();
+        if (retargetWhileWaiting)
+        {
+            await checkingOriginal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            lock (job.SyncRoot)
+                Retarget();
+        }
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(BackgroundJobRunStatuses.Completed, job.LastRunStatus);
+        if (retargetWhileWaiting)
+            Assert.Equal(original.Id, checkedChats[0]);
+        Assert.Equal(destination.Id, checkedChats[^1]);
+        Assert.Equal(destination.Id, wokenChat);
+
+        void Retarget()
+        {
+            job.ChatId = destination.Id;
+            job.MarkConfigurationChanged();
+        }
+    }
+
     [Fact]
     public async Task RunScriptTriggerAsync_ProgressSaveFailure_TerminatesProcess()
     {

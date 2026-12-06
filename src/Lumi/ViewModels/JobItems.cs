@@ -35,6 +35,7 @@ public sealed class JobCard : ObservableObject
     public string ScheduleLabel => _model.ScheduleDisplay;
     public bool IsTimeTriggered => _model.IsTimeTriggered;
     public bool IsScriptTriggered => _model.IsScriptTriggered;
+    public bool IsBrowserScriptTriggered => _model.IsBrowserScriptTriggered;
     public bool IsChatEventTriggered => _model.IsChatEventTriggered;
     public bool IsEnabled => _model.IsEnabled;
     public bool IsRunning => _model.IsRunning;

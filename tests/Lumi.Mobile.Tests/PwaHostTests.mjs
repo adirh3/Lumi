@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -35,7 +35,7 @@ function eventTarget(properties = {}) {
 function host({
     hidden = false, secure = true, dark = false, registrationError,
     origin = 'https://lumi.test', storage = new Map(), storageError, registration,
-    controller = null, updateError, updateTask, notifications, displayMode = 'browser', referrer = ''
+    controller = null, updateError, updateTask, notifications, displayMode = 'browser', referrer = '', runtimeStopped = false
 } = {}) {
     const meta = {};
     const media = eventTarget({ matches: dark });
@@ -155,6 +155,7 @@ function host({
         console: { warn: (...args) => warnings.push(args) }
     });
     vm.runInContext(source('pwaHost.js').replace(/^export /gm, ''), context);
+    context.listenForNotificationClicks(() => runtimeStopped, () => false);
     return {
         context, document, window, media, meta, registrations, warnings, navigations, storage,
         registration, serviceWorker, timers, displayMedia,
@@ -208,6 +209,7 @@ test('Android Back dismisses in-app surfaces but is not intercepted at home', as
 });
 
 const notifiedChat = '8a0f6c4e-5d0a-4c55-9c93-1f0b2a7d4e61';
+const notificationPick = (expires = Date.now() + 5 * 60_000) => `${expires}.${randomUUID()}`;
 const pcKey = Buffer.from([4, ...Array.from({ length: 64 }, (_, index) => index)]).toString('base64url');
 // Objects made inside a test's VM come from its own realm; compare their plain JSON.
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -257,7 +259,7 @@ function notificationCaches() {
 function viewportHost({
     height = 844, visibleHeight = height, offsetTop = 0, scale = 1,
     top = 59, right = 0, bottom = 34, left = 0, standalone = false,
-    active = { tagName: 'BODY' }
+    active = { tagName: 'BODY' }, userAgent = ''
 } = {}) {
     const inputs = [];
     const frames = new Map();
@@ -266,18 +268,35 @@ function viewportHost({
     const bounds = { height, bottom: height, width: 390, left: 0, top: 0 };
     const out = { getBoundingClientRect: () => bounds };
     const viewport = eventTarget({ height: visibleHeight, offsetTop, scale });
+    const rootStyle = new Map();
     const document = eventTarget({
         hidden: false,
         activeElement: active,
-        documentElement: { dataset: {}, appendChild() {} },
+        documentElement: {
+            dataset: {}, appendChild() {},
+            style: {
+                getPropertyValue: key => rootStyle.get(key) ?? '',
+                setProperty: (key, value) => rootStyle.set(key, value)
+            }
+        },
         body: { appendChild: input => inputs.push(input) },
         getElementById: () => out,
-        createElement: tag => eventTarget({
-            tagName: tag.toUpperCase(), style: {}, value: '',
-            classList: { add() {}, remove() {}, toggle() {} },
-            setAttribute() {},
-            setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
-        })
+        createElement: tag => {
+            const classes = new Set();
+            const attributes = new Map();
+            return eventTarget({
+                tagName: tag.toUpperCase(), style: {}, value: '',
+                classList: {
+                    add: name => classes.add(name),
+                    remove: name => classes.delete(name),
+                    toggle: (name, add) => add ? classes.add(name) : classes.delete(name),
+                    contains: name => classes.has(name)
+                },
+                setAttribute: (name, value) => attributes.set(name, value),
+                getAttribute: name => attributes.get(name),
+                setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+            });
+        }
     });
     const window = eventTarget({
         visualViewport: viewport,
@@ -288,7 +307,7 @@ function viewportHost({
         }
     });
     const context = vm.createContext({
-        document, window, navigator: { standalone }, queueMicrotask, Event,
+        document, window, navigator: { standalone, userAgent }, queueMicrotask, Event,
         getComputedStyle: () => ({
             paddingTop: `${top}px`, paddingRight: `${right}px`,
             paddingBottom: `${bottom}px`, paddingLeft: `${left}px`
@@ -354,13 +373,45 @@ test('keyboard overlap uses the current canvas and visual viewport offset withou
 });
 
 test('standalone home-indicator exclusion and pinch zoom do not open a phantom keyboard', () => {
-    for (const [visibleHeight, scale] of [[810, 1], [809.5, 1], [422, 2]]) {
+    for (const [visibleHeight, scale] of [[810, 1], [809.5, 1], [785, 1], [422, 2]]) {
         const app = viewportHost({
-            visibleHeight, scale, standalone: true, active: { tagName: 'TEXTAREA' }
+            visibleHeight, scale, standalone: true, userAgent: 'iPhone', active: { tagName: 'TEXTAREA' }
         });
         app.publish();
         assert.equal(app.insets[0][4], 0);
         assert.equal(app.document.documentElement.dataset.lumiStandalone, 'true');
+    }
+});
+
+test('iPhone Home Screen apps and tabs use the visible height and cancel WebKit keyboard panning once', () => {
+    for (const [standalone, height, visibleHeight, top, bottom, offsets] of [
+        [true, 956, 543, 62, 34, [413, 351]],
+        [false, 793, 443, 0, 0, [350]]
+    ]) {
+        const app = viewportHost({
+            height, top, bottom, standalone, userAgent: 'iPhone', active: { tagName: 'TEXTAREA' }
+        });
+        app.configure();
+        const pan = () => app.document.documentElement.style.getPropertyValue('--lumi-keyboard-pan');
+
+        // Replay the device's pans and re-report after CSS has already aligned the canvas.
+        app.viewport.height = visibleHeight;
+        for (const [offset, rectTop] of [...offsets.map(offset => [offset, -offset]), [offsets.at(-1), 0]]) {
+            app.viewport.offsetTop = offset;
+            app.bounds.top = rectTop;
+            app.bounds.bottom = height + rectTop;
+            app.viewport.dispatch('scroll');
+            app.flush();
+            assert.deepEqual(app.insets.at(-1), [top, 0, bottom, 0, height - visibleHeight, height]);
+            assert.equal(pan(), `${offset}px`);
+        }
+
+        app.viewport.height = height;
+        app.viewport.offsetTop = 0;
+        app.viewport.dispatch('resize');
+        app.flush();
+        assert.deepEqual(app.insets.at(-1), [top, 0, bottom, 0, 0, height]);
+        assert.equal(pan(), '');
     }
 });
 
@@ -434,6 +485,25 @@ test('native editors prevent Safari focus zoom while preserving larger typograph
     assert.ok(!/user-scalable\s*=\s*no|maximum-scale\s*=\s*1/i.test(source('index.html')));
 });
 
+test('the long message editor owns its visible text even before focus', () => {
+    const app = viewportHost();
+    const value = 'A long paragraph.\n\n'.repeat(20);
+    const args = [
+        1, 20, 90, 350, 120, 20, 90, 350, 120, value, '', true, 5000,
+        'text', 'enter', false, true, true, true,
+        'Inter', 16, 400, 'normal', 20, 0, 12, 14, 12, 14, 'left', 'ltr', false, 0, false
+    ];
+    app.context.showNativeTextInput(...args, true, 'Edit message');
+    const [input] = app.inputs;
+    assert.equal(input.value, value);
+    assert.equal(input.getAttribute('aria-label'), 'Edit message');
+    assert.ok(input.classList.contains('draw-unfocused-text'));
+    assert.ok(!input.classList.contains('focused'));
+
+    app.context.showNativeTextInput(2, ...args.slice(1));
+    assert.ok(!app.inputs[1].classList.contains('draw-unfocused-text'));
+});
+
 test('canceling the native file picker resolves its wait and allows another selection', async () => {
     const app = viewportHost();
     const inputs = [];
@@ -493,9 +563,13 @@ const workerEntry = `render-worker/${'a'.repeat(64)}/index.html`;
 
 function startup(failedModule, {
     userAgent = 'Chrome/143.0.0.0', search = '', language, entry, renderThread = false,
-    canvas = 'webgl2', supported = true, isolated = true, secure = true, localizationReady = Promise.resolve()
+    canvas = 'webgl2', supported = true, isolated = true, secure = true, localizationReady = Promise.resolve(),
+    mainError, mainExitCode = 0
 } = {}) {
     const retry = eventTarget({ hidden: true });
+    const recoveryHome = eventTarget({ hidden: true });
+    const reload = eventTarget({});
+    let goBack;
     const label = { textContent: 'Opening Lumi...', removeAttribute() {} };
     const errors = [];
     const modules = [];
@@ -504,6 +578,8 @@ function startup(failedModule, {
     const installed = [];
     const navigations = [];
     const recoveriesShown = [];
+    let runtimeStopped = false;
+    let moduleConfig;
     let reloads = 0;
     let recoveries = 0;
     let started = false;
@@ -529,11 +605,15 @@ function startup(failedModule, {
             assert.equal(appUrl, location.href);
             lifecycle.push('app-start');
             started = true;
+            if (mainError)
+                throw mainError;
             if (assets.includes('/render-worker/'))
                 window.dispatch('lumi-render-worker-canvas', { detail: canvas });
+            return mainExitCode;
         }
     };
     const dotnet = {
+        withModuleConfig(value) { moduleConfig = value; return this; },
         withDiagnosticTracing() { return this; },
         withApplicationCulture(value) { culture = value; return this; },
         withConfig(value) { runtimeConfig = { ...runtimeConfig, ...value }; return this; },
@@ -548,7 +628,7 @@ function startup(failedModule, {
     const context = vm.createContext({
         window, location, URL, URLSearchParams, Event, mainUrl, navigator: { onLine: true, userAgent },
         crypto: secure ? { subtle: {} } : { getRandomValues() {} },
-        AbortSignal, setTimeout, clearTimeout,
+        AbortSignal, WebAssembly, setTimeout, clearTimeout,
         Worker: class {}, OffscreenCanvas: supported ? class {} : undefined,
         HTMLCanvasElement: class { transferControlToOffscreen() {} },
         fetch: async () => entry
@@ -560,7 +640,7 @@ function startup(failedModule, {
             : undefined,
         document: {
             documentElement: { dataset: {} },
-            getElementById: () => retry,
+            getElementById: id => id === 'lumi-recovery-home' ? recoveryHome : retry,
             querySelector: () => ({
                 classList: { contains: () => false, remove() {}, add() {} },
                 querySelector: () => label
@@ -575,8 +655,10 @@ function startup(failedModule, {
             if (name === failedModule)
                 throw new Error(`HTTP 503 loading ${name}`);
             if (name.endsWith('/browserHost.js'))
-                return { configureBrowserRecovery() {}, configureNativeTextInputs() {}, configureViewportInsets() {},
+                return { configureBrowserRecovery(retryRuntime) { reload.addEventListener('click', retryRuntime); },
+                    configureNativeTextInputs() {}, configureViewportInsets() {},
                     recoverFromGraphicsLoss: options => recoveriesShown.push(options),
+                    isRuntimeStopped: () => runtimeStopped, showRuntimeRecovery: () => runtimeStopped = true,
                     configureFilePickerCancellation() { lifecycle.push('picker-prepared'); } };
             if (name.endsWith('/_content/Avalonia.Browser/storage.js')) {
                 lifecycle.push('storage-loaded');
@@ -585,10 +667,13 @@ function startup(failedModule, {
             if (name.endsWith('/pwaHost.js'))
                 return {
                     checkAppUpdate() {}, registerAppCache() {}, reloadWebApp: () => recoveries++,
+                    listenForNotificationClicks() {},
+                    openRecoveryChatList: copyFree => navigations.push(copyFree === true ? 'copy-free chat list' : 'chat list'),
+                    retryAfterCrash: copyFree => navigations.push(copyFree === true ? 'copy-free retry' : 'retry'),
                     configureAppLifecycle() {}, configureAppUpdates() {},
-                    configureAppBack(goBack) {
+                    configureAppBack(callback) {
                         assert.ok(started);
-                        assert.equal(goBack, interop.RequestAppBack);
+                        goBack = callback;
                     },
                     configureWebAppInstallation() {},
                     configureNotificationClicks(open) {
@@ -619,7 +704,9 @@ function startup(failedModule, {
         .catch(error => errors.push(error));
     return {
         retry, label, errors, modules, ready, installed, warnings, lifecycle, interop, notificationClicks,
-        window, navigations, recoveriesShown,
+        window, navigations, recoveriesShown, recoveryHome, reload, goBack: () => goBack(),
+        get runtimeStopped() { return runtimeStopped; },
+        get moduleConfig() { return moduleConfig; },
         get started() { return started; },
         get reloads() { return reloads; },
         get recoveries() { return recoveries; },
@@ -733,7 +820,6 @@ test('a failed worker boot falls back immediately, and live worker graphics loss
     live.window.dispatch('lumi-render-worker-context-lost');
     assert.equal(live.recoveriesShown.length, 1);
     assert.equal(live.recoveriesShown[0].canFallbackToCopyFree, true);
-    assert.equal(live.recoveriesShown[0].skipSameRendererRetry, false);
     live.recoveriesShown[0].onReload();
     assert.equal(live.reloads, 1);
     live.recoveriesShown[0].onFallback();
@@ -742,9 +828,64 @@ test('a failed worker boot falls back immediately, and live worker graphics loss
     const crashed = startup(null, worker);
     await crashed.ready;
     crashed.window.dispatch('lumi-render-worker-error', { detail: 'worker crash' });
-    assert.equal(crashed.recoveriesShown.length, 1);
-    assert.equal(crashed.recoveriesShown[0].canFallbackToCopyFree, true);
-    assert.equal(crashed.recoveriesShown[0].skipSameRendererRetry, true);
+    assert.equal(crashed.runtimeStopped, true);
+    assert.equal(crashed.recoveriesShown.length, 0);
+    assert.deepEqual(crashed.navigations, []);
+});
+
+test('only a fatal runtime signal opens manual recovery; duplicate and late worker events never navigate', async () => {
+    for (const signal of ['abort', 'exit', 'rejection', 'trap']) {
+        const app = startup(null, { userAgent: 'Android Chrome/145', entry: workerEntry });
+        await app.ready;
+        app.moduleConfig.onExit(0);
+        app.window.dispatch('unhandledrejection', { reason: new Error('Preview unavailable') });
+        assert.equal(app.runtimeStopped, false);
+        if (signal === 'abort') app.moduleConfig.onAbort('abort');
+        if (signal === 'exit') app.moduleConfig.onExit(1);
+        if (signal === 'rejection') app.window.dispatch('unhandledrejection', { reason: { name: 'ExitStatus', status: 1 } });
+        if (signal === 'trap') app.window.dispatch('error', { error: new WebAssembly.RuntimeError('unhandled trap') });
+        assert.equal(app.runtimeStopped, true, signal);
+        app.moduleConfig.onExit(1);
+        app.window.dispatch('lumi-render-worker-context-lost');
+        app.window.dispatch('lumi-render-worker-error', { detail: 'already stopped' });
+        assert.equal(app.recoveriesShown.length, 0);
+        assert.equal(app.reloads, 0);
+        assert.deepEqual(app.navigations, []);
+        app.recoveryHome.dispatch('click');
+        assert.deepEqual(app.navigations, ['chat list']);
+    }
+});
+
+test('a failed managed entry point stops before waiting for the worker canvas or retrying the same screen', async () => {
+    for (const failure of [{ mainError: new Error('managed startup failed') }, { mainExitCode: 1 }]) {
+        const app = startup(null, { userAgent: 'Android Chrome/145', entry: workerEntry, ...failure });
+        await app.ready;
+        assert.equal(app.runtimeStopped, true);
+        assert.deepEqual(app.navigations, []);
+        assert.equal(app.notificationClicks.length, 0);
+        app.reload.dispatch('click');
+        app.recoveryHome.dispatch('click');
+        assert.deepEqual(app.navigations, ['copy-free retry', 'copy-free chat list']);
+    }
+});
+
+test('a fatal signal caught by a managed callback still opens recovery, without converting ordinary errors to crashes', async () => {
+    const app = startup(null);
+    const exit = Object.assign(new Error('runtime exited'), { name: 'ExitStatus', status: 1 });
+    app.interop.OpenChatFromNotification = async id => { throw id ? exit : new Error('chat unavailable'); };
+    app.interop.RequestAppBack = () => { throw new WebAssembly.RuntimeError('UI stopped'); };
+    await app.ready;
+    const [open] = app.notificationClicks;
+    await assert.rejects(open(''), /chat unavailable/);
+    assert.equal(app.runtimeStopped, false);
+    await assert.rejects(open(notifiedChat), /runtime exited/);
+    assert.equal(app.runtimeStopped, true);
+    const back = startup(null);
+    back.interop.RequestAppBack = app.interop.RequestAppBack;
+    await back.ready;
+    assert.throws(() => back.goBack(), WebAssembly.RuntimeError);
+    assert.equal(back.runtimeStopped, true);
+    assert.deepEqual(back.navigations, []);
 });
 
 test('a failed worker entry module falls back without executing any of its imports', async () => {
@@ -762,7 +903,7 @@ test('a failed worker entry module falls back without executing any of its impor
             throw new Error('Failed to fetch browserHost.js');
         }
     };
-    const run = source('startup.js').replace('void import(', 'loadModule(');
+    const run = source('startup.js').replace("await import(new URL('./main.js'", "await loadModule(new URL('./main.js'");
     await vm.runInNewContext(run, context);
     assert.deepEqual(navigations, ['https://lumi.test/app/?lumi-chat=chat&renderer=copy-free']);
 });
@@ -879,6 +1020,25 @@ test('gateway sign-in is a separate manual navigation and does not rebuild the c
     assert.equal(app.context.signInToGateway(), true);
     assert.deepEqual(app.navigations, [`${origin}/app/?lumi-signin=1`]);
     assert.equal(app.registrations.length, 0, 'Sign-in must not rebuild the app cache');
+});
+
+test('recovery home survives a gateway handoff but never replays the failed chat or its notification action', () => {
+    const origin = 'https://private-47654.uks1.devtunnels.ms';
+    const app = host({ origin });
+    const pick = notificationPick();
+    app.window.location.href = `${origin}/app/${workerEntry}?lumi-chat=${notifiedChat}&lumi-pick=${pick}&renderer=copy-free&unrelated=1`;
+    app.context.openRecoveryChatList();
+    assert.deepEqual(app.navigations, [`${origin}/app/?lumi-home=1&renderer=copy-free`]);
+    app.window.location.href = `${app.navigations[0]}&lumi-chat=${notifiedChat}&lumi-pick=${pick}`;
+    app.context.signInToGateway();
+    assert.equal(app.navigations[1], `${origin}/app/?lumi-signin=1&lumi-home=1&renderer=copy-free`);
+    app.context.configureAppLifecycle(() => {});
+    const unexpected = () => assert.fail('recovery must not open or send from the old notification');
+    app.context.configureNotificationClicks(unexpected, unexpected);
+    assert.equal(app.window.location.href, `${origin}/app/?renderer=copy-free`);
+    app.window.location.href += `&lumi-chat=${notifiedChat}&lumi-pick=${pick}`;
+    app.context.retryAfterCrash();
+    assert.equal(app.navigations[2], `${origin}/app/?renderer=copy-free`);
 });
 
 test('gateway sign-in strips stale recovery markers without carrying unrelated query values', () => {
@@ -1474,6 +1634,8 @@ test('exact worker-renderer overrides survive cache recovery and app reload with
     assert.deepEqual(clockOnly.navigations, ['https://lumi.test/app/?workerframes=clock']);
     const invalid = await recovery({ query: '?workerframes=true' });
     assert.deepEqual(invalid.navigations, ['https://lumi.test/app/']);
+    const safeHome = await recovery({ query: `?lumi-refresh=1&lumi-home=1&renderer=copy-free&lumi-chat=${notifiedChat}&lumi-pick=${notificationPick()}` });
+    assert.deepEqual(safeHome.navigations, ['https://lumi.test/app/?lumi-home=1&renderer=copy-free']);
     const app = host();
     app.window.location.href = 'https://lumi.test/app/?workerframes=1&secret=private';
     app.context.reloadWebApp();
@@ -1524,17 +1686,30 @@ function worker({
         }
     };
     const notificationCache = {
+        async keys() {
+            return pendingSends.map(({ pick }) => new Request(new URL(`pending-send.json?pick=${pick}`, scope)));
+        },
+        async delete(request) {
+            const index = pendingSends.findIndex(({ pick }) => pick === new URL(request.url).searchParams.get('pick'));
+            if (index < 0) return false;
+            pendingSends.splice(index, 1);
+            return true;
+        },
         async match(url) {
             return notificationText && url === new URL('notification-text.json', scope).href
                 ? { async json() { return notificationText; } }
                 : undefined;
         },
         async put(url, response) {
-            assert.equal(url, new URL('pending-send.json', scope).href);
-            pendingSends.push(JSON.parse(await response.text()));
+            const key = new URL(url);
+            const pick = key.searchParams.get('pick');
+            key.search = '';
+            assert.equal(key.href, new URL('pending-send.json', scope).href);
+            pendingSends.push({ ...JSON.parse(await response.text()), pick });
         }
     };
     const self = {
+        crypto: { randomUUID },
         navigator: { userAgent, ...(userAgentData ? { userAgentData } : {}) },
         // Browsers that show no buttons on notifications (Safari) have no maxActions.
         ...(maxActions === undefined ? {} : { Notification: { maxActions } }),
@@ -1676,12 +1851,13 @@ test('install integrity-checks credentialed static assets and never forcibly act
 
 test('Android Chromium precaches the shell but downloads only the renderer actually opened', async () => {
     const runtime = workerEntry.replace('index.html', '_framework/runtime.wasm');
-    const assets = ['index.html', 'render-worker-entry.json', '_framework/runtime.wasm', workerEntry, runtime]
+    const bootstrap = workerEntry.replace('index.html', 'renderWorkerRuntime.js');
+    const assets = ['index.html', 'render-worker-entry.json', '_framework/runtime.wasm', workerEntry, runtime, bootstrap]
         .map(url => ({ url, hash: `sha256-${url}` }));
     const app = worker({ missingCache: true, userAgent: 'Android Chrome/145', assets });
     await app.lifecycle('install');
     assert.deepEqual(app.requests.map(request => request.url), [
-        'https://lumi.test/app/index.html', 'https://lumi.test/app/render-worker-entry.json'
+        'https://lumi.test/app/index.html', 'https://lumi.test/app/render-worker-entry.json', 'https://lumi.test/app/' + bootstrap
     ]);
     const entryUrl = 'https://lumi.test/app/' + workerEntry;
     await app.fetch(`${entryUrl}?lumi-chat=one`, { mode: 'navigate' });
@@ -2006,46 +2182,121 @@ test('picking a suggestion leaves it for the app, which opens on its chat', asyn
     await app.click(data, 'suggest:7');
 
     assert.deepEqual(app.pendingSends.map(({ chatId, text }) => ({ chatId, text })), [{ chatId: notifiedChat, text: 'Compare prices' }]);
-    assert.equal(typeof app.pendingSends[0].at, 'number');
-    assert.deepEqual(app.openedWindows, Array(3).fill(`https://lumi.test/app/?lumi-chat=${notifiedChat}`));
+    const chatUrl = `https://lumi.test/app/?lumi-chat=${notifiedChat}`;
+    assert.ok(Number.parseInt(app.pendingSends[0].pick, 10) > Date.now());
+    assert.deepEqual(app.openedWindows, [`${chatUrl}&lumi-pick=${app.pendingSends[0].pick}`, chatUrl, chatUrl]);
 });
 
 test('the app sends a picked suggestion in its chat once it is in front, once, and only soon after', async () => {
     const caches = notificationCaches();
-    const pending = 'lumi-notifications https://lumi.test/app/pending-send.json';
-    const leave = (chatId, at = Date.now()) =>
-        caches.saved.set(pending, JSON.stringify({ chatId, text: 'Compare prices', at }));
+    const pending = 'lumi-notifications https://lumi.test/app/pending-send.json?pick=';
+    const leave = (chatId, at = Date.now()) => {
+        const pick = notificationPick(at + 5 * 60_000);
+        caches.saved.set(pending + pick, JSON.stringify({ chatId, text: 'Compare prices' }));
+        return pick;
+    };
     const opened = [];
     const sent = [];
     const app = host({ hidden: true, notifications: { caches } });
     app.context.configureNotificationClicks(chatId => opened.push(chatId), (chatId, text) => sent.push([chatId, text]));
     const flush = () => new Promise(resolve => setImmediate(resolve));
-    const tap = async () => {
-        app.serviceWorker.dispatch('message', { data: { type: 'lumi-open-chat', chatId: notifiedChat, title: 'Trip plan' } });
+    const tap = async pick => {
+        app.serviceWorker.dispatch('message', { data: { type: 'lumi-open-chat', chatId: notifiedChat, title: 'Trip plan', pick } });
         await flush();
     };
 
     // On a locked phone the app may already be told, but nothing goes until it is in front.
-    leave(notifiedChat);
-    await tap();
+    const pick = leave(notifiedChat);
+    await tap(pick);
     assert.deepEqual(opened, [notifiedChat]);
     assert.deepEqual(sent, []);
     app.document.hidden = false;
     app.document.dispatch('visibilitychange');
     await flush();
     assert.deepEqual(sent, [[notifiedChat, 'Compare prices']]);
-    assert.equal(caches.saved.has(pending), false);
+    assert.equal(caches.saved.has(pending + pick), false);
 
     // Opening the chat again sends nothing more, nor does a suggestion for another chat, or an old one.
     await tap();
-    leave('0d6f2c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6');
-    await tap();
-    leave(notifiedChat, Date.now() - 6 * 60 * 1000);
-    await tap();
+    await tap(leave('0d6f2c3a-1b2c-4d5e-8f90-a1b2c3d4e5f6'));
+    await tap(leave(notifiedChat, Date.now() - 6 * 60 * 1000));
     assert.deepEqual(sent, [[notifiedChat, 'Compare prices']]);
-    assert.equal(caches.saved.has(pending), false);
+    assert.equal(caches.saved.size, 0);
+
+    // An abandoned pick is not permission to send on an ordinary tap in the same chat, or on a stale click.
+    const fresh = leave(notifiedChat);
+    await tap();
+    await tap(pick);
+    assert.equal(sent.length, 1);
+    await tap(fresh);
+    assert.equal(sent.length, 2);
 });
 
+test('a notification suggestion that opens the app keeps its receipt through sign-in, not in a retry', async () => {
+    const origin = 'https://private-47654.uks1.devtunnels.ms';
+    const sender = worker({ scope: `${origin}/app/` });
+    await sender.click({ chatId: notifiedChat, suggestions: ['Use this suggestion'] }, 'suggest:0');
+    const caches = notificationCaches();
+    const { pick, ...pending } = sender.pendingSends[0];
+    caches.saved.set(`lumi-notifications ${origin}/app/pending-send.json?pick=${pick}`, JSON.stringify(pending));
+    const app = host({ origin, notifications: { caches } });
+    app.window.location.href = sender.openedWindows[0];
+    app.window.location.assign = () => assert.fail('Do not leave an abandoned reply receipt in browser history');
+    assert.equal(app.context.signInToGateway(), true);
+    app.window.location.href = app.navigations[0];
+    app.context.configureAppLifecycle(() => {});
+    const sent = [];
+    app.context.configureNotificationClicks(() => {}, (chat, text) => sent.push([chat, text]));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(sent, [[notifiedChat, 'Use this suggestion']]);
+    assert.equal(app.window.location.href, `${origin}/app/`);
+    assert.equal(caches.saved.size, 0);
+});
+
+test('a fresh notification on the stopped screen navigates without consuming its pick in the dead app', () => {
+    const app = host({ runtimeStopped: true });
+    const pick = notificationPick();
+    app.window.location.href = `https://lumi.test/app/?lumi-home=1&renderer=copy-free`;
+    const unexpected = () => assert.fail('Do not call the stopped app');
+    app.context.configureNotificationClicks(unexpected, unexpected);
+    app.serviceWorker.dispatch('message', { data: { type: 'lumi-open-chat', chatId: notifiedChat, pick } });
+    assert.deepEqual(app.navigations, [`https://lumi.test/app/?lumi-chat=${notifiedChat}&lumi-pick=${pick}&renderer=copy-free`]);
+});
+
+test('overlapping notification picks cannot consume each other, and a tab hidden during the read waits', async () => {
+    const first = notificationPick(), second = notificationPick();
+    const stored = new Map([[first, 'First reply'], [second, 'Second reply']]);
+    let beginRead, finishRead;
+    const reading = new Promise(resolve => { beginRead = resolve; });
+    const resume = new Promise(resolve => { finishRead = resolve; });
+    const caches = { async open() { return {
+        async match(url) {
+            const pick = new URL(url).searchParams.get('pick'), text = stored.get(pick);
+            if (!text) return;
+            return { async json() {
+                if (pick === first) { beginRead(); await resume; }
+                return { chatId: notifiedChat, text };
+            } };
+        },
+        async delete(url) { return stored.delete(new URL(url).searchParams.get('pick')); }
+    }; } };
+    const app = host({ notifications: { caches } });
+    const sent = [];
+    app.context.configureNotificationClicks(() => {}, (_, text) => sent.push(text));
+    const tap = pick => app.serviceWorker.dispatch('message', { data: { type: 'lumi-open-chat', chatId: notifiedChat, pick } });
+    tap(first);
+    await reading;
+    tap(second);
+    await new Promise(resolve => setImmediate(resolve));
+    app.document.hidden = true;
+    finishRead();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(sent, ['Second reply']);
+    app.document.hidden = false;
+    app.document.dispatch('visibilitychange');
+    assert.deepEqual(sent, ['Second reply', 'First reply']);
+    assert.equal(stored.size, 0);
+});
 test('notification support says what a browser needs first', () => {
     const support = (options, secure = true) =>
         host({ secure, notifications: { userAgent: 'Android 15 Chrome/143.0.0.0', ...options } }).context.getNotificationSupport();
@@ -2372,7 +2623,7 @@ test('warm icon navigation and WASM resources use the installed cache without ne
     assert.equal(app.network.length, 0);
 });
 
-test('a private launch checks the real gateway before using the installed shell', async () => {
+test('a private launch opens the installed shell without any document request to the gateway', async () => {
     const origin = 'https://private-47654.uks1.devtunnels.ms';
     const launches = ['/app/', '/app/index.html?source=icon'];
     const app = worker({ scope: origin + '/app/', networkHeaders: { 'X-Lumi-Response': 'remote' } });
@@ -2380,32 +2631,18 @@ test('a private launch checks the real gateway before using the installed shell'
         const result = await app.fetch(origin + launch, { mode: 'navigate' });
         assert.deepEqual(result, { cached: origin + '/app/index.html' });
     }
-    assert.deepEqual(app.network.map(request => request.url), launches.map(launch => origin + launch));
-    for (const options of app.networkOptions) {
-        assert.equal(options.cache, 'no-store');
-        assert.equal(options.redirect, 'manual');
-        assert.equal(options.signal.aborted, false, 'Do not abort a response whose headers have arrived');
-    }
-    assert.equal(app.timers.size, 0);
+    assert.equal(app.network.length, 0);
     assert.equal(app.requests.length, 0);
 });
 
-test('a private launch lets the browser handle Microsoft sign-in even when the app is cached', async () => {
+test('a private launch without a verified shell leaves the real gateway response to the browser', async () => {
     const origin = 'https://private-47654.uks1.devtunnels.ms';
-    for (const missingCache of [false, true]) {
-        // A gateway interstitial can be 200. Only a response identified as Lumi can use its shell.
-        for (const [status, type] of [[200, 'basic'], [401, 'basic'], [403, 'basic'], [0, 'opaqueredirect']]) {
-            const app = worker({
-                scope: origin + '/app/', missingCache, networkStatus: status, networkType: type, networkHeaders: {}
-            });
-            const result = await app.fetch(origin + '/app/', { mode: 'navigate' });
-            assert.equal(result.status, status);
-            assert.equal(result.type, type);
-            assert.equal(result.cached, undefined);
-            assert.equal(app.network.length, 1);
-            assert.equal(app.networkOptions[0].signal === undefined, missingCache);
-            assert.equal(app.warnings.length, 0);
-        }
+    for (const [status, type] of [[200, 'basic'], [401, 'basic'], [403, 'basic'], [0, 'opaqueredirect']]) {
+        const app = worker({ scope: origin + '/app/', missingCache: true, networkStatus: status, networkType: type });
+        const result = await app.fetch(origin + '/app/', { mode: 'navigate' });
+        assert.equal(result.status, status);
+        assert.equal(result.type, type);
+        assert.equal(app.network.length, 1);
     }
 });
 
@@ -2418,32 +2655,13 @@ test('a private launch works offline with cached assets but does not cache a gat
         const app = worker({ scope: origin + '/app/', ...options });
         assert.deepEqual(await app.fetch(origin + '/app/', { mode: 'navigate' }),
             { cached: origin + '/app/index.html' });
-        assert.equal(app.network.length, 1);
-        assert.equal(app.warnings.length, 1);
+        assert.equal(app.network.length, 0);
         assert.equal(app.requests.length, 0);
     }
     const missing = worker({
         scope: origin + '/app/', missingCache: true, networkError: new Error('Offline')
     });
     await assert.rejects(missing.fetch(origin + '/app/', { mode: 'navigate' }), /Offline/);
-});
-
-test('a stalled private gateway stops blocking a launch when the verified shell is available', async () => {
-    const origin = 'https://private-47654.uks1.devtunnels.ms';
-    const app = worker({
-        scope: origin + '/app/',
-        fetchNetwork: (_, { signal }) => new Promise((_, reject) =>
-            signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
-    });
-    const opening = app.fetch(origin + '/app/', { mode: 'navigate' });
-    await settle();
-    assert.equal(app.timers.size, 1);
-    const [deadline] = app.timers.values();
-    assert.ok(deadline.ms > 0 && deadline.ms <= 3000);
-    deadline.callback();
-    assert.deepEqual(await opening, { cached: origin + '/app/index.html' });
-    assert.equal(app.networkOptions[0].signal.aborted, true);
-    assert.equal(app.warnings.length, 1);
 });
 
 test('private navigation sign-in does not put WASM or live APIs on the document network path', async () => {

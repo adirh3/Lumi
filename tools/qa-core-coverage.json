@@ -290,6 +290,7 @@
     "Lumi.Tests.SystemPromptBuilderTests.Build_NativeBrowser_UsesNativePathsAndExplainsPopupLimitations",
     "Lumi.Tests.SystemPromptBuilderTests.Build_NativePlatformsUseDirectDownloadsInsteadOfAdvertisingBrowserDownloadAction",
     "Lumi.Tests.SystemPromptBuilderTests.Build_OmitsBlankGlobalCustomInstructions",
+    "Lumi.Tests.SystemPromptBuilderTests.Build_OnlyAdvertisesBrowserScriptJobsOnWindows",
     "Lumi.Tests.SystemPromptBuilderTests.Build_OnlyLinuxKeepsAuthenticatedFlowsInTheSameTab",
     "Lumi.Tests.SystemPromptBuilderTests.Build_PresentsFinalUrlArtifactsAsCards",
     "Lumi.Tests.SystemPromptBuilderTests.Build_StartsAChatWithItsBriefAndTheProjectsOtherActiveChats",

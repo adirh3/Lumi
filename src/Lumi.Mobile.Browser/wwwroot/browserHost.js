@@ -1,5 +1,6 @@
 const safeAreaProbe = document.createElement('div');
 const uiText = (key, fallback) => globalThis.lumiLocalization?.text(key, fallback) ?? fallback;
+const isIPhone = /iPhone|iPod/.test(navigator.userAgent ?? '');
 safeAreaProbe.className = 'safe-area-probe';
 document.documentElement.appendChild(safeAreaProbe);
 
@@ -7,6 +8,7 @@ if (navigator.standalone === true)
     document.documentElement.dataset.lumiStandalone = 'true';
 
 let browserRecoveryActive = false;
+let runtimeStopped = false;
 let pendingGraphicsRecovery = false;
 const graphicsRecoveryKey = 'lumi.pwa.graphics-recovery.v1';
 const graphicsRecoveryWindowMs = 20_000;
@@ -69,12 +71,24 @@ export function showBrowserRecovery(message) {
     recovery.hidden = false;
     if (!recovery.open)
         recovery.showModal();
-    document.getElementById('lumi-reload').focus();
+    document.getElementById(runtimeStopped ? 'lumi-recovery-home' : 'lumi-reload').focus();
+}
+
+export function isRuntimeStopped() { return runtimeStopped; }
+
+// The runtime can report one abort through several paths. Never restart a failing chat on its own.
+export function showRuntimeRecovery() {
+    if (runtimeStopped)
+        return;
+    runtimeStopped = true;
+    document.getElementById('lumi-recovery-home').hidden = false;
+    document.getElementById('lumi-recovery-message').setAttribute('data-lumi-string', 'WebRuntimeStopped');
+    showBrowserRecovery(uiText('WebRuntimeStopped',
+        'Lumi stopped unexpectedly. Go back to your chats without reopening this screen, or reload to try it again.'));
 }
 
 export function recoverFromGraphicsLoss({
     canFallbackToCopyFree = false,
-    skipSameRendererRetry = false,
     onReload,
     onFallback,
     message
@@ -90,7 +104,7 @@ export function recoverFromGraphicsLoss({
             showBrowserRecovery(recoveryMessage);
             return;
         }
-        if (!skipSameRendererRetry && count === 0 && onReload && writeGraphicsRecoveryCount(1)) {
+        if (count === 0 && onReload && writeGraphicsRecoveryCount(1)) {
             showReconnectingSplash();
             onReload();
             return;
@@ -184,7 +198,7 @@ export function getStorageItem(key) {
 const connectionStorageKey = 'lumi.mobile.connection.v1';
 const resumeStorageKey = 'lumi.mobile.resume.v1';
 
-function savedPairingToken() {
+export function savedPairingToken() {
     try {
         return JSON.parse(localStorage.getItem(connectionStorageKey))?.token;
     } catch (error) {
@@ -195,11 +209,43 @@ function savedPairingToken() {
 
 export function saveMobileConnection(value) {
     try {
-        if (savedPairingToken() !== JSON.parse(value).token)
+        const previous = savedPairingToken();
+        const changed = previous !== JSON.parse(value).token;
+        if (changed)
             localStorage.removeItem(resumeStorageKey);
         localStorage.setItem(connectionStorageKey, value);
+        if (changed && previous && isPrivateDevTunnel())
+            void import('/app/tunnelReconnect.js').then(module => module.forgetPairing(previous))
+                .catch(error => console.warn('[Lumi PWA] Could not discard the former tunnel credential.', error.name));
     } catch (error) {
         console.warn('[Lumi PWA] Could not save the browser connection settings.', error);
+    }
+}
+
+export function isPrivateDevTunnel() {
+    return globalThis.location?.protocol === 'https:' && globalThis.location.hostname.endsWith('.devtunnels.ms');
+}
+
+export async function rememberTunnelPairing() {
+    if (isPrivateDevTunnel()) {
+        try {
+            const module = await import('/app/tunnelReconnect.js');
+            await module.maintainTunnelAccess();
+        } catch (error) {
+            console.warn('[Lumi PWA] Pairing is saved but tunnel reconnect is not available.', error.name);
+        }
+    }
+}
+
+export async function restoreTunnelSessionState() {
+    if (!isPrivateDevTunnel())
+        return 'sign-in';
+    try {
+        const module = await import('/app/tunnelReconnect.js');
+        return await module.restoreTunnelSession();
+    } catch (error) {
+        console.warn('[Lumi PWA] Could not restore the tunnel session.', error.name);
+        return 'unavailable';
     }
 }
 
@@ -298,6 +344,7 @@ let nativeTextInputChanged;
 let nativeTextInputKeyPressed;
 let nativeTextInputFocusChanged;
 let nativeInputSettled;
+let nativeCompletionEligibilityChanged;
 let activeNativeTextInputId;
 const nativeTextInputs = new Map();
 const nativeEditState = new WeakMap();
@@ -322,6 +369,8 @@ function trackNativeEdit(id, delivery) {
     });
 }
 
+const textareaValue = value => value.replace(/\r\n?/g, '\n');
+
 function publishNativeTextInput(id, input) {
     if (browserRecoveryActive || !nativeTextInputChanged)
         return;
@@ -329,6 +378,7 @@ function publishNativeTextInput(id, input) {
     if (state.value === input.value)
         return;
     state.value = input.value;
+    state.crlfText = '';
     const delivery = nativeTextInputChanged(
         id,
         input.value,
@@ -336,6 +386,32 @@ function publishNativeTextInput(id, input) {
         ++state.revision);
     trackNativeEdit(id, delivery);
 }
+
+export function canCompleteNativePrompt(id, draft) {
+    const input = nativeTextInputs.get(id);
+    const value = input?.tagName === 'TEXTAREA' ? textareaValue(draft) : draft;
+    return !!input && !browserRecoveryActive && document.activeElement === input
+        && !composingNativeTextInputs.has(id) && input.value === value
+        && input.selectionStart === value.length && input.selectionEnd === value.length;
+}
+
+function publishCompletionEligibility(id, input) {
+    if (input.tagName !== 'TEXTAREA')
+        return;
+    const state = nativeEditState.get(input);
+    const ready = canCompleteNativePrompt(id, input.value);
+    if (ready !== state.completionReady) {
+        state.completionReady = ready;
+        nativeCompletionEligibilityChanged?.(id, ready);
+    }
+}
+
+document.addEventListener('selectionchange', () => {
+    const id = activeNativeTextInputId;
+    const input = nativeTextInputs.get(id);
+    if (input)
+        publishCompletionEligibility(id, input);
+});
 
 document.addEventListener('focusin', event => {
     if (activeNativeTextInputId !== undefined
@@ -404,35 +480,41 @@ function applyInputClip(input, x, y, width, height, clipX, clipY, clipWidth, cli
     input.style.webkitClipPath = clip;
 }
 
-export function configureNativeTextInputs(onChanged, onKeyPressed, onFocusChanged, onSettled) {
+export function configureNativeTextInputs(onChanged, onKeyPressed, onFocusChanged, onCompletionEligibility, onSettled) {
     nativeTextInputChanged = onChanged;
     nativeTextInputKeyPressed = onKeyPressed;
     nativeTextInputFocusChanged = onFocusChanged;
+    nativeCompletionEligibilityChanged = onCompletionEligibility;
     nativeInputSettled = onSettled;
 }
 
 function createNativeTextInput(id, multiline, browserRevision) {
     const input = document.createElement(multiline ? 'textarea' : 'input');
-    const state = { value: '', revision: browserRevision, forwardEnterKey: false };
+    const state = { value: '', crlfText: '', revision: browserRevision, forwardEnterKey: false, completionReady: false };
     nativeEditState.set(input, state);
     input.className = 'lumi-native-text-input-overlay';
     if (!multiline)
         input.type = 'text';
+    input.addEventListener('selectionchange', () => publishCompletionEligibility(id, input));
     input.addEventListener('beforeinput', event => {
         if (event.isComposing || event.inputType === 'insertCompositionText')
             composingNativeTextInputs.add(id);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('input', event => {
         if (event.isComposing)
             composingNativeTextInputs.add(id);
         publishNativeTextInput(id, input);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('compositionstart', () => {
         composingNativeTextInputs.add(id);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('compositionend', () => {
         composingNativeTextInputs.delete(id);
         publishNativeTextInput(id, input);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('keydown', event => {
         if (browserRecoveryActive) {
@@ -486,6 +568,7 @@ function createNativeTextInput(id, multiline, browserRevision) {
         activeNativeTextInputId = id;
         input.classList.add('focused');
         nativeTextInputFocusChanged?.(id, true);
+        publishCompletionEligibility(id, input);
     });
     input.addEventListener('blur', () => {
         composingNativeTextInputs.delete(id);
@@ -495,6 +578,7 @@ function createNativeTextInput(id, multiline, browserRevision) {
         input.classList.remove('focused');
         if (!browserRecoveryActive)
             nativeTextInputFocusChanged?.(id, false);
+        publishCompletionEligibility(id, input);
     });
     document.body.appendChild(input);
     nativeTextInputs.set(id, input);
@@ -535,7 +619,9 @@ export function showNativeTextInput(
     direction,
     dark,
     browserRevision = 0,
-    forwardEnterKey = false) {
+    forwardEnterKey = false,
+    drawUnfocusedText = false,
+    accessibleName = '') {
     if (browserRecoveryActive)
         return;
     let input = nativeTextInputs.get(id);
@@ -580,20 +666,26 @@ export function showNativeTextInput(
     input.style.textAlign = textAlignment || 'start';
     input.dir = direction || 'ltr';
     input.classList.toggle('dark', dark);
+    input.classList.toggle('draw-unfocused-text', drawUnfocusedText);
     if (!multiline)
         input.type = sensitive ? 'password' : 'text';
-    input.setAttribute('aria-label', placeholder || uiText('TextInput', 'Text input'));
+    input.setAttribute('aria-label', accessibleName || placeholder || uiText('TextInput', 'Text input'));
 
     // Layout can carry older text. A managed change made after seeing this edit (e.g. Send
     // clearing the field) must still be applied, even if its acknowledgement is in flight.
     const state = nativeEditState.get(input);
     state.forwardEnterKey = forwardEnterKey;
-    if (!composingNativeTextInputs.has(id) && browserRevision >= state.revision && input.value !== value) {
-        const caret = input.selectionStart ?? value.length;
-        state.value = value;
-        input.value = value;
-        const clamped = Math.min(caret, value.length);
-        input.setSelectionRange(clamped, clamped);
+    if (!composingNativeTextInputs.has(id) && browserRevision >= state.revision) {
+        const text = multiline ? textareaValue(value) : value;
+        // A textarea exposes CRLF as LF. Keep the original only to translate managed caret offsets.
+        state.crlfText = multiline && value.includes('\r\n') ? value : '';
+        if (input.value !== text) {
+            const caret = input.selectionStart ?? text.length;
+            state.value = text;
+            input.value = text;
+            const clamped = Math.min(caret, text.length);
+            input.setSelectionRange(clamped, clamped);
+        }
     }
 }
 
@@ -625,7 +717,14 @@ export function destroyNativeTextInput(id) {
 }
 
 export function getNativeTextInputCaretIndex(id) {
-    return nativeTextInputs.get(id)?.selectionStart ?? 0;
+    const input = nativeTextInputs.get(id);
+    let index = input?.selectionStart ?? 0;
+    const crlfText = input && nativeEditState.get(input).crlfText;
+    if (crlfText) {
+        for (let i = crlfText.indexOf('\r\n'); i >= 0 && i < index; i = crlfText.indexOf('\r\n', i + 2))
+            index++;
+    }
+    return index;
 }
 
 export function focusNativeTextInput(id, caretIndex) {
@@ -645,6 +744,11 @@ export function selectNativeTextInput(id, start, end) {
     }
     activeNativeTextInputId = id;
     input.focus({ preventScroll: true });
+    const crlfText = nativeEditState.get(input).crlfText;
+    if (crlfText) {
+        start = textareaValue(crlfText.slice(0, Math.max(0, start))).length;
+        end = textareaValue(crlfText.slice(0, Math.max(0, end))).length;
+    }
     const from = Math.max(0, Math.min(start, input.value.length));
     const to = Math.max(from, Math.min(end, input.value.length));
     input.setSelectionRange(from, to);
@@ -731,13 +835,25 @@ export function publishViewportInsets(callback) {
     const editing = active?.isContentEditable
         || active && !active.readOnly && !active.disabled
         && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA');
-    // The dynamic-height canvas can already exclude Safari chrome or a resized keyboard.
-    // Only inset what still overlaps it, using the same CSS-pixel coordinates as the editor.
-    const overlap = editing && viewport && Math.abs(viewport.scale - 1) < 0.01
-        ? Math.max(0, bounds.bottom - viewport.height - viewport.offsetTop)
-        : 0;
-    // Standalone Safari can exclude the home indicator from visualViewport, even with no IME.
-    const keyboardInset = overlap > bottom + 1 ? overlap : 0;
+    const editingAtDefaultScale = editing && viewport && Math.abs(viewport.scale - 1) < 0.01;
+    let keyboardInset = 0;
+    if (isIPhone) {
+        // The fixed canvas doesn't shrink with the keyboard, but its rect moves with WebKit's pan.
+        // Put it and the native editors back at the visible top. The viewport height already
+        // ends above the keyboard toolbar; a safe-area-only height change is not an IME.
+        const heightLoss = editingAtDefaultScale ? bounds.height - viewport.height : 0;
+        if (heightLoss > top + bottom + 1)
+            keyboardInset = heightLoss;
+        const pan = keyboardInset ? `${Math.max(0, viewport.offsetTop)}px` : '';
+        const rootStyle = document.documentElement.style;
+        if (rootStyle.getPropertyValue('--lumi-keyboard-pan') !== pan)
+            rootStyle.setProperty('--lumi-keyboard-pan', pan);
+    } else if (editingAtDefaultScale) {
+        // The dynamic-height canvas can already exclude browser chrome or a resized keyboard.
+        const overlap = bounds.bottom - viewport.height - viewport.offsetTop;
+        if (overlap > bottom + 1)
+            keyboardInset = overlap;
+    }
     callback(top, right, bottom, left, keyboardInset, bounds.height);
 }
 

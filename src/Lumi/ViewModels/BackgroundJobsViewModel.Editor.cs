@@ -55,6 +55,13 @@ public partial class BackgroundJobsViewModel
 
     public bool HasEditSchedulePreview => EditScheduleSummary.Length > 0;
     public bool HasEditNextRun => EditNextRunText.Length > 0;
+    private string EditedTriggerType => EditTriggerTypeIndex switch
+    {
+        1 => BackgroundJobTriggerTypes.Script,
+        2 => BackgroundJobTriggerTypes.ChatEvent,
+        3 => BackgroundJobTriggerTypes.BrowserScript,
+        _ => BackgroundJobTriggerTypes.Time
+    };
 
     private readonly record struct EditorSnapshot(
         string Name,
@@ -65,6 +72,9 @@ public partial class BackgroundJobsViewModel
         ScheduleSnapshot Schedule,
         int ScriptLanguage,
         string ScriptContent,
+        string BrowserUrl,
+        string BrowserReadySelector,
+        int BrowserTimeoutSeconds,
         string ChatEventTypes,
         bool IsTemporary);
 
@@ -89,6 +99,9 @@ public partial class BackgroundJobsViewModel
         CaptureSchedule(),
         EditScriptLanguageIndex,
         EditScriptContent,
+        EditBrowserUrl,
+        EditBrowserReadySelector,
+        EditBrowserTimeoutSeconds,
         CanonicalChatEvents(EditChatEventTypes),
         EditIsTemporary);
 
@@ -166,9 +179,20 @@ public partial class BackgroundJobsViewModel
     partial void OnEditNameChanged(string value) => UpdateDirtyState();
     partial void OnEditDescriptionChanged(string value) => UpdateDirtyState();
     partial void OnEditPromptChanged(string value) => UpdateDirtyState();
-    partial void OnEditChatChanged(Chat? value) => UpdateDirtyState();
+    partial void OnEditChatChanged(Chat? value)
+    {
+        OnPropertyChanged(nameof(CanOpenBrowserTarget));
+        UpdateDirtyState();
+    }
     partial void OnEditSourceChatChanged(Chat? value) => UpdateDirtyState();
     partial void OnEditScriptContentChanged(string value) => UpdateDirtyState();
+    partial void OnEditBrowserUrlChanged(string value)
+    {
+        OnPropertyChanged(nameof(CanOpenBrowserTarget));
+        UpdateDirtyState();
+    }
+    partial void OnEditBrowserReadySelectorChanged(string value) => UpdateDirtyState();
+    partial void OnEditBrowserTimeoutSecondsChanged(int value) => UpdateDirtyState();
     partial void OnEditIsEnabledChanged(bool value) => OnScheduleFieldChanged();
     partial void OnEditIsTemporaryChanged(bool value) => UpdateDirtyState();
 
@@ -388,7 +412,7 @@ public partial class BackgroundJobsViewModel
     {
         var summary = "";
         var next = "";
-        if (IsTimeTrigger && TryBuildEditedSchedule(out var job))
+        if (IsScheduledTrigger && TryBuildEditedSchedule(out var job))
         {
             var now = DateTimeOffset.Now;
             summary = BackgroundJobSchedule.Describe(job);
@@ -420,7 +444,7 @@ public partial class BackgroundJobsViewModel
         var now = DateTimeOffset.Now;
         job = new BackgroundJob
         {
-            TriggerType = BackgroundJobTriggerTypes.Time,
+            TriggerType = EditedTriggerType,
             ScheduleType = IndexToScheduleType(EditScheduleTypeIndex),
             IntervalMinutes = Math.Max(1, EditIntervalMinutes),
             DailyTime = (EditDailyTime ?? "").Trim(),

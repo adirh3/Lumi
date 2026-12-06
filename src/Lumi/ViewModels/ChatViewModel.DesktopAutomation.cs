@@ -11,10 +11,58 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
-    private async Task<string> RunDesktopOperationAsync(Guid chatId, string action, Func<string> operation,
-        string? title = null, int? elementId = null, CancellationToken cancellationToken = default)
+    /// <summary>Longer than any legitimate desktop call (a batch stops after 30 seconds, and a queued call
+    /// waits at most 30 seconds for the desktop), so only a native call that never returns reaches it.</summary>
+    internal static readonly TimeSpan DesktopToolTimeout = TimeSpan.FromMinutes(2);
+
+    internal const string DesktopToolTimeoutMessage =
+        "The target app stopped responding to UI Automation. An action may still take effect; inspect the window before retrying.";
+
+    /// <summary>
+    /// Runs a desktop call so the agent always gets an answer. A UI Automation provider can block a native
+    /// call indefinitely and ignore cancellation; the call is abandoned rather than awaited forever, and the
+    /// token it receives is cancelled so a batch performs no further steps.
+    /// </summary>
+    internal static async Task<T> RunDesktopToolAsync<T>(Func<CancellationToken, T> operation,
+        CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
-        var result = await Task.Run(operation, cancellationToken).ConfigureAwait(false);
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout ?? DesktopToolTimeout);
+        var work = Task.Run(() => operation(deadline.Token));
+        // Disposed only once the call really ends, since a batch keeps waiting on its token.
+        _ = work.ContinueWith(task =>
+        {
+            deadline.Dispose();
+            if (task.IsFaulted)
+                Trace.TraceWarning($"[UIAutomation] {task.Exception?.GetBaseException()}");
+        }, TaskScheduler.Default);
+        try
+        {
+            return await work.WaitAsync(deadline.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            Trace.TraceWarning("[UIAutomation] A desktop call did not return in time and was abandoned.");
+            throw new TimeoutException(DesktopToolTimeoutMessage);
+        }
+    }
+
+    private Task<string> RunDesktopOperationAsync(Guid chatId, string action, Func<string> operation,
+        CancellationToken cancellationToken, string? title = null, int? elementId = null)
+        => RunDesktopOperationAsync(chatId, action, _ => operation(), cancellationToken, title, elementId);
+
+    private async Task<string> RunDesktopOperationAsync(Guid chatId, string action, Func<CancellationToken, string> operation,
+        CancellationToken cancellationToken, string? title = null, int? elementId = null)
+    {
+        string result;
+        try
+        {
+            result = await RunDesktopToolAsync(operation, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException ex)
+        {
+            return $"UI automation failed: {ex.Message}";
+        }
         var (status, failed) = DesktopOperationStatus(result);
         await PublishDesktopOperationAsync(chatId, action, status, title, elementId, !failed).ConfigureAwait(false);
         return result;
@@ -86,18 +134,21 @@ public partial class ChatViewModel
             PublishDesktopPreview(update);
     }
 
-    private async Task<ToolResultAIContent> CaptureDesktopToolAsync(Guid chatId, string title, int maxWidth)
+    private async Task<ToolResultAIContent> CaptureDesktopToolAsync(Guid chatId, string title, int maxWidth,
+        CancellationToken cancellationToken)
     {
         try
         {
-            var capture = await Task.Run(() => _uiAutomation.CaptureWindow(title, maxWidth)).ConfigureAwait(false);
+            var capture = await RunDesktopToolAsync(_ => _uiAutomation.CaptureWindow(title, maxWidth), cancellationToken)
+                .ConfigureAwait(false);
             PublishCapture(chatId, Loc.Lumis_ToolScreenshotWindow, Loc.Desktop_CapturedWithoutFocus, capture);
             return CreateDesktopScreenshotContent(capture);
         }
-        catch (Exception ex) when (IsDesktopCaptureFailure(ex))
+        catch (Exception ex) when (IsDesktopCaptureFailure(ex) || ex is TimeoutException)
         {
             Trace.TraceWarning($"[UIAutomation] Screenshot failed: {ex.Message}");
-            await PublishDesktopOperationAsync(chatId, Loc.Lumis_ToolScreenshotWindow, ex.Message, title, null, false).ConfigureAwait(false);
+            if (ex is not TimeoutException)
+                await PublishDesktopOperationAsync(chatId, Loc.Lumis_ToolScreenshotWindow, ex.Message, title, null, false).ConfigureAwait(false);
             return new ToolResultAIContent(new ToolResultObject
             {
                 ResultType = "failure",

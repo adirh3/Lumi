@@ -32,6 +32,31 @@ public sealed class ChatListStableOrderTests
     }
 
     [Fact]
+    public void SendingInAnOlderChatMovesOnlyThatRowAndReopeningKeepsItAtTheTop()
+    {
+        var (first, second, older) = (Row("First", -1), Row("Second", -2), Row("Older", -1440));
+        using var list = new ChatListViewModel(new PageSink());
+        list.Apply(Page(Group("Today", first, second), Group("Yesterday", older)));
+        var rows = Rows(list);
+
+        var sent = Updated(older, minutes: 0, running: true, preview: "A new message");
+        list.PromoteChat(sent);
+        Assert.Equal([rows[2], rows[0], rows[1]], Rows(list));
+
+        var rowChanges = 0;
+        list.Rows.CollectionChanged += (_, _) => rowChanges++;
+        // The server first page on reopening the drawer agrees with the local send.
+        list.ApplyLive(Page(Group("Today", sent, first, second)), replace: true);
+        // Newer activity from other chats still updates in place.
+        var activity = Patch(Group("Today", Updated(second, minutes: 1, running: true)));
+        activity.TotalCount = 3;
+        list.ApplyLive(activity);
+        Assert.Equal([rows[2], rows[0], rows[1]], Rows(list));
+        Assert.True(rows[1].IsRunning);
+        Assert.Equal(0, rowChanges);
+    }
+
+    [Fact]
     public void NewChatsAppearAtTheTopAndPinningOrDeletingStillMovesRows()
     {
         var (a, b) = (Row("A", -1), Row("B", -2));

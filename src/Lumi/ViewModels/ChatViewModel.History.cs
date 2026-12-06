@@ -36,7 +36,12 @@ public partial class ChatViewModel
             openReplySourceAction: RequestReplySourceJump,
             appItemFor: GetAppItem,
             openJobAction: RequestOpenJob,
-            openFilePreviewAction: OpenFilePreview);
+            openFilePreviewAction: OpenFilePreview,
+            companionActions: new CompanionBubbleActions(
+                ReactToCompanionMessage,
+                ReplyToCompanionMessage,
+                BeginCompanionEdit,
+                CopyCompanionText));
 
     /// <summary>True when <paramref name="message"/> belongs to the chat's stored history, before its live tail.</summary>
     private bool IsStoredHistoryMessage(Chat chat, ChatMessage message)
@@ -202,9 +207,17 @@ public partial class ChatViewModel
         if (original is not { Role: "user" } || string.IsNullOrWhiteSpace(text))
             return ExternalMessageStartResult.Rejected(Loc.Get("Remote_MessageNotFound"));
 
+        var content = RemoteUserMessageContent.Parse(original.Content, original.Author);
+        if (chat.IsCompanion)
+        {
+            // A phone that shows My Lumi as an ordinary chat still edits its messages the way My Lumi does.
+            await ApplyCompanionEditAsync(chat, original,
+                RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments)).ConfigureAwait(true);
+            return ExternalMessageStartResult.Success;
+        }
+
         var edited = original.Clone();
         edited.StorageSeq = original.StorageSeq;
-        var content = RemoteUserMessageContent.Parse(original.Content, original.Author);
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
         var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -425,10 +438,15 @@ public partial class ChatViewModel
     /// </summary>
     private List<(List<TranscriptTurn> Turns, List<ChatMessage> Messages)>? SplitRolledExchanges(List<ChatMessage> rolled, ChatMessage kept)
     {
-        // A user message starts a turn of its own (see TranscriptBuilder.ProcessChatMessage).
+        // A user message starts a turn of its own (see TranscriptBuilder.ProcessChatMessage); in My Lumi, a
+        // cue the user never typed shows nothing, so it stays in the exchange before it.
         var turns = TranscriptTurns.Where(static turn => turn.HistorySegment is null).ToList();
+        var companion = CurrentChat?.IsCompanion == true;
+        bool StartsExchange(ChatMessage message)
+            => message.Role == "user" && (!companion || IndexOfExchangeTurn(turns, message) >= 0);
+
         var keptStart = IndexOfExchangeTurn(turns, kept);
-        if (keptStart < 0 || rolled[0].Role == "user" && IndexOfExchangeTurn(turns, rolled[0]) < 0)
+        if (keptStart < 0 || !companion && rolled[0].Role == "user" && IndexOfExchangeTurn(turns, rolled[0]) < 0)
             return null;
 
         var exchanges = new List<(List<TranscriptTurn>, List<ChatMessage>)>();
@@ -436,7 +454,7 @@ public partial class ChatViewModel
         for (var start = 0; start < rolled.Count;)
         {
             var end = start + 1;
-            while (end < rolled.Count && rolled[end].Role != "user")
+            while (end < rolled.Count && !StartsExchange(rolled[end]))
                 end++;
             var turnEnd = end < rolled.Count ? IndexOfExchangeTurn(turns, rolled[end]) : keptStart;
             if (turnEnd < turnIndex)
@@ -453,7 +471,11 @@ public partial class ChatViewModel
     {
         var message = $"turn:message:{user.Id}";
         var jobWake = $"turn:job-wake:{user.Id}";
-        return turns.FindIndex(turn => turn.StableId == message || turn.StableId == jobWake);
+        // My Lumi's: the user's bubbles, or the quiet line a wake or another chat's message shows as.
+        var companion = $"turn:companion:{user.Id}";
+        var companionEvent = $"turn:companion-event:{user.Id}";
+        return turns.FindIndex(turn => turn.StableId == message || turn.StableId == jobWake
+                                       || turn.StableId == companion || turn.StableId == companionEvent);
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ let recovery;
 let message;
 let host;
 let reloadButton;
+let recoveryHome;
 let reload;
 let errors;
 let bodyChildren;
@@ -22,8 +23,11 @@ beforeEach(async t => {
     const element = tagName => {
         const listeners = new Map();
         const classes = new Set();
+        let value = '';
         return {
-            tagName: tagName.toUpperCase(), style: {}, value: '', disabled: false, open: false,
+            tagName: tagName.toUpperCase(), style: {}, disabled: false, open: false,
+            get value() { return value; },
+            set value(text) { value = this.tagName === 'TEXTAREA' ? text.replace(/\r\n?/g, '\n') : text; },
             classList: {
                 add: (...names) => names.forEach(n => classes.add(n)),
                 remove: (...names) => names.forEach(n => classes.delete(n)),
@@ -62,14 +66,16 @@ beforeEach(async t => {
     splash = element('div');
     splash.classList.add('splash-close');
     splash.querySelector = () => ({ textContent: '' });
-    message = { textContent: '' };
+    message = Object.assign(element('p'), { textContent: '' });
     host = { addEventListener: t.mock.fn() };
     reloadButton = element('button');
+    recoveryHome = Object.assign(element('button'), { hidden: true });
     reload = t.mock.fn();
     const elements = {
         out: host,
         'lumi-recovery': recovery,
         'lumi-recovery-message': message,
+        'lumi-recovery-home': recoveryHome,
         'lumi-reload': reloadButton
     };
     const document = {
@@ -201,6 +207,21 @@ test('runtime errors remain visible independently of the renderer-hidden startup
     assert.equal(reload.mock.callCount(), 0);
 });
 
+test('a stopped runtime supersedes pending graphics recovery and leaves the chat list action in focus', () => {
+    document.hidden = true;
+    browserHost.configureBrowserRecovery();
+    loseContext();
+    browserHost.showRuntimeRecovery();
+    browserHost.showRuntimeRecovery();
+    document.hidden = false;
+    document.dispatch('visibilitychange');
+    loseContext();
+    assert.equal(recovery.showModal.mock.callCount(), 1);
+    assert.equal(recoveryHome.hidden, false);
+    assert.equal(document.activeElement, recoveryHome);
+    assert.equal(reload.mock.callCount(), 0);
+});
+
 test('only the explicit recovery button reloads when manual recovery is shown', () => {
     sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery();
@@ -230,6 +251,34 @@ test('multiline fields that do not forward Enter leave rapid typing and newlines
     assert.equal(prevented.mock.callCount(), 0);
 });
 
+test('resizing a multiline edit from Windows preserves selection and does not report a false edit', t => {
+    const changed = t.mock.fn();
+    browserHost.configureNativeTextInputs(changed);
+    const text = 'First line\r\nSecond line\r\nThird line';
+    function show(height) {
+        browserHost.showNativeTextInput(1, 0, 0, 200, height, 0, 0, 200, height,
+            text, '', true, 0, 'text', 'enter', false, false, false,
+            true, 'Inter', 16, 400, 'normal', 24, 0, 4, 4, 4, 4, 'start', 'ltr', false);
+    }
+    show(140);
+    const input = bodyChildren.find(item => item.tagName === 'TEXTAREA');
+    input.focus();
+    input.setSelectionRange(11, 24);
+    show(80);
+    assert.deepEqual([input.selectionStart, input.selectionEnd], [11, 24]);
+    assert.equal(browserHost.getNativeTextInputCaretIndex(1), 12);
+    input.blur();
+    assert.equal(changed.mock.callCount(), 0);
+
+    browserHost.selectNativeTextInput(1, 12, 26);
+    assert.deepEqual([input.selectionStart, input.selectionEnd], [11, 24]);
+    input.value = input.value.slice(0, 11) + 'replacement';
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatch('input');
+    assert.deepEqual(changed.mock.calls[0].arguments, [1, input.value, input.value.length, 1]);
+    assert.equal(browserHost.getNativeTextInputCaretIndex(1), input.value.length);
+});
+
 test('composer forwards Enter but leaves Shift+Enter and IME composition to the browser', t => {
     const keyed = t.mock.fn(() => true);
     browserHost.configureNativeTextInputs(t.mock.fn(), keyed, t.mock.fn());
@@ -246,6 +295,35 @@ test('composer forwards Enter but leaves Shift+Enter and IME composition to the 
     input.dispatch('keydown', { key: 'Enter', preventDefault: prevented });
     assert.equal(keyed.mock.callCount(), 1);
     assert.equal(prevented.mock.callCount(), 1);
+});
+
+test('composer completion follows native selection and composition without rewriting the draft', t => {
+    const changed = t.mock.fn();
+    const eligibility = t.mock.fn();
+    browserHost.configureNativeTextInputs(changed, undefined, undefined, eligibility);
+    browserHost.showNativeTextInput(1, 0, 0, 200, 80, 0, 0, 200, 80,
+        'Review', 'Message Lumi', true, 0, 'text', 'enter', false, false, false,
+        true, 'Inter', 16, 400, 'normal', 24, 0, 4, 4, 4, 4, 'start', 'ltr', false, 0, true);
+    const input = bodyChildren.find(item => item.tagName === 'TEXTAREA');
+    input.focus();
+    input.setSelectionRange(6, 6);
+    input.dispatch('selectionchange');
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), true);
+
+    input.setSelectionRange(2, 6);
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), false, 'A tap cannot use stale eligibility.');
+    document.dispatch('selectionchange');
+    input.setSelectionRange(6, 6);
+    input.dispatch('selectionchange');
+    input.dispatch('compositionstart');
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), false);
+    input.dispatch('compositionend');
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Review'), true);
+    assert.equal(browserHost.canCompleteNativePrompt(1, 'Revie'), false);
+
+    assert.deepEqual(eligibility.mock.calls.map(call => call.arguments), [[1, true], [1, false],
+        [1, true], [1, false], [1, true]]);
+    assert.equal(changed.mock.callCount(), 0);
 });
 
 test('a forwarded but unhandled Enter keeps text typed before the managed answer', async t => {

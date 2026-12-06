@@ -30,7 +30,7 @@ public partial class ChatViewModel
             throw new ArgumentException("ask_input supports form or results.", nameof(kind));
         var definition = InteractiveDefinition.Parse(kind, definitionJson);
         var questionId = Guid.NewGuid().ToString("N");
-        var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = new TaskCompletionSource<PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
         TrackPendingQuestion(chatId, questionId, completion);
         try
         {
@@ -64,8 +64,7 @@ public partial class ChatViewModel
                 return SaveChatAsync(chat, saveIndex: false, cancellationToken: cancellationToken);
             }, DispatcherPriority.Normal, cancellationToken);
             await saveTask;
-            var answer = await completion.Task;
-            return answer;
+            return (await completion.Task).Text;
         }
         finally
         {

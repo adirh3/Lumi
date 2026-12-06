@@ -285,9 +285,12 @@ internal sealed class RemoteHttpListener : IDisposable
     internal static long GetRequestBodyLimit(string path)
     {
         var normalizedPath = path.TrimEnd('/');
-        return string.Equals(normalizedPath, RemoteProtocol.Routes.Upload, StringComparison.Ordinal)
-            ? RemoteProtocol.MaxUploadBytes
-            : OrdinaryRequestBodyLimitBytes;
+        return normalizedPath switch
+        {
+            RemoteProtocol.Routes.Upload => RemoteProtocol.MaxUploadBytes,
+            RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
+            _ => OrdinaryRequestBodyLimitBytes
+        };
     }
 
     private static async Task<string?> ReadHeaderBlockAsync(Stream stream, CancellationToken cancellationToken)

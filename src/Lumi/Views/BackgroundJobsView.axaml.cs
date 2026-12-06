@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
@@ -51,6 +52,17 @@ public partial class BackgroundJobsView : UserControl
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);
+    }
+
+    private void OnTriggerOptionsSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is not UniformGrid grid)
+            return;
+
+        var maxColumns = _viewModel?.CanUseBrowserScript == true ? 4 : 3;
+        var columns = e.NewSize.Width >= 640 ? maxColumns : e.NewSize.Width >= 270 ? 2 : 1;
+        if (grid.Columns != columns)
+            grid.Columns = columns;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

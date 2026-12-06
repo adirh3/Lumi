@@ -64,6 +64,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private readonly object _deviceAuthorizationGate = new();
     private readonly object _commandGate = new();
     private readonly SemaphoreSlim _uploadGate = new(1, 1);
+    private readonly SemaphoreSlim _tunnelAccessGate = new(1, 1);
+    private readonly Dictionary<string, (RemoteDevTunnelState Host, RemoteTunnelAccess Access, DateTimeOffset IssuedAt)> _deviceTunnelAccess = [];
     private readonly Dictionary<CommandDedupKey, CommandDedupEntry> _commandRequests = [];
     private IReadOnlySet<IPAddress> _tailscaleAddresses = new HashSet<IPAddress>();
     private IPAddress? _selectedLocalNetworkAddress;
@@ -467,6 +469,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     {
         if (DevTunnelOrigin is null)
         {
+            lock (_deviceAuthorizationGate)
+                _deviceTunnelAccess.Clear();
             foreach (var stream in _streams.Values)
                 stream.Dispose();
         }
@@ -743,6 +747,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         if (!TryAuthorize(request, out _))
             return RemoteHttpPreflightResult.Reject(401, Loc.Remote_PairDeviceFirst);
 
+        if (path == RemoteProtocol.Routes.TunnelAccess)
+            return RemoteHttpPreflightResult.Allow(0);
+
         if (path == RemoteProtocol.Routes.Upload)
         {
             if (request.ContentLength is < 0 or > RemoteProtocol.MaxUploadBytes)
@@ -754,7 +761,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return RemoteHttpPreflightResult.Allow(RemoteProtocol.MaxUploadBytes, streamBody: true);
         }
 
-        return RemoteHttpPreflightResult.Allow(RemoteHttpListener.OrdinaryRequestBodyLimitBytes);
+        return RemoteHttpPreflightResult.Allow(RemoteHttpListener.GetRequestBodyLimit(path));
     }
 
     private async Task HandleAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -851,6 +858,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             switch (path)
             {
+                case RemoteProtocol.Routes.TunnelAccess:
+                    await HandleTunnelAccessAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
                 case RemoteProtocol.Routes.Snapshot:
                     await HandleSnapshotAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
@@ -862,6 +872,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     return;
                 case RemoteProtocol.Routes.FileSuggestions:
                     await HandleFileSuggestionsAsync(context, cancellationToken).ConfigureAwait(false);
+                    return;
+                case RemoteProtocol.Routes.PromptCompletion:
+                    await HandlePromptCompletionAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
                 case RemoteProtocol.Routes.GitChanges:
                 case RemoteProtocol.Routes.GitDiff:
@@ -1095,6 +1108,68 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             JsonSerializer.Serialize(response, RemoteJsonContext.Default.RemotePairResponse),
             cancellationToken,
             status).ConfigureAwait(false);
+    }
+
+    private async Task HandleTunnelAccessAsync(
+        RemoteHttpContext context, RemotePairedDevice device, CancellationToken cancellationToken)
+    {
+        if (context.Request.Method != "POST")
+        {
+            await context.WriteEmptyAsync(405,
+                new Dictionary<string, string> { ["Allow"] = "POST", ["Cache-Control"] = "no-store" }, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+        var host = _devTunnel.State;
+        if (!_dataStore.Data.Settings.RemoteUseDevTunnel || host.IssueConnectAccess is not { } issue
+            || host.Origin is null || !string.Equals(context.Request.Header("Origin"), host.Origin, StringComparison.OrdinalIgnoreCase))
+        {
+            await WriteErrorAsync(context, 403, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        RemoteTunnelAccess? access = null;
+        bool authorized;
+        await _tunnelAccessGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (_deviceAuthorizationGate)
+            {
+                authorized = IsDeviceAuthorizedLocked(device);
+                if (_deviceTunnelAccess.TryGetValue(device.DeviceId, out var cached) && ReferenceEquals(cached.Host, host)
+                    && cached.IssuedAt > DateTimeOffset.UtcNow.AddMinutes(-1) && cached.Access.ExpiresAt > DateTimeOffset.UtcNow)
+                    access = cached.Access;
+            }
+            if (authorized && ReferenceEquals(host, _devTunnel.State) && access is null)
+            {
+                access = await issue(cancellationToken).ConfigureAwait(false);
+                // Issuance can outlive a revocation, re-pair, or a change of tunnel.
+                lock (_deviceAuthorizationGate)
+                {
+                    authorized = IsDeviceAuthorizedLocked(device);
+                    if (authorized && ReferenceEquals(host, _devTunnel.State))
+                        _deviceTunnelAccess[device.DeviceId] = (host, access, DateTimeOffset.UtcNow);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException
+            or System.ComponentModel.Win32Exception or UnauthorizedAccessException or HttpRequestException)
+        {
+            Trace.TraceWarning($"[Remote] Could not issue a Dev Tunnel connect credential ({ex.GetType().Name}).");
+            await WriteErrorAsync(context, 503, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        finally
+        {
+            _tunnelAccessGate.Release();
+        }
+        if (!authorized)
+            await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken).ConfigureAwait(false);
+        else if (access is null || !ReferenceEquals(host, _devTunnel.State) || !_dataStore.Data.Settings.RemoteUseDevTunnel)
+            await WriteErrorAsync(context, 403, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+        else
+            await context.WriteJsonAsync(JsonSerializer.Serialize(access, RemoteJsonContext.Default.RemoteTunnelAccess), cancellationToken)
+                .ConfigureAwait(false);
     }
 
     private async Task HandleSnapshotAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -1351,6 +1426,34 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             && RemoteMarkdownImageFiles.TryResolveLocalPath(message.Attachments[index], out var path)
                 ? path
                 : null;
+    }
+
+    private async Task HandlePromptCompletionAsync(RemoteHttpContext context, CancellationToken cancellationToken)
+    {
+        var request = string.Equals(context.Request.Method, "POST", StringComparison.Ordinal)
+            ? Deserialize(context.Request.Body, RemoteJsonContext.Default.RemotePromptCompletion)
+            : null;
+        if (request is null || !RemotePromptCompletion.CanComplete(request.Prefix))
+        {
+            await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentInvalid", "prefix"), cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var lookup = await Dispatcher.UIThread.InvokeAsync(() =>
+            request.ProjectId is { } projectId && _dataStore.Data.Projects.All(project => project.Id != projectId)
+                ? null
+                : _dataStore.FindPromptCompletionAsync(request.Prefix, request.ProjectId, cancellationToken),
+            DispatcherPriority.Background, cancellationToken);
+        if (lookup is null)
+        {
+            await WriteErrorAsync(context, 404, Loc.Remote_ProjectNotFound, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var completion = await lookup.ConfigureAwait(false);
+        await context.WriteJsonAsync(JsonSerializer.Serialize(completion ?? "", RemoteJsonContext.Default.String),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task HandleFileSuggestionsAsync(
@@ -1932,7 +2035,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     // The phone already renders exactly this projection: skip the clone, the
                     // projection and the body, and send only what moves independently.
                     return new TranscriptCapture(
-                        new Chat { Id = chat.Id, Title = chat.Title },
+                        new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                         null,
                         new TranscriptSource(false, 0),
                         status,
@@ -1949,7 +2052,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             var transcriptWindow = _dataStore.GetTranscriptWindow(chat);
             return new TranscriptCapture(
-                new Chat { Id = chat.Id, Title = chat.Title },
+                new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 liveMessages?.Select(CloneMessageForRemote).ToList(),
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
                 status,
@@ -1999,17 +2102,21 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var window = compact
-            ? RemoteProjector.SelectCompactTranscriptWindow(
-                messages,
-                beforeMessageIndex,
-                maxMessages,
-                latestStatus: capture.Status,
-                runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds)
-            : RemoteProjector.SelectTranscriptWindow(
-                messages,
-                beforeMessageIndex,
-                maxMessages);
+        // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
+        // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
+        var window = capture.Chat.IsCompanion
+            ? RemoteProjector.SelectCompanionTranscriptWindow(messages, beforeMessageIndex, maxMessages)
+            : compact
+                ? RemoteProjector.SelectCompactTranscriptWindow(
+                    messages,
+                    beforeMessageIndex,
+                    maxMessages,
+                    latestStatus: capture.Status,
+                    runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds)
+                : RemoteProjector.SelectTranscriptWindow(
+                    messages,
+                    beforeMessageIndex,
+                    maxMessages);
         // Older history is read a page at a time; the window's whole turns are what its activity
         // rows and folded work are read from, and the whole chat says which local images it showed.
         IReadOnlyList<ChatMessage> activitySource = messages;
@@ -2142,7 +2249,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             var transcriptWindow = _dataStore.GetTranscriptWindow(chat);
             return new ActivityCapture(
-                new Chat { Id = chat.Id, Title = chat.Title },
+                new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 GetLiveTranscript(chat, owner).Messages?.Select(CloneMessageForRemote).ToList(),
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
                 workingDirectory,
@@ -3369,6 +3476,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     private void DisposeDeviceStreamsLocked(string deviceId)
     {
+        _deviceTunnelAccess.Remove(deviceId);
         foreach (var stream in _streams.Values.Where(stream =>
                      string.Equals(stream.DeviceId, deviceId, StringComparison.Ordinal)))
         {
@@ -3705,7 +3813,11 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 Content = skill.Content
             })],
             SteerDelivery = message.SteerDelivery,
-            CanSendNowWhenQueued = message.CanSendNowWhenQueued
+            CanSendNowWhenQueued = message.CanSendNowWhenQueued,
+            // My Lumi's bubbles show these; the projection only reads them.
+            Reaction = message.Reaction,
+            EditedAt = message.EditedAt,
+            ReplyTo = message.ReplyTo
         };
 
     private static T? Deserialize<T>(string body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)

@@ -33,6 +33,9 @@ public partial class ChatDetailView
     /// <summary>The lit message, in the layer's (screen) coordinates; for tests.</summary>
     internal Rect MessageHighlightBounds { get; private set; }
 
+    /// <summary>The lit message's corners, as the layer (the screen) shows them; for tests.</summary>
+    internal CornerRadius MessageHighlightCorners { get; private set; }
+
     private void OnMessageMenuOpenChanged()
     {
         if (_shell?.Chat.IsMessageMenuOpen == true)
@@ -83,7 +86,7 @@ public partial class ChatDetailView
         {
             return;
         }
-        var (highlight, radius) = lit;
+        var (highlight, corners) = lit;
 
         Point? press = null;
         if (NativeTextSelection.GetPressPosition(anchor) is { } position
@@ -96,11 +99,11 @@ public partial class ChatDetailView
         scrim.Data = new CombinedGeometry(
             GeometryCombineMode.Exclude,
             new RectangleGeometry(screen),
-            new RectangleGeometry(highlight, radius, radius));
+            RoundedRect(highlight, corners));
 
         surface.Measure(Size.Infinity);
         var area = screen.Deflate(shell.SafeArea).Deflate(MessageMenuEdge);
-        var alignEnd = message is UserTurnItemViewModel;
+        var alignEnd = message is UserTurnItemViewModel or CompanionBubbleItemViewModel { IsOutgoing: true };
         var placement = PlaceMessageMenu(area, highlight, surface.DesiredSize, alignEnd, press);
         Canvas.SetLeft(surface, placement.Bounds.X);
         Canvas.SetTop(surface, placement.Bounds.Y);
@@ -108,6 +111,7 @@ public partial class ChatDetailView
             alignEnd ? 1 : 0.5, placement.IsBelow ? 0 : 1, RelativeUnit.Relative);
         MessageMenuBounds = placement.Bounds;
         MessageHighlightBounds = highlight;
+        MessageHighlightCorners = corners;
 
         scrim.Classes.Set("shown", true);
         surface.Classes.Set("shown", true);
@@ -144,20 +148,54 @@ public partial class ChatDetailView
         return (new Rect(new Point(x, y), menu), below);
     }
 
-    private static (Rect Bounds, double Radius)? GetMessageHighlight(Control anchor, Visual layer)
+    private static (Rect Bounds, CornerRadius Corners)? GetMessageHighlight(Control anchor, Visual layer)
     {
-        if (anchor is StrataTheme.Controls.StrataChatMessage
+        // A message drawn as a bubble (a user's, or one of My Lumi's) lights the bubble itself, shaped as it
+        // is drawn: one of Lumi's has a tight corner where its tail would be. The transcript and this layer are
+        // both left to right in every language, so the corners reach the layer as the bubble draws them.
+        if (anchor is StrataTheme.Controls.StrataChatMessage or StrataTheme.Controls.StrataChatBubble
             && anchor.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "PART_Bubble")
                 is { } bubble
             && bubble.TransformToVisual(layer) is { } bubbleToLayer)
         {
-            return (new Rect(bubble.Bounds.Size).TransformToAABB(bubbleToLayer), bubble.CornerRadius.TopLeft);
+            return (new Rect(bubble.Bounds.Size).TransformToAABB(bubbleToLayer), bubble.CornerRadius);
         }
 
         return anchor.TransformToVisual(layer) is { } toLayer
             ? (new Rect(anchor.Bounds.Size).TransformToAABB(toLayer)
-                .Inflate(new Thickness(AnswerHighlightInsetX, AnswerHighlightInsetY)), AnswerHighlightRadius)
+                .Inflate(new Thickness(AnswerHighlightInsetX, AnswerHighlightInsetY)), new CornerRadius(AnswerHighlightRadius))
             : null;
+    }
+
+    /// <summary>A rectangle rounded corner by corner, as a <see cref="Border"/> draws one.</summary>
+    internal static Geometry RoundedRect(Rect rect, CornerRadius corners)
+    {
+        var limit = Math.Min(rect.Width, rect.Height) / 2;
+        double Fit(double radius) => Math.Clamp(radius, 0, Math.Max(0, limit));
+        var (topLeft, topRight, bottomRight, bottomLeft) =
+            (Fit(corners.TopLeft), Fit(corners.TopRight), Fit(corners.BottomRight), Fit(corners.BottomLeft));
+
+        var geometry = new StreamGeometry();
+        using (var context = geometry.Open())
+        {
+            void Corner(Point to, double radius)
+            {
+                if (radius > 0)
+                    context.ArcTo(to, new Size(radius, radius), 0, false, SweepDirection.Clockwise);
+            }
+
+            context.BeginFigure(new Point(rect.Left + topLeft, rect.Top), isFilled: true);
+            context.LineTo(new Point(rect.Right - topRight, rect.Top));
+            Corner(new Point(rect.Right, rect.Top + topRight), topRight);
+            context.LineTo(new Point(rect.Right, rect.Bottom - bottomRight));
+            Corner(new Point(rect.Right - bottomRight, rect.Bottom), bottomRight);
+            context.LineTo(new Point(rect.Left + bottomLeft, rect.Bottom));
+            Corner(new Point(rect.Left, rect.Bottom - bottomLeft), bottomLeft);
+            context.LineTo(new Point(rect.Left, rect.Top + topLeft));
+            Corner(new Point(rect.Left + topLeft, rect.Top), topLeft);
+            context.EndFigure(isClosed: true);
+        }
+        return geometry;
     }
 
     private Control? FindMessageAnchor(TranscriptItemViewModel message)

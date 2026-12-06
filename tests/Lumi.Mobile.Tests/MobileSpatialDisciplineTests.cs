@@ -332,7 +332,9 @@ public sealed class MobileSpatialDisciplineTests
                     "the embedded input must not draw a second focus indicator inside the composer");
                 var focusLine = Required<Border>(composer, "PART_FocusLine");
                 Assert.True(focusLine.IsEffectivelyVisible);
-                Assert.Equal(2, focusLine.Bounds.Height);
+                // The desktop's glass composer's line: fine, and feathered at both ends.
+                Assert.Equal(1.5, focusLine.Height);
+                Assert.IsType<LinearGradientBrush>(focusLine.OpacityMask);
                 var focusedUnderlineOpacity = focusLine.GetBaseValue(Visual.OpacityProperty);
                 Assert.True(
                     focusedUnderlineOpacity.HasValue && focusedUnderlineOpacity.Value > 0.9,

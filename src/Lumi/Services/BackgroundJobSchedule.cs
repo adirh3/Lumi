@@ -9,6 +9,9 @@ namespace Lumi.Services;
 
 public static class BackgroundJobSchedule
 {
+    internal const int BrowserMinimumIntervalMinutes = 3;
+    internal const int BrowserMaximumJitterSeconds = 15;
+
     public static void Normalize(BackgroundJob job)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -26,7 +29,14 @@ public static class BackgroundJobSchedule
                 : [];
         }
         job.ChatEventTypes = normalizedChatEventTypes;
-        job.IntervalMinutes = Math.Clamp(job.IntervalMinutes, 1, 525_600);
+        job.IntervalMinutes = Math.Clamp(job.IntervalMinutes,
+            job.IsBrowserScriptTriggered ? BrowserMinimumIntervalMinutes : 1, 525_600);
+        if (job.IsBrowserScriptTriggered)
+        {
+            job.BrowserTimeoutSeconds = Math.Clamp(job.BrowserTimeoutSeconds, 5, 60);
+            job.BrowserUrl = job.BrowserUrl?.Trim() ?? "";
+            job.BrowserReadySelector = job.BrowserReadySelector?.Trim() ?? "";
+        }
         job.MonthlyDay = Math.Clamp(job.MonthlyDay, 1, 31);
 
         if (string.IsNullOrWhiteSpace(job.DailyTime) || !TryParseDailyTime(job.DailyTime, out _))
@@ -46,6 +56,7 @@ public static class BackgroundJobSchedule
         return (value ?? "").Trim().ToLowerInvariant() switch
         {
             "script" or "poll" or "polling" => BackgroundJobTriggerTypes.Script,
+            BackgroundJobTriggerTypes.BrowserScript => BackgroundJobTriggerTypes.BrowserScript,
             "chat_event" or "chat-event" or "event" or "chat" => BackgroundJobTriggerTypes.ChatEvent,
             _ => BackgroundJobTriggerTypes.Time
         };
@@ -105,7 +116,7 @@ public static class BackgroundJobSchedule
         if (job.TriggerType == BackgroundJobTriggerTypes.ChatEvent)
             return null;
 
-        return job.ScheduleType switch
+        var next = job.ScheduleType switch
         {
             BackgroundJobScheduleTypes.Daily => ComputeDailyRun(job.DailyTime, now),
             BackgroundJobScheduleTypes.Weekly => ComputeWeeklyRun(job.DaysOfWeek, job.DailyTime, now),
@@ -113,9 +124,24 @@ public static class BackgroundJobSchedule
             BackgroundJobScheduleTypes.Once => ComputeOnceRun(job, now),
             BackgroundJobScheduleTypes.Cron => ComputeCronRun(job.CronExpression, now),
             _ => afterRun
-                ? now.AddMinutes(Math.Clamp(job.IntervalMinutes, 1, 525_600))
-                : ComputeInitialIntervalRun(job, now, Math.Clamp(job.IntervalMinutes, 1, 525_600))
+                ? now.AddMinutes(job.IntervalMinutes)
+                : ComputeInitialIntervalRun(job, now, job.IntervalMinutes)
         };
+
+        if (next is { } run && job.IsBrowserScriptTriggered
+            && job.ScheduleType is BackgroundJobScheduleTypes.Interval or BackgroundJobScheduleTypes.Cron)
+        {
+            // A dense cron expression must not bypass the automatic polling floor.
+            if (job.ScheduleType == BackgroundJobScheduleTypes.Cron
+                && (afterRun ? now : job.LastRunAt) is { } lastRun
+                && run < lastRun.AddMinutes(BrowserMinimumIntervalMinutes))
+            {
+                next = ComputeCronRun(job.CronExpression, lastRun.AddMinutes(BrowserMinimumIntervalMinutes).AddTicks(-1));
+            }
+            return next?.AddSeconds(Random.Shared.Next(1, BrowserMaximumJitterSeconds + 1));
+        }
+
+        return next;
     }
 
     public static string Describe(BackgroundJob job, bool localize = true)
@@ -128,7 +154,7 @@ public static class BackgroundJobSchedule
         if (job.TriggerType == BackgroundJobTriggerTypes.ChatEvent)
             return Text(localize, nameof(Loc.Jobs_DescribeChatEvent), ChatLifecycleEventTypes.Describe(job.ChatEventTypes));
 
-        return job.ScheduleType switch
+        var schedule = job.ScheduleType switch
         {
             BackgroundJobScheduleTypes.Daily => Text(localize, nameof(Loc.Jobs_DescribeDaily), job.DailyTime),
             BackgroundJobScheduleTypes.Weekly => Text(localize, nameof(Loc.Jobs_DescribeWeekly), FormatDays(job.DaysOfWeek, localize), job.DailyTime),
@@ -139,6 +165,7 @@ public static class BackgroundJobSchedule
             BackgroundJobScheduleTypes.Cron => Text(localize, nameof(Loc.Jobs_DescribeCron), job.CronExpression),
             _ => Text(localize, nameof(Loc.Jobs_DescribeInterval), FormatInterval(job.IntervalMinutes, localize))
         };
+        return job.IsBrowserScriptTriggered ? Text(localize, "Jobs_BrowserSchedule", schedule) : schedule;
     }
 
     public static bool WouldCreateChatEventCycle(
@@ -219,6 +246,9 @@ public static class BackgroundJobSchedule
 
     private static DateTimeOffset? ComputeOnceRun(BackgroundJob job, DateTimeOffset now)
     {
+        if (job.IsBrowserScriptTriggered && job.LastRunStatus == BackgroundJobRunStatuses.AuthRequired)
+            return job.RunAt is { } retryAt && retryAt > now ? retryAt : now;
+
         if (job.RunAt is not { } runAt)
             return job.LastRunAt.HasValue ? null : now;
 
@@ -479,9 +509,10 @@ public static class BackgroundJobSchedule
                 return false;
             }
 
-            if (normalizeSevenToZero && start == 7)
+            // A weekday wildcard covers the whole 0–7 range; only explicit endpoints use the Sunday alias.
+            if (normalizeSevenToZero && part != "*" && start == 7)
                 start = 0;
-            if (normalizeSevenToZero && end == 7)
+            if (normalizeSevenToZero && part != "*" && end == 7)
                 end = 0;
 
             if (start < min || start > max || end < min || end > max)

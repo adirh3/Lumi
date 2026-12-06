@@ -120,6 +120,7 @@ public partial class ChatViewModel
     private readonly HashSet<Guid> _pendingSessionReconfigurations = [];
     private readonly HashSet<Guid> _staleBackgroundJobPromptChats = [];
     private LumiFeatureManager FeatureManager => _lumiFeatureManager ??= new LumiFeatureManager(_dataStore);
+    internal Func<BackgroundJobService?>? GetBackgroundJobService { get; init; }
 
     /// <summary>
     /// Chat-orchestration backend that powers the <c>manage_chats</c> tool (create/list/status/send).
@@ -826,7 +827,8 @@ public partial class ChatViewModel
         return
         [
             AIFunctionFactory.Create(
-                () => Task.Run(_uiAutomation.ListWindows),
+                (CancellationToken cancellationToken) =>
+                    RunDesktopToolAsync(_ => _uiAutomation.ListWindows(), cancellationToken),
                 "ui_list_windows",
                 "List desktop windows with titles, process names, PIDs, minimized state and unambiguous hwnd: selectors. Skip this and inspect the named app directly when its title is known."),
 
@@ -834,9 +836,10 @@ public partial class ChatViewModel
                 ([Description("Unique window title (exact or partial match), or hwnd:0x... from ui_list_windows.")] string title,
                  [Description("Tree depth, 1-8, when compact=false. Compact inspection finds controls at all depths.")] int depth = 5,
                  [Description("Maximum elements to return, 1-500, default 160. Use ui_find for a missing specific target.")] int maxElements = 160,
-                 [Description("Default true: relevant visible controls at every depth, actions before long text. False: a hierarchical tree for layout/debugging.")] bool compact = true) =>
+                 [Description("Default true: relevant visible controls at every depth, actions before long text. False: a hierarchical tree for layout/debugging.")] bool compact = true,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolInspectWindow,
-                        () => _uiAutomation.InspectWindow(title, depth, maxElements, compact), title),
+                        () => _uiAutomation.InspectWindow(title, depth, maxElements, compact), cancellationToken, title),
                 "ui_inspect",
                 "First call for a named app: read its current controls and status directly. Automatically restores a minimized target without activating it, so the user need not restore it manually. Returns relevant controls at every depth with stable IDs, values and enabled/selected state. Follows owned dialogs. Use the result to answer status questions or choose actions; avoid redundant listing, searches or screenshots when this already contains the answer."),
 
@@ -847,55 +850,59 @@ public partial class ChatViewModel
                  [Description("Default false: background-safe automation, without activating windows or moving the pointer. Set true only when foreground keyboard/mouse interaction is acceptable to the user.")] bool allowForeground = false,
                  CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, allowForeground ? Loc.Desktop_AutomateForeground : Loc.Desktop_AutomateBackground,
-                        () => _uiAutomation.ExecuteSteps(title, steps, observe, cancellationToken, allowForeground), title,
-                        cancellationToken: cancellationToken),
+                        token => _uiAutomation.ExecuteSteps(title, steps, observe, token, allowForeground), cancellationToken, title),
                 "ui_do",
                 "Preferred desktop interaction tool: execute known actions in one call. Each action waits up to timeoutMs for its target to exist and become enabled, so batch Load then Apply rather than guessing a future status label. Explicit wait values match exactly. Background-safe by default; keyboard, double/right clicks and pointer-only controls require allowForeground=true. An opened context menu appears in the observation and its items can be targeted. Failures report requiresForeground and completedSteps. Never blindly replay completed actions. Inspect unknown UI, batch known actions, and verify the result.",
                 Lumi.Models.AppDataJsonContext.Default.Options),
 
             AIFunctionFactory.Create(
                 ([Description("Unique window title or hwnd:0x... selector.")] string title,
-                 [Description("Substring of name, automation ID, value, type, class or help text. Use id:AutomationId, name:Exact name or type:ControlType for targeted native search.")] string query) =>
-                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolFindElement, () => _uiAutomation.FindElements(title, query), title),
+                 [Description("Substring of name, automation ID, value, type, class or help text. Use id:AutomationId, name:Exact name or type:ControlType for targeted native search.")] string query,
+                 CancellationToken cancellationToken = default) =>
+                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolFindElement, () => _uiAutomation.FindElements(title, query), cancellationToken, title),
                 "ui_find",
                 "Search a window's UI using native provider-side filtering, without reading every control property individually. Matches values too, so grid cells and rows are found by their contents even when scrolled out of view. Returns stable element numbers. Prefer this for a known target or a large/deep tree."),
 
             AIFunctionFactory.Create(
                 ([Description("Element number from ui_inspect or ui_find")] int elementId,
-                 [Description("Default false. Allow foreground activation and a physical pointer fallback only when acceptable to the user.")] bool allowForeground = false) =>
+                 [Description("Default false. Allow foreground activation and a physical pointer fallback only when acceptable to the user.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolClickElement,
-                        () => _uiAutomation.ClickElement(elementId, allowForeground), elementId: elementId),
+                        () => _uiAutomation.ClickElement(elementId, allowForeground), cancellationToken, elementId: elementId),
                 "ui_click",
                 "Activate one indexed control using background-safe native patterns. Pointer-only controls report that foreground permission is required instead of stealing focus. Prefer ui_do for multiple actions."),
 
             AIFunctionFactory.Create(
                 ([Description("Element number from ui_inspect or ui_find")] int elementId,
                  [Description("Text to type or set in the element")] string text,
-                 [Description("Default false. Permit foreground keyboard fallback only when acceptable to the user.")] bool allowForeground = false) =>
+                 [Description("Default false. Permit foreground keyboard fallback only when acceptable to the user.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolTypeText,
-                        () => _uiAutomation.TypeText(elementId, text, allowForeground), elementId: elementId),
+                        () => _uiAutomation.TypeText(elementId, text, allowForeground), cancellationToken, elementId: elementId),
                 "ui_type",
                 "Replace an editable control's contents using its Value pattern, native undo-aware edit messages for documents, or focused keyboard input. Empty text clears the field. Target an Edit/Document, not the window. Prefer ui_do for several fields."),
 
             AIFunctionFactory.Create(
                 ([Description("Key combination to send, e.g. 'Ctrl+N', 'Ctrl+S', 'Alt+F4', 'Enter', 'Tab', 'Ctrl+Shift+T'. Single keys: A-Z, 0-9, F1-F12, Enter, Tab, Escape, Delete, Home, End, PageUp, PageDown, Up, Down, Left, Right, Space.")] string keys,
                  [Description("Optional element number to focus. If omitted, targets the last inspected window or its active owned dialog.")] int? elementId = null,
-                 [Description("Must be explicitly true for physical keyboard input. Default false leaves the desktop untouched.")] bool allowForeground = false) =>
+                 [Description("Must be explicitly true for physical keyboard input. Default false leaves the desktop untouched.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolPressKeys,
-                        () => _uiAutomation.SendKeys(keys, elementId, allowForeground), elementId: elementId),
+                        () => _uiAutomation.SendKeys(keys, elementId, allowForeground), cancellationToken, elementId: elementId),
                 "ui_press_keys",
                 "Send physical keyboard input to a verified target. Requires allowForeground=true; this may interrupt the user. Prefer background-safe UIA actions when possible."),
 
             AIFunctionFactory.Create(
-                ([Description("Element number from ui_inspect or ui_find")] int elementId) =>
-                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolReadElement, () => _uiAutomation.ReadElement(elementId), elementId: elementId),
+                ([Description("Element number from ui_inspect or ui_find")] int elementId, CancellationToken cancellationToken = default) =>
+                    RunDesktopOperationAsync(chatId, Loc.Lumis_ToolReadElement, () => _uiAutomation.ReadElement(elementId), cancellationToken, elementId: elementId),
                 "ui_read",
                 "Read detailed information about a UI element: type, name, value, toggle state, selection state, supported interactions, bounds, and more."),
 
             AIFunctionFactory.Create(
                 ([Description("Unique window title or hwnd:0x... selector.")] string title,
-                 [Description("Maximum image width, 320-4096 pixels; default 1600. Coordinates use the returned image dimensions.")] int maxWidth = 1600) =>
-                    CaptureDesktopToolAsync(chatId, title, maxWidth),
+                 [Description("Maximum image width, 320-4096 pixels; default 1600. Coordinates use the returned image dimensions.")] int maxWidth = 1600,
+                 CancellationToken cancellationToken = default) =>
+                    CaptureDesktopToolAsync(chatId, title, maxWidth, cancellationToken),
                 "ui_screenshot",
                 "Capture a window without focusing it and return the actual image to the model, with a captureId and image dimensions. Minimized targets are restored automatically without activation. Other windows are not included. Protected or some GPU-rendered windows may not support background capture. Use image-relative coordinates with ui_click_at; never guess coordinates from an old or resized image.",
                 Lumi.Models.AppDataJsonContext.Default.Options),
@@ -906,9 +913,10 @@ public partial class ChatViewModel
                  [Description("Vertical pixel coordinate in that image, from its top edge.")] double y,
                  [Description("left or right; default left.")] string button = "left",
                  [Description("1 or 2 for left clicks; right clicks require 1.")] int clickCount = 1,
-                 [Description("Must be explicitly true. Coordinate clicks activate the captured window and use the physical mouse.")] bool allowForeground = false) =>
+                 [Description("Must be explicitly true. Coordinate clicks activate the captured window and use the physical mouse.")] bool allowForeground = false,
+                 CancellationToken cancellationToken = default) =>
                     RunDesktopOperationAsync(chatId, Loc.Lumis_ToolClickScreenshot,
-                        () => _uiAutomation.ClickAt(captureId, x, y, button, clickCount, allowForeground)),
+                        () => _uiAutomation.ClickAt(captureId, x, y, button, clickCount, allowForeground), cancellationToken),
                 "ui_click_at",
                 "Click a point identified in a ui_screenshot image. Explicit foreground permission is required. Rejects expired/superseded captures, changed window identity/geometry/DPI, out-of-image coordinates and covered points. Consumes the capture after clicking. Prefer semantic ui_do actions for non-intrusive background use."),
         ];
@@ -982,7 +990,7 @@ public partial class ChatViewModel
                 var freeText = allowFreeText ?? true;
                 var multiSelect = allowMultiSelect ?? false;
                 var questionId = Guid.NewGuid().ToString("N");
-                var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var tcs = new TaskCompletionSource<PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
                 TrackPendingQuestion(chatId, questionId, tcs);
                 IList<string> optionsList = options ?? Array.Empty<string>();
                 var optionsJson = System.Text.Json.JsonSerializer.Serialize(optionsList.ToList(), Lumi.Models.AppDataJsonContext.Default.ListString);
@@ -1005,7 +1013,7 @@ public partial class ChatViewModel
                     var answer = await tcs.Task;
                     await Dispatcher.UIThread.InvokeAsync(() =>
                         PersistQuestionAnswer(chatId, questionId, answer));
-                    return $"User answered: {answer}";
+                    return answer.ToolOutput;
                 }
                 finally
                 {
@@ -1083,20 +1091,20 @@ public partial class ChatViewModel
         ScrollToEndRequested?.Invoke();
     }
 
-    private void PersistQuestionAnswer(Guid chatId, string questionId, string answer)
+    private void PersistQuestionAnswer(Guid chatId, string questionId, PendingQuestionAnswer answer)
     {
         var chat = _dataStore.Data.Chats.Find(candidate => candidate.Id == chatId);
         var toolMessage = chat?.Messages.LastOrDefault(message =>
             message.ToolName == "ask_question"
             && message.QuestionId == questionId);
         if (toolMessage is not null)
-            toolMessage.ToolOutput = $"User answered: {answer}";
+            toolMessage.ToolOutput = answer.ToolOutput;
 
         if (CurrentChat?.Id == chatId)
         {
             foreach (var card in TranscriptTurns.SelectMany(turn => turn.EnumerateItems())
                          .OfType<QuestionItem>().Where(card => card.QuestionId == questionId))
-                card.ApplyAnswer(answer);
+                card.ApplyAnswer(answer.DisplayText);
         }
     }
 
@@ -1218,7 +1226,11 @@ public partial class ChatViewModel
 
             AIFunctionFactory.Create(
                 async (
+#if WINDOWS
+                    [Description("Action: list, create, update, delete, pause, resume, run_now, or test. For a saved browser script job, test runs the real probe and reports its outcome without waking a chat, saving state, or changing the schedule. The JavaScript itself still executes.")] string action,
+#else
                     [Description("Action: list, create, update, delete, pause, resume, or run_now")] string action,
+#endif
                     [Description("Background job ID or exact name for update/delete/pause/resume/run_now. Omit for create/list.")] string? identifier = null,
                     [Description("Job name for create, or the new name for update.")] string? name = null,
                     [Description("Short human-readable purpose shown in the Jobs tab.")] string? description = null,
@@ -1226,29 +1238,47 @@ public partial class ChatViewModel
                     [Description("Optional target chat ID or exact title. If omitted, uses the current chat.")] string? chatIdentifier = null,
                     [Description("For chat_event triggers: source chat ID or exact title to observe. Must differ from the target chat.")] string? sourceChatIdentifier = null,
                     [Description("For chat_event triggers: event filters. Supported values: turn_start, turn_end, idle, error, aborted, or * for any. Defaults to idle.")] string[]? chatEventTypes = null,
+#if WINDOWS
+                    [Description("Trigger type: time, script, chat_event, or browser_script.")] string? triggerType = null,
+                    [Description("URL to probe in Lumi's signed-in browser profile (HTTP or HTTPS), required for browser_script.")] string? browserUrl = null,
+                    [Description("Optional CSS selector to wait for before running the browser probe; set an empty string to clear it.")] string? browserReadySelector = null,
+                    [Description("Total browser probe timeout in seconds (default 30, range 5 to 60).")] int? browserTimeoutSeconds = null,
+#else
                     [Description("Trigger type: time, script, or chat_event.")] string? triggerType = null,
-                    [Description("For time triggers: interval, daily, weekly, monthly, once, or cron.")] string? scheduleType = null,
-                    [Description("For interval time triggers: minutes between runs.")] int? intervalMinutes = null,
+#endif
+                    [Description("Schedule for jobs that run on a timer: interval, daily, weekly, monthly, once, or cron.")] string? scheduleType = null,
+                    [Description("Minutes between runs on an interval schedule.")] int? intervalMinutes = null,
                     [Description("For daily time triggers: local HH:mm time, e.g. 08:00.")] string? dailyTime = null,
                     [Description("For weekly time triggers: days like Mon,Wed,Fri, weekdays, weekends, or daily.")] string? daysOfWeek = null,
                     [Description("For monthly time triggers: day of month, 1-31. Short months use the last valid day.")] int? monthlyDay = null,
                     [Description("For advanced time triggers: five-field cron expression: minute hour day-of-month month day-of-week. Example: 0 8 * * Mon-Fri.")] string? cronExpression = null,
                     [Description("For once time triggers: local date/time, e.g. 2026-04-25 08:00.")] string? runAt = null,
+#if WINDOWS
+                    [Description("""For browser_script: JavaScript body with a return statement, or a complete async (state) => { ... } function. Return {invoke:true,message,state?}, {invoke:false,reason?,state?}, or {authRequired:true,reason?}. For script: one-shot shell script; output, stderr, and exit code wake the chat unless stdout requests a skip via {"invoke":false,"reason":"why not"} or LUMI_SKIP:. LUMI_INVOKE: and LUMI_SKIP: take precedence over JSON.""")] string? scriptContent = null,
+#else
                     [Description("""For script triggers: one-shot script content. Exit to wake the linked chat with stdout, stderr, and exit code. To control the wake explicitly, write one JSON object to stdout ({"invoke":true,"message":"what happened"} or {"invoke":false,"reason":"why not"}), or print a line beginning with LUMI_INVOKE: or LUMI_SKIP:. These line markers take precedence over JSON. Ordinary output, including JSON without an invoke flag, wakes the chat. For continued monitoring, create another script job after the wake.""")] string? scriptContent = null,
+#endif
 #if WINDOWS
                     [Description("For script triggers: powershell (Windows PowerShell 5.1, powershell.exe, not PowerShell 7), python, node, or command (cmd.exe).")] string? scriptLanguage = null,
 #else
                     [Description("For script triggers: command (shell), python, or node.")] string? scriptLanguage = null,
 #endif
-                    [Description("True for a temporary time job that pauses after a successful invocation. Script jobs are always one-shot.")] bool? isTemporary = null,
+                    [Description("True to pause a recurring job after it successfully wakes the chat. Shell script jobs are always one-shot.")] bool? isTemporary = null,
                     [Description("Whether the job should be enabled.")] bool? isEnabled = null,
                     [Description("Set true to queue the job immediately.")] bool? runNow = null,
-                    [Description("Optional text query for list filtering.")] string? query = null) =>
+                    [Description("Optional text query for list filtering.")] string? query = null,
+                    CancellationToken cancellationToken = default) =>
                 {
+                    if (string.Equals(action.Trim(), "test", StringComparison.OrdinalIgnoreCase))
+                        return await FeatureManager.TestBrowserJobAsync(identifier, GetBackgroundJobService?.Invoke(), cancellationToken);
                     var result = FeatureManager.ManageJobs(action, identifier, name, description, prompt, chatIdentifier,
                         triggerType, scheduleType, intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt,
                         scriptContent, scriptLanguage, isTemporary, isEnabled, runNow, query, defaultChatId: chatId,
-                        sourceChatIdentifier: sourceChatIdentifier, chatEventTypes: chatEventTypes);
+                        sourceChatIdentifier: sourceChatIdentifier, chatEventTypes: chatEventTypes
+#if WINDOWS
+                        , browserUrl: browserUrl, browserReadySelector: browserReadySelector, browserTimeoutSeconds: browserTimeoutSeconds
+#endif
+                        );
                     return await ApplyFeatureChangeAsync(result, chatId);
                 },
                 "manage_jobs",
@@ -1761,11 +1791,11 @@ public partial class ChatViewModel
     {
         return AIFunctionFactory.Create(
             async (
-                [Description("Action to perform: 'list' (chats and the tag catalog), 'create' (start a new chat), 'send', 'status', 'edit', 'create_tag', 'pin', or 'unpin'.")] string action,
-                [Description("For 'send'/'status'/'edit'/'pin'/'unpin': the target chat id (preferred) or its exact title. Ignored for 'list'/'create'.")] string? identifier = null,
+                [Description("Action: list, create, send, status, steer, stop, answer, edit, create_tag, pin, or unpin.")] string action,
+                [Description("For actions targeting an existing chat: its id (preferred) or exact title.")] string? identifier = null,
                 [Description("For 'create': the new chat title. For 'edit': an optional replacement title.")] string? title = null,
-                [Description("For 'create'/'send': the message to deliver to the chat. For 'create' this is the initial prompt (optional — omit to create an empty chat). For 'send' this is required.")] string? message = null,
-                [Description("For 'create': project id or exact name to place the chat in. Optional.")] string? project = null,
+                [Description("For send: start a new turn with this message. For steer: guide an active reply with this message. For create: optional initial message.")] string? message = null,
+                [Description("Project id or exact name: filter list, place a new chat with create, or move an existing chat with edit.")] string? project = null,
                 [Description("For 'create': Lumi agent id or exact name to run the chat as. Optional.")] string? agent = null,
                 [Description("For 'create': skill names or ids to attach to the chat. Optional.")] string[]? skills = null,
                 [Description("For 'create'/'send': model id override. For 'create' it sets the new chat's model (defaults to the user's preferred model). For 'send' it switches the target chat to this model from this message onward (defaults to the chat's current model).")] string? model = null,
@@ -1778,7 +1808,12 @@ public partial class ChatViewModel
                 [Description("For 'list': maximum number of chats to return (1-60, default 20).")] int? limit = null,
                 [Description("For 'create_tag': the new tag's name. For 'edit': existing tag id or exact name to assign. Use action=list to discover all tags, including unassigned tags.")] string? tag = null,
                 [Description("For 'edit': set true to remove the chat's assigned tag. Do not combine with tag.")] bool clearTag = false,
-                [Description("For 'create_tag': an optional hex color from Lumi's tag palette, listed in the tool description. Omit to use the default.")] string? color = null) =>
+                [Description("For 'create_tag': an optional hex color from Lumi's tag palette, listed in the tool description. Omit to use the default.")] string? color = null,
+                [Description("For send or create with a message. Strategy for this message only: [\"Autopilot\"], [\"Parallel\"], both together, or [\"Research\"] on its own (requires Copilot). Omit for a normal message.")] string[]? strategy = null,
+                [Description("For answer: copy the id of the live question from status for the same chat.")] string? questionId = null,
+                [Description("For answer: the answer text, or the exact label for a single choice. Free text must be allowed by the question.")] string? answer = null,
+                [Description("For answer: exact option labels from status. Send multiple labels only for a multi-select question.")] string[]? choices = null,
+                [Description("For edit: remove the chat from its project. Do not combine with project.")] bool clearProject = false) =>
             {
                 var svc = OrchestrationService;
                 if (svc is null)
@@ -1786,6 +1821,13 @@ public partial class ChatViewModel
 
                 Guid? linkedId = null;
                 string? linkedTitle = null;
+                // My Lumi follows work it hands off without waiting from the moment that work's turn starts: it can't end
+                // before My Lumi listens. Work the chat turns away, or queues behind work it is finishing, isn't followed.
+                var following = false;
+                FeatureChangeResult? followChange = null;
+                Action<Guid, string>? followRun = !wait && IsCompanionChatId(chatId)
+                    ? (runChatId, runTitle) => (following, followChange) = FollowDelegatedChat(chatId, runChatId, runTitle)
+                    : null;
                 var result = await svc.ManageChatsAsync(
                     action,
                     identifier,
@@ -1807,17 +1849,32 @@ public partial class ChatViewModel
                     color,
                     sourceChatId: chatId,
                     onChatLinked: (id, chatTitle) => { linkedId = id; linkedTitle = chatTitle; },
-                    cancellationToken: GetCurrentCancellationToken());
+                    cancellationToken: GetCurrentCancellationToken(),
+                    strategy: strategy,
+                    questionId: questionId,
+                    answer: answer,
+                    choices: choices,
+                    clearProject: clearProject,
+                    onTurnStarted: followRun);
 
                 if (linkedId is Guid lid)
                     StampLinkedChat(chatId, "manage_chats", lid, linkedTitle);
+                if (followChange is not null)
+                    await ApplyFeatureChangeAsync(followChange, chatId);
+                if (following)
+                    result += FollowNote;
 
                 return result;
             },
             "manage_chats",
-            "Orchestrate other Lumi chats and manage chat tags on request. Actions: 'list' shows chats plus every available custom tag (including unassigned tags); 'create' starts a chat; 'send' delivers a message; 'status' reports progress; 'edit' changes the title and/or assigns an existing tag (or clears it); 'create_tag' adds a tag to the catalog without assigning it; 'pin' and 'unpin' control priority. "
-            + $"For 'create_tag', the optional color choices are {string.Join(", ", ChatTag.Palette)}. Use 'edit' to assign the new tag by its returned id. "
-            + "By default create/send run the target chat in the BACKGROUND and return immediately. Set wait=true to block for the reply. Use this when the user asks you to spin up, delegate to, track, edit, tag, or coordinate chats.",
+            """
+            Coordinate other Lumi chats on the user's behalf. Use list to find chat ids and tags, and status to inspect progress and any live blocking question.
+            Use create or send to start a new turn, optionally with a model, reasoning effort, or Strategy. Leave wait off if you need to handle questions while the target works.
+            Use steer to guide a reply already in progress, without restarting it, or stop to end the target chat's running work. If steer reports it queued the message, don't send it again.
+            Use answer with the questionId from status to submit a user-supplied answer or a decision the user delegated. Do not guess missing input or use answer for forms, tool approvals, or consent.
+            Use 'edit' to rename, move between projects, or assign or clear a tag; use 'pin' and 'unpin' to change priority. 'create_tag' creates a tag without assigning it.
+            """
+            + $" Optional create_tag colors: {string.Join(", ", ChatTag.Palette)}.",
             Lumi.Models.AppDataJsonContext.Default.Options);
     }
 

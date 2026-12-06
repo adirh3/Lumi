@@ -1104,11 +1104,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _selectedModel;
     [ObservableProperty] private bool _isEditingMessage;
     [ObservableProperty] private string _editingMessageStatusText = "";
-    public string ComposerPlaceholder => IsEditingMessage
+    public string ComposerPlaceholder => IsEditingMessage || IsCompanionEditing
         ? Loc.Get("Chat_EditPlaceholder")
         : IsRecording ? Loc.Voice_Placeholder
         : ShowPauseStatus ? Loc.Get("Chat_PausedPlaceholder")
-        : HasPendingReply ? Loc.Chat_ReplyPlaceholder : Loc.Chat_Placeholder;
+        : HasPendingReply && !IsCompanionChat ? Loc.Chat_ReplyPlaceholder
+        : IsCompanionChat ? CompanionPlaceholder : Loc.Chat_Placeholder;
 
     partial void OnIsBusyChanging(bool value)
     {
@@ -1570,10 +1571,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     /// <summary>Pending question completions keyed by question ID.</summary>
     private readonly object _pendingQuestionsSync = new();
-    private readonly Dictionary<string, TaskCompletionSource<string>> _pendingQuestions = new(StringComparer.Ordinal);
+    internal readonly record struct PendingQuestionAnswer(string Text, string? Author = null)
+    {
+        internal string ToolOutput => Author is null ? $"User answered: {Text}" : $"{Author} answered: {Text}";
+        internal string DisplayText => Author is null ? Text : ToolOutput;
+    }
+
+    private readonly Dictionary<string, TaskCompletionSource<PendingQuestionAnswer>> _pendingQuestions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Guid> _pendingQuestionChatIds = new(StringComparer.Ordinal);
 
-    private void TrackPendingQuestion(Guid chatId, string questionId, TaskCompletionSource<string> completion)
+    private void TrackPendingQuestion(Guid chatId, string questionId, TaskCompletionSource<PendingQuestionAnswer> completion)
     {
         lock (_pendingQuestionsSync)
         {
@@ -1607,17 +1614,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private bool TryCompletePendingQuestion(string questionId, string answer)
     {
-        TaskCompletionSource<string>? completion;
+        TaskCompletionSource<PendingQuestionAnswer>? completion;
         lock (_pendingQuestionsSync)
             _pendingQuestions.TryGetValue(questionId, out completion);
 
-        return completion?.TrySetResult(answer) == true;
+        return completion?.TrySetResult(new(answer)) == true;
     }
 
     private void RemovePendingQuestion(string questionId)
     {
         Guid chatId;
-        TaskCompletionSource<string>? completion;
+        TaskCompletionSource<PendingQuestionAnswer>? completion;
         lock (_pendingQuestionsSync)
         {
             _pendingQuestions.Remove(questionId, out completion);
@@ -1708,7 +1715,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         _selectedModel = dataStore.Data.Settings.PreferredModel;
 
         _transcriptBuilder = CreateTranscriptBuilder(subagentRunsChanged: RefreshSubagentRunState);
+        _transcriptBuilder.FollowsLiveTail = true;
         _transcriptBuilder.LiveActivityChanged += OnTranscriptLiveActivityChanged;
+        _transcriptBuilder.CompanionActivityChanged += NotifyCompanionStatusChanged;
         _history = new TranscriptHistory(
             dataStore,
             () => CreateTranscriptBuilder(subagentRunsChanged: null),
@@ -1852,6 +1861,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         UpdateUserMessageEditState();
         NotifyContextActionAvailabilityChanged();
         RefreshModelSwitchNotice();
+        NotifyCompanionStatusChanged();
         if (value && !IsPaused && !IsAwaitingInput)
             _transcriptBuilder.ShowTypingIndicator(StatusText);
         else
@@ -1868,6 +1878,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     partial void OnIsSessionActiveChanged(bool value)
     {
         NotifyPermissionPropertiesChanged();
+        NotifyCompanionStatusChanged();
         OnPropertyChanged(nameof(CanPauseChat));
         if (CurrentChat is { } chat && _runtimeStates.TryGetValue(chat.Id, out var runtime))
             RefreshChatPauseState(runtime);
@@ -1883,6 +1894,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(ComposerPlaceholder));
         OnPropertyChanged(nameof(ComposerRunOptions));
+        OnPropertyChanged(nameof(IsComposerEditing));
         UpdateUserMessageEditState();
         if (!value)
             ClearEditFileRewind();
@@ -2380,16 +2392,37 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         if (!IsModelBlockedByByokOnlyFlag(model, chat))
             return false;
 
-        StatusText = Loc.Byok_Error_ByokOnly;
-        AppendSendBlockedMessage(chat, Loc.Byok_Error_ByokOnly);
-        if (consumeComposerPrompt)
-        {
-            if (chat is not null)
-                _chatDrafts[chat.Id] = prompt;
-            PromptText = prompt;
-        }
-
+        RefuseSend(chat, Loc.Byok_Error_ByokOnly, prompt, consumeComposerPrompt);
         return true;
+    }
+
+    // My Lumi turned off keeps its conversation, but no window starts a turn in it until it is back. A message queued
+    // behind a reply shows as not sent, as one the chat can't take does, and the rest of the queue follows.
+    private bool BlockSendWhileMyLumiIsOff(Chat? chat, string prompt, bool consumeComposerPrompt, ChatMessage? queuedMessage)
+    {
+        if (chat is null || !_dataStore.Data.Settings.MyLumi.IsAsleep(chat))
+            return false;
+
+        RefuseSend(chat, Loc.MyLumi_OffSendBlocked, prompt, consumeComposerPrompt);
+        if (queuedMessage is not null)
+        {
+            MarkQueuedBusySendFailed(queuedMessage);
+            ScheduleQueuedBusySendDrain(chat.Id);
+        }
+        return true;
+    }
+
+    // Says why a send didn't go, in the status and the transcript, and leaves what the user wrote in the composer.
+    private void RefuseSend(Chat? chat, string reason, string prompt, bool consumeComposerPrompt)
+    {
+        StatusText = reason;
+        AppendSendBlockedMessage(chat, reason);
+        if (!consumeComposerPrompt)
+            return;
+
+        if (chat is not null)
+            _chatDrafts[chat.Id] = prompt;
+        PromptText = prompt;
     }
 
     /// <param name="holdForConnectorSignIn">
@@ -2433,7 +2466,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             memories,
             _dataStore.SnapshotBackgroundJobs(),
             brief,
-            activeChats);
+            activeChats,
+            isCompanion: chat.IsCompanion);
 
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
         using var mcpPlan = BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
@@ -2468,6 +2502,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var customAgents = BuildCustomAgents(capabilities, agentName);
         var skillProvider = BuildLumiSkillProvider(activeAgent, capabilities);
         var customTools = BuildCustomTools(chat.Id, activeAgent, skillProvider);
+        if (chat.IsCompanion)
+            customTools.AddRange(BuildCompanionTools(chat.Id));
 
         // One image_generation either way: Copilot's native tool, or Lumi's backed by the user's account.
         var imagePlan = ResolveImageGenerationPlan();
@@ -2495,7 +2531,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         Func<UserInputRequest, UserInputInvocation, Task<UserInputResponse>> userInputHandler = async (request, invocation) =>
         {
             var questionId = Guid.NewGuid().ToString("N");
-            var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var tcs = new TaskCompletionSource<PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
             TrackPendingQuestion(inputHandlerChatId, questionId, tcs);
 
             var optionsList = request.Choices is { Count: > 0 } ? (IList<string>)request.Choices : Array.Empty<string>();
@@ -2517,7 +2553,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 var answer = await tcs.Task;
                 await Dispatcher.UIThread.InvokeAsync(() =>
                     PersistQuestionAnswer(inputHandlerChatId, questionId, answer));
-                return new Microsoft.Copilot.UserInputResponse { Answer = answer, WasFreeform = true };
+                return new Microsoft.Copilot.UserInputResponse
+                {
+                    Answer = answer.Text,
+                    WasFreeform = answer.Author is null || !optionsList.Contains(answer.Text, StringComparer.Ordinal)
+                };
             }
             finally
             {
@@ -2907,6 +2947,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _suggestionDisplayChatId = chat.Id;
             if (IsEditingMessage)
                 CancelComposerEditInternal(restoreComposer: true, focusComposer: false);
+            EndCompanionEdit();
 
             // Save unsent composer draft for the chat we're leaving
             var leavingId = CurrentChat?.Id ?? Guid.Empty;
@@ -3234,6 +3275,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         if (IsEditingMessage)
             CancelComposerEditInternal(restoreComposer: true, focusComposer: false);
+        EndCompanionEdit();
 
         // Save unsent composer draft for the chat we're leaving
         var leavingId = CurrentChat?.Id ?? Guid.Empty;
@@ -3785,13 +3827,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             string? remoteRequestId = null,
             Action? validateBeforeSend = null,
             InteractionReceipt? interactionReceipt = null,
-            ChatRunOptions runOptions = ChatRunOptions.None)
+            ChatRunOptions runOptions = ChatRunOptions.None,
+            Action? onTurnStarted = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
 
         if (targetChat.IsPaused)
             throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
+        if (_dataStore.Data.Settings.MyLumi.IsAsleep(targetChat))
+            throw new InvalidOperationException(Loc.MyLumi_OffSendBlocked);
         if (HasPendingAssistantWork(targetChat.Id)
             || IsExternalSendReservedByAnother(targetChat.Id, reservationToken))
             throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_AlreadyRunning), targetChat.Title));
@@ -3946,8 +3991,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             var previousDeviceId = targetChat.LastRemoteDeviceId;
             var previousRequestId = targetChat.LastRemoteRequestId;
+            var previousUpdatedAt = targetChat.UpdatedAt;
             targetChat.LastRemoteDeviceId = remoteDeviceId;
             targetChat.LastRemoteRequestId = remoteRequestId;
+            targetChat.UpdatedAt = DateTimeOffset.Now;
             try
             {
                 _dataStore.MarkChatChanged(targetChat);
@@ -3958,6 +4005,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             {
                 targetChat.LastRemoteDeviceId = previousDeviceId;
                 targetChat.LastRemoteRequestId = previousRequestId;
+                targetChat.UpdatedAt = previousUpdatedAt;
                 if (clearedDraftRunOptions && targetChat.DraftRunOptions == ChatRunOptions.None)
                     targetChat.DraftRunOptions = previousDraftRunOptions;
                 targetChat.Messages.Remove(userMsg);
@@ -4027,6 +4075,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             }
             if (CurrentChat?.Id == chatId)
                 ApplyDisplayedRuntimeState(runtime);
+            // Only here does the message have a turn of its own; one queued above waits behind work whose end comes first.
+            onTurnStarted?.Invoke();
             onAccepted?.Invoke();
 
             cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -4447,6 +4497,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task CancelComposerEdit()
     {
+        if (CompanionEditingMessage is not null)
+        {
+            CancelCompanionEdit();
+            return;
+        }
+
         var snapshot = CancelComposerEditInternal(restoreComposer: true, focusComposer: true);
         if (snapshot is not null)
             await ReconcileSessionAgentSelectionAsync(snapshot);
@@ -4876,6 +4932,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             await SendEditedMessage();
             return;
         }
+        if (CompanionEditingMessage is not null)
+        {
+            await SendCompanionEditAsync();
+            return;
+        }
 
         await SendMessageCore(PromptText, consumeComposerPrompt: true);
     }
@@ -4943,7 +5004,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var selectedModelForSend = guardChat is not null
             ? ResolveSelectedModelForChat(guardChat)
             : SelectedModel;
-        if (BlockSendForByokOnly(guardChat, selectedModelForSend, prompt, consumeComposerPrompt))
+        if (BlockSendForByokOnly(guardChat, selectedModelForSend, prompt, consumeComposerPrompt)
+            || BlockSendWhileMyLumiIsOff(guardChat, prompt, consumeComposerPrompt, queuedMessage))
             return;
         var runOptions = queuedMessage?.RunOptions
             ?? (consumeComposerPrompt ? DraftRunOptions : ChatRunOptions.None);
@@ -5172,6 +5234,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 RunOptions = runOptions
             };
             targetChat.Messages.Add(userMsg);
+            _dataStore.NoteUnsavedPromptChange();
             Messages.Add(new ChatMessageViewModel(userMsg));
             QueueSaveChat(targetChat, saveIndex: true, touchIndex: true);
             ChatUpdated?.Invoke();
@@ -6067,6 +6130,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // A chat's apps, older ones included, are in memory while it is loaded (see GetAppMessages).
         if (contextChat is not null)
             builder.Append(EmbeddedAppData.BuildModelContext(_dataStore.GetAppMessages(contextChat)));
+        if (contextChat is { IsCompanion: true } && TakeCompanionNotes(contextChat) is { Length: > 0 } reactions)
+            builder.Append("\n\n").Append(reactions);
+        if (contextChat is { IsCompanion: true } && TakeCompanionProfileNote(contextChat) is { Length: > 0 } profileNote)
+            builder.Append("\n\n").Append(profileNote);
+        if (contextChat is { IsCompanion: true } && TakeCompanionDigest(contextChat) is { Length: > 0 } digest)
+            builder.Append("\n\n").Append(digest);
         if (contextChat is not null
             && _staleBackgroundJobPromptChats.Remove(contextChat.Id))
         {
@@ -6402,6 +6471,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         CurrentChat is { } chat
             ? StopGenerationInternal(chat, resolvePendingSteersAsFailed)
             : Task.FromResult<string?>(Loc.Status_NoChatToStop);
+
+    internal Task<string?> StopExternalChatAsync(Chat chat) =>
+        StopGenerationInternal(chat, resolvePendingSteersAsFailed: true);
 
     /// <summary>Core stop/abort path shared by the Stop button and the inline "Send now" steer action.</summary>
     /// <param name="resolvePendingSteersAsFailed">
@@ -6761,7 +6833,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             {
                 var recent = await _dataStore.ReadRecentChatMessagesAsync(chat, recentMessages * 3, conversationOnly: true);
                 var conversation = recent
-                    .Where(static m => (m.Role == "user" || m.Role == "assistant") && !string.IsNullOrWhiteSpace(m.Content))
+                    .Where(m => IsMemoryConversation(chat, m))
                     .TakeLast(recentMessages)
                     .Select(static m => new MemoryAgentConversationItem { Role = m.Role, Content = m.Content })
                     .ToList();
@@ -6810,9 +6882,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             var message = chat.Messages[i];
             if (message.Role == "user" && !string.IsNullOrWhiteSpace(message.Content))
             {
+                // My Lumi's turns also hear what the user never wrote (its cues, a job's wake, another chat's message,
+                // a note that they edited an earlier one): the turn's input is the last thing they wrote in it.
+                if (chat.IsCompanion && Services.MyLumi.CompanionText.ShownText(message) is null)
+                    continue;
                 userIndex = i;
                 break;
             }
+
+            // Lumi's reply to an earlier turn: this one had no words of the user's.
+            if (chat.IsCompanion && message.Role == "assistant" && message.IsProgress != true
+                && !string.IsNullOrWhiteSpace(message.Content))
+                break;
         }
 
         if (userIndex < 0)
@@ -6821,7 +6902,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var userMessage = chat.Messages[userIndex];
         var assistantMessage = chat.Messages[assistantIndex];
         var recentConversation = chat.Messages
-            .Where(m => (m.Role == "user" || m.Role == "assistant") && !string.IsNullOrWhiteSpace(m.Content))
+            .Where(m => IsMemoryConversation(chat, m))
             .TakeLast(8)
             .Select(m => new MemoryAgentConversationItem
             {
@@ -6861,7 +6942,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             ChatId = chat.Id,
             InteractionSignature = $"{userMessage.Id:N}:{assistantMessage.Id:N}",
             UserMessage = userMessage.Content,
-            AssistantMessage = assistantMessage.Content,
+            // My Lumi's turn can end in a reaction alone, its silence only marking the turn's end.
+            AssistantMessage = chat.IsCompanion ? LatestAnswerText(chat) ?? "(no reply)" : assistantMessage.Content,
             UserName = _dataStore.Data.Settings.UserName,
             ProjectId = project?.Id,
             ProjectName = project?.Name,
@@ -6870,10 +6952,19 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         };
     }
 
+    // The words the user and Lumi said to each other. My Lumi's chat also holds what the user never wrote (its cues, a
+    // job's wake, another chat's message) and what Lumi kept to itself (a silence, words written alongside its work), so
+    // only its bubbles count there.
+    private static bool IsMemoryConversation(Chat chat, ChatMessage message)
+        => message.Role is "user" or "assistant"
+           && !string.IsNullOrWhiteSpace(message.Content)
+           && (!chat.IsCompanion || Services.MyLumi.CompanionText.ShownText(message) is not null);
+
     /// <summary>Starts writing suggestions for the chat's latest reply. True while they are being written.</summary>
     private bool QueueSuggestionGenerationForLatestAssistant(Chat chat)
     {
-        if (!_dataStore.Data.Settings.SuggestFollowUps)
+        // My Lumi is talked to like a person: no reply chips under its messages.
+        if (!_dataStore.Data.Settings.SuggestFollowUps || chat.IsCompanion)
             return false;
         if (_suggestionGenerationInFlightChats.Contains(chat.Id))
             return true;
@@ -7119,7 +7210,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         _suggestionDisplayChatId = chat.Id;
         ApplyDisplayedSuggestions([]);
 
-        if (!_dataStore.Data.Settings.SuggestFollowUps)
+        if (!_dataStore.Data.Settings.SuggestFollowUps || chat.IsCompanion)
         {
             IsSuggestionsGenerating = false;
             return;

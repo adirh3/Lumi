@@ -52,6 +52,11 @@ internal static class Program
         };
         App.ShellFactory = () =>
         {
+            Dispatcher.UIThread.UnhandledException += (_, error) =>
+            {
+                if (!error.Handled)
+                    BrowserInterop.ShowRuntimeRecovery();
+            };
             var store = new BrowserMobileSettingsStore(host.FixedBaseUrl!);
             var settings = store.Load();
             var downloads = new BrowserRemoteDownloadStore();
@@ -60,12 +65,16 @@ internal static class Program
                 settings.DeviceName,
                 new BrowserSameOriginHandler(
                     new Uri(host.FixedBaseUrl!),
-                    new HttpClientHandler { AllowAutoRedirect = false }),
+                    new HttpClientHandler { AllowAutoRedirect = false },
+                    BrowserInterop.RestoreTunnelSessionAsync),
                 downloads);
             var shell = new MobileShellViewModel(
                 client,
                 new BrowserDiscoveryClient(),
-                store);
+                store)
+            {
+                RecoverToChatList = entry.Query.Split('?', '&').Contains("lumi-home=1", StringComparer.Ordinal)
+            };
             scriptFonts?.EnsureLoadedForLanguage(shell.Language);
             var lastTheme = (Theme: shell.Theme, Elevated: shell.UsesElevatedTopChrome);
             BrowserInterop.SetTheme(lastTheme.Theme.ToString(), lastTheme.Elevated);
@@ -96,6 +105,8 @@ internal static class Program
                     scriptFonts?.EnsureLoadedForLanguage(shell.Language);
                 else if (e.PropertyName == nameof(MobileShellViewModel.CanGoBack))
                     BrowserInterop.SetAppCanGoBack(shell.CanGoBack);
+                else if (e.PropertyName == nameof(MobileShellViewModel.IsConnected) && shell.IsConnected)
+                    _ = BrowserInterop.RememberTunnelPairing();
                 else if (e.PropertyName == nameof(MobileShellViewModel.CanApplyWebAppUpdate))
                 {
                     BrowserInterop.TryApplyAppUpdate();

@@ -94,8 +94,12 @@ internal static class RemoteProjector
         limit = Math.Clamp(limit, 1, RemoteProtocol.MaxChatPageSize);
         query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
 
+        // My Lumi leads the pinned chats while it is on (off, its conversation waits out of sight, as on the PC).
+        var companionShown = dataStore.Data.Settings.MyLumi.Enabled;
         var matching = dataStore.Data.Chats
-            .OrderByDescending(chat => chat.IsPinned)
+            .Where(chat => !chat.IsCompanion || companionShown && projectId is null)
+            .OrderByDescending(chat => chat.IsCompanion)
+            .ThenByDescending(chat => chat.IsPinned)
             .ThenByDescending(chat => chat.UpdatedAt)
             .Where(chat => projectId is null || chat.ProjectId == projectId)
             .Where(chat => query is null || MatchesQuery(chat, query, context))
@@ -105,8 +109,8 @@ internal static class RemoteProjector
         var today = DateTimeOffset.Now.Date;
         var yesterday = today.AddDays(-1);
         var weekAgo = today.AddDays(-7);
-        var pinned = pageChats.Where(chat => chat.IsPinned).ToList();
-        var unpinned = pageChats.Where(chat => !chat.IsPinned).ToList();
+        var pinned = pageChats.Where(chat => chat.IsPinned || chat.IsCompanion).ToList();
+        var unpinned = pageChats.Where(chat => !chat.IsPinned && !chat.IsCompanion).ToList();
 
         var groups = new List<RemoteChatGroup>();
         AddGroup(Loc.ChatGroup_Pinned, pinned);
@@ -182,7 +186,21 @@ internal static class RemoteProjector
             IsAwaitingInput = chat.IsAwaitingInput || chat.IsAwaitingApproval,
             ReplyAwaitsInput = chat.ReplyAwaitsInput,
             LastModelUsed = chat.LastModelUsed,
-            Preview = GetChatPreview(chat, owner)
+            Preview = GetChatPreview(chat, owner),
+            IsCompanion = chat.IsCompanion,
+            Companion = chat.IsCompanion ? BuildCompanionProfile() : null
+        };
+    }
+
+    private static RemoteCompanionProfile BuildCompanionProfile()
+    {
+        var profile = MyLumiProfile.Current;
+        return new RemoteCompanionProfile
+        {
+            Name = profile.DisplayName,
+            Glyph = profile.UsesGlyph ? profile.Glyph : null,
+            ColorId = profile.ColorId,
+            Personality = profile.Personality,
         };
     }
 
@@ -233,6 +251,10 @@ internal static class RemoteProjector
     {
         if (owner?.CurrentChat?.Id == chat.Id && owner.Messages.Count > 0)
         {
+            if (chat.IsCompanion)
+                return ChatPreviewHelper.FromMessages(owner.Messages.Select(static vm => vm.Message).ToList(), companion: true)
+                       ?? chat.Preview;
+
             for (var index = owner.Messages.Count - 1; index >= 0; index--)
             {
                 var message = owner.Messages[index].Message;
@@ -246,7 +268,7 @@ internal static class RemoteProjector
         }
 
         return chat.Messages.Count > 0
-            ? ChatPreviewHelper.FromMessages(chat.Messages)
+            ? ChatPreviewHelper.FromMessages(chat.Messages, chat.IsCompanion)
             : chat.Preview;
     }
 
@@ -871,6 +893,9 @@ internal static class RemoteProjector
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var imagePaths = windowImagePaths;
 
+        if (chat.IsCompanion)
+            return BuildCompanionTranscript(transcript, window, imagePaths, runningBackgroundToolCallIds);
+
         RemoteTranscriptTurn EnsureTurn()
         {
             if (turn is not null)
@@ -998,6 +1023,196 @@ internal static class RemoteProjector
         return EnforceTranscriptWireLimit(
             BoundTranscript(transcript),
             compact ? compactSource : null);
+    }
+
+    /// <summary>
+    /// My Lumi's page of the transcript: up to <paramref name="maxRows"/> of the rows <see cref="BuildCompanionTranscript"/>
+    /// shows, charged for their text as the compact window charges visible items. Its hidden work (reasoning, tool
+    /// steps) rides along uncounted, so a long run of steps can never push the bubbles around it off the page, and the
+    /// raw indexes stay the paging cursor.
+    /// </summary>
+    internal static TranscriptMessageWindow SelectCompanionTranscriptWindow(
+        IReadOnlyList<ChatMessage> messages,
+        int? beforeMessageIndex,
+        int maxRows,
+        int textBudgetCharacters = RemoteProtocol.CompactTranscriptWindowTextBudgetCharacters)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxRows, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(textBudgetCharacters, 1);
+
+        var total = messages.Count;
+        if (total == 0)
+            return new TranscriptMessageWindow([], 0, 0, 0);
+
+        var end = Math.Clamp(beforeMessageIndex ?? total, 1, total);
+        var start = end;
+        var rows = 0;
+        long textCharacters = 0;
+        while (start > 0 && rows < maxRows)
+        {
+            var candidate = messages[start - 1];
+            if (IsCompanionRow(candidate))
+            {
+                var cost = EstimateTranscriptTextCharacters(candidate, Math.Max(0, textBudgetCharacters - textCharacters));
+                // The first row always fits, so paging moves on even past one longer than a page.
+                if (rows > 0 && textCharacters + cost > textBudgetCharacters)
+                    break;
+                rows++;
+                textCharacters += cost;
+            }
+
+            start--;
+        }
+
+        var selected = new List<ChatMessage>(end - start);
+        for (var index = start; index < end; index++)
+            selected.Add(messages[index]);
+
+        return new TranscriptMessageWindow(selected, start, end, total);
+    }
+
+    // The messages BuildCompanionTranscript shows as rows (keep the two in step).
+    private static bool IsCompanionRow(ChatMessage message) => message.Role switch
+    {
+        "user" => !string.Equals(message.Author, Services.MyLumi.CompanionText.EventAuthor, StringComparison.Ordinal),
+        "assistant" => Services.MyLumi.CompanionText.ShownText(message) is not null,
+        "tool" when message.ToolName == Services.MyLumi.CompanionText.SendMessageTool
+            => Services.MyLumi.CompanionText.ShownText(message) is not null,
+        "tool" => message.ToolName == "manage_chats" && message.LinkedChatId is not null
+                  || IsAnnouncedFile(message) && message.ToolStatus == "Completed"
+                  || IsQuestion(message) || message.ToolName == "ask_input",
+        "error" => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// My Lumi as the phone shows it, a chat of bubbles: the user's messages (not the cues Lumi gets in their
+    /// place), each of Lumi's messages split as the desktop splits it, the wakes between them and anything it
+    /// asks. Its work — reasoning, tools, words written alongside them — stays on the PC.
+    /// </summary>
+    private static RemoteTranscript BuildCompanionTranscript(
+        RemoteTranscript transcript,
+        TranscriptMessageWindow window,
+        IReadOnlySet<string> imagePaths,
+        IReadOnlySet<string>? runningBackgroundToolCallIds)
+    {
+        transcript.IsCompanion = true;
+        transcript.Companion = BuildCompanionProfile();
+        RemoteTranscriptTurn? turn = null;
+        RemoteTranscriptTurn EnsureTurn()
+        {
+            if (turn is not null)
+                return turn;
+
+            turn = new RemoteTranscriptTurn { Id = $"turn-{transcript.Turns.Count}" };
+            transcript.Turns.Add(turn);
+            return turn;
+        }
+
+        // The user's messages Lumi hasn't taken yet: anything it does after them (a step, a reply, a reaction) means
+        // it has; an error doesn't.
+        var unseen = new List<RemoteTranscriptItem>();
+        foreach (var message in window.Messages)
+        {
+            if (message.Role is not ("user" or "error"))
+            {
+                foreach (var waiting in unseen)
+                    waiting.IsSeen = true;
+                unseen.Clear();
+            }
+
+            switch (message.Role)
+            {
+                case "user" when !string.Equals(message.Author, Services.MyLumi.CompanionText.EventAuthor, StringComparison.Ordinal):
+                {
+                    turn = new RemoteTranscriptTurn { Id = $"turn-{transcript.Turns.Count}" };
+                    transcript.Turns.Add(turn);
+                    var item = BuildUserItem(message);
+                    item.MessageId = item.Id;
+                    item.Reaction = message.Reaction;
+                    item.IsEdited = message.EditedAt is not null;
+                    if (message.ReplyTo is { } reply)
+                    {
+                        item.QuoteAuthor = reply.Author ?? Loc.Author_Lumi;
+                        item.QuoteText = MessageReplyFormatter.BuildPreview(reply);
+                    }
+                    turn.Items.Add(item);
+                    unseen.Add(item);
+                    break;
+                }
+
+                case "assistant":
+                case "tool" when message.ToolName == Services.MyLumi.CompanionText.SendMessageTool:
+                    if (Services.MyLumi.CompanionText.ShownText(message) is { } shown)
+                        AddCompanionBubbles(EnsureTurn(), message, shown, imagePaths);
+                    break;
+
+                // A chat Lumi started or handed work to: a card that opens it. Its text is for phones from before
+                // My Lumi, which show it as words.
+                case "tool" when message.ToolName == "manage_chats" && message.LinkedChatId is { } linkedChat:
+                    EnsureTurn().Items.Add(new RemoteTranscriptItem
+                    {
+                        Id = message.Id.ToString("N"),
+                        Kind = RemoteProtocol.ItemKinds.Chat,
+                        LinkedChatId = linkedChat,
+                        Label = message.LinkedChatTitle,
+                        Text = message.LinkedChatTitle,
+                        Timestamp = message.Timestamp
+                    });
+                    break;
+
+                // A file Lumi shared: a message of its own with the file. A question or a form it asks shows as itself.
+                case "tool" when IsAnnouncedFile(message) && message.ToolStatus == "Completed":
+                case "tool" when IsQuestion(message) || message.ToolName == "ask_input":
+                {
+                    RemoteTranscriptItem? group = null;
+                    AppendToolLike(EnsureTurn(), message, ref group, runningBackgroundToolCallIds);
+                    break;
+                }
+
+                case "error":
+                    EnsureTurn().Items.Add(new RemoteTranscriptItem
+                    {
+                        Id = message.Id.ToString("N"),
+                        Kind = RemoteProtocol.ItemKinds.Error,
+                        Text = RemoteProtocol.TruncateForMobile(message.Content, RemoteProtocol.MobileAssistantTextLimit),
+                        Timestamp = message.Timestamp
+                    });
+                    break;
+            }
+        }
+
+        return EnforceTranscriptWireLimit(BoundTranscript(transcript), null);
+    }
+
+    private static void AddCompanionBubbles(
+        RemoteTranscriptTurn turn,
+        ChatMessage message,
+        string text,
+        IReadOnlySet<string> imagePaths)
+    {
+        var id = message.Id.ToString("N");
+        var parts = Services.MyLumi.CompanionText.SplitIntoBubbles(text);
+        for (var part = 0; part < parts.Count; part++)
+        {
+            var isLast = part == parts.Count - 1;
+            turn.Items.Add(new RemoteTranscriptItem
+            {
+                Id = part == 0 ? id : $"{id}-{part}",
+                MessageId = id,
+                Kind = RemoteProtocol.ItemKinds.Assistant,
+                Text = RemoteProtocol.TruncateForMobile(parts[part], RemoteProtocol.MobileAssistantTextLimit),
+                Author = message.Author,
+                Timestamp = message.Timestamp,
+                IsProgress = false,
+                Model = message.Model,
+                Reaction = isLast ? message.Reaction : null,
+                Sources = isLast ? BuildSources(message.Sources) : null,
+                InteractionLanguage = Loc.Culture.Name,
+                InlineImages = RemoteMarkdownImageFiles.BuildDescriptors(parts[part], imagePaths)
+            });
+        }
     }
 
     public static RemoteActivityDetails? BuildActivityDetails(

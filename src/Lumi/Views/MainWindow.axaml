@@ -1113,6 +1113,100 @@
       <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
 
+    <!-- ── My Lumi's row: a person above the chats, laid out like a messaging app's list — a face, the name
+         and time, the last message and an unread dot — and lit like a chat row, with the selected pipe. ── -->
+    <Style Selector="Button.my-lumi-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="8,7,10,7" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <Border Name="PART_RowSurface"
+                    Background="{TemplateBinding Background}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+              <Border.Transitions>
+                <Transitions>
+                  <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
+                </Transitions>
+              </Border.Transitions>
+            </Border>
+            <Border Name="PART_RowPipe"
+                    Width="3" Height="18"
+                    CornerRadius="1.5"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource Brush.AccentDefault}"
+                    IsVisible="False" />
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="Stretch"
+                              VerticalContentAlignment="Center" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.my-lumi-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    </Style>
+    <Style Selector="Button.my-lumi-row:pressed, Button.my-lumi-row.active">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+    </Style>
+    <Style Selector="Button.my-lumi-row.active /template/ Border#PART_RowPipe">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+    <Style Selector="TextBlock.my-lumi-row-name">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="TextBlock.my-lumi-row-preview">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="TextBlock.my-lumi-row-preview.unread">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="TextBlock.my-lumi-row-time">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="TextBlock.my-lumi-row-time.unread">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.chat-state-dot.my-lumi-dot">
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.my-lumi-invite Button.my-lumi-row">
+      <Setter Property="Padding" Value="8,8,28,8" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+    </Style>
+    <Style Selector="Border.my-lumi-invite Button.my-lumi-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    </Style>
+    <Style Selector="Button.my-lumi-invite-close">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Margin" Value="-26,5,4,0" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
     <!-- ── Chat state dots ─────────────────────────────────
          One per row and one in the hover card, so the card's dot reads as the row's, explained. -->
     <Style Selector="Border#SidebarBorder Border.chat-state-dot, Border#ChatHoverCard Border.chat-state-dot">
@@ -1850,6 +1944,83 @@
 
                 <!-- Everything else starts under the closed switcher (6 above it, 36 tall), which opens over it. -->
                 <DockPanel Margin="0,42,0,0">
+                  <!-- ── My Lumi: the companion, above every chat and outside every project. Its face, its
+                           name and its last bubble, as a messaging app lists a person. ── -->
+                  <Border x:Name="MyLumiRowHost"
+                          DockPanel.Dock="Top"
+                          Margin="14,6,14,0"
+                          IsVisible="{Binding MyLumi.ShowRow}">
+                    <Button x:Name="MyLumiRow"
+                            Classes="my-lumi-row"
+                            Classes.active="{Binding MyLumi.IsActive}"
+                            Command="{Binding MyLumi.OpenCommand}"
+                            AutomationProperties.Name="{Binding MyLumi.Profile.DisplayName}"
+                            AutomationProperties.HelpText="{Binding MyLumi.PreviewText}">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+                        <ctrl:CompanionAvatarView Width="36" Height="36" VerticalAlignment="Center"
+                                                  Presence="{Binding MyLumi.Presence}" />
+                        <Grid Grid.Column="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto"
+                              ColumnSpacing="8" RowSpacing="1" VerticalAlignment="Center">
+                          <TextBlock x:Name="MyLumiRowName"
+                                     Classes="my-lumi-row-name"
+                                     Classes.unread="{Binding MyLumi.HasUnread}"
+                                     Text="{Binding MyLumi.Profile.DisplayName}"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="1"
+                                     Classes="my-lumi-row-time"
+                                     Classes.unread="{Binding MyLumi.HasUnread}"
+                                     Text="{Binding MyLumi.TimeText}"
+                                     VerticalAlignment="Center" />
+                          <TextBlock x:Name="MyLumiRowPreview"
+                                     Grid.Row="1"
+                                     Classes="my-lumi-row-preview"
+                                     Classes.unread="{Binding MyLumi.HasUnread}"
+                                     Text="{Binding MyLumi.PreviewText}"
+                                     TextTrimming="CharacterEllipsis"
+                                     MaxLines="1" />
+                          <Panel Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right">
+                            <Border x:Name="MyLumiUnreadDot" Classes="chat-state-dot my-lumi-dot"
+                                    IsVisible="{Binding MyLumi.HasUnread}" />
+                            <Border x:Name="MyLumiNeedsYouDot" Classes="chat-state-dot needs-you my-lumi-dot"
+                                    IsVisible="{Binding MyLumi.NeedsYou}" />
+                          </Panel>
+                        </Grid>
+                      </Grid>
+                    </Button>
+                  </Border>
+
+                  <!-- Before the user meets My Lumi: one quiet invitation, until it's taken or closed. -->
+                  <Border x:Name="MyLumiInvite"
+                          DockPanel.Dock="Top"
+                          Margin="14,6,14,0"
+                          Classes="my-lumi-invite"
+                          IsVisible="{Binding MyLumi.ShowInvite}">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <Button x:Name="MyLumiInviteButton"
+                              Classes="my-lumi-row"
+                              Command="{Binding MyLumi.MeetCommand}"
+                              AutomationProperties.Name="{loc:Str MyLumi_InviteTitle}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                          <ctrl:CompanionAvatarView Width="34" Height="34" VerticalAlignment="Center" />
+                          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                            <TextBlock Classes="my-lumi-row-name" Text="{loc:Str MyLumi_InviteTitle}" />
+                            <TextBlock Classes="my-lumi-row-preview" Text="{loc:Str MyLumi_InviteBody}"
+                                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                          </StackPanel>
+                        </Grid>
+                      </Button>
+                      <Button x:Name="MyLumiInviteDismiss"
+                              Grid.Column="1"
+                              Classes="subtle my-lumi-invite-close"
+                              VerticalAlignment="Top"
+                              Command="{Binding MyLumi.DismissInviteCommand}"
+                              ToolTip.Tip="{loc:Str MyLumi_InviteDismiss}"
+                              AutomationProperties.Name="{loc:Str MyLumi_InviteDismiss}">
+                        <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
+                      </Button>
+                    </Grid>
+                  </Border>
+
                   <!-- ── Unread inbox: the one place unread replies stay visible regardless of the
                            active project filter, and the fastest route back to them. ── -->
                   <Border x:Name="UnreadInboxRoot"
@@ -2366,6 +2537,8 @@
                                                      IsVisible="{Binding IsTimeTriggered}" />
                                   <sc:StrataLineIcon Classes="job-side-glyph" Data="{x:Static sc:StrataIcons.Terminal}"
                                                      IsVisible="{Binding IsScriptTriggered}" />
+                                  <sc:StrataLineIcon Classes="job-side-glyph" Data="{x:Static sc:StrataIcons.Globe}"
+                                                     IsVisible="{Binding IsBrowserScriptTriggered}" />
                                   <sc:StrataLineIcon Classes="job-side-glyph" Data="{x:Static sc:StrataIcons.Chats}"
                                                      IsVisible="{Binding IsChatEventTriggered}" />
                                 </Panel>
@@ -3888,6 +4061,20 @@
     <views:ImportSheetView x:Name="ImportSheet"
                            DataContext="{Binding ImportVM}"
                            ZIndex="200" />
+
+    <!-- ═══ My Lumi: meeting it, and changing its name, face and manner (its sheet draws its own header) ═══ -->
+    <sc:StrataDialog x:Name="MyLumiSetupDialog"
+                     Title="{Binding MyLumi.SetupTitle}"
+                     IsDialogOpen="{Binding MyLumi.IsSetupOpen}"
+                     CloseCommand="{Binding MyLumi.CancelSetupCommand}"
+                     ShowsTitleBar="False"
+                     ContentPadding="0"
+                     MaxDialogWidth="880"
+                     ZIndex="205">
+      <sc:StrataDialog.DialogContent>
+        <views:MyLumiSetupView DataContext="{Binding MyLumi}" />
+      </sc:StrataDialog.DialogContent>
+    </sc:StrataDialog>
 
     <!-- ═══ Rename Dialog Overlay ═══ -->
     <Panel x:Name="RenameOverlay" IsVisible="False">

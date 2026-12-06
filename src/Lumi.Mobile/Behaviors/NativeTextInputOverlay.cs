@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.TextInput;
@@ -83,6 +84,9 @@ public sealed class NativeTextInputOverlay
         if (Controllers.TryGetValue(textBox, out var controller))
             controller.Blur();
     }
+
+    internal static bool CanCompletePrompt(TextBox textBox, string draft) =>
+        Controllers.TryGetValue(textBox, out var controller) && controller.CanCompletePrompt(draft);
 
     internal static Placement? GetVisiblePlacement(Control control, TopLevel topLevel)
     {
@@ -252,6 +256,8 @@ public sealed class NativeTextInputOverlay
             return true;
         }
 
+        public bool CanCompletePrompt(string draft) => _hasNativeFocus && _session?.CanCompletePrompt(draft) == true;
+
         public void Blur()
         {
             _hasNativeFocus = false;
@@ -297,6 +303,7 @@ public sealed class NativeTextInputOverlay
                 OnNativeTextChanged,
                 OnNativeKeyPressed,
                 OnNativeFocusChanged);
+            _session.ObserveCompletionEligibility(ready => _textBox.Classes.Set("native-completion-ready", ready));
             foreach (var scrollViewer in _textBox.GetVisualAncestors().OfType<ScrollViewer>())
             {
                 scrollViewer.ScrollChanged += OnScrollChanged;
@@ -320,6 +327,7 @@ public sealed class NativeTextInputOverlay
             _session = null;
             _hasNativeFocus = false;
             _textBox.Classes.Set("native-input-overlay", false);
+            _textBox.Classes.Set("native-completion-ready", false);
             _textBox.Classes.Set("native-input-focused", false);
         }
 
@@ -453,7 +461,9 @@ public sealed class NativeTextInputOverlay
                     _textBox.TextAlignment.ToString().ToLowerInvariant(),
                     _textBox.FlowDirection == FlowDirection.RightToLeft ? "rtl" : "ltr",
                     _textBox.ActualThemeVariant == ThemeVariant.Dark,
-                    GetForwardEnterKey(_textBox)));
+                    GetForwardEnterKey(_textBox),
+                    _textBox.Classes.Contains("native-input-text"),
+                    AutomationProperties.GetName(_textBox) ?? ""));
 
             // Every layout pass in the app lands here; an unchanged input needs no browser work.
             if (_shown == shown)
@@ -528,8 +538,20 @@ public sealed class NativeTextInputOverlay
         {
             _hasNativeFocus = focused;
             _textBox.Classes.Set("native-input-focused", focused);
-            if (!focused && _session is not null)
+            if (focused || _session is null)
+                return;
+
+            // A caret read from the browser must not focus the browser again.
+            var wasApplyingNativeText = _isApplyingNativeText;
+            _isApplyingNativeText = true;
+            try
+            {
                 _textBox.CaretIndex = Math.Clamp(_session.CaretIndex, 0, _textBox.Text?.Length ?? 0);
+            }
+            finally
+            {
+                _isApplyingNativeText = wasApplyingNativeText;
+            }
         }
 
         // The native editor covers the whole field, while Avalonia lays the text out beside a leading

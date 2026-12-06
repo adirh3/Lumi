@@ -1140,6 +1140,11 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
             return await UpdateSettingsAsync(args).ConfigureAwait(true);
 
         var manager = new LumiFeatureManager(_dataStore);
+        if (resource is "jobs" or "background_jobs" && string.Equals(action, "test", StringComparison.OrdinalIgnoreCase))
+        {
+            var message = await manager.TestBrowserJobAsync(GetString(args, "identifier"), _mainViewModel.BackgroundJobService, CancellationToken.None);
+            return new { message, dataChanged = false };
+        }
         var result = resource switch
         {
             "projects" or "project" => manager.ManageProjects(
@@ -1220,7 +1225,10 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
                 GetString(args, "query"),
                 _mainViewModel.ChatVM.CurrentChat?.Id,
                 GetString(args, "sourceChatIdentifier"),
-                GetStringArrayOrNull(args, "chatEventTypes")),
+                GetStringArrayOrNull(args, "chatEventTypes"),
+                GetString(args, "browserUrl"),
+                GetString(args, "browserReadySelector"),
+                GetInt(args, "browserTimeoutSeconds")),
             _ => throw new InvalidOperationException($"Unknown feature resource '{resource}'.")
         };
 
@@ -2092,12 +2100,16 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
             job.ChatId,
             job.SourceChatId,
             job.TriggerType,
+            job.BrowserUrl,
+            job.BrowserReadySelector,
+            job.BrowserTimeoutSeconds,
             chatEventTypes = job.ChatEventTypes,
             job.ScheduleType,
             job.IsEnabled,
             job.IsTemporary,
             job.NextRunAt,
             job.LastRunStatus,
+            job.LastRunSummary,
             job.LastRunAt,
             job.UpdatedAt
         };

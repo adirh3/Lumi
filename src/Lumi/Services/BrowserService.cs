@@ -410,20 +410,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                 }
                 else
                 {
-                    if (_sharedEnvironment is null)
-                    {
-                        var userDataFolder = GetUserDataFolder();
-                        Directory.CreateDirectory(userDataFolder);
-                        var options = new CoreWebView2EnvironmentOptions
-                        {
-                            AllowSingleSignOnUsingOSPrimaryAccount = true
-                        };
-                        _sharedEnvironment = await CoreWebView2Environment.CreateAsync(
-                            browserExecutableFolder: null,
-                            userDataFolder: userDataFolder,
-                            options: options);
-                    }
-                    _environment = _sharedEnvironment;
+                    _environment = await GetSharedEnvironmentLockedAsync();
                     _tabOwner._environment = _environment;
                 }
 
@@ -503,6 +490,34 @@ public sealed partial class BrowserService : IAsyncDisposable
         }
     }
 
+    private static async Task<CoreWebView2Environment> GetSharedEnvironmentLockedAsync()
+    {
+        if (_sharedEnvironment is not null)
+            return _sharedEnvironment;
+
+        var userDataFolder = GetUserDataFolder();
+        Directory.CreateDirectory(userDataFolder);
+        _sharedEnvironment = await CoreWebView2Environment.CreateAsync(
+            userDataFolder: userDataFolder,
+            options: new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = true });
+        return _sharedEnvironment;
+    }
+
+    internal static async Task<CoreWebView2Controller> CreateHiddenJobControllerAsync(nint host, CancellationToken ct)
+    {
+        await _sharedEnvLock.WaitAsync(ct);
+        try
+        {
+            var environment = await GetSharedEnvironmentLockedAsync();
+            ct.ThrowIfCancellationRequested();
+            return await environment.CreateCoreWebView2ControllerAsync(host);
+        }
+        finally
+        {
+            _sharedEnvLock.Release();
+        }
+    }
+
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         if (e.NavigationId != _navigationId)
@@ -545,7 +560,7 @@ public sealed partial class BrowserService : IAsyncDisposable
     internal static bool ShouldAcceptScriptDialog(CoreWebView2ScriptDialogKind kind)
         => kind == CoreWebView2ScriptDialogKind.Beforeunload;
 
-    private static void OnScriptDialogOpening(
+    internal static void OnScriptDialogOpening(
         object? sender,
         CoreWebView2ScriptDialogOpeningEventArgs e)
     {

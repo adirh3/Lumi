@@ -148,6 +148,7 @@ internal static class AppDataSnapshotFactory
                 RemoteWebPushKey = settings.RemoteWebPushKey,
                 PhoneNotificationsEnabled = settings.PhoneNotificationsEnabled,
                 PhoneNotificationAwayMinutes = settings.PhoneNotificationAwayMinutes,
+                MyLumi = settings.MyLumi.Clone(),
             },
             Chats = includeChats
                 ? source.Chats.Select(CloneChatIndex).ToList()
@@ -433,6 +434,9 @@ internal static class AppDataSnapshotFactory
             RunAt = source.RunAt,
             ScriptContent = source.ScriptContent,
             ScriptLanguage = source.ScriptLanguage,
+            BrowserUrl = source.BrowserUrl,
+            BrowserReadySelector = source.BrowserReadySelector,
+            BrowserTimeoutSeconds = source.BrowserTimeoutSeconds,
             SourceChatId = source.SourceChatId,
             ChatEventTypes = [.. source.ChatEventTypes],
             IsEnabled = source.IsEnabled,
@@ -455,6 +459,7 @@ internal static class AppDataSnapshotFactory
         return new Chat
         {
             Id = source.Id,
+            IsCompanion = source.IsCompanion,
             Title = source.Title,
             ProjectId = source.ProjectId,
             AgentId = source.AgentId,

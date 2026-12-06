@@ -17,7 +17,8 @@ public sealed partial class UIAutomationService
 
     public UIAutomationWindowInfo? GetWindowInfo(string? title = null, int? elementId = null)
     {
-        lock (DesktopLock)
+        EnterDesktop();
+        try
         {
             ThrowIfDisposed();
             using var dpi = new CaptureDpiScope();
@@ -26,13 +27,18 @@ public sealed partial class UIAutomationService
                 : _lastWindowHandle;
             return window == IntPtr.Zero || !IsWindow(window) ? null : DescribeWindow(window);
         }
+        finally
+        {
+            Monitor.Exit(DesktopLock);
+        }
     }
 
     public UIAutomationCapture CaptureWindow(string title, int maxWidth = 1600, bool retainForClick = true)
     {
         if (maxWidth is < 320 or > 4096)
             throw new ArgumentOutOfRangeException(nameof(maxWidth), "maxWidth must be between 320 and 4096.");
-        lock (DesktopLock)
+        EnterDesktop();
+        try
         {
             ThrowIfDisposed();
             using var dpi = new CaptureDpiScope();
@@ -77,6 +83,10 @@ public sealed partial class UIAutomationService
                 _lastWindowHandle = window;
             }
             return capture;
+        }
+        finally
+        {
+            Monitor.Exit(DesktopLock);
         }
     }
 

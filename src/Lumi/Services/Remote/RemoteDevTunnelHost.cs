@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Lumi.Localization;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.Services.Remote;
 
@@ -20,7 +21,10 @@ internal sealed record RemoteDevTunnelState(
     bool IsSigningIn = false,
     RemoteDevTunnelSignIn? SignIn = null,
     bool IsReconnecting = false,
-    bool RequiresSignInReset = false);
+    bool RequiresSignInReset = false)
+{
+    internal Func<CancellationToken, Task<RemoteTunnelAccess>>? IssueConnectAccess { get; init; }
+}
 
 internal sealed record RemoteDevTunnelSignIn(string Url, string Code);
 
@@ -279,7 +283,8 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
                     await RequireSameIdentityAsync(RunCli, owner, ct).ConfigureAwait(false);
                     await HostAsync(
                             RemoteDevTunnelCli.CreateStartInfo(executablePath, HostArguments(requestedTunnelId)),
-                            port, account, lifetime, ct)
+                            port, account, lifetime, ct, issueConnectAccess: issueToken =>
+                                IssueConnectAccessAsync(requestedTunnelId, port, owner, RunCli, issueToken))
                         .ConfigureAwait(false);
                 },
                 ReportReconnect,
@@ -413,6 +418,39 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
                 cancellationToken).ConfigureAwait(false));
     }
 
+    internal static async Task<RemoteTunnelAccess> IssueConnectAccessAsync(
+        string tunnelId, int port, (string Username, string ObjectId, string TenantId) owner,
+        Func<string[], CancellationToken, Task<string>> runCli, CancellationToken cancellationToken)
+    {
+        // A connect grant covers the tunnel's ports. Recheck the owner and scope at issuance,
+        // not just when the host started: the CLI and its account also exist outside Lumi.
+        if (!IsValidProfileTunnelId(tunnelId))
+            throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
+        await RequireSameIdentityAsync(runCli, owner, cancellationToken).ConfigureAwait(false);
+        var ports = await runCli(["port", "list", tunnelId, "--json"], cancellationToken).ConfigureAwait(false);
+        if (!HasExpectedPort(ports, port, tunnelId))
+            throw new InvalidOperationException(Loc.Get("Remote_DevTunnelUnexpectedPorts"));
+        await VerifyAccessAsync(tunnelId, port, runCli, cancellationToken).ConfigureAwait(false);
+
+        var json = await runCli(["token", tunnelId, "--scope", "connect", "--json"], cancellationToken)
+            .ConfigureAwait(false);
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+        // The CLI currently spells the field "tunneldId".
+        if (root.ValueKind != JsonValueKind.Object
+            || !(root.TryGetProperty("tunnelId", out var id) || root.TryGetProperty("tunneldId", out id))
+            || id.GetString() != tunnelId
+            || !root.TryGetProperty("scope", out var scope) || scope.GetString() != "connect"
+            || !root.TryGetProperty("token", out var value) || value.GetString() is not { Length: > 0 and <= 8192 } token
+            || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')
+            || !root.TryGetProperty("expiration", out var expiry)
+            || !DateTimeOffset.TryParseExact(expiry.GetString(), "yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var expiresAt)
+            || expiresAt <= DateTimeOffset.UtcNow)
+            throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
+        return new RemoteTunnelAccess { Token = token, ExpiresAt = expiresAt };
+    }
+
     internal static Task RunWithRecoveryAsync(
         Func<CancellationToken, Task> run,
         Action<Exception, TimeSpan> reportReconnect,
@@ -492,7 +530,8 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         string account,
         CancellationTokenSource lifetime,
         CancellationToken cancellationToken,
-        TimeSpan? reconnectTimeout = null)
+        TimeSpan? reconnectTimeout = null,
+        Func<CancellationToken, Task<RemoteTunnelAccess>>? issueConnectAccess = null)
     {
         using var hosting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         hosting.CancelAfter(HostConnectionTimeout);
@@ -536,7 +575,7 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
                     ready = true;
                     reconnecting = false;
                     hosting.CancelAfter(Timeout.InfiniteTimeSpan);
-                    Publish(lifetime, new RemoteDevTunnelState(Account: account, Origin: origin));
+                    Publish(lifetime, new RemoteDevTunnelState(Account: account, Origin: origin) { IssueConnectAccess = issueConnectAccess });
                 }
                 else if (line.Contains("Connection to host tunnel relay closed.", StringComparison.Ordinal))
                 {
@@ -558,7 +597,7 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
                     reconnecting = false;
                     hosting.CancelAfter(Timeout.InfiniteTimeSpan);
                     Trace.TraceInformation("[Remote] Dev Tunnel relay connection restored.");
-                    Publish(lifetime, new RemoteDevTunnelState(Account: account, Origin: origin));
+                    Publish(lifetime, new RemoteDevTunnelState(Account: account, Origin: origin) { IssueConnectAccess = issueConnectAccess });
                 }
             }
 

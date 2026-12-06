@@ -280,6 +280,49 @@ public sealed class MobileMessageActionsTests
             Assert.False(shell.Chat.DismissTopmostSheet());
         }, language, light);
 
+    private static readonly string LongMessage = string.Join("\n\n", Enumerable.Range(1, 16)
+        .Select(i => $"Paragraph {i}: a long message needs room to scroll and to be edited."));
+
+    [Theory]
+    [InlineData(412, 800, "en", 262, false)]
+    [InlineData(884, 800, "he", 300, false)]
+    [InlineData(852, 393, "en", 145, false)]
+    [InlineData(852, 393, "he", 145, true)]
+    public Task LongMessageEditorFitsAboveTheKeyboardAndKeepsItsActionsReachable(
+        double width, double height, string language, double keyboardTop, bool hostResizesViewport) =>
+        RunUiAsync(width, async (shell, view, window) =>
+        {
+            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            await SettleAsync(window);
+            Tap(window, Named<Button>(view, "EditMessageButton"));
+            await SettleAsync(window);
+
+            if (hostResizesViewport)
+                window.Height = keyboardTop;
+            view.ApplyPlatformInsets(new Thickness(0, 36, 0, 20), hostResizesViewport ? 0 : height - keyboardTop);
+            await SettleAsync(window);
+
+            var editor = Named<TextBox>(view, "MessageEditTextBox");
+            Assert.Equal(LongMessage, editor.Text);
+            var placement = NativeTextInputOverlay.GetVisiblePlacement(editor, window);
+            Assert.NotNull(placement);
+            Assert.Equal(placement.Value.Bounds, placement.Value.ClipBounds);
+            Assert.True(placement.Value.Bounds.Height >= (hostResizesViewport ? 30 : 48),
+                $"Editor bounds: {placement.Value.Bounds}");
+            Assert.True(placement.Value.Bounds.Bottom <= keyboardTop, $"Editor bounds: {placement.Value.Bounds}");
+            var scroll = Assert.Single(editor.GetVisualDescendants().OfType<ScrollViewer>());
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height,
+                $"Editor: {editor.Bounds}, scroll bounds: {scroll.Bounds}, extent: {scroll.Extent}, viewport: {scroll.Viewport}");
+            var save = Named<Button>(view, "SaveMessageEditButton");
+            var saveBounds = ScreenRect(save, window);
+            Assert.True(saveBounds.Bottom <= keyboardTop && saveBounds.Height >= 48, $"Save bounds: {saveBounds}");
+            Assert.True(saveBounds.Top > placement.Value.Bounds.Bottom,
+                $"Save bounds: {saveBounds}; editor bounds: {placement.Value.Bounds}");
+            AssertButtonHit(window, save);
+            Tap(window, Named<Button>(view, "CancelMessageEditButton"));
+            Assert.False(shell.Chat.IsMessageEditorOpen);
+        }, language, userText: LongMessage, height: height);
+
     [Theory]
     [InlineData(412, "en")]
     [InlineData(884, "he")]
@@ -313,9 +356,8 @@ public sealed class MobileMessageActionsTests
             var dim = Assert.IsType<Avalonia.Media.CombinedGeometry>(scrim.Data);
             Assert.Equal(Avalonia.Media.GeometryCombineMode.Exclude, dim.GeometryCombineMode);
             Assert.Equal(new Rect(layer.Bounds.Size), Assert.IsType<Avalonia.Media.RectangleGeometry>(dim.Geometry1).Rect);
-            var hole = Assert.IsType<Avalonia.Media.RectangleGeometry>(dim.Geometry2);
-            AssertClose(lit, hole.Rect);
-            Assert.Equal(part.CornerRadius.TopLeft, hole.RadiusX);
+            Assert.NotNull(dim.Geometry2);
+            Assert.Equal(part.CornerRadius, chatView.MessageHighlightCorners);
 
             // Every row is a 48 dp target with its glyph in one column, centred on the label.
             var rows = new[] { "CopyMessageButton", "EditMessageButton", "SelectMessageTextButton" }
@@ -454,6 +496,83 @@ public sealed class MobileMessageActionsTests
         await send;
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("he")]
+    public Task MyLumisBubblesStayLitExactlyAsTheyAreDrawn_TightCornerAndAll(string language) =>
+        RunUiAsync(412, async (shell, view, window) =>
+        {
+            var id = Guid.NewGuid();
+            shell.Chat.Reset(id, "Pixel");
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = id, Revision = 1, IsCompanion = true,
+                Companion = new RemoteCompanionProfile { Name = "Pixel", Glyph = "🦊", ColorId = "sunset" },
+                Status = new RemoteChatStatus { ChatId = id },
+                Turns =
+                [
+                    new RemoteTranscriptTurn
+                    {
+                        Id = "t0",
+                        Items =
+                        [
+                            CompanionBubble("u0", RemoteProtocol.ItemKinds.User, "hi"),
+                            CompanionBubble("a0", RemoteProtocol.ItemKinds.Assistant, "Hey! Good to see you."),
+                            CompanionBubble("a1", RemoteProtocol.ItemKinds.Assistant, "How was the day?")
+                        ]
+                    }
+                ]
+            });
+            await SettleAsync(window);
+
+            var chatView = view.GetVisualDescendants().OfType<ChatDetailView>().Single();
+            var layer = Named<Panel>(view, "MessageMenuLayer");
+            var scrim = Named<Avalonia.Controls.Shapes.Path>(view, "MessageMenuScrim");
+            var bubbles = view.GetVisualDescendants().OfType<StrataChatBubble>()
+                .Where(bubble => bubble.Name == "CompanionBubble").ToList();
+            Assert.Equal(3, bubbles.Count);
+            foreach (var bubble in bubbles)
+            {
+                Hold(bubble);
+                await SettleAsync(window);
+                Assert.True(shell.Chat.IsMessageMenuOpen);
+                var part = bubble.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Bubble");
+                var lit = ScreenRect(part, layer);
+                AssertClose(lit, chatView.MessageHighlightBounds);
+                // The transcript keeps its sides in every language, so the corners are the bubble's own.
+                var drawn = part.CornerRadius;
+                Assert.Equal(drawn, chatView.MessageHighlightCorners);
+
+                // The page dims everywhere but the bubble: lit through its body and into each corner only
+                // as far as that corner's own curve (Lumi's tail corner is tight, the others round).
+                var dim = scrim.Data!;
+                Assert.False(dim.FillContains(lit.Center));
+                Assert.True(dim.FillContains(new Point(lit.Center.X, lit.Top - 2)));
+                AssertCornerFollowsItsCurve(dim, lit.TopLeft, 1, 1, drawn.TopLeft);
+                AssertCornerFollowsItsCurve(dim, lit.TopRight, -1, 1, drawn.TopRight);
+                AssertCornerFollowsItsCurve(dim, lit.BottomRight, -1, -1, drawn.BottomRight);
+                AssertCornerFollowsItsCurve(dim, lit.BottomLeft, 1, -1, drawn.BottomLeft);
+
+                shell.Chat.CloseMessageActionsCommand.Execute(null);
+                await SettleAsync(window);
+            }
+        }, language, rendered: true);
+
+    /// <summary>
+    /// Two DIPs in from both edges of a corner lies beyond its curve once the radius passes
+    /// 2 / (1 - 1/√2) ≈ 6.8: dimmed at a round corner, lit at a tight one.
+    /// </summary>
+    private static void AssertCornerFollowsItsCurve(Avalonia.Media.Geometry dim, Point corner, int x, int y, double radius) =>
+        Assert.True(dim.FillContains(new Point(corner.X + 2 * x, corner.Y + 2 * y)) == radius > 6.83,
+            $"The corner at {corner} (radius {radius}) is {(radius > 6.83 ? "lit beyond its curve" : "dimmed within it")}");
+
+    private static RemoteTranscriptItem CompanionBubble(string id, string kind, string text) => new()
+    {
+        Id = id, Kind = kind, Text = text, MessageId = id,
+        IsProgress = kind == RemoteProtocol.ItemKinds.Assistant ? false : null,
+        Timestamp = DateTimeOffset.Now
+    };
+
     private static Rect ScreenRect(Visual visual, Visual layer) =>
         new Rect(visual.Bounds.Size).TransformToAABB(visual.TransformToVisual(layer)!.Value);
 
@@ -490,9 +609,11 @@ public sealed class MobileMessageActionsTests
     };
 
     private static async Task RunUiAsync(double width, Func<MobileShellViewModel, MobileShellView, Window, Task> test,
-        string language = "en", bool light = false)
+        string language = "en", bool light = false, bool rendered = false, string userText = "Original user message",
+        double height = 800)
     {
-        using var session = HeadlessMobileSession.Start();
+        // A rendered session draws with Skia, so geometry (such as the dim around a lit message) is real.
+        using var session = HeadlessMobileSession.Start(rendered ? typeof(MobileMotionRenderApp) : null);
         ExceptionDispatchInfo? failure = null;
         await session.Dispatch(async () =>
         {
@@ -509,12 +630,12 @@ public sealed class MobileMessageActionsTests
             await shell.Client.HelloAsync(server.BaseUrl, CancellationToken.None);
             shell.IsPaired = shell.IsConnected = shell.IsHostReady = true;
             shell.Chat.Reset(Guid.NewGuid(), "Message actions");
-            shell.Chat.ApplyTranscript(Transcript(shell.Chat.ChatId));
+            shell.Chat.ApplyTranscript(Transcript(shell.Chat.ChatId, userText));
             shell.IsDrawerOpen = false;
             var view = new MobileShellView { DataContext = shell };
             var window = new Window
             {
-                Width = width, Height = 800, Content = view,
+                Width = width, Height = height, Content = view,
                 RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark
             };
             try
@@ -566,15 +687,21 @@ public sealed class MobileMessageActionsTests
 
     private static void Tap(Window window, Button button)
     {
+        var point = AssertButtonHit(window, button);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Pump(window);
+    }
+
+    private static Point AssertButtonHit(Window window, Button button)
+    {
         var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
         var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
         Assert.True(ReferenceEquals(hit, button) || hit.GetVisualAncestors().Contains(button),
             $"{button.Name} at {point} ({button.Bounds}) is covered by "
             + $"{hit.GetType().Name} {(hit as Control)?.Name}; "
             + $"ancestry: {string.Join(" > ", hit.GetVisualAncestors().OfType<Control>().Select(control => control.Name ?? control.GetType().Name))}");
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Pump(window);
+        return point;
     }
 
     private sealed class RecordingSelectionPresenter : ITextSelectionPresenter

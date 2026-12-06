@@ -906,12 +906,27 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasOpenSheet))]
     private bool _isRunSettingsSheetOpen;
 
+    /// <summary>My Lumi's contact card: its face, its name, how it's doing and how it talks.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOpenSheet))]
+    private bool _isCompanionCardOpen;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenSheet))]
     private bool _isContextSheetOpen;
 
     [RelayCommand]
     private void OpenRunSettingsSheet() => IsRunSettingsSheetOpen = true;
+
+    /// <summary>The header opens what the chat is: My Lumi's contact card, or any other chat's settings.</summary>
+    [RelayCommand]
+    private void OpenChatDetails()
+    {
+        if (IsCompanion)
+            IsCompanionCardOpen = true;
+        else
+            IsRunSettingsSheetOpen = true;
+    }
 
     [RelayCommand]
     private void ClosePickerSheet() => DismissTopmostSheet();
@@ -1379,6 +1394,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsJobWakeSheetOpen ||
         (!UseSidePanels && (IsSourcesSheetOpen || IsActivitySheetOpen || IsPlanOpen)) ||
         IsRunSettingsSheetOpen ||
+        IsCompanionCardOpen ||
         IsModelSheetOpen ||
         IsContextSheetOpen ||
         IsEffortSheetOpen ||
@@ -1455,6 +1471,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (IsRunSettingsSheetOpen)
         {
             IsRunSettingsSheetOpen = false;
+            return true;
+        }
+
+        if (IsCompanionCardOpen)
+        {
+            IsCompanionCardOpen = false;
             return true;
         }
 
@@ -1582,6 +1604,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(ProgressText));
         OnPropertyChanged(nameof(IsWorking));
         OnPropertyChanged(nameof(WorkingStatusText));
+        NotifyCompanionWorkingChanged();
+        RefreshCompanionBubbles();
     }
 
     partial void OnContextCurrentTokensChanged(long value) => RaiseContextChanged();
@@ -2265,6 +2289,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             Title = title;
             IsLoading = isLoading;
             DisposeTurns();
+            // Another chat (or a new one) is laid out as usual until its transcript says it is My Lumi.
+            ExitCompanionMode();
             Turns.Clear();
             IsInteractivePickerOpen = false;
             ChatSurfaceReset?.Invoke();
@@ -2503,6 +2529,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             }
         }
 
+        ApplyCompanionMode(transcript);
         var imageChatId = transcript.ChatId;
         Func<
             string,
@@ -2539,7 +2566,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 releaseInlineImages,
                 OpenJobWake,
                 DisplayModel,
-                OpenMessageActions);
+                OpenMessageActions,
+                _companionContext);
             created.Apply(incoming);
 
             if (i < Turns.Count)
@@ -2624,12 +2652,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
             {
                 // The optimistic bubble already arrived locally; its server copy is not a new send.
                 if (!previousItemIds.Contains(item.Id)
-                    && !(hadPendingEcho && item is UserTurnItemViewModel))
+                    && !(hadPendingEcho && item is UserTurnItemViewModel or CompanionBubbleItemViewModel { IsOutgoing: true }))
                     item.RequestEntranceAnimation();
             }
         }
 
         _hasAuthoritativeTranscript = true;
+        RefreshCompanionBubbles();
         if (selectedJobWakeId is not null)
         {
             SelectedJobWake = Turns.SelectMany(turn => turn.Items)
@@ -2851,7 +2880,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
                               _awaitingVisibleActivity &&
                               ModelSwitch != RemoteModelSwitchState.Switching &&
                               !reportsWorking &&
-                              wasWorking;
+                              wasWorking &&
+                              // My Lumi can end a turn with nothing to show (a reaction, or silence), so once it has
+                              // taken the user's newest message there is no reply to wait for.
+                              (!IsCompanion || IsCompanionMessageOnItsWay());
         _idleAwaitingVisibleActivity = holdingProgress;
         if (!reportsSessionActive)
             IsSessionActive = false;
@@ -4024,8 +4056,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private static bool IsVisibleResponseActivity(RemoteTranscriptItem item)
     {
+        // My Lumi can take a message and answer with no row at all (a reaction, or nothing), so the PC marks the
+        // message it took as seen, and that is its response.
         if (item.Kind == RemoteProtocol.ItemKinds.User)
-            return false;
+            return item.IsSeen;
 
         return item.Kind is not (RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.Reasoning)
                || item.IsStreaming
@@ -4035,6 +4069,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private static bool IsVisibleResponseActivity(TranscriptItemViewModel item) => item switch
     {
         UserTurnItemViewModel => false,
+        CompanionBubbleItemViewModel bubble => bubble.IsIncoming || bubble.IsSeen,
         AssistantItemViewModel assistant => assistant.IsStreaming || assistant.Text.Length > 0,
         ReasoningItemViewModel reasoning => reasoning.IsStreaming || reasoning.Text.Length > 0,
         _ => true
@@ -4085,8 +4120,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             (messageId, images) => ReleaseInlineImages(imageChatId, messageId, images),
             OpenJobWake,
             DisplayModel,
-            OpenMessageActions);
-        var user = new UserTurnItemViewModel(new RemoteTranscriptItem
+            OpenMessageActions,
+            _companionContext);
+        var echoItem = new RemoteTranscriptItem
         {
             Id = EchoTurnId,
             RequestId = requestId,
@@ -4106,12 +4142,21 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 SendMode.StopAndSend => "Queued",
                 _ => null
             }
-        });
+        };
+        TranscriptItemViewModel user;
+        if (_companionContext is { } companion)
+            user = new CompanionBubbleItemViewModel(echoItem, companion) { IsLocalEcho = true };
+        else
+        {
+            var userTurn = new UserTurnItemViewModel(echoItem);
+            userTurn.OpenActionsCommand = new RelayCommand(() => OpenMessageActions(userTurn));
+            user = userTurn;
+        }
         user.RequestEntranceAnimation();
-        user.OpenActionsCommand = new RelayCommand(() => OpenMessageActions(user));
         turn.Items.Add(user);
 
         Turns.Add(turn);
+        RefreshCompanionBubbles();
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(CanChooseWorktree));
         return turn;

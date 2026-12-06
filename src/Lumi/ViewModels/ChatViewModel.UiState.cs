@@ -212,8 +212,7 @@ public partial class ChatViewModel
     /// True while at least one visible window (a main window's chat page or a detached chat window) is
     /// hosting this surface. Surfaces are per-chat and shared across windows, so <see cref="CurrentChat"/>
     /// alone does not mean the user is looking at that chat — orchestrated sends and background jobs run
-    /// on their own hidden surfaces. Unread bookkeeping keys off this flag so a reply that lands on a
-    /// hidden surface still marks the chat unread in the sidebar.
+    /// on their own hidden surfaces. A display host does not imply the window is active or the user is present.
     /// </summary>
     public bool IsDisplayedSurface => _displayHostCount > 0;
 
@@ -242,7 +241,7 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(IsDisplayedSurface));
     }
 
-    /// <summary>True when the user is actually looking at <paramref name="chatId"/> through this surface.</summary>
+    /// <summary>True when a window hosts this surface for <paramref name="chatId"/>.</summary>
     internal bool IsChatOnScreen(Guid chatId) => IsDisplayedSurface && CurrentChat?.Id == chatId;
 
     public bool IsWelcomeVisible => CurrentChat is null;
@@ -1329,6 +1328,8 @@ public partial class ChatViewModel
 
     partial void OnCurrentChatChanged(Chat? value)
     {
+        // The surface's builder lays out the chat it shows from now on, a new chat's first message included.
+        _transcriptBuilder.IsCompanionChat = value?.IsCompanion == true;
         CancelVoice();
         OnPropertyChanged(nameof(IsPreparingEditedResend));
         if (value is null)
@@ -1357,6 +1358,7 @@ public partial class ChatViewModel
         if (_currentChatTitleSource is not null)
             _currentChatTitleSource.PropertyChanged += OnCurrentChatPropertyChanged;
 
+        NotifyCompanionChanged();
         OnPropertyChanged(nameof(IsWelcomeVisible));
         OnPropertyChanged(nameof(IsChatVisible));
         NotifyCheckoutChanged();

@@ -72,11 +72,8 @@ internal sealed class PhoneNotificationCenter : IDisposable
     /// </summary>
     internal static readonly TimeSpan Grace = TimeSpan.FromMinutes(10);
 
-    /// <summary>With Lumi open on the phone, this much idle time at the PC counts as away.</summary>
+    /// <summary>With Lumi open on the phone, this much idle time at the PC counts as away for notifications.</summary>
     internal static readonly TimeSpan PhoneGlanceIdle = TimeSpan.FromSeconds(30);
-
-    /// <summary>Input this recent means the user is at the PC now.</summary>
-    internal static readonly TimeSpan PresentInputWindow = TimeSpan.FromSeconds(15);
 
     /// <summary>A notification nobody dealt with comes down after this long.</summary>
     internal static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
@@ -91,10 +88,6 @@ internal sealed class PhoneNotificationCenter : IDisposable
     /// the phone can offer them. Without them by then, it goes out as it is.
     /// </summary>
     internal static readonly TimeSpan SuggestionWait = TimeSpan.FromSeconds(15);
-
-    public static IReadOnlyList<int> AwayMinuteChoices { get; } = [1, 2, 5, 10];
-
-    public const int DefaultAwayMinutes = 2;
 
     private readonly DataStore _dataStore;
     private readonly MainViewModel _main;
@@ -162,11 +155,6 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
     /// <summary>Things waiting for the user to leave the PC. Exposed for tests.</summary>
     internal int WaitingCount => _items.Values.Count(static item => !item.IsDelivered);
-
-    private TimeSpan AwayAfter => TimeSpan.FromMinutes(
-        AwayMinuteChoices.Contains(_dataStore.Data.Settings.PhoneNotificationAwayMinutes)
-            ? _dataStore.Data.Settings.PhoneNotificationAwayMinutes
-            : DefaultAwayMinutes);
 
     private bool IsEnabled => _dataStore.Data.Settings.PhoneNotificationsEnabled;
 
@@ -457,10 +445,8 @@ internal sealed class PhoneNotificationCenter : IDisposable
         if (context.Age - context.IdleFor > Grace)
             return PhoneNotificationDecision.Drop;
 
-        var isAway = context.IsLocked
-                     || context.IdleFor >= context.AwayAfter
-                     || context.IsPhoneInForeground && context.IdleFor >= PhoneGlanceIdle;
-        if (isAway)
+        if (new DesktopPresenceState(context.IdleFor, context.IsLocked).IsAway(context.AwayAfter)
+            || context.IsPhoneInForeground && context.IdleFor >= PhoneGlanceIdle)
             return PhoneNotificationDecision.Deliver;
 
         // A question waits on the user even when they saw it; only answering it settles it.
@@ -491,7 +477,8 @@ internal sealed class PhoneNotificationCenter : IDisposable
         _lastEvaluatedAt = now;
 
         var idle = presence.IdleFor ?? now - _lumiLastActiveAt;
-        var isPresent = !presence.IsLocked && idle < PresentInputWindow && lumiActive;
+        var activeChatId = lumiActive && presence.HasRecentInput(idle) ? DesktopPresence.ActiveTranscriptChatId() : null;
+        var awayAfter = DesktopPresence.AwayAfter(_dataStore.Data.Settings.PhoneNotificationAwayMinutes);
         var hub = _hub();
         var phoneInForeground = hub?.HasForegroundClient() == true;
 
@@ -502,7 +489,7 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
             var chatId = item.Notification.ChatId;
             var openOnPhone = hub?.IsChatOnPhoneScreen(chatId) == true;
-            var seenHere = isPresent && IsChatOnScreen(chatId);
+            var seenHere = activeChatId == chatId;
             if (item.IsDelivered)
             {
                 if (openOnPhone
@@ -520,7 +507,7 @@ internal sealed class PhoneNotificationCenter : IDisposable
                 now - item.RaisedAt,
                 presence.IsLocked,
                 idle,
-                AwayAfter,
+                awayAfter,
                 phoneInForeground,
                 openOnPhone,
                 seenHere));
@@ -698,10 +685,6 @@ internal sealed class PhoneNotificationCenter : IDisposable
                 .OrderBy(static item => item.RaisedAt)
                 .Select(static item => item.Notification)
                 .ToArray());
-
-    private bool IsChatOnScreen(Guid chatId) =>
-        _main.ChatVM.IsChatOnScreen(chatId)
-        || _main.ChatSurfaceRegistry.SnapshotSurfaces().Any(surface => surface.IsChatOnScreen(chatId));
 
     private static bool IsAnyLumiWindowActive() =>
         Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop

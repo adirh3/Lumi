@@ -121,6 +121,7 @@ public sealed class ChatSessionStore : IDisposable
     /// and detached chat windows.
     /// </summary>
     public event Action? SurfaceFeatureManagementStateChanged;
+    internal BackgroundJobService? BackgroundJobs { get; set; }
 
     /// <summary>Raised when an approval card in any surface remembered an approval for a chat or project.</summary>
     public event Action? SurfaceApprovalsRemembered;
@@ -298,6 +299,26 @@ public sealed class ChatSessionStore : IDisposable
             action(surface);
     }
 
+    internal bool TryMoveChatToProject(Chat chat, Guid? projectId)
+    {
+        if (chat.ProjectId == projectId)
+            return true;
+        if (_surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id)))
+            return false;
+
+        chat.ProjectId = projectId;
+        _dataStore.MarkChatChanged(chat);
+        // Refresh before saving so the project and any session changes are saved together.
+        ApplyToSurfaces(surface =>
+        {
+            if (surface.CurrentChat?.Id == chat.Id)
+                surface.OnCurrentChatProjectChangedExternally();
+            else
+                surface.OnBackgroundChatProjectChanged(chat);
+        });
+        return true;
+    }
+
     public void RefreshCapabilitiesAfterConnectionChange()
     {
         if (_isDisposed)
@@ -375,7 +396,8 @@ public sealed class ChatSessionStore : IDisposable
             _capabilityCatalog)
         {
             SendWithEnter = _dataStore.Data.Settings.SendWithEnter,
-            OrchestrationService = OrchestrationService
+            OrchestrationService = OrchestrationService,
+            GetBackgroundJobService = () => BackgroundJobs
         };
         // Seed the model catalog from an already-populated surface. Surfaces acquired without a
         // MainViewModel configure callback — notably background orchestration executors resolved by

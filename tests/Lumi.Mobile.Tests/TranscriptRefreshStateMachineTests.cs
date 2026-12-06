@@ -186,6 +186,113 @@ public sealed class TranscriptRefreshStateMachineTests
         Assert.False(restored.IsConnected);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CrashRecoveryStartsOnTheListAndKeepsTheSkippedChatsDraft(bool reopenBeforeChoosing)
+    {
+        var failed = Guid.NewGuid();
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, false, failed, "Not sent", new(120, true, 280)));
+        if (reopenBeforeChoosing)
+        {
+            store.Load().IsSidebarCollapsed = true;
+            await using var recovering = new MobileShellViewModel(store: store, post: action => action())
+                { RecoverToChatList = true };
+            recovering.ShowStartupSurface();
+            Assert.True(recovering.IsDrawerOpen);
+            Assert.False(recovering.IsSidebarCollapsed);
+            Assert.True(store.Load().IsSidebarCollapsed);
+            Assert.Equal(Guid.Empty, recovering.Chat.ChatId);
+            Assert.Empty(recovering.Chat.PromptText);
+        }
+
+        var handler = new ControlledRemoteHandler
+        {
+            TranscriptResponder = (request, _) => Task.FromResult(
+                Transcript(request.ChatId, "Selected chat", 1, 0, 2, 2, ["selected"]))
+        };
+        var client = new LumiRemoteClient("stored-device", "Browser", handler,
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        await using var reopened = new MobileShellViewModel(client, store: store, post: action => action())
+            { RecoverToChatList = !reopenBeforeChoosing };
+        reopened.ShowStartupSurface();
+        await reopened.StartAsync();
+        await handler.NextEventRequestAsync();
+        var snapshot = Snapshot(failed, "The PC is still on the failed chat");
+        snapshot.Settings.UserName = "Snapshot applied";
+        var applied = WaitForPropertyAsync(reopened, nameof(reopened.UserName), () => reopened.UserName == "Snapshot applied");
+        handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Snapshot, snapshot));
+        await applied;
+        Assert.Equal(Guid.Empty, reopened.Chat.ChatId);
+        Assert.Equal(0, handler.TranscriptRequestCount);
+
+        reopened.ChatList.OpenChatCommand.Execute(new ChatListItemViewModel(new RemoteChat { Id = failed, Title = "Chosen" }));
+        var request = await handler.NextTranscriptRequestAsync();
+        Assert.Equal(failed, request.ChatId);
+        Assert.Null(request.BeforeMessageIndex);
+        Assert.Equal("Not sent", reopened.Chat.PromptText);
+    }
+
+    [Fact]
+    public async Task DeletingASkippedChatAlsoRemovesItsSavedRecoveryDraft()
+    {
+        var deleted = Guid.NewGuid();
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, true, Guid.Empty, "", null, RecoveryDrafts: new() { [deleted] = "Private draft" }));
+        var handler = new ControlledRemoteHandler();
+        var client = new LumiRemoteClient("stored-device", "Browser", handler,
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        await using var shell = new MobileShellViewModel(client, store: store, post: action => action());
+        shell.ShowStartupSurface();
+        await shell.StartAsync();
+        await handler.NextEventRequestAsync();
+        var listed = WaitForPropertyAsync(shell.ChatList, nameof(ChatListViewModel.IsEmpty), () => !shell.ChatList.IsEmpty);
+        handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Snapshot, Snapshot(deleted, "Skipped")));
+        await listed;
+        var removed = WaitForPropertyAsync(shell.ChatList, nameof(ChatListViewModel.IsEmpty), () => shell.ChatList.IsEmpty);
+        handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Chats, new RemoteChatPage { RemovedChatIds = [deleted] }));
+        await removed;
+        await shell.NotifyApplicationDeactivatedAsync();
+        Assert.Null(store.LoadResume("test-token")!.RecoveryDrafts);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task RecoveredNewChatDraftBelongsToNewChatUntilTheUserReturns(bool visitExistingChat, bool closeList)
+    {
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, false, Guid.Empty, "Unsent first message", null));
+        static LumiRemoteClient Client() => new("stored-device", "Browser", new ControlledRemoteHandler(),
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        await using (var recovering = new MobileShellViewModel(Client(), store: store, post: action => action())
+                     { RecoverToChatList = true })
+        {
+            recovering.ShowStartupSurface();
+            if (visitExistingChat)
+            {
+                var other = new RemoteChat { Id = Guid.NewGuid(), Title = "Other" };
+                recovering.ChatList.OpenChatCommand.Execute(new ChatListItemViewModel(other));
+                Assert.Empty(recovering.Chat.PromptText);
+                // A crash can happen as soon as the first transcript arrives, before the draft timer.
+                Assert.Equal(other.Id, store.LoadResume("test-token")!.ChatId);
+            }
+        }
+
+        await using var reopened = new MobileShellViewModel(Client(), store: store, post: action => action());
+        reopened.ShowStartupSurface();
+        if (closeList)
+            reopened.IsDrawerOpen = false;
+        else
+            reopened.ChatList.NewChatCommand.Execute(null);
+        Assert.Equal("Unsent first message", reopened.Chat.PromptText);
+        reopened.Chat.PromptText = "";
+        reopened.ChatList.NewChatCommand.Execute(null);
+        Assert.Empty(reopened.Chat.PromptText);
+    }
+
     private sealed class ResumeStore(MobileResumeState? initialState = null) : IMobileSettingsStore, IMobileResumeStore
     {
         private readonly MobileConnectionSettings _settings = new()
@@ -1249,6 +1356,8 @@ public sealed class TranscriptRefreshStateMachineTests
         {
             RemoteSnapshot snapshot =>
                 JsonSerializer.Serialize(WithScopedEvents(snapshot), RemoteJsonContext.Default.RemoteSnapshot),
+            RemoteChatPage chats =>
+                JsonSerializer.Serialize(chats, RemoteJsonContext.Default.RemoteChatPage),
             RemoteChatStatus status =>
                 JsonSerializer.Serialize(status, RemoteJsonContext.Default.RemoteChatStatus),
             RemoteStreamDelta delta =>

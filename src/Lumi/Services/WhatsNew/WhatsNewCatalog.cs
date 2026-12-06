@@ -88,6 +88,25 @@ public static class WhatsNewCatalog
 {
     public static IReadOnlyList<WhatsNewRelease> Releases { get; } =
     [
+        new("1.1.0",
+        [
+            new(nameof(StrataIcons.Phone), nameof(Loc.WhatsNew_MobileResume_Title), nameof(Loc.WhatsNew_MobileResume_Body))
+            {
+                IsSpotlight = true,
+                EyebrowKey = nameof(Loc.WhatsNew_MobileLaunchpad_Eyebrow),
+                ActionKey = nameof(Loc.WhatsNew_Phone_Connect),
+                Destination = WhatsNewDestination.PhoneSettings,
+                Points =
+                [
+                    new(nameof(StrataIcons.Queue), nameof(Loc.WhatsNew_MobileResume_Queue)),
+                    new(nameof(StrataIcons.Sliders), nameof(Loc.WhatsNew_MobileResume_Model)),
+                ],
+            },
+            new(nameof(StrataIcons.Wand), nameof(Loc.WhatsNew_Strategies_Title), nameof(Loc.WhatsNew_Strategies_Body)),
+            new(nameof(StrataIcons.Bell), nameof(Loc.WhatsNew_ChatStates_Title), nameof(Loc.WhatsNew_ChatStates_Body)),
+            new(nameof(StrataIcons.Image), nameof(Loc.WhatsNew_Galleries_Title), nameof(Loc.WhatsNew_Galleries_Body)),
+            new(nameof(StrataIcons.Sliders), nameof(Loc.WhatsNew_CopilotUsage_Title), nameof(Loc.WhatsNew_CopilotUsage_Body)),
+        ]),
         new("1.0.3",
         [
             new(nameof(StrataIcons.Phone), nameof(Loc.WhatsNew_MobileLaunchpad_Title), nameof(Loc.WhatsNew_MobileLaunchpad_Body))

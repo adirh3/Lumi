@@ -1474,6 +1474,19 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
+    <!-- My Lumi's identity pill: a face, a name and what it is doing now, like the chat's title pill. -->
+    <Style Selector="#ChatHeaderLayer Button.header-pill.companion-identity">
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="5,0,14,0" />
+    </Style>
+    <Style Selector="#ChatHeaderLayer TextBlock.companion-status">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#ChatHeaderLayer TextBlock.companion-status.active">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+
     <!-- Split pills: one piece of glass holding two buttons, lit one at a time like the tools. The title
          pill holds the chat and how full its context window is; the git pill holds the checkout and what
          changed. Each half opens its own card. -->
@@ -3715,6 +3728,129 @@
       <Setter Property="Opacity" Value="0.38" />
     </Style>
 
+    <!-- ── My Lumi ─────────────────────────────────────────────────────
+         Bubbles a side sends in a row tuck together (the transcript spaces items 8 apart); a change of
+         side leaves room to breathe. After a pause the time sits centred over the next message, and a
+         wake is a quiet centred line between them. -->
+    <!-- Each message is a turn of its own, and a turn clips to its bounds by default: in My Lumi it doesn't,
+         so a bubble tucked up to the one before keeps its rounded top and its reactions can float over it. -->
+    <Style Selector="#Transcript.companion vm|TranscriptTurnControl">
+      <Setter Property="ClipToBounds" Value="False" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatBubble.companion">
+      <Setter Property="Margin" Value="0,4,0,0" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatBubble.companion:continuation">
+      <Setter Property="Margin" Value="0,-5,0,0" />
+    </Style>
+    <Style Selector="#Transcript TextBlock.companion-time">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,14,0,4" />
+    </Style>
+    <Style Selector="#Transcript Button.companion-event">
+      <Setter Property="Padding" Value="11,4" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Margin" Value="0,6" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript Button.companion-event:disabled">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="#Transcript Button.companion-event:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript Button.companion-event:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+    </Style>
+
+    <!-- A chat My Lumi started: a bubble of Lumi's that opens the chat, lit like a link under the pointer. -->
+    <Style Selector="#Transcript sc|StrataChatBubble.chat-card /template/ Border#PART_Bubble">
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatBubble.chat-card:pointerover /template/ Border#PART_Bubble">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#Transcript Button.companion-chat-card">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Background="Transparent"
+                            Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript Border.companion-chat-card-icon">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+    </Style>
+    <Style Selector="#Transcript Border.companion-chat-card-icon sc|StrataLineIcon">
+      <Setter Property="Width" Value="17" />
+      <Setter Property="Height" Value="17" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#Transcript TextBlock.companion-chat-card-title">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="#Transcript TextBlock.companion-chat-card-state">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="#Transcript Border.companion-chat-card-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#Transcript Border.companion-chat-card-dot.working">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.1" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+    <Style Selector="#Transcript Border.companion-chat-card-dot.needs-you">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataLineIcon.companion-chat-card-chevron">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Margin" Value="0,0,4,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
     <!-- ── Reply to ────────────────────────────────────────────────────
          A sent reply quotes its source inside the user bubble; the composer shows the pending quote. -->
     <Style Selector="#Transcript Button.reply-quote">
@@ -4763,12 +4899,120 @@
       </sc:StrataApprovalCard>
     </DataTemplate>
 
+    <!-- ── My Lumi: chat bubbles ─────────────────────── -->
+    <DataTemplate DataType="vm:CompanionBubbleItem">
+      <StackPanel>
+        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <sc:StrataChatBubble x:Name="CompanionBubble"
+                             Classes="companion"
+                             IsOutgoing="{Binding IsOutgoing}"
+                             IsContinuation="{Binding IsContinuation}"
+                             IsMedia="{Binding IsMedia}"
+                             Timestamp="{Binding Timestamp}"
+                             Receipt="{Binding Receipt}"
+                             Delivery="{Binding Delivery}"
+                             Reaction="{Binding Reaction}"
+                             QuoteAuthor="{Binding QuoteAuthor}"
+                             QuoteText="{Binding QuoteText}"
+                             ReactCommand="{Binding ReactCommand}"
+                             ReplyCommand="{Binding ReplyCommand}"
+                             EditCommand="{Binding EditCommand}"
+                             CopyCommand="{Binding CopyCommand}"
+                             ReactLabel="{loc:Str MyLumi_React}"
+                             ReplyLabel="{loc:Str MyLumi_Reply}"
+                             EditLabel="{loc:Str MyLumi_Edit}"
+                             CopyLabel="{loc:Str MyLumi_Copy}"
+                             PlaysEntrance="{Binding PlaysEntrance}"
+                             BubbleMaxWidth="560">
+          <StackPanel Spacing="6">
+            <ItemsControl ItemsSource="{Binding Attachments}"
+                          IsVisible="{Binding HasAttachments}"
+                          ItemTemplate="{StaticResource SharedFileAttachmentTemplate}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <lc:TranscriptTextContent Text="{Binding Text}" IsVisible="{Binding HasText}" />
+          </StackPanel>
+        </sc:StrataChatBubble>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- ── My Lumi: a chat it started or handed work to, live — its title, how it stands, and a way in ── -->
+    <DataTemplate DataType="vm:CompanionChatCardItem">
+      <StackPanel>
+        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <sc:StrataChatBubble x:Name="CompanionChatCard"
+                             Classes="companion chat-card"
+                             IsContinuation="{Binding IsContinuation}"
+                             ShowsActions="False"
+                             BubbleMaxWidth="380">
+          <Button x:Name="CompanionChatCardButton"
+                  Classes="companion-chat-card"
+                  Command="{Binding OpenCommand}"
+                  IsEnabled="{Binding CanOpen}"
+                  AutomationProperties.Name="{Binding FallbackTitle}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
+              <Border Classes="companion-chat-card-icon">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chat}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Classes="companion-chat-card-title"
+                           Text="{Binding LinkedChat.Title}"
+                           IsVisible="{Binding LinkedChat, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <TextBlock Classes="companion-chat-card-title"
+                           Text="{Binding FallbackTitle}"
+                           IsVisible="{Binding LinkedChat, Converter={x:Static ObjectConverters.IsNull}}" />
+                <StackPanel Orientation="Horizontal" Spacing="6"
+                            IsVisible="{Binding LinkedChat, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <Border Classes="companion-chat-card-dot"
+                          Classes.working="{Binding LinkedChat.ListShowsWorking}"
+                          Classes.needs-you="{Binding LinkedChat.ListShowsNeedsYouNow}" />
+                  <TextBlock Classes="companion-chat-card-state"
+                             Text="{Binding LinkedChat.ListState, Converter={x:Static conv:CompanionChatStateConverter.Instance}}" />
+                </StackPanel>
+              </StackPanel>
+              <sc:StrataLineIcon Grid.Column="2" Classes="companion-chat-card-chevron"
+                                 Data="{x:Static sc:StrataIcons.ChevronRight}" />
+            </Grid>
+          </Button>
+        </sc:StrataChatBubble>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- ── My Lumi: what woke it without the user typing (a reminder it set, a chat it started) ── -->
+    <DataTemplate DataType="vm:CompanionEventItem">
+      <StackPanel>
+        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <Button x:Name="CompanionEventPill"
+                Classes="companion-event"
+                HorizontalAlignment="Center"
+                Command="{Binding OpenCommand}"
+                IsEnabled="{Binding CanOpen}"
+                AutomationProperties.Name="{Binding Text}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2"
+                               VerticalAlignment="Center"
+                               Data="{x:Static sc:StrataIcons.Clock}"
+                               IsVisible="{Binding !IsChatEvent}" />
+            <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2"
+                               VerticalAlignment="Center"
+                               Data="{x:Static sc:StrataIcons.Chat}"
+                               IsVisible="{Binding IsChatEvent}" />
+            <TextBlock Text="{Binding Text}" FontSize="11.5" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </DataTemplate>
+
     <!-- ── Typing indicator ─────────────────────────── -->
     <DataTemplate DataType="vm:TypingIndicatorItem">
       <!-- The indicator gets only the width the action leaves, so a long label still trims. -->
       <Grid ColumnDefinitions="*,Auto" HorizontalAlignment="Left">
         <sc:StrataTypingIndicator Label="{Binding Label}"
                                   IsActive="{Binding IsActive}"
+                                  Classes.bubble="{Binding IsBubble}"
                                   VerticalAlignment="Top" />
         <!-- An action offered while Lumi waits, such as sending without a connector sign-in.
              A compact Strata button shaped and offset like the indicator pill, so the row keeps its height. -->
@@ -5060,7 +5304,85 @@
               </Border>
             </Panel>
 
-            <DockPanel x:Name="ChatHeaderBar" Height="36" Margin="12,10,12,10" LastChildFill="False">
+            <!-- My Lumi's header is a person's: their face, their name, and what they are doing now. -->
+            <DockPanel x:Name="CompanionHeaderBar" Height="36" Margin="12,10,12,10" LastChildFill="False"
+                       IsVisible="{Binding IsCompanionChat}">
+              <Panel DockPanel.Dock="Right">
+                <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
+                <Button x:Name="CompanionMenuButton"
+                        Theme="{StaticResource StrataGlassButton}"
+                        Classes="header-pill"
+                        Width="36" Height="36" Padding="0"
+                        HorizontalContentAlignment="Center"
+                        ToolTip.Tip="{loc:Str MyLumi_MenuTooltip}"
+                        ToolTip.Placement="Bottom"
+                        ToolTip.VerticalOffset="6"
+                        AutomationProperties.Name="{loc:Str MyLumi_MenuTooltip}">
+                  <PathIcon Width="14" Height="14" Data="M6 12a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Zm7.6 0a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Zm7.6 0a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Z" />
+                  <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight"
+                                VerticalOffset="-4"
+                                FlyoutPresenterTheme="{StaticResource ChatTitleMenuPresenter}"
+                                ItemContainerTheme="{StaticResource ChatTitleMenuItem}">
+                      <MenuItem x:Name="CompanionEditProfileItem" Header="{loc:Str MyLumi_MenuEditProfile}"
+                                Command="{Binding EditCompanionProfileCommand}">
+                        <MenuItem.Icon>
+                          <PathIcon Data="{DynamicResource Icon.Rename}" Width="15" Height="15" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem x:Name="CompanionSettingsItem" Header="{loc:Str MyLumi_MenuSettings}"
+                                Command="{Binding OpenCompanionSettingsCommand}">
+                        <MenuItem.Icon>
+                          <PathIcon Data="{DynamicResource Icon.Gear}" Width="15" Height="15" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <Separator Margin="6" Background="{StaticResource ChatHeader.MenuDivider}"
+                                 IsVisible="{Binding IsCompanionStatusActive}" />
+                      <MenuItem x:Name="CompanionStopItem" Header="{loc:Str MyLumi_MenuStop}"
+                                Command="{Binding StopGenerationCommand}"
+                                IsVisible="{Binding IsCompanionStatusActive}">
+                        <MenuItem.Icon>
+                          <PathIcon Data="M7 7h10v10H7z" Width="12" Height="12" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                    </MenuFlyout>
+                  </Button.Flyout>
+                </Button>
+              </Panel>
+
+              <Panel DockPanel.Dock="Left">
+                <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
+                <Button x:Name="CompanionIdentityButton"
+                        Theme="{StaticResource StrataGlassButton}"
+                        Classes="header-pill companion-identity"
+                        Command="{Binding EditCompanionProfileCommand}"
+                        ToolTip.Tip="{loc:Str MyLumi_MenuEditProfile}"
+                        ToolTip.Placement="Bottom"
+                        ToolTip.VerticalOffset="6"
+                        AutomationProperties.Name="{Binding CompanionProfile.DisplayName}"
+                        AutomationProperties.HelpText="{Binding CompanionStatusText}">
+                  <StackPanel Orientation="Horizontal" Spacing="9">
+                    <lc:CompanionAvatarView Width="26" Height="26" VerticalAlignment="Center"
+                                             Presence="{Binding CompanionPresence}" />
+                    <TextBlock x:Name="CompanionNameText"
+                               Text="{Binding CompanionProfile.DisplayName}"
+                               FontSize="13.5" FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               MaxWidth="200" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource Brush.TextPrimary}" />
+                    <TextBlock x:Name="CompanionStatusLine"
+                               Classes="companion-status"
+                               Classes.active="{Binding IsCompanionStatusActive}"
+                               Text="{Binding CompanionStatusText}"
+                               VerticalAlignment="Center"
+                               FontSize="12" />
+                  </StackPanel>
+                </Button>
+              </Panel>
+            </DockPanel>
+
+            <DockPanel x:Name="ChatHeaderBar" Height="36" Margin="12,10,12,10" LastChildFill="False"
+                       IsVisible="{Binding !IsCompanionChat}">
               <!-- Right: what still runs, where the chat works, then its tools. Docked first so they keep
                    their room. -->
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0">
@@ -5751,6 +6073,7 @@
                     IsHitTestVisible="False" />
             <vm:TranscriptItemsControl x:Name="Transcript"
                           HorizontalAlignment="Stretch"
+                          Classes.companion="{Binding IsCompanionChat}"
                           ItemsSource="{Binding MountedTranscriptTurns}">
               <vm:TranscriptItemsControl.ItemTemplate>
                 <DataTemplate DataType="vm:TranscriptTurn">
@@ -6585,15 +6908,16 @@
       <sc:StrataChatComposer x:Name="Composer"
                              Classes="glass"
                              TextOptions.TextRenderingMode="Antialias"
+                             IsMessaging="{Binding IsCompanionChat}"
                              Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
                              Classes.preparing-resend="{Binding IsPreparingEditedResend}"
                              Classes.frosted="{Binding #ChatShell.IsContentUnderComposer}"
                              Placeholder="{Binding ComposerPlaceholder}"
                              PromptText="{Binding PromptText, Mode=TwoWay}"
                              IsBusy="{Binding IsComposerBusy}"
-                             IsEditing="{Binding IsEditingMessage}"
+                             IsEditing="{Binding IsComposerEditing}"
                              CancelEditCommand="{Binding CancelComposerEditCommand}"
-                             EditingSubmitLabel="{loc:Str Chat_EditSubmit}"
+                             EditingSubmitLabel="{Binding ComposerEditSubmitLabel}"
                              McpToolTip="{Binding ConnectorsButtonToolTip}"
                              McpHeader="{loc:Str Chat_ConnectorsHeader}"
                              McpErrorActionCommand="{Binding FixMcpConnectorCommand}"
@@ -7061,6 +7385,45 @@
         </sc:StrataChatComposer.SelectedModelTemplate>
         <sc:StrataChatComposer.AttachmentContent>
           <StackPanel>
+            <!-- My Lumi: the message being edited. Sending puts the new words in its bubble. -->
+            <Border x:Name="CompanionEditCard"
+                    Classes="composer-reply"
+                    IsVisible="{Binding IsCompanionEditing}"
+                    Margin="4,2,4,6">
+              <Grid ColumnDefinitions="3,*,Auto">
+                <Border Classes="composer-reply-bar" />
+                <StackPanel Grid.Column="1" Spacing="2" Margin="10,6,8,6">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.AccentDefault}"
+                                       Data="{x:Static sc:StrataIcons.Pencil}" />
+                    <TextBlock Text="{loc:Str MyLumi_EditingTitle}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.AccentDefault}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding CompanionEditingPreview}"
+                             FontSize="12.5"
+                             LineHeight="17"
+                             MaxLines="2"
+                             TextWrapping="Wrap"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+                <Button Grid.Column="2"
+                        x:Name="CancelCompanionEditButton"
+                        Classes="subtle composer-reply-close"
+                        Command="{Binding CancelCompanionEditCommand}"
+                        ToolTip.Tip="{loc:Str MyLumi_CancelEdit}"
+                        AutomationProperties.Name="{loc:Str MyLumi_CancelEdit}">
+                  <PathIcon Width="9" Height="9"
+                            Foreground="{DynamicResource Brush.TextTertiary}"
+                            Data="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+                </Button>
+              </Grid>
+            </Border>
             <!-- Reply card: the quote the next message replies to. Click to revisit it; Esc or × dismisses. -->
             <Border x:Name="ComposerReplyCard"
                     Classes="composer-reply"

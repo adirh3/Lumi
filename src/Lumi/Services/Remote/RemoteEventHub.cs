@@ -718,6 +718,11 @@ internal sealed class RemoteEventHub : IDisposable
             && hasChatSubscriber
             && chatId is { } streamingChatId)
         {
+            // My Lumi shows nothing while words stream (its phone shows Lumi typing), and its bubbles arrive
+            // with the transcript once each message is whole.
+            if (observer.Surface.CurrentChat?.IsCompanion == true)
+                return;
+
             var isReasoning = message.Message.Role == "reasoning";
             if (isReasoning && !_dataStore.Data.Settings.ShowReasoning)
                 return;

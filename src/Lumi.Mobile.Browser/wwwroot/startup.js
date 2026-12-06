@@ -23,4 +23,18 @@ if (worker) {
     window.addEventListener('lumi-pwa-main', () => clearTimeout(timer), { once: true });
 }
 
-void import(new URL('./main.js', location.href)).catch(failure);
+async function start() {
+    if (location.protocol === 'https:' && location.hostname.endsWith('.devtunnels.ms')) {
+        try {
+            const { prepareTunnelLaunch } = await import('/app/tunnelReconnect.js');
+            if (await prepareTunnelLaunch() === 'navigating')
+                return;
+        } catch (error) {
+            // An unavailable credential store must not keep the existing connection/recovery UI from opening.
+            console.warn('[Lumi PWA] Could not prepare private tunnel reconnect.', error.name);
+        }
+    }
+    await import(new URL('./main.js', location.href));
+}
+
+start().catch(failure);

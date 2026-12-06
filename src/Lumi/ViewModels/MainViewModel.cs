@@ -448,6 +448,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public LibraryViewModel LibraryVM { get; }
     public SettingsViewModel SettingsVM { get; }
 
+    /// <summary>My Lumi: the companion's row above the chat list, its setup, and turning it on or off.</summary>
+    public MyLumiViewModel MyLumi { get; }
+
     /// <summary>The welcome. Each replay from Settings swaps in a fresh one.</summary>
     public OnboardingViewModel OnboardingVM
     {
@@ -540,6 +543,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _backgroundJobService = backgroundJobService;
         }
         _ownsBackgroundJobService = backgroundJobService is null;
+        _chatSessionStore.BackgroundJobs = _backgroundJobService;
         JobsVM = new BackgroundJobsViewModel(dataStore, _backgroundJobService);
         ChatTagsVM = new ChatTagsViewModel(dataStore);
         SkillsVM = new SkillsViewModel(dataStore);
@@ -577,6 +581,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             async chatId => await OpenChatByIdAsync(chatId));
         SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore);
         SettingsVM.LoginVM = LoginVM;
+        MyLumi = new MyLumiViewModel(
+            dataStore,
+            OpenChatByIdAsync,
+            () => ChatVM,
+            action => _chatSessionStore.ApplyToSurfaces(action),
+            RefreshChatList,
+            () => OpenNewChat(restoreDraftProject: false),
+            () => _backgroundJobService.Reschedule());
+        SettingsVM.MyLumi = MyLumi;
         // Available even when already onboarded, for the --onboarding flag; someone who has been
         // through it before can leave it early.
         _onboardingVM = CreateOnboardingViewModel(isReplay: settings.IsOnboarded);
@@ -601,6 +614,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             if (args.PropertyName is nameof(SettingsViewModel.SelectedPageIndex) or nameof(SettingsViewModel.IsSearching))
                 SyncSettingsPageWithNav();
+
+            // My Lumi talks on the default model until one is chosen for it.
+            if (args.PropertyName == nameof(SettingsViewModel.PreferredModel))
+            {
+                SettingsVM.NotifyMyLumiModelChanged();
+                MyLumi.ApplyModel();
+            }
 
             if (args.PropertyName == nameof(SettingsViewModel.IsDarkTheme))
                 IsDarkTheme = SettingsVM.IsDarkTheme;
@@ -675,6 +695,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RefreshFeatureManagementUi(refreshJobs: false);
         };
         JobsVM.OpenChatRequested += jobChatId => _ = OpenChatByIdAsync(jobChatId);
+        JobsVM.OpenBrowserRequested += OpenJobTargetInBrowserAsync;
         _backgroundJobService.JobsChanged += OnBackgroundJobServiceJobsChanged;
         _copilotService.ModelCatalogChanged += OnModelCatalogChanged;
 
@@ -891,6 +912,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         chatVm.SkillsPageRequested += ShowSkillsPage;
         chatVm.ManageApprovalsRequested += ShowPermissionsPage;
         chatVm.ManageSandboxRequested += ShowProjectSandbox;
+        chatVm.CompanionProfileEditRequested += OnCompanionProfileEditRequested;
+        chatVm.CompanionSettingsRequested += ShowMyLumiSettings;
     }
 
     private void DetachChatViewModel(ChatViewModel chatVm)
@@ -914,6 +937,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         chatVm.SkillsPageRequested -= ShowSkillsPage;
         chatVm.ManageApprovalsRequested -= ShowPermissionsPage;
         chatVm.ManageSandboxRequested -= ShowProjectSandbox;
+        chatVm.CompanionProfileEditRequested -= OnCompanionProfileEditRequested;
+        chatVm.CompanionSettingsRequested -= ShowMyLumiSettings;
+    }
+
+    private void OnCompanionProfileEditRequested() => MyLumi.EditProfileCommand.Execute(null);
+
+    /// <summary>My Lumi's settings: its group on Settings → Profile.</summary>
+    public void ShowMyLumiSettings()
+    {
+        SelectedNavIndex = 7;
+        SettingsVM.ShowSetting(0, "MyLumiGroup");
     }
 
     /// <summary>The approval picker's "Sandbox settings": the chat's project, at its sandbox.</summary>
@@ -1210,6 +1244,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         LibraryVM.MarkDirty();
         if (!_dataStore.Data.Chats.Any(chat => chat.Id == chatId))
             RefreshChatList();
+        else if (MyLumi?.Chat?.Id == chatId)
+            MyLumi.Refresh();
     }
 
     private void OnDataStoreChatsContentReset() => LibraryVM.MarkDirty();
@@ -1252,6 +1288,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _chatSurfaceRegistry.Dispose();
         ChatTagsVM.Dispose();
         SettingsVM.Dispose();
+        MyLumi?.Dispose();
         _ = _settingsBrowserService.DisposeAsync();
     }
 
@@ -1776,9 +1813,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Fired when the orchestration service creates a managed chat or a managed run starts/finishes.
-    /// Refreshes the sidebar chat list, wires running-state subscriptions for any new chats, and
-    /// recomputes project running indicators so orchestrated work is visible in the UI.
+    /// Refreshes sidebar rows and project state after managed chat changes without resetting pagination.
     /// </summary>
     private void OnOrchestrationChatsChanged()
     {
@@ -1786,8 +1821,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_isDisposed)
                 return;
-            SubscribeChatRunningState();
-            RefreshChatList();
+            RefreshLoadedChatList();
             ProjectsVM.RefreshSelectedProjectChats();
             RefreshProjectRunningState();
         });
@@ -1836,8 +1870,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void RefreshChatList()
     {
-        SubscribeChatRunningState();
         _chatLoadLimit = ChatPageSize;
+        RefreshLoadedChatList();
+    }
+
+    private void RefreshLoadedChatList()
+    {
+        SubscribeChatRunningState();
         RebuildChatGroups();
         RefreshUnreadState();
     }
@@ -1851,7 +1890,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void RebuildChatGroups()
     {
-        var chats = _dataStore.Data.Chats.AsEnumerable();
+        MyLumi?.Refresh();
+        var chats = _dataStore.Data.Chats.Where(static chat => !chat.IsCompanion);
 
         // Filter by project
         if (SelectedProjectFilter.HasValue)
@@ -2043,10 +2083,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             return await LoadChatAndShowAsync(chat);
         }
+
         catch (OperationCanceledException)
         {
             return false;
         }
+    }
+
+    private async Task OpenJobTargetInBrowserAsync(Guid chatId, string url)
+    {
+        if (!await OpenChatByIdAsync(chatId) || !_chatSurfaceRegistry.TryGetOwner(chatId, out var surface))
+            throw new InvalidOperationException(Loc.Get("Jobs_LinkedChatMissing"));
+
+        var browser = surface.GetOrCreateBrowserService(chatId);
+        surface.HasUsedBrowser = true;
+        surface.RequestShowBrowser();
+        await browser.ManageTabsAsync("new", url: url);
     }
 
     private async Task<bool> ApplyChatNavigationEntryAsync(ChatNavigationState entry)
@@ -2686,54 +2738,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void AssignChatToProject(object? parameter)
     {
-        // parameter is a two-element array: [Chat, Project]
         if (parameter is object[] args && args.Length == 2 && args[0] is Chat chat && args[1] is Project project)
-        {
-            if (chat.ProjectId == project.Id)
-                return;
-            if (IsChatProjectMutationReserved(chat.Id))
-                return;
-
-            chat.ProjectId = project.Id;
-            _dataStore.MarkChatChanged(chat);
-            // Refresh the live surface (which may null CopilotSessionId) BEFORE kicking off the save,
-            // so the persisted index snapshot captures a consistent {ProjectId, CopilotSessionId} pair.
-            NotifyProjectChangedForOpenSurfaces(chat);
-            _ = _dataStore.SaveAsync();
-            RefreshChatList();
-        }
+            MoveChatToProject(chat, project.Id);
     }
 
     [RelayCommand]
     private void RemoveChatFromProject(Chat? chat)
     {
-        if (chat is null || chat.ProjectId is null) return;
-        if (IsChatProjectMutationReserved(chat.Id)) return;
-        chat.ProjectId = null;
-        _dataStore.MarkChatChanged(chat);
-        NotifyProjectChangedForOpenSurfaces(chat);
-        _ = _dataStore.SaveAsync();
-        RefreshChatList();
+        if (chat is not null)
+            MoveChatToProject(chat, null);
     }
 
-    private bool IsChatProjectMutationReserved(Guid chatId) =>
-        IsChatFirstTurnReserved(chatId);
-
-    /// <summary>
-    /// When a chat is moved between projects from the sidebar, any chat surface currently showing
-    /// that chat must resync its live project context (composer chip, system prompt/session,
-    /// working directory) — otherwise the open chat keeps the stale project until it's reopened.
-    /// A surface still running it in the background brings its session along too.
-    /// </summary>
-    private void NotifyProjectChangedForOpenSurfaces(Chat chat)
+    private void MoveChatToProject(Chat chat, Guid? projectId)
     {
-        _chatSessionStore.ApplyToSurfaces(surface =>
-        {
-            if (surface.CurrentChat is { } current && current.Id == chat.Id)
-                surface.OnCurrentChatProjectChangedExternally();
-            else
-                surface.OnBackgroundChatProjectChanged(chat);
-        });
+        if (chat.ProjectId == projectId || !_chatSessionStore.TryMoveChatToProject(chat, projectId))
+            return;
+
+        _ = _dataStore.SaveAsync();
+        RefreshChatList();
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -3009,6 +3031,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnActiveChatIdChanged(Guid? value)
     {
+        MyLumi?.NoteActiveChat(value);
         if (SelectedNavIndex == 0)
             QueueNavigationRecord();
     }

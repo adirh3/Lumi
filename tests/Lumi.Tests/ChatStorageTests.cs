@@ -4,6 +4,7 @@ using System.Text.Json;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.EmbeddedApps;
+using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Xunit;
@@ -1783,6 +1784,88 @@ public sealed class ChatStorageTests : IDisposable
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference[] WeakReferencesToFirstExchange(ChatViewModel vm, Chat chat)
         => [new(chat.Messages[0]), new(chat.Messages[1]), new(vm.Messages[0]), new(vm.Messages[1]), new(vm.TranscriptTurns[0]), new(vm.TranscriptTurns[1])];
+
+    [Fact]
+    public async Task TailRoll_ReachesMyLumi_WhoseCuesShowNothingAndWhoseMessagesAreTurnsOfTheirOwn()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var chat = CreateChat(dataStore, exchanges: 5, toolsPerExchange: 90);
+            chat.IsCompanion = true;
+            // My Lumi's conversation opens with a cue the user never typed: it has no turn of its own.
+            var start = chat.Messages[0].Timestamp;
+            chat.Messages.InsertRange(0, [
+                new ChatMessage { Role = "user", Author = CompanionText.EventAuthor, Content = "say hi", Timestamp = start.AddSeconds(-2) },
+                new ChatMessage { Role = "assistant", Content = "Hi! 👋", Timestamp = start.AddSeconds(-1) }]);
+            using var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
+            await vm.LoadChatAsync(chat);
+            var turns = vm.TranscriptTurns.ToList();
+
+            await vm.RollTailIntoHistoryAsync(chat);
+
+            // The same bubbles stay on screen, now the history's; the tail is the newest exchange.
+            Assert.Equal(turns, vm.TranscriptTurns);
+            Assert.Equal(5, vm.TranscriptHistory.Segments.Count);
+            Assert.Equal("question 4", chat.Messages[0].Content);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SwitchingBetweenMyLumiAndAnotherChat_LaysEachOutAsItsOwn()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var myLumi = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 0);
+            myLumi.IsCompanion = true;
+            var other = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 0);
+            await dataStore.SaveChatAsync(myLumi);
+            await dataStore.SaveChatAsync(other);
+            CloseStores();
+
+            var reopened = OpenDataStore(out _);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            foreach (var companion in new[] { true, false, true })
+            {
+                await vm.LoadChatAsync(reopened.Data.Chats.Single(chat => chat.IsCompanion == companion));
+                var older = (await vm.TranscriptHistory.EnsureHydratedAsync(vm.TranscriptHistory.Segments[0]))!;
+                var tail = vm.TranscriptTurns.Where(static turn => turn.HistorySegment is null);
+                var items = older.Concat(tail).SelectMany(static turn => turn.Items).ToList();
+
+                // My Lumi's are bubbles, older exchanges' too; the other chat's are turns.
+                Assert.NotEmpty(items);
+                Assert.All(items, item => Assert.Equal(companion, item is CompanionTranscriptItem));
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MyLumisStoredExchanges_StandForTheUsersOwnMessages_NotTheCueItWasGreetedWith()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var chat = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 0);
+            chat.IsCompanion = true;
+            var start = chat.Messages[0].Timestamp;
+            chat.Messages.InsertRange(0, [
+                new ChatMessage { Role = "user", Author = CompanionText.EventAuthor, Content = "say hi", Timestamp = start.AddSeconds(-2) },
+                new ChatMessage { Role = "assistant", Content = "Hi! 👋", Timestamp = start.AddSeconds(-1) }]);
+            await dataStore.SaveChatAsync(chat);
+            CloseStores();
+
+            var reopened = OpenDataStore(out _);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            await vm.LoadChatAsync(Assert.Single(reopened.Data.Chats));
+
+            // The rail and Ctrl+Up stop at "question 0" and "question 1", never at the hidden cue.
+            Assert.Equal([false, true, true], vm.TranscriptHistory.Segments.Select(static segment => segment.StartsWithUserMessage));
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task TailRoll_WhileWorkGoesOnInTheBackground_KeepsWhatThatWorkCanChangeLive()
