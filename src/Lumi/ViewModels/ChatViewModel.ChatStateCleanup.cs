@@ -198,7 +198,6 @@ public partial class ChatViewModel
         _retiredPermissionRequests.Clear();
         ClearPendingQuestionTracking();
         _queuedBusySendPrompts.Clear();
-        _waitingSends.Clear();
         _inProgressMessages.Clear();
         DisposeVoice();
         _modelSelectionSaveCts?.Cancel();
@@ -268,7 +267,7 @@ public partial class ChatViewModel
             || _ctsSources.ContainsKey(chatId)
             || _inProgressMessages.ContainsKey(chatId)
             || (_queuedBusySendPrompts.TryGetValue(chatId, out var queued) && queued.Count > 0)
-            || HasWaitingSends(chatId))
+            || HasLiveWaitingSends(chatId))
             return true;
 
         return HasPendingQuestion(chatId);
@@ -302,7 +301,6 @@ public partial class ChatViewModel
                      .Concat(_ctsSources.Keys)
                      .Concat(_inProgressMessages.Keys)
                      .Concat(_queuedBusySendPrompts.Keys)
-                     .Concat(_waitingSends.Keys)
                      .Distinct())
         {
             if (OwnsLiveChat(chatId))
@@ -499,35 +497,36 @@ public partial class ChatViewModel
     /// Delivers the oldest deferred send as a fresh turn once the chat is idle. Safe to call from any
     /// terminal/idle transition; the rest drain on the next one, in order.
     /// </summary>
-    private async Task DrainQueuedBusySendAsync(Guid chatId)
+    private async Task<bool> DrainQueuedBusySendAsync(Guid chatId, bool afterExplicitStop)
     {
         if (!HasPendingSends(chatId))
-            return;
+            return false;
 
         if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.IsPaused == true
             || (CurrentChat?.Id == chatId && IsPaused))
-            return;
+            return false;
 
-        if (CurrentChat?.Id != chatId)
+        if (CurrentChat is not { } current || current.Id != chatId)
         {
             // A send can only be dispatched for the chat on screen.
             FailQueuedBusySends(chatId);
-            return;
+            return false;
         }
 
-        if (_pendingWorktreeCreations.Contains(chatId) || IsPreparingEditedResend)
-            return;
+        if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
+            return false;
 
-        if (IsChatRuntimeActive(chatId) && !CanStartTurnOnReadySession(CurrentChat))
-            return;
+        if (IsChatRuntimeActive(chatId) && !CanStartTurnOnReadySession(current))
+            return false;
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.
         // Deferred sends go first; a message queued to follow the reply enters the transcript only now.
         if (!TryDequeueBusySend(chatId, out var message)
-            && !TryTakeWaitingSend(CurrentChat, out message))
-            return;
+            && !TryTakeWaitingSend(current, afterExplicitStop, out message))
+            return false;
 
         await SendMessageCore(message.Content, consumeComposerPrompt: false, message);
+        return true;
     }
 
     /// <summary>
@@ -535,7 +534,7 @@ public partial class ChatViewModel
     /// handler. A single Stop schedules two drains (the stop and the session.idle it causes), so drains
     /// are coalesced per chat — two overlapping sends would fight over the same cancellation token.
     /// </summary>
-    private void ScheduleQueuedBusySendDrain(Guid chatId)
+    private void ScheduleQueuedBusySendDrain(Guid chatId, bool afterExplicitStop = false)
     {
         if (_isDisposed)
             return;
@@ -549,15 +548,16 @@ public partial class ChatViewModel
                 return;
             }
 
-            _ = DrainQueuedBusySendSafeAsync(chatId);
+            _ = DrainQueuedBusySendSafeAsync(chatId, afterExplicitStop);
         });
     }
 
-    private async Task DrainQueuedBusySendSafeAsync(Guid chatId)
+    private async Task DrainQueuedBusySendSafeAsync(Guid chatId, bool afterExplicitStop)
     {
+        var tookMessage = false;
         try
         {
-            await DrainQueuedBusySendAsync(chatId);
+            tookMessage = await DrainQueuedBusySendAsync(chatId, afterExplicitStop);
         }
         catch (Exception ex)
         {
@@ -566,6 +566,9 @@ public partial class ChatViewModel
         finally
         {
             _drainingBusySends.Remove(chatId);
+            // Idle can arrive before the send RPC acknowledges, while the drain is still coalesced.
+            if (tookMessage && HasPendingSends(chatId))
+                ScheduleQueuedBusySendDrain(chatId);
         }
     }
 

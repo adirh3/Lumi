@@ -152,7 +152,7 @@ internal static class AppDataSnapshotFactory
                 MyLumi = settings.MyLumi.Clone(),
             },
             Chats = includeChats
-                ? source.Chats.Select(CloneChatIndex).ToList()
+                ? source.Chats.Select(chat => CloneChatIndex(chat, settings.AutoSaveChats)).ToList()
                 : [],
             ChatTags = source.ChatTags
                 .Select(static tag => new ChatTag
@@ -455,7 +455,7 @@ internal static class AppDataSnapshotFactory
         };
     }
 
-    private static Chat CloneChatIndex(Chat source)
+    private static Chat CloneChatIndex(Chat source, bool includeWaitingSends = true)
     {
         return new Chat
         {
@@ -502,6 +502,7 @@ internal static class AppDataSnapshotFactory
             IsPinned = source.IsPinned,
             IsPaused = source.IsPaused,
             UnfinishedTurn = source.UnfinishedTurn,
+            WaitingSends = includeWaitingSends ? source.WaitingSends.Select(static message => message.Clone()).ToList() : [],
             PauseNeedsContinuation = source.PauseNeedsContinuation,
             PauseContinuesAutopilot = source.PauseContinuesAutopilot,
             DraftRunOptions = source.DraftRunOptions,

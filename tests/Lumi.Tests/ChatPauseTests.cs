@@ -160,7 +160,7 @@ public sealed class ChatPauseTests
 
             await (Task)typeof(ChatViewModel).GetMethod(
                 "DrainQueuedBusySendAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(vm, [chat.Id])!;
+                .Invoke(vm, [chat.Id, false])!;
             Assert.Equal(MessageSteerState.Queued, message.SteerDelivery);
             Assert.True(chat.IsPaused);
             Assert.False(vm.IsBusy);

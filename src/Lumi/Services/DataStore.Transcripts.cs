@@ -383,7 +383,7 @@ public partial class DataStore
             foreach (var chat in SnapshotChatsByRecency())
             {
                 if (dirty.Contains(chat.Id))
-                    rows.Add((chat.Id, chat.UpdatedAt.ToUnixTimeMilliseconds(), ChatStorageJson.SerializeChat(chat)));
+                    rows.Add((chat.Id, chat.UpdatedAt.ToUnixTimeMilliseconds(), ChatStorageJson.SerializeChat(chat, includeWaitingSends: false)));
             }
 
             await store.UpdateChatMetadataAsync(rows).ConfigureAwait(false);
@@ -859,7 +859,7 @@ public partial class DataStore
             var batch = new ChatWriteBatch
             {
                 ChatId = chat.Id,
-                MetadataJson = ChatStorageJson.SerializeChat(chat),
+                MetadataJson = ChatStorageJson.SerializeChat(chat, _data.Settings.AutoSaveChats),
                 UpdatedAtMs = chat.UpdatedAt.ToUnixTimeMilliseconds(),
                 NextSeq = state.NextSeq,
             };
@@ -910,7 +910,7 @@ public partial class DataStore
                 written = _chatStore.WriteAsync(new ChatWriteBatch
                 {
                     ChatId = chat.Id,
-                    MetadataJson = ChatStorageJson.SerializeChat(chat),
+                    MetadataJson = ChatStorageJson.SerializeChat(chat, _data.Settings.AutoSaveChats),
                     UpdatedAtMs = chat.UpdatedAt.ToUnixTimeMilliseconds(),
                     NextSeq = state.NextSeq,
                     DeleteFromSeq = cut,

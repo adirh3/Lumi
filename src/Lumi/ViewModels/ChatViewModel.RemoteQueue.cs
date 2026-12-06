@@ -13,7 +13,7 @@ public partial class ChatViewModel
 {
     /// <summary>A chat's queued messages, oldest first, as the phone lists them.</summary>
     internal IReadOnlyList<ChatMessage> GetWaitingSends(Guid chatId)
-        => _waitingSends.TryGetValue(chatId, out var waiting) ? waiting : [];
+        => _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.WaitingSends ?? [];
 
     /// <summary>The reply is still running, so a phone message queued now waits for it.</summary>
     internal bool CanQueueExternalMessage(Chat chat) =>
@@ -38,28 +38,24 @@ public partial class ChatViewModel
         }
 
         message.RemoteRequestId = remoteRequestId;
-        if (!_waitingSends.TryGetValue(chat.Id, out var waiting))
-            _waitingSends[chat.Id] = waiting = [];
-        waiting.Add(message);
+        AddWaitingSend(chat, message);
         if (runOptions != ChatRunOptions.None && chat.DraftRunOptions == runOptions)
             SetPersistedDraftRunOptions(chat, ChatRunOptions.None);
-        SyncQueuedSends();
         return true;
     }
 
     /// <summary>The queued message with this id, while it still waits here.</summary>
     internal ChatMessage? FindWaitingSend(Guid chatId, Guid messageId)
-        => _waitingSends.TryGetValue(chatId, out var waiting)
-            ? waiting.Find(message => message.Id == messageId)
-            : null;
+        => _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.WaitingSends.Find(message => message.Id == messageId);
 
     /// <summary>Drops a queued message another device chose to remove.</summary>
     internal bool RemoveWaitingSendById(Guid chatId, Guid messageId)
     {
-        if (FindWaitingSend(chatId, messageId) is not { } message || !RemoveWaitingSend(chatId, message))
+        if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is not { } chat
+            || chat.WaitingSends.RemoveAll(message => message.Id == messageId) == 0)
             return false;
 
-        SyncQueuedSends();
+        SaveWaitingSends(chat);
         return true;
     }
 

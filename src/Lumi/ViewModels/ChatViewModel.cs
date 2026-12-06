@@ -1854,6 +1854,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         NotifyPermissionPropertiesChanged();
         OnPropertyChanged(nameof(ShowContinuationStatus));
+        OnPropertyChanged(nameof(QueuedSendActionLabel));
+        OnPropertyChanged(nameof(QueuedSendActionHelp));
         OnPropertyChanged(nameof(CanSubmitInteractions));
         OnPropertyChanged(nameof(CanPauseChat));
         OnPropertyChanged(nameof(IsComposerBusy));
@@ -3588,7 +3590,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            || HasPendingQuestion(chatId)
            || HasPendingPermissionRequest(chatId)
            || (_queuedBusySendPrompts.TryGetValue(chatId, out var queued) && queued.Count > 0)
-           || HasWaitingSends(chatId);
+           || HasLiveWaitingSends(chatId);
 
     internal sealed class ExternalSendReservation : IDisposable
     {
@@ -6392,9 +6394,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 chat,
                 ChatLifecycleEventTypes.Error,
                 isTransientServerError ? Loc.Status_TransientAuthRetry : message);
-            // No session.idle/abort event will follow, so nothing else would ever release the queue.
-            FailQueuedBusySends(chat.Id);
-
             // Rebuild only when reusing the session cannot recover. Ordinary persistence, transport,
             // and lifecycle errors keep their native history and retry the same session.
             if (classification.RequiresSessionRebuild)
@@ -6402,6 +6401,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 _pendingSessionInvalidations.Add(chat.Id);
                 SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             }
+            // No session.idle/abort event will follow. Only a resumable reply can keep its queue.
+            FailQueuedBusySends(chat.Id);
 
             var errorMsg = new ChatMessage
             {
@@ -6637,7 +6638,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // Post after cleanup. IsStopping also blocks an earlier idle-event drain until this operation
         // completes, so an idle arriving before the RPC response cannot race the replacement send.
-        ScheduleQueuedBusySendDrain(chatId);
+        ScheduleQueuedBusySendDrain(chatId, afterExplicitStop: !preservePause);
         return null;
     }
 

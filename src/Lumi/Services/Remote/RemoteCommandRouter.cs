@@ -957,22 +957,11 @@ internal sealed class RemoteCommandRouter
     }
 
     /// <summary>
-    /// The window holding a queued message, which may show another chat by now.
-    /// </summary>
-    private ChatViewModel? FindQueuedMessageHolder(Guid chatId, Guid messageId) =>
-        _main.ChatSurfaceRegistry
-            .SnapshotSurfaces()
-            .FirstOrDefault(surface => surface.FindWaitingSend(chatId, messageId) is not null);
-
-    /// <summary>
-    /// A phone's queue request already queued its message: it still waits in a window, or it has
+    /// A phone's queue request already queued its message: it still waits in the chat, or it has
     /// been sent since and is in the chat's live tail.
     /// </summary>
-    private bool HoldsQueuedRequest(Chat chat, string requestId) =>
-        _main.ChatSurfaceRegistry
-            .SnapshotSurfaces()
-            .Any(surface => surface.GetWaitingSends(chat.Id)
-                .Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal)))
+    private static bool HoldsQueuedRequest(Chat chat, string requestId) =>
+        chat.WaitingSends.Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal))
         || chat.Messages.Any(message => string.Equals(message.RemoteRequestId, requestId, StringComparison.Ordinal));
 
     /// <summary>
@@ -987,7 +976,8 @@ internal sealed class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (FindQueuedMessageHolder(chat.Id, messageId)?.RemoveWaitingSendById(chat.Id, messageId) == true
+        var owner = TryResolveRegisteredOwner(chat.Id) ?? _main.ChatVM;
+        if (owner.RemoveWaitingSendById(chat.Id, messageId)
             || await _dataStore.FindChatMessageAsync(chat, messageId, cancellationToken).ConfigureAwait(true) is null)
             return Success(Loc.Remote_QueuedMessageRemoved, chat.Id);
 
@@ -1008,7 +998,7 @@ internal sealed class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (FindQueuedMessageHolder(chat.Id, messageId)?.FindWaitingSend(chat.Id, messageId) is not { } message)
+        if (chat.WaitingSends.Find(message => message.Id == messageId) is not { } message)
             return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
         if (!RemoteProjector.CanEditQueuedMessage(message))
             return Fail(Loc.Remote_QueuedMessageNotEditable, chat.Id);
@@ -1024,11 +1014,11 @@ internal sealed class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        var owner = FindQueuedMessageHolder(chat.Id, messageId);
-        if (owner?.FindWaitingSend(chat.Id, messageId) is not { } message)
+        if (chat.WaitingSends.Find(message => message.Id == messageId) is not { } message)
             return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
 
-        if (owner.CurrentChat?.Id != chat.Id)
+        var owner = TryResolveRegisteredOwner(chat.Id);
+        if (owner is null || owner.CurrentChat?.Id != chat.Id)
             return Fail(Loc.Remote_MessageSteerFailed, chat.Id);
 
         if (await owner.SteerWaitingSendNowAsync(chat, messageId).ConfigureAwait(true))

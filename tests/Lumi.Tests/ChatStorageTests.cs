@@ -1545,6 +1545,32 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task MetadataUpdate_DoesNotOverwriteTheQueueBeforeOrAfterDispatch()
+    {
+        var dataStore = OpenDataStore(out var store);
+        var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 1);
+        var followUp = new ChatMessage { Role = "user", Content = "Waiting follow-up" };
+        chat.WaitingSends.Add(followUp);
+        await dataStore.SaveChatAsync(chat);
+
+        chat.Title = "Renamed while queued";
+        var indexUpdate = (chat.Id, chat.UpdatedAt.ToUnixTimeMilliseconds(),
+            ChatStorageJson.SerializeChat(chat, includeWaitingSends: false));
+        await store.UpdateChatMetadataAsync([indexUpdate]);
+        var stored = Assert.Single(store.LoadChats()).Chat;
+        Assert.Equal(chat.Title, stored.Title);
+        Assert.Equal(followUp.Id, Assert.Single(stored.WaitingSends).Id);
+
+        chat.WaitingSends.Clear();
+        chat.Messages.Add(followUp);
+        await dataStore.SaveChatAsync(chat);
+        await store.UpdateChatMetadataAsync([indexUpdate]);
+
+        Assert.Empty(Assert.Single(store.LoadChats()).Chat.WaitingSends);
+        Assert.Single(await store.ReadAllAsync(chat.Id), message => message.Id == followUp.Id);
+    }
+
+    [Fact]
     public async Task HistoryCut_KeepsAMessageAddedWhileItsWriteIsUnderWay()
     {
         var dataStore = OpenDataStore(out _);

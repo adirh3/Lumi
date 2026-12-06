@@ -1212,6 +1212,10 @@ public class Chat : INotifyPropertyChanged
 
     [JsonIgnore]
     public List<ChatMessage> Messages { get; set; } = [];
+
+    /// <summary>Unsent follow-ups, oldest first, kept outside the transcript until dispatch.</summary>
+    public List<ChatMessage> WaitingSends { get; set; } = [];
+
     public List<Guid> ActiveSkillIds { get; set; } = [];
     public List<string> ActiveExternalSkillNames
     {

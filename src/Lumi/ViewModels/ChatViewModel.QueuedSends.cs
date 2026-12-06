@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
@@ -44,15 +43,13 @@ public sealed partial class QueuedSendItem : ObservableObject
 
 public partial class ChatViewModel
 {
-    // Messages queued to follow the running reply, per chat. They wait above the composer rather than in
-    // the transcript, so the reply that is still streaming never shows beneath them; each one enters the
-    // transcript when it is sent, as the next turn.
-    private readonly Dictionary<Guid, List<ChatMessage>> _waitingSends = new();
-
     /// <summary>The current chat's queued messages, oldest first.</summary>
     public ObservableCollection<QueuedSendItem> QueuedSends { get; } = [];
 
     public bool HasQueuedSends => QueuedSends.Count > 0;
+
+    public string QueuedSendActionLabel => Loc.Get(IsBusy ? "Chat_QueuedSteerNow" : "Steer_SendNow");
+    public string? QueuedSendActionHelp => IsBusy ? Loc.Get("Chat_QueuedSteerNowHelp") : null;
 
     /// <summary>
     /// Queues the draft to be sent after the reply Lumi is writing, instead of steering it into that reply.
@@ -92,29 +89,42 @@ public partial class ChatViewModel
         if (message is null)
             return;
 
-        if (!_waitingSends.TryGetValue(chat.Id, out var waiting))
-            _waitingSends[chat.Id] = waiting = [];
-        waiting.Add(message);
         PromptText = "";
         _chatDrafts.Remove(chat.Id);
+        AddWaitingSend(chat, message);
+    }
+
+    private void AddWaitingSend(Chat chat, ChatMessage message)
+    {
+        chat.WaitingSends.Add(message);
+        SaveWaitingSends(chat);
+    }
+
+    private void SaveWaitingSends(Chat chat)
+    {
+        if (_dataStore.Data.Settings.AutoSaveChats)
+            QueueSaveChat(chat, saveIndex: false);
         SyncQueuedSends();
     }
 
-    private bool HasWaitingSends(Guid chatId)
-        => _waitingSends.TryGetValue(chatId, out var waiting) && waiting.Count > 0;
+    // A queue waiting for the user to resume is not live work and must not block the Resume reservation.
+    private bool HasLiveWaitingSends(Guid chatId)
+        => _sessionCache.ContainsKey(chatId)
+           && _dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { WaitingSends.Count: > 0 } chat
+           && !HasUnfinishedSession(chat);
 
     private bool HasPendingSends(Guid chatId)
-        => _queuedBusySendPrompts.ContainsKey(chatId) || HasWaitingSends(chatId);
+        => _queuedBusySendPrompts.ContainsKey(chatId) || GetWaitingSends(chatId).Count > 0;
 
     /// <summary>Takes the oldest queued message and shows it at the end of the transcript, ready to send.</summary>
-    private bool TryTakeWaitingSend(Chat? chat, out ChatMessage message)
+    private bool TryTakeWaitingSend(Chat chat, bool afterExplicitStop, out ChatMessage message)
     {
         message = null!;
-        if (chat is null || !_waitingSends.TryGetValue(chat.Id, out var waiting) || waiting.Count == 0)
+        if (chat.WaitingSends.Count == 0 || (!afterExplicitStop && HasUnfinishedSession(chat)))
             return false;
 
-        message = waiting[0];
-        RemoveWaitingSend(chat.Id, message);
+        message = chat.WaitingSends[0];
+        chat.WaitingSends.RemoveAt(0);
         EnterTranscript(chat, message);
         return true;
     }
@@ -124,46 +134,37 @@ public partial class ChatViewModel
         message.Timestamp = DateTimeOffset.Now;
         message.SteerDelivery = MessageSteerState.Queued;
         message.CanSendNowWhenQueued = false;
+        message.IsPendingPausedSend = chat.IsPaused;
+        // Save the dequeue and the transcript append together.
         AddQueuedSendToTranscript(chat, message);
         SyncQueuedSends();
     }
 
-    private bool RemoveWaitingSend(Guid chatId, ChatMessage message)
-    {
-        if (!_waitingSends.TryGetValue(chatId, out var waiting) || !waiting.Remove(message))
-            return false;
-
-        if (waiting.Count == 0)
-            _waitingSends.Remove(chatId);
-        return true;
-    }
-
     /// <summary>
-    /// Gives up on a chat's queued messages wherever its deferred sends are given up on (an error, a lost
-    /// session): each enters the transcript marked "not delivered", so its text is never lost.
+    /// Keeps follow-ups for a resumable reply. Otherwise, surface them as not delivered as before.
     /// </summary>
     private void FailWaitingSends(Guid chatId)
     {
-        if (!_waitingSends.Remove(chatId, out var waiting))
+        if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is not { } owner || HasUnfinishedSession(owner))
             return;
 
-        if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { } owner)
+        while (owner.WaitingSends.Count > 0)
         {
-            foreach (var message in waiting)
-            {
-                EnterTranscript(owner, message);
-                MarkQueuedBusySendFailed(message);
-            }
+            var message = owner.WaitingSends[0];
+            owner.WaitingSends.RemoveAt(0);
+            EnterTranscript(owner, message);
+            MarkQueuedBusySendFailed(message);
         }
-
-        SyncQueuedSends();
     }
 
     /// <summary>Drops a deleted chat's queued messages without writing them into it.</summary>
     private void DiscardWaitingSends(Guid chatId)
     {
-        if (_waitingSends.Remove(chatId))
+        if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { WaitingSends.Count: > 0 } chat)
+        {
+            chat.WaitingSends.Clear();
             SyncQueuedSends();
+        }
     }
 
     /// <summary>
@@ -172,14 +173,16 @@ public partial class ChatViewModel
     /// </summary>
     private void HoldWaitingSendsForPause(Chat chat)
     {
-        if (!_waitingSends.Remove(chat.Id, out var waiting))
+        if (chat.WaitingSends.Count == 0)
             return;
 
         if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
             _queuedBusySendPrompts[chat.Id] = deferred = [];
 
-        foreach (var message in waiting)
+        while (chat.WaitingSends.Count > 0)
         {
+            var message = chat.WaitingSends[0];
+            chat.WaitingSends.RemoveAt(0);
             EnterTranscript(chat, message);
             deferred.Add(message);
         }
@@ -187,8 +190,8 @@ public partial class ChatViewModel
 
     internal void RemoveQueuedSend(ChatMessage message)
     {
-        if (CurrentChat is { } chat && RemoveWaitingSend(chat.Id, message))
-            SyncQueuedSends();
+        if (CurrentChat is { } chat && chat.WaitingSends.Remove(message))
+            SaveWaitingSends(chat);
     }
 
     /// <summary>
@@ -197,7 +200,7 @@ public partial class ChatViewModel
     /// </summary>
     internal void EditQueuedSend(ChatMessage message)
     {
-        if (IsEditingMessage || CurrentChat is not { } chat || !RemoveWaitingSend(chat.Id, message))
+        if (IsEditingMessage || CurrentChat is not { } chat || !chat.WaitingSends.Remove(message))
             return;
 
         PromptText = string.IsNullOrWhiteSpace(PromptText)
@@ -211,14 +214,14 @@ public partial class ChatViewModel
         if (message.RunOptions != ChatRunOptions.None)
             SetDraftRunOptions(message.RunOptions);
 
-        SyncQueuedSends();
+        SaveWaitingSends(chat);
         FocusComposerAtEndRequested?.Invoke();
     }
 
     /// <summary>Steers a queued message into the running reply now, instead of waiting for it to finish.</summary>
     internal async Task SteerQueuedSendNowAsync(ChatMessage message)
     {
-        if (CurrentChat is not { } chat)
+        if (CurrentChat is not { } chat || IsExternalSendReserved(chat.Id))
             return;
 
         if (message.RunOptions != ChatRunOptions.None && IsChatRuntimeActive(chat.Id) && !CanStartTurnOnReadySession(chat))
@@ -226,7 +229,7 @@ public partial class ChatViewModel
             StatusText = Loc.Get("Composer_RunWaitsForReply");
             return;
         }
-        if (!RemoveWaitingSend(chat.Id, message))
+        if (!chat.WaitingSends.Remove(message))
             return;
 
         EnterTranscript(chat, message);
@@ -245,9 +248,7 @@ public partial class ChatViewModel
     /// <summary>Shows the current chat's queued messages, updating the list in place.</summary>
     private void SyncQueuedSends()
     {
-        IReadOnlyList<ChatMessage> waiting = CurrentChat is { } chat && _waitingSends.TryGetValue(chat.Id, out var list)
-            ? list
-            : [];
+        IReadOnlyList<ChatMessage> waiting = CurrentChat?.WaitingSends ?? [];
 
         for (var i = QueuedSends.Count - 1; i >= 0; i--)
         {

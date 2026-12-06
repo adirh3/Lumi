@@ -702,7 +702,7 @@ public sealed class MyLumiTests
                 .Invoke(vm, [chat.Id, "and the pharmacy?", null, null, null, ChatRunOptions.None])!;
             await (Task)typeof(ChatViewModel)
                 .GetMethod("DrainQueuedBusySendAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(vm, [chat.Id])!;
+                .Invoke(vm, [chat.Id, false])!;
             Assert.Equal(MessageSteerState.Failed, queued.SteerDelivery);
 
             // Nor does another chat or a phone.

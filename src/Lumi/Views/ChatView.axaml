@@ -6620,7 +6620,7 @@
               <Border Classes="queue-count">
                 <TextBlock Text="{Binding QueuedSends.Count}" />
               </Border>
-              <TextBlock Classes="queue-subtitle" Text="{loc:Str Chat_QueuedSubtitle}" />
+              <TextBlock Classes="queue-subtitle" Text="{loc:Str Chat_QueuedSubtitle}" IsVisible="{Binding IsBusy}" />
             </StackPanel>
             <!-- How to reach the rows from the composer; once there, what each key does. -->
             <StackPanel Grid.Column="3" Classes="queue-hint queue-hint-select" Orientation="Horizontal" Spacing="5">
@@ -6629,7 +6629,7 @@
             </StackPanel>
             <StackPanel Grid.Column="3" Classes="queue-hint queue-hint-keys" Orientation="Horizontal" Spacing="5">
               <Border Classes="queue-key"><TextBlock Text="↵" /></Border>
-              <TextBlock Text="{loc:Str Chat_QueuedSteerNow}" />
+              <TextBlock Text="{Binding QueuedSendActionLabel}" />
               <Border Classes="queue-key" Margin="5,0,0,0"><TextBlock Text="E" /></Border>
               <TextBlock Text="{loc:Str Chat_QueuedEdit}" />
               <Border Classes="queue-key" Margin="5,0,0,0"><TextBlock Text="Del" /></Border>
@@ -6661,12 +6661,12 @@
                     <Button Classes="subtle queue-steer"
                             IsVisible="{Binding CanSteerNow}"
                             Command="{Binding SteerNowCommand}"
-                            AutomationProperties.Name="{loc:Str Chat_QueuedSteerNow}"
-                            AutomationProperties.HelpText="{loc:Str Chat_QueuedSteerNowHelp}"
+                            AutomationProperties.Name="{Binding $parent[views:ChatView].((vm:ChatViewModel)DataContext).QueuedSendActionLabel}"
+                            AutomationProperties.HelpText="{Binding $parent[views:ChatView].((vm:ChatViewModel)DataContext).QueuedSendActionHelp}"
                             AutomationProperties.AcceleratorKey="Enter">
                       <StackPanel Orientation="Horizontal" Spacing="5">
                         <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bolt}" />
-                        <TextBlock Text="{loc:Str Chat_QueuedSteerNow}" />
+                        <TextBlock Text="{Binding $parent[views:ChatView].((vm:ChatViewModel)DataContext).QueuedSendActionLabel}" />
                       </StackPanel>
                     </Button>
                     <Button Classes="subtle queue-icon"

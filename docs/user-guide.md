@@ -992,8 +992,11 @@ reply still being written never appears beneath them. Each one offers **Steer no
 From the composer, **Alt+↑** (**⌥↑** on macOS) selects the newest queued message; then
 **Enter** steers it now, **E** edits it, **Delete** removes it, **↑**/**↓** move between them
 and **Esc** returns to the composer. When the reply finishes, the oldest enters the
-transcript and is sent as the next turn. If the reply fails, queued messages enter the transcript
-marked **Not delivered**, so their text is kept.
+transcript and is sent as the next turn. When chat history is saved, queued messages survive a
+restart. If a reply is interrupted and can be resumed, the queue stays above the composer; choose
+**Resume** to finish the reply before the queued messages send in order. Clicking **Stop** during
+a running reply sends the next queued message without resuming that reply. If a failed reply
+cannot be resumed, the queued messages enter the transcript marked **Not delivered**.
 
 ### Coordinate other chats
 

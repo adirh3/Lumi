@@ -29,6 +29,9 @@ internal static class ChatStorageJson
     public static JsonTypeInfo<Chat> Chat { get; } =
         (JsonTypeInfo<Chat>)Options.GetTypeInfo(typeof(Chat));
 
+    private static readonly JsonTypeInfo<Chat> ChatWithoutWaitingSends =
+        (JsonTypeInfo<Chat>)CreateOptions(includeWaitingSends: false).GetTypeInfo(typeof(Chat));
+
     public static string SerializeMessage(ChatMessage message)
         => JsonSerializer.Serialize(message, Message);
 
@@ -36,18 +39,23 @@ internal static class ChatStorageJson
         => JsonSerializer.Deserialize(json, Message)
            ?? throw new JsonException("A stored chat message was null.");
 
-    public static string SerializeChat(Chat chat)
-        => JsonSerializer.Serialize(chat, Chat);
+    public static string SerializeChat(Chat chat, bool includeWaitingSends = true)
+        => JsonSerializer.Serialize(chat, includeWaitingSends ? Chat : ChatWithoutWaitingSends);
 
     public static Chat DeserializeChat(string json)
         => JsonSerializer.Deserialize(json, Chat)
            ?? throw new JsonException("A stored chat was null.");
 
-    private static JsonSerializerOptions CreateOptions()
+    private static JsonSerializerOptions CreateOptions(bool includeWaitingSends = true)
     {
         var options = new JsonSerializerOptions(ChatStorageJsonContext.Default.Options)
         {
-            TypeInfoResolver = ChatStorageJsonContext.Default.WithAddedModifier(OmitDefaults),
+            TypeInfoResolver = ChatStorageJsonContext.Default.WithAddedModifier(typeInfo =>
+            {
+                OmitDefaults(typeInfo);
+                if (!includeWaitingSends && typeInfo.Type == typeof(Chat))
+                    typeInfo.Properties.Single(property => property.Name == "waitingSends").ShouldSerialize = static (_, _) => false;
+            }),
         };
         options.MakeReadOnly();
         return options;

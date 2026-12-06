@@ -2520,7 +2520,7 @@ public sealed class ChatViewModelLeakTests
         // there rather than being dropped or pushed into the composer.
         InvokePrivate(vm, "QueueBusySendPrompt", queuedChat.Id, "send me later", null);
 
-        await InvokePrivateAsync(vm, "DrainQueuedBusySendAsync", queuedChat.Id);
+        await InvokePrivateAsync(vm, "DrainQueuedBusySendAsync", queuedChat.Id, false);
 
         Assert.Empty(ReadQueuedPrompts(vm, queuedChat.Id));
         var message = Assert.Single(queuedChat.Messages);

@@ -125,10 +125,13 @@ public partial class ChatViewModel
     }
 
     private bool CanResumeInterruptedTurn(Chat chat)
-        => chat is { IsPaused: false, UnfinishedTurn: not UnfinishedChatTurn.None, CopilotSessionId.Length: > 0 }
+        => !chat.IsPaused && HasUnfinishedSession(chat)
            && !chat.IsRunning && !chat.IsSessionActive
            && !IsChatRuntimeActive(chat.Id)
            && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
+
+    private static bool HasUnfinishedSession(Chat chat)
+        => chat is { UnfinishedTurn: not UnfinishedChatTurn.None, CopilotSessionId.Length: > 0 };
 
     private void SetUnfinishedTurn(Chat chat, UnfinishedChatTurn turn)
     {
@@ -157,6 +160,9 @@ public partial class ChatViewModel
                 {
                     OnPropertyChanged(nameof(IsSessionActive));
                     RefreshChatPauseState(runtime);
+                    // A quick continuation can reach idle before the resume operation releases its guard.
+                    if (!paused && operation.IsCompletedSuccessfully && operation.Result is null)
+                        ScheduleQueuedBusySendDrain(chat.Id);
                 }
             }),
             TaskScheduler.Default);

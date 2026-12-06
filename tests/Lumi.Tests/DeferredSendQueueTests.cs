@@ -1364,6 +1364,226 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
+    public async Task InterruptedReply_RestoresSavedQueueAndDrainsItInOrderAfterResume()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            var path = Path.Combine(TestProfile.Root, $"waiting-sends-{Guid.NewGuid():N}.db");
+            var attachment = Path.Combine(TestProfile.Root, "follow-up.txt");
+            Guid chatId;
+            using (var store = new ChatStore(path))
+            using (var original = DeferredSendHost.Create(storage: store))
+            using (var rpc = new AbortRpc())
+            {
+                original.DataStore.Data.Settings.AutoSaveChats = true;
+                original.AttachSession(rpc, subscribe: true);
+                original.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "Original request" });
+                chatId = original.Chat.Id;
+                original.PrepareFreshTurn();
+                original.MarkRuntimeBusy();
+                rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "interrupted" } });
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(UnfinishedChatTurn.Interactive, original.Chat.UnfinishedTurn);
+
+                original.ViewModel.PromptText = "First follow-up";
+                original.ViewModel.AddAttachment(attachment);
+                await original.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                original.ViewModel.PromptText = "Remove me";
+                await original.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                Assert.True(original.ViewModel.QueueExternalMessage(original.Chat, "Second follow-up", "Phone", "request-1"));
+                original.ViewModel.QueuedSends[1].RemoveCommand.Execute(null);
+
+                Assert.Equal("Original request", Assert.Single(await store.ReadAllAsync(chatId)).Content);
+            }
+
+            using var reopenedStore = new ChatStore(path);
+            var chat = Assert.Single(reopenedStore.LoadChats()).Chat;
+            using var reopened = DeferredSendHost.Create(chat, reopenedStore);
+            var firstSendReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var resumedRpc = new AbortRpc(sessionId: chat.CopilotSessionId) { FirstSendReply = firstSendReply.Task };
+            reopened.DataStore.Data.Settings.AutoSaveChats = true;
+            await reopened.ViewModel.LoadChatAsync(chat);
+            Assert.True(reopened.ViewModel.ShowContinuationStatus);
+            Assert.Equal(["First follow-up", "Second follow-up"], reopened.ViewModel.QueuedSends.Select(item => item.Text));
+            Assert.Equal([attachment], chat.WaitingSends[0].Attachments);
+            Assert.Equal("request-1", chat.WaitingSends[1].RemoteRequestId);
+            Assert.Equal("Original request", Assert.Single(chat.Messages).Content);
+            reopened.AttachSession(resumedRpc, subscribe: true);
+            await reopened.DrainAsync();
+            Assert.Equal(0, resumedRpc.SendCount);
+
+            await reopened.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+            Assert.Equal(1, resumedRpc.EmptyBatchCount);
+            Assert.Equal(0, resumedRpc.SendCount);
+            Assert.Equal(2, reopened.ViewModel.QueuedSends.Count);
+
+            resumedRpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "continued" } });
+            resumedRpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            await resumedRpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("Second follow-up", Assert.Single(reopened.ViewModel.QueuedSends).Text);
+
+            try
+            {
+                resumedRpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "First follow-up" } });
+                resumedRpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "first-follow-up" } });
+                resumedRpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(1, resumedRpc.SendCount);
+                Assert.Equal("Second follow-up", Assert.Single(reopened.ViewModel.QueuedSends).Text);
+            }
+            finally
+            {
+                firstSendReply.TrySetResult();
+            }
+            await resumedRpc.SecondSendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Empty(reopened.ViewModel.QueuedSends);
+            Assert.Equal(["First follow-up", "Second follow-up"],
+                resumedRpc.SentMessages.Select(message => message.GetProperty("prompt").GetString()));
+            Assert.Equal(attachment, resumedRpc.SentMessages[0].GetProperty("attachments")[0].GetProperty("path").GetString());
+            Assert.Equal(["Original request", "First follow-up", "Second follow-up"],
+                (await reopenedStore.ReadAllAsync(chatId)).Where(message => message.Role == "user").Select(message => message.Content));
+            Assert.Empty(Assert.Single(reopenedStore.LoadChats()).Chat.WaitingSends);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task UnexpectedAbort_KeepsWaitingFollowUpAboveTheComposer()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "aborted" } });
+            Dispatcher.UIThread.RunJobs();
+            host.ViewModel.PromptText = "Wait for the reply";
+            await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+
+            rpc.Emit(new AbortEvent { Data = new AbortData { Reason = new AbortReason("runtime_failure") } });
+            Dispatcher.UIThread.RunJobs();
+            await host.DrainAsync();
+
+            Assert.True(host.ViewModel.ShowContinuationStatus);
+            Assert.Equal("Wait for the reply", Assert.Single(host.ViewModel.QueuedSends).Text);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "user");
+            Assert.False(host.ViewModel.OwnsLiveChat(host.Chat.Id));
+            Assert.Equal(0, rpc.SendCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ExplicitStop_SendsTheWaitingFollowUpWithoutResumingTheStoppedReply()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "stopped" } });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(UnfinishedChatTurn.Interactive, host.Chat.UnfinishedTurn);
+            host.ViewModel.PromptText = "Send after Stop";
+            await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+
+            Assert.Null(await host.StopGenerationAsync());
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(1, rpc.AbortCount);
+            Assert.Equal(0, rpc.EmptyBatchCount);
+            Assert.Equal("Send after Stop", Assert.Single(host.Chat.Messages).Content);
+            Assert.Empty(host.ViewModel.QueuedSends);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PausedReply_ThatFinishesBeforeResumeAcknowledgement_StillSendsItsFollowUp()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            var acknowledgement = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var rpc = new AbortRpc { ContinuationReply = acknowledgement.Task };
+            host.AttachSession(rpc, subscribe: true);
+            host.MarkRuntimeBusy();
+            host.PrepareFreshTurn();
+
+            Assert.Null(await host.ViewModel.TrySetChatPausedAsync(host.Chat, true));
+            host.ViewModel.PromptText = "Send after the resumed reply";
+            await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            var resume = host.ViewModel.TrySetChatPausedAsync(host.Chat, false);
+            try
+            {
+                await rpc.ContinuationReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "resumed-step" } });
+                rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(resume.IsCompleted);
+                Assert.Equal(0, rpc.SendCount);
+            }
+            finally
+            {
+                acknowledgement.TrySetResult();
+            }
+
+            Assert.Null(await resume);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("Send after the resumed reply", Assert.Single(host.Chat.Messages).Content);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AutoSaveOff_SettingsSaveDoesNotPersistWaitingFollowUpInAnExistingChat()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var dataStore = new DataStore();
+            var originalSetting = dataStore.Data.Settings.AutoSaveChats;
+            var chat = new Chat { Messages = [new ChatMessage { Role = "user", Content = "Already saved" }] };
+            dataStore.Data.Chats.Add(chat);
+            try
+            {
+                await dataStore.SaveChatAsync(chat);
+                dataStore.Data.Settings.AutoSaveChats = false;
+                using var vm = new ChatViewModel(dataStore, TestCopilot.Shared) { CurrentChat = chat };
+                Assert.True(vm.QueueExternalMessage(chat, "Keep in memory only", "Phone"));
+
+                // An unrelated chat metadata change can still be saved with transcript auto-save off.
+                chat.Title = "Renamed chat";
+                dataStore.MarkChatChanged(chat);
+                await dataStore.SaveAsync();
+
+                using var store = new ChatStore(DataStore.ChatDatabasePath);
+                var stored = Assert.Single(store.LoadChats(), row => row.Chat.Id == chat.Id).Chat;
+                Assert.Equal("Renamed chat", stored.Title);
+                Assert.Empty(stored.WaitingSends);
+                Assert.Equal("Already saved", Assert.Single(await store.ReadAllAsync(chat.Id)).Content);
+                Assert.Equal("Keep in memory only", Assert.Single(vm.QueuedSends).Text);
+            }
+            finally
+            {
+                dataStore.Data.Settings.AutoSaveChats = originalSetting;
+                dataStore.Data.Chats.Remove(chat);
+                dataStore.MarkChatDeleted(chat.Id);
+                await dataStore.SaveAsync();
+                dataStore.CloseChatStorage();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task InterruptedResume_PickingAnotherProviderDoesNotDiscardTheOriginalSession()
     {
         using var ui = HeadlessTestSession.Start();
@@ -4096,8 +4316,10 @@ public sealed partial class DeferredSendQueueTests
 
         public static DeferredSendHost Create(Chat? restoredChat = null, ChatStore? storage = null)
         {
+            var chat = restoredChat ?? new Chat { Title = "deferred" };
             var data = new AppData
             {
+                Chats = [chat],
                 Settings = new UserSettings
                 {
                     AutoSaveChats = false,
@@ -4106,9 +4328,6 @@ public sealed partial class DeferredSendQueueTests
                 }
             };
             var dataStore = storage is null ? new DataStore(data) : new DataStore(data, storage);
-
-            var chat = restoredChat ?? new Chat { Title = "deferred" };
-            dataStore.Data.Chats.Add(chat);
 
             var viewModel = new ChatViewModel(dataStore, TestCopilot.Shared)
             {
@@ -4125,7 +4344,7 @@ public sealed partial class DeferredSendQueueTests
             => Invoke("BeginComposerEdit", message);
 
         public Task DrainAsync(Guid? chatId = null)
-            => (Task)Invoke("DrainQueuedBusySendAsync", chatId ?? Chat.Id)!;
+            => (Task)Invoke("DrainQueuedBusySendAsync", chatId ?? Chat.Id, false)!;
 
         public Task SendCoreAsync(string prompt, bool consumeComposerPrompt = false)
             => (Task)Invoke("SendMessageCore", prompt, consumeComposerPrompt, null, false)!;
@@ -4436,7 +4655,7 @@ public sealed partial class DeferredSendQueueTests
         private readonly JsonRpc _rpc;
         private readonly IDisposable _sdkRpc;
 
-        public AbortRpc(CopilotClient? client = null)
+        public AbortRpc(CopilotClient? client = null, string? sessionId = null)
         {
             var requests = new Pipe();
             var responses = new Pipe();
@@ -4460,7 +4679,7 @@ public sealed partial class DeferredSendQueueTests
                 typeof(CopilotSession),
                 BindingFlags.Instance | BindingFlags.NonPublic,
                 binder: null,
-                args: [Guid.NewGuid().ToString(), _sdkRpc, NullLogger.Instance, client, null],
+                args: [sessionId ?? Guid.NewGuid().ToString(), _sdkRpc, NullLogger.Instance, client, null],
                 culture: null)!;
             GC.SuppressFinalize(Session);
         }
@@ -4474,9 +4693,12 @@ public sealed partial class DeferredSendQueueTests
         public List<JsonElement> SentMessages { get; } = [];
         public int EmptyBatchCount { get; private set; }
         public int BatchMessageCount { get; private set; }
+        public Task? ContinuationReply { get; init; }
+        public TaskCompletionSource ContinuationReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool DrainPaused { get; private set; }
         public TaskCompletionSource SendReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource SecondSendReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task? FirstSendReply { get; init; }
         public int DestroyCount { get; private set; }
         public string? LastSendMode { get; private set; }
         public string? FleetPrompt { get; private set; }
@@ -4581,7 +4803,7 @@ public sealed partial class DeferredSendQueueTests
         }
 
         [JsonRpcMethod("session.send", UseSingleObjectParameterDeserialization = true)]
-        public SendResult Send(Dictionary<string, object> request)
+        public async Task<SendResult> Send(Dictionary<string, object> request)
         {
             Operations.Add("send");
             SendCount++;
@@ -4590,6 +4812,8 @@ public sealed partial class DeferredSendQueueTests
                 Newtonsoft.Json.JsonConvert.SerializeObject(request)));
             LastSendMode = request.GetValueOrDefault("mode") is { } mode ? Assert.IsType<string>(mode) : null;
             SendReceived.TrySetResult();
+            if (SendCount == 1 && FirstSendReply is { } reply)
+                await reply;
             if (SendCount == 2)
                 SecondSendReceived.TrySetResult();
             return new SendResult { MessageId = Guid.NewGuid().ToString() };
@@ -4627,10 +4851,15 @@ public sealed partial class DeferredSendQueueTests
         }
 
         [JsonRpcMethod("session.sendMessages", UseSingleObjectParameterDeserialization = true)]
-        public SendMessagesResult SendMessages(Dictionary<string, object> request)
+        public async Task<SendMessagesResult> SendMessages(Dictionary<string, object> request)
         {
             EmptyBatchCount++;
             BatchMessageCount += JsonSerializer.SerializeToElement(request["messages"]).GetArrayLength();
+            if (ContinuationReply is { } reply)
+            {
+                ContinuationReceived.TrySetResult();
+                await reply;
+            }
             return new SendMessagesResult { MessageIds = [] };
         }
 
