@@ -220,12 +220,50 @@ public sealed partial class DiscoverViewModel
         else if (card.IsPlugin)
         {
             if (card.Installation is not null)
+            {
                 ShowInstalledParts(card);
+                _ = RecheckInstallationAsync(card);
+            }
             else
                 _ = InspectAsync(card, version);
         }
 
         UpdateReadme();
+        NotifyDetail();
+    }
+
+    /// <summary>
+    /// Asks Copilot again for an added plugin's record when its page opens. A plugin from a local
+    /// folder can be moved away or back while Discover stays loaded, and chats look for its folder
+    /// afresh each time, so only a fresh record says whether a new chat gets it.
+    /// </summary>
+    private async Task RecheckInstallationAsync(DiscoverCard card)
+    {
+        if (card.Installation is not { } known)
+            return;
+
+        PluginInstallation? current;
+        try
+        {
+            current = await _plugins.FindInstalledAsync(known.Name, known.Marketplace, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Discover] Rechecking '{known.Spec}' failed: {ex.Message}");
+            return;
+        }
+
+        // Adding, turning on, updating or removing it meanwhile sets a newer record.
+        if (current == known || card.IsBusy || !ReferenceEquals(card.Installation, known))
+            return;
+
+        _installed.RemoveAll(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == card.Key);
+        if (current is not null)
+            _installed.Add(current);
+        card.Installation = current;
+        if (IsOpen(card))
+            ShowPluginParts(card);
+        RefreshView();
         NotifyDetail();
     }
 
@@ -344,6 +382,17 @@ public sealed partial class DiscoverViewModel
         }
 
         NotifyDetail();
+    }
+
+    /// <summary>What the open plugin adds: what Lumi sees of it while Copilot lists it, else its preview.</summary>
+    private void ShowPluginParts(DiscoverCard card)
+    {
+        if (card.Installation is not null)
+            ShowInstalledParts(card);
+        else if (card.Listing is not null)
+            _ = InspectAsync(card, _detailVersion);
+        else
+            Parts.Clear();
     }
 
 
@@ -573,12 +622,7 @@ public sealed partial class DiscoverViewModel
                 ResultMessage = null;
                 PostInstallMessage = null;
                 NextSteps.Clear();
-                if (remaining is not null)
-                    ShowInstalledParts(card);
-                else if (card.Listing is not null)
-                    _ = InspectAsync(card, _detailVersion);
-                else
-                    Parts.Clear();
+                ShowPluginParts(card);
             }
         }
         catch (Exception ex)

@@ -688,7 +688,10 @@ internal sealed class PluginCatalogRpc : IDisposable
     /// <summary>Whether the runtime lists the plugin at all, even after installing it.</summary>
     public bool Listed { get; set; } = true;
 
-    /// <summary>The folder the runtime reports the plugin runs from, as it does for a plugin from a local folder.</summary>
+    /// <summary>
+    /// The folder the runtime reports the plugin runs from, as it does for a plugin from a local folder.
+    /// Like the runtime, the list leaves it out while that folder is missing.
+    /// </summary>
     public string? RootPath { get; set; }
 
     /// <summary>
@@ -818,7 +821,7 @@ internal sealed class PluginCatalogRpc : IDisposable
         if (FailList)
             throw new InvalidOperationException("The installed plugin list is unavailable.");
         object[] plugins = Listed
-            ? [new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled, rootPath = RootPath }]
+            ? [new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = Enabled, rootPath = Directory.Exists(RootPath) ? RootPath : null }]
             : [];
         return new { plugins };
     }

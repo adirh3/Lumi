@@ -234,6 +234,46 @@ public sealed class DiscoverGridUiTests
     }
 
     [Fact]
+    public async Task PluginDetail_ReopeningAfterTheFolderMovedAwayOrBack_RechecksIt_WithoutARefresh()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            var folder = Directory.CreateDirectory(Path.Combine(fixture.Root, "local-plugin")).FullName;
+            var away = Path.Combine(fixture.Root, "moved-away");
+            using var rpc = new PluginCatalogRpc { RootPath = folder };
+            fixture.WriteCatalog("0.3.0");
+            var vm = PluginGallery(fixture, rpc);
+            await vm.EnsureLoadedAsync();
+            var card = Assert.Single(vm.PluginPreview);
+            Assert.True(card.ShowsAddedChip);
+
+            async Task Reopen(bool available)
+            {
+                vm.CloseDetailCommand.Execute(null);
+                card.OpenCommand.Execute(null);
+                await WaitFor(() => card.IsUnavailable != available);
+                Assert.Same(card, vm.OpenCard);
+                Assert.Equal(!available, vm.IsDetailUnavailable);
+                Assert.Equal(available, card.ShowsAddedChip);
+                Assert.Equal(available, vm.ShowsDetailAddedChip);
+                Assert.Equal(available, vm.ShowsWhatItAdds);
+                Assert.True(vm.CanRemove);
+            }
+
+            Directory.Move(folder, away);
+            await Reopen(available: false);
+
+            Directory.Move(away, folder);
+            await Reopen(available: true);
+
+            Assert.DoesNotContain("refresh", rpc.Calls);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PluginDetail_AnInstallCopilotDoesNotConfirm_ShowsTheError_NotInstalled()
     {
         using var session = HeadlessTestSession.Start();

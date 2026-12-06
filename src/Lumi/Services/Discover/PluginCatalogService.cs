@@ -260,7 +260,12 @@ public sealed class PluginCatalogService
         return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<PluginInstallation?> FindInstalledAsync(string name, string marketplace, CancellationToken cancellationToken)
+    /// <summary>
+    /// The runtime's current record of one plugin, or null when it no longer lists it. Its
+    /// <see cref="PluginInstallation.IsAvailable"/> comes from the folder lookup session setup uses, so
+    /// asking again tells whether a plugin from a local folder was moved away or back.
+    /// </summary>
+    public async Task<PluginInstallation?> FindInstalledAsync(string name, string marketplace, CancellationToken cancellationToken)
         => (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
             .FirstOrDefault(installed => installed.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
                                          && installed.Marketplace.Equals(marketplace, StringComparison.OrdinalIgnoreCase));
