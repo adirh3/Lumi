@@ -45,6 +45,7 @@ public sealed record PluginListing(
 /// chats can get it once it is on. The runtime keeps listing a plugin from a local folder, and turns it
 /// on, after that folder is gone.
 /// </param>
+/// <param name="Root">The folder session setup loads the plugin from, or null when it finds none.</param>
 public sealed record PluginInstallation(
     string Name,
     string Marketplace,
@@ -52,7 +53,8 @@ public sealed record PluginInstallation(
     bool Enabled,
     string? DirectSourceId,
     bool IsManaged,
-    bool IsAvailable = true)
+    bool IsAvailable = true,
+    string? Root = null)
 {
     public string Spec => string.IsNullOrEmpty(Marketplace) ? Name : $"{Name}@{Marketplace}";
 }
@@ -209,14 +211,19 @@ public sealed class PluginCatalogService
         var locations = PluginInstallLocator.Read(home);
         return (result?.Plugins ?? [])
             .Where(static plugin => plugin.Installed != false && !string.IsNullOrWhiteSpace(plugin.Name))
-            .Select(plugin => new PluginInstallation(
-                plugin.Name,
-                plugin.Marketplace ?? "",
-                plugin.Version,
-                plugin.Enabled,
-                plugin.DirectSourceId,
-                plugin.Managed == true,
-                PluginInstallLocator.ResolveRoot(locations, home, plugin.Name, plugin.Marketplace, plugin.RootPath) is not null))
+            .Select(plugin =>
+            {
+                var root = PluginInstallLocator.ResolveRoot(locations, home, plugin.Name, plugin.Marketplace, plugin.RootPath);
+                return new PluginInstallation(
+                    plugin.Name,
+                    plugin.Marketplace ?? "",
+                    plugin.Version,
+                    plugin.Enabled,
+                    plugin.DirectSourceId,
+                    plugin.Managed == true,
+                    root is not null,
+                    root);
+            })
             .ToArray();
     }
 
@@ -259,6 +266,13 @@ public sealed class PluginCatalogService
         _pluginsChanged();
         return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Has chats and Customize reload plugins, as after Turn on, when what they loaded no longer matches
+    /// Copilot's records: a plugin's folder was moved away or back, or a plugin was added, turned on or
+    /// off, or removed outside Lumi.
+    /// </summary>
+    public void NotifyChanged() => _pluginsChanged();
 
     /// <summary>
     /// The runtime's current record of one plugin, or null when it no longer lists it. Its

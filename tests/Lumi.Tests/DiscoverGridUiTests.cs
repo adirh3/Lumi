@@ -14,6 +14,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Capabilities;
 using Lumi.Services.Discover;
 using Lumi.ViewModels;
 using Lumi.Views;
@@ -183,9 +184,17 @@ public sealed class DiscoverGridUiTests
         {
             Loc.Load("en");
             using var fixture = new PluginCatalogFixture();
-            using var rpc = new PluginCatalogRpc();
+            var folder = Path.Combine(fixture.Root, "local-plugin");
+            using var rpc = new PluginCatalogRpc { RootPath = folder };
             fixture.WriteCatalog("0.3.0");
-            var vm = PluginGallery(fixture, rpc);
+            // What chats and Customize loaded, without the missing folder.
+            var loaded = LoadedPlugins();
+            var reloads = 0;
+            var vm = PluginGallery(fixture, fixture.Service(rpc, changed: () =>
+            {
+                reloads++;
+                loaded = LoadedPlugins(folder);
+            }), capabilities: () => loaded);
             await vm.EnsureLoadedAsync();
             var card = Assert.Single(vm.PluginPreview);
             var view = new DiscoverView { DataContext = vm };
@@ -212,10 +221,14 @@ public sealed class DiscoverGridUiTests
                 Assert.True(vm.CanRemove);
                 Assert.True(Shows(Loc.Discover_PluginFolderMissing));
                 Assert.False(Shows(Loc.Discover_WhatItAdds));
+                // What chats loaded still matches, after the first load and after opening the page.
+                Assert.Equal(0, reloads);
 
-                rpc.RootPath = Directory.CreateDirectory(Path.Combine(fixture.Root, "local-plugin")).FullName;
+                Directory.CreateDirectory(folder);
                 await vm.RefreshCommand.ExecuteAsync(null);
 
+                // With its folder back, chats and Customize reload plugins once, so What it adds catches up.
+                Assert.Equal(1, reloads);
                 Assert.Same(card, vm.OpenCard);
                 Assert.False(card.IsUnavailable);
                 Assert.True(card.ShowsAddedChip);
@@ -272,6 +285,69 @@ public sealed class DiscoverGridUiTests
             Assert.DoesNotContain("refresh", rpc.Calls);
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task PluginDetail_WhenItsFolderComesBackOrGoesAway_PluginsReload_SoWhatItAddsCatchesUp()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            var folder = Path.Combine(fixture.Root, "local-plugin");
+            using var rpc = new PluginCatalogRpc { RootPath = folder };
+            fixture.WriteCatalog("0.3.0");
+            // Chats and Customize loaded plugins while the folder was missing; it came back before Discover opened.
+            var loaded = LoadedPlugins();
+            Directory.CreateDirectory(folder);
+            var reloads = 0;
+            DiscoverViewModel vm = null!;
+            // As the app does: chats and Customize reload plugins, then Discover shows what they found.
+            var plugins = fixture.Service(rpc, changed: () =>
+            {
+                reloads++;
+                loaded = Directory.Exists(folder) ? LoadedPlugins(folder, "fixture-skill") : LoadedPlugins();
+                Dispatcher.UIThread.Post(vm.NotifyCapabilitiesChanged);
+            });
+            vm = PluginGallery(fixture, plugins, capabilities: () => loaded);
+            await vm.EnsureLoadedAsync();
+            Assert.Equal(1, reloads);
+
+            var card = Assert.Single(vm.PluginPreview);
+            card.OpenCommand.Execute(null);
+            await WaitFor(() => vm.Parts.Any(part => part.Items.Contains("fixture-skill")));
+            Assert.True(card.ShowsAddedChip);
+            Assert.True(vm.ShowsWhatItAdds);
+
+            vm.CloseDetailCommand.Execute(null);
+            Directory.Delete(folder);
+            card.OpenCommand.Execute(null);
+            await WaitFor(() => card.IsUnavailable);
+            Assert.Equal(2, reloads);
+            Assert.True(vm.IsDetailUnavailable);
+            Assert.False(vm.ShowsWhatItAdds);
+
+            vm.CloseDetailCommand.Execute(null);
+            Directory.CreateDirectory(folder);
+            card.OpenCommand.Execute(null);
+            await WaitFor(() => vm.Parts.Any(part => part.Items.Contains("fixture-skill")));
+            Assert.Equal(3, reloads);
+            Assert.True(card.ShowsAddedChip);
+        }, CancellationToken.None);
+    }
+
+    /// <summary>What chats and Customize loaded: the plugin folders sessions get, and the skills Customize lists.</summary>
+    private static CapabilitySnapshot LoadedPlugins(string? root = null, params string[] skills) => new(
+        CapabilityQuery.Empty,
+        skills.Select(static skill => new CapabilityDescriptor
+        {
+            Kind = CapabilityKind.Skill,
+            Name = skill,
+            Origin = CapabilityOrigin.ForPlugin("private-plugin"),
+            PluginName = "private-plugin",
+        }).ToArray(),
+        isComplete: true,
+        sessionPluginRoots: root is null ? [] : [root]);
 
     [Fact]
     public async Task PluginDetail_AnInstallCopilotDoesNotConfirm_ShowsTheError_NotInstalled()
@@ -494,14 +570,14 @@ public sealed class DiscoverGridUiTests
         => PluginGallery(fixture, fixture.Service(rpc), registry);
 
     private static DiscoverViewModel PluginGallery(
-        PluginCatalogFixture fixture, PluginCatalogService plugins, Func<string, string?>? registry = null)
+        PluginCatalogFixture fixture, PluginCatalogService plugins, Func<string, string?>? registry = null, Func<CapabilitySnapshot?>? capabilities = null)
         => new(
             new DataStore(
                 new AppData { Settings = new UserSettings { McpRegistryUrls = ["https://registry.test"] } },
                 Path.Combine(fixture.Root, "skills")),
             plugins,
             new McpRegistryClient(new HttpClient(new StubRegistry(registry ?? (_ => Page(0, 0, null))))),
-            static () => null);
+            capabilities ?? (static () => null));
 
     private static DiscoverViewModel PluginDetail(PluginCatalogFixture fixture, PluginCatalogRpc rpc, string? candidate)
     {
