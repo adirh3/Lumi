@@ -577,7 +577,7 @@ public sealed class PendingTurnRecoveryAnalyzerTests
             retainedUserCount: 1,
             removedUserCount: 1,
             originalEditedPrompt: "Second turn that was stopped",
-            lastRetainedUserPrompt: "First turn");
+            retainedUserPrompts: ["First turn"]);
 
         Assert.Equal(EditRewindResolutionKind.TruncateAtEvent, selection.Kind);
         Assert.Same(stoppedTurn, selection.TargetEvent);
@@ -601,7 +601,7 @@ public sealed class PendingTurnRecoveryAnalyzerTests
             retainedUserCount: 2,
             removedUserCount: 1,
             originalEditedPrompt: "Message stopped before reaching server",
-            lastRetainedUserPrompt: "Background job triggered: Nimva");
+            retainedUserPrompts: ["First turn", "Background job triggered: Nimva"]);
 
         Assert.Equal(EditRewindResolutionKind.AlreadyAtTarget, selection.Kind);
         Assert.Null(selection.TargetEvent);
@@ -615,7 +615,7 @@ public sealed class PendingTurnRecoveryAnalyzerTests
             retainedUserCount: 0,
             removedUserCount: 1,
             originalEditedPrompt: "First message stopped before reaching server",
-            lastRetainedUserPrompt: null);
+            retainedUserPrompts: []);
 
         Assert.Equal(EditRewindResolutionKind.AlreadyAtTarget, selection.Kind);
         Assert.Null(selection.TargetEvent);
@@ -635,10 +635,61 @@ public sealed class PendingTurnRecoveryAnalyzerTests
             retainedUserCount: 1,
             removedUserCount: 1,
             originalEditedPrompt: "continue",
-            lastRetainedUserPrompt: "continue");
+            retainedUserPrompts: ["continue"]);
 
         Assert.Equal(EditRewindResolutionKind.Unresolved, selection.Kind);
         Assert.Null(selection.TargetEvent);
+    }
+
+    [Fact]
+    public void SelectEditRewindTarget_ReturnsUnresolved_WhenEarlierUnrecordedTurnShiftsRepeatedPrompts()
+    {
+        // Reviewer's exact counterexample: Lumi has [stopped before Copilot recorded it, continue, continue],
+        // while Copilot recorded only the two "continue" turns. Editing the first "continue" must NOT
+        // select the second "continue" (which would leave the edited turn in backend context).
+        var firstContinue = UserMessage("continue");
+        var secondContinue = UserMessage("continue");
+        var serverEvents = new SessionEvent[]
+        {
+            firstContinue, AssistantMessage("Reply 1"),
+            secondContinue, AssistantMessage("Reply 2"),
+        };
+
+        var shifted = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            serverEvents,
+            retainedUserCount: 1,
+            removedUserCount: 2,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["stopped before Copilot recorded it"]);
+        Assert.Equal(EditRewindResolutionKind.Unresolved, shifted.Kind);
+        Assert.Null(shifted.TargetEvent);
+
+        // Even if the unrecorded turn ALSO had the text "continue", serverCount (2) != local total (3),
+        // so alignment cannot be proven and the selector must return Unresolved.
+        var identicalShifted = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            serverEvents,
+            retainedUserCount: 1,
+            removedUserCount: 2,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["continue"]);
+        Assert.Equal(EditRewindResolutionKind.Unresolved, identicalShifted.Kind);
+        Assert.Null(identicalShifted.TargetEvent);
+
+        // Even when the total count matches (3 == 3), a mismatched earlier retained turn proves
+        // retained turns do not line up and must return Unresolved.
+        var mismatchedRetained = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            new SessionEvent[]
+            {
+                UserMessage("different earlier turn"), AssistantMessage("Reply 0"),
+                firstContinue, AssistantMessage("Reply 1"),
+                secondContinue, AssistantMessage("Reply 2"),
+            },
+            retainedUserCount: 1,
+            removedUserCount: 2,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["original earlier turn"]);
+        Assert.Equal(EditRewindResolutionKind.Unresolved, mismatchedRetained.Kind);
+        Assert.Null(mismatchedRetained.TargetEvent);
     }
 
     [Fact]
@@ -665,13 +716,13 @@ public sealed class PendingTurnRecoveryAnalyzerTests
             retainedUserCount: 6,
             removedUserCount: 1,
             originalEditedPrompt: "continue",
-            lastRetainedUserPrompt: "Turn 5");
+            retainedUserPrompts: ["t0", "t1", "t2", "t3", "t4", "Turn 5"]);
         var earlierSelection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
             events,
             retainedUserCount: 1,
             removedUserCount: 6,
             originalEditedPrompt: "continue",
-            lastRetainedUserPrompt: "old");
+            retainedUserPrompts: ["old"]);
 
         Assert.Equal(EditRewindResolutionKind.Unresolved, tailSelection.Kind);
         Assert.Equal(EditRewindResolutionKind.Unresolved, earlierSelection.Kind);

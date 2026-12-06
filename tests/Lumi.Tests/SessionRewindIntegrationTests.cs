@@ -167,12 +167,12 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
                 retainedUserCount: 1,
                 removedUserCount: 1,
                 originalEditedPrompt: "TURN 1 STOPPED BEFORE SEND",
-                lastRetainedUserPrompt: "TURN 0 KEEP");
+                retainedUserPrompts: ["TURN 0 KEEP"]);
             Assert.Equal(EditRewindResolutionKind.AlreadyAtTarget, selection.Kind);
             Assert.Null(selection.TargetEvent);
 
             // Send the edited turn directly in the SAME session without rewinding or recreating.
-            Assert.True(await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.FromSeconds(5), ct));
+            Assert.Equal(SessionRewindReadiness.Ready, await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.FromSeconds(5), ct));
             await Send(session, "TURN 1 EDITED", ct);
 
             var eventsAfter = await session.GetEventsAsync(ct);
@@ -220,13 +220,13 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
             // while in flight before aborting after Copilot has recorded user.message.
             var sendTask = session.SendAsync(new MessageOptions { Prompt = "TURN 1 BLOCKED" }, ct);
             await handler.BlockedRequestReached.WaitAsync(TimeSpan.FromSeconds(15), ct);
-            Assert.False(await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.Zero, ct));
+            Assert.Equal(SessionRewindReadiness.Busy, await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.Zero, ct));
 
             var abort = await session.Rpc.AbortAsync(AbortReason.UserInitiated, ct);
             Assert.True(abort.Success);
 
             // Non-mutating readiness check settles before rewinding once.
-            Assert.True(await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.FromSeconds(5), ct));
+            Assert.Equal(SessionRewindReadiness.Ready, await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.FromSeconds(5), ct));
             await sendTask;
 
             var events = await session.GetEventsAsync(ct);
@@ -235,7 +235,7 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
                 retainedUserCount: 1,
                 removedUserCount: 1,
                 originalEditedPrompt: "TURN 1 BLOCKED",
-                lastRetainedUserPrompt: "TURN 0 KEEP");
+                retainedUserPrompts: ["TURN 0 KEEP"]);
             Assert.Equal(EditRewindResolutionKind.TruncateAtEvent, selection.Kind);
             Assert.NotNull(selection.TargetEvent);
 

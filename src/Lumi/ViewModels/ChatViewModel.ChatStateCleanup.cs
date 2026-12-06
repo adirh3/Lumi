@@ -1355,7 +1355,7 @@ public partial class ChatViewModel
 
     private void ReleaseInactiveChatState(Chat chat, bool unloadMessages = false, int expectedMessageCount = -1)
     {
-        if (CurrentChat?.Id == chat.Id || IsChatRuntimeActive(chat.Id))
+        if (CurrentChat?.Id == chat.Id || IsChatRuntimeActive(chat.Id) || IsExternalSendReserved(chat.Id))
             return;
 
         ReleaseChatRuntimeState(chat, unloadMessages, expectedMessageCount);
@@ -1399,7 +1399,7 @@ public partial class ChatViewModel
 
         // Never unload the visible chat or one with live work — belt-and-suspenders on top of the
         // ReleaseInactiveChatState guard, since this can run after an await hop.
-        if (CurrentChat?.Id == chat.Id || IsChatRuntimeActive(chat.Id))
+        if (CurrentChat?.Id == chat.Id || IsChatRuntimeActive(chat.Id) || IsExternalSendReserved(chat.Id))
             return;
 
         if (!_dataStore.Data.Settings.AutoSaveChats)
@@ -1421,7 +1421,8 @@ public partial class ChatViewModel
         var currentChatId = CurrentChat?.Id;
         var staleIds = _runtimeStates
             .Where(kvp => kvp.Key != currentChatId
-                          && !kvp.Value.HasActiveWork)
+                          && !kvp.Value.HasActiveWork
+                          && !IsExternalSendReserved(kvp.Key))
             .Select(static kvp => kvp.Key)
             .ToList();
 

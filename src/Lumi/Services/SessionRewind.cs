@@ -26,6 +26,19 @@ internal sealed record RewindFilesPreview(IReadOnlyList<RewindFile> Files, bool 
 /// <summary>What going back did: whether the session's history was cut, and what happened to the files when they were asked for.</summary>
 internal readonly record struct SessionRewindResult(bool HistoryRewound, RewindFilesOutcome? Files);
 
+/// <summary>Outcome of probing whether a live session is safe to rewind.</summary>
+internal enum SessionRewindReadiness
+{
+    /// <summary>The runtime answered cleanly and reported the session is not busy.</summary>
+    Ready,
+    /// <summary>The session remained busy through the readiness timeout.</summary>
+    Busy,
+    /// <summary>The runtime reported that <c>history.listRewindPoints</c> is not supported (JSON-RPC -32601).</summary>
+    Unsupported,
+    /// <summary>The readiness probe failed (for example, lost RPC connection or transport error).</summary>
+    Failed
+}
+
 /// <summary>
 /// Going back to before one of a Copilot session's user turns, through the runtime's history API.
 /// The session captures every file its agent changes (<see cref="SessionOptionsBase.EnableFileChangeTracking"/>,
@@ -34,6 +47,8 @@ internal readonly record struct SessionRewindResult(bool HistoryRewound, RewindF
 /// </summary>
 internal static class SessionRewind
 {
+    private const int JsonRpcMethodNotFoundErrorCode = -32601;
+
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -47,16 +62,18 @@ internal static class SessionRewind
     /// Waits until a live session is safe to rewind, using the non-mutating
     /// <see cref="HistoryApi.ListRewindPointsAsync"/> check and the runtime's
     /// <see cref="SessionIdleEvent"/> readiness signal, bounded by <paramref name="timeout"/> and
-    /// <paramref name="ct"/>. Returns <c>false</c> if the session is still busy when the timeout
-    /// expires so the caller can keep the edit available and leave history untouched.
+    /// <paramref name="ct"/>. Returns <see cref="SessionRewindReadiness.Ready"/> only when the
+    /// probe succeeds and reports the session is not busy; busy timeouts, unsupported RPCs, and
+    /// transport/probe failures each return a distinct non-ready result so the caller keeps the
+    /// edit available and leaves history untouched.
     /// </summary>
-    public static Task<bool> WaitUntilReadyAsync(
+    public static Task<SessionRewindReadiness> WaitUntilReadyAsync(
         CopilotSession session,
         TimeSpan timeout,
         CancellationToken ct)
         => WaitUntilReadyAsync(session, timeout, TimeSpan.FromMilliseconds(250), ct);
 
-    internal static async Task<bool> WaitUntilReadyAsync(
+    internal static async Task<SessionRewindReadiness> WaitUntilReadyAsync(
         CopilotSession session,
         TimeSpan timeout,
         TimeSpan pollInterval,
@@ -79,24 +96,26 @@ internal static class SessionRewind
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return false;
+                return SessionRewindReadiness.Busy;
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
+            catch (RemoteRpcException ex) when (ex.ErrorCode == JsonRpcMethodNotFoundErrorCode)
+            {
+                return SessionRewindReadiness.Unsupported;
+            }
             catch
             {
-                // Older runtime without history.listRewindPoints: do not block the edit here;
-                // let the single RewindAsync / TruncateAsync call decide.
-                return true;
+                return SessionRewindReadiness.Failed;
             }
 
             if (check.UnavailableReason != HistoryRewindUnavailableReason.SessionBusy)
-                return true;
+                return SessionRewindReadiness.Ready;
 
             if (timeout <= TimeSpan.Zero)
-                return false;
+                return SessionRewindReadiness.Busy;
 
             try
             {
@@ -106,7 +125,7 @@ internal static class SessionRewind
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return false;
+                return SessionRewindReadiness.Busy;
             }
         }
     }
