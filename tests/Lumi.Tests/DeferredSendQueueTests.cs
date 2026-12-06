@@ -2251,146 +2251,119 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
-    public async Task Rewind_RetriesBrieflyWhenSessionIsBusyRightAfterStop()
+    public async Task WaitUntilReady_WaitsForSessionIdleWhenListRewindPointsIsBusy_AndRewindsOnce()
     {
-        using var rpc = new AbortRpc { BusyRewindResponsesRemaining = 1 };
-
-        var result = await SessionRewind.RewindAsync(
+        using var rpc = new AbortRpc { BusyListRewindPointsResponsesRemaining = 1 };
+        var waitTask = SessionRewind.WaitUntilReadyAsync(
             rpc.Session,
-            "turn-after-stop",
-            restore: null,
-            CancellationToken.None,
-            busyRetryDelays: [TimeSpan.Zero]);
+            timeout: TimeSpan.FromSeconds(5),
+            pollInterval: TimeSpan.FromSeconds(5),
+            CancellationToken.None);
 
-        Assert.True(result.HistoryRewound);
-        Assert.Equal(2, rpc.RewindModes.Count);
+        await rpc.ListRewindPointsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(waitTask.IsCompleted);
+        Assert.Empty(rpc.RewindModes);
+
+        rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+
+        Assert.True(await waitTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, rpc.ListRewindPointsCount);
+        Assert.Empty(rpc.RewindModes);
     }
 
     [Fact]
-    public async Task SessionError_PromptBudgetExceededWithoutRetryContext_SettlesWithClearErrorAndNoBrokenRetry()
+    public async Task EditingMessage_WhenSessionStaysBusyPastReadinessTimeout_LeavesHistoryUntouchedAndKeepsEdit()
     {
         using var ui = HeadlessTestSession.Start();
-        await ui.Dispatch(() =>
+        await ui.Dispatch(async () =>
         {
             using var host = DeferredSendHost.Create();
-            using var rpc = new AbortRpc();
-            host.AttachSession(rpc, subscribe: true);
-            host.PrepareFreshTurn();
-            host.MarkRuntimeBusy();
+            using var rpc = new AbortRpc { BusyListRewindPointsResponsesRemaining = 100 };
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var second = new ChatMessage { Role = "user", Content = "Second question" };
+            host.Chat.Messages.AddRange([first, reply, second]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(second));
+            host.AttachSession(rpc);
+            host.ViewModel.EditRewindReadinessTimeout = TimeSpan.FromMilliseconds(40);
 
-            rpc.Emit(new SessionErrorEvent
-            {
-                Data = new SessionErrorData
-                {
-                    ErrorType = "query",
-                    Message = "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040). Reduce context or compact before continuing."
-                }
-            });
-            Dispatcher.UIThread.RunJobs();
+            host.BeginEdit(second);
+            host.ViewModel.PromptText = "Second question edited";
+            await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
 
-            Assert.False(host.ViewModel.IsBusy);
-            Assert.False(host.ViewModel.IsStreaming);
-            var errorMessage = Assert.Single(host.Chat.Messages, static m => m.Role == "error");
-            Assert.Equal(Loc.Status_PromptBudgetExceeded, errorMessage.Content);
-            Assert.Equal(SessionFailureDisposition.Fatal, errorMessage.FailureDisposition);
-            var item = Assert.IsType<ErrorMessageItem>(
-                Assert.Single(Assert.Single(host.ViewModel.TranscriptTurns).Items));
-            Assert.False(item.ShowRetryButton);
-            Assert.Null(item.RetryCommand);
+            Assert.Equal(Loc.Get("Chat_EditSessionBusy"), host.ViewModel.StatusText);
+            Assert.True(host.ViewModel.IsEditingMessage);
+            Assert.Equal("Second question edited", host.ViewModel.PromptText);
+            // Local history and server history are completely untouched.
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+            Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Equal(0, rpc.DestroyCount);
+
+            // Cancelling the returned edit still restores clean state without mutating history.
+            await host.ViewModel.CancelComposerEditCommand.ExecuteAsync(null);
+            Assert.False(host.ViewModel.IsEditingMessage);
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
         }, CancellationToken.None);
     }
 
     [Fact]
-    public async Task SessionError_MidTurnPromptBudgetAfterOutput_DoesNotInvalidateOrReplayFromScratch()
+    public async Task EditingUnrecordedLastTurn_SendsInSameSessionWithoutRewindingOrRecreating()
     {
         using var ui = HeadlessTestSession.Start();
-        await ui.Dispatch(() =>
+        await ui.Dispatch(async () =>
         {
             using var host = DeferredSendHost.Create();
-            using var rpc = new AbortRpc();
-            host.AttachSession(rpc, subscribe: true);
-            host.PrepareFreshTurn();
-            host.MarkRuntimeBusy();
-            var originalSessionId = host.Chat.CopilotSessionId;
-
-            host.Runtime.ActivePromptBudgetRetry = new PromptBudgetRetryState(
-                RetainedContext: [new ChatMessage { Role = "user", Content = "earlier" }],
-                LatestPrompt: "edited",
-                WasEdited: true,
-                PromptAdditions: string.Empty,
-                Attachments: null,
-                ExternalSkillNames: [],
-                RunOptions: ChatRunOptions.None,
-                LastReplayBudgetTokens: 64_000,
-                PreserveMcpSelection: false,
-                UseStoredModelOptions: false,
-                IsExternalSend: false);
-
-            // Model begins answering: initial replay prompt was accepted, so retry state must disarm.
-            rpc.Emit(new AssistantMessageDeltaEvent
+            // Server recorded Turn 0 ("First question") and never recorded Turn 1 ("Stopped before send").
+            var turn0EventId = Guid.NewGuid().ToString();
+            var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            eventsReply.SetResult(new
             {
-                Data = new AssistantMessageDeltaData { MessageId = "m1", DeltaContent = "Starting work..." }
-            });
-            rpc.Emit(new SessionErrorEvent
-            {
-                Data = new SessionErrorData
+                events = new object[]
                 {
-                    ErrorType = "query",
-                    Message = "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040)."
+                    new
+                    {
+                        id = turn0EventId,
+                        type = "user.message",
+                        timestamp = DateTimeOffset.UtcNow,
+                        data = new { content = "First question" }
+                    },
+                    new
+                    {
+                        id = Guid.NewGuid().ToString(),
+                        type = "assistant.message",
+                        timestamp = DateTimeOffset.UtcNow,
+                        data = new { messageId = "a0", content = "First answer" }
+                    }
                 }
             });
-            Dispatcher.UIThread.RunJobs();
+            using var rpc = new AbortRpc { EventsReply = eventsReply };
 
-            Assert.Null(host.Runtime.ActivePromptBudgetRetry);
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var unrecorded = new ChatMessage { Role = "user", Content = "Stopped before send" };
+            host.Chat.Messages.AddRange([first, reply, unrecorded]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(unrecorded));
+            host.AttachSession(rpc);
+            var originalSessionId = rpc.Session.SessionId;
+
+            host.BeginEdit(unrecorded);
+            host.ViewModel.PromptText = "Edited version of stopped turn";
+            await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+            // Same session kept, no rewind or destroy called, edited turn sent directly.
             Assert.Equal(originalSessionId, host.Chat.CopilotSessionId);
-            Assert.False(host.ViewModel.IsBusy);
-            var errorMessage = Assert.Single(host.Chat.Messages, static m => m.Role == "error");
-            Assert.Equal(Loc.Status_PromptBudgetExceeded, errorMessage.Content);
-            Assert.Equal(SessionFailureDisposition.Fatal, errorMessage.FailureDisposition);
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task SessionError_InitialReplayPromptBudgetFailure_ConsumesRetryAndInvalidatesOversizedSession()
-    {
-        using var ui = HeadlessTestSession.Start();
-        await ui.Dispatch(() =>
-        {
-            using var host = DeferredSendHost.Create();
-            using var rpc = new AbortRpc();
-            host.AttachSession(rpc, subscribe: true);
-            host.PrepareFreshTurn();
-            host.MarkRuntimeBusy();
-            var oversizedSessionId = host.Chat.CopilotSessionId;
-
-            host.Runtime.ActivePromptBudgetRetry = new PromptBudgetRetryState(
-                RetainedContext: [new ChatMessage { Role = "user", Content = "earlier" }],
-                LatestPrompt: "edited",
-                WasEdited: true,
-                PromptAdditions: string.Empty,
-                Attachments: null,
-                ExternalSkillNames: [],
-                RunOptions: ChatRunOptions.None,
-                LastReplayBudgetTokens: 64_000,
-                PreserveMcpSelection: false,
-                UseStoredModelOptions: false,
-                IsExternalSend: false);
-
-            rpc.Emit(new SessionErrorEvent
-            {
-                Data = new SessionErrorData
-                {
-                    ErrorType = "query",
-                    Message = "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040)."
-                }
-            });
-            Dispatcher.UIThread.RunJobs();
-
-            // Retry state was consumed immediately (cannot loop) and the failed oversized session
-            // was invalidated instead of leaving the oversized prompt in server history.
-            Assert.Null(host.Runtime.ActivePromptBudgetRetry);
-            Assert.NotEqual(oversizedSessionId, host.Chat.CopilotSessionId);
-            Assert.DoesNotContain(host.Chat.Messages, static m => m.Role == "error");
+            Assert.Equal(0, rpc.DestroyCount);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Equal("Edited version of stopped turn", host.Chat.Messages[^1].Content);
         }, CancellationToken.None);
     }
 
@@ -4886,17 +4859,37 @@ public sealed partial class DeferredSendQueueTests
 
         /// <summary>The mode of every history rewind asked of the session, in order.</summary>
         public List<string> RewindModes { get; } = [];
-        public int BusyRewindResponsesRemaining { get; set; }
+        public int ListRewindPointsCount { get; private set; }
+        public int BusyListRewindPointsResponsesRemaining { get; set; }
+        public TaskCompletionSource ListRewindPointsReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        [JsonRpcMethod("session.history.listRewindPoints", UseSingleObjectParameterDeserialization = true)]
+        public object ListRewindPoints(object request)
+        {
+            ListRewindPointsCount++;
+            ListRewindPointsReceived.TrySetResult();
+            if (BusyListRewindPointsResponsesRemaining > 0)
+            {
+                BusyListRewindPointsResponsesRemaining--;
+                return new
+                {
+                    fileChangeTrackingEnabled = true,
+                    points = Array.Empty<object>(),
+                    unavailableReason = "session-busy"
+                };
+            }
+            return new
+            {
+                fileChangeTrackingEnabled = true,
+                points = Array.Empty<object>(),
+                unavailableReason = (string?)null
+            };
+        }
 
         [JsonRpcMethod("session.history.rewind", UseSingleObjectParameterDeserialization = true)]
         public object Rewind(Dictionary<string, object> request)
         {
             RewindModes.Add(Assert.IsType<string>(request["mode"]));
-            if (BusyRewindResponsesRemaining > 0)
-            {
-                BusyRewindResponsesRemaining--;
-                return new { outcome = "session-busy", restoredFiles = Array.Empty<string>(), skippedFiles = Array.Empty<object>() };
-            }
             return new { outcome = "success", restoredFiles = new[] { "notes.md" }, skippedFiles = Array.Empty<object>() };
         }
 

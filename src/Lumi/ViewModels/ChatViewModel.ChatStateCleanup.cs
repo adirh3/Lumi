@@ -961,10 +961,7 @@ public partial class ChatViewModel
         CancelPermissionRequests(chatId);
         _retiredPermissionRequests.RemoveWhere(key => key.ChatId == chatId);
         if (_runtimeStates.TryGetValue(chatId, out var runtime))
-        {
             runtime.PauseGate.CancelWaiters();
-            runtime.ActivePromptBudgetRetry = null;
-        }
         // Drop any still-pending steer confirmations for this chat. Without this a chat deleted / released
         // while a steer is in flight leaks its entry (and the referenced ChatMessageViewModel), and — because
         // a remote-shutdown keeps CopilotSessionId for resume — a later Retry's turn-start echo could pop the

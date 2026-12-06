@@ -44,6 +44,74 @@ internal static class SessionRewind
             with { SessionId = session.SessionId, TurnEventId = turnEventId };
 
     /// <summary>
+    /// Waits until a live session is safe to rewind, using the non-mutating
+    /// <see cref="HistoryApi.ListRewindPointsAsync"/> check and the runtime's
+    /// <see cref="SessionIdleEvent"/> readiness signal, bounded by <paramref name="timeout"/> and
+    /// <paramref name="ct"/>. Returns <c>false</c> if the session is still busy when the timeout
+    /// expires so the caller can keep the edit available and leave history untouched.
+    /// </summary>
+    public static Task<bool> WaitUntilReadyAsync(
+        CopilotSession session,
+        TimeSpan timeout,
+        CancellationToken ct)
+        => WaitUntilReadyAsync(session, timeout, TimeSpan.FromMilliseconds(250), ct);
+
+    internal static async Task<bool> WaitUntilReadyAsync(
+        CopilotSession session,
+        TimeSpan timeout,
+        TimeSpan pollInterval,
+        CancellationToken ct)
+    {
+        using var deadlineCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (timeout > TimeSpan.Zero)
+            deadlineCts.CancelAfter(timeout);
+        var token = deadlineCts.Token;
+
+        while (true)
+        {
+            var idleArrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var sub = session.On<SessionIdleEvent>(_ => idleArrived.TrySetResult());
+
+            HistoryListRewindPointsResult check;
+            try
+            {
+                check = await session.Rpc.History.ListRewindPointsAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return false;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Older runtime without history.listRewindPoints: do not block the edit here;
+                // let the single RewindAsync / TruncateAsync call decide.
+                return true;
+            }
+
+            if (check.UnavailableReason != HistoryRewindUnavailableReason.SessionBusy)
+                return true;
+
+            if (timeout <= TimeSpan.Zero)
+                return false;
+
+            try
+            {
+                var delay = pollInterval > TimeSpan.Zero ? pollInterval : TimeSpan.FromMilliseconds(250);
+                await Task.WhenAny(idleArrived.Task, Task.Delay(delay, token)).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
     /// Discards the turn that starts at <paramref name="turnEventId"/> and everything after it. With
     /// <paramref name="restore"/> (the preview the person took), the files the agent changed in those
     /// turns are put back first, as previewed: only when the preview went back to this same turn of this
@@ -52,22 +120,8 @@ internal static class SessionRewind
     /// conversation is cut even when the files can't be put back, as an edit's always has been, so only
     /// a session that refuses both is reported as not rewound.
     /// </summary>
-    private static readonly TimeSpan[] BusyRewindRetryDelays =
-    [
-        TimeSpan.FromMilliseconds(200),
-        TimeSpan.FromMilliseconds(350),
-    ];
-
-    public static Task<SessionRewindResult> RewindAsync(
+    public static async Task<SessionRewindResult> RewindAsync(
         CopilotSession session, string turnEventId, RewindFilesPreview? restore, CancellationToken ct)
-        => RewindAsync(session, turnEventId, restore, ct, BusyRewindRetryDelays);
-
-    internal static async Task<SessionRewindResult> RewindAsync(
-        CopilotSession session,
-        string turnEventId,
-        RewindFilesPreview? restore,
-        CancellationToken ct,
-        IReadOnlyList<TimeSpan> busyRetryDelays)
     {
         var restoreFiles = restore is not null
             && string.Equals(restore.SessionId, session.SessionId, StringComparison.Ordinal)
@@ -76,36 +130,17 @@ internal static class SessionRewind
                 : null;
         HistoryRewindResult? result = null;
         Exception? failure = null;
-        var mode = restoreFiles is null
-            ? HistoryRewindMode.Conversation
-            : HistoryRewindMode.ConversationAndFiles;
-
-        for (var attempt = 0; ; attempt++)
+        try
         {
-            result = null;
-            failure = null;
-            try
-            {
-                result = await session.Rpc.History.RewindAsync(turnEventId, mode, ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                // An older runtime, a turn the runtime does not count as a user turn, or a lost connection.
-                failure = ex;
-            }
-
-            if (result is not null && RewoundHistory(result.Outcome))
-                break;
-
-            if (result?.Outcome == HistoryRewindOutcome.SessionBusy && attempt < busyRetryDelays.Count)
-            {
-                var delay = busyRetryDelays[attempt];
-                if (delay > TimeSpan.Zero)
-                    await Task.Delay(delay, ct).ConfigureAwait(false);
-                continue;
-            }
-
-            break;
+            result = await session.Rpc.History.RewindAsync(
+                turnEventId,
+                restoreFiles is null ? HistoryRewindMode.Conversation : HistoryRewindMode.ConversationAndFiles,
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // An older runtime, a turn the runtime does not count as a user turn, or a lost connection.
+            failure = ex;
         }
 
         var files = restore is null ? null : DescribeFiles();

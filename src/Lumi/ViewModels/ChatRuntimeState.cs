@@ -1,5 +1,4 @@
 using Lumi.Models;
-using Microsoft.Copilot;
 
 namespace Lumi.ViewModels;
 
@@ -9,23 +8,6 @@ internal enum ContextTokenLimitSource
     Catalog,
     Session
 }
-
-/// <summary>
-/// Captured replay inputs for the active turn so a prompt-budget rejection can be trimmed and
-/// retried once on a clean replacement session instead of leaving the chat stalled.
-/// </summary>
-internal sealed record PromptBudgetRetryState(
-    List<ChatMessage> RetainedContext,
-    string LatestPrompt,
-    bool WasEdited,
-    string PromptAdditions,
-    List<Attachment>? Attachments,
-    IReadOnlyList<string> ExternalSkillNames,
-    ChatRunOptions RunOptions,
-    long LastReplayBudgetTokens,
-    bool PreserveMcpSelection,
-    bool UseStoredModelOptions,
-    bool IsExternalSend);
 
 /// <summary>A model pick waiting for the running turn to end.</summary>
 /// <param name="SessionModelId">The selected session model id the runtime reports when the switch applies.</param>
@@ -224,12 +206,5 @@ internal sealed class ChatRuntimeState
     /// can't leak into a later turn. UI-thread only.
     /// </summary>
     public bool ExpectTurnStartUserEcho { get; set; }
-
-    /// <summary>
-    /// Replay inputs captured for the current in-flight turn so a prompt-budget rejection can be
-    /// trimmed and retried once automatically instead of leaving the chat stalled. Cleared as soon
-    /// as the turn settles or is replaced.
-    /// </summary>
-    public PromptBudgetRetryState? ActivePromptBudgetRetry { get; set; }
 
 }

@@ -50,16 +50,13 @@ public partial class ChatViewModel
            && message.StorageSeq < _dataStore.GetTranscriptWindow(chat).TailStartSeq;
 
     /// <summary>
-    /// What an edit of <paramref name="message"/> is made in. An older message is cut from storage
-    /// with everything after it and sent again as a new one, so its edit goes in a copy that keeps its
-    /// place: nothing saved before the cut rewrites the stored message, and a cut that fails leaves it
-    /// as it was.
+    /// What an edit of <paramref name="message"/> is made in. The edit goes in a copy that keeps its
+    /// identity and storage position so nothing mutates the visible or stored message until the edit
+    /// actually cuts history and sends; if readiness or a cut check fails, the original message stays
+    /// untouched.
     /// </summary>
-    private ChatMessage EditTargetFor(Chat chat, ChatMessage message)
+    private static ChatMessage EditTargetFor(ChatMessage message)
     {
-        if (!IsStoredHistoryMessage(chat, message))
-            return message;
-
         var copy = message.Clone();
         copy.StorageSeq = message.StorageSeq;
         return copy;

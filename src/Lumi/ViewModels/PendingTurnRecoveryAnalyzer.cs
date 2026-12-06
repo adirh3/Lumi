@@ -275,12 +275,15 @@ internal static class PendingTurnRecoveryAnalyzer
     }
 
     /// <summary>
-    /// Resolves how to rewind a live Copilot session for an edited user turn, covering three cases:
-    /// (1) an unbroken session where local and server user ordinals line up 1-to-1;
-    /// (2) a session previously recreated from a replay prompt (fewer server turns than local turns),
-    ///     matched from the tail and verified against the original edited prompt and preceding turn; and
-    /// (3) editing the last user turn when that turn never reached the server (e.g., stopped before
-    ///     recording), where the session is already positioned right before the edit and needs no truncate.
+    /// Resolves how to rewind an unbroken Copilot session for an edited user turn:
+    /// (1) <see cref="EditRewindResolutionKind.TruncateAtEvent"/> when the edited turn was recorded
+    ///     at the expected zero-based ordinal (<paramref name="retainedUserCount"/>); or
+    /// (2) <see cref="EditRewindResolutionKind.AlreadyAtTarget"/> when editing the final user turn
+    ///     and we can verify it never reached the server (e.g., stopped before Copilot recorded
+    ///     <c>user.message</c>), so the edit can be sent directly in the same session without rewinding.
+    /// Sessions previously rebuilt from a text replay (or where turn alignment cannot be proven)
+    /// return <see cref="EditRewindResolutionKind.Unresolved"/> so the caller uses its existing
+    /// fallback rather than guessing.
     /// </summary>
     public static EditRewindSelection SelectEditRewindTarget(
         IReadOnlyList<SessionEvent> events,
@@ -304,10 +307,12 @@ internal static class PendingTurnRecoveryAnalyzer
 
         var serverCount = genuineUsers.Count;
         var startsWithReplay = serverCount > 0 && IsReplayPromptContent(genuineUsers[0].Data?.Content);
+        if (startsWithReplay)
+            return EditRewindSelection.Unresolved;
 
-        // 1. Direct ordinal match (normal unbroken session only; in a previously-replayed session
-        //    server ordinals are shifted because turn 0 compressed earlier local turns).
-        if (!startsWithReplay && retainedUserCount < serverCount)
+        // 1. Direct ordinal match on an unbroken session (covers both normal edits and
+        //    Stop-after-record edits).
+        if (retainedUserCount < serverCount)
         {
             var candidate = genuineUsers[retainedUserCount];
             if (string.IsNullOrWhiteSpace(originalEditedPrompt)
@@ -318,56 +323,22 @@ internal static class PendingTurnRecoveryAnalyzer
             }
         }
 
-        // 2. Tail-aligned match for sessions that were previously recreated with a replay prompt
-        //    (so server turn 0 compressed earlier local turns and later turns align from the end).
-        //    Never truncate the replay root (index 0), which carries all earlier replayed history.
-        var tailIndex = serverCount - removedUserCount;
-        if (startsWithReplay
-            && tailIndex > 0
-            && tailIndex < serverCount
-            && !string.IsNullOrWhiteSpace(originalEditedPrompt)
-            && MatchesServerUserMessage(genuineUsers[tailIndex], originalEditedPrompt))
+        // 2. Stop-before-record on the final user turn: Copilot has all retained turns (0..N-1)
+        //    and never recorded turn N. Only return AlreadyAtTarget when we can verify the last
+        //    recorded server turn is the preceding retained turn and not the edited turn itself.
+        if (removedUserCount == 1 && serverCount == retainedUserCount)
         {
-            var precedingMatches = retainedUserCount == 0
-                || string.IsNullOrWhiteSpace(lastRetainedUserPrompt)
-                || MatchesServerUserMessageOrReplayLatest(
-                    genuineUsers[tailIndex - 1],
-                    lastRetainedUserPrompt,
-                    allowReplayLatest: tailIndex == 1);
-            if (precedingMatches)
-                return EditRewindSelection.TruncateAt(genuineUsers[tailIndex]);
-        }
-
-        // 3. Editing the final user turn when it was never recorded on the server (for example,
-        //    stopped before SendAsync logged user.message): the session is already right before it.
-        if (removedUserCount == 1)
-        {
-            if (retainedUserCount == 0 && serverCount == 0)
+            if (retainedUserCount == 0)
                 return EditRewindSelection.AlreadyAtTarget;
 
-            if (retainedUserCount > 0 && serverCount > 0)
-            {
-                var lastServer = genuineUsers[serverCount - 1];
-                var allowReplayLatest = serverCount == 1 && startsWithReplay;
+            var lastServer = genuineUsers[serverCount - 1];
+            var precedingVerified = !string.IsNullOrWhiteSpace(lastRetainedUserPrompt)
+                && MatchesServerUserMessage(lastServer, lastRetainedUserPrompt);
+            var editedMatchesLastServer = !string.IsNullOrWhiteSpace(originalEditedPrompt)
+                && MatchesServerUserMessage(lastServer, originalEditedPrompt);
 
-                if (!startsWithReplay && serverCount == retainedUserCount)
-                {
-                    if (string.IsNullOrWhiteSpace(lastRetainedUserPrompt)
-                        || MatchesServerUserMessageOrReplayLatest(lastServer, lastRetainedUserPrompt, allowReplayLatest: false))
-                    {
-                        return EditRewindSelection.AlreadyAtTarget;
-                    }
-                }
-                else if (startsWithReplay
-                    && serverCount <= retainedUserCount
-                    && !string.IsNullOrWhiteSpace(lastRetainedUserPrompt)
-                    && MatchesServerUserMessageOrReplayLatest(lastServer, lastRetainedUserPrompt, allowReplayLatest)
-                    && (string.IsNullOrWhiteSpace(originalEditedPrompt)
-                        || !MatchesServerUserMessage(lastServer, originalEditedPrompt)))
-                {
-                    return EditRewindSelection.AlreadyAtTarget;
-                }
-            }
+            if (precedingVerified && !editedMatchesLastServer)
+                return EditRewindSelection.AlreadyAtTarget;
         }
 
         return EditRewindSelection.Unresolved;
@@ -412,38 +383,6 @@ internal static class PendingTurnRecoveryAnalyzer
             return false;
 
         return MatchesPromptSegment(serverContent, localContent);
-    }
-
-    private static bool MatchesServerUserMessageOrReplayLatest(
-        UserMessageEvent serverEvent,
-        string localPrompt,
-        bool allowReplayLatest)
-    {
-        if (MatchesServerUserMessage(serverEvent, localPrompt))
-            return true;
-
-        if (!allowReplayLatest)
-            return false;
-
-        var serverContent = NormalizeForMatch(serverEvent.Data?.Content);
-        var localContent = NormalizeForMatch(localPrompt);
-        if (serverContent.Length == 0 || localContent.Length == 0 || !IsReplayPromptContent(serverContent))
-            return false;
-
-        const string editedMarker = "\nLatest user message (edited):\n";
-        const string recoveryMarker = "\nLatest user message:\n";
-        var markerIndex = serverContent.LastIndexOf(editedMarker, StringComparison.Ordinal);
-        var markerLength = editedMarker.Length;
-        if (markerIndex < 0)
-        {
-            markerIndex = serverContent.LastIndexOf(recoveryMarker, StringComparison.Ordinal);
-            markerLength = recoveryMarker.Length;
-        }
-        if (markerIndex < 0)
-            return false;
-
-        var latestSegment = serverContent[(markerIndex + markerLength)..].Trim();
-        return MatchesPromptSegment(latestSegment, localContent);
     }
 
     private static bool MatchesPromptSegment(string serverSegment, string localPrompt)

@@ -69,7 +69,8 @@ public partial class ChatViewModel
                 var userMessagesBefore = await _dataStore.CountUserMessagesBeforeAsync(chat, message);
                 var totalUsers = _dataStore.CountUserMessages(chat);
                 var removedUserCount = Math.Max(1, totalUsers - userMessagesBefore);
-                var originalPrompt = ComposeModelPrompt(message.Content, message);
+                var original = EnumerateShownMessages(chat).FirstOrDefault(candidate => candidate.Id == message.Id) ?? message;
+                var originalPrompt = ComposeModelPrompt(original.Content, original);
                 var lastRetainedPrompt = await ReadLastRetainedUserPromptAsync(chat, message, ct);
                 var read = ReadFilesToPutBackAsync(
                     chat, sessionId, provider, providerModelId, wireModelId,
@@ -227,9 +228,9 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Resolves how to rewind the session for the edited user turn: direct ordinal match, tail-aligned
-    /// match for previously-replayed sessions, or already-at-target when the edited last turn never
-    /// reached the server.
+    /// Resolves how to rewind an unbroken session for the edited user turn: direct ordinal match when
+    /// Copilot recorded the turn, or already-at-target when the edited final turn never reached the
+    /// server. Returns unresolved on previously-replayed sessions so the caller uses its existing fallback.
     /// </summary>
     private static async Task<EditRewindSelection> FindSessionTurnSelectionAsync(
         CopilotSession session,

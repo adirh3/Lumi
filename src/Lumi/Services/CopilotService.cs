@@ -1857,8 +1857,6 @@ public class CopilotService : IAsyncDisposable
             || text.Contains("context length") || text.Contains("context_length")
             || text.Contains("context window") || text.Contains("context_limit")
             || text.Contains("maximum context")
-            || text.Contains("prompt budget")
-            || text.Contains("exceeds the model's prompt")
             || text.Contains("content policy") || text.Contains("content_policy")
             || text.Contains("content filter") || text.Contains("content_filter")
             || text.Contains("responsible ai")
@@ -1878,50 +1876,6 @@ public class CopilotService : IAsyncDisposable
             || text.Contains("model_not_supported") || text.Contains("model not supported")
             || text.Contains("log in again") || text.Contains("sign in again")
             || text.Contains("logged out") || text.Contains("re-authenticate");
-    }
-
-    internal static bool IsPromptBudgetExceededError(string? errorType, string? message)
-    {
-        var type = errorType?.ToLowerInvariant();
-        if (type is "context_limit" or "context_length_exceeded")
-            return true;
-
-        if (string.IsNullOrWhiteSpace(message))
-            return false;
-
-        var text = message.ToLowerInvariant();
-        return text.Contains("prompt budget")
-            || text.Contains("exceeds the model's prompt")
-            || text.Contains("context length")
-            || text.Contains("context_length")
-            || text.Contains("context window")
-            || text.Contains("context_limit")
-            || text.Contains("maximum context");
-    }
-
-    internal static bool TryParsePromptBudgetError(
-        string? message,
-        out long requestedTokens,
-        out long limitTokens)
-    {
-        requestedTokens = 0;
-        limitTokens = 0;
-        if (string.IsNullOrWhiteSpace(message))
-            return false;
-
-        var match = System.Text.RegularExpressions.Regex.Match(
-            message,
-            @"(?<requested>\d[\d,]*)\s+tokens\s*;\s*limit\s+(?<limit>\d[\d,]*)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (!match.Success)
-            return false;
-
-        var reqText = match.Groups["requested"].Value.Replace(",", "", StringComparison.Ordinal);
-        var limText = match.Groups["limit"].Value.Replace(",", "", StringComparison.Ordinal);
-        return long.TryParse(reqText, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out requestedTokens)
-            && long.TryParse(limText, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out limitTokens)
-            && requestedTokens > 0
-            && limitTokens > 0;
     }
 
     internal static bool IsMissingSessionError(string? errorType, string? message)

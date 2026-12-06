@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -123,6 +124,167 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
         finally
         {
             try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [SkippableFact]
+    public async Task RealSession_StopBeforeMessageRecorded_SendsEditInSameSessionWithoutRewinding()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("LUMI_INTEGRATION_TESTS") != "1",
+            "Set LUMI_INTEGRATION_TESTS=1 to run the isolated native runtime test.");
+        var root = Path.Combine(Path.GetTempPath(), $"Lumi-rewind-unrecorded-{Guid.NewGuid():N}");
+        var workspace = Path.Combine(root, "work");
+        Directory.CreateDirectory(workspace);
+        var handler = new StopEditHandler();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        try
+        {
+            var runtime = RuntimeConnection.ForSpawnedStdio(TestCopilot.BundledRuntimePath);
+            runtime.BaseDirectory = Path.Combine(root, "copilot");
+            runtime.WorkingDirectory = workspace;
+            await using var client = new CopilotClient(new CopilotClientOptions
+            {
+                Mode = CopilotClientMode.CodingAgent,
+                Runtime = runtime,
+                GitHub = new ClientGitHubOptions { UseLoggedInUser = false },
+                Models = new ClientModelOptions { RequestHandler = handler },
+                Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error }
+            });
+            await client.StartAsync(ct);
+            await using var session = await client.CreateSessionAsync(Configure(root, workspace), ct);
+
+            // Turn 0 completes normally on the real runtime.
+            await Send(session, "TURN 0 KEEP", ct);
+            var events = await session.GetEventsAsync(ct);
+            Assert.Equal(1, CountTurns(events));
+
+            // Turn 1 was stopped before Copilot recorded user.message (retainedUserCount=1, removedUserCount=1).
+            // Previously SelectEditTruncationTarget(events, 1) returned null and forced session recreation + replay.
+            Assert.Null(PendingTurnRecoveryAnalyzer.SelectEditTruncationTarget(events, retainedUserCount: 1));
+            var selection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+                events,
+                retainedUserCount: 1,
+                removedUserCount: 1,
+                originalEditedPrompt: "TURN 1 STOPPED BEFORE SEND",
+                lastRetainedUserPrompt: "TURN 0 KEEP");
+            Assert.Equal(EditRewindResolutionKind.AlreadyAtTarget, selection.Kind);
+            Assert.Null(selection.TargetEvent);
+
+            // Send the edited turn directly in the SAME session without rewinding or recreating.
+            Assert.True(await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.FromSeconds(5), ct));
+            await Send(session, "TURN 1 EDITED", ct);
+
+            var eventsAfter = await session.GetEventsAsync(ct);
+            Assert.Equal(2, CountTurns(eventsAfter));
+            Assert.Contains(handler.LastRequestUserPrompts, static p => p.Contains("TURN 0 KEEP", StringComparison.Ordinal));
+            Assert.Contains(handler.LastRequestUserPrompts, static p => p.Contains("TURN 1 EDITED", StringComparison.Ordinal));
+            output.WriteLine("PASS: Stop-before-record verified AlreadyAtTarget and sent edited turn in the same session.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [SkippableFact]
+    public async Task RealSession_StopAfterMessageRecorded_WaitsForReadinessAndRewindsExactTurnOnce()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("LUMI_INTEGRATION_TESTS") != "1",
+            "Set LUMI_INTEGRATION_TESTS=1 to run the isolated native runtime test.");
+        var root = Path.Combine(Path.GetTempPath(), $"Lumi-rewind-after-stop-{Guid.NewGuid():N}");
+        var workspace = Path.Combine(root, "work");
+        Directory.CreateDirectory(workspace);
+        var handler = new StopEditHandler();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        try
+        {
+            var runtime = RuntimeConnection.ForSpawnedStdio(TestCopilot.BundledRuntimePath);
+            runtime.BaseDirectory = Path.Combine(root, "copilot");
+            runtime.WorkingDirectory = workspace;
+            await using var client = new CopilotClient(new CopilotClientOptions
+            {
+                Mode = CopilotClientMode.CodingAgent,
+                Runtime = runtime,
+                GitHub = new ClientGitHubOptions { UseLoggedInUser = false },
+                Models = new ClientModelOptions { RequestHandler = handler },
+                Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error }
+            });
+            await client.StartAsync(ct);
+            await using var session = await client.CreateSessionAsync(Configure(root, workspace), ct);
+
+            await Send(session, "TURN 0 KEEP", ct);
+
+            // Start Turn 1 (blocks on inference), then verify the real runtime reports SessionBusy
+            // while in flight before aborting after Copilot has recorded user.message.
+            var sendTask = session.SendAsync(new MessageOptions { Prompt = "TURN 1 BLOCKED" }, ct);
+            await handler.BlockedRequestReached.WaitAsync(TimeSpan.FromSeconds(15), ct);
+            Assert.False(await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.Zero, ct));
+
+            var abort = await session.Rpc.AbortAsync(AbortReason.UserInitiated, ct);
+            Assert.True(abort.Success);
+
+            // Non-mutating readiness check settles before rewinding once.
+            Assert.True(await SessionRewind.WaitUntilReadyAsync(session, TimeSpan.FromSeconds(5), ct));
+            await sendTask;
+
+            var events = await session.GetEventsAsync(ct);
+            var selection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+                events,
+                retainedUserCount: 1,
+                removedUserCount: 1,
+                originalEditedPrompt: "TURN 1 BLOCKED",
+                lastRetainedUserPrompt: "TURN 0 KEEP");
+            Assert.Equal(EditRewindResolutionKind.TruncateAtEvent, selection.Kind);
+            Assert.NotNull(selection.TargetEvent);
+
+            var rewind = await SessionRewind.RewindAsync(
+                session, selection.TargetEvent!.Id.ToString(), restore: null, ct);
+            Assert.True(rewind.HistoryRewound);
+            Assert.Equal(1, CountTurns(await session.GetEventsAsync(ct)));
+
+            await Send(session, "TURN 1 EDITED", ct);
+            Assert.Equal(2, CountTurns(await session.GetEventsAsync(ct)));
+            Assert.Contains(handler.LastRequestUserPrompts, static p => p.Contains("TURN 0 KEEP", StringComparison.Ordinal));
+            Assert.Contains(handler.LastRequestUserPrompts, static p => p.Contains("TURN 1 EDITED", StringComparison.Ordinal));
+            Assert.DoesNotContain(handler.LastRequestUserPrompts, static p => p.Contains("TURN 1 BLOCKED", StringComparison.Ordinal));
+            output.WriteLine("PASS: Stop-after-record established readiness and rewound the exact turn once in the same session.");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed class StopEditHandler : CopilotRequestHandler
+    {
+        private readonly TaskCompletionSource _blocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task BlockedRequestReached => _blocked.Task;
+        public List<string> LastRequestUserPrompts { get; private set; } = [];
+
+        protected override async Task<HttpResponseMessage> SendRequestAsync(
+            HttpRequestMessage request, CopilotRequestContext context)
+        {
+            using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(context.CancellationToken));
+            var messages = body.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            LastRequestUserPrompts = messages
+                .Where(static m => m.GetProperty("role").GetString() == "user")
+                .Select(static m => m.GetProperty("content").ToString())
+                .ToList();
+
+            var latest = LastRequestUserPrompts.LastOrDefault() ?? string.Empty;
+            if (latest.Contains("BLOCKED", StringComparison.Ordinal))
+            {
+                _blocked.TrySetResult();
+                await Task.Delay(TimeSpan.FromSeconds(30), context.CancellationToken);
+            }
+
+            const string chunk = "{\"id\":\"stop-edit\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"lumi-rewind-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"REWIND_TURN_OK\"},\"finish_reason\":\"stop\"}]}";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"data: {chunk}\n\ndata: [DONE]\n\n", Encoding.UTF8, "text/event-stream")
+            };
         }
     }
 
