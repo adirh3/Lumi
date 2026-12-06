@@ -84,6 +84,31 @@ public sealed class PendingTurnRecoveryAnalyzerTests
         Assert.Equal(0, analysis.ActiveToolCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Analyze_AutopilotIdleBoundaryIsNotCompletion(bool aborted)
+    {
+        var expected = aborted ? PendingTurnTerminalState.Abort : PendingTurnTerminalState.None;
+        var events = new SessionEvent[]
+        {
+            UserMessage("continue"),
+            new SessionIdleEvent { Data = new SessionIdleData { Mode = SessionMode.Autopilot, Aborted = aborted } }
+        };
+        var lines = new[]
+        {
+            """{"type":"user.message","data":{"content":"continue"}}""",
+            aborted
+                ? """{"type":"session.idle","data":{"mode":"autopilot","aborted":true}}"""
+                : """{"type":"session.idle","data":{"mode":"autopilot"}}"""
+        };
+
+        Assert.Equal(expected,
+            PendingTurnRecoveryAnalyzer.Analyze(events, expectedSessionUserMessageCount: 1).TerminalState);
+        Assert.Equal(expected,
+            PendingTurnRecoveryAnalyzer.AnalyzePersistedLog(lines, expectedSessionUserMessageCount: 1).TerminalState);
+    }
+
     [Fact]
     public void AnalyzePersistedLog_CapturesShutdownMissingFromLiveStream()
     {

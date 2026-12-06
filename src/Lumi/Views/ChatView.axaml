@@ -6689,13 +6689,13 @@
         </StackPanel>
       </Border>
 
-      <!-- Paused: the chat holds where it stopped, its draft kept in the composer below. -->
+      <!-- Resume is offered for a pause or an unfinished reply. Only a pause holds new sends. -->
       <Border x:Name="ChatPauseStatusPanel"
               TextOptions.TextRenderingMode="Antialias"
               Classes="pause-bar"
               Classes.pending="{Binding IsPausePending}"
               Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
-              IsVisible="{Binding ShowPauseStatus}"
+              IsVisible="{Binding ShowContinuationStatus}"
               AutomationProperties.Name="{Binding PauseStatusTitle}"
               AutomationProperties.HelpText="{Binding PauseStatusDescription}">
         <Panel>
@@ -6717,6 +6717,7 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
               <Button x:Name="StopPausedChatButton"
                       Classes="subtle pause-bar-action pause-bar-cancel"
+                      IsVisible="{Binding IsPaused}"
                       Command="{Binding StopGenerationCommand}"
                       Content="{loc:Str Chat_CancelPausedRun}"
                       AutomationProperties.Name="{loc:Str Chat_CancelPausedRun}"

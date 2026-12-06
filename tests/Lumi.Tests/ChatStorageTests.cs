@@ -115,6 +115,8 @@ public sealed class ChatStorageTests : IDisposable
             ProjectId = Guid.NewGuid(),
             IsPinned = true,
             IsPaused = true,
+            CopilotSessionId = "original-session",
+            UnfinishedTurn = UnfinishedChatTurn.Autopilot,
             ActiveSkillIds = [Guid.NewGuid()],
             ActiveMcpServerNames = ["github"],
             HasExplicitMcpServerSelection = true,

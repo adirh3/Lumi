@@ -985,6 +985,8 @@
   "Chat_Pause": "Pausar",
   "Chat_Resume": "Reanudar",
   "Chat_Paused": "Chat en pausa",
+  "Chat_Interrupted": "Respuesta interrumpida",
+  "Chat_InterruptedDescription": "Reanuda desde donde se quedó Lumi o envía un mensaje nuevo.",
   "Chat_Pausing": "Pausando...",
   "Chat_PauseDescription": "Tu progreso se conserva. Reanuda cuando quieras.",
   "Chat_PausingDescription": "Interrumpiendo la ejecución actual y deteniendo el trabajo asociado.",

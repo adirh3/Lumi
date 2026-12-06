@@ -1853,6 +1853,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     partial void OnIsBusyChanged(bool value)
     {
         NotifyPermissionPropertiesChanged();
+        OnPropertyChanged(nameof(ShowContinuationStatus));
         OnPropertyChanged(nameof(CanSubmitInteractions));
         OnPropertyChanged(nameof(CanPauseChat));
         OnPropertyChanged(nameof(IsComposerBusy));
@@ -2614,14 +2615,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // started on GitHub's default backend with claude-haiku-4.5, then the user switched to a
         // BYOK GLM endpoint), resuming the old session would silently keep routing requests to
         // the original backend — the BYOK provider config passed to ResumeSessionOptions does NOT
-        // re-route an already-established server-side session. Drop the stale session ID so a
-        // fresh session is created against the correct endpoint. This check is critical after an
+        // re-route an already-established server-side session. Only a new send may drop the old
+        // session ID and create one against the selected endpoint. This check is critical after an
         // app restart, when in-memory signature caches (_sessionProviderSignatures) are empty and
         // only the persisted SessionProviderSignature on the Chat survives.
         var currentByokSignature = ByokConfigHelper.BuildProviderSignature(byokProvider, modelRoute.ByokModel);
         if (chat.CopilotSessionId is not null
             && !string.Equals(chat.SessionProviderSignature, currentByokSignature, StringComparison.Ordinal))
         {
+            if (!allowCreateFallback)
+                return false;
             DetachPersistedSession(chat);
         }
 
@@ -3606,6 +3609,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
 
         public Guid Token { get; }
+        internal CancellationToken CancellationToken => _cancellation.Token;
         public bool IsCancellationRequested => _cancellation.IsCancellationRequested;
 
         public void Dispose()
@@ -5076,6 +5080,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 return;
             }
+
+            // Resume may have taken ownership while this send waited for the connection.
+            if (CurrentChat is { UnfinishedTurn: not UnfinishedChatTurn.None } reconnectingChat
+                && (IsExternalSendReserved(reconnectingChat.Id) || IsAssistantBusy(reconnectingChat.Id)))
+                return;
         }
 
         if (consumeComposerPrompt && runOptions != ChatRunOptions.None && CurrentChat?.Id != guardChat?.Id)
@@ -6389,7 +6398,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // Rebuild only when reusing the session cannot recover. Ordinary persistence, transport,
             // and lifecycle errors keep their native history and retry the same session.
             if (classification.RequiresSessionRebuild)
+            {
                 _pendingSessionInvalidations.Add(chat.Id);
+                SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
+            }
 
             var errorMsg = new ChatMessage
             {
@@ -6499,6 +6511,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 if (!_isDisposed)
                 {
                     OnPropertyChanged(nameof(IsSessionActive));
+                    OnPropertyChanged(nameof(ShowContinuationStatus));
                     NotifyPermissionPropertiesChanged();
                 }
             }),
@@ -6587,6 +6600,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         MarkRuntimeTerminal(runtime, settledStatus);
         if (!preservePause)
         {
+            // Cancel task explicitly discards a paused continuation; Stop on a running reply does not.
+            if (chat.IsPaused)
+                SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             runtime.IsComposerAutopilot = false;
             chat.PauseNeedsContinuation = false;
             chat.PauseContinuesAutopilot = false;

@@ -985,6 +985,8 @@
   "Chat_Pause": "إيقاف مؤقت",
   "Chat_Resume": "استئناف",
   "Chat_Paused": "المحادثة متوقفة مؤقتًا",
+  "Chat_Interrupted": "انقطع الرد",
+  "Chat_InterruptedDescription": "استأنف من حيث توقفت Lumi، أو أرسل رسالة جديدة.",
   "Chat_Pausing": "جارٍ الإيقاف المؤقت...",
   "Chat_PauseDescription": "حُفظ تقدمك. استأنف عندما تكون جاهزًا.",
   "Chat_PausingDescription": "جارٍ مقاطعة التشغيل الحالي وإيقاف العمل المرتبط به.",

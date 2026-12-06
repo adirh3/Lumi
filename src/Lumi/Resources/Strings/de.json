@@ -985,6 +985,8 @@
   "Chat_Pause": "Pausieren",
   "Chat_Resume": "Fortsetzen",
   "Chat_Paused": "Chat pausiert",
+  "Chat_Interrupted": "Antwort unterbrochen",
+  "Chat_InterruptedDescription": "Mach dort weiter, wo Lumi aufgehört hat, oder sende eine neue Nachricht.",
   "Chat_Pausing": "Wird pausiert...",
   "Chat_PauseDescription": "Dein Fortschritt bleibt erhalten. Mach weiter, wenn du bereit bist.",
   "Chat_PausingDescription": "Der aktuelle Lauf und seine angehängten Arbeiten werden unterbrochen.",

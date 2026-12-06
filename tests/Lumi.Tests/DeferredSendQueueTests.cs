@@ -1300,6 +1300,7 @@ public sealed partial class DeferredSendQueueTests
             host.PrepareFreshTurn();
             Assert.Null(await host.ViewModel.TrySetChatPausedAsync(host.Chat, true));
             Assert.Null(await host.ViewModel.TrySetChatPausedAsync(host.Chat, false));
+            Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
             rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "native-continuation" } });
             rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "native-continuation" } });
             Dispatcher.UIThread.RunJobs();
@@ -1314,6 +1315,135 @@ public sealed partial class DeferredSendQueueTests
             Assert.False(host.Chat.IsRunning);
             Assert.False(host.Chat.IsSessionActive);
             Assert.Equal(0, rpc.BatchMessageCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StoppedReply_OffersNativeContinuationUntilTheReplyFinishes()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.ViewModel.PromptText = "Unsent draft";
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "step" } });
+            rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "step" } });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(UnfinishedChatTurn.Interactive, host.Chat.UnfinishedTurn);
+            Assert.False(host.ViewModel.ShowContinuationStatus);
+
+            Assert.Null(await host.StopGenerationAsync());
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.ViewModel.ShowContinuationStatus);
+            Assert.False(host.Chat.IsPaused);
+            Assert.Equal(0, rpc.EmptyBatchCount);
+
+            await host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+            Assert.Equal(1, rpc.EmptyBatchCount);
+            Assert.Equal(0, rpc.BatchMessageCount);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Empty(host.Chat.Messages);
+            Assert.Equal("Unsent draft", host.ViewModel.PromptText);
+            Assert.False(host.ViewModel.ShowContinuationStatus);
+
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "resumed" } });
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+            Assert.True(host.Chat.IsSessionActive);
+
+            Assert.Null(await host.StopGenerationAsync());
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(host.ViewModel.ShowContinuationStatus);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task InterruptedResume_PickingAnotherProviderDoesNotDiscardTheOriginalSession()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc { LiveModel = RunningModel };
+            host.AttachSession(rpc);
+            host.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
+            var settings = host.DataStore.Data.Settings;
+            settings.ByokEndpoints.Add(new ByokEndpoint
+            {
+                Id = "e1", Name = "Local", ProviderType = "openai", BaseUrl = "https://api.example.com/v1",
+                WireApi = "completions", ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+            });
+            var model = new ByokModel { Id = "m1", EndpointId = "e1", ModelId = "local-model", DisplayName = "Local", IsEnabled = true };
+            settings.ByokModels.Add(model);
+            await host.PickModelAsync(RunningModel);
+            await host.PickModelAsync(ByokConfigHelper.BuildModelToken(model));
+
+            await host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+
+            Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
+            Assert.True(host.ViewModel.ShowContinuationStatus);
+            Assert.NotNull(host.ViewModel.PauseError);
+            Assert.Equal(0, rpc.EmptyBatchCount);
+
+            await host.PickModelAsync(RunningModel);
+            await host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+            Assert.Null(host.ViewModel.PauseError);
+            Assert.Equal(1, rpc.EmptyBatchCount);
+            Assert.Empty(host.Chat.Messages);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InterruptedResume_AndSendWaitingForConnection_CannotBothStart(bool cancelResume)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            host.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
+            host.ViewModel.PromptText = "New message";
+            connection.SetState(ConnectionState.Disconnected);
+            var gate = (SemaphoreSlim)typeof(CopilotService)
+                .GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(TestCopilot.Shared)!;
+            await gate.WaitAsync();
+            Task send;
+            Task resume;
+            try
+            {
+                send = host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+                resume = host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+                Assert.False(send.IsCompleted);
+                Assert.False(resume.IsCompleted);
+                if (cancelResume)
+                {
+                    Assert.True(host.ViewModel.CancelExternalSendReservation(host.Chat.Id));
+                    await resume.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+            }
+            finally
+            {
+                connection.SetState(ConnectionState.Connected);
+                gate.Release();
+            }
+
+            await Task.WhenAll(send, resume).WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(cancelResume ? 0 : 1, rpc.EmptyBatchCount);
+            Assert.Equal(cancelResume ? 1 : 0, rpc.SendCount);
+            if (!cancelResume)
+                Assert.Equal("New message", host.ViewModel.PromptText);
         }, CancellationToken.None);
     }
 
@@ -3547,16 +3677,21 @@ public sealed partial class DeferredSendQueueTests
             Assert.DoesNotContain(host.ViewModel.ComposerRunOptions, option => option.IsSelected);
 
             rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Finish the work" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "autopilot-step" } });
             host.ViewModel.PromptText = "Ordinary follow-up";
             await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
             rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Mode = SessionMode.Autopilot } });
             Dispatcher.UIThread.RunJobs();
+            Assert.Equal(UnfinishedChatTurn.Autopilot, host.Chat.UnfinishedTurn);
+            Assert.True(host.ViewModel.IsBusy);
             Assert.Single(rpc.SentMessages);
             Assert.Single(host.ViewModel.QueuedSends);
 
             rpc.Emit(new SessionTaskCompleteEvent { Data = new SessionTaskCompleteData { Summary = "Completed without a separate reply." } });
             rpc.Emit(new SessionAutopilotStoppedEvent { Data = new SessionAutopilotStoppedData { Reason = "task_complete" } });
             await rpc.SecondSendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
             Assert.Equal(2, rpc.SendCount);
             Assert.True(!rpc.SentMessages[1].TryGetProperty("agentMode", out var mode) || mode.ValueKind == JsonValueKind.Null);
             Assert.Equal(ChatRunOptions.None, host.Chat.Messages.Last().RunOptions);

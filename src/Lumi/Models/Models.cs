@@ -1038,6 +1038,13 @@ public sealed class ProjectSandbox
     public List<SandboxFolder> Folders { get => _folders; set => _folders = value ?? []; }
 }
 
+public enum UnfinishedChatTurn
+{
+    None,
+    Interactive,
+    Autopilot
+}
+
 /// <summary>
 /// How a chat stands in the sidebar, from most to least urgent: each row shows exactly one of these.
 /// </summary>
@@ -1076,6 +1083,8 @@ public class Chat : INotifyPropertyChanged
     private bool _isAwaitingApproval;
     private bool _isPaused;
     private bool _isPausePending;
+    private string? _copilotSessionId;
+    private UnfinishedChatTurn _unfinishedTurn;
     private bool _hasUnreadMessages;
     private bool _replyAwaitsInput;
     private bool _isPinned;
@@ -1146,7 +1155,33 @@ public class Chat : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagColor)));
     }
 
-    public string? CopilotSessionId { get; set; }
+    public string? CopilotSessionId
+    {
+        get => _copilotSessionId;
+        set
+        {
+            if (_copilotSessionId == value)
+                return;
+            var replacesSession = _copilotSessionId is not null;
+            _copilotSessionId = value;
+            if (replacesSession)
+                UnfinishedTurn = UnfinishedChatTurn.None;
+        }
+    }
+
+    /// <summary>A turn started in this Copilot session and has not reached a successful reply boundary.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public UnfinishedChatTurn UnfinishedTurn
+    {
+        get => _unfinishedTurn;
+        set
+        {
+            if (_unfinishedTurn == value)
+                return;
+            _unfinishedTurn = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UnfinishedTurn)));
+        }
+    }
 
     /// <summary>The chat's own approval mode; null follows its project, then the user's default.</summary>
     public ApprovalMode? ApprovalMode { get; set; }

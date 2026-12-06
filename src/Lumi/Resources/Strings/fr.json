@@ -985,6 +985,8 @@
   "Chat_Pause": "Suspendre",
   "Chat_Resume": "Reprendre",
   "Chat_Paused": "Conversation suspendue",
+  "Chat_Interrupted": "Réponse interrompue",
+  "Chat_InterruptedDescription": "Reprenez là où Lumi s’est arrêté ou envoyez un nouveau message.",
   "Chat_Pausing": "Suspension...",
   "Chat_PauseDescription": "Votre progression est conservée. Reprenez quand vous le souhaitez.",
   "Chat_PausingDescription": "Interruption de l’exécution et arrêt du travail associé.",

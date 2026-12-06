@@ -135,6 +135,7 @@ public partial class ChatViewModel
     {
         OnPropertyChanged(nameof(CompanionPlaceholder));
         OnPropertyChanged(nameof(ComposerPlaceholder));
+        OnPropertyChanged(nameof(ShowContinuationStatus));
         if (companion is { IsCompanion: true } && (CurrentChat?.Id == companion.Id || _sessionCache.ContainsKey(companion.Id)))
             InvalidateSessionConfiguration(companion);
     }

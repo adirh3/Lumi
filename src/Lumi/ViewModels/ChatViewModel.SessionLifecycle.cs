@@ -1085,11 +1085,13 @@ public partial class ChatViewModel
             reasoningStream.Clear();
         }
 
-        void CompleteAssistantResponse(bool updateDisplayed, bool aborted)
+        void CompleteAssistantResponse(bool updateDisplayed, bool aborted, bool keepContinuation = false)
         {
             var stoppedByUser = runtime.ManualStopRequested;
             SetInteractionReceiptStatus(runtime, stoppedByUser ? "Stopped" : "ReplyReady");
             var wasBusy = runtime.IsBusy;
+            if (wasBusy && !aborted && !stoppedByUser && !keepContinuation)
+                SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             FinalizeCompletedTurnStreams(updateDisplayed, interrupted: aborted || stoppedByUser);
             AttachPendingSourcesToFinalAssistantMessage();
             ResolvePendingSteersAsDelivered(chat.Id);
@@ -1194,6 +1196,7 @@ public partial class ChatViewModel
                     var isTopLevelTurnStart = assistantTurnBoundaries.Begin(
                         turnStart.Data.TurnId,
                         activeSubagentDepth: 0);
+                    var startedTurnSequence = sessionTurnSequence;
                     Dispatcher.UIThread.Post(() =>
                     {
                         // Capture the model once per top-level user turn. Subsequent agentic turns within
@@ -1208,6 +1211,9 @@ public partial class ChatViewModel
                         MarkRuntimeActive(runtime, Loc.Status_Thinking);
                         if (IsAuthoritativeSession() && isTopLevelTurnStart)
                         {
+                            if (runtime.LifecycleTurnSequence == startedTurnSequence)
+                                SetUnfinishedTurn(chat, runtime.IsComposerAutopilot
+                                    ? UnfinishedChatTurn.Autopilot : UnfinishedChatTurn.Interactive);
                             MarkChatCopilotUsagePending(chat, session.SessionId, runtime);
                             PublishTerminalChatLifecycleEventOnce(
                                 chat,
@@ -2026,7 +2032,8 @@ public partial class ChatViewModel
                         }
 
                         runtime.IsComposerAutopilot = false;
-                        CompleteAssistantResponse(IsDisplayedSession(), aborted: false);
+                        CompleteAssistantResponse(IsDisplayedSession(), aborted: false,
+                            keepContinuation: autopilotStopped.Data.Reason != "task_complete");
                         if (!chat.IsPaused)
                             PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.TurnEnd);
                         QueueSaveChat(chat, saveIndex: synthesizedAnswer, touchIndex: synthesizedAnswer);
@@ -2067,6 +2074,10 @@ public partial class ChatViewModel
                         {
                             return;
                         }
+
+                        if (runtime.IsComposerAutopilot && !runtime.ManualStopRequested
+                            && idle.Data.Mode == SessionMode.Autopilot)
+                            return;
 
                         ClearPendingTurnTracking(chat.Id);
                         DropCompletedTurnState(chat.Id, dropCancellation: true);
@@ -2199,7 +2210,10 @@ public partial class ChatViewModel
                                 : string.Format(Loc.Status_Error, err.Data.Message);
 
                         if (classification.RequiresSessionRebuild)
+                        {
                             _pendingSessionInvalidations.Add(chat.Id);
+                            SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
+                        }
 
                         MarkRuntimeTerminal(runtime, display);
                         MarkTurnAttended(chat.Id);

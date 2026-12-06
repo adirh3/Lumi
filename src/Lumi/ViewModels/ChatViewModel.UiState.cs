@@ -1395,6 +1395,8 @@ public partial class ChatViewModel
                 runtime.PauseGate.SetPaused(chat.IsPaused);
             NotifyChatPausePropertiesChanged();
         }
+        else if (e.PropertyName == nameof(Chat.UnfinishedTurn))
+            OnPropertyChanged(nameof(ShowContinuationStatus));
     }
 
     partial void OnActiveAgentChanged(LumiAgent? value)

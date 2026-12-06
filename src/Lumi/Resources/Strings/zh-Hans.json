@@ -985,6 +985,8 @@
   "Chat_Pause": "暂停",
   "Chat_Resume": "继续",
   "Chat_Paused": "聊天已暂停",
+  "Chat_Interrupted": "回复已中断",
+  "Chat_InterruptedDescription": "继续 Lumi 尚未完成的回复，或发送新消息。",
   "Chat_Pausing": "正在暂停...",
   "Chat_PauseDescription": "进度已保留。准备好后即可继续。",
   "Chat_PausingDescription": "正在中断当前运行并停止其附属工作。",

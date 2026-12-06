@@ -985,6 +985,8 @@
   "Chat_Pause": "일시 중지",
   "Chat_Resume": "재개",
   "Chat_Paused": "채팅 일시 중지됨",
+  "Chat_Interrupted": "답변이 중단됐어요",
+  "Chat_InterruptedDescription": "Lumi가 멈춘 곳부터 계속하거나 새 메시지를 보내세요.",
   "Chat_Pausing": "일시 중지 중...",
   "Chat_PauseDescription": "진행 상황은 유지돼요. 준비되면 재개하세요.",
   "Chat_PausingDescription": "현재 실행과 연결된 작업을 중단하는 중이에요.",

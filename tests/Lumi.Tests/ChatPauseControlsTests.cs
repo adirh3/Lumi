@@ -15,6 +15,7 @@ public sealed class ChatPauseControlsTests
     [
         "Chat_Pause", "Chat_Resume", "Chat_Paused", "Chat_Pausing",
         "Chat_PauseDescription", "Chat_PausingDescription",
+        "Chat_Interrupted", "Chat_InterruptedDescription",
         "Chat_PauseTooltip", "Chat_ResumeTooltip", "Chat_PausedPlaceholder", "Chat_PausedSendBlocked",
         "Chat_ActivitySummary", "Chat_AllChats", "Chat_Actions", "Chat_PauseFailed", "Chat_ResumeFailed",
         "Chat_PauseAll", "Chat_ResumeAll",
@@ -56,7 +57,7 @@ public sealed class ChatPauseControlsTests
 
         Assert.Same(composer.Parent, notice.Parent);
         Assert.Contains(composer.ElementsBeforeSelf(), element => ReferenceEquals(element, notice));
-        Assert.Equal("{Binding ShowPauseStatus}", Attribute(notice, "IsVisible"));
+        Assert.Equal("{Binding ShowContinuationStatus}", Attribute(notice, "IsVisible"));
         Assert.Equal("{Binding PauseStatusTitle}", Attribute(Named(view, "ChatPauseStatusTitle"), "Text"));
         Assert.Equal("{Binding PauseStatusDescription}", Attribute(Named(view, "ChatPauseStatusDescription"), "Text"));
 
@@ -65,6 +66,7 @@ public sealed class ChatPauseControlsTests
         AssertAccessibleButton(resume, "{loc:Str Chat_Resume}");
 
         var stop = Named(view, "StopPausedChatButton");
+        Assert.Equal("{Binding IsPaused}", Attribute(stop, "IsVisible"));
         Assert.Equal("{Binding StopGenerationCommand}", Attribute(stop, "Command"));
         Assert.Equal("{loc:Str Chat_CancelPausedRun}", Attribute(stop, "Content"));
 

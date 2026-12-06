@@ -729,7 +729,10 @@ public partial class ChatViewModel
         var newSignature = ByokConfigHelper.BuildProviderSignature(modelRoute.Provider, modelRoute.ByokModel);
         if (!string.Equals(newSignature, _sessionProviderSignatures.GetValueOrDefault(chat.Id), StringComparison.Ordinal))
         {
-            InvalidateSessionForModelSwitch(chat);
+            // The provider check already forces a new session on Send. Keep an unfinished reply
+            // resumable if the user switches back to its original provider before sending.
+            if (chat.UnfinishedTurn == UnfinishedChatTurn.None)
+                InvalidateSessionForModelSwitch(chat);
             try
             {
                 await WaitForSessionRebuildAsync(chat, modelRoute.SessionModelId, modelId, selectionToken);

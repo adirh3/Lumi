@@ -962,6 +962,12 @@ If the original session cannot be restored, Lumi reports the failure instead of
 silently creating a replacement. Sends from another chat or device are rejected
 with a clear paused-chat message until resumed.
 
+If a reply started but did not finish, opening the chat on desktop shows
+**Reply interrupted** above the composer, including after a restart. Choose
+**Resume** to continue in the original session, or send a new message instead.
+Lumi never resumes an interrupted reply automatically. Stopping only background
+work after a completed reply does not show this notice.
+
 ### Steer or queue while Lumi works
 
 Type `/` in the composer on desktop or mobile to find strategies alongside skills, or open

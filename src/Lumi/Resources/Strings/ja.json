@@ -985,6 +985,8 @@
   "Chat_Pause": "一時停止",
   "Chat_Resume": "再開",
   "Chat_Paused": "チャットを一時停止中",
+  "Chat_Interrupted": "返信が中断されました",
+  "Chat_InterruptedDescription": "Lumi が中断したところから再開するか、新しいメッセージを送信できます。",
   "Chat_Pausing": "一時停止中...",
   "Chat_PauseDescription": "進行状況は保存されています。準備ができたら再開できます。",
   "Chat_PausingDescription": "現在の実行と、それに付随する作業を停止しています。",

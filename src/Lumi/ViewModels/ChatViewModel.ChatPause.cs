@@ -86,10 +86,12 @@ public partial class ChatViewModel
     public bool IsComposerBusy => !IsCompanionChat && ((IsBusy && !IsPaused) || IsCurrentChatSwitchingModel);
     /// <summary>The pause bar, except while "Switch now" passes through a pause on its way to the new model.</summary>
     public bool ShowPauseStatus => IsPaused && !IsCurrentChatSwitchingModel;
+    public bool ShowContinuationStatus => ShowPauseStatus
+        || (CurrentChat is { } chat && CanResumeInterruptedTurn(chat));
     public bool IsTranscriptStreaming => IsStreaming && !IsPaused;
-    public string PauseStatusTitle => Loc.Get(IsPausePending ? "Chat_Pausing" : "Chat_Paused");
-    public string PauseStatusDescription => PauseError ?? Loc.Get(
-        IsPausePending ? "Chat_PausingDescription" : "Chat_PauseDescription");
+    public string PauseStatusTitle => Loc.Get(!IsPaused ? "Chat_Interrupted" : IsPausePending ? "Chat_Pausing" : "Chat_Paused");
+    public string PauseStatusDescription => PauseError ?? Loc.Get(!IsPaused
+        ? "Chat_InterruptedDescription" : IsPausePending ? "Chat_PausingDescription" : "Chat_PauseDescription");
 
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(PauseStatusDescription))]
@@ -105,19 +107,49 @@ public partial class ChatViewModel
     [RelayCommand]
     private async Task ResumeChat()
     {
-        if (CurrentChat is { } chat)
+        if (CurrentChat is not { } chat)
+            return;
+        if (chat.IsPaused)
+        {
             await TrySetChatPausedAsync(chat, paused: false);
+            return;
+        }
+
+        if (CanResumeInterruptedTurn(chat))
+        {
+            // Keep another send from taking the chat while its original session reconnects.
+            using var reservation = TryReserveExternalSend(chat.Id);
+            if (reservation is not null)
+                await TrySetChatPausedAsync(chat, paused: false, reservation: reservation);
+        }
+    }
+
+    private bool CanResumeInterruptedTurn(Chat chat)
+        => chat is { IsPaused: false, UnfinishedTurn: not UnfinishedChatTurn.None, CopilotSessionId.Length: > 0 }
+           && !chat.IsRunning && !chat.IsSessionActive
+           && !IsChatRuntimeActive(chat.Id)
+           && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
+
+    private void SetUnfinishedTurn(Chat chat, UnfinishedChatTurn turn)
+    {
+        if (chat.UnfinishedTurn == turn)
+            return;
+        chat.UnfinishedTurn = turn;
+        QueueSaveChatIndex(chat);
     }
 
     internal Task<string?> TrySetChatPausedAsync(Chat chat, bool paused)
+        => TrySetChatPausedAsync(chat, paused, reservation: null);
+
+    private Task<string?> TrySetChatPausedAsync(Chat chat, bool paused, ExternalSendReservation? reservation)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
         if (runtime.StopOperation is { IsCompleted: false } stopping)
-            return SetPauseAfterTransitionAsync(chat, paused, stopping);
+            return SetPauseAfterTransitionAsync(chat, paused, reservation, stopping);
         if (runtime.PauseResumeOperation is { IsCompleted: false } pending)
-            return SetPauseAfterTransitionAsync(chat, paused, pending);
+            return SetPauseAfterTransitionAsync(chat, paused, reservation, pending);
 
-        var operation = runtime.PauseResumeOperation = SetChatPausedCoreAsync(chat, runtime, paused);
+        var operation = runtime.PauseResumeOperation = SetChatPausedCoreAsync(chat, runtime, paused, reservation);
         _ = operation.ContinueWith(
             _ => Dispatcher.UIThread.Post(() =>
             {
@@ -131,18 +163,23 @@ public partial class ChatViewModel
         return operation;
     }
 
-    private async Task<string?> SetPauseAfterTransitionAsync(Chat chat, bool paused, Task<string?> pending)
+    private async Task<string?> SetPauseAfterTransitionAsync(
+        Chat chat, bool paused, ExternalSendReservation? reservation, Task<string?> pending)
     {
         var error = await pending;
-        return error ?? await TrySetChatPausedAsync(chat, paused);
+        return error ?? await TrySetChatPausedAsync(chat, paused, reservation);
     }
 
-    private async Task<string?> SetChatPausedCoreAsync(Chat chat, ChatRuntimeState runtime, bool paused)
+    private async Task<string?> SetChatPausedCoreAsync(
+        Chat chat, ChatRuntimeState runtime, bool paused, ExternalSendReservation? reservation)
     {
-        if (chat.IsPaused == paused)
+        var resumeInterrupted = reservation is not null;
+        if (resumeInterrupted ? !CanResumeInterruptedTurn(chat) : chat.IsPaused == paused)
             return null;
 
         PauseError = null;
+        var continuationStarted = false;
+        var setupToken = reservation?.CancellationToken ?? CancellationToken.None;
         try
         {
             if (paused)
@@ -168,7 +205,7 @@ public partial class ChatViewModel
                 return null;
             }
 
-            if (!chat.PauseNeedsContinuation)
+            if (!resumeInterrupted && !chat.PauseNeedsContinuation)
             {
                 SetChatPaused(chat, false);
                 return null;
@@ -177,22 +214,28 @@ public partial class ChatViewModel
             if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
             if (!_copilotService.IsConnected)
-                await _copilotService.ConnectAsync();
-            if (NeedsSessionSetup(chat)
-                && !await EnsureSessionAsync(chat, CancellationToken.None, allowCreateFallback: false))
-                throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
-            if (!_sessionCache.TryGetValue(chat.Id, out var resumedSession))
+                await _copilotService.ConnectAsync(setupToken);
+            var restored = !NeedsSessionSetup(chat)
+                || await EnsureSessionAsync(chat, setupToken, allowCreateFallback: false);
+            setupToken.ThrowIfCancellationRequested();
+            if (!restored || !_sessionCache.TryGetValue(chat.Id, out var resumedSession))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
             var cancellation = new CancellationTokenSource();
             _ctsSources[chat.Id] = cancellation;
             ClearManualStopRequested(chat.Id);
             BeginChatLifecycleTurn(chat);
+            continuationStarted = true;
             runtime.IsContinuationTurn = true;
-            runtime.IsComposerAutopilot = chat.PauseContinuesAutopilot;
+            runtime.IsComposerAutopilot = resumeInterrupted
+                ? chat.UnfinishedTurn == UnfinishedChatTurn.Autopilot : chat.PauseContinuesAutopilot;
             MarkRuntimeActive(runtime, Loc.Status_Thinking);
-            chat.PauseNeedsContinuation = false;
-            SetChatPaused(chat, false);
+            reservation?.Dispose();
+            if (!resumeInterrupted)
+            {
+                chat.PauseNeedsContinuation = false;
+                SetChatPaused(chat, false);
+            }
             if (CurrentChat?.Id == chat.Id)
                 ApplyDisplayedRuntimeState(runtime);
             await AcquireByokRateSlotAsync(chat, cancellation.Token);
@@ -228,6 +271,10 @@ public partial class ChatViewModel
             QueueSaveChatIndex(chat);
             return null;
         }
+        catch (OperationCanceledException) when (setupToken.IsCancellationRequested)
+        {
+            return null;
+        }
         catch (Exception error)
         {
             System.Diagnostics.Trace.TraceWarning($"[Chat] {(paused ? "Pause" : "Resume")} failed for {chat.Id}: {error}");
@@ -247,12 +294,15 @@ public partial class ChatViewModel
 #pragma warning restore GHCP001
                 }
             }
-            else
+            else if (!resumeInterrupted || continuationStarted)
             {
                 ReleaseChatCancellation(chat.Id, cancel: true);
                 MarkRuntimeTerminal(runtime);
-                chat.PauseNeedsContinuation = true;
-                SetChatPaused(chat, true);
+                if (!resumeInterrupted)
+                {
+                    chat.PauseNeedsContinuation = true;
+                    SetChatPaused(chat, true);
+                }
                 if (CurrentChat?.Id == chat.Id)
                     ApplyDisplayedRuntimeState(runtime);
             }
@@ -315,6 +365,7 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(IsPaused));
         OnPropertyChanged(nameof(IsPausePending));
         OnPropertyChanged(nameof(ShowPauseStatus));
+        OnPropertyChanged(nameof(ShowContinuationStatus));
         OnPropertyChanged(nameof(CanPauseChat));
         OnPropertyChanged(nameof(IsComposerBusy));
         OnPropertyChanged(nameof(IsTranscriptStreaming));

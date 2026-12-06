@@ -997,6 +997,8 @@
   "Chat_Pause": "השהה",
   "Chat_Resume": "המשך",
   "Chat_Paused": "הצ׳אט מושהה",
+  "Chat_Interrupted": "התשובה נקטעה",
+  "Chat_InterruptedDescription": "אפשר להמשיך מהמקום שבו לומי נעצרה, או לשלוח הודעה חדשה.",
   "Chat_Pausing": "משהה...",
   "Chat_PauseDescription": "ההתקדמות נשמרת. אפשר להמשיך כשתהיה מוכן.",
   "Chat_PausingDescription": "מפסיק את הריצה הנוכחית ואת העבודה המשויכת אליה.",

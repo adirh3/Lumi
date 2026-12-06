@@ -165,8 +165,15 @@ internal static class PendingTurnRecoveryAnalyzer
                     state.RecordContinuedActivity();
                     break;
 
-                case SessionIdleEvent:
-                    state.RecordTerminalState(PendingTurnTerminalState.Idle);
+                case SessionIdleEvent { Data.Aborted: true }:
+                    state.RecordTerminalState(PendingTurnTerminalState.Abort);
+                    break;
+
+                case SessionIdleEvent idle:
+                    if (idle.Data.Mode == SessionMode.Autopilot)
+                        state.InvalidateAssistantTurnEnd();
+                    else
+                        state.RecordTerminalState(PendingTurnTerminalState.Idle);
                     break;
 
                 case SessionErrorEvent sessionError:
@@ -645,7 +652,12 @@ internal static class PendingTurnRecoveryAnalyzer
                     break;
 
                 case "session.idle":
-                    state.RecordTerminalState(PendingTurnTerminalState.Idle);
+                    if (TryGetBoolean(data, "aborted") == true)
+                        state.RecordTerminalState(PendingTurnTerminalState.Abort);
+                    else if (TryGetString(data, "mode") == "autopilot")
+                        state.InvalidateAssistantTurnEnd();
+                    else
+                        state.RecordTerminalState(PendingTurnTerminalState.Idle);
                     break;
 
                 case "session.error":

@@ -997,6 +997,8 @@
   "Chat_Pause": "Pause",
   "Chat_Resume": "Resume",
   "Chat_Paused": "Chat paused",
+  "Chat_Interrupted": "Reply interrupted",
+  "Chat_InterruptedDescription": "Resume to pick up where Lumi left off, or send a new message.",
   "Chat_Pausing": "Pausing...",
   "Chat_PauseDescription": "Your progress is kept. Resume when you're ready.",
   "Chat_PausingDescription": "Interrupting the current run and stopping its attached work.",

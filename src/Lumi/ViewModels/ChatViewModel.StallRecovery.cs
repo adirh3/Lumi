@@ -643,6 +643,7 @@ public partial class ChatViewModel
             var runtime = GetOrCreateRuntimeState(chat.Id);
             // A recovered Idle terminal means the turn genuinely completed, so mirror the main
             // SessionIdleEvent handler and resolve any still-pending steer as delivered (never stuck).
+            SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             ResolvePendingSteersAsDelivered(chat.Id);
             ReconcileInProgressSubagentTools(chat, "Completed");
             PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.TurnEnd);

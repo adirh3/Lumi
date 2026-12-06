@@ -501,6 +501,7 @@ internal static class AppDataSnapshotFactory
             ForkedFromMessage = source.ForkedFromMessage,
             IsPinned = source.IsPinned,
             IsPaused = source.IsPaused,
+            UnfinishedTurn = source.UnfinishedTurn,
             PauseNeedsContinuation = source.PauseNeedsContinuation,
             PauseContinuesAutopilot = source.PauseContinuesAutopilot,
             DraftRunOptions = source.DraftRunOptions,
