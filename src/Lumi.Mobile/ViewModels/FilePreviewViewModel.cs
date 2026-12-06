@@ -30,8 +30,8 @@ public interface IRemoteFilePreviewSink
 
 /// <summary>
 /// One file Lumi made, previewed in its own pane as the desktop's Workspace previews it: images, Markdown,
-/// code and text, CSV tables and (where the phone can draw them) PDF pages. Anything else says so and
-/// offers another app.
+/// code and text, CSV tables and, where the phone can draw or play them, PDF pages, audio and video.
+/// Anything else says so and offers another app.
 /// </summary>
 /// <remarks>
 /// The preview owns what it loads — the downloaded copy, the decoded image and the open PDF — and gives
@@ -179,13 +179,15 @@ public sealed partial class FilePreviewViewModel : ObservableObject
 
     public bool ShowHtml => CanShowContent && !IsLoading && Kind == FilePreviewKind.Html && LocalPath is not null;
 
+    public bool ShowMedia => CanShowContent && !IsLoading && Kind == FilePreviewKind.Media && LocalPath is not null;
+
     public bool ShowUnsupported => !HasError && !IsLoading && Kind == FilePreviewKind.Unsupported;
 
     public bool ShowEmpty => CanShowContent && !IsLoading && IsTextual && Text is { Length: 0 };
 
     /// <summary>The file is on screen, so its actions float over it rather than standing in a card.</summary>
     public bool ShowContentActions =>
-        ShowImage || ShowMarkdown || ShowCode || ShowText || ShowCsv || ShowPdf || ShowHtml || ShowEmpty;
+        ShowImage || ShowMarkdown || ShowCode || ShowText || ShowCsv || ShowPdf || ShowHtml || ShowMedia || ShowEmpty;
 
     private bool IsTextual => Kind is FilePreviewKind.Markdown or FilePreviewKind.Code or FilePreviewKind.Text;
 
@@ -209,7 +211,8 @@ public sealed partial class FilePreviewViewModel : ObservableObject
     private static readonly string[] StateProperties =
     [
         nameof(HasError), nameof(ShowLoading), nameof(ShowImage), nameof(ShowImageViewport), nameof(ShowMarkdown), nameof(ShowCode),
-        nameof(ShowText), nameof(ShowCsv), nameof(ShowPdf), nameof(ShowHtml), nameof(ShowUnsupported), nameof(ShowEmpty),
+        nameof(ShowText), nameof(ShowCsv), nameof(ShowPdf), nameof(ShowHtml), nameof(ShowMedia), nameof(ShowUnsupported),
+        nameof(ShowEmpty),
         nameof(ShowContentActions), nameof(ShowLimitNotice), nameof(LimitNoticeText), nameof(Subtitle),
         nameof(MarkdownText), nameof(CodeText), nameof(PlainText),
         nameof(MarkdownSections), nameof(CodeSections), nameof(TextSections)
@@ -336,6 +339,10 @@ public sealed partial class FilePreviewViewModel : ObservableObject
                 // The host renders the complete file, not the bounded source-code preview.
                 return;
 
+            case FilePreviewKind.Media:
+                // The host's player reads the downloaded file itself.
+                return;
+
             case FilePreviewKind.Image:
                 var bitmap = await StrataImageViewport.LoadImageAsync(path, MaxImagePixels, token).ConfigureAwait(true);
                 if (!IsCurrent(version))
@@ -409,7 +416,19 @@ public sealed partial class FilePreviewViewModel : ObservableObject
         var kind = FilePreviewContent.Classify(FileName);
         if (kind == FilePreviewKind.Html && MobilePlatformServices.HtmlPreviewFactory is null)
             return FilePreviewKind.Code;
+        if (kind == FilePreviewKind.Media && MobilePlatformServices.MediaPreviewPlayer?.CanPlay(FileName) != true)
+            return FilePreviewKind.Unsupported;
         return kind == FilePreviewKind.Pdf && !_pdfRenderer.IsAvailable ? FilePreviewKind.Unsupported : kind;
+    }
+
+    /// <summary>
+    /// The player could not play the file after all, so the pane offers it to another app instead, from
+    /// the copy it already has.
+    /// </summary>
+    internal void MediaFailed()
+    {
+        if (!IsClosed && Kind == FilePreviewKind.Media)
+            Kind = FilePreviewKind.Unsupported;
     }
 
     private bool IsCurrent(long version) => !IsClosed && version == _loadVersion;

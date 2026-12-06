@@ -5,26 +5,40 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../src/Lumi.Mobile.Browser/wwwroot/browserHost.js', import.meta.url), 'utf8');
 
-function host({ canShare = true, shareError } = {}) {
+function host({ canShare = true, shareError, canPlay = () => 'maybe' } = {}) {
     const blobs = new Map();
     const revoked = [];
     const clicked = [];
     const shared = [];
     const timers = [];
+    const calls = [];
     const document = {
         documentElement: { appendChild() {} },
         body: { appendChild() {} },
         addEventListener() {},
         createElement(tag) {
-            return {
-                tagName: tag, style: {}, attributes: {},
+            const element = {
+                tagName: tag, style: {}, attributes: {}, children: [],
                 isConnected: true,
                 contentWindow: { postMessage(data, origin) { this.message = { data, origin }; } },
                 addEventListener(name, callback, options) { this[name] = callback; this[`${name}Options`] = options; },
                 setAttribute(name, value) { this.attributes[name] = value; },
+                appendChild(child) { this.children.push(child); child.parentNode = this; return child; },
                 click() { clicked.push({ href: this.href, download: this.download }); },
-                remove() { this.removed = true; this.isConnected = false; }
+                remove() {
+                    calls.push(`${tag}.remove`);
+                    this.parentNode?.children.splice(this.parentNode.children.indexOf(this), 1);
+                    this.removed = true;
+                    this.isConnected = false;
+                }
             };
+            if (tag === 'video' || tag === 'audio')
+                Object.assign(element, {
+                    canPlayType: type => canPlay(type, tag),
+                    pause() { calls.push(`${tag}.pause`); },
+                    load() { calls.push(`${tag}.load`); }
+                });
+            return element;
         }
     };
     const context = vm.createContext({
@@ -48,8 +62,10 @@ function host({ canShare = true, shareError } = {}) {
         fetch() { throw new Error('Local file actions must not fetch after the tap.'); }
     });
     vm.runInContext(source.replace(/^export /gm, ''), context);
-    return { context, blobs, revoked, clicked, shared, timers };
+    return { context, blobs, revoked, clicked, shared, timers, calls };
 }
+
+const playerOf = preview => preview.children[0].children[0];
 
 const bytes = new TextEncoder().encode('<!doctype html><meta charset="utf-8"><h1>Report \u05e9\u05dc\u05d5\u05dd</h1>');
 
@@ -98,6 +114,98 @@ test('HTML reaches only the isolated renderer after it loads and is removed on c
     unopened.load();
     assert.equal(unopened.contentWindow.message, undefined);
     assert.equal(h.blobs.size, 0);
+});
+
+test('a playable file opens an inline player over a typed blob of its exact bytes', async () => {
+    const h = host();
+    const preview = h.context.createMediaPreview(7, bytes, 'standup.M4A');
+    assert.equal(preview.style.pointerEvents, 'none', 'touches beside the player still reach the pane');
+    const audio = playerOf(preview);
+    assert.equal(audio.tagName, 'audio');
+    assert.equal(audio.controls, true);
+    assert.equal(audio.preload, 'metadata');
+    assert.equal(audio.attributes.playsinline, '', 'an iPhone must not jump to its full-screen player');
+    assert.equal(audio.attributes['aria-label'], 'standup.M4A');
+    assert.equal(audio.style.pointerEvents, 'auto');
+    assert.equal(audio.src, undefined, 'some iOS releases will not play a blob assigned to src');
+    const [source] = audio.children;
+    assert.equal(source.tagName, 'source');
+    assert.equal(source.type, 'audio/mp4');
+    const blob = h.blobs.get(source.src);
+    assert.equal(blob.type, 'audio/mp4');
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+    assert.equal(playerOf(h.context.createMediaPreview(8, bytes, 'demo.mp4')).tagName, 'video');
+});
+
+test('only a format the browser says it can play is previewed', () => {
+    const asked = [];
+    const h = host({ canPlay: (type, tag) => (asked.push(`${tag} ${type}`), type === 'video/mp4' ? 'maybe' : '') });
+    assert.equal(h.context.canPlayMedia('demo.MP4'), true);
+    assert.equal(h.context.canPlayMedia('clip.mov'), false);
+    assert.equal(h.context.canPlayMedia('standup.flac'), false);
+    assert.equal(h.context.canPlayMedia('notes.txt'), false);
+    assert.equal(h.context.canPlayMedia('LICENSE'), false);
+    assert.deepEqual(asked, ['video video/mp4', 'video video/quicktime', 'audio audio/flac']);
+});
+
+test('a player that fails is reported once by its id, and never after it closes', () => {
+    const h = host();
+    const failed = [];
+    h.context.configureMediaPreviews(id => failed.push(id));
+    const audio = playerOf(h.context.createMediaPreview(3, bytes, 'standup.m4a'));
+    audio.children[0].error();
+    audio.error();
+    assert.deepEqual(failed, [3]);
+    const closed = h.context.createMediaPreview(4, bytes, 'demo.mp4');
+    const video = playerOf(closed);
+    const source = video.children[0];
+    h.context.destroyMediaPreview(closed);
+    source.error();
+    video.error();
+    assert.deepEqual(failed, [3]);
+});
+
+test('closing a player silences it and releases its media and blob', () => {
+    const h = host();
+    const preview = h.context.createMediaPreview(5, bytes, 'demo.mp4');
+    const video = playerOf(preview);
+    const url = video.children[0].src;
+    h.context.destroyMediaPreview(preview);
+    assert.equal(preview.removed, true);
+    assert.deepEqual(h.calls, ['div.remove', 'video.pause', 'source.remove', 'video.load'],
+        'reloading without a source drops the decoded media');
+    assert.equal(video.children.length, 0);
+    assert.deepEqual(h.revoked, [url]);
+    h.context.destroyMediaPreview(preview);
+    assert.deepEqual(h.revoked, [url], 'a second close does nothing');
+});
+
+test('a tap or key on the player stays with it, never pressing the app beneath, but Escape and shortcuts still reach the app', () => {
+    const h = host();
+    const video = playerOf(h.context.createMediaPreview(6, bytes, 'demo.mp4'));
+    const reachesApp = (type, init = {}) => {
+        let stopped = false;
+        let prevented = false;
+        video[type]({
+            type, ...init,
+            stopPropagation() { stopped = true; },
+            preventDefault() { prevented = true; }
+        });
+        assert.equal(prevented, false, `the player still handles its own ${type}`);
+        return !stopped;
+    };
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'])
+        assert.equal(reachesApp(type, { pointerType: 'touch' }), false, type);
+    for (const type of ['keydown', 'keyup']) {
+        assert.equal(reachesApp(type, { key: ' ' }), false, `${type} Space`);
+        assert.equal(reachesApp(type, { key: 'ArrowRight' }), false, `${type} ArrowRight`);
+        assert.equal(reachesApp(type, { key: 'Shift' }), false, `${type} Shift`);
+        assert.equal(reachesApp(type, { key: 'Escape' }), true, `${type} Escape`);
+        assert.equal(reachesApp(type, { key: 'k', ctrlKey: true }), true, `${type} Ctrl+K`);
+        assert.equal(reachesApp(type, { key: 'k', metaKey: true }), true, `${type} Cmd+K`);
+    }
+    assert.equal(reachesApp('keyup', { key: 'Control' }), true, 'the app sees Ctrl released, as it saw it pressed');
+    assert.equal(reachesApp('keyup', { key: 'Meta' }), true);
 });
 
 test('download preserves exact bytes and name', async () => {

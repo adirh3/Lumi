@@ -165,6 +165,8 @@ public sealed class RemoteWebAppTests
         Assert.Contains("Content-Type: text/html; charset=utf-8", response.Headers);
         Assert.Contains("Cache-Control: no-cache", response.Headers);
         Assert.Contains("Content-Security-Policy:", response.Headers);
+        // Previews play a downloaded audio or video file from a blob: URL, never from another site.
+        Assert.Contains("media-src 'self' blob:;", response.Header("Content-Security-Policy"));
         Assert.Contains("X-Content-Type-Options: nosniff", response.Headers);
         Assert.Equal(RemoteProtocol.ServerResponseValue, response.Header(RemoteProtocol.ServerResponseHeader));
         Assert.Equal("<!doctype html><title>Lumi</title>", response.Body);

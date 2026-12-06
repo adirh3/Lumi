@@ -664,6 +664,15 @@ internal static partial class BrowserInterop
     [JSImport("destroyHtmlPreview", "./browserHost.js")]
     internal static partial void DestroyHtmlPreview(JSObject frame);
 
+    [JSImport("canPlayMedia", "./browserHost.js")]
+    internal static partial bool CanPlayMedia(string fileName);
+
+    [JSImport("createMediaPreview", "./browserHost.js")]
+    internal static partial JSObject CreateMediaPreview(int id, byte[] bytes, string fileName);
+
+    [JSImport("destroyMediaPreview", "./browserHost.js")]
+    internal static partial void DestroyMediaPreview(JSObject player);
+
     [JSImport("createObjectUrl", "./browserHost.js")]
     internal static partial string CreateObjectUrl(byte[] bytes, string contentType);
 
@@ -843,4 +852,8 @@ internal static partial class BrowserInterop
     [JSExport]
     internal static Task SetNativeCompletionEligibility(int id, bool ready) =>
         BrowserUiThread.InvokeAsync(() => NativeTextInputOverlayPresenter?.SetCompletionEligibilityFromBrowser(id, ready));
+
+    [JSExport]
+    internal static Task MediaPreviewFailed(int id) =>
+        BrowserUiThread.InvokeAsync(() => BrowserMediaPreview.Fail(id));
 }

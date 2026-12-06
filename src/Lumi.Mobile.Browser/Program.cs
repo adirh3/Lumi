@@ -36,6 +36,7 @@ internal static class Program
         MobilePlatformServices.NetworkMonitor = BrowserInterop.NetworkMonitor;
         MobilePlatformServices.ProducedFileOpener = new BrowserProducedFileOpener();
         MobilePlatformServices.HtmlPreviewFactory = (path, name) => new BrowserHtmlPreview(path, name);
+        MobilePlatformServices.MediaPreviewPlayer = new BrowserMediaPlayer();
         MobilePlatformServices.TextSelectionPresenter = new BrowserTextSelectionPresenter();
         MobilePlatformServices.TextInputOverlayPresenter = nativeTextInputOverlayPresenter;
         MobilePlatformServices.Notifications = new BrowserPhoneNotificationPlatform();

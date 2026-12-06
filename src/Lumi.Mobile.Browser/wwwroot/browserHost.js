@@ -310,6 +310,106 @@ export function destroyHtmlPreview(frame) {
     frame.src = 'about:blank';
 }
 
+const mediaPreviews = new WeakMap();
+let mediaPreviewFailed = null;
+
+// The preview offers a file the browser can't play after all to another app instead.
+export function configureMediaPreviews(onFailed) {
+    mediaPreviewFailed = onFailed;
+}
+
+function mediaElementOf(type) {
+    return type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : null;
+}
+
+export function canPlayMedia(fileName) {
+    const type = shareTypeOf(fileName);
+    const tag = mediaElementOf(type);
+    try {
+        return tag !== null && document.createElement(tag).canPlayType(type) !== '';
+    } catch {
+        return false;
+    }
+}
+
+export function createMediaPreview(id, bytes, fileName) {
+    const type = shareTypeOf(fileName);
+    const tag = mediaElementOf(type) ?? 'video';
+    const url = createObjectUrl(bytes, type);
+    // Avalonia sizes this element over the pane; only the player itself takes touches.
+    const host = document.createElement('div');
+    host.style.pointerEvents = 'none';
+    const frame = document.createElement('div');
+    frame.style.width = '100%';
+    frame.style.height = '100%';
+    frame.style.display = 'flex';
+    frame.style.alignItems = 'center';
+    frame.style.justifyContent = 'center';
+    const media = document.createElement(tag);
+    media.controls = true;
+    media.preload = 'metadata';
+    // Inline on an iPhone too, rather than straight to the full-screen player.
+    media.setAttribute('playsinline', '');
+    media.setAttribute('aria-label', fileName);
+    media.style.pointerEvents = 'auto';
+    if (tag === 'video') {
+        // The player takes the picture's size within the pane, so its controls sit on the picture
+        // rather than at the foot of the pane.
+        media.style.maxWidth = '100%';
+        media.style.maxHeight = '100%';
+        media.style.objectFit = 'contain';
+    } else {
+        media.style.width = 'min(100% - 32px, 480px)';
+    }
+    // A typed source, not media.src: some iOS releases won't play a blob assigned to src.
+    const source = document.createElement('source');
+    source.type = type;
+    source.src = url;
+    const state = { url, media, source, closed: false, failed: false };
+    const fail = () => {
+        if (state.closed || state.failed)
+            return;
+        state.failed = true;
+        mediaPreviewFailed?.(id);
+    };
+    // A format the browser can't play fails on its source; a damaged file fails on the player.
+    source.addEventListener('error', fail);
+    media.addEventListener('error', fail);
+    // Avalonia reads input bubbling to its container at offsets relative to the player, so a tap
+    // on Play would also press whatever lies at those coordinates in the app, such as Back.
+    // Keys stay with the focused player too, except Escape and the app's Ctrl/Cmd shortcuts,
+    // whose modifier keys pass both ways so the app sees Ctrl released as it saw it pressed.
+    const keepInPlayer = event => event.stopPropagation();
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'])
+        media.addEventListener(type, keepInPlayer);
+    const appKeys = ['Escape', 'Control', 'Meta'];
+    const keepKeyInPlayer = event => {
+        if (!appKeys.includes(event.key) && !event.ctrlKey && !event.metaKey)
+            event.stopPropagation();
+    };
+    media.addEventListener('keydown', keepKeyInPlayer);
+    media.addEventListener('keyup', keepKeyInPlayer);
+    media.appendChild(source);
+    frame.appendChild(media);
+    host.appendChild(frame);
+    mediaPreviews.set(host, state);
+    return host;
+}
+
+export function destroyMediaPreview(host) {
+    host.remove();
+    const state = mediaPreviews.get(host);
+    if (!state || state.closed)
+        return;
+    state.closed = true;
+    mediaPreviews.delete(host);
+    // Stop the sound and let the browser drop its decoded media before the file goes.
+    state.media.pause();
+    state.source.remove();
+    state.media.load();
+    URL.revokeObjectURL(state.url);
+}
+
 export function configureFilePickerCancellation({ StorageProvider }) {
     const openFileDialog = StorageProvider.openFileDialog;
     StorageProvider.openFileDialog = async function (...args) {
@@ -769,7 +869,11 @@ export function downloadUrl(url, fileName) {
 const shareTypes = {
     png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
     pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', json: 'application/json',
-    html: 'text/html', htm: 'text/html'
+    html: 'text/html', htm: 'text/html',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', flac: 'audio/flac', ogg: 'audio/ogg',
+    opus: 'audio/ogg', wma: 'audio/x-ms-wma',
+    mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo', wmv: 'video/x-ms-wmv'
 };
 
 export function downloadFile(bytes, fileName) {

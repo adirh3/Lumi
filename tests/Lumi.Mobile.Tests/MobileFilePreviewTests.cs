@@ -44,6 +44,8 @@ public sealed class MobileFilePreviewTests
     [InlineData("report.pdf", FilePreviewKind.Pdf)]
     [InlineData("dashboard.HTML", FilePreviewKind.Html)]
     [InlineData("report.htm", FilePreviewKind.Html)]
+    [InlineData("demo.MP4", FilePreviewKind.Media)]
+    [InlineData("standup.m4a", FilePreviewKind.Media)]
     [InlineData("release-notes.docx", FilePreviewKind.Unsupported)]
     [InlineData("bundle.zip", FilePreviewKind.Unsupported)]
     [InlineData("LICENSE", FilePreviewKind.Unknown)]
@@ -210,6 +212,55 @@ public sealed class MobileFilePreviewTests
         Assert.Equal(path, (await preview.EnsureDownloadedAsync()).Path);
         Assert.Equal(1, downloads);
         Assert.Equal("DOCX · 4 B", preview.Subtitle);
+    }
+
+    [Fact]
+    public async Task MediaIsDownloadedOnlyWhereTheHostCanPlayItAndAFailedPlayerOffersTheSameCopy()
+    {
+        using var files = new TempFiles();
+        var path = files.Write("demo.mp4", [0x00, 0x00, 0x00, 0x18]);
+        var downloads = 0;
+        Task<ProducedFileDownload> Download(CancellationToken _)
+        {
+            downloads++;
+            return Task.FromResult(new ProducedFileDownload(path, null));
+        }
+
+        var previousPlayer = MobilePlatformServices.MediaPreviewPlayer;
+        try
+        {
+            MobilePlatformServices.MediaPreviewPlayer = null;
+            var withoutPlayer = Preview("demo.mp4", Download);
+            await withoutPlayer.LoadAsync();
+            Assert.True(withoutPlayer.ShowUnsupported);
+
+            MobilePlatformServices.MediaPreviewPlayer = new FakeMediaPlayer(canPlay: false);
+            var unknownFormat = Preview("demo.mp4", Download);
+            await unknownFormat.LoadAsync();
+            Assert.True(unknownFormat.ShowUnsupported);
+            Assert.Equal(0, downloads);
+
+            MobilePlatformServices.MediaPreviewPlayer = new FakeMediaPlayer(canPlay: true);
+            var playable = Preview("demo.mp4", Download);
+            await playable.LoadAsync();
+            Assert.Equal(FilePreviewKind.Media, playable.Kind);
+            Assert.True(playable.ShowMedia);
+            Assert.True(playable.ShowContentActions);
+            Assert.False(playable.ShowUnsupported);
+            Assert.Null(playable.Text);
+            Assert.Equal(1, downloads);
+
+            playable.MediaFailed();
+            Assert.True(playable.ShowUnsupported);
+            Assert.False(playable.ShowMedia);
+            Assert.False(playable.ShowContentActions);
+            Assert.Equal(path, (await playable.EnsureDownloadedAsync()).Path);
+            Assert.Equal(1, downloads);
+        }
+        finally
+        {
+            MobilePlatformServices.MediaPreviewPlayer = previousPlayer;
+        }
     }
 
     [Fact]
@@ -794,6 +845,61 @@ public sealed class MobileFilePreviewTests
         });
 
     [Fact]
+    public Task MediaPlaysInThePaneClearOfItsActionsAndAFileItCannotPlayIsOfferedElsewhere() =>
+        RunViewAsync(async (view, window, logs) =>
+        {
+            using var files = new TempFiles();
+            var path = files.Write("standup.m4a", [0x00, 0x00, 0x00, 0x20]);
+            var previousPlayer = MobilePlatformServices.MediaPreviewPlayer;
+            var player = new FakeMediaPlayer(canPlay: true);
+            MobilePlatformServices.MediaPreviewPlayer = player;
+            var preview = Preview("standup.m4a", Serve(path));
+            try
+            {
+                preview.IsSettling = true;
+                view.DataContext = preview;
+                await preview.LoadAsync();
+                await SettleAsync(window);
+                Assert.Empty(player.Created);
+
+                preview.IsSettling = false;
+                await SettleAsync(window, () => preview.ShowMedia);
+                AssertShows(view, "PreviewMedia");
+                Assert.Equal((path, "standup.m4a"), Assert.Single(player.Created));
+                var media = Find<ContentControl>(view, "PreviewMedia");
+                var actions = Find<Control>(view, "PreviewActionsBar");
+                Assert.True(actions.IsEffectivelyVisible);
+                Assert.True(media.TranslatePoint(new Point(0, media.Bounds.Height), window)!.Value.Y
+                            <= actions.TranslatePoint(default, window)!.Value.Y,
+                    "the browser's native player must not cover the canvas action buttons");
+
+                // The browser reports a file it can't decode off the UI thread.
+                await Task.Run(player.Fail);
+                await SettleAsync(window, () => preview.ShowUnsupported);
+                AssertShows(view, "PreviewUnsupportedState");
+                Assert.Null(media.Content);
+                Assert.Single(player.Created);
+
+                // Leaving the file takes its player, and its sound, away.
+                var next = Preview("standup.m4a", Serve(path));
+                view.DataContext = next;
+                await next.LoadAsync();
+                await SettleAsync(window, () => media.Content is not null);
+                Assert.Equal(2, player.Created.Count);
+                view.DataContext = null;
+                await SettleAsync(window);
+                Assert.Null(media.Content);
+                next.Close();
+                AssertNoBindingErrors(logs);
+            }
+            finally
+            {
+                preview.Close();
+                MobilePlatformServices.MediaPreviewPlayer = previousPlayer;
+            }
+        });
+
+    [Fact]
     public async Task HostsWithoutHtmlRenderingKeepTheSourcePreview()
     {
         using var files = new TempFiles();
@@ -1245,8 +1351,9 @@ public sealed class MobileFilePreviewTests
 
     private static readonly string[] ContentStates =
     [
-        "PreviewHtml", "PreviewImage", "PreviewMarkdownScroll", "PreviewCodeScroll", "PreviewTextScroll", "PreviewCsvScroll",
-        "PreviewPdfScroll", "PreviewLoadingState", "PreviewEmptyState", "PreviewErrorState", "PreviewUnsupportedState"
+        "PreviewHtml", "PreviewMedia", "PreviewImage", "PreviewMarkdownScroll", "PreviewCodeScroll", "PreviewTextScroll",
+        "PreviewCsvScroll", "PreviewPdfScroll", "PreviewLoadingState", "PreviewEmptyState", "PreviewErrorState",
+        "PreviewUnsupportedState"
     ];
 
     /// <summary>Exactly one of the pane's states shows.</summary>
@@ -1512,6 +1619,25 @@ public sealed class MobileFilePreviewTests
             Document = new FakePdfDocument(pages);
             return Task.FromResult<IPdfPreviewDocument>(Document);
         }
+    }
+
+    /// <summary>A host's player that fails when the test says so, as a browser does with a file it can't decode.</summary>
+    private sealed class FakeMediaPlayer(bool canPlay) : IMediaPreviewPlayer
+    {
+        private Action? _failed;
+
+        public List<(string Path, string FileName)> Created { get; } = [];
+
+        public bool CanPlay(string fileName) => canPlay;
+
+        public Control Create(string path, string fileName, Action failed)
+        {
+            Created.Add((path, fileName));
+            _failed = failed;
+            return new TextBlock { Text = "Playing " + fileName };
+        }
+
+        public void Fail() => (_failed ?? throw new InvalidOperationException("Nothing is playing."))();
     }
 
     /// <summary>A platform that opens the file in another app only when the test says it has.</summary>

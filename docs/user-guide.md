@@ -1558,9 +1558,13 @@ sandbox isolated from Lumi and its pairing credentials; code is highlighted (ver
 plain text); text wraps;
 CSV and TSV files are read by the desktop's own rules and become a table whose header stays in place while numbers
 line up on the right; and on Android a
-PDF shows its pages, each drawn only while it is near the screen. A file the phone can't draw
-(an Office document, an archive, media) says so and offers another app without being downloaded
-first. On a phone the preview covers the chat and Back returns to it. Where two panes fit (the
+PDF shows its pages, each drawn only while it is near the screen. In the web app, audio and video
+the browser can play get a player in the pane (inline on an iPhone), so a recording or a clip plays
+without being saved first. A file the phone can't draw or play (an Office document, an archive,
+media in the Android app or in a format the browser lacks) says so and offers another app without
+being downloaded first. If the browser can't decode a recording after all, the pane says so and
+offers another app instead.
+On a phone the preview covers the chat and Back returns to it. Where two panes fit (the
 Galaxy Z Fold7's unfolded screen, a tablet) the chat moves into the chat list's place and the
 file opens beside it, the two meeting at the fold or either side of a hinge; the composer stays
 usable, and ✕, Back or showing the chats closes the file and brings the list back. A floating
