@@ -3483,17 +3483,23 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private void InvalidateCurrentSession()
     {
         if (CurrentChat is null) return;
-        var chatId = CurrentChat.Id;
+        InvalidateChatSession(CurrentChat);
+    }
+
+    private void InvalidateChatSession(Chat chat)
+    {
+        var chatId = chat.Id;
 
         _pendingSessionReconfigurations.Remove(chatId);
-        CancelPendingQuestions(CurrentChat);
+        CancelPendingQuestions(chat);
         ReleaseSessionResources(chatId, cancelActiveRequest: true);
         RemoveSuggestionTracking(chatId);
-        CurrentChat.CopilotSessionId = null;
-        CurrentChat.SessionProviderSignature = null;
-        ResetContextForSessionInvalidation(CurrentChat);
-        _dataStore.MarkChatChanged(CurrentChat);
-        _activeSession = null;
+        chat.CopilotSessionId = null;
+        chat.SessionProviderSignature = null;
+        ResetContextForSessionInvalidation(chat);
+        _dataStore.MarkChatChanged(chat);
+        if (CurrentChat?.Id == chatId)
+            _activeSession = null;
     }
 
     private void ScheduleStoredSessionRecovery(Chat chat, IReadOnlyList<ChatMessage> retainedContext)
@@ -4123,9 +4129,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (hasEffortOverride)
                 targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
 
-            var basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), prompt)
-                : prompt;
             // Background/orchestrated turns carry the skill selection persisted on the chat, not the
             // live composer state — the target chat is usually not the displayed one.
             skillDirectives = sessionLostSkillLoads
@@ -4135,6 +4138,37 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     targetChat.ActiveExternalSkillNames,
                     cts.Token)
                 : string.Empty;
+            var chatRuntime = GetOrCreateRuntimeState(targetChat.Id);
+            chatRuntime.ActivePromptBudgetRetry = null;
+            string basePrompt;
+            if (needsReplayPrompt)
+            {
+                var fullRetained = await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token);
+                basePrompt = BuildBudgetedReplayPrompt(
+                    targetChat,
+                    fullRetained,
+                    prompt,
+                    wasEdited: false,
+                    skillDirectives,
+                    promptAdditions,
+                    out var replayBudgetTokens);
+                chatRuntime.ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                    fullRetained,
+                    prompt,
+                    WasEdited: false,
+                    promptAdditions,
+                    Attachments: null,
+                    ExternalSkillNames: new List<string>(targetChat.ActiveExternalSkillNames),
+                    RunOptions: runOptions,
+                    LastReplayBudgetTokens: replayBudgetTokens,
+                    PreserveMcpSelection: false,
+                    UseStoredModelOptions: hasModelOverride || hasEffortOverride,
+                    IsExternalSend: true);
+            }
+            else
+            {
+                basePrompt = prompt;
+            }
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
@@ -4175,9 +4209,28 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         targetChat,
                         targetChat.ActiveExternalSkillNames,
                         cts.Token);
-                    sendOptions.Prompt = skillDirectives
-                        + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), prompt)
-                        + promptAdditions;
+                    var fullRetained = await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token);
+                    var replayPrompt = BuildBudgetedReplayPrompt(
+                        targetChat,
+                        fullRetained,
+                        prompt,
+                        wasEdited: false,
+                        skillDirectives,
+                        promptAdditions,
+                        out var replayBudgetTokens);
+                    GetOrCreateRuntimeState(targetChat.Id).ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                        fullRetained,
+                        prompt,
+                        WasEdited: false,
+                        promptAdditions,
+                        Attachments: null,
+                        ExternalSkillNames: new List<string>(targetChat.ActiveExternalSkillNames),
+                        RunOptions: runOptions,
+                        LastReplayBudgetTokens: replayBudgetTokens,
+                        PreserveMcpSelection: false,
+                        UseStoredModelOptions: hasModelOverride || hasEffortOverride,
+                        IsExternalSend: true);
+                    sendOptions.Prompt = skillDirectives + replayPrompt + promptAdditions;
                 }
                 var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
                     sendSession,
@@ -4199,7 +4252,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             catch (Exception retryEx)
             {
                 ClearPendingTurnTracking(targetChat.Id);
-                HandleSendError(retryEx, cts.IsCancellationRequested, chat: targetChat);
+                if (HandleSendError(retryEx, cts.IsCancellationRequested, chat: targetChat))
+                    return;
                 throw;
             }
         }
@@ -4218,7 +4272,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 return;
 
             ClearPendingTurnTracking(targetChat.Id);
-            HandleSendError(ex, cts?.IsCancellationRequested == true, recovery.FailureMessage, chat: targetChat);
+            if (HandleSendError(ex, cts?.IsCancellationRequested == true, recovery.FailureMessage, chat: targetChat))
+                return;
             throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -4264,7 +4319,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         catch (Exception ex) when (cts is not null)
         {
             ClearPendingTurnTracking(targetChat.Id);
-            HandleSendError(ex, cts.IsCancellationRequested, chat: targetChat);
+            if (HandleSendError(ex, cts.IsCancellationRequested, chat: targetChat))
+                return;
             throw;
         }
     }
@@ -4569,6 +4625,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var prompt = PromptText.Trim();
         var selectedReasoningEffort = GetPersistedReasoningEffortPreference();
         var attachments = TakePendingAttachments() ?? [];
+        var originalModelPrompt = ComposeModelPrompt(userMessage.Content, userMessage);
         var edited = EditTargetFor(CurrentChat, userMessage);
 
         edited.Content = prompt;
@@ -4605,7 +4662,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             wasEdited: true,
             attachments,
             requiresSessionReconfiguration,
-            restoreFiles: restoreFiles);
+            restoreFiles: restoreFiles,
+            originalEditedPrompt: originalModelPrompt);
 
         // An edit that came back unsent (ReturnEditToComposer) is still measured, and cancelled,
         // against the composer and session it started from.
@@ -5407,9 +5465,37 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 cts.Token);
             // The chats this message brings in travel with it, so a recovery replay keeps them too.
             modelPrompt += await BuildReferencedChatsContextAsync(userMsg, cts.Token);
-            basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
-                : modelPrompt;
+            runtime.ActivePromptBudgetRetry = null;
+            if (needsReplayPrompt)
+            {
+                var fullRetained = await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token);
+                basePrompt = BuildBudgetedReplayPrompt(
+                    targetChat,
+                    fullRetained,
+                    modelPrompt,
+                    wasEdited: false,
+                    skillDirectives,
+                    promptAdditions,
+                    out var replayBudgetTokens,
+                    modelId: userMsg?.Model ?? ResolveSelectedModelForChat(targetChat),
+                    contextTier: selectedContextTier);
+                runtime.ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                    fullRetained,
+                    modelPrompt,
+                    WasEdited: false,
+                    promptAdditions,
+                    Attachments: attachments,
+                    ExternalSkillNames: new List<string>(targetChat.ActiveExternalSkillNames),
+                    RunOptions: runOptions,
+                    LastReplayBudgetTokens: replayBudgetTokens,
+                    PreserveMcpSelection: false,
+                    UseStoredModelOptions: false,
+                    IsExternalSend: false);
+            }
+            else
+            {
+                basePrompt = modelPrompt;
+            }
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
@@ -5467,8 +5553,31 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 skillDirectives = await ActivateTurnExternalSkillsAsync(
                     sendSession, targetChat, sessionLostHistory, cts.Token);
                 if (sessionLostHistory)
-                    basePrompt = BuildSessionRecoveryReplayPrompt(
-                        await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt);
+                {
+                    var fullRetained = await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token);
+                    basePrompt = BuildBudgetedReplayPrompt(
+                        targetChat,
+                        fullRetained,
+                        modelPrompt,
+                        wasEdited: false,
+                        skillDirectives,
+                        promptAdditions,
+                        out var replayBudgetTokens,
+                        modelId: userMsg?.Model ?? ResolveSelectedModelForChat(targetChat),
+                        contextTier: selectedContextTier);
+                    GetOrCreateRuntimeState(targetChat.Id).ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                        fullRetained,
+                        modelPrompt,
+                        WasEdited: false,
+                        promptAdditions,
+                        Attachments: attachments,
+                        ExternalSkillNames: new List<string>(targetChat.ActiveExternalSkillNames),
+                        RunOptions: runOptions,
+                        LastReplayBudgetTokens: replayBudgetTokens,
+                        PreserveMcpSelection: false,
+                        UseStoredModelOptions: false,
+                        IsExternalSend: false);
+                }
                 sendOptions.Prompt = skillDirectives + basePrompt + promptAdditions;
                 var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
                     sendSession,
@@ -6346,14 +6455,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                || !string.Equals(previousSessionId, currentSessionId, StringComparison.Ordinal);
     }
 
-    /// <summary>Handles a send error by surfacing it as a status + error message in the transcript.</summary>
-    private void HandleSendError(Exception ex, bool wasCancelledByUser, string? overrideMessage = null, Chat? chat = null)
+    /// <summary>Handles a send error by surfacing it as a status + error message in the transcript.
+    /// Returns true when an automatic prompt-budget retry took over the turn.</summary>
+    private bool HandleSendError(Exception ex, bool wasCancelledByUser, string? overrideMessage = null, Chat? chat = null)
     {
         var receiptChat = chat ?? CurrentChat;
         if (receiptChat is not null && _runtimeStates.TryGetValue(receiptChat.Id, out var receiptRuntime))
             SetInteractionReceiptStatus(receiptRuntime, wasCancelledByUser ? "Stopped" : "Failed", wasCancelledByUser ? null : overrideMessage ?? ex.Message);
         if (ex is OperationCanceledException && wasCancelledByUser)
-            return; // Cancelled by StopGeneration — expected
+            return false; // Cancelled by StopGeneration — expected
 
         chat ??= CurrentChat;
 
@@ -6363,6 +6473,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Classify from the raw backend failure. Retryable errors preserve the current session unless
         // history is known to be poisoned or the session is confirmed missing.
         var flattened = FlattenExceptionMessages(ex);
+        if (overrideMessage is null
+            && chat is not null
+            && CopilotService.IsPromptBudgetExceededError(null, flattened)
+            && TryStartPromptBudgetRetry(chat, GetOrCreateRuntimeState(chat.Id), flattened))
+        {
+            return true;
+        }
+
+        if (chat is not null)
+            GetOrCreateRuntimeState(chat.Id).ActivePromptBudgetRetry = null;
+
         var isTransientServerError = overrideMessage is null
             && CopilotService.IsTransientServerAuthError(flattened);
         if (isTransientServerError && chat is not null)
@@ -6378,12 +6499,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 message: flattened,
                 hasTerminalOverride: overrideMessage is not null);
         var isImageError = classification.IsImageError;
+        var isPromptBudgetError = overrideMessage is null
+            && CopilotService.IsPromptBudgetExceededError(null, flattened);
         var message = overrideMessage ?? flattened;
         var display = isTransientServerError
             ? Loc.Status_TransientAuthRetry
             : isImageError
                 ? Loc.Status_ImageRejectedReset
-                : string.Format(Loc.Status_Error, message);
+                : isPromptBudgetError
+                    ? Loc.Status_PromptBudgetExceeded
+                    : string.Format(Loc.Status_Error, message);
 
         if (chat is not null)
         {
@@ -6443,6 +6568,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _transcriptBuilder.CloseCurrentToolGroup();
             _transcriptBuilder.CollapseCompletedBlocksInCurrentTurn();
         }
+
+        return false;
     }
 
     [RelayCommand]
@@ -6542,6 +6669,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // Record intent before cancellation or AbortAsync can synchronously emit Abort/Idle events.
         // Those handlers read this flag to distinguish a user stop from a broken session.
+        runtime.ActivePromptBudgetRetry = null;
         SetManualStopRequested(chatId, true);
         runtime.PauseGate.CancelWaiters();
 
@@ -7446,7 +7574,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         string? remoteRequestId = null,
         Action? onAccepted = null,
         CancellationToken cancellationToken = default,
-        RewindFilesPreview? restoreFiles = null)
+        RewindFilesPreview? restoreFiles = null,
+        string? originalEditedPrompt = null)
     {
         if (CurrentChat is null) return;
         var targetChat = CurrentChat;
@@ -7547,6 +7676,27 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         ApplyMessageSelectionsToChat(CurrentChat, userMessage, selectedReasoningEffort);
 
+        // Capture turn counts and the preceding user prompt before cutting so rewind can align
+        // previously-replayed sessions from the tail and recognize an unrecorded last turn.
+        var totalUserCountBeforeCut = _dataStore.CountUserMessages(CurrentChat);
+        var lastRetainedUserPrompt = wasEdited
+            ? await ReadLastRetainedUserPromptAsync(CurrentChat, userMessage, cancellationToken)
+            : null;
+
+        if (CurrentChat?.Id != targetChat.Id)
+            return;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!editsStoredHistory)
+        {
+            idx = CurrentChat.Messages.FindIndex(message => message.Id == userMessage.Id);
+            if (idx < 0)
+            {
+                if (onAccepted is not null)
+                    StatusText = Loc.Get("Remote_MessageNotFound");
+                return;
+            }
+        }
+
         // Remove the user message and everything after it
         ChatMessage? lastStoredBeforeCut = null;
         if (editsStoredHistory)
@@ -7593,6 +7743,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // The user turns kept before the edited one, stored or in the tail: the rewind truncates the
         // session at the next one. Counted now, before the edit is added back as a new message.
         var retainedUserCount = _dataStore.CountUserMessages(CurrentChat);
+        var removedUserCount = Math.Max(1, totalUserCountBeforeCut - retainedUserCount);
         // When the cut emptied the tail, the stored message right before it decides whether a
         // failed session must be rebuilt, as the tail's last message does otherwise.
         var recoveryContext = retainedContext.Count == 0 && lastStoredBeforeCut is not null
@@ -7734,7 +7885,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             var historyRewound = false;
             if (wasEdited)
             {
-                var rewind = await TryRewindEditedHistoryAsync(CurrentChat, retainedUserCount, restoreFiles, cts.Token);
+                var rewind = await TryRewindEditedHistoryAsync(
+                    CurrentChat,
+                    retainedUserCount,
+                    removedUserCount,
+                    originalEditedPrompt,
+                    lastRetainedUserPrompt,
+                    restoreFiles,
+                    cts.Token);
                 historyRewound = rewind.HistoryRewound;
                 if (rewind.Files is { } files)
                     ShowFileRewind(newUserMsg, files);
@@ -7862,14 +8020,40 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
             // The resent turn reads the chats it brings in again, as they are now.
             modelPrompt += await BuildReferencedChatsContextAsync(newUserMsg, cts.Token);
-            resendPrompt = BuildResendPrompt(
-                (wasEdited && !historyRewound) || shouldReplayPrompt
-                    ? await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token)
-                    : retainedContext,
-                modelPrompt,
-                wasEdited && !historyRewound,
-                shouldReplayPrompt,
-                promptAdditions);
+            runtime.ActivePromptBudgetRetry = null;
+            var resendUsesEditReplay = wasEdited && !historyRewound;
+            var resendUsesReplay = resendUsesEditReplay || shouldReplayPrompt;
+            if (resendUsesReplay)
+            {
+                var fullRetained = await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token);
+                var replayBody = BuildBudgetedReplayPrompt(
+                    CurrentChat,
+                    fullRetained,
+                    modelPrompt,
+                    wasEdited: resendUsesEditReplay,
+                    skillDirectives,
+                    promptAdditions,
+                    out var replayBudgetTokens,
+                    modelId: userMessage.Model,
+                    contextTier: selectedContextWindowTier);
+                resendPrompt = replayBody + promptAdditions;
+                runtime.ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                    fullRetained,
+                    modelPrompt,
+                    WasEdited: resendUsesEditReplay,
+                    promptAdditions,
+                    Attachments: attachments.Count > 0 ? attachments : null,
+                    ExternalSkillNames: ResolveSkillSelectionsFromReferences(newUserMsg.ActiveSkills).ExternalSkillNames,
+                    RunOptions: newUserMsg.RunOptions,
+                    LastReplayBudgetTokens: replayBudgetTokens,
+                    PreserveMcpSelection: userMessage.HasMcpSelection,
+                    UseStoredModelOptions: false,
+                    IsExternalSend: false);
+            }
+            else
+            {
+                resendPrompt = modelPrompt + promptAdditions;
+            }
 
             resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
             if (attachments.Count > 0)
@@ -7918,19 +8102,42 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     previousSessionId, CurrentChat.CopilotSessionId, StringComparison.Ordinal);
                 if (sessionWasReplaced || resendOptions is null)
                 {
-                    resendPrompt = BuildResendPrompt(
-                        sessionWasReplaced
-                            ? await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token)
-                            : retainedContext,
-                        modelPrompt,
-                        wasEdited: sessionWasReplaced && wasEdited,
-                        shouldReplayPrompt: sessionWasReplaced && !wasEdited,
-                        promptAdditions);
                     skillDirectives = await ActivateExternalSkillsAsync(
                         _activeSession,
                         CurrentChat,
                         ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills).ExternalSkillNames,
                         cts.Token);
+                    if (sessionWasReplaced)
+                    {
+                        var fullRetained = await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token);
+                        var replayBody = BuildBudgetedReplayPrompt(
+                            CurrentChat,
+                            fullRetained,
+                            modelPrompt,
+                            wasEdited: wasEdited,
+                            skillDirectives,
+                            promptAdditions,
+                            out var replayBudgetTokens,
+                            modelId: userMessage.Model,
+                            contextTier: selectedContextWindowTier);
+                        resendPrompt = replayBody + promptAdditions;
+                        GetOrCreateRuntimeState(CurrentChat.Id).ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                            fullRetained,
+                            modelPrompt,
+                            WasEdited: wasEdited,
+                            promptAdditions,
+                            Attachments: attachments.Count > 0 ? attachments : null,
+                            ExternalSkillNames: ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills).ExternalSkillNames,
+                            RunOptions: newUserMsg.RunOptions,
+                            LastReplayBudgetTokens: replayBudgetTokens,
+                            PreserveMcpSelection: userMessage.HasMcpSelection,
+                            UseStoredModelOptions: false,
+                            IsExternalSend: false);
+                    }
+                    else
+                    {
+                        resendPrompt = modelPrompt + promptAdditions;
+                    }
                     resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
                     if (attachments.Count > 0)
                         resendOptions.Attachments = attachments;
@@ -8040,6 +8247,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private async Task<SessionRewindResult> TryRewindEditedHistoryAsync(
         Chat chat,
         int retainedUserCount,
+        int removedUserCount,
+        string? originalEditedPrompt,
+        string? lastRetainedUserPrompt,
         RewindFilesPreview? restoreFiles,
         CancellationToken ct)
     {
@@ -8057,19 +8267,29 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (session is null)
                 return notRewound;
 
-            // The edited turn is the (retainedUserCount)-th genuine user turn (0-based).
-            // SelectEditTruncationTarget skips SDK/CLI-injected user messages (e.g. a
-            // system-sourced priming message) that have no local counterpart, so we rewind
-            // exactly the edited turn instead of an earlier one. A null result means the local
-            // and server user turns don't line up — fall back to the safe replay path.
-            var target = await FindSessionTurnAsync(session, retainedUserCount, ct);
-            if (target is null)
+            var selection = await FindSessionTurnSelectionAsync(
+                session,
+                retainedUserCount,
+                removedUserCount,
+                originalEditedPrompt,
+                lastRetainedUserPrompt,
+                ct);
+            if (selection.Kind == EditRewindResolutionKind.AlreadyAtTarget)
+            {
+                // The edited last turn never reached the server, so the session is already positioned
+                // cleanly right before it and can send the edit directly as a normal turn.
+                return new SessionRewindResult(
+                    HistoryRewound: true,
+                    Files: restoreFiles is null ? null : RewindFilesOutcome.NotRestored(RewindFilesStatus.Unavailable));
+            }
+
+            if (selection.Kind != EditRewindResolutionKind.TruncateAtEvent || selection.TargetEvent is not { } target)
                 return notRewound;
 
             // Rewinding to the target user event drops it and everything after, leaving exactly
             // the retained history; the edit is then resent as a normal turn. The files go back only
             // as the edit bar previewed them: for this same turn of this same session.
-            return await SessionRewind.RewindAsync(session, target, restoreFiles, ct);
+            return await SessionRewind.RewindAsync(session, target.Id.ToString(), restoreFiles, ct);
         }
         catch (Exception ex)
         {
@@ -8082,13 +8302,233 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
     }
 
+    private const long DefaultFallbackContextTokenLimit = 128_000;
+    private const long MinimumReplayTokenBudget = 1_024;
+    private const double ReplayContextBudgetFraction = 0.50;
+    private const long MaxCondensedSummaryTokens = 6_000;
+    private const int CondensedSummaryLineMaxChars = 160;
+
+    private bool TryStartPromptBudgetRetry(Chat chat, ChatRuntimeState runtime, string? errorMessage)
+    {
+        if (runtime.ActivePromptBudgetRetry is not { } retryState)
+            return false;
+
+        // Consume immediately so a second failure cannot loop and RetainedContext is not kept pinned
+        // on ChatRuntimeState for the rest of the turn.
+        runtime.ActivePromptBudgetRetry = null;
+
+        var tighterBudget = ComputeTighterReplayTokenBudget(retryState.LastReplayBudgetTokens, errorMessage);
+        var nextState = retryState with
+        {
+            LastReplayBudgetTokens = tighterBudget
+        };
+
+        _ = RetryAfterPromptBudgetExceededAsync(chat, nextState);
+        return true;
+    }
+
+    private async Task RetryAfterPromptBudgetExceededAsync(Chat chat, PromptBudgetRetryState retryState)
+    {
+        var chatId = chat.Id;
+        var runtime = GetOrCreateRuntimeState(chatId);
+        CancellationTokenSource? cts = null;
+        try
+        {
+            // Discard the failed session so the oversized replay message is not left behind in its
+            // server history (where a follow-up message would trigger blind truncation).
+            InvalidateChatSession(chat);
+
+            MarkRuntimeActive(runtime, Loc.Status_PromptBudgetTrimmingRetry, isStreaming: false);
+            if (CurrentChat?.Id == chatId)
+                ApplyDisplayedRuntimeState(runtime);
+
+            cts = new CancellationTokenSource();
+            _ctsSources[chatId] = cts;
+
+            var ok = await EnsureSessionAsync(
+                chat,
+                cts.Token,
+                allowCreateFallback: true,
+                preserveMcpSelection: retryState.PreserveMcpSelection);
+            if (!ok || !_sessionCache.TryGetValue(chatId, out var retrySession))
+            {
+                HandleSendError(
+                    new InvalidOperationException(Loc.Status_PromptBudgetExceeded),
+                    wasCancelledByUser: false,
+                    overrideMessage: Loc.Status_PromptBudgetExceeded,
+                    chat: chat);
+                return;
+            }
+            RestoreDisplayedSessionFromCache();
+
+            var skillDirectives = retryState.ExternalSkillNames.Count > 0
+                ? await ActivateExternalSkillsAsync(retrySession, chat, retryState.ExternalSkillNames, cts.Token)
+                : string.Empty;
+
+            var reservedTokens = EstimateReplayTokens(skillDirectives) + EstimateReplayTokens(retryState.PromptAdditions);
+            var effectiveBudget = Math.Max(0L, retryState.LastReplayBudgetTokens - reservedTokens);
+            var replayBody = retryState.WasEdited
+                ? BuildBudgetedEditedReplayPrompt(retryState.RetainedContext, retryState.LatestPrompt, effectiveBudget)
+                : BuildBudgetedSessionRecoveryReplayPrompt(retryState.RetainedContext, retryState.LatestPrompt, effectiveBudget);
+
+            var retryOptions = new MessageOptions
+            {
+                Prompt = skillDirectives + replayBody + retryState.PromptAdditions
+            };
+            ApplyMessageAttachments(retryOptions, retryState.Attachments);
+
+            var localUserMessageCount = _dataStore.CountUserMessages(chat);
+            var localAssistantMessageCount = CountCompletedAssistantMessages(chat);
+            var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
+                retrySession,
+                localUserMessageCount,
+                cts.Token,
+                verifyWithLiveEvents: true);
+            await AcquireByokRateSlotAsync(chat, cts.Token);
+            PreparePendingTurnTracking(chat, expectedSessionUserMessageCount, localAssistantMessageCount);
+            runtime.ExpectTurnStartUserEcho = true;
+            await SendPauseAwareAsync(
+                chat,
+                retrySession,
+                retryOptions,
+                cts.Token,
+                useStoredModelOptions: retryState.UseStoredModelOptions,
+                runOptions: retryState.RunOptions);
+            if (!retryState.IsExternalSend && CurrentChat?.Id == chatId)
+                ClearPendingExternalSkillInjections();
+        }
+        catch (OperationCanceledException) when (cts?.IsCancellationRequested == true || WasCancelledByUser(chatId))
+        {
+            runtime.ActivePromptBudgetRetry = null;
+            ClearPendingTurnTracking(chatId);
+        }
+        catch (Exception ex)
+        {
+            runtime.ActivePromptBudgetRetry = null;
+            ClearPendingTurnTracking(chatId);
+            HandleSendError(ex, WasCancelledByUser(chatId), chat: chat);
+        }
+    }
+
+    private long ResolveReplayContextTokenLimit(Chat chat, string? modelId = null, string? contextTier = null)
+    {
+        var effectiveModel = !string.IsNullOrWhiteSpace(modelId)
+            ? modelId
+            : ResolveSelectedModelForChat(chat);
+        var effectiveTier = !string.IsNullOrWhiteSpace(contextTier)
+            ? ResolveContextWindowTierForModel(contextTier, effectiveModel)
+            : ResolveSelectedContextWindowTierForChat(chat, effectiveModel);
+
+        var runtime = GetOrCreateRuntimeState(chat.Id);
+        var resolved = ResolveKnownContextTokenLimitForIdentity(
+            runtime,
+            effectiveModel,
+            effectiveTier,
+            reportedTokenLimit: 0);
+        if (resolved > 0)
+            return resolved;
+
+        if (chat.ContextTokenLimit > 0
+            && (string.IsNullOrWhiteSpace(effectiveModel)
+                || string.IsNullOrWhiteSpace(chat.LastModelUsed)
+                || string.Equals(chat.LastModelUsed, effectiveModel, StringComparison.OrdinalIgnoreCase)))
+        {
+            return chat.ContextTokenLimit;
+        }
+
+        return DefaultFallbackContextTokenLimit;
+    }
+
+    private string BuildBudgetedReplayPrompt(
+        Chat chat,
+        List<ChatMessage> retainedContext,
+        string latestPrompt,
+        bool wasEdited,
+        string skillDirectives,
+        string promptAdditions,
+        out long totalReplayBudgetTokens,
+        string? modelId = null,
+        string? contextTier = null)
+    {
+        var contextLimit = ResolveReplayContextTokenLimit(chat, modelId, contextTier);
+        totalReplayBudgetTokens = ComputeReplayTokenBudget(contextLimit, reservedPromptTokens: 0);
+        var reservedTokens = EstimateReplayTokens(skillDirectives) + EstimateReplayTokens(promptAdditions);
+        var replayBodyBudget = Math.Max(0L, totalReplayBudgetTokens - reservedTokens);
+
+        return wasEdited
+            ? BuildBudgetedEditedReplayPrompt(retainedContext, latestPrompt, replayBodyBudget)
+            : BuildBudgetedSessionRecoveryReplayPrompt(retainedContext, latestPrompt, replayBodyBudget);
+    }
+
+    internal static long ComputeReplayTokenBudget(long contextTokenLimit, long reservedPromptTokens = 0)
+    {
+        var effectiveLimit = contextTokenLimit > 0 ? contextTokenLimit : DefaultFallbackContextTokenLimit;
+        var allowance = Math.Max(MinimumReplayTokenBudget, (long)(effectiveLimit * ReplayContextBudgetFraction));
+        return Math.Max(0L, allowance - Math.Max(0L, reservedPromptTokens));
+    }
+
+    internal static long ComputeTighterReplayTokenBudget(long previousReplayBudgetTokens, string? errorMessage)
+    {
+        var fallback = previousReplayBudgetTokens > MinimumReplayTokenBudget
+            ? previousReplayBudgetTokens / 2
+            : 0L;
+
+        if (CopilotService.TryParsePromptBudgetError(errorMessage, out var requestedTokens, out var limitTokens)
+            && requestedTokens > limitTokens
+            && limitTokens > 0)
+        {
+            var overshoot = requestedTokens - limitTokens;
+            var scaledFromOvershoot = previousReplayBudgetTokens > overshoot
+                ? (long)((previousReplayBudgetTokens - overshoot) * 0.70)
+                : (long)(limitTokens * 0.25);
+            var proportional = (long)(previousReplayBudgetTokens * ((double)limitTokens / requestedTokens) * 0.65);
+            var tightened = Math.Min(Math.Min(fallback, scaledFromOvershoot), proportional);
+            if (tightened < MinimumReplayTokenBudget)
+                return previousReplayBudgetTokens > MinimumReplayTokenBudget ? MinimumReplayTokenBudget : 0L;
+            return tightened;
+        }
+
+        return fallback;
+    }
+
+    internal static long EstimateReplayTokens(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return 0;
+
+        // Calibrated against real Copilot sessions (Claude Opus ~2.20 chars/token on dense
+        // markdown/JSON/paths, Gemini ~3.15 chars/token, non-ASCII ~1 char/token).
+        long hundredths = 0;
+        foreach (var ch in text)
+        {
+            if (ch > 0x7F)
+                hundredths += 100;
+            else if (char.IsLetterOrDigit(ch) || char.IsWhiteSpace(ch))
+                hundredths += 40;
+            else
+                hundredths += 55;
+        }
+
+        return Math.Max(1L, (hundredths + 99) / 100);
+    }
+
     private static string BuildSessionRecoveryReplayPrompt(List<ChatMessage> retainedContext, string latestPrompt)
+        => BuildBudgetedSessionRecoveryReplayPrompt(
+            retainedContext,
+            latestPrompt,
+            ComputeReplayTokenBudget(DefaultFallbackContextTokenLimit));
+
+    internal static string BuildBudgetedSessionRecoveryReplayPrompt(
+        List<ChatMessage> retainedContext,
+        string latestPrompt,
+        long maxReplayTokens)
         => BuildReplayPrompt(
             retainedContext,
             latestPrompt,
             "The previous backend chat session is unavailable. Continue using ONLY the conversation context below.",
             "Treat the transcript as the complete conversation history so far.",
-            "Latest user message:");
+            "Latest user message:",
+            maxReplayTokens);
 
     private static string BuildResendPrompt(
         List<ChatMessage> retainedContext,
@@ -8107,58 +8547,335 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     }
 
     private static string BuildEditedReplayPrompt(List<ChatMessage> retainedContext, string editedPrompt)
+        => BuildBudgetedEditedReplayPrompt(
+            retainedContext,
+            editedPrompt,
+            ComputeReplayTokenBudget(DefaultFallbackContextTokenLimit));
+
+    internal static string BuildBudgetedEditedReplayPrompt(
+        List<ChatMessage> retainedContext,
+        string editedPrompt,
+        long maxReplayTokens)
         => BuildReplayPrompt(
             retainedContext,
             editedPrompt,
             "The user edited an earlier message. Use ONLY the corrected conversation context below.",
             "Ignore any previous conversation state not included here.",
-            "Latest user message (edited):");
+            "Latest user message (edited):",
+            maxReplayTokens);
 
     private static string BuildReplayPrompt(
         List<ChatMessage> retainedContext,
         string latestPrompt,
         string instruction,
         string followUpInstruction,
-        string latestLabel)
+        string latestLabel,
+        long maxReplayTokens)
     {
         if (retainedContext.Count == 0)
             return latestPrompt;
 
-        var lines = new List<string>
-        {
-            instruction,
-            followUpInstruction,
-            "",
-            "Conversation so far:"
-        };
-
+        var entries = new List<(string Role, string FormattedLine, string RawContent, long Tokens)>(retainedContext.Count);
+        long totalEntryTokens = 0;
         foreach (var msg in retainedContext)
         {
             if (string.IsNullOrWhiteSpace(msg.Content))
                 continue;
 
-            string role = msg.Role switch
+            if (msg.Role is not ("user" or "assistant" or "system"))
+                continue;
+
+            var role = msg.Role switch
             {
                 "assistant" => "Assistant",
                 "system" => "System",
                 _ => "User"
             };
+            var trimmed = msg.Content.Trim();
+            var replyMarker = msg.Role == "user"
+                ? MessageReplyFormatter.DescribeForTranscript(msg.ReplyTo)
+                    + ChatReferenceFormatter.DescribeForTranscript(msg.ReferencedChats)
+                : "";
+            var formatted = $"{role}: {replyMarker}{trimmed}";
+            var tokens = EstimateReplayTokens(formatted) + 1;
+            entries.Add((role, formatted, trimmed, tokens));
+            totalEntryTokens += tokens;
+        }
 
-            if (msg.Role is "user" or "assistant" or "system")
+        if (entries.Count == 0)
+            return latestPrompt;
+
+        var framingTokens =
+            EstimateReplayTokens(instruction)
+            + EstimateReplayTokens(followUpInstruction)
+            + EstimateReplayTokens("Conversation so far:")
+            + EstimateReplayTokens(latestLabel)
+            + EstimateReplayTokens(latestPrompt)
+            + 32;
+
+        var historyBudget = maxReplayTokens - framingTokens;
+
+        // Fast path: full retained history fits within the prompt budget — emit verbatim unchanged.
+        if (totalEntryTokens <= historyBudget)
+        {
+            var lines = new List<string>(entries.Count + 7)
             {
-                var replyMarker = msg.Role == "user"
-                    ? MessageReplyFormatter.DescribeForTranscript(msg.ReplyTo)
-                        + ChatReferenceFormatter.DescribeForTranscript(msg.ReferencedChats)
-                    : "";
-                lines.Add($"{role}: {replyMarker}{msg.Content.Trim()}");
+                instruction,
+                followUpInstruction,
+                "",
+                "Conversation so far:"
+            };
+            foreach (var entry in entries)
+                lines.Add(entry.FormattedLine);
+            lines.Add("");
+            lines.Add(latestLabel);
+            lines.Add(latestPrompt);
+            return string.Join("\n", lines);
+        }
+
+        var trimmedLines = new List<string>
+        {
+            instruction,
+            followUpInstruction,
+            ""
+        };
+
+        if (historyBudget <= 64)
+        {
+            trimmedLines.Add($"[Earlier conversation omitted to fit the model's prompt budget ({entries.Count} messages omitted).]");
+            trimmedLines.Add("");
+            trimmedLines.Add(latestLabel);
+            trimmedLines.Add(latestPrompt);
+            return string.Join("\n", trimmedLines);
+        }
+
+        // Reserve a small slice for a condensed summary of omitted older turns while keeping the
+        // bulk of the budget (~87.5%+) for the newest turns verbatim.
+        var summaryBudget = historyBudget >= 600
+            ? Math.Min(MaxCondensedSummaryTokens, historyBudget / 8)
+            : 0L;
+        var verbatimBudget = historyBudget - summaryBudget;
+
+        var firstKeptIndex = entries.Count;
+        long verbatimTokens = 0;
+        for (var i = entries.Count - 1; i >= 0; i--)
+        {
+            var nextTokens = entries[i].Tokens;
+            if (verbatimTokens + nextTokens > verbatimBudget)
+                break;
+            verbatimTokens += nextTokens;
+            firstKeptIndex = i;
+        }
+
+        // If even the single newest retained message exceeded verbatimBudget, keep as much of it as
+        // fits in historyBudget (head + tail) so we still give immediate turn context.
+        string? truncatedNewestLine = null;
+        if (firstKeptIndex == entries.Count)
+        {
+            var newest = entries[^1];
+            var noticeAllowance = 64L;
+            var singleBudget = Math.Max(0L, historyBudget - noticeAllowance);
+            if (newest.Tokens <= singleBudget)
+            {
+                firstKeptIndex = entries.Count - 1;
+                verbatimTokens = newest.Tokens;
+            }
+            else if (singleBudget >= 128)
+            {
+                firstKeptIndex = entries.Count - 1;
+                truncatedNewestLine = TruncateLineToTokenBudget(newest.FormattedLine, singleBudget);
+                verbatimTokens = EstimateReplayTokens(truncatedNewestLine);
             }
         }
 
-        lines.Add("");
-        lines.Add(latestLabel);
-        lines.Add(latestPrompt);
+        var omittedCount = firstKeptIndex;
+        var keptCount = entries.Count - firstKeptIndex;
+        var notice = omittedCount > 0
+            ? $"[Earlier conversation trimmed to fit the model's prompt budget: {omittedCount} earlier messages condensed/omitted; newest {keptCount} messages included below.]"
+            : "[Most recent turn truncated to fit the model's prompt budget.]";
+        var noticeTokens = EstimateReplayTokens(notice) + 8;
+        trimmedLines.Add(notice);
 
-        return string.Join("\n", lines);
+        var remainingSummaryBudget = Math.Max(0L, historyBudget - verbatimTokens - noticeTokens - 16);
+        if (omittedCount > 0 && remainingSummaryBudget >= 120)
+        {
+            var summaryHeader = "Earlier turns (condensed):";
+            var summaryLines = BuildCondensedEarlierTurnsSummary(
+                entries,
+                omittedCount,
+                remainingSummaryBudget - EstimateReplayTokens(summaryHeader) - 4);
+            if (summaryLines.Count > 0)
+            {
+                trimmedLines.Add(summaryHeader);
+                trimmedLines.AddRange(summaryLines);
+            }
+        }
+
+        if (keptCount > 0)
+        {
+            trimmedLines.Add("");
+            trimmedLines.Add("Conversation so far (most recent verbatim):");
+            if (truncatedNewestLine is not null)
+            {
+                trimmedLines.Add(truncatedNewestLine);
+            }
+            else
+            {
+                for (var i = firstKeptIndex; i < entries.Count; i++)
+                    trimmedLines.Add(entries[i].FormattedLine);
+            }
+        }
+
+        trimmedLines.Add("");
+        trimmedLines.Add(latestLabel);
+        trimmedLines.Add(latestPrompt);
+
+        return string.Join("\n", trimmedLines);
+    }
+
+    private static List<string> BuildCondensedEarlierTurnsSummary(
+        List<(string Role, string FormattedLine, string RawContent, long Tokens)> entries,
+        int omittedCount,
+        long tokenBudget)
+    {
+        if (omittedCount <= 0 || tokenBudget < 40)
+            return [];
+
+        // Keep the very first omitted turn (captures original chat goal) plus the newest omitted
+        // turns leading right into the verbatim window, in chronological order.
+        var selectedTail = new List<(int Index, string Line, long Tokens)>();
+        long usedTokens = 0;
+
+        string? firstLine = null;
+        long firstTokens = 0;
+        if (omittedCount > 1)
+        {
+            var candidate = FormatCondensedSummaryLine(entries[0].Role, entries[0].RawContent);
+            var cost = EstimateReplayTokens(candidate) + 1;
+            if (cost + 24 <= tokenBudget)
+            {
+                firstLine = candidate;
+                firstTokens = cost;
+                usedTokens += firstTokens;
+            }
+        }
+
+        var lowerBound = firstLine is not null ? 1 : 0;
+        for (var i = omittedCount - 1; i >= lowerBound; i--)
+        {
+            var line = FormatCondensedSummaryLine(entries[i].Role, entries[i].RawContent);
+            var cost = EstimateReplayTokens(line) + 1;
+            if (usedTokens + cost > tokenBudget)
+                break;
+
+            selectedTail.Add((i, line, cost));
+            usedTokens += cost;
+        }
+
+        selectedTail.Reverse();
+
+        var result = new List<string>(selectedTail.Count + 2);
+        if (firstLine is not null)
+        {
+            result.Add(firstLine);
+            if (selectedTail.Count > 0 && selectedTail[0].Index > 1)
+                result.Add($"- [... {selectedTail[0].Index - 1} earlier messages omitted ...]");
+            else if (selectedTail.Count == 0 && omittedCount > 1)
+                result.Add($"- [... {omittedCount - 1} earlier messages omitted ...]");
+        }
+        else if (selectedTail.Count > 0 && selectedTail[0].Index > 0)
+        {
+            result.Add($"- [... {selectedTail[0].Index} earlier messages omitted ...]");
+        }
+
+        foreach (var item in selectedTail)
+            result.Add(item.Line);
+
+        return result;
+    }
+
+    private static string FormatCondensedSummaryLine(string role, string rawContent)
+    {
+        var singleLine = new StringBuilder(Math.Min(rawContent.Length, CondensedSummaryLineMaxChars + 8));
+        var previousWasSpace = false;
+        foreach (var ch in rawContent)
+        {
+            if (char.IsWhiteSpace(ch))
+            {
+                if (!previousWasSpace && singleLine.Length > 0)
+                {
+                    singleLine.Append(' ');
+                    previousWasSpace = true;
+                }
+            }
+            else
+            {
+                singleLine.Append(ch);
+                previousWasSpace = false;
+            }
+
+            if (singleLine.Length >= CondensedSummaryLineMaxChars)
+                break;
+        }
+
+        var snippet = singleLine.ToString().TrimEnd();
+        if (rawContent.Length > CondensedSummaryLineMaxChars)
+            snippet += "...";
+        return $"- {role}: {snippet}";
+    }
+
+    private static string TruncateLineToTokenBudget(string line, long tokenBudget)
+    {
+        const string marker = "\n[... truncated for prompt budget ...]\n";
+        var markerTokens = EstimateReplayTokens(marker);
+        if (tokenBudget <= markerTokens + 16)
+            return marker.Trim();
+
+        var allowedContentTokens = tokenBudget - markerTokens;
+        // Conservative lower bound on characters per token (~1 char/token worst case for non-ASCII,
+        // binary-search exact prefix/suffix lengths so EstimateReplayTokens stays within budget).
+        var headBudget = allowedContentTokens / 2;
+        var tailBudget = allowedContentTokens - headBudget;
+
+        var headLen = FitPrefixToTokens(line, headBudget);
+        var tailLen = FitSuffixToTokens(line, tailBudget, minStart: headLen);
+        if (headLen + tailLen >= line.Length)
+            return line;
+
+        return string.Concat(line.AsSpan(0, headLen), marker, line.AsSpan(line.Length - tailLen));
+    }
+
+    private static int FitPrefixToTokens(string text, long tokenBudget)
+    {
+        int lo = 0, hi = text.Length;
+        while (lo < hi)
+        {
+            var mid = lo + ((hi - lo + 1) / 2);
+            if (EstimateReplayTokens(text[..mid]) <= tokenBudget)
+                lo = mid;
+            else
+                hi = mid - 1;
+        }
+        if (lo > 0 && lo < text.Length && char.IsHighSurrogate(text[lo - 1]))
+            lo--;
+        return lo;
+    }
+
+    private static int FitSuffixToTokens(string text, long tokenBudget, int minStart)
+    {
+        var maxLen = Math.Max(0, text.Length - minStart);
+        int lo = 0, hi = maxLen;
+        while (lo < hi)
+        {
+            var mid = lo + ((hi - lo + 1) / 2);
+            if (EstimateReplayTokens(text[^mid..]) <= tokenBudget)
+                lo = mid;
+            else
+                hi = mid - 1;
+        }
+        if (lo > 0 && lo < text.Length && char.IsLowSurrogate(text[^lo]))
+            lo--;
+        return lo;
     }
 
 }

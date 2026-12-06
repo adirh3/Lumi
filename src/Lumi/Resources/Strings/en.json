@@ -1646,6 +1646,8 @@
   "Status_Error": "Error: {0}",
   "Status_Compacting": "Compacting context\u2026",
   "Status_Truncated": "Context trimmed",
+  "Status_PromptBudgetTrimmingRetry": "Trimming earlier context to fit the model's prompt budget and retrying…",
+  "Status_PromptBudgetExceeded": "This request still exceeds the model's prompt budget. Compact the conversation, switch to a larger context tier, or start a new chat.",
   "Status_Warning": "Warning: {0}",
   "Status_SessionExpired": "Session expired, starting fresh\u2026",
   "Status_OriginalSessionUnavailable": "This chat can't reconnect to its original Copilot session. Start a new chat to continue.",

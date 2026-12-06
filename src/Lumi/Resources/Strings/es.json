@@ -1628,6 +1628,8 @@
   "Status_Error": "Error: {0}",
   "Status_Compacting": "Compactando contexto…",
   "Status_Truncated": "Contexto reducido",
+  "Status_PromptBudgetTrimmingRetry": "Recortando contexto anterior para ajustarlo al límite del modelo y reintentando…",
+  "Status_PromptBudgetExceeded": "Esta solicitud sigue superando el límite de contexto del modelo. Compacta la conversación, cambia a un nivel de contexto mayor o inicia un chat nuevo.",
   "Status_Warning": "Advertencia: {0}",
   "Status_SessionExpired": "Sesión caducada, empezando de nuevo…",
   "Status_OriginalSessionUnavailable": "Este chat no puede reconectarse a su sesión original de Copilot. Empieza un chat nuevo para continuar.",

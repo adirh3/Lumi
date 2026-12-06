@@ -71,6 +71,28 @@ internal readonly record struct ForkCutSelection(bool Resolved, SessionEvent? Ev
     public static ForkCutSelection ForkEverything { get; } = new(true, null);
 }
 
+internal enum EditRewindResolutionKind
+{
+    Unresolved,
+    TruncateAtEvent,
+    AlreadyAtTarget,
+}
+
+/// <summary>
+/// Result of mapping an edited user turn onto the live session's server event log.
+/// </summary>
+internal readonly record struct EditRewindSelection(
+    EditRewindResolutionKind Kind,
+    UserMessageEvent? TargetEvent)
+{
+    public static EditRewindSelection Unresolved { get; } = new(EditRewindResolutionKind.Unresolved, null);
+
+    public static EditRewindSelection AlreadyAtTarget { get; } = new(EditRewindResolutionKind.AlreadyAtTarget, null);
+
+    public static EditRewindSelection TruncateAt(UserMessageEvent target)
+        => new(EditRewindResolutionKind.TruncateAtEvent, target);
+}
+
 internal static class PendingTurnRecoveryAnalyzer
 {
     private const string CompactEventTypePrefix = "{\"type\":\"";
@@ -251,6 +273,215 @@ internal static class PendingTurnRecoveryAnalyzer
 
         return null;
     }
+
+    /// <summary>
+    /// Resolves how to rewind a live Copilot session for an edited user turn, covering three cases:
+    /// (1) an unbroken session where local and server user ordinals line up 1-to-1;
+    /// (2) a session previously recreated from a replay prompt (fewer server turns than local turns),
+    ///     matched from the tail and verified against the original edited prompt and preceding turn; and
+    /// (3) editing the last user turn when that turn never reached the server (e.g., stopped before
+    ///     recording), where the session is already positioned right before the edit and needs no truncate.
+    /// </summary>
+    public static EditRewindSelection SelectEditRewindTarget(
+        IReadOnlyList<SessionEvent> events,
+        int retainedUserCount,
+        int removedUserCount,
+        string? originalEditedPrompt,
+        string? lastRetainedUserPrompt)
+    {
+        if (events is null || retainedUserCount < 0 || removedUserCount <= 0)
+            return EditRewindSelection.Unresolved;
+
+        var genuineUsers = new List<UserMessageEvent>();
+        foreach (var sessionEvent in events)
+        {
+            if (sessionEvent is UserMessageEvent userEvent
+                && string.IsNullOrEmpty(userEvent.Data?.Source))
+            {
+                genuineUsers.Add(userEvent);
+            }
+        }
+
+        var serverCount = genuineUsers.Count;
+        var startsWithReplay = serverCount > 0 && IsReplayPromptContent(genuineUsers[0].Data?.Content);
+
+        // 1. Direct ordinal match (normal unbroken session only; in a previously-replayed session
+        //    server ordinals are shifted because turn 0 compressed earlier local turns).
+        if (!startsWithReplay && retainedUserCount < serverCount)
+        {
+            var candidate = genuineUsers[retainedUserCount];
+            if (string.IsNullOrWhiteSpace(originalEditedPrompt)
+                || MatchesServerUserMessage(candidate, originalEditedPrompt)
+                || serverCount == retainedUserCount + removedUserCount)
+            {
+                return EditRewindSelection.TruncateAt(candidate);
+            }
+        }
+
+        // 2. Tail-aligned match for sessions that were previously recreated with a replay prompt
+        //    (so server turn 0 compressed earlier local turns and later turns align from the end).
+        //    Never truncate the replay root (index 0), which carries all earlier replayed history.
+        var tailIndex = serverCount - removedUserCount;
+        if (startsWithReplay
+            && tailIndex > 0
+            && tailIndex < serverCount
+            && !string.IsNullOrWhiteSpace(originalEditedPrompt)
+            && MatchesServerUserMessage(genuineUsers[tailIndex], originalEditedPrompt))
+        {
+            var precedingMatches = retainedUserCount == 0
+                || string.IsNullOrWhiteSpace(lastRetainedUserPrompt)
+                || MatchesServerUserMessageOrReplayLatest(
+                    genuineUsers[tailIndex - 1],
+                    lastRetainedUserPrompt,
+                    allowReplayLatest: tailIndex == 1);
+            if (precedingMatches)
+                return EditRewindSelection.TruncateAt(genuineUsers[tailIndex]);
+        }
+
+        // 3. Editing the final user turn when it was never recorded on the server (for example,
+        //    stopped before SendAsync logged user.message): the session is already right before it.
+        if (removedUserCount == 1)
+        {
+            if (retainedUserCount == 0 && serverCount == 0)
+                return EditRewindSelection.AlreadyAtTarget;
+
+            if (retainedUserCount > 0 && serverCount > 0)
+            {
+                var lastServer = genuineUsers[serverCount - 1];
+                var allowReplayLatest = serverCount == 1 && startsWithReplay;
+
+                if (!startsWithReplay && serverCount == retainedUserCount)
+                {
+                    if (string.IsNullOrWhiteSpace(lastRetainedUserPrompt)
+                        || MatchesServerUserMessageOrReplayLatest(lastServer, lastRetainedUserPrompt, allowReplayLatest: false))
+                    {
+                        return EditRewindSelection.AlreadyAtTarget;
+                    }
+                }
+                else if (startsWithReplay
+                    && serverCount <= retainedUserCount
+                    && !string.IsNullOrWhiteSpace(lastRetainedUserPrompt)
+                    && MatchesServerUserMessageOrReplayLatest(lastServer, lastRetainedUserPrompt, allowReplayLatest)
+                    && (string.IsNullOrWhiteSpace(originalEditedPrompt)
+                        || !MatchesServerUserMessage(lastServer, originalEditedPrompt)))
+                {
+                    return EditRewindSelection.AlreadyAtTarget;
+                }
+            }
+        }
+
+        return EditRewindSelection.Unresolved;
+    }
+
+    internal static bool IsReplayPromptContent(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return false;
+
+        var normalized = NormalizeForMatch(content);
+        if (StartsWithReplayHeader(normalized.AsSpan()))
+            return true;
+
+        // External skill directives may be prepended on earlier lines ahead of the replay header.
+        var searchFrom = 0;
+        while (searchFrom < normalized.Length)
+        {
+            var newlineIndex = normalized.IndexOf('\n', searchFrom);
+            if (newlineIndex < 0 || newlineIndex + 1 >= normalized.Length)
+                break;
+
+            var lineStart = newlineIndex + 1;
+            if (StartsWithReplayHeader(normalized.AsSpan(lineStart)))
+                return true;
+
+            searchFrom = lineStart;
+        }
+
+        return false;
+    }
+
+    private static bool StartsWithReplayHeader(ReadOnlySpan<char> text)
+        => text.StartsWith("The user edited an earlier message. Use ONLY", StringComparison.Ordinal)
+           || text.StartsWith("The previous backend chat session is unavailable. Continue using ONLY", StringComparison.Ordinal);
+
+    internal static bool MatchesServerUserMessage(UserMessageEvent serverEvent, string localPrompt)
+    {
+        var serverContent = NormalizeForMatch(serverEvent.Data?.Content);
+        var localContent = NormalizeForMatch(localPrompt);
+        if (serverContent.Length == 0 || localContent.Length == 0 || IsReplayPromptContent(serverContent))
+            return false;
+
+        return MatchesPromptSegment(serverContent, localContent);
+    }
+
+    private static bool MatchesServerUserMessageOrReplayLatest(
+        UserMessageEvent serverEvent,
+        string localPrompt,
+        bool allowReplayLatest)
+    {
+        if (MatchesServerUserMessage(serverEvent, localPrompt))
+            return true;
+
+        if (!allowReplayLatest)
+            return false;
+
+        var serverContent = NormalizeForMatch(serverEvent.Data?.Content);
+        var localContent = NormalizeForMatch(localPrompt);
+        if (serverContent.Length == 0 || localContent.Length == 0 || !IsReplayPromptContent(serverContent))
+            return false;
+
+        const string editedMarker = "\nLatest user message (edited):\n";
+        const string recoveryMarker = "\nLatest user message:\n";
+        var markerIndex = serverContent.LastIndexOf(editedMarker, StringComparison.Ordinal);
+        var markerLength = editedMarker.Length;
+        if (markerIndex < 0)
+        {
+            markerIndex = serverContent.LastIndexOf(recoveryMarker, StringComparison.Ordinal);
+            markerLength = recoveryMarker.Length;
+        }
+        if (markerIndex < 0)
+            return false;
+
+        var latestSegment = serverContent[(markerIndex + markerLength)..].Trim();
+        return MatchesPromptSegment(latestSegment, localContent);
+    }
+
+    private static bool MatchesPromptSegment(string serverSegment, string localPrompt)
+    {
+        if (serverSegment.StartsWith(localPrompt, StringComparison.Ordinal)
+            && (serverSegment.Length == localPrompt.Length || char.IsWhiteSpace(serverSegment[localPrompt.Length])))
+        {
+            return true;
+        }
+
+        // External skill directives may be prepended ahead of the user prompt on separate lines.
+        var searchFrom = 0;
+        while (searchFrom < serverSegment.Length)
+        {
+            var newlineIndex = serverSegment.IndexOf('\n', searchFrom);
+            if (newlineIndex < 0 || newlineIndex + 1 >= serverSegment.Length)
+                break;
+
+            var lineStart = newlineIndex + 1;
+            var remaining = serverSegment.AsSpan(lineStart);
+            if (remaining.StartsWith(localPrompt.AsSpan(), StringComparison.Ordinal)
+                && (remaining.Length == localPrompt.Length || char.IsWhiteSpace(remaining[localPrompt.Length])))
+            {
+                return true;
+            }
+
+            searchFrom = lineStart;
+        }
+
+        return false;
+    }
+
+    private static string NormalizeForMatch(string? text)
+        => string.IsNullOrWhiteSpace(text)
+            ? string.Empty
+            : text.Replace("\r\n", "\n", StringComparison.Ordinal)
+                  .Replace('\r', '\n')
+                  .Trim();
 
     /// <summary>
     /// Selects the server event a forked session should be cut at ("fork from here"), so the fork's

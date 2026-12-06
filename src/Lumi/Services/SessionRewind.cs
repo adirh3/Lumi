@@ -52,8 +52,22 @@ internal static class SessionRewind
     /// conversation is cut even when the files can't be put back, as an edit's always has been, so only
     /// a session that refuses both is reported as not rewound.
     /// </summary>
-    public static async Task<SessionRewindResult> RewindAsync(
+    private static readonly TimeSpan[] BusyRewindRetryDelays =
+    [
+        TimeSpan.FromMilliseconds(200),
+        TimeSpan.FromMilliseconds(350),
+    ];
+
+    public static Task<SessionRewindResult> RewindAsync(
         CopilotSession session, string turnEventId, RewindFilesPreview? restore, CancellationToken ct)
+        => RewindAsync(session, turnEventId, restore, ct, BusyRewindRetryDelays);
+
+    internal static async Task<SessionRewindResult> RewindAsync(
+        CopilotSession session,
+        string turnEventId,
+        RewindFilesPreview? restore,
+        CancellationToken ct,
+        IReadOnlyList<TimeSpan> busyRetryDelays)
     {
         var restoreFiles = restore is not null
             && string.Equals(restore.SessionId, session.SessionId, StringComparison.Ordinal)
@@ -62,17 +76,36 @@ internal static class SessionRewind
                 : null;
         HistoryRewindResult? result = null;
         Exception? failure = null;
-        try
+        var mode = restoreFiles is null
+            ? HistoryRewindMode.Conversation
+            : HistoryRewindMode.ConversationAndFiles;
+
+        for (var attempt = 0; ; attempt++)
         {
-            result = await session.Rpc.History.RewindAsync(
-                turnEventId,
-                restoreFiles is null ? HistoryRewindMode.Conversation : HistoryRewindMode.ConversationAndFiles,
-                ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // An older runtime, a turn the runtime does not count as a user turn, or a lost connection.
-            failure = ex;
+            result = null;
+            failure = null;
+            try
+            {
+                result = await session.Rpc.History.RewindAsync(turnEventId, mode, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // An older runtime, a turn the runtime does not count as a user turn, or a lost connection.
+                failure = ex;
+            }
+
+            if (result is not null && RewoundHistory(result.Outcome))
+                break;
+
+            if (result?.Outcome == HistoryRewindOutcome.SessionBusy && attempt < busyRetryDelays.Count)
+            {
+                var delay = busyRetryDelays[attempt];
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            break;
         }
 
         var files = restore is null ? null : DescribeFiles();

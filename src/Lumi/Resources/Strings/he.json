@@ -1636,6 +1636,8 @@
   "Status_Error": "שגיאה: {0}",
   "Status_Compacting": "דוחס הקשר\u2026",
   "Status_Truncated": "ההקשר קוצץ",
+  "Status_PromptBudgetTrimmingRetry": "מקצר הקשר מוקדם כדי להתאים לתקציב המודל ומנסה שוב…",
+  "Status_PromptBudgetExceeded": "הבקשה עדיין חורגת מתקציב ההקשר של המודל. דחוס את השיחה, עבור לחלון הקשר גדול יותר או התחל שיחה חדשה.",
   "Status_Warning": "אזהרה: {0}",
   "Status_SessionExpired": "הפעלה פגה, מתחיל מחדש\u2026",
   "Status_OriginalSessionUnavailable": "הצ׳אט הזה לא יכול להתחבר מחדש לסשן Copilot המקורי שלו. צריך להתחיל צ׳אט חדש כדי להמשיך.",

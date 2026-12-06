@@ -216,6 +216,7 @@ public partial class ChatViewModel
             return ExternalMessageStartResult.Success;
         }
 
+        var originalModelPrompt = ComposeModelPrompt(original.Content, original);
         var edited = original.Clone();
         edited.StorageSeq = original.StorageSeq;
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
@@ -231,7 +232,8 @@ public partial class ChatViewModel
                 await ResendFromMessageAsync(edited, wasEdited: true, attachmentsOverride: null,
                     remoteDeviceId: remoteDeviceId, remoteRequestId: remoteRequestId,
                     onAccepted: () => accepted.TrySetResult(ExternalMessageStartResult.Success),
-                    cancellationToken: cancellationToken).ConfigureAwait(true);
+                    cancellationToken: cancellationToken,
+                    originalEditedPrompt: originalModelPrompt).ConfigureAwait(true);
                 var error = CurrentChat?.Id == chat.Id ? StatusText : Loc.Remote_ChatSurfaceActivationFailed;
                 accepted.TrySetResult(ExternalMessageStartResult.Rejected(
                     string.IsNullOrWhiteSpace(error) ? Loc.Remote_MessageStartFailed : error));

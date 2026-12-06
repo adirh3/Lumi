@@ -1628,6 +1628,8 @@
   "Status_Error": "エラー: {0}",
   "Status_Compacting": "コンテキストを圧縮中…",
   "Status_Truncated": "コンテキストを整理しました",
+  "Status_PromptBudgetTrimmingRetry": "モデルのプロンプト上限に収まるように以前のコンテキストを削減して再試行しています…",
+  "Status_PromptBudgetExceeded": "このリクエストはモデルのプロンプト上限をまだ超えています。会話を圧縮するか、より大きなコンテキスト層に切り替えるか、新しいチャットを開始してください。",
   "Status_Warning": "警告: {0}",
   "Status_SessionExpired": "セッションが期限切れのため、新しく開始中…",
   "Status_OriginalSessionUnavailable": "元の Copilot セッションに再接続できません。新しいチャットで続けてください。",

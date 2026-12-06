@@ -1628,6 +1628,8 @@
   "Status_Error": "Fehler: {0}",
   "Status_Compacting": "Kontext wird verdichtet…",
   "Status_Truncated": "Kontext gekürzt",
+  "Status_PromptBudgetTrimmingRetry": "Älterer Kontext wird für das Modellbudget gekürzt und erneut versucht…",
+  "Status_PromptBudgetExceeded": "Diese Anfrage überschreitet weiterhin das Prompt-Budget des Modells. Komprimiere die Unterhaltung, wechsle zu einer größeren Kontextstufe oder starte einen neuen Chat.",
   "Status_Warning": "Warnung: {0}",
   "Status_SessionExpired": "Sitzung abgelaufen, Neustart…",
   "Status_OriginalSessionUnavailable": "Dieser Chat kann seine ursprüngliche Copilot-Sitzung nicht wiederverbinden. Starte einen neuen Chat, um fortzufahren.",

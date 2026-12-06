@@ -1628,6 +1628,8 @@
   "Status_Error": "오류: {0}",
   "Status_Compacting": "컨텍스트 압축 중…",
   "Status_Truncated": "컨텍스트가 줄어듦",
+  "Status_PromptBudgetTrimmingRetry": "모델 프롬프트 한도에 맞추기 위해 이전 컨텍스트를 줄이고 다시 시도하는 중…",
+  "Status_PromptBudgetExceeded": "이 요청은 여전히 모델의 프롬프트 한도를 초과합니다. 대화를 압축하거나 더 큰 컨텍스트 단계로 전환하거나 새 채팅을 시작하세요.",
   "Status_Warning": "경고: {0}",
   "Status_SessionExpired": "세션이 만료되어 새로 시작하는 중…",
   "Status_OriginalSessionUnavailable": "원래 Copilot 세션에 다시 연결할 수 없어요. 계속하려면 새 채팅을 시작하세요.",

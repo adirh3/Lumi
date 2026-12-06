@@ -1628,6 +1628,8 @@
   "Status_Error": "错误：{0}",
   "Status_Compacting": "正在压缩上下文…",
   "Status_Truncated": "上下文已裁剪",
+  "Status_PromptBudgetTrimmingRetry": "正在精简早期上下文以适配模型预算并重试…",
+  "Status_PromptBudgetExceeded": "此请求仍超出模型的提示预算。请压缩对话、切换到更大的上下文档位，或开始新聊天。",
   "Status_Warning": "警告：{0}",
   "Status_SessionExpired": "会话已过期，正在重新开始…",
   "Status_OriginalSessionUnavailable": "此聊天无法重新连接到原 Copilot 会话。请新建聊天以继续。",

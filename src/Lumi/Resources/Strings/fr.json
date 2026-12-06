@@ -1628,6 +1628,8 @@
   "Status_Error": "Erreur : {0}",
   "Status_Compacting": "Condensation du contexte…",
   "Status_Truncated": "Contexte réduit",
+  "Status_PromptBudgetTrimmingRetry": "Réduction du contexte antérieur pour respecter la limite du modèle et nouvelle tentative…",
+  "Status_PromptBudgetExceeded": "Cette requête dépasse toujours la limite de contexte du modèle. Compactez la conversation, passez à un contexte plus grand ou démarrez une nouvelle discussion.",
   "Status_Warning": "Avertissement : {0}",
   "Status_SessionExpired": "Session expirée, nouveau départ…",
   "Status_OriginalSessionUnavailable": "Cette conversation ne peut pas retrouver sa session Copilot d’origine. Commencez une nouvelle conversation pour continuer.",

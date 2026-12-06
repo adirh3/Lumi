@@ -1256,6 +1256,7 @@ public partial class ChatViewModel
                     }
                     if (!IsRootAgentEvent(delta))
                         break;
+                    runtime.ActivePromptBudgetRetry = null;
                     assistantStream.Append(delta.Data.DeltaContent);
                     break;
 
@@ -1307,6 +1308,7 @@ public partial class ChatViewModel
                     }
                     if (!IsRootAgentEvent(msg))
                         break;
+                    runtime.ActivePromptBudgetRetry = null;
                     // Fusion emits transient phase answers before committing one authoritative message.
                     // Empty legacy envelopes also wait for the substantive event or turn-end fallback.
                     if (ShouldDeferAssistantMessageEvent(msg.Data.Content, msg.Data.Phase, msg.Ephemeral))
@@ -1408,6 +1410,7 @@ public partial class ChatViewModel
 
                     if (!IsRootAgentEvent(rd))
                         break;
+                    runtime.ActivePromptBudgetRetry = null;
                     reasoningStream.Append(rd.Data.DeltaContent);
                     break;
 
@@ -1440,6 +1443,7 @@ public partial class ChatViewModel
 
                     if (!IsRootAgentEvent(r))
                         break;
+                    runtime.ActivePromptBudgetRetry = null;
                     reasoningStream.CancelPending();
                     Dispatcher.UIThread.Post(() =>
                     {
@@ -1483,7 +1487,10 @@ public partial class ChatViewModel
                     if (GetNativeMcpServerName(toolStart.Data) is { } nativeMcpServerName)
                         nativeMcpServersByToolCallId[toolStart.Data.ToolCallId] = nativeMcpServerName;
                     if (IsRootAgentEvent(toolStart))
+                    {
+                        runtime.ActivePromptBudgetRetry = null;
                         AdjustPendingToolCount(chat.Id, 1);
+                    }
                     if (IsRootAgentEvent(toolStart) && toolStart.Data.ToolName == "sql")
                         runningRootSqlToolCallId = lastRootSqlToolCallId = toolStart.Data.ToolCallId;
                     var endsStreamingToolCall = streamingToolCalls.Remove(toolStart.Data.ToolCallId);
@@ -1986,6 +1993,7 @@ public partial class ChatViewModel
                             return;
 
                         CompleteAssistantResponse(IsDisplayedSession(), aborted: assistantIdle.Data.Aborted == true);
+                        runtime.ActivePromptBudgetRetry = null;
                         QueueSaveChat(chat, saveIndex: false);
                         ScheduleQueuedBusySendDrain(chat.Id);
 
@@ -2032,6 +2040,7 @@ public partial class ChatViewModel
                         }
 
                         runtime.IsComposerAutopilot = false;
+                        runtime.ActivePromptBudgetRetry = null;
                         CompleteAssistantResponse(IsDisplayedSession(), aborted: false,
                             keepContinuation: autopilotStopped.Data.Reason != "task_complete");
                         if (!chat.IsPaused)
@@ -2080,6 +2089,7 @@ public partial class ChatViewModel
                             return;
 
                         ClearPendingTurnTracking(chat.Id);
+                        runtime.ActivePromptBudgetRetry = null;
                         DropCompletedTurnState(chat.Id, dropCancellation: true);
                         // A job's turn is over; whatever starts next is someone's own.
                         MarkTurnAttended(chat.Id);
@@ -2182,6 +2192,14 @@ public partial class ChatViewModel
                         }
                         reasoningStream.Clear();
 
+                        if (CopilotService.IsPromptBudgetExceededError(err.Data.ErrorType, err.Data.Message)
+                            && TryStartPromptBudgetRetry(chat, runtime, err.Data.Message))
+                        {
+                            return;
+                        }
+
+                        runtime.ActivePromptBudgetRetry = null;
+
                         var isTransientServerError = CopilotService.IsTransientServerAuthError(
                             err.Data.StatusCode,
                             err.Data.ErrorType,
@@ -2203,11 +2221,16 @@ public partial class ChatViewModel
                                 err.Data.Message,
                                 hasTerminalOverride: false);
                         var isImageError = classification.IsImageError;
+                        var isPromptBudgetError = CopilotService.IsPromptBudgetExceededError(
+                            err.Data.ErrorType,
+                            err.Data.Message);
                         var display = isTransientServerError
                             ? Loc.Status_TransientAuthRetry
                             : isImageError
                                 ? Loc.Status_ImageRejectedReset
-                                : string.Format(Loc.Status_Error, err.Data.Message);
+                                : isPromptBudgetError
+                                    ? Loc.Status_PromptBudgetExceeded
+                                    : string.Format(Loc.Status_Error, err.Data.Message);
 
                         if (classification.RequiresSessionRebuild)
                         {
@@ -2329,6 +2352,7 @@ public partial class ChatViewModel
                             return;
 
                         ClearPendingTurnTracking(chat.Id);
+                        runtime.ActivePromptBudgetRetry = null;
                         assistantStream.CancelPending();
                         reasoningStream.CancelPending();
                         ResetSubagentOutputState();
@@ -3061,6 +3085,7 @@ public partial class ChatViewModel
         Volatile.Write(ref runtime.AssistantTurnStarted, false);
         runtime.SendQueuedNowWhenTurnStarts = false;
         runtime.ExpectTurnStartUserEcho = false;
+        runtime.ActivePromptBudgetRetry = null;
         runtime.StatusText = statusText ?? string.Empty;
         runtime.IsSessionActive = false;
         if (runtime.Chat is { } chat)
@@ -3356,6 +3381,7 @@ public partial class ChatViewModel
         // Reset busy state on all runtimes
         foreach (var runtime in _runtimeStates.Values)
         {
+            runtime.ActivePromptBudgetRetry = null;
             runtime.PendingSessionUserMessageCount = 0;
             runtime.PendingAssistantMessageCount = 0;
             runtime.ActiveToolCount = 0;

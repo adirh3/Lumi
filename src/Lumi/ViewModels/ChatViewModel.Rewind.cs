@@ -67,9 +67,14 @@ public partial class ChatViewModel
             try
             {
                 var userMessagesBefore = await _dataStore.CountUserMessagesBeforeAsync(chat, message);
+                var totalUsers = _dataStore.CountUserMessages(chat);
+                var removedUserCount = Math.Max(1, totalUsers - userMessagesBefore);
+                var originalPrompt = ComposeModelPrompt(message.Content, message);
+                var lastRetainedPrompt = await ReadLastRetainedUserPromptAsync(chat, message, ct);
                 var read = ReadFilesToPutBackAsync(
                     chat, sessionId, provider, providerModelId, wireModelId,
-                    providerModelCapabilities, userMessagesBefore, ct);
+                    providerModelCapabilities, userMessagesBefore, removedUserCount,
+                    originalPrompt, lastRetainedPrompt, ct);
                 if (await Task.WhenAny(read, Task.Delay(EditRewindCheckingDelay, ct)) != read
                     && ReferenceEquals(_editRewindCts, cts))
                 {
@@ -124,6 +129,9 @@ public partial class ChatViewModel
         string? wireModelId,
         Microsoft.Copilot.Rpc.ModelCapabilitiesOverride? providerModelCapabilities,
         int userMessagesBefore,
+        int removedUserCount,
+        string? originalEditedPrompt,
+        string? lastRetainedUserPrompt,
         CancellationToken ct)
     {
         // A release of the chat's session still in flight is waited out, as a resume would wait for it.
@@ -149,9 +157,13 @@ public partial class ChatViewModel
         return await read;
 
         async Task<RewindFilesPreview?> PreviewAsync(CopilotSession session, CancellationToken token)
-            => await FindSessionTurnAsync(session, userMessagesBefore, token) is { } turn
-                ? await SessionRewind.PreviewFilesAsync(session, turn, token)
+        {
+            var selection = await FindSessionTurnSelectionAsync(
+                session, userMessagesBefore, removedUserCount, originalEditedPrompt, lastRetainedUserPrompt, token);
+            return selection.Kind == EditRewindResolutionKind.TruncateAtEvent && selection.TargetEvent is { } turn
+                ? await SessionRewind.PreviewFilesAsync(session, turn.Id.ToString(), token)
                 : null;
+        }
     }
 
     /// <summary>
@@ -215,15 +227,65 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// The session's <c>user.message</c> event that starts the turn of the chat's user message with
-    /// <paramref name="userMessagesBefore"/> user messages before it, or null when the chat and its
-    /// session don't line up (a session rebuilt from a replayed transcript, say).
+    /// Resolves how to rewind the session for the edited user turn: direct ordinal match, tail-aligned
+    /// match for previously-replayed sessions, or already-at-target when the edited last turn never
+    /// reached the server.
     /// </summary>
-    private static async Task<string?> FindSessionTurnAsync(
-        CopilotSession session, int userMessagesBefore, CancellationToken ct)
+    private static async Task<EditRewindSelection> FindSessionTurnSelectionAsync(
+        CopilotSession session,
+        int userMessagesBefore,
+        int removedUserCount,
+        string? originalEditedPrompt,
+        string? lastRetainedUserPrompt,
+        CancellationToken ct)
     {
         var events = await session.GetEventsAsync(ct);
-        return PendingTurnRecoveryAnalyzer.SelectEditTruncationTarget(events, userMessagesBefore)?.Id.ToString();
+        return PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            events,
+            userMessagesBefore,
+            removedUserCount,
+            originalEditedPrompt,
+            lastRetainedUserPrompt);
+    }
+
+    private async Task<string?> ReadLastRetainedUserPromptAsync(
+        Chat chat, ChatMessage editedMessage, CancellationToken ct)
+    {
+        var index = chat.Messages.FindIndex(candidate => candidate.Id == editedMessage.Id);
+        if (index >= 0)
+        {
+            for (var i = index - 1; i >= 0; i--)
+            {
+                if (chat.Messages[i].Role == "user")
+                    return ComposeModelPrompt(chat.Messages[i].Content, chat.Messages[i]);
+            }
+
+            return await ReadLastStoredUserPromptAsync(chat, beforeSeq: null, ct);
+        }
+
+        return editedMessage.StorageSeq > 0
+            ? await ReadLastStoredUserPromptAsync(chat, editedMessage.StorageSeq, ct)
+            : null;
+    }
+
+    private async Task<string?> ReadLastStoredUserPromptAsync(
+        Chat chat, long? beforeSeq, CancellationToken ct)
+    {
+        try
+        {
+            var lastUser = await _dataStore.ReadLastStoredUserMessageBeforeAsync(chat, beforeSeq, ct);
+            return lastUser is null ? null : ComposeModelPrompt(lastUser.Content, lastUser);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning("[Rewind] Could not read last retained user prompt: {0}", ex.Message);
+        }
+
+        return null;
     }
 
     /// <summary>Shows what going back did to the files under <paramref name="message"/>, wherever it is shown.</summary>

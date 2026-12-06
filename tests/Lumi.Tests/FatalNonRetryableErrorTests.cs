@@ -21,6 +21,7 @@ public sealed class FatalNonRetryableErrorTests
     [InlineData("The context window for this conversation is full")]
     [InlineData("context_limit reached")]
     [InlineData("maximum context exceeded")]
+    [InlineData("Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040). Reduce context or compact before continuing.")]
     [InlineData("Blocked by content policy")]
     [InlineData("content_policy_violation")]
     [InlineData("Response filtered by the content filter")]
@@ -110,4 +111,25 @@ public sealed class FatalNonRetryableErrorTests
     [InlineData(403, "query", "no access")]
     public void IsFatalNonRetryableError_Structured_DetectsBareAuthStatus(int? statusCode, string? errorType, string? message)
         => Assert.True(CopilotService.IsFatalNonRetryableError(statusCode, errorType, message));
+
+    [Theory]
+    [InlineData("query", "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040). Reduce context or compact before continuing.", true)]
+    [InlineData("context_limit", "too long", true)]
+    [InlineData("context_length_exceeded", "too long", true)]
+    [InlineData("query", "internal server error", false)]
+    public void IsPromptBudgetExceededError_DetectsBudgetRejections(string? errorType, string? message, bool expected)
+        => Assert.Equal(expected, CopilotService.IsPromptBudgetExceededError(errorType, message));
+
+    [Fact]
+    public void TryParsePromptBudgetError_ExtractsRequestedAndLimitTokens()
+    {
+        var parsed = CopilotService.TryParsePromptBudgetError(
+            "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040). Reduce context or compact before continuing.",
+            out var requested,
+            out var limit);
+
+        Assert.True(parsed);
+        Assert.Equal(1_055_856, requested);
+        Assert.Equal(983_040, limit);
+    }
 }

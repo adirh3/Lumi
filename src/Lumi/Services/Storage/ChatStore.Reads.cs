@@ -499,6 +499,18 @@ internal sealed partial class ChatStore
             return messages;
         }, new List<ChatMessage>());
 
+    /// <summary>The last stored user message before <paramref name="beforeSeq"/>, or null.</summary>
+    public Task<ChatMessage?> ReadLastUserMessageBeforeAsync(Guid chatId, long beforeSeq = long.MaxValue)
+        => ReadAsync(chatId, (connection, chatKey) =>
+        {
+            var messages = ReadMessages(connection, """
+                SELECT seq, body FROM messages INDEXED BY messages_outline
+                WHERE chat_key = $chat AND role = 'user' AND seq < $before
+                ORDER BY seq DESC LIMIT 1;
+                """, chatKey, ("$before", beforeSeq));
+            return messages.Count == 0 ? null : messages[0];
+        }, (ChatMessage?)null);
+
     /// <summary>
     /// Reads the conversation (user, assistant, system and error messages) together with the other
     /// messages carrying any of the given facets, oldest first — what whole-chat summaries such as the

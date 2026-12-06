@@ -2250,6 +2250,150 @@ public sealed partial class DeferredSendQueueTests
         });
     }
 
+    [Fact]
+    public async Task Rewind_RetriesBrieflyWhenSessionIsBusyRightAfterStop()
+    {
+        using var rpc = new AbortRpc { BusyRewindResponsesRemaining = 1 };
+
+        var result = await SessionRewind.RewindAsync(
+            rpc.Session,
+            "turn-after-stop",
+            restore: null,
+            CancellationToken.None,
+            busyRetryDelays: [TimeSpan.Zero]);
+
+        Assert.True(result.HistoryRewound);
+        Assert.Equal(2, rpc.RewindModes.Count);
+    }
+
+    [Fact]
+    public async Task SessionError_PromptBudgetExceededWithoutRetryContext_SettlesWithClearErrorAndNoBrokenRetry()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(() =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+
+            rpc.Emit(new SessionErrorEvent
+            {
+                Data = new SessionErrorData
+                {
+                    ErrorType = "query",
+                    Message = "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040). Reduce context or compact before continuing."
+                }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(host.ViewModel.IsBusy);
+            Assert.False(host.ViewModel.IsStreaming);
+            var errorMessage = Assert.Single(host.Chat.Messages, static m => m.Role == "error");
+            Assert.Equal(Loc.Status_PromptBudgetExceeded, errorMessage.Content);
+            Assert.Equal(SessionFailureDisposition.Fatal, errorMessage.FailureDisposition);
+            var item = Assert.IsType<ErrorMessageItem>(
+                Assert.Single(Assert.Single(host.ViewModel.TranscriptTurns).Items));
+            Assert.False(item.ShowRetryButton);
+            Assert.Null(item.RetryCommand);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionError_MidTurnPromptBudgetAfterOutput_DoesNotInvalidateOrReplayFromScratch()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(() =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            var originalSessionId = host.Chat.CopilotSessionId;
+
+            host.Runtime.ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                RetainedContext: [new ChatMessage { Role = "user", Content = "earlier" }],
+                LatestPrompt: "edited",
+                WasEdited: true,
+                PromptAdditions: string.Empty,
+                Attachments: null,
+                ExternalSkillNames: [],
+                RunOptions: ChatRunOptions.None,
+                LastReplayBudgetTokens: 64_000,
+                PreserveMcpSelection: false,
+                UseStoredModelOptions: false,
+                IsExternalSend: false);
+
+            // Model begins answering: initial replay prompt was accepted, so retry state must disarm.
+            rpc.Emit(new AssistantMessageDeltaEvent
+            {
+                Data = new AssistantMessageDeltaData { MessageId = "m1", DeltaContent = "Starting work..." }
+            });
+            rpc.Emit(new SessionErrorEvent
+            {
+                Data = new SessionErrorData
+                {
+                    ErrorType = "query",
+                    Message = "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040)."
+                }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Null(host.Runtime.ActivePromptBudgetRetry);
+            Assert.Equal(originalSessionId, host.Chat.CopilotSessionId);
+            Assert.False(host.ViewModel.IsBusy);
+            var errorMessage = Assert.Single(host.Chat.Messages, static m => m.Role == "error");
+            Assert.Equal(Loc.Status_PromptBudgetExceeded, errorMessage.Content);
+            Assert.Equal(SessionFailureDisposition.Fatal, errorMessage.FailureDisposition);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionError_InitialReplayPromptBudgetFailure_ConsumesRetryAndInvalidatesOversizedSession()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(() =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            var oversizedSessionId = host.Chat.CopilotSessionId;
+
+            host.Runtime.ActivePromptBudgetRetry = new PromptBudgetRetryState(
+                RetainedContext: [new ChatMessage { Role = "user", Content = "earlier" }],
+                LatestPrompt: "edited",
+                WasEdited: true,
+                PromptAdditions: string.Empty,
+                Attachments: null,
+                ExternalSkillNames: [],
+                RunOptions: ChatRunOptions.None,
+                LastReplayBudgetTokens: 64_000,
+                PreserveMcpSelection: false,
+                UseStoredModelOptions: false,
+                IsExternalSend: false);
+
+            rpc.Emit(new SessionErrorEvent
+            {
+                Data = new SessionErrorData
+                {
+                    ErrorType = "query",
+                    Message = "Execution failed: Request exceeds the model's prompt budget after reserving output (1055856 tokens; limit 983040)."
+                }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            // Retry state was consumed immediately (cannot loop) and the failed oversized session
+            // was invalidated instead of leaving the oversized prompt in server history.
+            Assert.Null(host.Runtime.ActivePromptBudgetRetry);
+            Assert.NotEqual(oversizedSessionId, host.Chat.CopilotSessionId);
+            Assert.DoesNotContain(host.Chat.Messages, static m => m.Role == "error");
+        }, CancellationToken.None);
+    }
+
     /// <summary>Adds one of the person's own accounts with a model: its token, and the signature of a session on it.</summary>
     private static string AddOwnAccount(DeferredSendHost host, out string? sessionSignature)
     {
@@ -4742,11 +4886,17 @@ public sealed partial class DeferredSendQueueTests
 
         /// <summary>The mode of every history rewind asked of the session, in order.</summary>
         public List<string> RewindModes { get; } = [];
+        public int BusyRewindResponsesRemaining { get; set; }
 
         [JsonRpcMethod("session.history.rewind", UseSingleObjectParameterDeserialization = true)]
         public object Rewind(Dictionary<string, object> request)
         {
             RewindModes.Add(Assert.IsType<string>(request["mode"]));
+            if (BusyRewindResponsesRemaining > 0)
+            {
+                BusyRewindResponsesRemaining--;
+                return new { outcome = "session-busy", restoredFiles = Array.Empty<string>(), skippedFiles = Array.Empty<object>() };
+            }
             return new { outcome = "success", restoredFiles = new[] { "notes.md" }, skippedFiles = Array.Empty<object>() };
         }
 

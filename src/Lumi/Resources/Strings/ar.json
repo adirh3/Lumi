@@ -1628,6 +1628,8 @@
   "Status_Error": "خطأ: {0}",
   "Status_Compacting": "جارٍ ضغط السياق…",
   "Status_Truncated": "اقتُطع السياق",
+  "Status_PromptBudgetTrimmingRetry": "جارٍ تقليص السياق السابق ليناسب حد النموذج وإعادة المحاولة…",
+  "Status_PromptBudgetExceeded": "لا يزال هذا الطلب يتجاوز حد السياق للنموذج. اضغط المحادثة، أو انتقل إلى مستوى سياق أكبر، أو ابدأ محادثة جديدة.",
   "Status_Warning": "تحذير: {0}",
   "Status_SessionExpired": "انتهت صلاحية الجلسة، جارٍ البدء من جديد…",
   "Status_OriginalSessionUnavailable": "لا تستطيع هذه المحادثة إعادة الاتصال بجلسة Copilot الأصلية. ابدأ محادثة جديدة للمتابعة.",
