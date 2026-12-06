@@ -6,6 +6,7 @@ using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.Remote.Protocol;
 using Lumi.Services.EmbeddedApps;
+using Lumi.Services.LocalApi;
 using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
 using Lumi.ViewModels;
@@ -317,6 +318,8 @@ public sealed class ChatStorageTests : IDisposable
             InteractionReceipt = new InteractionReceipt { Title = "Results", Action = "use" }
         });
         chat.Messages.Add(new ChatMessage { Role = "user", Content = "Run code review", Author = "Lumi Mobile", Timestamp = at.AddMinutes(4) });
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "greet Kiwi", Author = CompanionText.EventAuthor, Timestamp = at.AddMinutes(5) });
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Sent by a local app", Author = LocalChatTurn.Author, Timestamp = at.AddMinutes(6) });
         await dataStore.SaveChatAsync(chat);
 
         var prompts = await store.ReadUserPromptsAsync(10);
