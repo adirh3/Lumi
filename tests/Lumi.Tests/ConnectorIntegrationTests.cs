@@ -168,7 +168,7 @@ public sealed class ConnectorIntegrationTests
             });
             await using var connection = new TestCopilot.SimulatedConnection(client);
             using var catalog = new CapabilityCatalog(new LumiCapabilityProvider(store),
-                new CopilotSdkCapabilityProvider(() => client, () => runtimeHome),
+                new CopilotSdkCapabilityProvider(() => client),
                 new WorkspaceMcpCapabilityProvider());
             using var vm = new ChatViewModel(store, TestCopilot.Shared, capabilityCatalog: catalog)
             {

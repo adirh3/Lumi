@@ -37,17 +37,14 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
     private static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromSeconds(20);
 
     private readonly Func<CopilotClient?> _clientAccessor;
-    private readonly Func<string> _runtimeHome;
     private readonly Func<IReadOnlyList<string>> _personalSkillDirectories;
 
     public CopilotSdkCapabilityProvider(
         Func<CopilotClient?> clientAccessor,
-        Func<string>? runtimeHome = null,
         Func<IReadOnlyList<string>>? personalSkillDirectories = null)
     {
         ArgumentNullException.ThrowIfNull(clientAccessor);
         _clientAccessor = clientAccessor;
-        _runtimeHome = runtimeHome ?? (static () => CopilotService.RuntimeHomeDirectory);
         _personalSkillDirectories = personalSkillDirectories ?? (static () => []);
     }
 
@@ -105,8 +102,8 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
     }
 
     /// <summary>
-    /// The folders of every enabled installed plugin (<see cref="PluginInstallLocator.ResolveRoot"/>,
-    /// which Discover also uses to say whether chats can get a plugin).
+    /// The folders of every enabled installed plugin, as Copilot reports them
+    /// (<see cref="PluginInstallLocator.Root"/>, which Discover also uses to say whether chats can get a plugin).
     /// </summary>
     /// <remarks>
     /// The runtime installs plugins into its home (<c>~/.copilot</c>) and loads them for sessions
@@ -121,11 +118,9 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
         if (result?.Plugins is not { Count: > 0 } plugins)
             return [];
 
-        var home = _runtimeHome();
-        var locations = PluginInstallLocator.Read(home);
         return plugins
             .Where(static plugin => plugin.Enabled && plugin.Installed != false)
-            .Select(plugin => PluginInstallLocator.ResolveRoot(locations, home, plugin.Name, plugin.Marketplace, plugin.RootPath))
+            .Select(PluginInstallLocator.Root)
             .OfType<string>()
             .Distinct(CapabilityQuery.DirectoryComparer)
             .ToArray();

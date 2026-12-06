@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
@@ -41,9 +40,9 @@ public sealed record PluginListing(
 
 /// <summary>An installed plugin as the runtime reports it.</summary>
 /// <param name="IsAvailable">
-/// Whether session setup finds the plugin's folder (<see cref="PluginInstallLocator.ResolveRoot"/>), so
-/// chats can get it once it is on. The runtime keeps listing a plugin from a local folder, and turns it
-/// on, after that folder is gone.
+/// Whether the folder Copilot reports for the plugin's content exists (<see cref="PluginInstallLocator.Root"/>,
+/// the lookup session setup uses), so chats can get it once it is on. Copilot keeps listing a plugin
+/// from a local folder, and turns it on, after that folder is gone.
 /// </param>
 public sealed record PluginInstallation(
     string Name,
@@ -98,7 +97,6 @@ public sealed class PluginCatalogService
     private readonly GitHubRepoReader _reader;
     private readonly PluginInspector _inspector;
     private readonly MarketplaceDownloads? _downloads;
-    private readonly Func<string> _runtimeHome;
     private readonly ConcurrentDictionary<string, Task<IReadOnlyList<MarketplaceListing>>> _manifests = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _failedRefreshes = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Task<PluginContents>> _contents = new(StringComparer.OrdinalIgnoreCase);
@@ -113,20 +111,17 @@ public sealed class PluginCatalogService
     }
 
     /// <param name="downloads">The runtime's marketplace downloads; without them, an add can't be measured or stopped.</param>
-    /// <param name="runtimeHome">The runtime's home, where session setup finds installed plugins.</param>
     internal PluginCatalogService(
         Func<CopilotClient?> client,
         Action pluginsChanged,
         GitHubRepoReader? reader = null,
-        MarketplaceDownloads? downloads = null,
-        Func<string>? runtimeHome = null)
+        MarketplaceDownloads? downloads = null)
     {
         _client = client;
         _pluginsChanged = pluginsChanged;
         _reader = reader ?? new GitHubRepoReader();
         _inspector = new PluginInspector(_reader);
         _downloads = downloads;
-        _runtimeHome = runtimeHome ?? (static () => CopilotService.RuntimeHomeDirectory);
     }
 
     /// <summary>How often an add checks the download's progress.</summary>
@@ -205,18 +200,16 @@ public sealed class PluginCatalogService
     public async Task<IReadOnlyList<PluginInstallation>> ListInstalledAsync(CancellationToken cancellationToken)
     {
         var result = await Client.Rpc.Plugins.ListAsync(cancellationToken).ConfigureAwait(false);
-        var home = _runtimeHome();
-        var locations = PluginInstallLocator.Read(home);
         return (result?.Plugins ?? [])
             .Where(static plugin => plugin.Installed != false && !string.IsNullOrWhiteSpace(plugin.Name))
-            .Select(plugin => new PluginInstallation(
+            .Select(static plugin => new PluginInstallation(
                 plugin.Name,
                 plugin.Marketplace ?? "",
                 plugin.Version,
                 plugin.Enabled,
                 plugin.DirectSourceId,
                 plugin.Managed == true,
-                PluginInstallLocator.ResolveRoot(locations, home, plugin.Name, plugin.Marketplace, plugin.RootPath) is not null))
+                PluginInstallLocator.Root(plugin) is not null))
             .ToArray();
     }
 
@@ -446,58 +439,14 @@ public sealed class PluginCatalogService
 }
 
 /// <summary>
-/// Where the runtime keeps each installed plugin. Its plugin list does not say, but the runtime
-/// records the folder in its own config; installs without a record use the runtime's layout.
+/// Where a plugin's content is: the folder Copilot reports for it (<c>rootPath</c>), which is where it
+/// installed the plugin or, for a plugin of a folder added as a marketplace, the plugin's folder there.
+/// Session setup loads plugins from these folders, and Discover uses the same lookup to say whether
+/// chats can get a plugin.
 /// </summary>
 public static class PluginInstallLocator
 {
-    public static IReadOnlyDictionary<string, string> Read(string runtimeHome)
-    {
-        var locations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var path = Path.Combine(runtimeHome, "config.json");
-        try
-        {
-            if (!File.Exists(path))
-                return locations;
-
-            using var document = JsonDocument.Parse(File.ReadAllText(path), JsonOptions.Lenient);
-            if (!document.RootElement.TryGetProperty("installedPlugins", out var plugins) || plugins.ValueKind != JsonValueKind.Array)
-                return locations;
-
-            foreach (var plugin in plugins.EnumerateArray())
-            {
-                if (JsonText.String(plugin, "name") is { } name && JsonText.String(plugin, "cache_path") is { } cachePath)
-                    locations[Key(name, JsonText.String(plugin, "marketplace"))] = cachePath;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            System.Diagnostics.Debug.WriteLine($"[Plugins] Could not read '{path}': {ex.Message}");
-        }
-
-        return locations;
-    }
-
-    public static string? Resolve(IReadOnlyDictionary<string, string> locations, string runtimeHome, string name, string? marketplace)
-    {
-        if (locations.TryGetValue(Key(name, marketplace), out var recorded) && Directory.Exists(recorded))
-            return recorded;
-
-        if (string.IsNullOrEmpty(marketplace))
-            return null;
-
-        var conventional = Path.Combine(runtimeHome, "installed-plugins", marketplace, name);
-        return Directory.Exists(conventional) ? conventional : null;
-    }
-
-    /// <summary>
-    /// The folder session setup loads a plugin from: where the runtime installed it, else the folder a
-    /// plugin from a local folder runs from (<paramref name="rootPath"/>, the root the runtime reports).
-    /// Null when neither exists, so chats can't get the plugin.
-    /// </summary>
-    public static string? ResolveRoot(
-        IReadOnlyDictionary<string, string> locations, string runtimeHome, string name, string? marketplace, string? rootPath)
-        => Resolve(locations, runtimeHome, name, marketplace) ?? (Directory.Exists(rootPath) ? rootPath : null);
-
-    private static string Key(string name, string? marketplace) => $"{name}@{marketplace}";
+    /// <summary>The plugin's folder, or null when Copilot reports none or the folder is gone.</summary>
+    public static string? Root(Microsoft.Copilot.Rpc.InstalledPluginInfo plugin)
+        => Directory.Exists(plugin.RootPath) ? plugin.RootPath : null;
 }

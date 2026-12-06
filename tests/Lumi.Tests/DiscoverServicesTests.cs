@@ -353,38 +353,6 @@ public sealed class DiscoverServicesTests
     public void DisplayNames_OfferOnlyProvablyNewerVersions(string? candidate, string? current, bool expected)
         => Assert.Equal(expected, DisplayNames.IsNewerVersion(candidate, current));
 
-    [Fact]
-    public void PluginInstallLocator_ReadsTheRuntimeConfigAndFallsBackToItsLayout()
-    {
-        var home = Path.Combine(Path.GetTempPath(), $"lumi-plugin-home-{Guid.NewGuid():N}");
-        var recorded = Path.Combine(home, "custom", "azure");
-        var conventional = Path.Combine(home, "installed-plugins", "copilot-plugins", "workiq");
-        Directory.CreateDirectory(recorded);
-        Directory.CreateDirectory(conventional);
-        File.WriteAllText(Path.Combine(home, "config.json"), $$"""
-            // User settings belong in settings.json.
-            {
-              "installedPlugins": [
-                { "name": "azure", "marketplace": "awesome-copilot", "cache_path": {{System.Text.Json.JsonSerializer.Serialize(recorded)}} },
-              ]
-            }
-            """);
-
-        try
-        {
-            var locations = PluginInstallLocator.Read(home);
-
-            Assert.Equal(recorded, PluginInstallLocator.Resolve(locations, home, "azure", "awesome-copilot"));
-            Assert.Equal(conventional, PluginInstallLocator.Resolve(locations, home, "workiq", "copilot-plugins"));
-            Assert.Null(PluginInstallLocator.Resolve(locations, home, "missing", "awesome-copilot"));
-            Assert.Empty(PluginInstallLocator.Read(Path.Combine(home, "nowhere")));
-        }
-        finally
-        {
-            Directory.Delete(home, recursive: true);
-        }
-    }
-
     [Theory]
     [InlineData("plugin", "azure:deploy", null, "azure")]
     [InlineData("plugin", "deploy", @"C:\home\installed-plugins\awesome-copilot\azure\skills\deploy\SKILL.md", "azure")]

@@ -50,7 +50,7 @@ public sealed class NativeSkillProviderIntegrationTests
             GitHub = new ClientGitHubOptions { UseLoggedInUser = false },
         });
         await client.StartAsync(ct);
-        var discovered = await new CopilotSdkCapabilityProvider(() => client, () => runtimeHome)
+        var discovered = await new CopilotSdkCapabilityProvider(() => client)
             .LoadAsync(new CapabilityQuery([project]), ct);
 
         Assert.True(discovered.IsAvailable);
@@ -96,7 +96,7 @@ public sealed class NativeSkillProviderIntegrationTests
         });
         await client.StartAsync(ct);
         await client.Rpc.Plugins.InstallAsync(pluginRoot, null, ct);
-        var capabilities = await new CopilotSdkCapabilityProvider(() => client, () => runtimeHome)
+        var capabilities = await new CopilotSdkCapabilityProvider(() => client)
             .LoadAsync(new CapabilityQuery([root]), ct);
         Assert.True(capabilities.IsAvailable);
         Assert.NotEmpty(capabilities.SessionPluginRoots!);
@@ -229,7 +229,7 @@ public sealed class NativeSkillProviderIntegrationTests
             Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error },
         });
         await client.StartAsync(ct);
-        var capabilities = new CopilotSdkCapabilityProvider(() => client, () => runtimeHome);
+        var capabilities = new CopilotSdkCapabilityProvider(() => client);
 
         await client.Rpc.Plugins.Marketplaces.AddAsync(source, null, ct);
         Assert.False(Assert.Single((await client.Rpc.Plugins.ListAsync(ct)).Plugins,
@@ -243,7 +243,7 @@ public sealed class NativeSkillProviderIntegrationTests
         var on = await capabilities.LoadAsync(new CapabilityQuery([root]), ct);
         Assert.True(on.IsAvailable);
         Assert.Equal(pluginRoot, Assert.Single(on.SessionPluginRoots!), CapabilityQuery.DirectoryComparer);
-        var catalog = new PluginCatalogService(() => client, static () => { }, runtimeHome: () => runtimeHome);
+        var catalog = new PluginCatalogService(() => client, static () => { });
         var installed = await catalog.ListInstalledAsync(ct);
         var control = Assert.Single(installed, plugin => plugin.Name == "folder-control");
         Assert.True(control.IsAvailable);
@@ -343,7 +343,7 @@ public sealed class NativeSkillProviderIntegrationTests
             });
             await client.StartAsync(ct);
             var provider = new CopilotSdkCapabilityProvider(
-                () => client, () => runtimeHome, () => configured);
+                () => client, () => configured);
             var discovered = await provider.LoadAsync(new CapabilityQuery([root]), ct);
             Assert.True(discovered.IsAvailable);
             var skill = Assert.Single(discovered.Capabilities,

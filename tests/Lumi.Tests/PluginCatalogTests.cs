@@ -660,8 +660,7 @@ internal sealed class PluginCatalogFixture : IDisposable
         => new(
             () => rpc.Client,
             changed ?? (() => { }),
-            reader ?? new GitHubRepoReader(_http, static () => "fixture-token"),
-            runtimeHome: () => Path.Combine(Root, "copilot-home"));
+            reader ?? new GitHubRepoReader(_http, static () => "fixture-token"));
 
     public void Dispose()
     {
