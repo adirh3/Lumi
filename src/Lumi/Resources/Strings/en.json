@@ -3297,7 +3297,7 @@
   "Settings_StatMemories": "Memories",
   "Settings_AboutTagline": "A personal assistant that can do anything on your computer.",
   "Settings_RevertToDefault": "Back to default",
-  "Settings_UpdatesSearchText": "Updates, version, release notes, what's new",
+  "Settings_UpdatesSearchText": "Updates, version, release notes, what's new, beta, pre-release, prerelease, daily",
   "SettingKeywords_FontSize": "Font size, text size, zoom",
   "Settings_AccountsAdvancedDesc": "Your accounts above, editable by hand: base URLs, wire APIs, keys from environment variables and model limits.",
   "SettingKeywords_UseByokOnly": "BYOK only, privacy, block Copilot",
@@ -4359,5 +4359,9 @@
   "MyLumi_StatusWorking": "working in the background",
   "MyLumi_Yesterday": "Yesterday",
   "MyLumi_FollowJobName": "Report back: {0} ({1})",
-  "MyLumi_FollowJobDescription": "Wakes My Lumi when \"{0}\" finishes, so it can tell you how it went"
+  "MyLumi_FollowJobDescription": "Wakes My Lumi when \"{0}\" finishes, so it can tell you how it went",
+  "SettingsGroup_Updates": "Updates",
+  "Setting_IncludePrereleases": "Pre-release updates",
+  "SettingDesc_IncludePrereleases": "Include betas and other pre-releases from GitHub when checking for updates. Updates you've already downloaded still install.",
+  "Update_PrereleaseBadge": "Pre-release"
 }

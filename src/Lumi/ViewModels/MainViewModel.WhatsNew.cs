@@ -28,9 +28,19 @@ public partial class MainViewModel
     /// without recording it. Only the first window's shell is asked.
     /// </summary>
     public void PrepareWhatsNew(bool isInstalledBuild, bool force = false, string? forceSince = null)
-        => PrepareWhatsNew(isInstalledBuild, WhatsNewSchedule.CurrentVersion, force, forceSince);
+        => PrepareWhatsNew(
+            isInstalledBuild,
+            WhatsNewSchedule.CurrentVersion,
+            force,
+            forceSince,
+            WhatsNewSchedule.IsCurrentBuildPrerelease);
 
-    internal void PrepareWhatsNew(bool isInstalledBuild, Version current, bool force = false, string? forceSince = null)
+    internal void PrepareWhatsNew(
+        bool isInstalledBuild,
+        Version current,
+        bool force = false,
+        string? forceSince = null,
+        bool isPrereleaseBuild = false)
     {
         if (force)
         {
@@ -41,7 +51,7 @@ public partial class MainViewModel
             return;
         }
 
-        if (!isInstalledBuild)
+        if (!isInstalledBuild || isPrereleaseBuild)
             return;
 
         var since = WhatsNewSchedule.PendingSince(
@@ -62,12 +72,21 @@ public partial class MainViewModel
 
     /// <summary>The latest highlights, from Settings → About.</summary>
     private void OpenWhatsNew()
+        => OpenWhatsNew(WhatsNewSchedule.CurrentVersion, WhatsNewSchedule.IsCurrentBuildPrerelease);
+
+    internal void OpenWhatsNew(Version current, bool isPrereleaseBuild)
     {
         if (WhatsNewVM.IsOpen)
             return;
 
-        var current = WhatsNewSchedule.CurrentVersion;
-        ShowWhatsNew(new WhatsNewRequest(null, current, current, MarksSeen: false));
+        var shown = current;
+        if (isPrereleaseBuild)
+        {
+            var newest = WhatsNewSchedule.Newest(WhatsNewCatalog.Releases);
+            if (newest < current)
+                shown = newest;
+        }
+        ShowWhatsNew(new WhatsNewRequest(null, shown, shown, MarksSeen: false));
     }
 
     private void ShowWhatsNew(WhatsNewRequest request)
@@ -83,7 +102,10 @@ public partial class MainViewModel
         _shownWhatsNew = request;
         var settings = _dataStore.Data.Settings;
         var isPhoneConnected = settings.RemoteAccessEnabled && _dataStore.SnapshotRemotePairedDevices().Count > 0;
-        var releaseNotesUrl = request.Shown == WhatsNewSchedule.CurrentVersion
+        var hasMatchingReleaseTag = request.Shown == WhatsNewSchedule.CurrentVersion
+            ? !WhatsNewSchedule.IsCurrentBuildPrerelease
+            : request.Since is null && request.Shown <= WhatsNewSchedule.Newest(WhatsNewCatalog.Releases);
+        var releaseNotesUrl = hasMatchingReleaseTag
             ? $"{UpdateService.ReleasesPageUrl}/tag/v{WhatsNewSchedule.Format(request.Shown)}"
             : UpdateService.ReleasesPageUrl;
         WhatsNewVM.Show(selection, request.Shown, request.Since, isPhoneConnected, releaseNotesUrl);

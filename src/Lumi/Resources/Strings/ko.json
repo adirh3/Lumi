@@ -3243,7 +3243,7 @@
   "Settings_StatMemories": "기억",
   "Settings_AboutTagline": "컴퓨터에서 무엇이든 할 수 있는 개인 어시스턴트예요.",
   "Settings_RevertToDefault": "기본값으로 되돌리기",
-  "Settings_UpdatesSearchText": "업데이트, 버전, 릴리스 노트, 새로운 기능",
+  "Settings_UpdatesSearchText": "업데이트, 버전, 릴리스 노트, 새로운 기능, 베타, 사전 출시, 프리릴리스, 데일리",
   "SettingKeywords_FontSize": "글꼴 크기, 텍스트 크기, 확대",
   "Settings_AccountsAdvancedDesc": "위 계정의 기본 URL, 통신 API, 환경 변수 키, 모델 한도를 직접 편집하세요.",
   "SettingKeywords_UseByokOnly": "BYOK 전용, 개인정보, Copilot 차단",
@@ -4304,5 +4304,9 @@
   "MyLumi_StatusWorking": "백그라운드에서 작업 중",
   "MyLumi_Yesterday": "어제",
   "MyLumi_FollowJobName": "결과 알리기: {0} ({1})",
-  "MyLumi_FollowJobDescription": "\"{0}\"이(가) 끝나면 나의 Lumi를 깨워 결과를 알려 줘요"
+  "MyLumi_FollowJobDescription": "\"{0}\"이(가) 끝나면 나의 Lumi를 깨워 결과를 알려 줘요",
+  "SettingsGroup_Updates": "업데이트",
+  "Setting_IncludePrereleases": "사전 출시 업데이트",
+  "SettingDesc_IncludePrereleases": "업데이트 확인 시 GitHub의 베타 및 기타 사전 출시 버전도 포함합니다. 이미 다운로드한 업데이트는 그대로 설치됩니다.",
+  "Update_PrereleaseBadge": "사전 출시"
 }

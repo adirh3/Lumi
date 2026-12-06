@@ -94,7 +94,7 @@ public sealed class VoiceInputPackagingTests
         Assert.Contains("--plist \"$RUNNER_TEMP/lumi-Info.plist\"", release);
         Assert.DoesNotContain("--bundleId", release);
         Assert.Contains("--signEntitlements build/macOS/Lumi.entitlements", release);
-        Assert.Contains("sed \"s/@VERSION@/$RELEASE_VERSION/g\"", release);
+        Assert.Contains("sed \"s/@VERSION@/$BASE_VERSION/g\"", release);
     }
 
     private static Dictionary<string, XElement> ReadPlist(string path)

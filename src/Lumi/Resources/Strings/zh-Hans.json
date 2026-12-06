@@ -3243,7 +3243,7 @@
   "Settings_StatMemories": "记忆",
   "Settings_AboutTagline": "能在你的计算机上完成各种任务的个人助手。",
   "Settings_RevertToDefault": "恢复默认",
-  "Settings_UpdatesSearchText": "更新 版本 发行说明 新内容",
+  "Settings_UpdatesSearchText": "更新, 版本, 发行说明, 新功能, 测试版, 预发布, beta, 每日构建",
   "SettingKeywords_FontSize": "字体大小 文本大小 缩放",
   "Settings_AccountsAdvancedDesc": "手动编辑上方的账户：基础 URL、API 格式、环境变量密钥及模型限制。",
   "SettingKeywords_UseByokOnly": "BYOK 仅自有账户 隐私 阻止 Copilot",
@@ -4304,5 +4304,9 @@
   "MyLumi_StatusWorking": "正在后台工作",
   "MyLumi_Yesterday": "昨天",
   "MyLumi_FollowJobName": "回报：{0}（{1}）",
-  "MyLumi_FollowJobDescription": "“{0}”完成时唤醒我的 Lumi，让它告诉你结果"
+  "MyLumi_FollowJobDescription": "“{0}”完成时唤醒我的 Lumi，让它告诉你结果",
+  "SettingsGroup_Updates": "更新",
+  "Setting_IncludePrereleases": "预发布更新",
+  "SettingDesc_IncludePrereleases": "检查更新时包含 GitHub 上的测试版和其他预发布版本。已下载的更新仍会安装。",
+  "Update_PrereleaseBadge": "预发布"
 }

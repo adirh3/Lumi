@@ -3243,7 +3243,7 @@
   "Settings_StatMemories": "الذكريات",
   "Settings_AboutTagline": "مساعد شخصي يستطيع فعل أي شيء على حاسوبك.",
   "Settings_RevertToDefault": "العودة للافتراضي",
-  "Settings_UpdatesSearchText": "تحديثات، إصدار، ملاحظات الإصدار، ما الجديد",
+  "Settings_UpdatesSearchText": "التحديثات، الإصدار، ملاحظات الإصدار، ما الجديد، تجريبي، بيتا، ما قبل الإصدار، يومي",
   "SettingKeywords_FontSize": "حجم الخط، حجم النص، تكبير",
   "Settings_AccountsAdvancedDesc": "حساباتك أعلاه قابلة للتحرير يدويًا: عناوين URL الأساسية وواجهات API والمفاتيح من متغيرات البيئة وحدود النماذج.",
   "SettingKeywords_UseByokOnly": "BYOK فقط، خصوصية، حظر Copilot",
@@ -4304,5 +4304,9 @@
   "MyLumi_StatusWorking": "يعمل في الخلفية",
   "MyLumi_Yesterday": "أمس",
   "MyLumi_FollowJobName": "إبلاغ بالنتيجة: {0} ({1})",
-  "MyLumi_FollowJobDescription": "يوقظ Lumi الخاص بك عند انتهاء \"{0}\" ليخبرك بما حدث"
+  "MyLumi_FollowJobDescription": "يوقظ Lumi الخاص بك عند انتهاء \"{0}\" ليخبرك بما حدث",
+  "SettingsGroup_Updates": "التحديثات",
+  "Setting_IncludePrereleases": "تحديثات ما قبل الإصدار",
+  "SettingDesc_IncludePrereleases": "تضمين الإصدارات التجريبية وإصدارات ما قبل الإصدار من GitHub عند التحقق من التحديثات. سيظل تثبيت التحديثات التي نزّلتها بالفعل ممكنًا.",
+  "Update_PrereleaseBadge": "ما قبل الإصدار"
 }

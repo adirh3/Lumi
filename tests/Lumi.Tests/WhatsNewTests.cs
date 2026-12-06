@@ -476,6 +476,35 @@ public sealed class WhatsNewShellTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task PrereleaseBuildsDoNotShowOrAdvanceWhatsNew()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            Loc.Load("en");
+            var data = UpdatedProfile(lastSeen: "1.0.2");
+            using var shell = Shell(data);
+
+            shell.PrepareWhatsNew(isInstalledBuild: true, new Version(9, 9, 9), isPrereleaseBuild: true);
+            shell.ShowPendingWhatsNew();
+
+            Assert.False(shell.WhatsNewVM.IsOpen);
+            Assert.Equal("1.0.2", data.Settings.LastSeenWhatsNewVersion);
+
+            // Manually opening What's new on a pre-release shows the newest cataloged stable version, not 9.9.9.
+            shell.OpenWhatsNew(new Version(9, 9, 9), isPrereleaseBuild: true);
+            var newest = WhatsNewSchedule.Newest(WhatsNewCatalog.Releases);
+            Assert.True(shell.WhatsNewVM.IsOpen);
+            Assert.Equal(Loc.Get("WhatsNew_Version", WhatsNewSchedule.Display(newest)), shell.WhatsNewVM.VersionText);
+            var releaseNotesUrl = (string)typeof(WhatsNewViewModel)
+                .GetField("_releaseNotesUrl", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(shell.WhatsNewVM)!;
+            Assert.Equal($"{UpdateService.ReleasesPageUrl}/tag/v{WhatsNewSchedule.Format(newest)}", releaseNotesUrl);
+            Assert.Equal("1.0.2", data.Settings.LastSeenWhatsNewVersion);
+        }, CancellationToken.None);
+    }
+
     private static async Task PumpAsync()
     {
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);

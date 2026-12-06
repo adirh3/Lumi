@@ -3285,7 +3285,7 @@
   "Settings_StatMemories": "זיכרונות",
   "Settings_AboutTagline": "עוזר אישי שיכול לעשות הכול במחשב שלך.",
   "Settings_RevertToDefault": "חזרה לברירת המחדל",
-  "Settings_UpdatesSearchText": "עדכונים, עדכון, גרסה, הערות גרסה, מה חדש",
+  "Settings_UpdatesSearchText": "עדכונים, עדכון, גרסה, הערות גרסה, מה חדש, בטא, קדם-גרסה, יומי",
   "SettingKeywords_FontSize": "גודל גופן, גודל טקסט, גופן, זום, הגדלה",
   "Settings_AccountsAdvancedDesc": "החשבונות שלמעלה, לעריכה ידנית: כתובות בסיס, ממשקי API, מפתחות ממשתני סביבה ומגבלות מודלים.",
   "SettingKeywords_UseByokOnly": "BYOK בלבד, פרטיות, חסימת Copilot",
@@ -4360,5 +4360,9 @@
   "MyLumi_StatusWorking": "עובד ברקע",
   "MyLumi_Yesterday": "אתמול",
   "MyLumi_FollowJobName": "עדכון חוזר: {0} ({1})",
-  "MyLumi_FollowJobDescription": "מעיר את Lumi שלי כש-\"{0}\" מסתיים, כדי שיספר לך איך זה הלך"
+  "MyLumi_FollowJobDescription": "מעיר את Lumi שלי כש-\"{0}\" מסתיים, כדי שיספר לך איך זה הלך",
+  "SettingsGroup_Updates": "עדכונים",
+  "Setting_IncludePrereleases": "עדכוני קדם-גרסה",
+  "SettingDesc_IncludePrereleases": "כולל גרסאות בטא וגרסאות מוקדמות מ-GitHub בבדיקת עדכונים. עדכונים שכבר הורדת עדיין יותקנו.",
+  "Update_PrereleaseBadge": "קדם-גרסה"
 }

@@ -2094,6 +2094,9 @@ public class UserSettings
     public bool OfferCopiedCapabilities { get; set; } = !OperatingSystem.IsMacOS();
     public string DismissedUpdateBannerToken { get; set; } = "";
 
+    /// <summary>When true, check GitHub pre-releases in addition to stable releases.</summary>
+    public bool IncludePrereleases { get; set; }
+
     /// <summary>
     /// The newest version whose What's new the user has seen (or that was current when they set Lumi up), as
     /// major.minor.patch. Empty in profiles from before What's new, which count from 1.0.

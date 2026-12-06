@@ -445,14 +445,28 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     // ── About (read-only) ──
-    public string AppVersion { get; } =
-        System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version is { } v
-            ? $"{v.Major}.{v.Minor}.{v.Build}"
-            : "dev";
+    public string AppVersion { get; } = UpdateService.ResolveDisplayVersion();
+    public bool IsRunningPrereleaseBuild => UpdateService.IsPrereleaseVersion(AppVersion);
     public string DotNetVersion => System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
     public string OsVersion => System.Runtime.InteropServices.RuntimeInformation.OSDescription;
 
     // ── Updates ──
+    public bool IncludePrereleases
+    {
+        get => _dataStore.Data.Settings.IncludePrereleases;
+        set
+        {
+            if (IncludePrereleases == value)
+                return;
+
+            _dataStore.Data.Settings.IncludePrereleases = value;
+            Save();
+            _dataStore.NotifyUpdatePreferenceChanged();
+            if (!value)
+                _ = DismissPrereleaseOfferAsync();
+        }
+    }
+
     [ObservableProperty] private string _updateStatusText = "";
     [ObservableProperty] private bool _isUpdateAvailable;
     [ObservableProperty] private bool _isUpdateDownloading;
@@ -827,6 +841,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         // Wire update status changes
         _updateService.StatusChanged += OnUpdateStatusChanged;
         _dataStore.AppearanceSettingsChanged += OnAppearanceSettingsChanged;
+        _dataStore.UpdatePreferenceChanged += OnUpdatePreferenceChanged;
         ApplyUpdateStatus(_updateService.CurrentStatus);
         EasyConnect = new EasyConnectViewModel(dataStore, copilotService,
             _secureKeyStore ?? Lumi.Services.Byok.SecureKeyStoreFactory.Instance, OnEasyConnectSaved)
@@ -851,6 +866,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         DisposeImageGeneration();
         _updateService.StatusChanged -= OnUpdateStatusChanged;
         _dataStore.AppearanceSettingsChanged -= OnAppearanceSettingsChanged;
+        _dataStore.UpdatePreferenceChanged -= OnUpdatePreferenceChanged;
         DisposeRemoteState();
     }
 
@@ -905,7 +921,13 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
             ApplyUpdateStatus(status);
         else
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyUpdateStatus(status));
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => ApplyUpdateStatus(_updateService.CurrentStatus));
+    }
+
+    private void OnUpdatePreferenceChanged()
+    {
+        OnPropertyChanged(nameof(IncludePrereleases));
+        OnPropertyChanged(nameof(IsIncludePrereleasesModified));
     }
 
     private void ApplyUpdateStatus(UpdateStatus status)
@@ -971,7 +993,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         // System notification when an update needs attention and the window is minimized/inactive
         if (status == UpdateStatus.UpdateAvailable)
         {
-            if (!TryMarkUpdateNotificationShown("available"))
+            if ((!IncludePrereleases && UpdateService.IsPrereleaseVersion(AvailableUpdateVersion))
+                || !TryMarkUpdateNotificationShown("available"))
                 return;
 
             NotificationService.ShowIfInactive(
@@ -1090,6 +1113,17 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     }
     partial void OnNotificationsEnabledChanged(bool value) { _dataStore.Data.Settings.NotificationsEnabled = value; Save(); NotifyModified(); }
     partial void OnOfferCopiedCapabilitiesChanged(bool value) { _dataStore.Data.Settings.OfferCopiedCapabilities = value; Save(); NotifyModified(); }
+    private async Task DismissPrereleaseOfferAsync()
+    {
+        try
+        {
+            await _updateService.DismissPrereleaseOfferAsync();
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Settings] Failed to clear the pre-release offer: {ex.Message}");
+        }
+    }
 
     partial void OnIsDarkThemeChanged(bool value)
     {
@@ -2258,6 +2292,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public bool IsGlobalHotkeyModified => GlobalHotkey != _defaults.GlobalHotkey;
     public bool IsNotificationsEnabledModified => NotificationsEnabled != _defaults.NotificationsEnabled;
     public bool IsOfferCopiedCapabilitiesModified => OfferCopiedCapabilities != _defaults.OfferCopiedCapabilities;
+    public bool IsIncludePrereleasesModified => IncludePrereleases != _defaults.IncludePrereleases;
     public bool IsThemeModified => IsDarkTheme != _defaults.IsDarkTheme || FollowSystemTheme != _defaults.FollowSystemTheme;
     public bool IsAccentColorModified => AccentColor != _defaults.AccentColor;
     public bool IsWindowMaterialModified => WindowMaterial != _defaults.WindowMaterial;
@@ -2355,6 +2390,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand] private void RevertGlobalHotkey() => GlobalHotkey = _defaults.GlobalHotkey;
     [RelayCommand] private void RevertNotificationsEnabled() => NotificationsEnabled = _defaults.NotificationsEnabled;
     [RelayCommand] private void RevertOfferCopiedCapabilities() => OfferCopiedCapabilities = _defaults.OfferCopiedCapabilities;
+    [RelayCommand]
+    private void RevertIncludePrereleases() => IncludePrereleases = _defaults.IncludePrereleases;
     [RelayCommand] private void RevertTheme() => SelectTheme(_defaults.IsDarkTheme ? "dark" : "light");
     [RelayCommand] private void RevertAccentColor() => AccentColor = _defaults.AccentColor;
     [RelayCommand] private void RevertWindowMaterial() => WindowMaterial = _defaults.WindowMaterial;
@@ -2556,6 +2593,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         PhoneNotificationsEnabled = defaults.PhoneNotificationsEnabled;
         SelectedPhoneAwayChoice = AwayChoiceFor(defaults.PhoneNotificationAwayMinutes);
         OfferCopiedCapabilities = defaults.OfferCopiedCapabilities;
+        IncludePrereleases = defaults.IncludePrereleases;
         ResetAppearance();
         SendWithEnter = defaults.SendWithEnter;
         ShowTimestamps = defaults.ShowTimestamps;

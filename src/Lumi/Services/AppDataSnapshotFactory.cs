@@ -33,6 +33,7 @@ internal static class AppDataSnapshotFactory
                 NotificationsEnabled = settings.NotificationsEnabled,
                 OfferCopiedCapabilities = settings.OfferCopiedCapabilities,
                 DismissedUpdateBannerToken = settings.DismissedUpdateBannerToken,
+                IncludePrereleases = settings.IncludePrereleases,
                 LastSeenWhatsNewVersion = settings.LastSeenWhatsNewVersion,
                 IsDarkTheme = settings.IsDarkTheme,
                 FollowSystemTheme = settings.FollowSystemTheme,

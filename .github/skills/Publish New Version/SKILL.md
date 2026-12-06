@@ -5,20 +5,38 @@ description: Bumps the version and publishes a Lumi release for every platform t
 
 # Publish New Version
 
-Use this when the user asks to publish or release a new version of Lumi. For unpublished test packages, run the same workflow as a dry run (`gh workflow run release.yml --ref <branch> -f version=X.Y.Z -f dry_run=true`): it builds every package as workflow artifacts without signing or publishing anything.
+Use this when the user asks to publish or release a new version of Lumi (stable or pre-release). For unpublished test packages, run the same workflow as a dry run (`gh workflow run release.yml --ref <branch> -f version=X.Y.Z -f dry_run=true`, plus `-f prerelease=true` for a pre-release dry run): it builds every package as workflow artifacts without signing or publishing anything.
 
 ## How a release runs
 
 `release.yml` builds the commit `main` points to when it's dispatched, and refuses production releases from any other ref. [docs/testing.md](../../../docs/testing.md) describes its QA gate.
 
-1. `validate_release_inputs` checks the version.
-2. In parallel: **Extended UI QA** on Windows x64/ARM64, Linux x64/ARM64 and both kinds of Mac, `build-pwa`, and `build-android`. `build-android` uses the `android-production` environment, which waits for a maintainer's approval. The user asking for the release is that approval (step 8).
-3. Once those pass, `create-release` creates one **draft** GitHub release. Both `release-windows` architectures merge their Velopack packages onto it; then `release-linux` and `release-macos` merge theirs, and `publish-android` attaches the APK. `publish-android` also appends an `## Android` installation note to the release notes, unless they already contain `## Android`.
-4. `publish-release` makes the draft public after everything else has passed. Until then, nothing is public.
+1. `validate_release_inputs` checks the version (`X.Y.Z` for stable; valid SemVer `X.Y.Z-<suffix>` when `prerelease=true`).
+2. In parallel: **Extended UI QA** on Windows x64/ARM64, Linux x64/ARM64 and both kinds of Mac, `build-pwa`, and — for stable releases only — `build-android`. `build-android` uses the `android-production` environment, which waits for a maintainer's approval. The user asking for the release is that approval (step 8).
+3. Once those pass, `create-release` creates one **draft** GitHub release (marked `--prerelease` when `prerelease=true`). Both `release-windows` architectures merge their Velopack packages onto it; then `release-linux` and `release-macos` merge theirs, and (for stable releases) `publish-android` attaches the APK and appends an `## Android` note unless already present.
+4. `publish-release` makes the draft public after everything else has passed. Pre-releases use `--prerelease --latest=false`. If five of the ten most recent public releases are already pre-releases, publication stops and leaves the new draft intact. Review the list, move an older pre-release you own back to draft, and retry publication. The workflow never deletes releases or tags.
 
 A full run takes about 35 to 50 minutes.
 
-## Steps
+## Manual pre-release (beta / daily)
+
+Use this shorter flow when publishing a desktop **pre-release** for users who enabled **Settings → About → Updates → Pre-release updates**:
+
+1. **Sync and check `main`** (same as step 1 below).
+2. **Choose a SemVer pre-release version** higher than the latest stable release and lower than the next stable release — for example `1.1.1-beta.1` or `1.1.1-daily.20261202.1` after `1.1.0` (no leading zeroes in numeric identifiers). Do **not** bump `src/Lumi/Lumi.csproj` or edit `WhatsNewCatalog`; the workflow stamps the version at build time, and pre-release builds do not mark `LastSeenWhatsNewVersion`.
+3. **Dispatch from `main` with `prerelease=true`** (no Android approval needed):
+   ```powershell
+   gh workflow run release.yml --ref main -f version=X.Y.Z-beta.1 -f prerelease=true
+   ```
+4. **Optionally attach notes** once `create-release` creates the draft (`gh release edit vX.Y.Z-beta.1 --notes-file <notes.md>`).
+5. **Verify** after `publish-release`:
+   ```powershell
+   gh api repos/adirh3/Lumi/releases/tags/vX.Y.Z-beta.1 --jq '{draft, prerelease, assets: (.assets | length)}'
+   gh api repos/adirh3/Lumi/releases/latest --jq .tag_name
+   ```
+   Confirm `draft: false`, `prerelease: true`, all six desktop channels (`win`, `win-arm64`, `linux`, `linux-arm64`, `osx-arm64`, `osx-x64`) are present, and `releases/latest` still points to the latest **stable** release.
+
+## Stable release steps
 
 1. **Sync and check main.** Run `git pull --ff-only origin main` and `git fetch --tags`. Check that PR validation passed for the commit `main` points to:
    ```powershell
@@ -83,7 +101,7 @@ A full run takes about 35 to 50 minutes.
 
 ## If a published release has a problem
 
-- **Stop it spreading:** `gh release edit vX.Y.Z --draft=true` hides it from update checks and makes its downloads unavailable. Anyone who already downloaded it still installs it at their next restart.
+- **Stop it spreading:** `gh release edit vX.Y.Z --draft=true` hides it from new update checks and makes its downloads unavailable. Users who already downloaded it still install the cached package at their next restart.
 - **Fix forward with a patch release.** Lumi never downgrades. Since 1.0, chats live in SQLite, so 0.9.x would show an empty chat list.
 - Lumi checks for updates at launch and every 4 hours, and the user chooses when to download and restart.
 

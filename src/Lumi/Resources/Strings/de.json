@@ -3243,7 +3243,7 @@
   "Settings_StatMemories": "Erinnerungen",
   "Settings_AboutTagline": "Ein persönlicher Assistent, der alles auf deinem Computer erledigen kann.",
   "Settings_RevertToDefault": "Zurück zum Standard",
-  "Settings_UpdatesSearchText": "Updates, Version, Versionshinweise, Neuigkeiten",
+  "Settings_UpdatesSearchText": "Updates, Version, Versionshinweise, Neuigkeiten, Beta, Vorabversion, Pre-Release, täglich",
   "SettingKeywords_FontSize": "Schriftgröße, Textgröße, Zoom",
   "Settings_AccountsAdvancedDesc": "Deine Konten von oben, manuell bearbeitbar: Basis-URLs, Anfrage-APIs, Schlüssel aus Umgebungsvariablen und Modellgrenzen.",
   "SettingKeywords_UseByokOnly": "nur BYOK, Datenschutz, Copilot blockieren",
@@ -4304,5 +4304,9 @@
   "MyLumi_StatusWorking": "arbeitet im Hintergrund",
   "MyLumi_Yesterday": "Gestern",
   "MyLumi_FollowJobName": "Rückmeldung: {0} ({1})",
-  "MyLumi_FollowJobDescription": "Weckt deinen Lumi, wenn „{0}“ fertig ist, damit er dir berichten kann"
+  "MyLumi_FollowJobDescription": "Weckt deinen Lumi, wenn „{0}“ fertig ist, damit er dir berichten kann",
+  "SettingsGroup_Updates": "Updates",
+  "Setting_IncludePrereleases": "Vorabversionen erhalten",
+  "SettingDesc_IncludePrereleases": "Bei der Updatesuche auch Beta- und andere Vorabversionen von GitHub berücksichtigen. Bereits heruntergeladene Updates werden weiterhin installiert.",
+  "Update_PrereleaseBadge": "Vorabversion"
 }

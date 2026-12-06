@@ -55,9 +55,14 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g., 1.0.0)'
+        description: 'Release version (e.g., 1.1.1 for stable, 1.2.0-beta.1 for pre-release)'
         required: true
         type: string
+      prerelease:
+        description: 'Publish as a GitHub pre-release (skips Android; does not mark as Latest)'
+        required: false
+        default: false
+        type: boolean
       dry_run:
         description: 'Build native release packages without signing or publishing'
         required: false
@@ -73,6 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.validate.outputs.version }}
+      base_version: ${{ steps.validate.outputs.base_version }}
       android_version_code: ${{ steps.validate.outputs.android_version_code }}
     steps:
       - name: Validate release inputs
@@ -80,25 +86,35 @@ jobs:
         shell: bash
         env:
           REQUESTED_VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
           DRY_RUN: ${{ inputs.dry_run }}
           RELEASE_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [[ ! "$REQUESTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Release version must be numeric major.minor.patch."
-            exit 1
+          if [[ "$PRERELEASE" == "true" ]]; then
+            if [[ ! "$REQUESTED_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)$ ]]; then
+              echo "::error::Pre-release version must be valid SemVer 2.0 with a pre-release suffix (e.g., 1.2.0-beta.1)."
+              exit 1
+            fi
+          else
+            if [[ ! "$REQUESTED_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Stable release version must be numeric major.minor.patch (e.g., 1.1.1). Set prerelease=true for pre-release versions."
+              exit 1
+            fi
           fi
           if [[ "$DRY_RUN" != "true" && "$RELEASE_REF" != "refs/heads/main" ]]; then
             echo "::error::Production releases must be dispatched from main."
             exit 1
           fi
-          IFS='.' read -r major minor patch <<< "$REQUESTED_VERSION"
+          base_version="${REQUESTED_VERSION%%-*}"
+          IFS='.' read -r major minor patch <<< "$base_version"
           android_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
           if (( android_code > 2147483647 )); then
             echo "::error::Derived Android versionCode exceeds Int32."
             exit 1
           fi
           echo "version=$REQUESTED_VERSION" >> "$GITHUB_OUTPUT"
+          echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
           echo "android_version_code=$android_code" >> "$GITHUB_OUTPUT"
 
   extended-ui-qa:
@@ -215,26 +231,42 @@ jobs:
           retention-days: 7
 
   create-release:
+    if: >-
+      ${{
+        !cancelled() &&
+        needs.validate_release_inputs.result == 'success' &&
+        needs.build-pwa.result == 'success' &&
+        needs.extended-ui-qa.result == 'success' &&
+        (needs.build-android.result == 'success' || (inputs.prerelease == true && needs.build-android.result == 'skipped'))
+      }}
     needs: [validate_release_inputs, build-android, build-pwa, extended-ui-qa]
     runs-on: ubuntu-latest
     env:
       RELEASE_VERSION: ${{ needs.validate_release_inputs.outputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Create draft GitHub release
         if: ${{ inputs.dry_run == false }}
-        run: >
-          gh release create "v$RELEASE_VERSION"
-          --target "$GITHUB_SHA"
-          --title "Lumi v$RELEASE_VERSION"
-          --notes ""
-          --draft
+        run: |
+          EXTRA_ARGS=()
+          if [ "$PRERELEASE" = "true" ]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+          gh release create "v$RELEASE_VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "Lumi v$RELEASE_VERSION" \
+            --notes "" \
+            --draft \
+            "${EXTRA_ARGS[@]}"
 
   # Cross-publish both Windows architectures on x64, keeping the established signing host.
   # Native Windows ARM64 behavior is exercised by PR validation and Extended UI QA.
   release-windows:
     name: Release (${{ matrix.rid }})
+    # An intentionally skipped Android job must not propagate past create-release.
+    if: ${{ !cancelled() && needs.validate_release_inputs.result == 'success' && needs.build-pwa.result == 'success' && needs.create-release.result == 'success' }}
     needs: [validate_release_inputs, build-pwa, create-release]
     strategy:
       fail-fast: false
@@ -321,11 +353,18 @@ jobs:
         run: dotnet tool install -g vpk --version 0.0.1298
 
       - name: Download previous release (for delta generation)
-        run: >
-          vpk download github
-          --repoUrl https://github.com/${{ github.repository }}
-          --token ${{ secrets.GITHUB_TOKEN }}
-          --channel ${{ matrix.channel }}
+        shell: pwsh
+        run: |
+          $vpkArgs = @(
+            "download", "github",
+            "--repoUrl", "https://github.com/${{ github.repository }}",
+            "--token", "${{ secrets.GITHUB_TOKEN }}",
+            "--channel", "${{ matrix.channel }}"
+          )
+          if ("${{ inputs.prerelease }}" -eq "true") {
+            $vpkArgs += "--pre"
+          }
+          & vpk @vpkArgs
         continue-on-error: true
 
       - name: Pack Velopack release
@@ -373,7 +412,9 @@ jobs:
 
   # Android: production-signed arm64 APK, attached after both Windows packages are uploaded.
   # Dry runs use a disposable keystore so the full packaging path stays testable without secrets.
+  # Skipped for desktop pre-releases (which use SemVer suffixes and do not require Android approval).
   build-android:
+    if: ${{ inputs.prerelease == false }}
     needs: validate_release_inputs
     runs-on: windows-latest
     timeout-minutes: 45
@@ -506,7 +547,7 @@ jobs:
           retention-days: 30
 
   publish-android:
-    if: ${{ inputs.dry_run == false }}
+    if: ${{ inputs.dry_run == false && inputs.prerelease == false }}
     needs: [validate_release_inputs, build-android, release-windows]
     runs-on: ubuntu-latest
     env:
@@ -554,6 +595,7 @@ jobs:
   # Ubuntu 24.04), while the AppImage remains the auto-updating package.
   release-linux:
     name: Release (${{ matrix.rid }})
+    if: ${{ !cancelled() && needs.validate_release_inputs.result == 'success' && needs.build-pwa.result == 'success' && needs.release-windows.result == 'success' }}
     needs: [validate_release_inputs, build-pwa, release-windows]
     strategy:
       fail-fast: false
@@ -617,11 +659,16 @@ jobs:
           test -f publish-linux/remote-web/_framework/dotnet.js
 
       - name: Download previous release (for delta generation)
-        run: >
-          vpk download github
-          --repoUrl https://github.com/${{ github.repository }}
-          --token ${{ secrets.GITHUB_TOKEN }}
-          --channel ${{ matrix.channel }}
+        run: |
+          PRE_ARGS=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then
+            PRE_ARGS=(--pre)
+          fi
+          vpk download github \
+            --repoUrl "https://github.com/${{ github.repository }}" \
+            --token "${{ secrets.GITHUB_TOKEN }}" \
+            --channel "${{ matrix.channel }}" \
+            "${PRE_ARGS[@]}"
         continue-on-error: true
 
       - name: Pack Velopack release (${{ matrix.rid }})
@@ -675,6 +722,7 @@ jobs:
   # channel. macOS packaging MUST run on macOS (codesign/xcrun/productbuild are required),
   # so each arch builds on its native runner.
   release-macos:
+    if: ${{ !cancelled() && needs.validate_release_inputs.result == 'success' && needs.build-pwa.result == 'success' && needs.release-windows.result == 'success' }}
     needs: [validate_release_inputs, build-pwa, release-windows]
     strategy:
       fail-fast: false
@@ -687,6 +735,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       RELEASE_VERSION: ${{ needs.validate_release_inputs.outputs.version }}
+      BASE_VERSION: ${{ needs.validate_release_inputs.outputs.base_version }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -798,11 +847,16 @@ jobs:
           test -f "publish-${{ matrix.rid }}/remote-web/_framework/dotnet.js"
 
       - name: Download previous release (for delta generation)
-        run: >
-          vpk download github
-          --repoUrl https://github.com/${{ github.repository }}
-          --token ${{ secrets.GITHUB_TOKEN }}
-          --channel ${{ matrix.rid }}
+        run: |
+          PRE_ARGS=()
+          if [ "${{ inputs.prerelease }}" = "true" ]; then
+            PRE_ARGS=(--pre)
+          fi
+          vpk download github \
+            --repoUrl "https://github.com/${{ github.repository }}" \
+            --token "${{ secrets.GITHUB_TOKEN }}" \
+            --channel "${{ matrix.rid }}" \
+            "${PRE_ARGS[@]}"
         continue-on-error: true
 
       - name: Pack Velopack release (${{ matrix.rid }})
@@ -819,7 +873,7 @@ jobs:
                        --notaryProfile velopack-profile \
                        --keychain "$KEYCHAIN_PATH")
           fi
-          sed "s/@VERSION@/$RELEASE_VERSION/g" build/macOS/Info.plist > "$RUNNER_TEMP/lumi-Info.plist"
+          sed "s/@VERSION@/$BASE_VERSION/g" build/macOS/Info.plist > "$RUNNER_TEMP/lumi-Info.plist"
           vpk pack \
             -u Lumi \
             -v "$RELEASE_VERSION" \
@@ -855,13 +909,43 @@ jobs:
         run: security delete-keychain "$RUNNER_TEMP/lumi-signing.keychain-db" || true
 
   publish-release:
-    if: ${{ inputs.dry_run == false }}
+    if: >-
+      ${{
+        !cancelled() &&
+        inputs.dry_run == false &&
+        needs.validate_release_inputs.result == 'success' &&
+        needs.extended-ui-qa.result == 'success' &&
+        needs.release-windows.result == 'success' &&
+        needs.release-linux.result == 'success' &&
+        needs.release-macos.result == 'success' &&
+        (needs.publish-android.result == 'success' || (inputs.prerelease == true && needs.publish-android.result == 'skipped'))
+      }}
     needs: [validate_release_inputs, publish-android, release-windows, release-linux, release-macos, extended-ui-qa]
     runs-on: ubuntu-latest
+    concurrency: lumi-release-publication
     env:
       RELEASE_VERSION: ${{ needs.validate_release_inputs.outputs.version }}
+      PRERELEASE: ${{ inputs.prerelease }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Keep stable releases discoverable by existing installs
+        if: ${{ inputs.prerelease == true }}
+        shell: bash
+        run: |
+          # Velopack only reads the first 10 public releases before filtering out pre-releases.
+          count=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft == false) | .prerelease' \
+            | awk 'NR <= 10 && $0 == "true" { count++ } END { print count+0 }')
+          if (( count >= 5 )); then
+            echo "::error::Five pre-releases already occupy the recent release window. Retire an older pre-release you own before retrying this publication. No releases or tags were changed."
+            exit 1
+          fi
+
       - name: Publish complete GitHub release
-        run: gh release edit "v$RELEASE_VERSION" --draft=false
+        run: |
+          if [ "$PRERELEASE" = "true" ]; then
+            gh release edit "v$RELEASE_VERSION" --draft=false --prerelease --latest=false
+          else
+            gh release edit "v$RELEASE_VERSION" --draft=false
+          fi

@@ -3243,7 +3243,7 @@
   "Settings_StatMemories": "Память",
   "Settings_AboutTagline": "Личный ассистент, который может делать всё на вашем компьютере.",
   "Settings_RevertToDefault": "Вернуться к значениям по умолчанию",
-  "Settings_UpdatesSearchText": "Обновления, версии, заметки о выпуске, что нового",
+  "Settings_UpdatesSearchText": "Обновления, версия, заметки о выпуске, что нового, бета, пререлиз, предварительные, ежедневные",
   "SettingKeywords_FontSize": "Размер шрифта, размер текста, масштабирование",
   "Settings_AccountsAdvancedDesc": "Ваши аккаунты выше можно настроить вручную: базовые URL, протоколы API, ключи из переменных среды и ограничения моделей.",
   "SettingKeywords_UseByokOnly": "Только BYOK, конфиденциальность, блокировка Copilot",
@@ -4304,5 +4304,9 @@
   "MyLumi_StatusWorking": "работает в фоне",
   "MyLumi_Yesterday": "Вчера",
   "MyLumi_FollowJobName": "Отчитаться: {0} ({1})",
-  "MyLumi_FollowJobDescription": "Будит моего Lumi, когда «{0}» завершится, чтобы он рассказал, как всё прошло"
+  "MyLumi_FollowJobDescription": "Будит моего Lumi, когда «{0}» завершится, чтобы он рассказал, как всё прошло",
+  "SettingsGroup_Updates": "Обновления",
+  "Setting_IncludePrereleases": "Предварительные обновления",
+  "SettingDesc_IncludePrereleases": "При проверке обновлений учитываются бета-версии и другие предварительные выпуски с GitHub. Уже загруженные обновления всё равно будут установлены.",
+  "Update_PrereleaseBadge": "Пререлиз"
 }

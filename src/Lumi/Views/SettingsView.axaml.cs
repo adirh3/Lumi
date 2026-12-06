@@ -449,6 +449,7 @@ public partial class SettingsView : UserControl, IDisposable
         [Loc.Setting_GlobalHotkey] = vm => vm.RevertGlobalHotkeyCommand.Execute(null),
         [Loc.Setting_EnableNotifications] = vm => vm.RevertNotificationsEnabledCommand.Execute(null),
         [Loc.Setting_OfferCopiedCapabilities] = vm => vm.RevertOfferCopiedCapabilitiesCommand.Execute(null),
+        ["IncludePrereleasesSetting"] = vm => vm.RevertIncludePrereleasesCommand.Execute(null),
         [Loc.Setting_Theme] = vm => vm.RevertThemeCommand.Execute(null),
         [Loc.Setting_AccentColor] = vm => vm.RevertAccentColorCommand.Execute(null),
         [Loc.Setting_WindowMaterial] = vm => vm.RevertWindowMaterialCommand.Execute(null),

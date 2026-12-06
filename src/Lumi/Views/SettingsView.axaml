@@ -2386,6 +2386,9 @@
                   <Border Classes="mg-chip">
                     <TextBlock Classes="mg-mono" Text="{Binding AppVersion, StringFormat='v{0}'}" />
                   </Border>
+                  <Border Classes="mg-chip" IsVisible="{Binding IsRunningPrereleaseBuild}">
+                    <TextBlock Text="{loc:Str Update_PrereleaseBadge}" />
+                  </Border>
                   <Border Classes="mg-chip accent">
                     <TextBlock Text="{Binding UpdateStatusBadgeText}" />
                   </Border>
@@ -2472,6 +2475,18 @@
           </Grid>
         </Panel>
       </Border>
+
+      <sc:StrataSettingGroup x:Name="UpdateChannelGroup"
+                             Header="{loc:Str SettingsGroup_Updates}"
+                             st:SettingsChrome.Icon="{StaticResource St.Icon.Refresh}">
+        <sc:StrataSetting x:Name="IncludePrereleasesSetting"
+                          Header="{loc:Str Setting_IncludePrereleases}"
+                          Description="{loc:Str SettingDesc_IncludePrereleases}"
+                          IsModified="{Binding IsIncludePrereleasesModified}">
+          <ToggleSwitch x:Name="IncludePrereleasesToggle"
+                        IsChecked="{Binding IncludePrereleases}" />
+        </sc:StrataSetting>
+      </sc:StrataSettingGroup>
 
       <Border x:Name="ReleaseNotesCard" Classes="st-card" IsVisible="{Binding IsUpdateReleaseNotesVisible}"
               st:SettingsChrome.SearchText="{loc:Str Settings_UpdatesSearchText}">

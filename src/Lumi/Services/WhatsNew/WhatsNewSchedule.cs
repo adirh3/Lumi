@@ -30,6 +30,10 @@ public static class WhatsNewSchedule
     /// <summary>The version of this build of Lumi, as major.minor.patch.</summary>
     public static Version CurrentVersion { get; } = Normalize(typeof(WhatsNewSchedule).Assembly.GetName().Version);
 
+    /// <summary>Whether this build carries a SemVer pre-release suffix (e.g. 1.2.0-beta.1).</summary>
+    public static bool IsCurrentBuildPrerelease { get; } =
+        UpdateService.IsPrereleaseVersion(UpdateService.ResolveDisplayVersion(typeof(WhatsNewSchedule).Assembly));
+
     public static WhatsNewPlatforms CurrentPlatform =>
         OperatingSystem.IsWindows() ? WhatsNewPlatforms.Windows
         : OperatingSystem.IsMacOS() ? WhatsNewPlatforms.MacOS

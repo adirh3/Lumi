@@ -3243,7 +3243,7 @@
   "Settings_StatMemories": "Recuerdos",
   "Settings_AboutTagline": "Un asistente personal que puede hacer de todo en tu equipo.",
   "Settings_RevertToDefault": "Volver al valor predeterminado",
-  "Settings_UpdatesSearchText": "Actualizaciones, versión, notas de versión, novedades",
+  "Settings_UpdatesSearchText": "Actualizaciones, versión, notas de versión, novedades, beta, preliminar, pre-release, diario",
   "SettingKeywords_FontSize": "Tamaño de fuente, tamaño de texto, zoom",
   "Settings_AccountsAdvancedDesc": "Tus cuentas de arriba, editables manualmente: URL base, API de comunicación, claves de variables de entorno y límites de modelos.",
   "SettingKeywords_UseByokOnly": "solo BYOK, privacidad, bloquear Copilot",
@@ -4304,5 +4304,9 @@
   "MyLumi_StatusWorking": "trabajando en segundo plano",
   "MyLumi_Yesterday": "Ayer",
   "MyLumi_FollowJobName": "Informar: {0} ({1})",
-  "MyLumi_FollowJobDescription": "Despierta a Mi Lumi cuando \"{0}\" termina, para que te cuente cómo fue"
+  "MyLumi_FollowJobDescription": "Despierta a Mi Lumi cuando \"{0}\" termina, para que te cuente cómo fue",
+  "SettingsGroup_Updates": "Actualizaciones",
+  "Setting_IncludePrereleases": "Actualizaciones preliminares",
+  "SettingDesc_IncludePrereleases": "Incluye versiones beta y otras versiones preliminares de GitHub al buscar actualizaciones. Las actualizaciones que ya descargaste se instalarán igualmente.",
+  "Update_PrereleaseBadge": "Preliminar"
 }

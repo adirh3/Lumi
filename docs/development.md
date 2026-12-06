@@ -15,7 +15,8 @@ development builds.
 Quick links: [build and runtime](#build--run), [embedded browser](#embedded-browser),
 [Windows automation](#windows-computer-use-automation), [mobile development](#mobile-development),
 [automated QA](testing.md), [critical user journeys](critical-user-journeys.md),
-[Strata](#local-stratatheme-development), [architecture](#architecture).
+[Strata](#local-stratatheme-development), [architecture](#architecture),
+[publishing releases](#publishing-releases).
 
 ## Getting Started
 
@@ -1159,3 +1160,74 @@ Updates remain runtime-owned. Lumi publishes `PluginsChanged` only after a succe
 stop connectors or active/background work to make an update succeed. Discover uses the SDK's
 update outcome, never a catalog candidate, as the new installed version. A missing version in
 that outcome remains unknown until a subsequent runtime listing reports it.
+
+## Publishing Releases
+
+Lumi publishes both **stable** releases and opt-in **pre-releases** (beta / daily builds) through the
+single manual GitHub Actions workflow `.github/workflows/release.yml` (`Actions → Release → Run workflow`
+or `gh workflow run release.yml`). Production releases and pre-releases must be dispatched from `main`.
+
+Users opt into pre-releases from **Settings → About → Updates → Pre-release updates**
+(`UserSettings.IncludePrereleases`). The setting takes effect on the next update check, whether
+manual or scheduled. Turning it off removes a pre-release offer you haven't accepted, but
+does not cancel a download you started or downgrade an installed pre-release. As with Stable,
+a downloaded update installs the next time Lumi starts, even offline.
+
+### Choosing a version
+
+- **Stable release:** numeric `major.minor.patch` (for example `1.1.1` or `1.2.0`). Must be higher
+  than the previous release. Update `<Version>` in `src/Lumi/Lumi.csproj` and add the matching entry
+  to `WhatsNewCatalog` before dispatching (see `.github/skills/Publish New Version/SKILL.md`).
+- **Pre-release:** valid SemVer 2.0 with a pre-release suffix targeting a version **higher** than the
+  current stable release and **lower** than the next stable release (for example, after `1.1.0` ships:
+  `1.1.1-beta.1`, `1.1.1-beta.2`, or `1.1.1-daily.20261202.1`; avoid leading zeroes in numeric
+  identifiers like `-beta.01`). You do **not** need to bump `src/Lumi/Lumi.csproj` or update
+  `WhatsNewCatalog` for a pre-release — the workflow stamps the version at build time, and pre-release
+  builds do not advance `LastSeenWhatsNewVersion`.
+
+### Manual pre-release (beta / daily)
+
+1. Confirm `main` is green (`gh run list --workflow=pr-validation.yml --branch main -L 3`).
+2. Dispatch the workflow from `main` with `prerelease=true`:
+   ```powershell
+   gh workflow run release.yml --ref main -f version=1.1.1-beta.1 -f prerelease=true
+   ```
+   *(Or in GitHub: **Actions → Release → Run workflow**, branch `main`, enter `1.1.1-beta.1`, check
+   **Publish as a GitHub pre-release**, and run.)*
+3. Once `create-release` creates the draft release (`v1.1.1-beta.1`), optionally attach release notes
+   before `publish-release` runs:
+   ```powershell
+   gh release edit v1.1.1-beta.1 --notes-file <notes.md>
+   ```
+4. The workflow runs Extended UI QA, builds the PWA and all six desktop targets (Windows x64/ARM64,
+   Linux x64/ARM64, macOS arm64/x64), skips Android, publishes the GitHub release as a **Pre-release**
+   (`--latest=false`). If five of the ten most recent public releases are already pre-releases,
+   the workflow leaves the new release as a draft so older clients can still find Stable.
+   Review the existing entries, return an older pre-release you own to draft with
+   `gh release edit <old-tag> --draft=true`, then re-run the failed publication job. This hides
+   the older downloads without deleting the tag. The workflow never deletes releases or tags.
+
+### Manual stable release
+
+1. Bump `<Version>` in `src/Lumi/Lumi.csproj`, update `WhatsNewCatalog`, commit, and push to `main`.
+2. Dispatch the workflow from `main` with `prerelease=false` (the default):
+   ```powershell
+   gh workflow run release.yml --ref main -f version=1.1.1
+   ```
+3. Approve the `android-production` deployment environment when `build-android` pauses for approval,
+   and attach release notes to the draft release (`gh release edit v1.1.1 --notes-file <notes.md>`)
+   before `publish-release` marks it public and Latest.
+4. For the full release checklist (release notes, contributor credits, risk assessment, and
+   post-publish verification), see `.github/skills/Publish New Version/SKILL.md`.
+
+### Dry run (any branch, unsigned, unpublished)
+
+To verify packaging without signing or creating a GitHub release:
+
+```powershell
+# Stable dry run (includes Android with a disposable key)
+gh workflow run release.yml --ref <branch> -f version=1.1.1 -f dry_run=true
+
+# Pre-release dry run (desktop + PWA only)
+gh workflow run release.yml --ref <branch> -f version=1.1.1-beta.1 -f prerelease=true -f dry_run=true
+```

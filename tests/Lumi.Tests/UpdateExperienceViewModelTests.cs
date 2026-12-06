@@ -11,7 +11,7 @@ public sealed class UpdateExperienceViewModelTests
 {
     private const int SettingsNavIndex = 7;
 
-    private static MainViewModel CreateMainViewModel(UpdateService? updateService = null)
+    private static MainViewModel CreateMainViewModel(UpdateService? updateService = null, DataStore? store = null)
     {
         Loc.Load("en");
 
@@ -25,7 +25,7 @@ public sealed class UpdateExperienceViewModelTests
         };
 
         return new MainViewModel(
-            new DataStore(data),
+            store ?? new DataStore(data),
             TestCopilot.Shared,
             updateService ?? new UpdateService());
     }
@@ -256,4 +256,101 @@ public sealed class UpdateExperienceViewModelTests
         Assert.Equal(Loc.Update_StatusError, vm.SettingsVM.UpdateStatusBadgeText);
         Assert.Contains("Updater launch failed", vm.SettingsVM.UpdateStatusText);
     }
+
+    [Fact]
+    public void IncludePrereleases_PersistsCopiesInSnapshotAndResets()
+    {
+        var vm = CreateMainViewModel();
+
+        Assert.False(vm.SettingsVM.IncludePrereleases);
+        Assert.False(vm.SettingsVM.IsIncludePrereleasesModified);
+
+        vm.SettingsVM.IncludePrereleases = true;
+
+        Assert.True(vm.DataStore.Data.Settings.IncludePrereleases);
+        Assert.True(vm.SettingsVM.IsIncludePrereleasesModified);
+        Assert.True(AppDataSnapshotFactory.CreateIndexSnapshot(vm.DataStore.Data).Settings.IncludePrereleases);
+
+        vm.SettingsVM.RevertIncludePrereleasesCommand.Execute(null);
+
+        Assert.False(vm.SettingsVM.IncludePrereleases);
+        Assert.False(vm.DataStore.Data.Settings.IncludePrereleases);
+        Assert.False(vm.SettingsVM.IsIncludePrereleasesModified);
+    }
+
+    [Fact]
+    public void IncludePrereleases_SyncsBetweenOpenWindowsAndResetsFromEither()
+    {
+        var updater = new UpdateService();
+        using var first = CreateMainViewModel(updater);
+        using var second = CreateMainViewModel(updater, first.DataStore);
+        var secondReceivedChange = false;
+        second.SettingsVM.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SettingsViewModel.IncludePrereleases))
+                secondReceivedChange = true;
+        };
+
+        first.SettingsVM.IncludePrereleases = true;
+
+        Assert.True(secondReceivedChange);
+        Assert.True(second.SettingsVM.IncludePrereleases);
+
+        second.SettingsVM.ResetSettingsCommand.Execute(null);
+
+        Assert.False(first.SettingsVM.IncludePrereleases);
+    }
+
+#if DEBUG
+    [Fact]
+    public async Task DebugSimulation_PrereleaseOnlyAppearsWhenIncludePrereleasesEnabled()
+    {
+        var originalVersion = Environment.GetEnvironmentVariable("LUMI_DEBUG_UPDATE_VERSION");
+        var originalNotes = Environment.GetEnvironmentVariable("LUMI_DEBUG_UPDATE_NOTES");
+
+        try
+        {
+            Environment.SetEnvironmentVariable("LUMI_DEBUG_UPDATE_VERSION", "1.2.0-beta.1");
+            Environment.SetEnvironmentVariable("LUMI_DEBUG_UPDATE_NOTES", "## Beta notes");
+
+            var includePrereleases = false;
+            var service = new UpdateService(() => includePrereleases);
+
+            await service.CheckForUpdateAsync();
+            Assert.Equal(UpdateStatus.UpToDate, service.CurrentStatus);
+            Assert.Null(service.AvailableVersion);
+
+            includePrereleases = true;
+            Assert.Equal(UpdateStatus.UpToDate, service.CurrentStatus);
+            await service.CheckForUpdateAsync();
+            Assert.Equal(UpdateStatus.UpdateAvailable, service.CurrentStatus);
+            Assert.Equal("1.2.0-beta.1", service.AvailableVersion);
+
+            includePrereleases = false;
+            await service.DismissPrereleaseOfferAsync();
+            Assert.Equal(UpdateStatus.Idle, service.CurrentStatus);
+            Assert.Null(service.AvailableVersion);
+
+            includePrereleases = true;
+            await service.CheckForUpdateAsync();
+            await service.DownloadUpdateAsync();
+            Assert.Equal(UpdateStatus.ReadyToRestart, service.CurrentStatus);
+
+            includePrereleases = false;
+            await service.DismissPrereleaseOfferAsync();
+            await service.CheckForUpdateAsync();
+            Assert.Equal(UpdateStatus.ReadyToRestart, service.CurrentStatus);
+            Assert.Equal("1.2.0-beta.1", service.AvailableVersion);
+
+            await service.ApplyUpdateAndRestartAsync();
+            Assert.Equal(UpdateStatus.UpToDate, service.CurrentStatus);
+            Assert.Null(service.AvailableVersion);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LUMI_DEBUG_UPDATE_VERSION", originalVersion);
+            Environment.SetEnvironmentVariable("LUMI_DEBUG_UPDATE_NOTES", originalNotes);
+        }
+    }
+#endif
 }

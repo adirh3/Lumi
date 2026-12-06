@@ -5,12 +5,14 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumi.Localization;
 using Velopack;
+using Velopack.Locators;
 using Velopack.Sources;
 
 namespace Lumi.Services;
@@ -31,6 +33,9 @@ public sealed class UpdateService
     private readonly IUpdateBlockerService _blockerService;
     private readonly IUpdateRestartLauncher _restartLauncher;
     private readonly Func<IReadOnlyList<string>> _updateResourceRootsProvider;
+    private readonly Func<bool, IUpdateSource> _sourceFactory;
+    private readonly Func<bool> _includePrereleases;
+    private readonly IVelopackLocator? _locator;
     private UpdateManager? _manager;
     private UpdateInfo? _pendingUpdate;
     private Timer? _periodicTimer;
@@ -78,30 +83,76 @@ public sealed class UpdateService
     /// <summary>Whether the app was installed via Velopack (vs running from IDE).</summary>
     public bool IsInstalled => _manager?.IsInstalled == true;
 
-    public UpdateService()
+    public UpdateService(Func<bool>? includePrereleases = null)
         : this(
             new UpdateBlockerService(),
             new VelopackUpdateRestartLauncher(),
-            VelopackUpdatePathResolver.GetUpdateResourceRoots)
+            VelopackUpdatePathResolver.GetUpdateResourceRoots,
+            includePrereleases: includePrereleases)
     {
     }
 
     internal UpdateService(
         IUpdateBlockerService blockerService,
         IUpdateRestartLauncher restartLauncher,
-        Func<IReadOnlyList<string>> updateResourceRootsProvider)
+        Func<IReadOnlyList<string>> updateResourceRootsProvider,
+        Func<bool, IUpdateSource>? sourceFactory = null,
+        IVelopackLocator? locator = null,
+        Func<bool>? includePrereleases = null)
     {
         _blockerService = blockerService;
         _restartLauncher = restartLauncher;
         _updateResourceRootsProvider = updateResourceRootsProvider;
+        _sourceFactory = sourceFactory
+            ?? (static includePrereleases => new GithubSource(RepoUrl, null, includePrereleases));
+        _locator = locator;
+        _includePrereleases = includePrereleases ?? (static () => false);
+    }
+
+    public static string ResolveDisplayVersion(Assembly? assembly = null)
+    {
+        assembly ??= Assembly.GetEntryAssembly();
+        var informational = assembly?
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
+            .InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(informational))
+        {
+            var plusIndex = informational.IndexOf('+');
+            var trimmed = (plusIndex >= 0 ? informational[..plusIndex] : informational).Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed))
+                return trimmed;
+        }
+
+        return assembly?.GetName().Version is { } version
+            ? $"{version.Major}.{version.Minor}.{version.Build}"
+            : "dev";
+    }
+
+    public static bool IsPrereleaseVersion(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+            return false;
+
+        var trimmed = version.Trim();
+        if (trimmed.StartsWith('v') || trimmed.StartsWith('V'))
+            trimmed = trimmed[1..];
+
+        var plusIndex = trimmed.IndexOf('+');
+        if (plusIndex >= 0)
+            trimmed = trimmed[..plusIndex];
+
+        var hyphenIndex = trimmed.IndexOf('-');
+        if (hyphenIndex <= 0 || hyphenIndex >= trimmed.Length - 1)
+            return false;
+
+        return Version.TryParse(trimmed[..hyphenIndex], out _);
     }
 
     public void Initialize()
     {
         try
         {
-            var source = new GithubSource(RepoUrl, null, prerelease: false);
-            _manager = new UpdateManager(source, ResolveUpdateOptions());
+            _manager = CreateUpdateManager(includePrereleases: false);
             CurrentStatus = _manager.IsInstalled ? UpdateStatus.Idle : UpdateStatus.NotInstalled;
             if (_manager.IsInstalled)
             {
@@ -125,6 +176,42 @@ public sealed class UpdateService
             Trace.TraceWarning($"[UpdateService] Failed to initialize: {ex.Message}");
             CurrentStatus = UpdateStatus.NotInstalled;
         }
+    }
+
+    internal async Task DismissPrereleaseOfferAsync()
+    {
+        if (CurrentStatus is not (UpdateStatus.Checking or UpdateStatus.UpdateAvailable or UpdateStatus.Error))
+            return;
+
+        await _gate.WaitAsync();
+        try
+        {
+            if (CurrentStatus is (UpdateStatus.UpdateAvailable or UpdateStatus.Error) && !AllowsDownload)
+            {
+                ClearPendingUpdate();
+                SetStatus(CurrentStatus == UpdateStatus.Error ? UpdateStatus.Error : UpdateStatus.Idle);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private UpdateManager CreateUpdateManager(bool includePrereleases)
+        => new(_sourceFactory(includePrereleases), ResolveUpdateOptions(), _locator);
+
+    private bool AllowsDownload => AllowsOffer(IsPrereleaseVersion(AvailableVersion));
+
+    private bool AllowsOffer(bool isPrerelease) => !isPrerelease || _includePrereleases();
+
+    private void ClearPendingUpdate()
+    {
+        _pendingUpdate = null;
+        AvailableVersion = null;
+        DownloadProgress = 0;
+        ClearBlockingProcesses();
+        ClearReleaseMetadata();
     }
 
     /// <summary>
@@ -171,25 +258,39 @@ public sealed class UpdateService
 
     public async Task CheckForUpdateAsync()
     {
-        // Once the update is downloaded, preserve the restart-required state until
-        // the user restarts. A later background or manual check should not downgrade it.
-        if (CurrentStatus is UpdateStatus.ReadyToRestart
-            or UpdateStatus.PreparingToRestart
-            or UpdateStatus.BlockedByProcesses
-            or UpdateStatus.ClosingBlockingProcesses)
-            return;
+        if (!await _gate.WaitAsync(0)) return; // skip if already checking/downloading
+        try
+        {
+            // Don't replace a download the user already accepted.
+            if (CurrentStatus is UpdateStatus.ReadyToRestart or UpdateStatus.PreparingToRestart
+                or UpdateStatus.BlockedByProcesses or UpdateStatus.ClosingBlockingProcesses)
+                return;
+
+            await CheckForUpdateLockedAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task CheckForUpdateLockedAsync()
+    {
+        var includePrereleases = _includePrereleases();
 
 #if DEBUG
         if (TryGetDebugSimulation(out var debugSimulation) && (_manager is null || !_manager.IsInstalled))
         {
-            if (!await _gate.WaitAsync(0)) return;
-            try
+            if (!AllowsOffer(IsPrereleaseVersion(debugSimulation.Version)))
+            {
+                ErrorMessage = string.Empty;
+                ClearPendingUpdate();
+                LastCheckedAt = DateTimeOffset.Now;
+                SetStatus(UpdateStatus.UpToDate);
+            }
+            else
             {
                 ApplyDebugSimulation(debugSimulation);
-            }
-            finally
-            {
-                _gate.Release();
             }
             return;
         }
@@ -205,32 +306,37 @@ public sealed class UpdateService
             return;
         }
 
-        if (!await _gate.WaitAsync(0)) return; // skip if already checking/downloading
         try
         {
             ErrorMessage = string.Empty;
             SetStatus(UpdateStatus.Checking);
-            var update = await _manager.CheckForUpdatesAsync();
+            var manager = CreateUpdateManager(includePrereleases);
+            var update = await manager.CheckForUpdatesAsync();
             LastCheckedAt = checkedAt;
 
             if (update is null)
             {
-                _pendingUpdate = null;
-                AvailableVersion = null;
-                DownloadProgress = 0;
-                ClearBlockingProcesses();
-                ClearReleaseMetadata();
+                ClearPendingUpdate();
                 SetStatus(UpdateStatus.UpToDate);
             }
             else
             {
+                var isPrerelease = update.TargetFullRelease.Version.IsPrerelease;
+                if (DiscardIneligibleOffer(isPrerelease))
+                    return;
+
+                var version = update.TargetFullRelease.Version.ToString();
+                var releaseMetadata = await TryGetReleaseMetadataAsync(version);
+                if (DiscardIneligibleOffer(isPrerelease))
+                    return;
+
+                _manager = manager;
                 _pendingUpdate = update;
-                AvailableVersion = update.TargetFullRelease.Version.ToString();
+                AvailableVersion = version;
                 DownloadProgress = 0;
                 ClearBlockingProcesses();
                 ApplyAssetMetadata(update.TargetFullRelease);
 
-                var releaseMetadata = await TryGetReleaseMetadataAsync(AvailableVersion);
                 ApplyReleaseMetadata(releaseMetadata);
 
                 SetStatus(UpdateStatus.UpdateAvailable);
@@ -240,13 +346,22 @@ public sealed class UpdateService
         {
             LastCheckedAt = checkedAt;
             Trace.TraceWarning($"[UpdateService] Update check failed: {ex.Message}");
+            if (!AllowsDownload)
+                ClearPendingUpdate();
+
             ErrorMessage = ex.Message;
             SetStatus(UpdateStatus.Error);
         }
-        finally
-        {
-            _gate.Release();
-        }
+    }
+
+    private bool DiscardIneligibleOffer(bool isPrerelease)
+    {
+        if (AllowsOffer(isPrerelease))
+            return false;
+
+        ClearPendingUpdate();
+        SetStatus(UpdateStatus.Idle);
+        return true;
     }
 
     public async Task DownloadUpdateAsync()
@@ -257,6 +372,9 @@ public sealed class UpdateService
             if (!await _gate.WaitAsync(0)) return;
             try
             {
+                if (!AllowsDownload || CurrentStatus != UpdateStatus.UpdateAvailable)
+                    return;
+
                 foreach (var progress in new[] { 8, 24, 47, 73, 91, 100 })
                 {
                     DownloadProgress = progress;
@@ -280,7 +398,8 @@ public sealed class UpdateService
         try
         {
             var update = _pendingUpdate;
-            if (update is null) return;
+            if (update is null || !AllowsDownload || CurrentStatus != UpdateStatus.UpdateAvailable)
+                return;
 
             ErrorMessage = string.Empty;
             SetStatus(UpdateStatus.Downloading);
@@ -571,12 +690,8 @@ public sealed class UpdateService
 #if DEBUG
     private void CompleteDebugUpdate()
     {
-        _pendingUpdate = null;
-        AvailableVersion = null;
-        DownloadProgress = 0;
         ErrorMessage = string.Empty;
-        ClearBlockingProcesses();
-        ClearReleaseMetadata();
+        ClearPendingUpdate();
         SetStatus(UpdateStatus.UpToDate);
     }
 

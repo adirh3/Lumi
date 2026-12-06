@@ -5,6 +5,8 @@ using Lumi.Services;
 using NuGet.Versioning;
 using Velopack;
 using Velopack.Locators;
+using Velopack.Logging;
+using Velopack.Sources;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -341,6 +343,132 @@ public sealed class UpdateServiceSafetyTests
             parentProcess?.Dispose();
             await DeleteDirectoryWithRetryAsync(tempDirectory);
         }
+    }
+
+    [Theory]
+    [InlineData("1.2.0-beta.1", true)]
+    [InlineData("v1.2.0-daily.20261202.1+abc123", true)]
+    [InlineData("1.2.0-rc.1", true)]
+    [InlineData("1.2.0", false)]
+    [InlineData("1.2.0+abc123", false)]
+    [InlineData("dev", false)]
+    [InlineData("", false)]
+    public void IsPrereleaseVersion_DistinguishesSemVerPrereleasesFromStable(string version, bool expected)
+    {
+        Assert.Equal(expected, UpdateService.IsPrereleaseVersion(version));
+    }
+
+    [Fact]
+    public async Task CheckForUpdate_ReadsTheLatestPreferenceWithoutCheckingOnToggle()
+    {
+        var includePrereleases = false;
+        var requestedPrereleaseFlags = new List<bool>();
+        var source = new TestUpdateSource(Task.FromResult(new VelopackAssetFeed()));
+        var locator = new TestVelopackLocator("Lumi", "1.0.0", "unused", null, null, null);
+        var service = new UpdateService(
+            new FakeUpdateBlockerService([]),
+            new FakeUpdateRestartLauncher(),
+            static () => [AppContext.BaseDirectory],
+            include =>
+            {
+                requestedPrereleaseFlags.Add(include);
+                return source;
+            },
+            locator, () => includePrereleases);
+
+        service.Initialize();
+        requestedPrereleaseFlags.Clear();
+        Assert.Equal(0, source.Checks);
+
+        await service.CheckForUpdateAsync();
+        includePrereleases = true;
+        Assert.Equal(1, source.Checks);
+        await service.CheckForUpdateAsync();
+        includePrereleases = false;
+        await service.DismissPrereleaseOfferAsync();
+        Assert.Equal(2, source.Checks);
+        await service.CheckForUpdateAsync();
+
+        Assert.Equal([false, true, false], requestedPrereleaseFlags);
+        Assert.Equal(3, source.Checks);
+    }
+
+    [Fact]
+    public async Task OptingOutDuringCheck_DoesNotPublishTheSupersededOffer()
+    {
+        var response = new TaskCompletionSource<VelopackAssetFeed>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var includePrereleases = true;
+        var stable = new TestUpdateSource(Task.FromResult(new VelopackAssetFeed()));
+        var preview = new TestUpdateSource(response.Task);
+        var locator = new TestVelopackLocator("Lumi", "1.0.0", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()),
+            null, null, null);
+        var service = new UpdateService(new FakeUpdateBlockerService([]), new FakeUpdateRestartLauncher(),
+            () => [AppContext.BaseDirectory], include => include ? preview : stable, locator, () => includePrereleases);
+        var statuses = new List<UpdateStatus>();
+        service.StatusChanged += statuses.Add;
+        service.Initialize();
+
+        var check = service.CheckForUpdateAsync();
+        Assert.Equal(1, preview.Checks);
+        includePrereleases = false;
+        var dismiss = service.DismissPrereleaseOfferAsync();
+        response.SetResult(new VelopackAssetFeed { Assets = [FullPackage("1.2.3-beta.1")] });
+        await Task.WhenAll(check, dismiss);
+
+        Assert.DoesNotContain(UpdateStatus.UpdateAvailable, statuses);
+        Assert.Equal(UpdateStatus.Idle, service.CurrentStatus);
+        Assert.Equal(0, stable.Checks);
+
+        await service.CheckForUpdateAsync();
+        Assert.Equal(UpdateStatus.UpToDate, service.CurrentStatus);
+        Assert.Equal(1, stable.Checks);
+    }
+
+    [Fact]
+    public async Task OptingInDuringStableCheck_DoesNotDiscardItsResultOrStartAnotherCheck()
+    {
+        var includePrereleases = false;
+        var response = new TaskCompletionSource<VelopackAssetFeed>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stable = new TestUpdateSource(response.Task);
+        var preview = new TestUpdateSource(Task.FromResult(new VelopackAssetFeed()));
+        var locator = new TestVelopackLocator("Lumi", "1.0.0", "unused", null, null, null);
+        var service = new UpdateService(new FakeUpdateBlockerService([]), new FakeUpdateRestartLauncher(),
+            () => [AppContext.BaseDirectory], include => include ? preview : stable, locator, () => includePrereleases);
+        service.Initialize();
+
+        var check = service.CheckForUpdateAsync();
+        Assert.Equal(1, stable.Checks);
+        includePrereleases = true;
+        response.SetResult(new VelopackAssetFeed());
+        await check;
+
+        Assert.Equal(UpdateStatus.UpToDate, service.CurrentStatus);
+        Assert.Equal(0, preview.Checks);
+    }
+
+    [Fact]
+    public async Task OptingOutAfterFailedCheck_DismissesThePreviousPrereleaseButKeepsTheError()
+    {
+        var includePrereleases = true;
+        var source = new TestUpdateSource(Task.FromException<VelopackAssetFeed>(new IOException("Offline")));
+        var locator = new TestVelopackLocator("Lumi", "1.0.0", "unused", null, null, null);
+        var service = new UpdateService(new FakeUpdateBlockerService([]), new FakeUpdateRestartLauncher(),
+            () => [AppContext.BaseDirectory], _ => source, locator, () => includePrereleases);
+        service.Initialize();
+        SetPrivateProperty(service, nameof(UpdateService.AvailableVersion), "1.2.3-beta.1");
+        SetPrivateProperty(service, nameof(UpdateService.ReleaseNotesMarkdown), "Beta notes");
+
+        await service.CheckForUpdateAsync();
+        Assert.Equal(UpdateStatus.Error, service.CurrentStatus);
+        Assert.Equal("1.2.3-beta.1", service.AvailableVersion);
+
+        includePrereleases = false;
+        await service.DismissPrereleaseOfferAsync();
+
+        Assert.Equal(UpdateStatus.Error, service.CurrentStatus);
+        Assert.Equal("Offline", service.ErrorMessage);
+        Assert.Null(service.AvailableVersion);
+        Assert.Empty(service.ReleaseNotesMarkdown);
     }
 
     [Fact]
@@ -759,22 +887,31 @@ public sealed class UpdateServiceSafetyTests
         var manager = new UpdateManager(UpdateService.RepoUrl, locator: locator);
         SetPrivateField(service, "_manager", manager);
 
-        var asset = new VelopackAsset
-        {
-            PackageId = "Lumi",
-            Version = SemanticVersion.Parse("1.2.3"),
-            Type = VelopackAssetType.Full,
-            FileName = "Lumi-1.2.3-full.nupkg",
-            SHA1 = "sha1",
-            SHA256 = "sha256",
-            Size = 1,
-            NotesMarkdown = string.Empty,
-            NotesHTML = string.Empty
-        };
-        SetPrivateField(service, "_pendingUpdate", new UpdateInfo(asset, isDowngrade: false));
+        SetPrivateField(service, "_pendingUpdate", new UpdateInfo(FullPackage("1.2.3"), isDowngrade: false));
         SetPrivateProperty(service, nameof(UpdateService.CurrentStatus), UpdateStatus.ReadyToRestart);
         SetPrivateProperty(service, nameof(UpdateService.AvailableVersion), "1.2.3");
         return service;
+    }
+
+    private static VelopackAsset FullPackage(string version) => new()
+    {
+        PackageId = "Lumi",
+        Version = SemanticVersion.Parse(version),
+        Type = VelopackAssetType.Full,
+        FileName = $"Lumi-{version}-full.nupkg"
+    };
+
+    private sealed class TestUpdateSource(Task<VelopackAssetFeed> response)
+        : GithubSource(UpdateService.RepoUrl, null, prerelease: false)
+    {
+        public int Checks { get; private set; }
+
+        public override Task<VelopackAssetFeed> GetReleaseFeed(
+            IVelopackLogger logger, string? appId, string channel, Guid? stagingId = null, VelopackAsset? latestLocalRelease = null)
+        {
+            Checks++;
+            return response;
+        }
     }
 
     private static void SetPrivateField(object instance, string fieldName, object? value)

@@ -3243,7 +3243,7 @@
   "Settings_StatMemories": "メモリー",
   "Settings_AboutTagline": "端末のあらゆる作業を手伝うパーソナルアシスタント。",
   "Settings_RevertToDefault": "既定に戻す",
-  "Settings_UpdatesSearchText": "更新 バージョン リリースノート 新機能",
+  "Settings_UpdatesSearchText": "アップデート、更新、バージョン、リリースノート、新機能、ベータ、プレリリース、デイリー",
   "SettingKeywords_FontSize": "フォントサイズ 文字サイズ ズーム",
   "Settings_AccountsAdvancedDesc": "上のアカウントを手動編集できます。ベース URL、通信 API、環境変数のキー、モデルの上限など。",
   "SettingKeywords_UseByokOnly": "BYOK のみ プライバシー Copilot をブロック",
@@ -4304,5 +4304,9 @@
   "MyLumi_StatusWorking": "バックグラウンドで作業中",
   "MyLumi_Yesterday": "昨日",
   "MyLumi_FollowJobName": "報告: {0} ({1})",
-  "MyLumi_FollowJobDescription": "「{0}」が終わるとマイ Lumi を起こし、結果を知らせます"
+  "MyLumi_FollowJobDescription": "「{0}」が終わるとマイ Lumi を起こし、結果を知らせます",
+  "SettingsGroup_Updates": "アップデート",
+  "Setting_IncludePrereleases": "プレリリース更新",
+  "SettingDesc_IncludePrereleases": "更新の確認時に、GitHub のベータ版などのプレリリースも対象に含めます。ダウンロード済みの更新は引き続きインストールされます。",
+  "Update_PrereleaseBadge": "プレリリース"
 }

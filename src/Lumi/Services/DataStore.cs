@@ -75,6 +75,7 @@ public partial class DataStore : IChatContentSearch
     /// shares changed (the ambient presence, the accent colour or the window material), so each shows
     /// what is saved. Raised on the caller's thread; UI callers raise it on the UI thread.</summary>
     public event Action<object?>? AppearanceSettingsChanged;
+    internal event Action? UpdatePreferenceChanged;
 
     /// <summary>Synchronizes the personal skill-folder list across Settings windows sharing this store.</summary>
     public event Action<object?>? PersonalSkillDirectoriesChanged;
@@ -193,6 +194,8 @@ public partial class DataStore : IChatContentSearch
 
     public void NotifyAppearanceSettingsChanged(object? source = null)
         => AppearanceSettingsChanged?.Invoke(source);
+
+    internal void NotifyUpdatePreferenceChanged() => UpdatePreferenceChanged?.Invoke();
 
     public void NotifyPersonalSkillDirectoriesChanged(object? source = null)
         => PersonalSkillDirectoriesChanged?.Invoke(source);

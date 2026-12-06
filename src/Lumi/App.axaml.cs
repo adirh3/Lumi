@@ -326,7 +326,7 @@ public partial class App : Application
             // Warm the login-shell PATH probe off the UI thread so GUI-launched macOS/Linux builds
             // resolve Homebrew/nvm tools without the first PATH consumer ever blocking. No-op on Windows.
             UnixShellPath.Prewarm();
-            var updateService = new UpdateService();
+            var updateService = new UpdateService(() => dataStore.Data.Settings.IncludePrereleases);
             _updateService = updateService;
             var updateShutdownCoordinator = new UpdateShutdownCoordinator();
             updateService.Initialize();
