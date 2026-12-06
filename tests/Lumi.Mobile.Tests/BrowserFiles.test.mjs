@@ -141,11 +141,53 @@ test('only a format the browser says it can play is previewed', () => {
     const asked = [];
     const h = host({ canPlay: (type, tag) => (asked.push(`${tag} ${type}`), type === 'video/mp4' ? 'maybe' : '') });
     assert.equal(h.context.canPlayMedia('demo.MP4'), true);
-    assert.equal(h.context.canPlayMedia('clip.mov'), false);
+    assert.equal(h.context.canPlayMedia('clip.mkv'), false);
     assert.equal(h.context.canPlayMedia('standup.flac'), false);
     assert.equal(h.context.canPlayMedia('notes.txt'), false);
     assert.equal(h.context.canPlayMedia('LICENSE'), false);
-    assert.deepEqual(asked, ['video video/mp4', 'video video/quicktime', 'audio audio/flac']);
+    assert.deepEqual(asked, ['video video/mp4', 'video video/x-matroska', 'audio audio/flac']);
+});
+
+test('a .mov the browser reads only as MP4 plays from an untyped source, keeping its QuickTime type', async () => {
+    // Edge claims no QuickTime type yet plays an H.264 .mov; a typed source would be refused unread.
+    const asked = [];
+    const h = host({ canPlay: (type, tag) => (asked.push(`${tag} ${type}`), type === 'video/mp4' ? 'maybe' : '') });
+    assert.equal(h.context.canPlayMedia('clip.MOV'), true);
+    assert.deepEqual(asked, ['video video/quicktime', 'video video/mp4']);
+    const [source] = playerOf(h.context.createMediaPreview(9, bytes, 'clip.MOV')).children;
+    assert.equal(source.type, undefined, 'the browser judges the bytes rather than the type');
+    const blob = h.blobs.get(source.src);
+    assert.equal(blob.type, 'video/quicktime');
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+    h.context.downloadFile(bytes, 'clip.MOV');
+    assert.equal(h.blobs.get(h.clicked[0].href).type, 'video/quicktime');
+    assert.equal(await h.context.shareBytes(bytes, 'clip.MOV'), 'shared');
+    assert.equal(h.shared[0].type, 'video/quicktime');
+
+    const safari = host({ canPlay: type => type === 'video/quicktime' ? 'maybe' : '' });
+    assert.equal(safari.context.canPlayMedia('clip.mov'), true);
+    assert.equal(playerOf(safari.context.createMediaPreview(10, bytes, 'clip.mov')).children[0].type, 'video/quicktime');
+    assert.equal(host({ canPlay: () => '' }).context.canPlayMedia('clip.mov'), false);
+});
+
+test('a .mov read as MP4 is offered to another app once it fails or shows no picture', () => {
+    const h = host({ canPlay: type => type === 'video/mp4' ? 'maybe' : '' });
+    const failed = [];
+    h.context.configureMediaPreviews(id => failed.push(id));
+    const h264 = playerOf(h.context.createMediaPreview(11, bytes, 'clip.mov'));
+    h264.videoWidth = 960;
+    h264.loadeddata();
+    // Without a decoder for its picture, an HEVC .mov would play its sound alone.
+    const hevc = playerOf(h.context.createMediaPreview(12, bytes, 'iphone.mov'));
+    hevc.videoWidth = 0;
+    hevc.loadeddata();
+    hevc.error();
+    const damaged = playerOf(h.context.createMediaPreview(13, bytes, 'damaged.mov'));
+    damaged.children[0].error();
+    const audioOnly = playerOf(h.context.createMediaPreview(14, bytes, 'podcast.mp4'));
+    audioOnly.videoWidth = 0;
+    audioOnly.loadeddata?.();
+    assert.deepEqual(failed, [12, 13], 'a typed file without a picture still plays its sound');
 });
 
 test('a player that fails is reported once by its id, and never after it closes', () => {

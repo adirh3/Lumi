@@ -322,11 +322,19 @@ function mediaElementOf(type) {
     return type.startsWith('video/') ? 'video' : type.startsWith('audio/') ? 'audio' : null;
 }
 
+// QuickTime is MP4's ancestor: Chrome and Edge claim only MP4, yet play an H.264 .mov from its
+// bytes. Labelled with its own type, the same file would be refused unread.
+function playbackOf(media, type) {
+    if (media.canPlayType(type) !== '')
+        return 'typed';
+    return type === 'video/quicktime' && media.canPlayType('video/mp4') !== '' ? 'untyped' : null;
+}
+
 export function canPlayMedia(fileName) {
     const type = shareTypeOf(fileName);
     const tag = mediaElementOf(type);
     try {
-        return tag !== null && document.createElement(tag).canPlayType(type) !== '';
+        return tag !== null && playbackOf(document.createElement(tag), type) !== null;
     } catch {
         return false;
     }
@@ -361,9 +369,12 @@ export function createMediaPreview(id, bytes, fileName) {
     } else {
         media.style.width = 'min(100% - 32px, 480px)';
     }
-    // A typed source, not media.src: some iOS releases won't play a blob assigned to src.
+    // A source, not media.src: some iOS releases won't play a blob assigned to src. It carries the
+    // file's type unless the browser can only read it as MP4; the blob keeps it either way.
+    const untyped = playbackOf(media, type) === 'untyped';
     const source = document.createElement('source');
-    source.type = type;
+    if (!untyped)
+        source.type = type;
     source.src = url;
     const state = { url, media, source, closed: false, failed: false };
     const fail = () => {
@@ -375,6 +386,14 @@ export function createMediaPreview(id, bytes, fileName) {
     // A format the browser can't play fails on its source; a damaged file fails on the player.
     source.addEventListener('error', fail);
     media.addEventListener('error', fail);
+    // Read as MP4, a .mov whose picture the browser can't decode, such as HEVC without a decoder,
+    // would play its sound over an empty frame rather than fail; offer it to another app too.
+    if (untyped) {
+        media.addEventListener('loadeddata', () => {
+            if (media.videoWidth === 0)
+                fail();
+        });
+    }
     // Avalonia reads input bubbling to its container at offsets relative to the player, so a tap
     // on Play would also press whatever lies at those coordinates in the app, such as Back.
     // Keys stay with the focused player too, except Escape and the app's Ctrl/Cmd shortcuts,
