@@ -3217,6 +3217,7 @@
   "Shortcut_OpenChatRow": "打开当前获得焦点的聊天",
   "Shortcut_UnreadInbox": "打开或关闭未读聊天收件箱",
   "Shortcut_FindInChat": "在对话中查找文本",
+  "Shortcut_PromptHistory": "在空输入框中重新使用之前发送的消息",
   "Shortcut_UserMessages": "在自己发送的消息之间跳转",
   "Shortcut_PageConversation": "从对话区或空输入框按页滚动对话",
   "Shortcut_PageDraft": "在撰写消息时按页滚动对话",

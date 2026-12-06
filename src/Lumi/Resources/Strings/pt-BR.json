@@ -3217,6 +3217,7 @@
   "Shortcut_OpenChatRow": "Abrir a conversa em foco",
   "Shortcut_UnreadInbox": "Abrir ou fechar a caixa de conversas não lidas",
   "Shortcut_FindInChat": "Buscar texto na conversa",
+  "Shortcut_PromptHistory": "Reutilizar suas mensagens anteriores a partir da caixa de mensagem vazia",
   "Shortcut_UserMessages": "Pular entre suas mensagens",
   "Shortcut_PageConversation": "Percorrer a conversa por páginas a partir dela ou da caixa de mensagem vazia",
   "Shortcut_PageDraft": "Percorrer a conversa por páginas enquanto escreve",

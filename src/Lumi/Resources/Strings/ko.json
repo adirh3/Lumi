@@ -3217,6 +3217,7 @@
   "Shortcut_OpenChatRow": "포커스된 채팅 열기",
   "Shortcut_UnreadInbox": "읽지 않은 채팅함 열기 또는 닫기",
   "Shortcut_FindInChat": "대화에서 텍스트 찾기",
+  "Shortcut_PromptHistory": "빈 입력란에서 이전 메시지 다시 사용",
   "Shortcut_UserMessages": "내 메시지 사이를 이동",
   "Shortcut_PageConversation": "대화 또는 빈 입력란에서 대화를 페이지 단위로 스크롤",
   "Shortcut_PageDraft": "작성 중에 대화를 페이지 단위로 스크롤",

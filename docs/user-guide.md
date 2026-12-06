@@ -534,7 +534,8 @@ In the conversation or an empty message box, **Page Up/Down** page through the t
 With a draft, use **Alt+Page Up/Down** (**⌥Page Up/Down**) to keep typing where you left off.
 Use **Home/End** with the conversation focused via F6, or **Ctrl+Home/End** (**⌘Home/End**) in an empty message
 box, to jump to the beginning or the latest reply. **↑/↓** in an empty message box scroll by a
-small step; **Ctrl+↑/↓** (**⌥⌘↑/↓**) jump between your messages. **Ctrl+L** (**⌘L**) returns
+small step, except that **↑** first brings back your earlier prompts (see **Reuse a prompt**);
+**Ctrl+↑/↓** (**⌥⌘↑/↓**) jump between your messages. **Ctrl+L** (**⌘L**) returns
 focus to the message box. See **Settings → General → Keyboard** for the shortcut reference.
 The chat title menu also shows the shortcuts for **Duplicate chat** and **Open in new window**.
 
@@ -907,6 +908,14 @@ right after the caret, using recent chat history from the same project (or from 
 Press **Tab** on desktop or tap **Use** inside the message field on your phone. The full prompt goes into your
 draft so you can edit it before sending. Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
 Matching runs on your PC without an AI model; your paired phone asks the PC for a match.
+
+On desktop, press **↑** in an empty message box to bring back the last prompt you sent: this chat's prompts
+come first, newest first, then the rest of the project's (or of chats outside projects if you're not in one).
+Press **↑** again for older prompts and **↓** for newer ones; **↓** past the newest or **Esc** empties the box.
+The caret stays at the start, so **Enter** sends the prompt as shown and the next **↑** moves on even through a
+long prompt. To edit it first, press **End** or click in the text: from then on it's your draft, and the arrows
+move the caret again. A draft you've already typed is never replaced. Prompts you didn't write, such as
+background job runs, are skipped.
 
 ### Chat header and coding chats
 

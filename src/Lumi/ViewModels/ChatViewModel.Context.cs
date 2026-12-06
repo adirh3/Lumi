@@ -480,6 +480,14 @@ public partial class ChatViewModel
     internal Task<string?> FindPromptCompletionAsync(string prefix, CancellationToken cancellationToken) =>
         _dataStore.FindPromptCompletionAsync(prefix, GetCurrentProject()?.Id, cancellationToken);
 
+    /// <summary>This chat's prompts that ↑ recalls into an empty composer, newest first, including the ones just sent.</summary>
+    internal IReadOnlyList<string> GetLoadedComposerPrompts() =>
+        CurrentChat is { } chat ? PromptRecall.NewestFirst(chat.Messages) : [];
+
+    /// <summary>The stored prompts ↑ recalls after <see cref="GetLoadedComposerPrompts"/>: this chat's, then its project's.</summary>
+    internal Task<IReadOnlyList<string>> GetComposerPromptHistoryAsync(CancellationToken cancellationToken) =>
+        _dataStore.GetPromptRecallHistoryAsync(CurrentChat?.Id, GetCurrentProject()?.Id, cancellationToken);
+
     /// <summary>Selects an agent by name (called from composer autocomplete).</summary>
     public void SelectAgentByName(string name)
     {
