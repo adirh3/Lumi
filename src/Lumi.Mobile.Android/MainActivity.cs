@@ -105,6 +105,10 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         if (OperatingSystem.IsAndroidVersionAtLeast(30) && !OperatingSystem.IsAndroidVersionAtLeast(35))
             Window?.SetDecorFitsSystemWindows(false);
 
+#if DEBUG
+        if (Intent?.GetBooleanExtra("lumi.share_regressions", false) == true)
+            AndroidShareIntentRegressionChecks.Run();
+#endif
         base.OnCreate(savedInstanceState);
         Current = this;
         _shareLaunch = savedInstanceState?.GetString(ShareLaunchState) ?? Guid.NewGuid().ToString();

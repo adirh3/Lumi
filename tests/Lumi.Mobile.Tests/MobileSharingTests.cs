@@ -48,12 +48,96 @@ public sealed class MobileSharingTests
         shell.ShowLaunchHome();
         Assert.True(shell.HasPendingShare);
 
-        shell.ChatList.NewChatCommand.Execute(null);
+        shell.NewListedChatCommand.Execute(null);
         Assert.False(shell.HasPendingShare);
         Assert.Equal("First\n\nSecond", shell.Chat.PromptText);
         Assert.False(shell.IsDrawerOpen);
         Assert.Equal(Guid.Empty, shell.Chat.ChatId);
         Assert.False(shell.Chat.SendCommand.IsRunning);
+    }
+
+    [Fact]
+    public async Task NotificationThenOrdinaryNewChatCannotConsumeTheHiddenShare()
+    {
+        await using var shell = NewShell();
+        shell.IsPaired = true;
+        var opened = false;
+        shell.ReceiveShare(new MobileShareRequest("Shared words",
+            [new MobileSharedFile("shared.txt", 1, _ =>
+            {
+                opened = true;
+                return Task.FromResult<Stream>(new MemoryStream([1]));
+            })]));
+        shell.OpenChatFromNotification(Guid.NewGuid(), "Notification chat");
+        Assert.False(shell.IsNavigationOpen);
+        Assert.True(shell.HasPendingShare);
+
+        shell.ChatList.NewChatCommand.Execute(null);
+        // Even the list's command cannot take a share while its surface is hidden.
+        shell.NewListedChatCommand.Execute(null);
+        Assert.True(shell.HasPendingShare);
+        Assert.False(opened);
+        Assert.Empty(shell.Chat.PromptText);
+        Assert.Empty(shell.Chat.Attachments);
+
+        shell.ShowHome();
+        shell.NewListedChatCommand.Execute(null);
+        Assert.False(shell.HasPendingShare);
+        Assert.True(opened);
+        Assert.Equal("Shared words", shell.Chat.PromptText);
+    }
+
+    [Fact]
+    public async Task GenericChatActivationLeavesTheShareForAnExplicitSearchResultPick()
+    {
+        await using var shell = NewShell();
+        shell.IsPaired = true;
+        var destination = Guid.NewGuid();
+        shell.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats =
+            [new RemoteChat { Id = destination, Title = "Destination" }] }]);
+        var row = shell.ChatList.Groups[0].Chats[0];
+        shell.ReceiveShare(new MobileShareRequest("Shared caption", []));
+        shell.ChatList.OpenChatCommand.Execute(row);
+        Assert.True(shell.HasPendingShare);
+        Assert.Empty(shell.Chat.PromptText);
+
+        shell.Page = MobilePage.Search;
+        shell.OpenListedChatCommand.Execute(row);
+        Assert.False(shell.HasPendingShare);
+        Assert.Equal(destination, shell.Chat.ChatId);
+        Assert.Equal("Shared caption", shell.Chat.PromptText);
+        Assert.False(shell.Chat.SendCommand.IsRunning);
+    }
+
+    [Theory]
+    [InlineData(MobilePage.Settings)]
+    [InlineData(MobilePage.Library)]
+    public async Task VisibleDrawerCanChooseTheShareDestinationOverAnotherPage(MobilePage page)
+    {
+        await using var shell = NewShell();
+        shell.IsPaired = true;
+        shell.ReceiveShare(new MobileShareRequest("Shared text", []));
+        shell.Page = page;
+        shell.IsNavigationOpen = false;
+        shell.IsNavigationOpen = true;
+        shell.NewListedChatCommand.Execute(null);
+        Assert.False(shell.HasPendingShare);
+        Assert.Equal("Shared text", shell.Chat.PromptText);
+        Assert.Equal(MobilePage.Chat, shell.Page);
+    }
+
+    [Fact]
+    public async Task RejectedIncomingFileAndLaterUploadFailureBothStayVisibleWithTheValidDraft()
+    {
+        var chat = new MobileChatViewModel(new RecordingSink(), post: action => action());
+        chat.Reset(Guid.NewGuid(), "Chosen");
+        await chat.StageShareAsync(new MobileShareRequest("Keep the captions",
+            [new MobileSharedFile("missing.txt", null, _ => throw new IOException("Gone")), File("good.txt", [8])],
+            "unsupported.txt: rejected"));
+        Assert.Equal("Keep the captions", chat.PromptText);
+        Assert.Equal("good.txt", Assert.Single(chat.Attachments).FileName);
+        Assert.Contains("unsupported.txt", chat.ErrorText);
+        Assert.Contains("missing.txt", chat.ErrorText);
     }
 
     [Fact]
@@ -100,7 +184,10 @@ public sealed class MobileSharingTests
         Assert.True(shell.CanDockDrawer);
         Assert.True(shell.IsNavigationOpen);
         Assert.True(shell.HasPendingShare);
+        Assert.True(shell.ShowListNewChat);
         Assert.Empty(shell.Chat.PromptText);
+        shell.CancelShareCommand.Execute(null);
+        Assert.False(shell.ShowListNewChat);
     }
 
     [Theory]
@@ -237,7 +324,7 @@ public sealed class MobileSharingTests
         await WaitUntilAsync(() => shell.ChatList.Groups.Count > 0);
         Assert.Null(desktop.UploadedBytes);
         Assert.DoesNotContain(desktop.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
-        shell.ChatList.OpenChatCommand.Execute(shell.ChatList.Groups[0].Chats[0]);
+        shell.OpenListedChatCommand.Execute(shell.ChatList.Groups[0].Chats[0]);
         await WaitUntilAsync(() => !shell.Chat.IsLoading && !shell.Chat.IsUploading && shell.Chat.HasAttachments);
         Assert.Equal(id, shell.Chat.ChatId);
         Assert.Equal("Shared text", shell.Chat.PromptText);

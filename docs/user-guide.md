@@ -1196,6 +1196,10 @@ replacing text or files already there. Edit or add your message, check the attac
 then tap **Send** yourself: sharing never sends a message automatically. **Cancel** in
 the conversation list discards a share before choosing its destination. Pair with your
 PC first if needed; file uploads use the same 64 MB per-file limit as the file picker.
+If a notification takes you away from the chooser, the share stays pending until you
+return to the conversation list or search and explicitly choose its destination.
+An unsupported file is reported individually; other files and accompanying captions
+remain available in the draft.
 
 Announced files appear as file chips at the end of the reply that closes their turn (on
 their own when a turn has no closing reply), without changing transcript paging or download permissions.

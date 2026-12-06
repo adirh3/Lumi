@@ -369,9 +369,9 @@ public sealed partial class MobileShellViewModel :
         };
         IsSidebarCollapsed = _settings.IsSidebarCollapsed;
 
-        ChatList.ChatActivated += OnConversationPicked;
+        ChatList.ChatActivated += OnChatActivated;
         ChatList.ChatRemoved += OnChatRemoved;
-        SearchChatList.ChatActivated += OnConversationPicked;
+        SearchChatList.ChatActivated += OnChatActivated;
         Client.StreamFrameReceived += OnFrameReceived;
         Client.StateChanged += OnClientStateChanged;
 
@@ -862,7 +862,7 @@ public sealed partial class MobileShellViewModel :
     /// The chat list carries New chat beside search only when it is a screen of its own; docked beside
     /// a chat, the chat's title bar has it.
     /// </summary>
-    public bool ShowListNewChat => !CanDockDrawer;
+    public bool ShowListNewChat => !CanDockDrawer || HasPendingShare;
 
     private void NotifyProjectSwitcherChanged()
     {

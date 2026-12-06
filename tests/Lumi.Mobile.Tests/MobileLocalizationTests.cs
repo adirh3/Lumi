@@ -51,6 +51,15 @@ public sealed class MobileLocalizationTests
                     project.TranslatePoint(new Point(0, project.Bounds.Height), window)!.Value.Y);
                 Assert.Contains(banner.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == title);
                 Assert.Empty(shell.Chat.PromptText);
+                shell.Page = MobilePage.Search;
+                Dispatcher.UIThread.RunJobs();
+                var search = view.FindControl<MobileSearchView>("SearchPage")!;
+                var searchBanner = search.FindControl<Border>("SearchIncomingShareBanner")!;
+                Assert.True(searchBanner.IsEffectivelyVisible);
+                Assert.Contains(searchBanner.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == title);
+                Assert.Empty(shell.Chat.PromptText);
+                shell.ShowHome();
+                Dispatcher.UIThread.RunJobs();
                 drawer.FindControl<Button>("DrawerNewChatButton")!.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(banner.IsVisible);

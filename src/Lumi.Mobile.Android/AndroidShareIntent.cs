@@ -14,6 +14,27 @@ internal static class AndroidShareIntent
     internal static MobileShareRequest Read(Intent intent, ContentResolver resolver, string packageName)
     {
         var uris = new List<Uri>();
+        var textParts = new List<string>();
+        void AddText(string? text)
+        {
+            if (!string.IsNullOrEmpty(text))
+                textParts.Add(text);
+        }
+
+        var captions = intent.Action == Intent.ActionSendMultiple
+            ? intent.GetCharSequenceArrayListExtra(Intent.ExtraText)
+            : null;
+        if (captions is not null)
+        {
+            foreach (var caption in captions)
+                if (caption?.ToString() is { Length: > 0 } text)
+                    textParts.Add(text);
+        }
+        else
+            AddText(intent.GetCharSequenceExtra(Intent.ExtraText)?.ToString());
+        if (textParts.Count == 0)
+            AddText(intent.GetStringExtra(Intent.ExtraSubject));
+
         if (intent.Action == Intent.ActionSendMultiple)
         {
 #pragma warning disable CA1422 // The untyped overload works on the app's Android 8+ minimum.
@@ -24,18 +45,38 @@ internal static class AndroidShareIntent
             uris.Add(stream);
 #pragma warning restore CA1422
 
+        // Senders can mirror EXTRA_TEXT in ClipData; do not duplicate that copy.
+        var extraTexts = textParts.ToHashSet(StringComparer.Ordinal);
         if (intent.ClipData is { } clip)
             for (var index = 0; index < clip.ItemCount; index++)
-                if (clip.GetItemAt(index)?.Uri is { } uri)
+            {
+                if (clip.GetItemAt(index) is not { } item)
+                    continue;
+                if (item.Text?.ToString() is { Length: > 0 } caption && !extraTexts.Contains(caption))
+                    textParts.Add(caption);
+                if (item.Uri is { } uri)
                     uris.Add(uri);
+            }
 
-        var files = uris.DistinctBy(uri => uri.ToString()).Select(uri => ReadFile(uri, resolver, packageName)).ToArray();
-        var text = intent.GetCharSequenceExtra(Intent.ExtraText)?.ToString();
-        if (string.IsNullOrEmpty(text))
-            text = intent.GetStringExtra(Intent.ExtraSubject);
-        if (string.IsNullOrEmpty(text) && files.Length == 0 && intent.ClipData is { ItemCount: > 0 } textClip)
-            text = textClip.GetItemAt(0)?.Text?.ToString();
-        return new MobileShareRequest(text, files);
+        var files = new List<MobileSharedFile>();
+        var errors = new List<string>();
+        foreach (var uri in uris.DistinctBy(uri => uri.ToString()))
+        {
+            try
+            {
+                files.Add(ReadFile(uri, resolver, packageName));
+            }
+            catch (InvalidDataException ex)
+            {
+                global::Android.Util.Log.Warn("LumiShare", $"Rejected shared file: {ex}");
+                errors.Add(Strings.Get("SharedFileFailed", uri.LastPathSegment ?? Strings.Get("SharedFileName"),
+                    Strings.Get("AttachFileFailed")));
+            }
+        }
+        return new MobileShareRequest(
+            textParts.Count == 0 ? null : string.Join("\n\n", textParts),
+            files,
+            errors.Count == 0 ? null : string.Join("\n", errors));
     }
 
     private static MobileSharedFile ReadFile(Uri uri, ContentResolver resolver, string packageName)

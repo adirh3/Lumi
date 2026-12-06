@@ -28,6 +28,8 @@ public sealed partial class MobileChatViewModel
         _uploadsInFlight++;
         IsUploading = true;
         var errors = new List<string>();
+        if (request.Error is { Length: > 0 } receiveError)
+            errors.Add(receiveError);
         try
         {
             foreach (var file in request.Files)

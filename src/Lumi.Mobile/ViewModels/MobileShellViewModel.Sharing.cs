@@ -10,6 +10,7 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPendingShare))]
     [NotifyPropertyChangedFor(nameof(PendingShareDescription))]
+    [NotifyPropertyChangedFor(nameof(ShowListNewChat))]
     private MobileShareRequest? _pendingShare;
 
     public bool HasPendingShare => PendingShare is not null;
@@ -37,10 +38,22 @@ public sealed partial class MobileShellViewModel
     [RelayCommand]
     private void CancelShare() => PendingShare = null;
 
-    private void OnConversationPicked(Guid chatId, string title, string? model)
+    [RelayCommand]
+    private void OpenListedChat(ChatListItemViewModel? chat)
     {
-        var share = PendingShare;
-        PendingShare = null;
+        if (chat is not null)
+            OnShareDestinationPicked(chat.Id, chat.Title, chat.LastModelUsed);
+    }
+
+    [RelayCommand]
+    private void NewListedChat() => OnShareDestinationPicked(Guid.Empty, Strings.Get("NewChat"), null);
+
+    private void OnShareDestinationPicked(Guid chatId, string title, string? model)
+    {
+        // Only the visible conversation list/search can choose a share's destination.
+        var share = IsPaired && (IsSearchPage || IsNavigationOpen) ? PendingShare : null;
+        if (share is not null)
+            PendingShare = null;
         OnChatActivated(chatId, title, model);
         // ActivateChatAsync resets the draft synchronously, before its first network wait.
         if (share is not null)

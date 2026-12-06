@@ -92,7 +92,7 @@
                   Margin="6,0,0,0"
                   IsVisible="{Binding ShowListNewChat}"
                   AutomationProperties.Name="{loc:Str StartNewChat}"
-                  Command="{Binding ChatList.NewChatCommand}">
+                  Command="{Binding NewListedChatCommand}">
             <sc:StrataLineIcon Classes="header-glyph accent" Data="{x:Static sc:StrataIcons.Pencil}" />
           </Button>
 
@@ -218,7 +218,7 @@
                       Holding="OnChatRowHolding"
                       ContextRequested="OnChatRowContextRequested"
                       KeyDown="OnChatRowKeyDown"
-                      Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).ChatList.OpenChatCommand}"
+                      Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
                       CommandParameter="{Binding}">
                 <!-- The desktop's row: a dot while Lumi works (pulsing) or a reply waits, the title, and a
                      quiet pin. When a chat last moved is the date group's job, not the row's. -->
