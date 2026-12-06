@@ -5593,6 +5593,102 @@ public sealed partial class DeferredSendQueueTests
         }
     }
 
+    [Fact]
+    public async Task AHeldPhoneMessagePutBackAfterAFailedCleanup_StaysAheadOfTheOneHeldAfterIt_OnDiskAndAfterAReopen()
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-held-order", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                Guid chatId;
+                using (var store = new ChatStore(database))
+                {
+                    var chat = new Chat { Title = "Held in order" };
+                    chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                    using var host = DeferredSendHost.Create(chat, OpenQueueDataStore(store));
+                    using var rpc = new AbortRpc();
+                    host.AttachSession(rpc);
+                    host.MarkRuntimeBusy(turnInProgress: true);
+                    await host.DataStore.SaveChatAsync(chat);
+                    await store.Writer.WhenAllSettled();
+                    chatId = chat.Id;
+
+                    // Saves holding a queue fail, so neither the phone's message (A) nor the one queued here after it (B)
+                    // is saved queued, but Pause's save, which holds them in the transcript, A then B, lands. Taking A out
+                    // of the transcript again fails too, so A stays held.
+                    ExecuteSql(database, """
+                        CREATE TRIGGER test_fail_queue_saves BEFORE UPDATE ON chats
+                        WHEN json_array_length(NEW.metadata, '$.queuedSends') > 0
+                        BEGIN SELECT RAISE(ABORT, 'The disk is full.'); END;
+                        CREATE TRIGGER test_fail_removing_it BEFORE DELETE ON messages
+                        WHEN json_extract(OLD.body, '$.content') = 'from the phone'
+                        BEGIN SELECT RAISE(ABORT, 'The disk is full.'); END;
+                        """);
+                    var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    string? answer;
+                    Task queueingHere;
+                    try
+                    {
+                        var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                        var queueing = host.ViewModel.QueueExternalMessageAsync(chat, "from the phone", "Lumi Mobile", "phone-1");
+                        host.ViewModel.PromptText = "queued here";
+                        queueingHere = host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                        host.ViewModel.SetChatPaused(chat, true);
+                        writer.TrySetResult();
+                        await busy;
+                        answer = await queueing;
+                    }
+                    finally
+                    {
+                        writer.TrySetResult();
+                    }
+
+                    await queueingHere;
+                    Assert.Null(answer);
+                    Assert.Equal(["from the phone", "queued here"], host.QueuedPrompts());
+
+                    // Once saves work again, a later save keeps A where Pause stored it, ahead of B.
+                    ExecuteSql(database, "DROP TRIGGER test_fail_queue_saves; DROP TRIGGER test_fail_removing_it;");
+                    await host.DataStore.SaveChatAsync(chat);
+                    await store.Writer.WhenAllSettled();
+                    Assert.Equal(["from the phone", "queued here"], ReadStoredHeldSends(database));
+                    Assert.Equal(
+                        ["the message Lumi is answering", "from the phone", "queued here"],
+                        chat.Messages.Select(message => message.Content));
+                    Assert.Equal(
+                        ["from the phone", "queued here"],
+                        host.ViewModel.Messages.Select(item => item.Message.Content)
+                            .Where(content => content is "from the phone" or "queued here"));
+                    Assert.Equal(0, rpc.SendCount);
+                }
+
+                // Reopened after a restart, the chat holds them in that order.
+                using (var store = new ChatStore(database))
+                {
+                    var data = OpenQueueDataStore(store);
+                    var reopened = data.Data.Chats.Single(candidate => candidate.Id == chatId);
+                    await data.LoadChatMessagesAsync(reopened);
+                    using var host = DeferredSendHost.Create(reopened, data);
+                    using var rpc = new AbortRpc();
+                    host.AttachSession(rpc);
+                    await host.ViewModel.LoadChatAsync(reopened);
+                    Assert.True(reopened.IsPaused);
+                    Assert.Equal(["from the phone", "queued here"], host.QueuedPrompts());
+                    Assert.Equal(0, rpc.SendCount);
+                }
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static Task PersistChatRowsAsync(DataStore data, Chat chat)
         => (Task)typeof(DataStore)
             .GetMethod("PersistChatRowsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -5631,6 +5727,24 @@ public sealed partial class DeferredSendQueueTests
         while (reader.Read())
             queue.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
         return queue;
+    }
+
+    /// <summary>The text of the messages stored held by Pause, in stored order: the order a restart holds them in.</summary>
+    private static List<string?> ReadStoredHeldSends(string database)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={database};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT json_extract(body, '$.content') FROM messages
+            WHERE json_extract(body, '$.isPendingPausedSend') = 1
+            ORDER BY seq;
+            """;
+        using var reader = command.ExecuteReader();
+        var held = new List<string?>();
+        while (reader.Read())
+            held.Add(reader.IsDBNull(0) ? null : reader.GetString(0));
+        return held;
     }
 
     /// <summary>How many transcript rows stored in the database hold this text, whatever the writer is doing.</summary>

@@ -78,6 +78,8 @@ public partial class ChatViewModel
     {
         var queuedAt = _waitingSends.TryGetValue(chat.Id, out var waiting) ? waiting.IndexOf(message) : -1;
         var heldAt = queuedAt < 0 && _queuedBusySendPrompts.TryGetValue(chat.Id, out var held) ? held.IndexOf(message) : -1;
+        List<ChatMessage> followers = [];
+        ChatMessageViewModel? shown = null;
         if (queuedAt >= 0)
         {
             RemoveWaitingSend(chat.Id, message);
@@ -85,6 +87,10 @@ public partial class ChatViewModel
         }
         else if (heldAt >= 0)
         {
+            // What it goes back in front of, should it have to: what followed it in the transcript, the messages held
+            // after it among them.
+            followers = [.. chat.Messages.SkipWhile(candidate => !ReferenceEquals(candidate, message)).Skip(1)];
+            shown = ResolveQueuedViewModel(message);
             RemoveQueuedBusySend(chat.Id, message);
         }
         else
@@ -117,14 +123,37 @@ public partial class ChatViewModel
             return false;
         }
 
-        // Held as before, and written again by the next save, whatever saves ran meanwhile.
+        // Held as before, in its place, and written again by the next save, whatever saves ran meanwhile.
         if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
             _queuedBusySendPrompts[chat.Id] = deferred = [];
         deferred.Insert(Math.Min(heldAt, deferred.Count), message);
-        message.MarkChanged();
-        AddQueuedSendToTranscript(chat, message);
+        ReturnHeldSendToTranscript(chat, message, followers, shown);
         SyncQueuedSends();
         return false;
+    }
+
+    /// <summary>
+    /// Puts a held message back in the transcript where it was: in front of the first message that followed it and is
+    /// still there, so the transcript keeps its held messages in the order they will be sent. A save keeps it where it
+    /// was stored, ahead of them, and a restart holds them in that order; appended, it would be stored, and held after a
+    /// restart, behind them. On screen it gets back the bubble the transcript still shows for it.
+    /// </summary>
+    private void ReturnHeldSendToTranscript(
+        Chat chat, ChatMessage message, List<ChatMessage> followers, ChatMessageViewModel? shown)
+    {
+        var at = chat.Messages.FindIndex(followers.Contains);
+        chat.Messages.Insert(at < 0 ? chat.Messages.Count : at, message);
+        if (CurrentChat?.Id == chat.Id)
+        {
+            var shownAt = 0;
+            while (shownAt < Messages.Count && !followers.Contains(Messages[shownAt].Message))
+                shownAt++;
+            Messages.Insert(shownAt, shown ?? new ChatMessageViewModel(message));
+        }
+
+        message.MarkChanged();
+        QueueSaveChat(chat, saveIndex: false);
+        ChatUpdated?.Invoke();
     }
 
     /// <summary>The queued message with this id, while it still waits here.</summary>
