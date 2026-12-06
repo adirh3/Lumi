@@ -235,8 +235,7 @@ public sealed partial class DiscoverViewModel
     /// <summary>
     /// Asks Copilot again for an added plugin's record when its page opens. A plugin from a local
     /// folder can be moved away or back while Discover stays loaded, and chats look for its folder
-    /// afresh each time, so only a fresh record says whether a new chat gets it. Chats and Customize
-    /// then reload plugins if that leaves what they loaded out of date, so What it adds catches up.
+    /// afresh each time, so only a fresh record says whether a new chat gets it.
     /// </summary>
     private async Task RecheckInstallationAsync(DiscoverCard card)
     {
@@ -266,7 +265,6 @@ public sealed partial class DiscoverViewModel
             ShowPluginParts(card);
         RefreshView();
         NotifyDetail();
-        ReloadPluginsIfOutOfDate();
     }
 
     [RelayCommand]

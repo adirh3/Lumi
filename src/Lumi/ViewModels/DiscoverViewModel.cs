@@ -931,8 +931,7 @@ public sealed partial class DiscoverViewModel : ObservableObject
 
     /// <summary>
     /// Turns the marketplaces' listings and the installed plugins into cards. Cards built before are
-    /// kept and updated, so their avatars and state survive a reload. Chats and Customize then reload
-    /// plugins if the plugin folders they loaded are out of date.
+    /// kept and updated, so their avatars and state survive a reload.
     /// </summary>
     internal void ApplyPlugins(IEnumerable<PluginListing> listings, IReadOnlyList<PluginInstallation> installed)
     {
@@ -962,27 +961,6 @@ public sealed partial class DiscoverViewModel : ObservableObject
             open.Installation = installed.FirstOrDefault(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == open.Key);
             NotifyDetail();
         }
-
-        ReloadPluginsIfOutOfDate();
-    }
-
-    /// <summary>
-    /// Has chats and Customize reload plugins when the plugin folders they loaded differ from the folders
-    /// of the plugins Copilot now has on, found with the lookup session setup uses: a plugin's folder was
-    /// moved away or back, or a plugin was added, turned on or off, or removed outside Lumi, perhaps before
-    /// Discover first opened. Nothing is compared while they are still loading plugins.
-    /// </summary>
-    private void ReloadPluginsIfOutOfDate()
-    {
-        if (_capabilities() is not { IsComplete: true } loaded)
-            return;
-
-        var roots = _installed
-            .Where(static plugin => plugin is { Enabled: true, Root: not null })
-            .Select(static plugin => plugin.Root!)
-            .ToHashSet(CapabilityQuery.DirectoryComparer);
-        if (!roots.SetEquals(loaded.SessionPluginRoots))
-            _plugins.NotifyChanged();
     }
 
     /// <summary>
