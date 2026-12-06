@@ -496,9 +496,17 @@ public partial class ChatViewModel
             _unsettledQueueChanges[chatId] = unsettled;
         else
             _unsettledQueueChanges.Remove(chatId);
-        // Whatever the reply did meanwhile, the queue carries on from here.
-        if (wakeDrain)
+        // Whatever the reply did meanwhile, the queue carries on from here. The drain sends only for the chat on screen and
+        // gives up on another chat's queue, as when a reply ends off screen, so a chat off screen whose reply still runs
+        // (the phone removing or editing one of its queued messages, say) is left for that reply's end.
+        if (wakeDrain
+            && (CurrentChat?.Id == chatId
+                || !IsChatRuntimeActive(chatId)
+                || _dataStore.Data.Chats.Find(chat => chat.Id == chatId) is not { } chat
+                || CanStartTurnOnReadySession(chat)))
+        {
             ScheduleQueuedBusySendDrain(chatId);
+        }
     }
 
     private void ReturnToQueue(Chat chat, ChatMessage message, int position)
@@ -547,9 +555,11 @@ public partial class ChatViewModel
             EndQueueChange(chat.Id);
         }
 
-        // The reply finished meanwhile, or the chat is paused: it goes first as it is, sent next or held.
+        // The reply finished meanwhile, or the chat is paused: it goes first as it is, sent next or held. So too when another
+        // chat is on screen now, which can't steer it: it waits first in line, as when the reply can't take it yet.
         if (!committed
             || chat.IsPaused
+            || CurrentChat?.Id != chat.Id
             || !IsChatRuntimeActive(chat.Id)
             || CanStartTurnOnReadySession(chat)
             || !_queuedBusySendPrompts.TryGetValue(chat.Id, out deferred)

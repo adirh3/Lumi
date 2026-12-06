@@ -5689,6 +5689,78 @@ public sealed partial class DeferredSendQueueTests
         }
     }
 
+    [Fact]
+    public async Task QueueChangesSavedWhileTheirChatIsOffScreen_LeaveTheRestQueued_WhileItsReplyRuns()
+    {
+        var directory = System.IO.Path.Combine(TestProfile.Root, "queue-off-screen", Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(directory);
+        var database = System.IO.Path.Combine(directory, "lumi.db");
+        using var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                var chat = new Chat { Title = "Queued" };
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = "the message Lumi is answering" });
+                using var store = new ChatStore(database);
+                using var host = DeferredSendHost.Create(chat, OpenQueueDataStore(store));
+                await host.DataStore.SaveChatAsync(chat);
+                await host.ViewModel.LoadChatAsync(chat);
+                host.MarkRuntimeBusy(turnInProgress: true);
+                foreach (var prompt in new[] { "first", "second", "third" })
+                {
+                    host.ViewModel.PromptText = prompt;
+                    await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+                }
+                await store.Writer.WhenAllSettled();
+                var elsewhere = new Chat { Title = "Elsewhere" };
+                host.DataStore.Data.Chats.Add(elsewhere);
+                async Task SettleAsync()
+                {
+                    for (var i = 0; i < 5; i++)
+                        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    await store.Writer.WhenAllSettled();
+                }
+
+                // The PC shows another chat when the phone removes a queued message, as its Remove and Edit do: the rest stay
+                // queued for the reply that is still running, rather than being given up on as Not delivered.
+                host.ViewModel.CurrentChat = elsewhere;
+                await SettleAsync();
+                Assert.True(await host.ViewModel.RemoveWaitingSendByIdAsync(chat, host.ViewModel.GetWaitingSends(chat.Id)[0].Id));
+                await SettleAsync();
+                Assert.Equal(["second", "third"], host.ViewModel.GetWaitingSends(chat.Id).Select(message => message.Content));
+                Assert.Equal(["second", "third"], ReadStoredQueue(database));
+
+                // Steer now on "second", and another chat is opened before its move is saved: it waits first in line, as when
+                // the reply can't take it yet, instead of leaving the queue.
+                host.ViewModel.CurrentChat = chat;
+                await SettleAsync();
+                var writer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Task steering;
+                try
+                {
+                    var busy = store.Writer.Enqueue(null, (_, _) => writer.Task.Wait());
+                    steering = host.ViewModel.QueuedSends[0].SteerNowCommand.ExecuteAsync(null);
+                    host.ViewModel.CurrentChat = elsewhere;
+                }
+                finally
+                {
+                    writer.TrySetResult();
+                }
+
+                await steering;
+                await SettleAsync();
+                Assert.Equal(["second"], host.QueuedPrompts(chat.Id));
+                Assert.Equal(["third"], host.ViewModel.GetWaitingSends(chat.Id).Select(message => message.Content));
+                Assert.DoesNotContain(chat.Messages, message => message.SteerDelivery == MessageSteerState.Failed);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            System.IO.Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static Task PersistChatRowsAsync(DataStore data, Chat chat)
         => (Task)typeof(DataStore)
             .GetMethod("PersistChatRowsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
