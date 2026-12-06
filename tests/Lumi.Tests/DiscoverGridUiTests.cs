@@ -157,7 +157,13 @@ public sealed class DiscoverGridUiTests
             using var rpc = new PluginCatalogRpc { Enabled = false };
             var vm = PluginDetail(fixture, rpc, null);
             var card = vm.OpenCard!;
-            card.Installation = card.Installation! with { Enabled = false };
+            card.Installation = card.Installation! with { Enabled = false, IsAvailable = false };
+
+            // Off and its folder missing are separate facts, shown together.
+            Assert.True(vm.IsDetailTurnedOff);
+            Assert.True(vm.IsDetailUnavailable);
+            Assert.True(vm.CanTurnOn);
+            Assert.False(vm.ShowsWhatItAdds);
 
             await vm.TurnOnCommand.ExecuteAsync(null);
 
@@ -244,7 +250,7 @@ public sealed class DiscoverGridUiTests
             using var fixture = new PluginCatalogFixture();
             var folder = Directory.CreateDirectory(Path.Combine(fixture.Root, "local-plugin")).FullName;
             var away = Path.Combine(fixture.Root, "moved-away");
-            using var rpc = new PluginCatalogRpc { RootPath = folder };
+            using var rpc = new PluginCatalogRpc { RootPath = folder, InstalledFrom = fixture.Root };
             fixture.WriteCatalog("0.3.0");
             // What chats loaded when they started, without this plugin's folder.
             var loaded = new CapabilitySnapshot(CapabilityQuery.Empty, [], isComplete: true);
@@ -264,7 +270,9 @@ public sealed class DiscoverGridUiTests
                 Assert.Equal(available, card.ShowsAddedChip);
                 Assert.Equal(available, vm.ShowsDetailAddedChip);
                 Assert.Equal(available, vm.ShowsWhatItAdds);
-                Assert.True(vm.CanRemove);
+                // A plugin Copilot runs from a folder is turned off, never removed, with or without its folder.
+                Assert.True(vm.CanTurnOff);
+                Assert.False(vm.CanRemove);
             }
 
             Directory.Move(folder, away);
@@ -276,6 +284,107 @@ public sealed class DiscoverGridUiTests
             Assert.DoesNotContain("refresh", rpc.Calls);
             // Browsing Discover never has chats reload their plugins; only plugin actions do.
             Assert.Equal(0, reloads);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PluginDetail_AFolderPluginOffersTurnOff_NotRemoveOrUpdate_AndTurningItOffLeavesItOff()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc
+            {
+                RootPath = Directory.CreateDirectory(Path.Combine(fixture.Root, "local-plugin")).FullName,
+                InstalledFrom = fixture.Root,
+            };
+            // A source whose version Discover can't read, as for any local folder.
+            var vm = PluginDetail(fixture, rpc, null);
+            var card = vm.OpenCard!;
+            // A copy Copilot installed: Remove uninstalls it, and Update installs the source's version.
+            Assert.True(vm.CanRemove);
+            Assert.True(vm.CanUpdate);
+            Assert.False(vm.CanTurnOff);
+
+            // A plugin Copilot runs from a folder added as a marketplace is only ever on or off.
+            card.Installation = card.Installation! with { IsFolderBacked = true, IsManaged = true };
+            Assert.False(vm.CanTurnOff);
+            card.Installation = card.Installation with { IsManaged = false };
+            Assert.True(vm.CanTurnOff);
+            Assert.False(vm.CanRemove);
+            Assert.False(vm.CanUpdate);
+            Assert.False(vm.IsUpdateUnknown);
+            Assert.False(vm.CanTurnOn);
+
+            await vm.TurnOffCommand.ExecuteAsync(null);
+
+            Assert.Equal(["disable private-plugin@private-plugin", "list"], rpc.Calls);
+            Assert.True(card.IsTurnedOff);
+            Assert.True(card.Installation!.IsFolderBacked);
+            Assert.True(vm.IsDetailTurnedOff);
+            Assert.False(vm.ShowsDetailAddedChip);
+            Assert.True(vm.CanTurnOn);
+            Assert.False(vm.CanTurnOff);
+            Assert.False(vm.CanRemove);
+            Assert.False(vm.CanUpdate);
+            Assert.False(vm.HasResult);
+            Assert.False(vm.HasActionError);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PluginDetail_WhenCopilotNoLongerListsAPluginAfterUpdate_ShowsItNotAdded_NotUpdated()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc();
+            var vm = PluginDetail(fixture, rpc, "0.3.1");
+            var card = vm.OpenCard!;
+            Assert.True(vm.CanUpdate);
+            rpc.Listed = false;
+
+            await vm.UpdateCommand.ExecuteAsync(null);
+
+            Assert.Equal(["update", "list"], rpc.Calls);
+            Assert.False(card.IsAdded);
+            Assert.False(vm.HasResult);
+            Assert.False(vm.HasActionError);
+            Assert.True(vm.CanAdd);
+            Assert.False(vm.CanUpdate);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PluginDetail_AfterAdd_SaysItIsReady_OnlyWhenCopilotFindsItsFolder(bool folderThere)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc
+            {
+                RootPath = folderThere ? Directory.CreateDirectory(Path.Combine(fixture.Root, "installed")).FullName : null,
+            };
+            var vm = PluginGallery(fixture, rpc);
+            var card = DiscoverCard.ForPlugin(Plugin("private-plugin", "Fixture") with { Marketplace = "private-plugin" }, _ => { });
+            vm.OpenCard = card;
+
+            await vm.AddCommand.ExecuteAsync(null);
+
+            Assert.Equal(["install private-plugin@private-plugin", "list"], rpc.Calls);
+            Assert.True(card.IsAdded);
+            Assert.Equal(folderThere ? Loc.Discover_PluginAdded : null, vm.ResultMessage);
+            Assert.Equal(folderThere, vm.ShowsDetailAddedChip);
+            Assert.Equal(!folderThere, vm.IsDetailUnavailable);
+            Assert.False(vm.HasActionError);
         }, CancellationToken.None);
     }
 

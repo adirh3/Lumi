@@ -42,7 +42,11 @@ public sealed record PluginListing(
 /// <param name="IsAvailable">
 /// Whether the folder Copilot reports for the plugin's content exists (<see cref="PluginInstallLocator.Root"/>,
 /// the lookup session setup uses), so chats can get it once it is on. Copilot keeps listing a plugin
-/// from a local folder, and turns it on, after that folder is gone.
+/// from a local folder, and turns it on, after that folder is gone. Separate from <paramref name="Enabled"/>.
+/// </param>
+/// <param name="IsFolderBacked">
+/// Copilot runs the plugin from a folder added as a marketplace (it reports that folder as
+/// <c>installedFrom</c>). Such a plugin is never copied or uninstalled: on or off is all that changes.
 /// </param>
 public sealed record PluginInstallation(
     string Name,
@@ -51,14 +55,16 @@ public sealed record PluginInstallation(
     bool Enabled,
     string? DirectSourceId,
     bool IsManaged,
-    bool IsAvailable = true)
+    bool IsAvailable = true,
+    bool IsFolderBacked = false)
 {
     public string Spec => string.IsNullOrEmpty(Marketplace) ? Name : $"{Name}@{Marketplace}";
 }
 
 public sealed record PluginInstallOutcome(PluginInstallation? Plugin, string? PostInstallMessage, string? Warning);
 
-public sealed record PluginUpdateOutcome(string? PreviousVersion, string? NewVersion);
+/// <param name="Plugin">Copilot's record of the plugin after the update, or null when it no longer lists it.</param>
+public sealed record PluginUpdateOutcome(string? PreviousVersion, string? NewVersion, PluginInstallation? Plugin);
 
 public sealed record MarketplaceRemoveOutcome(bool Removed, IReadOnlyList<string> DependentPlugins);
 
@@ -209,7 +215,8 @@ public sealed class PluginCatalogService
                 plugin.Enabled,
                 plugin.DirectSourceId,
                 plugin.Managed == true,
-                PluginInstallLocator.Root(plugin) is not null))
+                PluginInstallLocator.Root(plugin) is not null,
+                !string.IsNullOrEmpty(plugin.InstalledFrom)))
             .ToArray();
     }
 
@@ -222,11 +229,7 @@ public sealed class PluginCatalogService
         return new PluginInstallOutcome(installed, result?.PostInstallMessage, result?.DeprecationWarning);
     }
 
-    /// <summary>
-    /// Uninstalls a plugin and returns the runtime's record of it afterwards, or null once it's gone.
-    /// A plugin of a folder added as a marketplace runs from that folder, so it stays listed, turned off,
-    /// until the marketplace is removed.
-    /// </summary>
+    /// <summary>Uninstalls a plugin and returns the runtime's record of it afterwards, or null once it's gone.</summary>
     public async Task<PluginInstallation?> UninstallAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
         await Client.Rpc.Plugins.UninstallAsync(plugin.Spec, plugin.DirectSourceId, cancellationToken).ConfigureAwait(false);
@@ -238,7 +241,8 @@ public sealed class PluginCatalogService
     {
         var result = await Client.Rpc.Plugins.UpdateAsync(plugin.Spec, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
-        return new PluginUpdateOutcome(result?.PreviousVersion, result?.NewVersion);
+        var updated = await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+        return new PluginUpdateOutcome(result?.PreviousVersion, result?.NewVersion, updated);
     }
 
     /// <summary>
@@ -249,6 +253,17 @@ public sealed class PluginCatalogService
     public async Task<PluginInstallation?> EnableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
         await Client.Rpc.Plugins.EnableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
+        _pluginsChanged();
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Turns off a plugin Copilot runs from a folder added as a marketplace, which is all removing it would
+    /// do, and returns the runtime's record of it afterwards.
+    /// </summary>
+    public async Task<PluginInstallation?> DisableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    {
+        await Client.Rpc.Plugins.DisableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
         return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
     }

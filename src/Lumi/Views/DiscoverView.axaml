@@ -718,6 +718,12 @@
                     <TextBlock Text="{loc:Str Discover_OpenInServers}" />
                   </StackPanel>
                 </Button>
+                <Button x:Name="DiscoverTurnOffButton" AutomationProperties.Name="{loc:Str Discover_TurnOff}" Classes="subtle mg-button" Command="{Binding TurnOffCommand}" IsVisible="{Binding CanTurnOff}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <PathIcon Data="{StaticResource Icon.Pause}" />
+                    <TextBlock Text="{loc:Str Discover_TurnOff}" />
+                  </StackPanel>
+                </Button>
                 <Button x:Name="DiscoverRemoveButton" AutomationProperties.Name="{Binding RemoveButtonText}" Classes="subtle mg-button" Command="{Binding RequestRemoveCommand}" IsVisible="{Binding CanRemove}">
                   <StackPanel Orientation="Horizontal" Spacing="7">
                     <PathIcon Data="{StaticResource Icon.Trash}" />

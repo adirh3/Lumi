@@ -247,6 +247,7 @@ public sealed class NativeSkillProviderIntegrationTests
         var installed = await catalog.ListInstalledAsync(ct);
         var control = Assert.Single(installed, plugin => plugin.Name == "folder-control");
         Assert.True(control.IsAvailable);
+        Assert.True(control.IsFolderBacked);
         var missing = Assert.Single(installed, plugin => plugin.Name == "folder-missing");
         Assert.True(missing.Enabled);
         Assert.False(missing.IsAvailable);
@@ -287,10 +288,11 @@ public sealed class NativeSkillProviderIntegrationTests
             await session.DisposeAsync();
         }
 
-        // Removing it leaves its files, and Copilot lists it as off until its marketplace is removed.
-        var kept = await catalog.UninstallAsync(control, ct);
-        Assert.NotNull(kept);
-        Assert.False(kept.Enabled);
+        // Copilot runs it from its folder, so Discover turns it off instead of removing it, and its files stay.
+        var turnedOff = await catalog.DisableAsync(control, ct);
+        Assert.NotNull(turnedOff);
+        Assert.False(turnedOff.Enabled);
+        Assert.True(turnedOff.IsFolderBacked);
         Assert.True(File.Exists(Path.Combine(pluginRoot, "plugin.json")));
         Assert.Empty((await capabilities.LoadAsync(new CapabilityQuery([root]), ct)).SessionPluginRoots!);
     }
