@@ -51,6 +51,19 @@ public interface IPdfPreviewRenderer
     Task<IPdfPreviewDocument> OpenAsync(string path, CancellationToken cancellationToken);
 }
 
+/// <summary>Plays audio and video in the preview, where the host has a player.</summary>
+public interface IMediaPreviewPlayer
+{
+    /// <summary>The player knows this file's format, so the preview downloads it to play.</summary>
+    bool CanPlay(string fileName);
+
+    /// <summary>
+    /// A player for the downloaded file. It calls <paramref name="failed"/> at most once, on any thread,
+    /// when the file can't be played after all.
+    /// </summary>
+    Control Create(string path, string fileName, Action failed);
+}
+
 /// <summary>An open PDF. Rendering runs one page at a time, off the UI thread.</summary>
 public interface IPdfPreviewDocument : IDisposable
 {
@@ -357,6 +370,9 @@ public static class MobilePlatformServices
 
     /// <summary>A host that can render HTML supplies a sandboxed view of the downloaded file.</summary>
     public static Func<string, string, Control>? HtmlPreviewFactory { get; set; }
+
+    /// <summary>A host that can play audio and video in the preview; elsewhere they open in another app.</summary>
+    public static IMediaPreviewPlayer? MediaPreviewPlayer { get; set; }
 
     public static ITextSelectionPresenter TextSelectionPresenter { get; set; } =
         new DefaultTextSelectionPresenter();

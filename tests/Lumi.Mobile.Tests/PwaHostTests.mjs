@@ -656,7 +656,7 @@ function startup(failedModule, {
                 throw new Error(`HTTP 503 loading ${name}`);
             if (name.endsWith('/browserHost.js'))
                 return { configureBrowserRecovery(retryRuntime) { reload.addEventListener('click', retryRuntime); },
-                    configureNativeTextInputs() {}, configureViewportInsets() {},
+                    configureNativeTextInputs() {}, configureViewportInsets() {}, configureMediaPreviews() {},
                     recoverFromGraphicsLoss: options => recoveriesShown.push(options),
                     isRuntimeStopped: () => runtimeStopped, showRuntimeRecovery: () => runtimeStopped = true,
                     configureFilePickerCancellation() { lifecycle.push('picker-prepared'); } };

@@ -17,7 +17,10 @@ public enum FilePreviewKind
     Pdf,
     Html,
 
-    /// <summary>Nothing to draw here (Office documents, archives, media): it opens in another app.</summary>
+    /// <summary>Audio or video, played in the preview where the host has a player for it.</summary>
+    Media,
+
+    /// <summary>Nothing to draw here (Office documents, archives): it opens in another app.</summary>
     Unsupported
 }
 
@@ -52,10 +55,18 @@ public static class FilePreviewContent
         ".rtf", ".odt", ".ods", ".odp", ".pages", ".numbers", ".key", ".vsdx", ".one",
         ".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".cab", ".iso", ".dmg",
         ".exe", ".dll", ".msi", ".msix", ".appx", ".apk", ".aab", ".ipa", ".bin", ".so", ".dylib", ".pdb",
-        ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma",
-        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv",
         ".heic", ".heif", ".tif", ".tiff", ".psd", ".ai", ".eps", ".raw", ".ico", ".icns",
         ".ttf", ".otf", ".woff", ".woff2", ".sqlite", ".db", ".mdb", ".accdb", ".parquet", ".pkl"
+    };
+
+    /// <summary>
+    /// Audio and video. Where the host can't play one, it is unsupported and, like those formats, never
+    /// downloaded just to say so.
+    /// </summary>
+    private static readonly HashSet<string> MediaExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma",
+        ".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".wmv"
     };
 
     /// <summary>
@@ -107,6 +118,8 @@ public static class FilePreviewContent
             return FilePreviewKind.Text;
         if (CodeLanguages.ContainsKey(extension) || IsNamedCodeFile(fileName))
             return FilePreviewKind.Code;
+        if (MediaExtensions.Contains(extension))
+            return FilePreviewKind.Media;
         if (UnsupportedExtensions.Contains(extension))
             return FilePreviewKind.Unsupported;
         return FilePreviewKind.Unknown;

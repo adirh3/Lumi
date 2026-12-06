@@ -17,7 +17,7 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
         {
             ["Content-Security-Policy"] =
                 "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; " +
-                "form-action 'self'; connect-src 'self' blob:; img-src 'self' data: blob:; " +
+                "form-action 'self'; connect-src 'self' blob:; img-src 'self' data: blob:; media-src 'self' blob:; " +
                 "font-src 'self' data:; style-src 'self' 'unsafe-inline'; " +
                 "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; manifest-src 'self'",
             ["X-Content-Type-Options"] = "nosniff",

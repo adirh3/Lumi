@@ -1,6 +1,7 @@
 import {
     configureBrowserRecovery,
     configureFilePickerCancellation,
+    configureMediaPreviews,
     configureNativeTextInputs,
     configureViewportInsets,
     hasPendingNativeInput,
@@ -259,6 +260,7 @@ async function start() {
         notify(interop.SetNativeTextInputFocus),
         notify(interop.SetNativeCompletionEligibility),
         tryApplyAppUpdate);
+    configureMediaPreviews(notify(interop.MediaPreviewFailed));
 
     try {
         const exitCode = await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);

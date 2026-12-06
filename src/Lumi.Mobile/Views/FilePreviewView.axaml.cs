@@ -69,7 +69,7 @@ public partial class FilePreviewView : UserControl
         _initialized = true;
         AvaloniaXamlLoader.Load(this);
         this.FindControl<StrataImageViewport>("PreviewImage")!.NavigateRequested += (_, step) => StepImage(step);
-        this.FindControl<StackPanel>("PreviewActionsHost")!.SizeChanged += (_, _) => ApplyHtmlPreviewClearance();
+        this.FindControl<StackPanel>("PreviewActionsHost")!.SizeChanged += (_, _) => ApplyNativePreviewClearance();
         ApplyChrome();
     }
 
@@ -116,7 +116,9 @@ public partial class FilePreviewView : UserControl
         if (_preview is not null)
             _preview.PropertyChanged += OnPreviewPropertyChanged;
         this.FindControl<ContentControl>("PreviewHtml")!.Content = null;
+        this.FindControl<ContentControl>("PreviewMedia")!.Content = null;
         SyncHtmlPreview();
+        SyncMediaPreview();
         ResetScrollPositions();
     }
 
@@ -124,6 +126,8 @@ public partial class FilePreviewView : UserControl
     {
         if (e.PropertyName == nameof(FilePreviewViewModel.ShowHtml))
             SyncHtmlPreview();
+        if (e.PropertyName == nameof(FilePreviewViewModel.ShowMedia))
+            SyncMediaPreview();
 
         if (e.PropertyName != nameof(FilePreviewViewModel.ActionMessage)
             || sender is not FilePreviewViewModel { ActionMessage: { Length: > 0 } message } preview)
@@ -166,6 +170,29 @@ public partial class FilePreviewView : UserControl
         }
     }
 
+    private void SyncMediaPreview()
+    {
+        var host = this.FindControl<ContentControl>("PreviewMedia")!;
+        if (_preview is not { ShowMedia: true, LocalPath: { } path } preview
+            || MobilePlatformServices.MediaPreviewPlayer is not { } player)
+        {
+            host.Content = null;
+            return;
+        }
+        if (host.Content is not null)
+            return;
+
+        try
+        {
+            host.Content = player.Create(path, preview.FileName, () => Dispatcher.UIThread.Post(preview.MediaFailed));
+        }
+        catch (Exception ex)
+        {
+            preview.ErrorText = Strings.Get("FilePreviewFailed");
+            Trace.TraceWarning($"[Mobile] Media preview failed for {preview.FileName}: {ex}");
+        }
+    }
+
     private void ApplyChrome()
     {
         var insets = Insets;
@@ -178,7 +205,7 @@ public partial class FilePreviewView : UserControl
         this.FindControl<StackPanel>("PreviewActionsHost")!.Margin =
             new Thickness(12 + insets.Left, 0, 12 + insets.Right, 16 + insets.Bottom);
         // Native browser content sits above the canvas, so leave the complete action chrome clear.
-        ApplyHtmlPreviewClearance();
+        ApplyNativePreviewClearance();
         this.FindControl<StackPanel>("PreviewMarkdownContent")!.Margin =
             new Thickness(20 + insets.Left, 14, 20 + insets.Right, bottom);
         this.FindControl<StackPanel>("PreviewCodeContent")!.Margin =
@@ -191,14 +218,15 @@ public partial class FilePreviewView : UserControl
             new Thickness(16 + insets.Left, 16, 16 + insets.Right, bottom);
     }
 
-    private void ApplyHtmlPreviewClearance()
+    private void ApplyNativePreviewClearance()
     {
         var actions = this.FindControl<StackPanel>("PreviewActionsHost")!;
         var bottom = Math.Max(
             MinimumActionsClearance + Insets.Bottom,
             actions.Bounds.Height + actions.Margin.Bottom + 8);
-        this.FindControl<ContentControl>("PreviewHtml")!.Margin =
-            new Thickness(Insets.Left, 0, Insets.Right, bottom);
+        var margin = new Thickness(Insets.Left, 0, Insets.Right, bottom);
+        this.FindControl<ContentControl>("PreviewHtml")!.Margin = margin;
+        this.FindControl<ContentControl>("PreviewMedia")!.Margin = margin;
     }
 
     /// <summary>A different file starts at its top.</summary>
