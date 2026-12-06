@@ -399,6 +399,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             await _sharedEnvLock.WaitAsync();
             try
             {
+                ObjectDisposedException.ThrowIf(_isDisposed, this);
                 if (_tabOwner._environment is not null)
                 {
                     _environment = _tabOwner._environment;
@@ -414,6 +415,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                     _tabOwner._environment = _environment;
                 }
 
+                ObjectDisposedException.ThrowIf(_isDisposed, this);
                 var existingWindows = GetWebViewWindows(_parentHwnd);
                 _controllerCreationWindows = existingWindows;
                 controller = await _environment.CreateCoreWebView2ControllerAsync(_parentHwnd);
@@ -910,9 +912,8 @@ public sealed partial class BrowserService : IAsyncDisposable
             string result;
             try
             {
-                var json = await InvokeOnUiThreadAsync(() =>
-                    _webView!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parameters))
-                    .WaitAsync(TimeSpan.FromMilliseconds(timeoutMs));
+                var json = await CallPageAsync(view => view.CallDevToolsProtocolMethodAsync("Runtime.evaluate", parameters),
+                    timeoutMs, mutates: true);
                 using var doc = JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("exceptionDetails", out var error))
                 {
@@ -926,9 +927,9 @@ public sealed partial class BrowserService : IAsyncDisposable
                     return "JS Error: The page did not return a JavaScript result; the script was not retried.";
                 result = value.GetString()!;
             }
-            catch (TimeoutException)
+            catch (BrowserReplyInterruptedException ex)
             {
-                return $"JS Error: JavaScript exceeded {timeoutMs} ms; the script was not retried and may still finish. " +
+                return $"JS Error: {ex.Message} " +
                     "Hidden pages can pause requestAnimationFrame; use bounded setTimeout-based conditions instead.";
             }
             catch (Exception ex)
@@ -1005,7 +1006,7 @@ public sealed partial class BrowserService : IAsyncDisposable
     {
         await EnsureInitializedAsync();
         var dy = direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? -pixels : pixels;
-        await InvokeOnUiThreadAsync(() => _webView!.ExecuteScriptAsync($"window.scrollBy(0, {dy})"));
+        await CallPageAsync(view => view.ExecuteScriptAsync($"window.scrollBy(0, {dy})"), mutates: true);
         return $"Scrolled {direction} by {pixels}px";
     }
 
@@ -1051,6 +1052,8 @@ public sealed partial class BrowserService : IAsyncDisposable
     private async Task<string> ObservePageCoreAsync(bool diagnostics = false)
     {
         var readiness = await WaitForDocumentReadyAsync();
+        if (readiness.SkipObservation)
+            return readiness.ToDisplayText(diagnostics);
         var snapshotTimer = Stopwatch.StartNew();
         var snapshot = (await RunDomActionAsync("look")).ToDisplayText();
         var text = readiness.Succeeded ? snapshot :
@@ -1116,7 +1119,7 @@ public sealed partial class BrowserService : IAsyncDisposable
         var outcome = await ExecuteActionAsync(new(act, target, value));
         var result = $"Tab: {TabId}\n" + outcome.ToDisplayText(diagnostics);
         if (!outcome.Succeeded)
-            return result + (quiet ? "" : "\n\n" + await ObservePageCoreAsync(diagnostics));
+            return result + (quiet || outcome.SkipObservation ? "" : "\n\n" + await ObservePageCoreAsync(diagnostics));
 
         if (autoLook)
         {
@@ -1194,7 +1197,18 @@ public sealed partial class BrowserService : IAsyncDisposable
 
         await EnsureInitializedAsync();
         await WaitForActionLockAsync();
+        var deadline = Environment.TickCount64 + WebViewReplyTimeoutMs;
+        long? document = null;
         string? objectId = null;
+        Task<string> DevToolsAsync(string method, string parameters, bool mutates = false, int limitMs = WebViewReplyTimeoutMs) =>
+            CallPageAsync(view =>
+            {
+                document ??= _documentVersion;
+                if (document != _documentVersion)
+                    throw new InvalidOperationException("The upload's document changed. No further command was sent.");
+                return view.CallDevToolsProtocolMethodAsync(method, parameters);
+            }, Math.Min(limitMs, RemainingMs(deadline)), mutates);
+
         try
         {
             // 1. Resolve the file input by value first so we can detect ambiguity / capability issues
@@ -1204,10 +1218,9 @@ public sealed partial class BrowserService : IAsyncDisposable
             string metaJson;
             try
             {
-                metaJson = await InvokeOnUiThreadAsync(() =>
-                    _webView!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", metaParams));
+                metaJson = await DevToolsAsync("Runtime.evaluate", metaParams);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not BrowserReplyInterruptedException)
             {
                 return $"Error: could not evaluate page to find the file input — {ex.Message}";
             }
@@ -1257,10 +1270,9 @@ public sealed partial class BrowserService : IAsyncDisposable
             string elemJson;
             try
             {
-                elemJson = await InvokeOnUiThreadAsync(() =>
-                    _webView!.CallDevToolsProtocolMethodAsync("Runtime.evaluate", elemParams));
+                elemJson = await DevToolsAsync("Runtime.evaluate", elemParams);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not BrowserReplyInterruptedException)
             {
                 return $"Error: could not obtain a handle to the file input — {ex.Message}";
             }
@@ -1284,8 +1296,13 @@ public sealed partial class BrowserService : IAsyncDisposable
             var setParams = "{\"objectId\":" + JsonQuote(objectId) + ",\"files\":[" + filesJson + "]}";
             try
             {
-                await InvokeOnUiThreadAsync(() =>
-                    _webView!.CallDevToolsProtocolMethodAsync("DOM.setFileInputFiles", setParams));
+                await DevToolsAsync("DOM.setFileInputFiles", setParams, mutates: true);
+            }
+            catch (BrowserReplyInterruptedException)
+            {
+                // Do not release a handle that an unanswered attachment may still be using.
+                objectId = null;
+                throw;
             }
             catch (Exception ex)
             {
@@ -1299,8 +1316,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                 var fnParams = "{\"objectId\":" + JsonQuote(objectId) +
                     ",\"functionDeclaration\":" + JsonQuote("function(){return Array.from(this.files||[]).map(function(f){return f.name;}).join(', ');}") +
                     ",\"returnByValue\":true}";
-                var fnJson = await InvokeOnUiThreadAsync(() =>
-                    _webView!.CallDevToolsProtocolMethodAsync("Runtime.callFunctionOn", fnParams));
+                var fnJson = await DevToolsAsync("Runtime.callFunctionOn", fnParams);
                 using var doc = JsonDocument.Parse(fnJson);
                 if (doc.RootElement.TryGetProperty("result", out var r) &&
                     r.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String)
@@ -1310,27 +1326,31 @@ public sealed partial class BrowserService : IAsyncDisposable
                         attached = names!;
                 }
             }
-            catch
+            catch (BrowserReplyInterruptedException ex)
+            {
+                throw new BrowserReplyInterruptedException("File attachment is unconfirmed. Verify before submitting. " + ex.Message);
+            }
+            catch (Exception ex)
             {
                 // confirmation read-back is best-effort
+                Debug.WriteLine($"WebView2 upload read-back failed: {ex.Message}");
             }
 
             return $"Uploaded {paths.Count} file(s) to the file input: {attached}";
         }
         finally
         {
-            // Always release the DevTools remote object so repeated uploads don't leak handles.
-            if (!string.IsNullOrEmpty(objectId))
+            // Release the handle only on the original document and within the remaining budget.
+            if (objectId is not null && !_isDisposed && RemainingMs(deadline) > 0)
             {
                 try
                 {
                     var releaseParams = "{\"objectId\":" + JsonQuote(objectId) + "}";
-                    await InvokeOnUiThreadAsync(() =>
-                        _webView!.CallDevToolsProtocolMethodAsync("Runtime.releaseObject", releaseParams));
+                    await DevToolsAsync("Runtime.releaseObject", releaseParams, limitMs: 250);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // best-effort cleanup
+                    Debug.WriteLine($"WebView2 upload cleanup failed: {ex.Message}");
                 }
             }
             _actionLock.Release();
@@ -2026,9 +2046,9 @@ public sealed partial class BrowserService : IAsyncDisposable
             return;
         }
 
-        await _initLock.WaitAsync().ConfigureAwait(false);
-        await _actionLock.WaitAsync().ConfigureAwait(false);
-        try
+        _tabClosed.Cancel();
+        // Native disposal is UI-affine, but need not wait for an unanswered WebView2 call.
+        var cleanup = InvokeOnUiThreadAsync(() =>
         {
             lock (_parentHwndSync)
             {
@@ -2036,21 +2056,14 @@ public sealed partial class BrowserService : IAsyncDisposable
                 _pendingParentHwnd = IntPtr.Zero;
             }
 
-            if (_controller is not null || _webView is not null)
-                await InvokeOnUiThreadAsync(DisposeNativeBrowserOnUiThread).ConfigureAwait(false);
-            else
-            {
-                _environment = null;
-                _initialized = false;
-                _webViewHwnd = IntPtr.Zero;
-            }
-        }
-        finally
+            DisposeNativeBrowserOnUiThread();
+        });
+        try { await cleanup.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false); }
+        catch (TimeoutException)
         {
-            _actionLock.Release();
-            _initLock.Release();
-            // Do not dispose these semaphores: late browser/tool calls may already be
-            // waiting and need to observe _isDisposed cleanly instead of racing disposal.
+            Debug.WriteLine($"Native cleanup is still queued for closed browser tab {TabId}.");
+            _ = cleanup.ContinueWith(task => Debug.WriteLine(task.Exception),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
         }
     }
 }

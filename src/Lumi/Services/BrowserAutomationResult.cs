@@ -7,8 +7,11 @@ using System.Threading.Tasks;
 
 namespace Lumi.Services;
 
+internal sealed class BrowserReplyInterruptedException(string message) : Exception(message);
+
 internal readonly record struct BrowserActionResult(
-    bool Succeeded, string Message, bool Pending = false, long TargetWaitMs = 0, long ElapsedMs = 0)
+    bool Succeeded, string Message, bool Pending = false, long TargetWaitMs = 0, long ElapsedMs = 0,
+    bool SkipObservation = false)
 {
     internal static BrowserActionResult Success(string message) => new(true, message);
     internal static BrowserActionResult Failure(string message) => new(false, message);
@@ -60,10 +63,12 @@ internal readonly record struct BrowserActionResult(
         return Success(message);
     }
 
-    internal static BrowserActionResult FromException(Exception exception) =>
-        Failure(exception is TimeoutException
-            ? "The browser operation timed out; any executed action was not retried."
-            : $"The browser operation failed ({exception.GetType().Name}); any executed action was not retried.");
+    internal static BrowserActionResult FromException(Exception exception) => exception switch
+    {
+        BrowserReplyInterruptedException => new(false, exception.Message, SkipObservation: true),
+        TimeoutException => Failure("The browser operation timed out; any executed action was not retried."),
+        _ => Failure($"The browser operation failed ({exception.GetType().Name}); any executed action was not retried.")
+    };
 }
 
 internal sealed record BrowserAutomationStep(string Action, string? Target, string? Value);
@@ -108,14 +113,14 @@ internal static class BrowserAutomationBatch
         var completed = new List<string>();
         var timer = Stopwatch.StartNew();
         long targetWaitMs = 0;
-        async Task<string> FinishAsync(string summary)
+        async Task<string> FinishAsync(string summary, bool skipObservation = false)
         {
             var actionMs = timer.ElapsedMilliseconds;
             var observationTimer = Stopwatch.StartNew();
-            var snapshot = await ObserveSafelyAsync(observe);
+            var snapshot = skipObservation ? "" : "\n\n" + await ObserveSafelyAsync(observe);
             return summary + (diagnostics
                 ? $"\nTiming: target-ready={targetWaitMs} ms; actions={Math.Max(0, actionMs - targetWaitMs)} ms; observation={observationTimer.ElapsedMilliseconds} ms."
-                : "") + "\n\n" + snapshot;
+                : "") + snapshot;
         }
 
         for (var i = 0; i < steps.Count; i++)
@@ -140,7 +145,8 @@ internal static class BrowserAutomationBatch
                 return await FinishAsync($"Error: step {i + 1} failed: {result.Message}\n" +
                     $"Completed {completed.Count} of {steps.Count} steps:\n" +
                     (completed.Count == 0 ? "(none)" : string.Join("\n", completed)) +
-                    "\nUnexecuted steps: " + (i + 1 == steps.Count ? "(none)" : string.Join(", ", remaining)));
+                    "\nUnexecuted steps: " + (i + 1 == steps.Count ? "(none)" : string.Join(", ", remaining)),
+                    result.SkipObservation);
             }
             completed.Add($"{i + 1}. {step.Action}: {result.Message}");
         }

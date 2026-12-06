@@ -438,6 +438,130 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     }
 
     [SkippableFact]
+    public async Task UnansweredPageCommandsReleaseTheTabAndExpiredDispatchesDoNotRun()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException) { Skip.If(true, "WebView2 runtime is not installed."); }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        try
+        {
+            await session.RunAsync(async () =>
+            {
+                var window = new Window { Title = "Lumi isolated browser timeout test", Width = 800, Height = 600 };
+                window.Show();
+                try
+                {
+                    await using var browser = new BrowserService(root);
+                    browser.SetBounds(0, 0, 780, 560);
+                    browser.SetControllerVisible(true);
+                    await browser.InitializeAsync(window.TryGetPlatformHandle()!.Handle);
+                    var first = browser.ActiveTabId;
+                    var view = browser.WebView!;
+                    var environment = view.Environment;
+                    var held = new TaskCompletionSource<CoreWebView2Deferral>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    const string url = "https://lumi-fixture.invalid/";
+                    view.AddWebResourceRequestedFilter(url + "*", CoreWebView2WebResourceContext.All,
+                        CoreWebView2WebResourceRequestSourceKinds.All);
+                    view.WebResourceRequested += (_, request) =>
+                    {
+                        if (request.Request.Uri == url)
+                        {
+                            const string html = """
+                                <button id="count" onclick="window.clicks++">Count</button>
+                                <button id="hang" onclick="const xhr=new XMLHttpRequest(); xhr.open('GET','/hold',false); xhr.send()">Hang</button>
+                                <script>window.clicks=0;</script>
+                                """;
+                            request.Response = environment.CreateWebResourceResponse(
+                                new MemoryStream(System.Text.Encoding.UTF8.GetBytes(html)), 200, "OK", "Content-Type: text/html");
+                        }
+                        else
+                        {
+                            request.Response = environment.CreateWebResourceResponse(null, 204, "No Content", "");
+                            if (request.Request.Uri == url + "hold")
+                                held.SetResult(request.GetDeferral());
+                        }
+                    };
+                    Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(url));
+
+                    string expired;
+                    using (var releaseUi = new ManualResetEventSlim())
+                    {
+                        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        var queued = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                                return await browser.EvaluateAsync("document.querySelector('#count').click();", 200)
+                                    .WaitAsync(TimeSpan.FromSeconds(2));
+                            }
+                            finally { releaseUi.Set(); }
+                        });
+                        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                        {
+                            entered.SetResult();
+                            releaseUi.Wait(TimeSpan.FromSeconds(4));
+                        });
+                        expired = await queued;
+                    }
+                    Assert.Equal("0", await browser.EvaluateAsync("return window.clicks;"));
+                    Assert.Contains("No page command was sent", expired);
+
+                    var missing = await browser.DoAsync("steps", value: """
+                        [{"action":"wait","target":"#missing","value":"0"},{"action":"click","target":"#count"}]
+                        """);
+                    Assert.Contains("Unexecuted steps: 2 (click)", missing);
+                    Assert.Contains("Page:", missing);
+
+                    var clock = Stopwatch.StartNew();
+                    var call = browser.DoAsync("steps", value: """
+                        [{"action":"click","target":"#count"},{"action":"click","target":"#hang"},{"action":"click","target":"#count"}]
+                        """);
+                    using (await held.Task.WaitAsync(TimeSpan.FromSeconds(4)))
+                    {
+                        var result = await call.WaitAsync(TimeSpan.FromSeconds(12));
+                        Assert.InRange(clock.ElapsedMilliseconds, 9000, 12500);
+                        Assert.Contains("outcome is unknown", result);
+                        Assert.Contains("Completed 1 of 3 steps", result);
+                        Assert.Contains("Unexecuted steps: 3 (click)", result);
+                        Assert.DoesNotContain("Page:", result);
+                    }
+                    Assert.Equal("1", await browser.EvaluateAsync("return window.clicks;").WaitAsync(TimeSpan.FromSeconds(3)));
+
+                    held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var hanging = browser.DoAsync("click", "#hang quiet");
+                    using (await held.Task.WaitAsync(TimeSpan.FromSeconds(4)))
+                    {
+                        var creation = (SemaphoreSlim)typeof(BrowserService)
+                            .GetField("_sharedEnvLock", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+                        Assert.True(await creation.WaitAsync(TimeSpan.FromSeconds(4)));
+                        try
+                        {
+                            var closed = await browser.ManageTabsAsync("close", first).WaitAsync(TimeSpan.FromSeconds(4));
+                            Assert.DoesNotContain(first, closed);
+                            Assert.False(browser.HasController);
+                            var result = await hanging.WaitAsync(TimeSpan.FromSeconds(2));
+                            Assert.Contains("tab closed", result);
+                            Assert.Contains("outcome is unknown", result);
+                        }
+                        finally { creation.Release(); }
+                    }
+                    Assert.NotEqual(first, browser.ActiveTabId);
+                    Assert.Equal("replacement", await browser.EvaluateAsync("return 'replacement';").WaitAsync(TimeSpan.FromSeconds(5)));
+                }
+                finally { window.Close(); }
+            }, timeout.Token);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [SkippableFact]
     public async Task TextCutInsideAnEmojiDoesNotHangBrowserCalls()
     {
         Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
@@ -1152,7 +1276,14 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         Assert.Equal("1", await EvaluateString(browser, "String(window.uploadInputs)"));
         Assert.Equal("1", await EvaluateString(browser, "String(window.uploadChanges)"));
         Assert.True(uploadTimer.ElapsedMilliseconds < 1500, "Unrelated telemetry delayed an otherwise-ready upload.");
-        await browser.EvaluateAsync("document.getElementById('upload-telemetry').remove()");
+
+        var confirmation = Path.Combine(root, "upload-confirmation.html");
+        await File.WriteAllTextAsync(confirmation, "<title>Upload accepted</title>");
+        var confirmationUrl = new Uri(confirmation).AbsoluteUri;
+        await browser.EvaluateAsync(
+            $"document.querySelector('#fixture-files').onchange = () => location.href = {JsonSerializer.Serialize(confirmationUrl)};");
+        Assert.StartsWith("Uploaded 1 file(s)", await browser.UploadFileAsync("#fixture-files", first));
+        await UntilAsync(() => browser.CurrentUrl == confirmationUrl);
     }
 
     private async Task VerifyNavigationAndQueuedValidation(BrowserService browser, string url, string root)
@@ -1518,7 +1649,7 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         Assert.NotEqual(first, blank.Id);
         Assert.Equal("about:blank", blank.Url);
         Assert.True(blank.IsActive);
-        Assert.True(browser.HasController);
+        await UntilAsync(() => browser.HasController);
     }
 
     private static string Reference(string result, string marker)

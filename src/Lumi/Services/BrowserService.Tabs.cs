@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using Lumi.Localization;
 using Microsoft.Web.WebView2.Core;
 #endif
 
@@ -198,7 +199,7 @@ public sealed partial class BrowserService
                     break;
                 case "close":
                     await owner.CloseTabAsync(requestedTab!);
-                    await owner.CaptureActiveTab().EnsureInitializedAsync();
+                    _ = owner.InitializeActiveTabAfterCloseAsync();
                     break;
                 default:
                     return "Error: Unsupported tab action. Use list, new, switch, or close.";
@@ -209,6 +210,20 @@ public sealed partial class BrowserService
 
     private string FormatTabs() => string.Join("\n", Tabs.Select(t =>
         $"{(t.IsActive ? "*" : " ")} {t.Id} | {(string.IsNullOrWhiteSpace(t.Title) ? "New tab" : t.Title)} | {t.Url}"));
+
+    private async Task InitializeActiveTabAfterCloseAsync()
+    {
+        var next = _activeTab;
+        if (next is null || next._initialized)
+            return;
+        try { await next.EnsureInitializedAsync(); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Browser tab initialization after close failed: {ex}");
+            if (!_isDisposed && ReferenceEquals(next, _activeTab))
+                BrowserError?.Invoke(Loc.Get("Browser_InitializationFailed", ex.Message));
+        }
+    }
 
     public async Task<BrowserScreenshot> CaptureScreenshotAsync(string? tabId = null)
     {
@@ -326,7 +341,7 @@ public sealed partial class BrowserService
         try
         {
             await _tabOwner.CloseTabAsync(this);
-            await _tabOwner.CaptureActiveTab().EnsureInitializedAsync();
+            _ = _tabOwner.InitializeActiveTabAfterCloseAsync();
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
         {

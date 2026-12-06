@@ -248,7 +248,16 @@ Windows; the engines keep independent initialization, tab, and disposal code.
 The same browser tools provide navigation, safe element targeting, forms, JavaScript,
 uploads, tabs, and actual page screenshots on all three platforms.
 Windows also provides browser phase-timing diagnostics and JavaScript promise
-awaiting with a bounded timeout. Each Windows tab retains its own native window
+awaiting with a bounded timeout. Windows also bounds individual WebView2 script
+replies (10 seconds by default), including the wait to dispatch them on the UI
+thread. The timeout does not include time spent in the tab's operation queue or
+initialization. Expired dispatches are dropped; a command already sent may still
+finish and is not retried. A reply timeout stops a batch without another snapshot.
+If a tab stays unresponsive, close it and open a new one. Close does not wait
+for page replies or replacement initialization; a blocked host UI thread can
+still delay native cleanup.
+
+Each Windows tab retains its own native window
 and rounded clipping region, including after resizing or moving its chat to another window.
 Native browser tools keep synchronous JavaScript
 and do not expose those Windows-only options.
