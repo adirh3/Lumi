@@ -266,17 +266,14 @@ public sealed class ChatViewModelAgentRoutingTests
     }
 
     [Fact]
-    public async Task EnsureSession_DropsStaleGithubSession_WhenByokSelectedAfterRestart()
+    public async Task EnsureSession_ResumeOnlyPreservesGithubSession_WhenByokSelectedAfterRestart()
     {
-        // Reproduces the real-world bug: a chat was originally created on GitHub's default
-        // backend (claude-haiku-4.5), so SessionProviderSignature is null. After the user
-        // selects a BYOK model and restarts the app, the in-memory signature caches are empty.
-        // EnsureSessionAsync must detect that the persisted session belongs to a different
-        // backend (null signature) than the current BYOK selection (non-null signature) and
-        // drop the stale CopilotSessionId so a fresh BYOK session is created.
+        // After restart, the persisted signature identifies the original GitHub backend.
+        // A resume-only request cannot use that session with BYOK or detach it to create a replacement.
+        const string originalSessionId = "github-session-id";
         var currentChat = CreateChatWithMessage("BYOK chat");
         currentChat.LastModelUsed = "byok:glm51";
-        currentChat.CopilotSessionId = "github-session-id";
+        currentChat.CopilotSessionId = originalSessionId;
         currentChat.SessionProviderSignature = null; // was created on GitHub's backend
         var endpoint = new ByokEndpoint
         {
@@ -308,12 +305,11 @@ public sealed class ChatViewModelAgentRoutingTests
         harness.ViewModel.CurrentChat = currentChat;
         harness.ViewModel.SelectedModel = "byok:glm51";
 
-        Assert.NotNull(currentChat.CopilotSessionId);
         var resumed = await harness.ViewModel.EnsureSessionAsync(
             currentChat, CancellationToken.None, allowCreateFallback: false);
 
         Assert.False(resumed);
-        Assert.Null(currentChat.CopilotSessionId);
+        Assert.Equal(originalSessionId, currentChat.CopilotSessionId);
         Assert.Null(currentChat.SessionProviderSignature);
     }
 
