@@ -1305,9 +1305,9 @@ public partial class ChatDetailView : UserControl
 
     /// <summary>
     /// Takes a photo with the phone's camera and attaches it as a picked file is: read within the upload
-    /// limit, uploaded at once, then removed from the phone. Backing out of the camera attaches nothing
-    /// and says nothing. Like <see cref="OnPickAttachment"/>, an <c>async void</c> handler that reports
-    /// any failure instead of letting it escape.
+    /// limit, uploaded at once, then let go on the phone. Backing out of the camera attaches nothing and
+    /// says nothing. Like <see cref="OnPickAttachment"/>, an <c>async void</c> handler that reports any
+    /// failure instead of letting it escape.
     /// </summary>
     private async void OnTakePhoto()
     {
@@ -1316,19 +1316,12 @@ public partial class ChatDetailView : UserControl
 
         shell.Chat.IsPickingAttachment = true;
         ReleaseComposerFocus();
-        CapturedPhoto? photo = null;
         try
         {
-            photo = await MobilePlatformServices.PhotoCapture.TakePhotoAsync();
+            // A browser opens its camera only within the tap, so nothing is awaited before this call.
+            using var photo = await MobilePlatformServices.PhotoCapture.TakePhotoAsync();
             if (photo is not null)
-            {
-                var path = photo.Path;
-                await AttachBoundedAsync(
-                    shell,
-                    photo.FileName,
-                    new FileInfo(path).Length,
-                    () => Task.FromResult<Stream>(File.OpenRead(path)));
-            }
+                await AttachBoundedAsync(shell, photo.FileName, photo.Size, photo.OpenReadAsync);
         }
         catch (Exception ex)
         {
@@ -1339,8 +1332,6 @@ public partial class ChatDetailView : UserControl
         }
         finally
         {
-            if (photo is not null)
-                TryDeleteCapturedPhoto(photo.Path);
             shell.Chat.IsPickingAttachment = false;
         }
     }
@@ -1380,19 +1371,6 @@ public partial class ChatDetailView : UserControl
         await shell.Chat.AttachFileAsync(
             fileName,
             buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
-    }
-
-    /// <summary>The camera's copy has been uploaded (or refused); the phone keeps nothing of it.</summary>
-    private static void TryDeleteCapturedPhoto(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Trace.TraceWarning($"[Mobile] Could not remove the captured photo: {ex.Message}");
-        }
     }
 
     /// <summary>Best-effort size probe; a provider that cannot answer returns 0 so the read proceeds.</summary>

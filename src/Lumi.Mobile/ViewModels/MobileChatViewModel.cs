@@ -419,7 +419,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public event Action? AttachmentPickRequested;
 
-    /// <summary>The phone can take a photo for the next message: the Android app, on a phone with a camera.</summary>
+    /// <summary>
+    /// The phone can take a photo for the next message: the Android app on a phone with a camera, or the web
+    /// app in a mobile browser.
+    /// </summary>
     public bool CanTakePhoto => Services.MobilePlatformServices.PhotoCapture.IsAvailable;
 
     /// <summary>

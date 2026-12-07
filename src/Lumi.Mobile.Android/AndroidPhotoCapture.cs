@@ -11,7 +11,7 @@ namespace Lumi.Mobile.Android;
 /// <summary>
 /// Takes a photo with the phone's own camera app (<c>ACTION_IMAGE_CAPTURE</c>), so Lumi asks for no camera
 /// permission: the camera writes the full-size picture into Lumi's cache through the app's FileProvider,
-/// and the shared app uploads it as it uploads a picked file.
+/// the shared app uploads it as it uploads a picked file, and the cache copy goes once the photo is let go.
 /// </summary>
 internal sealed class AndroidPhotoCapture(Context context) : IPhotoCapture
 {
@@ -70,7 +70,11 @@ internal sealed class AndroidPhotoCapture(Context context) : IPhotoCapture
             throw new IOException("The camera closed without saving a photo.");
         }
 
-        return new CapturedPhoto(path, fileName);
+        return new CapturedPhoto(
+            fileName,
+            new FileInfo(path).Length,
+            () => Task.FromResult<Stream>(File.OpenRead(path)),
+            () => TryDelete(path));
     }
 
     /// <summary>

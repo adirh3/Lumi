@@ -2411,11 +2411,15 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                     Pump(window);
                 }
 
-                // The camera app saves the full-size JPEG in the app's cache and returns.
+                // The camera hands back a full-size JPEG the platform holds until it is let go.
                 byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9];
                 var shot = Path.Combine(Path.GetTempPath(), $"lumi-camera-{Guid.NewGuid():N}.jpg");
                 await File.WriteAllBytesAsync(shot, jpeg);
-                camera.Next = () => Task.FromResult<CapturedPhoto?>(new CapturedPhoto(shot, "IMG_20261207_175238.jpg"));
+                camera.Next = () => Task.FromResult<CapturedPhoto?>(new CapturedPhoto(
+                    "IMG_20261207_175238.jpg",
+                    jpeg.Length,
+                    () => Task.FromResult<Stream>(File.OpenRead(shot)),
+                    () => File.Delete(shot)));
 
                 Tap(window, Required<Button>(view, "ComposerAttachButton"));
                 await Task.Delay(320);

@@ -1101,7 +1101,8 @@ talks on (your default model until you choose one) and turns it off: its follow-
 conversation waits for when you turn it back on. A paired phone shows the same chat as bubbles, pictures included, first among
 your pinned chats; tap its name there to see its card — its face, how it's doing and its manner — or to stop what
 it is doing. Editing one of your messages from the phone changes it in place, as on the PC. Its **+** attaches
-files straight away, or, in the Android app on a phone with a camera, offers **Files and photos** and **Take photo**.
+files straight away, or, on a phone that can take a photo (the Android app or a mobile browser), offers
+**Files and photos** and **Take photo**.
 
 ### Desktop motion
 
@@ -1376,11 +1377,13 @@ agent and skills as quiet chips above the message, each with a small tile in its
 new and started chats alike. Connectors are tools the chat may use rather than what a message
 carries, so, as the desktop keeps them behind its Connectors button, the phone keeps them behind
 **+**. A chip opens its picker. **+** opens a sheet with files and photos and one row each for the
-agent, project, skills and connectors, saying what is chosen now. In the Android app, on a phone with a
-camera, the sheet also offers **Take photo**: it opens the phone's own camera, and the photo you keep is
-attached as a picked one is (named like `IMG_20261207_175238.jpg`), with nothing left behind on the phone.
-Backing out of the camera attaches nothing. Lumi asks for no camera permission, since the camera app takes
-the shot. An agent or project is one
+agent, project, skills and connectors, saying what is chosen now. On a phone or tablet, in the Android
+app or the web app, the sheet also offers **Take photo**: it opens the phone's own camera, and the photo
+you keep is attached as a picked one is (named like `IMG_20261207_175238.jpg`), with nothing left behind
+on the phone. Backing out of the camera attaches nothing. Lumi itself asks for no camera access, since the
+camera app takes the shot; a browser may ask once for its own camera permission. The web app offers it
+where the mobile browser can open its camera for a file (Chrome, Samsung Internet and Firefox on Android,
+Safari on iPhone and iPad); desktop browsers keep **Files and photos** only. An agent or project is one
 choice that closes its picker; skills and connectors switch on and off in place. The pickers list
 what the PC has (connectors that are on), and keep a skill or connector the chat already uses even
 when the PC no longer lists it, so it can be taken off. Every change reaches the PC as the

@@ -5,16 +5,20 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../../src/Lumi.Mobile.Browser/wwwroot/browserHost.js', import.meta.url), 'utf8');
 
-function host({ canShare = true, shareError, canPlay = () => 'maybe' } = {}) {
+function host({ canShare = true, shareError, canPlay = () => 'maybe', capture = true } = {}) {
     const blobs = new Map();
     const revoked = [];
     const clicked = [];
     const shared = [];
     const timers = [];
     const calls = [];
+    const body = {
+        children: [],
+        appendChild(child) { this.children.push(child); child.parentNode = this; return child; }
+    };
     const document = {
         documentElement: { appendChild() {} },
-        body: { appendChild() {} },
+        body,
         addEventListener() {},
         createElement(tag) {
             const element = {
@@ -22,9 +26,15 @@ function host({ canShare = true, shareError, canPlay = () => 'maybe' } = {}) {
                 isConnected: true,
                 contentWindow: { postMessage(data, origin) { this.message = { data, origin }; } },
                 addEventListener(name, callback, options) { this[name] = callback; this[`${name}Options`] = options; },
+                removeEventListener(name, callback) {
+                    if (this[name] === callback)
+                        delete this[name];
+                },
                 setAttribute(name, value) { this.attributes[name] = value; },
                 appendChild(child) { this.children.push(child); child.parentNode = this; return child; },
-                click() { clicked.push({ href: this.href, download: this.download }); },
+                click() {
+                    clicked.push({ tag, href: this.href, download: this.download, attached: body.children.includes(this) });
+                },
                 remove() {
                     calls.push(`${tag}.remove`);
                     this.parentNode?.children.splice(this.parentNode.children.indexOf(this), 1);
@@ -41,8 +51,12 @@ function host({ canShare = true, shareError, canPlay = () => 'maybe' } = {}) {
             return element;
         }
     };
+    // Only mobile browsers define the property that reflects a file input's `capture`.
+    const HTMLInputElement = capture
+        ? class { get capture() { return ''; } }
+        : class {};
     const context = vm.createContext({
-        document, Blob, File, Uint8Array,
+        document, Blob, File, Uint8Array, HTMLInputElement,
         URL: {
             createObjectURL(blob) {
                 const url = `blob:lumi/${blobs.size}`;
@@ -62,7 +76,7 @@ function host({ canShare = true, shareError, canPlay = () => 'maybe' } = {}) {
         fetch() { throw new Error('Local file actions must not fetch after the tap.'); }
     });
     vm.runInContext(source.replace(/^export /gm, ''), context);
-    return { context, blobs, revoked, clicked, shared, timers, calls };
+    return { context, document, blobs, revoked, clicked, shared, timers, calls };
 }
 
 const playerOf = preview => preview.children[0].children[0];
@@ -289,4 +303,82 @@ test('cancelling the share sheet is distinct from a failed handoff', async () =>
         const h = host({ shareError: { name } });
         assert.equal(await h.context.shareBytes(bytes, 'report.html'), result);
     }
+});
+
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0xff, 0xd9]);
+
+test('Take photo is offered only where the browser hands a file input to the camera', () => {
+    assert.equal(host({ capture: true }).context.canTakePhoto(), true);
+    assert.equal(host({ capture: false }).context.canTakePhoto(), false, 'a desktop browser would only show a file picker');
+});
+
+test('the camera opens within the tap, and its photo comes back with its bytes, named as a phone names it', async () => {
+    const h = host();
+    const photo = h.context.takePhoto();
+    assert.equal(h.clicked.length, 1, 'no await may come before the click and consume the user activation');
+    const [input] = h.document.body.children;
+    assert.equal(input.tagName, 'input');
+    assert.equal(input.type, 'file');
+    assert.equal(input.accept, 'image/*');
+    assert.equal(input.attributes.capture, 'environment', 'the rear camera, not a file picker');
+    assert.equal(h.clicked[0].attached, true, 'iOS Safari reports a choice only for an attached input');
+    assert.equal(input.style.position, 'fixed', 'kept off-screen rather than hidden');
+
+    input.files = [new File([jpeg], 'image.jpg', { type: 'image/jpeg', lastModified: 1 })];
+    input.change();
+    const file = await photo;
+    assert.match(file.name, /^IMG_\d{8}_\d{6}\.jpg$/);
+    assert.equal(file.type, 'image/jpeg');
+    assert.deepEqual(new Uint8Array(await file.arrayBuffer()), jpeg);
+    assert.equal(input.removed, true);
+    assert.equal(input.change, undefined);
+    assert.equal(input.cancel, undefined);
+    assert.equal(h.document.body.children.length, 0);
+
+    // A browser that names its shot by a bare number or not at all still gets the photo's own extension.
+    const numbered = host();
+    const unnamed = numbered.context.takePhoto();
+    numbered.document.body.children[0].files = [new File([jpeg], 'blob', { type: 'image/heic' })];
+    numbered.document.body.children[0].change();
+    assert.match((await unnamed).name, /^IMG_\d{8}_\d{6}\.heic$/);
+});
+
+test('backing out of the camera attaches nothing and leaves nothing behind', async () => {
+    const h = host();
+    const photo = h.context.takePhoto();
+    const [input] = h.document.body.children;
+    input.cancel();
+    assert.equal(await photo, null);
+    assert.equal(input.removed, true);
+    assert.equal(input.change, undefined);
+
+    // A change without a file is no photo either.
+    const empty = host();
+    const nothing = empty.context.takePhoto();
+    empty.document.body.children[0].files = [];
+    empty.document.body.children[0].change();
+    assert.equal(await nothing, null);
+    assert.equal(empty.document.body.children.length, 0);
+});
+
+test('a photo is read a slice at a time straight into managed memory, and each slice is released', async () => {
+    const h = host();
+    const view = length => ({
+        length, bytes: new Uint8Array(length), disposed: false,
+        set(source, offset = 0) { this.bytes.set(source, offset); },
+        dispose() { this.disposed = true; }
+    });
+    const file = new File([jpeg], 'IMG_20261207_175238.jpg', { type: 'image/jpeg' });
+    const middle = view(4);
+    assert.equal(await h.context.readFileInto(file, 2, middle), 4);
+    assert.deepEqual(middle.bytes, jpeg.slice(2, 6));
+    assert.equal(middle.disposed, true);
+    const tail = view(16);
+    assert.equal(await h.context.readFileInto(file, 8, tail), jpeg.length - 8, 'the last slice is only what is left');
+    assert.deepEqual(tail.bytes.slice(0, 4), jpeg.slice(8));
+
+    const failed = view(4);
+    const gone = { slice: () => ({ arrayBuffer: () => Promise.reject(new Error('The file is no longer readable.')) }) };
+    await assert.rejects(h.context.readFileInto(gone, 0, failed), /no longer readable/);
+    assert.equal(failed.disposed, true, 'managed memory is released even when the read fails');
 });

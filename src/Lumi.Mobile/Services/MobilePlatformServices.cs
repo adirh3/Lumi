@@ -106,12 +106,28 @@ public interface ITextShareService
     bool TryShare(string text, string? subject);
 }
 
-/// <summary>A photo the camera just took, in the app's own storage until it is uploaded.</summary>
-public sealed record CapturedPhoto(string Path, string FileName);
+/// <summary>
+/// A photo the camera just took, held by the platform until it is uploaded: the Android app keeps it in its
+/// cache, the web app in the page. Disposing it lets it go.
+/// </summary>
+public sealed class CapturedPhoto(string fileName, long size, Func<Task<Stream>> openRead, Action? release = null)
+    : IDisposable
+{
+    private Action? _release = release;
+
+    public string FileName { get; } = fileName;
+
+    /// <summary>The photo's size in bytes, known before it is read.</summary>
+    public long Size { get; } = size;
+
+    public Task<Stream> OpenReadAsync() => openRead();
+
+    public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+}
 
 /// <summary>
-/// Takes a photo with the device's camera for the next message. Hosts without a camera leave the
-/// composer's Take photo row hidden.
+/// Takes a photo with the device's camera for the next message: the Android app hands it to the phone's camera
+/// app, the web app to a mobile browser's camera. Hosts without one leave the composer's Take photo row hidden.
 /// </summary>
 public interface IPhotoCapture
 {
@@ -120,7 +136,7 @@ public interface IPhotoCapture
 
     /// <summary>
     /// Opens the camera and waits for the user: the photo, or null when they backed out without one.
-    /// The caller deletes the file once it has read it.
+    /// The caller disposes the photo once it has read it.
     /// </summary>
     Task<CapturedPhoto?> TakePhotoAsync();
 }
@@ -398,7 +414,10 @@ public static class MobilePlatformServices
 
     public static ITextShareService TextShare { get; set; } = new DefaultTextShareService();
 
-    /// <summary>The camera, for a photo taken straight into a message. Only the Android app has one.</summary>
+    /// <summary>
+    /// The camera, for a photo taken straight into a message: the Android app's, or a mobile browser's in the
+    /// web app.
+    /// </summary>
     public static IPhotoCapture PhotoCapture { get; set; } = new DefaultPhotoCapture();
 
     public static IPhoneNotificationPlatform Notifications { get; set; } = new DefaultPhoneNotificationPlatform();
