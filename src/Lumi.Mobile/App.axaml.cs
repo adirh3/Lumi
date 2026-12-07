@@ -38,6 +38,8 @@ public partial class App : Application
         // phone never reads the pages an answer links to.
         StrataInteractiveBlock.ShowsLinkPreviews = true;
         StrataInteractiveBlock.ExplorerPictureLoader = _shell.LoadExplorerPictureAsync;
+        // Links to the user's chats are chat chips here too; a tap opens the chat.
+        StrataMarkdown.AppLinkHandler = new MobileChatLinkHandler(_shell);
         ApplyTheme(_shell.Theme);
         // The look applies before the first view is built, so nothing starts in Lumi's defaults and changes.
         ApplyAppearance(this, _shell);

@@ -102,6 +102,27 @@ public partial class ChatViewModel
     /// <summary>Invoked from a sent reply's quote to reveal what it was replying to.</summary>
     internal void RequestReplySourceJump(MessageReply reply) => ReplySourceJumpRequested?.Invoke(reply);
 
+    // A message a chat link asked to land on, kept until the transcript's view takes it: a chat that was
+    // only just opened may not have its view yet.
+    private Guid? _pendingMessageJump;
+
+    /// <summary>Raised when a chat link asks to land on one of this chat's messages.</summary>
+    public event Action? MessageJumpRequested;
+
+    /// <summary>Lands the transcript on <paramref name="messageId"/> and glows it, building its exchange first when it is only in storage.</summary>
+    internal void RequestMessageJump(Guid messageId)
+    {
+        _pendingMessageJump = messageId;
+        MessageJumpRequested?.Invoke();
+    }
+
+    internal Guid? TakePendingMessageJump()
+    {
+        var messageId = _pendingMessageJump;
+        _pendingMessageJump = null;
+        return messageId;
+    }
+
     /// <summary>
     /// Hands the composer's pending reply to a message being created from the composer of
     /// <paramref name="chatId"/>. The reply belongs to exactly one message, so it is cleared here.

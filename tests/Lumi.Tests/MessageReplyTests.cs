@@ -1172,6 +1172,50 @@ public sealed class ChatViewReplyWiringTests
         }
     }
 
+    [Theory]
+    [InlineData("assistant")]
+    [InlineData("user")]
+    public async Task ChatLinkJump_LandsOnAnEarlierMessageAndGlowsIt(string role)
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 12);
+        var target = chat.Messages.First(message => message.Role == role && message.Content.Contains(" 1", StringComparison.Ordinal));
+        var visible = false;
+        var flashed = false;
+
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, _) =>
+            {
+                var transcript = (await WaitForAnswerAsync(view, answer.Id)).GetVisualAncestors().OfType<ScrollViewer>().Last();
+                await WaitForScrollToSettleAsync(transcript);
+
+                vm.RequestMessageJump(target.Id);
+                for (var waited = System.Diagnostics.Stopwatch.StartNew(); !flashed && waited.Elapsed < TimeSpan.FromSeconds(10);)
+                {
+                    await Task.Delay(10);
+                    await PumpAsync();
+                    var landed = view.GetVisualDescendants().OfType<StrataChatMessage>().FirstOrDefault(message => message.DataContext switch
+                    {
+                        AssistantMessageItem item => item.MessageId == target.Id,
+                        UserMessageItem item => item.Message.Id == target.Id,
+                        _ => false,
+                    });
+                    flashed = landed?.Classes.Contains("reply-flash") == true;
+                    if (flashed)
+                    {
+                        await WaitForScrollToSettleAsync(transcript);
+                        var top = landed!.TranslatePoint(default, transcript)?.Y ?? double.NaN;
+                        visible = top >= 0 && top < transcript.Bounds.Height;
+                    }
+                }
+            });
+        }, CancellationToken.None);
+
+        Assert.True(flashed, "The linked message should glow once the transcript lands on it.");
+        Assert.True(visible, "The linked message should be on screen after the jump.");
+    }
+
     [Fact]
     public async Task JumpToReplySource_DeepInFoldedWork_OpensTheRowAndShowsTheQuote()
     {

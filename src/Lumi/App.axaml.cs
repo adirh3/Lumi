@@ -318,6 +318,16 @@ public partial class App : Application
             // Researched options without a picture of their own show their link's preview, as a
             // messaging app previews a shared link.
             StrataInteractiveBlock.ShowsLinkPreviews = true;
+            // Links to the user's chats show as chat chips that preview and open the chat.
+            StrataMarkdown.AppLinkHandler = new ChatLinkHandler(dataStore, chatId =>
+            {
+                // A link clicked in a chat window opens in the window already showing the chat, else the main one.
+                var showing = _windows.Select(window => window.DataContext).OfType<MainViewModel>()
+                    .FirstOrDefault(windowVm => windowVm.ChatVM.CurrentChat?.Id == chatId);
+                if (!FocusExistingWindowForChat(chatId))
+                    ShowMainWindow();
+                return showing ?? _mainViewModel;
+            });
             var copilotService = new CopilotService();
             copilotService.SetSettingsProvider(
                 () => dataStore.Data.Settings, Lumi.Services.Byok.SecureKeyStoreFactory.Instance);

@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.Services;
 
@@ -282,6 +283,9 @@ public sealed class ChatHistoryService
         var builder = new StringBuilder();
         builder.Append(Quote(chat.Title)).Append('\n');
         builder.Append("id: ").Append(chat.Id).Append('\n');
+        var link = new LumiChatLink(chat.Id).ToString();
+        builder.Append("link: ").Append(link)
+            .Append(" (a message: ").Append(link).Append("/message/<the [id] before it>)\n");
         builder.Append(DescribeChatMeta(snapshot, chat)).Append('\n');
         AppendChatMetadata(builder, snapshot, chat);
 
@@ -344,11 +348,11 @@ public sealed class ChatHistoryService
         switch (message.Role)
         {
             case "user":
-                return $"User: {MessageReplyFormatter.DescribeForTranscript(message.ReplyTo)}{ChatReferenceFormatter.DescribeForTranscript(message.ReferencedChats)}{Truncate(message.Content.Trim(), MaxMessageChars)}";
+                return $"[{message.Id}] User: {MessageReplyFormatter.DescribeForTranscript(message.ReplyTo)}{ChatReferenceFormatter.DescribeForTranscript(message.ReferencedChats)}{Truncate(message.Content.Trim(), MaxMessageChars)}";
             case "assistant":
             {
                 var speaker = string.IsNullOrWhiteSpace(message.Author) ? "Lumi" : message.Author!.Trim();
-                return $"{speaker}: {Truncate(message.Content.Trim(), MaxMessageChars)}";
+                return $"[{message.Id}] {speaker}: {Truncate(message.Content.Trim(), MaxMessageChars)}";
             }
             case "reasoning":
                 return includeReasoning ? $"[reasoning] {Truncate(Collapse(message.Content), MaxToolOutputChars)}" : "";

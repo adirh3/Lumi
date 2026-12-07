@@ -147,6 +147,10 @@ public sealed class ChatHistoryServiceTests
         Assert.Contains(chat.Id.ToString(), result);
         Assert.Contains("User: What anime locations should we visit?", result);
         Assert.Contains("Lumi: Let's visit the Ghibli museum.", result);
+        // Each message carries the id a message link names, and the header the chat's own link.
+        Assert.Contains($"[{chat.Messages[1].Id}] User: What anime", result);
+        Assert.Contains($"[{chat.Messages[4].Id}] Lumi: Let's visit", result);
+        Assert.Contains($"link: lumi://chat/{chat.Id}", result);
         Assert.Contains("[tool:", result);
         // system messages are internal; reasoning is hidden unless requested.
         Assert.DoesNotContain("internal system prompt", result);

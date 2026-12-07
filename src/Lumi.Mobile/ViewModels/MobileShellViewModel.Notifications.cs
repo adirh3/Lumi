@@ -629,6 +629,16 @@ public sealed partial class MobileShellViewModel
         OnChatActivated(chatId, known?.Title ?? title ?? Strings.Get("Chat"), known?.LastModelUsed);
     }
 
+    /// <summary>Opens a chat an answer links to (a <see cref="Lumi.Remote.Protocol.LumiChatLink"/>).</summary>
+    public void OpenLinkedChat(Guid chatId)
+    {
+        if (!IsPaired || chatId == Guid.Empty || Chat.ChatId == chatId)
+            return;
+
+        var known = ChatList.FindLoadedChat(chatId);
+        OnChatActivated(chatId, known?.Title ?? Strings.Get("Chat"), known?.LastModelUsed);
+    }
+
     /// <summary>A suggestion picked in a browser's notification, waiting to be sent in its chat.</summary>
     private (Guid ChatId, string Text)? _notificationSend;
 

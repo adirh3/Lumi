@@ -409,9 +409,11 @@ public partial class ChatView : UserControl
             vm.ComposerFillInRequested += OnComposerFillInRequested;
             vm.WorkspaceJumpToTurnRequested += OnWorkspaceJumpToTurnRequested;
             vm.ReplySourceJumpRequested += OnReplySourceJumpRequested;
+            vm.MessageJumpRequested += OnMessageJumpRequested;
             vm.SubagentRunShowRequested += OnSubagentRunShowRequested;
             SubscribeToMountedTurns(vm.MountedTranscriptTurns);
             Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
+            Dispatcher.UIThread.Post(OnMessageJumpRequested, DispatcherPriority.Loaded);
             QueueInitialTranscriptTailSyncIfNeeded(vm);
             // Match the transcript's materialize state to the new surface: if it's already loading or
             // about to realize, start hidden so it composes in rather than flashing placeholders.
@@ -495,6 +497,7 @@ public partial class ChatView : UserControl
         _subscribedVm.ComposerFillInRequested -= OnComposerFillInRequested;
         _subscribedVm.WorkspaceJumpToTurnRequested -= OnWorkspaceJumpToTurnRequested;
         _subscribedVm.ReplySourceJumpRequested -= OnReplySourceJumpRequested;
+        _subscribedVm.MessageJumpRequested -= OnMessageJumpRequested;
         _subscribedVm.SubagentRunShowRequested -= OnSubagentRunShowRequested;
         // Clear the realizing gate so a view detach mid-open can't leave the overlay stuck up on the VM:
         // a suspended OpenTranscriptAtLatestAsync won't reach its gate-clearing finally once _subscribedVm
@@ -2136,14 +2139,48 @@ public partial class ChatView : UserControl
     /// lands on the exact words; the message itself briefly glows either way.
     /// </summary>
     private async void OnReplySourceJumpRequested(MessageReply reply)
+        => await JumpToAnswerAsync(reply.MessageId, reply.IsSelection ? reply.Quote : null);
+
+    /// <summary>Takes a chat link's jump once this view shows its chat.</summary>
+    private async void OnMessageJumpRequested()
+    {
+        if (_subscribedVm is not { } vm || vm.TakePendingMessageJump() is not { } messageId)
+            return;
+
+        // A chat that was only just opened lands on its latest messages first; land after that.
+        for (var wait = 0; wait < 300 && (vm.IsLoadingChat || vm.IsChatSurfaceLoading || _transcriptScrollViewer is null); wait++)
+        {
+            await Task.Delay(16);
+            if (!ReferenceEquals(_subscribedVm, vm))
+                return;
+        }
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+        if (!ReferenceEquals(_subscribedVm, vm))
+            return;
+
+        if (!await vm.EnsureMessageInTranscriptAsync(messageId, includeFoldedSteps: true) || !ReferenceEquals(_subscribedVm, vm))
+            return;
+        var userTurn = vm.TranscriptTurns.FirstOrDefault(turn => turn.EnumerateItems()
+            .Any(item => item is UserMessageItem user && user.Message.Id == messageId));
+        if (userTurn is not null)
+            await JumpToUserTurnAsync(userTurn);
+        else
+            await JumpToAnswerAsync(messageId, quote: null);
+    }
+
+    /// <summary>
+    /// Scrolls to an answer (the message a reply quotes, or one a chat link names). A quoted excerpt is
+    /// re-selected in place so the eye lands on the exact words; the message itself briefly glows either way.
+    /// </summary>
+    private async Task JumpToAnswerAsync(Guid messageId, string? quote)
     {
         if (_subscribedVm is null || _chatShell is null || _transcriptScrollViewer is null)
             return;
 
-        // The quoted message may be in an older exchange (or among its folded steps) that is only in
+        // The message may be in an older exchange (or among its folded steps) that is only in
         // storage; build it first.
         var vm = _subscribedVm;
-        if (!await vm.EnsureMessageInTranscriptAsync(reply.MessageId, includeFoldedSteps: true)
+        if (!await vm.EnsureMessageInTranscriptAsync(messageId, includeFoldedSteps: true)
             || !ReferenceEquals(_subscribedVm, vm))
         {
             return;
@@ -2155,7 +2192,7 @@ public partial class ChatView : UserControl
         {
             sourceItem = turn.EnumerateItems()
                 .OfType<AssistantMessageItem>()
-                .FirstOrDefault(item => item.MessageId == reply.MessageId);
+                .FirstOrDefault(item => item.MessageId == messageId);
             if (sourceItem is not null)
             {
                 sourceTurn = turn;
@@ -2181,7 +2218,7 @@ public partial class ChatView : UserControl
             return;
 
         Control target = message;
-        if (reply.IsSelection && SelectReplyQuote(message, reply.Quote) is { } quotedText)
+        if (quote is not null && SelectReplyQuote(message, quote) is { } quotedText)
             target = quotedText;
 
         await RevealWithinFoldAsync(target);

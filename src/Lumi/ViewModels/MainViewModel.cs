@@ -2073,6 +2073,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ShowChatSurface(AcquireDraftChatSurface(projectId));
     }
 
+    /// <summary>
+    /// Follows a chat link from an answer: reveals the chat in this window (or focuses the window it is
+    /// open in) and, for a message link, lands on that message. False when the chat no longer exists.
+    /// </summary>
+    public async Task<bool> OpenChatLinkAsync(Guid chatId, Guid? messageId)
+    {
+        var chat = _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
+        if (chat is null || !await RevealChatAsync(chat))
+            return false;
+
+        if (messageId is { } id && _chatSurfaceRegistry.TryGetOwner(chatId, out var surface))
+            surface.RequestMessageJump(id);
+        return true;
+    }
+
     public async Task<bool> OpenChatByIdAsync(Guid chatId)
     {
         var chat = _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
