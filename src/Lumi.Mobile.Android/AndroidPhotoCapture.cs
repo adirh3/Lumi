@@ -78,7 +78,8 @@ internal sealed class AndroidPhotoCapture(Context context) : IPhotoCapture
 
     /// <summary>
     /// The camera closed, with a photo or without. Android delivers this to whichever activity is on screen
-    /// then, which can be a new one, so the activity hands it here rather than to the one that asked.
+    /// then, which can be a new one, so the activity hands it here rather than to the one that asked. The
+    /// activity finishing for good while the camera is up also closes it, without a photo.
     /// </summary>
     internal void OnCameraClosed(Result resultCode) =>
         Interlocked.Exchange(ref _pending, null)?.TrySetResult(resultCode == Result.Ok);

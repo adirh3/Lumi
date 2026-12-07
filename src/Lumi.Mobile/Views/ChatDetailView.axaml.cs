@@ -1288,7 +1288,7 @@ public partial class ChatDetailView : UserControl
             });
 
             foreach (var file in files)
-                await AttachBoundedAsync(shell, file.Name, await TryGetSizeAsync(file), file.OpenReadAsync);
+                await AttachBoundedAsync(shell, file.Name, await TryGetSizeAsync(file), file.OpenReadAsync, shell.Chat.AttachFileAsync);
         }
         catch (Exception ex)
         {
@@ -1305,7 +1305,8 @@ public partial class ChatDetailView : UserControl
 
     /// <summary>
     /// Takes a photo with the phone's camera and attaches it as a picked file is: read within the upload
-    /// limit, uploaded at once, then let go on the phone. Backing out of the camera attaches nothing and
+    /// limit, uploaded at once, then let go on the phone. The photo stays with the draft and PC on screen
+    /// when Take photo was tapped, whose Send waits for it. Backing out of the camera attaches nothing and
     /// says nothing. Like <see cref="OnPickAttachment"/>, an <c>async void</c> handler that reports any
     /// failure instead of letting it escape.
     /// </summary>
@@ -1315,13 +1316,14 @@ public partial class ChatDetailView : UserControl
             return;
 
         shell.Chat.IsPickingAttachment = true;
+        shell.Chat.BeginPhotoCapture();
         ReleaseComposerFocus();
         try
         {
             // A browser opens its camera only within the tap, so nothing is awaited before this call.
             using var photo = await MobilePlatformServices.PhotoCapture.TakePhotoAsync();
             if (photo is not null)
-                await AttachBoundedAsync(shell, photo.FileName, photo.Size, photo.OpenReadAsync);
+                await AttachBoundedAsync(shell, photo.FileName, photo.Size, photo.OpenReadAsync, shell.Chat.AttachPhotoAsync);
         }
         catch (Exception ex)
         {
@@ -1332,12 +1334,13 @@ public partial class ChatDetailView : UserControl
         }
         finally
         {
+            shell.Chat.EndPhotoCapture();
             shell.Chat.IsPickingAttachment = false;
         }
     }
 
     /// <summary>
-    /// Hands one file to the view model, which uploads it, unless it is over the upload limit.
+    /// Hands one file to <paramref name="attach"/>, which uploads it, unless it is over the upload limit.
     ///
     /// <para>Size is checked BEFORE reading. The upload encodes as base64, so a file costs roughly 2.4x
     /// its size in managed memory before it ever leaves the phone — reading a video first and validating
@@ -1348,7 +1351,8 @@ public partial class ChatDetailView : UserControl
         MobileShellViewModel shell,
         string fileName,
         long size,
-        Func<Task<Stream>> openRead)
+        Func<Task<Stream>> openRead,
+        Func<string, ReadOnlyMemory<byte>, Task> attach)
     {
         if (size > RemoteProtocol.MaxUploadBytes)
         {
@@ -1368,7 +1372,7 @@ public partial class ChatDetailView : UserControl
         }
 
         // GetBuffer avoids a second full-size copy that ToArray would make.
-        await shell.Chat.AttachFileAsync(
+        await attach(
             fileName,
             buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
     }

@@ -2415,11 +2415,11 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9];
                 var shot = Path.Combine(Path.GetTempPath(), $"lumi-camera-{Guid.NewGuid():N}.jpg");
                 await File.WriteAllBytesAsync(shot, jpeg);
-                camera.Next = () => Task.FromResult<CapturedPhoto?>(new CapturedPhoto(
-                    "IMG_20261207_175238.jpg",
-                    jpeg.Length,
-                    () => Task.FromResult<Stream>(File.OpenRead(shot)),
-                    () => File.Delete(shot)));
+                var shutter = new TaskCompletionSource<CapturedPhoto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                camera.Next = () => shutter.Task;
+                shell.Chat.IsLoading = false;
+                shell.Chat.PromptText = "What is this?";
+                Assert.True(shell.Chat.SendCommand.CanExecute(null));
 
                 Tap(window, Required<Button>(view, "ComposerAttachButton"));
                 await Task.Delay(320);
@@ -2429,7 +2429,16 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(row.Bounds.Height >= 48, $"The camera row is {row.Bounds.Height:0.#} dp");
                 Tap(window, row);
                 Assert.False(shell.Chat.IsAddSheetOpen);
+
+                // While the camera is up, Send waits for the photo this draft is taking.
+                Assert.False(shell.Chat.SendCommand.CanExecute(null));
+                shutter.SetResult(new CapturedPhoto(
+                    "IMG_20261207_175238.jpg",
+                    jpeg.Length,
+                    () => Task.FromResult<Stream>(File.OpenRead(shot)),
+                    () => File.Delete(shot)));
                 await Eventually(() => shell.Chat.HasAttachments && !shell.Chat.IsPickingAttachment);
+                Assert.True(shell.Chat.SendCommand.CanExecute(null));
 
                 // It reaches the PC under the camera's name, byte for byte, as a picked photo would.
                 var staged = Assert.Single(shell.Chat.Attachments);
