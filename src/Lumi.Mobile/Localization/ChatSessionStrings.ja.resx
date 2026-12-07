@@ -392,6 +392,9 @@
   <data name="FilesAndPhotos" xml:space="preserve">
     <value>ファイルと写真</value>
   </data>
+  <data name="TakePhoto" xml:space="preserve">
+    <value>写真を撮る</value>
+  </data>
   <data name="ForThisChat" xml:space="preserve">
     <value>このチャット用</value>
   </data>
@@ -1680,6 +1683,9 @@
   </data>
   <data name="AttachFileFailed" xml:space="preserve">
     <value>ファイルを添付できませんでした。</value>
+  </data>
+  <data name="TakePhotoFailed" xml:space="preserve">
+    <value>カメラから写真を取得できませんでした。</value>
   </data>
   <data name="FileTooLargeKnownSize" xml:space="preserve">
     <value>{0} は送信するには大きすぎます（{1} MB）。上限は {2} MB です。</value>

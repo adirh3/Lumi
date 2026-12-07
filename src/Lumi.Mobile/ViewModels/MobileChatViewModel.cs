@@ -419,6 +419,15 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public event Action? AttachmentPickRequested;
 
+    /// <summary>The phone can take a photo for the next message: the Android app, on a phone with a camera.</summary>
+    public bool CanTakePhoto => Services.MobilePlatformServices.PhotoCapture.IsAvailable;
+
+    /// <summary>
+    /// Asks the view to take a photo and attach it, as <see cref="AttachmentPickRequested"/> asks it to
+    /// pick files: the view reads the photo and calls back into <see cref="AttachFileAsync"/>.
+    /// </summary>
+    public event Action? PhotoCaptureRequested;
+
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SearchFilesAsync(string? rawQuery)
     {

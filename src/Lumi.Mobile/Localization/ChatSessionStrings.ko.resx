@@ -158,6 +158,7 @@
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>첫 코딩 턴을 실행할 위치를 선택하세요.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>이 채팅에 추가</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>파일 및 사진</value></data>
+  <data name="TakePhoto" xml:space="preserve"><value>사진 찍기</value></data>
   <data name="ForThisChat" xml:space="preserve"><value>이 채팅에 적용</value></data>
   <data name="ContextDescription" xml:space="preserve"><value>모델이 한 번에 참고하는 대화의 양이에요.</value></data>
   <data name="EffortDescription" xml:space="preserve"><value>추론 수준이 높으면 더 꼼꼼한 답변을 하지만 오래 걸려요.</value></data>
@@ -589,6 +590,7 @@
   <data name="AttachToLumi" xml:space="preserve"><value>Lumi에 첨부</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>이 휴대폰에서 보내기에는 파일이 너무 커요.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>파일을 첨부하지 못했어요.</value></data>
+  <data name="TakePhotoFailed" xml:space="preserve"><value>카메라에서 사진을 가져오지 못했어요.</value></data>
   <data name="FileTooLargeKnownSize" xml:space="preserve"><value>{0}은(는) 보내기에 너무 커요({1} MB). 한도는 {2} MB예요.</value></data>
   <data name="FileTooLargeUnknownSize" xml:space="preserve"><value>{0}은(는) 보내기에 너무 커요. 한도는 {1} MB예요.</value></data>
   <data name="CopyAnswerFailed" xml:space="preserve"><value>답변을 복사하지 못했어요.</value></data>

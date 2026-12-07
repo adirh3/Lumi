@@ -2356,6 +2356,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(row.IsEffectivelyVisible && row.IsEffectivelyEnabled, name);
                 Assert.True(row.Bounds.Height >= 48, $"{name} is {row.Bounds.Height:0.#} dp");
             }
+            // Without a camera (the simulator, the web app) there is no photo to take.
+            Assert.False(Required<Button>(view, "AddCameraButton").IsEffectivelyVisible);
             Assert.Equal("Coding Lumi", Value("AddAgentButton"));
             Assert.Equal("Lumi", Value("AddProjectButton"));
             Assert.Equal("A detailed research skill with a long descriptive name", Value("AddSkillsButton"));
@@ -2386,6 +2388,89 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.False(shell.Chat.IsAddSheetOpen);
             Assert.Equal(1, picks);
         });
+
+    [Fact]
+    public async Task TheCameraRowUploadsTheTakenPhotoAndKeepsNoCopyOnThePhone()
+    {
+        await using var desktop = new FakeLumiDesktop();
+        desktop.Start();
+        var camera = new ScriptedCamera();
+        var previousCamera = MobilePlatformServices.PhotoCapture;
+        MobilePlatformServices.PhotoCapture = camera;
+        try
+        {
+            await RunUiAsync(360, async (shell, view, window) =>
+            {
+                await PairAsync(shell, desktop);
+                shell.Chat.Reset(Guid.NewGuid(), "Camera");
+                shell.IsDrawerOpen = false;
+                Pump(window);
+                for (var waited = 0; waited < 2000 && shell.IsDrawerMoving; waited += 20)
+                {
+                    await Task.Delay(20);
+                    Pump(window);
+                }
+
+                // The camera app saves the full-size JPEG in the app's cache and returns.
+                byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9];
+                var shot = Path.Combine(Path.GetTempPath(), $"lumi-camera-{Guid.NewGuid():N}.jpg");
+                await File.WriteAllBytesAsync(shot, jpeg);
+                camera.Next = () => Task.FromResult<CapturedPhoto?>(new CapturedPhoto(shot, "IMG_20261207_175238.jpg"));
+
+                Tap(window, Required<Button>(view, "ComposerAttachButton"));
+                await Task.Delay(320);
+                Pump(window);
+                var row = Required<Button>(view, "AddCameraButton");
+                Assert.True(row.IsEffectivelyVisible && row.IsEffectivelyEnabled);
+                Assert.True(row.Bounds.Height >= 48, $"The camera row is {row.Bounds.Height:0.#} dp");
+                Tap(window, row);
+                Assert.False(shell.Chat.IsAddSheetOpen);
+                await Eventually(() => shell.Chat.HasAttachments && !shell.Chat.IsPickingAttachment);
+
+                // It reaches the PC under the camera's name, byte for byte, as a picked photo would.
+                var staged = Assert.Single(shell.Chat.Attachments);
+                Assert.Equal("IMG_20261207_175238.jpg", staged.FileName);
+                Assert.Equal(desktop.UploadedPath, staged.Path);
+                Assert.Equal("IMG_20261207_175238.jpg", desktop.UploadedFileName);
+                Assert.Equal(jpeg, desktop.UploadedBytes);
+                Assert.False(File.Exists(shot), "The phone keeps no copy once the PC has the photo.");
+                Assert.True(string.IsNullOrEmpty(shell.Chat.ErrorText), shell.Chat.ErrorText);
+
+                // Backing out of the camera attaches nothing and says nothing.
+                camera.Next = () => Task.FromResult<CapturedPhoto?>(null);
+                shell.Chat.TakePhotoCommand.Execute(null);
+                await Eventually(() => !shell.Chat.IsPickingAttachment);
+                Assert.Single(shell.Chat.Attachments);
+                Assert.True(string.IsNullOrEmpty(shell.Chat.ErrorText), shell.Chat.ErrorText);
+
+                // A camera that fails says so instead of taking the app down.
+                camera.Next = () => Task.FromException<CapturedPhoto?>(new IOException("The camera closed without saving a photo."));
+                shell.Chat.TakePhotoCommand.Execute(null);
+                await Eventually(() => !shell.Chat.IsPickingAttachment);
+                Assert.Equal(ChatSessionStrings.Get("TakePhotoFailed"), shell.Chat.ErrorText);
+                Assert.Single(shell.Chat.Attachments);
+                Assert.Equal(3, camera.Requests);
+
+                // My Lumi's + offers the files and the camera, and none of the context its chat cannot carry.
+                shell.Chat.ApplyTranscript(new RemoteTranscript
+                {
+                    ChatId = shell.Chat.ChatId, Revision = 1, IsCompanion = true,
+                    Status = new RemoteChatStatus { ChatId = shell.Chat.ChatId }
+                });
+                shell.Chat.OpenAddSheetCommand.Execute(null);
+                await Task.Delay(320);
+                Pump(window);
+                Assert.True(shell.Chat.IsAddSheetOpen);
+                Assert.True(Required<Button>(view, "AddFilesButton").IsEffectivelyVisible);
+                Assert.True(Required<Button>(view, "AddCameraButton").IsEffectivelyVisible);
+                Assert.False(Required<StackPanel>(view, "AddSheetContextRows").IsEffectivelyVisible);
+            });
+        }
+        finally
+        {
+            MobilePlatformServices.PhotoCapture = previousCamera;
+        }
+    }
 
     [Fact]
     public Task WorkingIndicatorRemainsVisibleAfterPreambleAndWhileReadingEarlierContent() =>
@@ -4634,5 +4719,21 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
 
         public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) =>
             Task.FromResult(new RemoteUploadResponse { Ok = true });
+    }
+
+    /// <summary>A camera that answers each request as the test says: a photo, backing out, or a failure.</summary>
+    private sealed class ScriptedCamera : IPhotoCapture
+    {
+        public Func<Task<CapturedPhoto?>> Next { get; set; } = () => Task.FromResult<CapturedPhoto?>(null);
+
+        public int Requests { get; private set; }
+
+        public bool IsAvailable => true;
+
+        public Task<CapturedPhoto?> TakePhotoAsync()
+        {
+            Requests++;
+            return Next();
+        }
     }
 }

@@ -106,6 +106,25 @@ public interface ITextShareService
     bool TryShare(string text, string? subject);
 }
 
+/// <summary>A photo the camera just took, in the app's own storage until it is uploaded.</summary>
+public sealed record CapturedPhoto(string Path, string FileName);
+
+/// <summary>
+/// Takes a photo with the device's camera for the next message. Hosts without a camera leave the
+/// composer's Take photo row hidden.
+/// </summary>
+public interface IPhotoCapture
+{
+    /// <summary>The device has a camera that can take a photo for Lumi now.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>
+    /// Opens the camera and waits for the user: the photo, or null when they backed out without one.
+    /// The caller deletes the file once it has read it.
+    /// </summary>
+    Task<CapturedPhoto?> TakePhotoAsync();
+}
+
 /// <summary>A kind of notification the user can turn off on its own in the platform's settings.</summary>
 public enum PhoneNotificationChannel
 {
@@ -379,6 +398,9 @@ public static class MobilePlatformServices
 
     public static ITextShareService TextShare { get; set; } = new DefaultTextShareService();
 
+    /// <summary>The camera, for a photo taken straight into a message. Only the Android app has one.</summary>
+    public static IPhotoCapture PhotoCapture { get; set; } = new DefaultPhotoCapture();
+
     public static IPhoneNotificationPlatform Notifications { get; set; } = new DefaultPhoneNotificationPlatform();
 
     internal static INativeTextInputOverlayPresenter TextInputOverlayPresenter { get; set; } =
@@ -580,6 +602,13 @@ internal sealed class DefaultTextShareService : ITextShareService
     public bool IsAvailable => false;
 
     public bool TryShare(string text, string? subject) => false;
+}
+
+internal sealed class DefaultPhotoCapture : IPhotoCapture
+{
+    public bool IsAvailable => false;
+
+    public Task<CapturedPhoto?> TakePhotoAsync() => Task.FromResult<CapturedPhoto?>(null);
 }
 
 internal sealed class DefaultPhoneNotificationPlatform : IPhoneNotificationPlatform

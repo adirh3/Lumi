@@ -380,6 +380,16 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         }
     }
 
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode == AndroidPhotoCapture.RequestCode
+            && MobilePlatformServices.PhotoCapture is AndroidPhotoCapture camera)
+        {
+            camera.OnCameraClosed(resultCode);
+        }
+    }
+
     private static bool TryGetConnectionRequest(
         Intent? intent,
         out MobileConnectionLaunchRequest? request) =>

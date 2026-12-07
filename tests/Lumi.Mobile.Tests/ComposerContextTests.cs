@@ -1,3 +1,4 @@
+using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using Xunit;
@@ -435,6 +436,63 @@ public sealed class ComposerContextTests
     }
 
     [Fact]
+    public void TheAddSheetsCameraRowTakesAPhotoOnlyWhereThePhoneHasACamera()
+    {
+        var (chat, _) = StartedChat();
+        var picks = 0;
+        var photos = 0;
+        chat.AttachmentPickRequested += () => picks++;
+        chat.PhotoCaptureRequested += () => photos++;
+
+        // The desktop simulator and the web app have no camera to offer.
+        chat.OpenAddSheetCommand.Execute(null);
+        Assert.False(chat.CanTakePhoto);
+        chat.TakePhotoCommand.Execute(null);
+        Assert.False(chat.IsAddSheetOpen);
+        Assert.Equal(0, photos);
+
+        var myLumi = new MobileChatViewModel(new RecordingSink());
+        var myLumiId = Guid.NewGuid();
+        myLumi.Reset(myLumiId, "Pixel");
+        myLumi.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = myLumiId, Revision = 1, IsCompanion = true, Status = new RemoteChatStatus { ChatId = myLumiId }
+        });
+        myLumi.AttachmentPickRequested += () => picks++;
+        myLumi.PhotoCaptureRequested += () => photos++;
+        // My Lumi's + only attaches, so with nothing to choose between it opens the files at once.
+        myLumi.OpenAddSheetCommand.Execute(null);
+        Assert.False(myLumi.IsAddSheetOpen);
+        Assert.Equal(1, picks);
+
+        var previous = MobilePlatformServices.PhotoCapture;
+        MobilePlatformServices.PhotoCapture = new AvailableCamera();
+        try
+        {
+            var changes = new List<string?>();
+            chat.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+            chat.OpenAddSheetCommand.Execute(null);
+            Assert.True(chat.CanTakePhoto);
+            Assert.Contains(nameof(MobileChatViewModel.CanTakePhoto), changes);
+            chat.TakePhotoCommand.Execute(null);
+            Assert.False(chat.IsAddSheetOpen);
+            Assert.Equal(1, photos);
+
+            // With a camera, My Lumi's + offers it beside the files.
+            myLumi.OpenAddSheetCommand.Execute(null);
+            Assert.True(myLumi.IsAddSheetOpen);
+            Assert.Equal(1, picks);
+            myLumi.TakePhotoCommand.Execute(null);
+            Assert.False(myLumi.IsAddSheetOpen);
+            Assert.Equal(2, photos);
+        }
+        finally
+        {
+            MobilePlatformServices.PhotoCapture = previous;
+        }
+    }
+
+    [Fact]
     public async Task StrategyChipsCombineTogglePersistAcrossDraftsAndTravelWithSend()
     {
         var sink = new RecordingSink { SupportsRunOptions = true };
@@ -688,5 +746,12 @@ public sealed class ComposerContextTests
 
         public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) =>
             Task.FromResult(new RemoteUploadResponse { Ok = true });
+    }
+
+    private sealed class AvailableCamera : IPhotoCapture
+    {
+        public bool IsAvailable => true;
+
+        public Task<CapturedPhoto?> TakePhotoAsync() => Task.FromResult<CapturedPhoto?>(null);
     }
 }
