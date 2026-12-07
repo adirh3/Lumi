@@ -149,6 +149,10 @@
   <data name="HowLumiWorked" xml:space="preserve"><value>Cómo trabajó Lumi</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Detalles de la tarea</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>Contexto utilizado</value></data>
+  <data name="CopilotUsageTitle" xml:space="preserve"><value>Créditos de IA de Copilot</value></data>
+  <data name="CopilotUsageCaption" xml:space="preserve"><value>Uso registrado de modelos de GitHub Copilot en este chat</value></data>
+  <data name="CopilotUsagePartial" xml:space="preserve"><value>Solo se registró parte del uso de Copilot en este chat.</value></data>
+  <data name="CopilotUsageUnavailable" xml:space="preserve"><value>No se notificaron datos de uso para este chat.</value></data>
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>Elige dónde se ejecuta el primer turno de programación.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>Añadir a este chat</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>Archivos y fotos</value></data>

@@ -293,6 +293,17 @@ internal static class RemoteProjector
             new RemoteAgentSelectionVersion(AgentSelectionEpoch, Interlocked.Increment(ref _agentSelectionSequence)));
     }
 
+    internal static RemoteCopilotUsage? BuildCopilotUsage(Chat chat)
+    {
+        if (!CopilotChatUsage.IsVisibleFor(chat))
+            return null;
+
+        var usage = chat.CopilotCreditUsage;
+        return usage?.ReportedNanoAiu is { } amount
+            ? new RemoteCopilotUsage(amount / 1e9, usage.IsPartial)
+            : new RemoteCopilotUsage();
+    }
+
     public static RemoteChatStatus BuildStatus(DataStore dataStore, ChatViewModel chatVm, Chat chat)
     {
         var chatId = chat.Id;
@@ -321,6 +332,7 @@ internal static class RemoteProjector
             ModelSwitch = chatVm.GetModelSwitchState(chat),
             ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : 0,
             ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : 0,
+            CopilotUsage = BuildCopilotUsage(chat),
             PlanContent = RemoteProtocol.TruncateForMobile(
                 isActive ? chatVm.PlanContent : chat.PlanContent,
                 RemoteProtocol.MobilePlanTextLimit),
@@ -2696,6 +2708,7 @@ internal static class RemoteProjector
             MobileUnreadMark = transcript.Status.MobileUnreadMark,
             ContextCurrentTokens = transcript.Status.ContextCurrentTokens,
             ContextTokenLimit = transcript.Status.ContextTokenLimit,
+            CopilotUsage = transcript.Status.CopilotUsage,
             UsesWorktree = transcript.Status.UsesWorktree
         };
         transcript.Turns =
@@ -3017,6 +3030,7 @@ internal static class RemoteProjector
             ModelSwitch = status.ModelSwitch,
             ContextCurrentTokens = status.ContextCurrentTokens,
             ContextTokenLimit = status.ContextTokenLimit,
+            CopilotUsage = status.CopilotUsage,
             PlanContent = BoundOptional(status.PlanContent, RemoteProtocol.MobilePlanTextLimit),
             IsPlanOmitted = status.IsPlanOmitted,
             DetailsVersion = status.DetailsVersion,

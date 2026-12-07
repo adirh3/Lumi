@@ -149,6 +149,10 @@
   <data name="HowLumiWorked" xml:space="preserve"><value>Lumi 的工作过程</value></data>
   <data name="JobDetails" xml:space="preserve"><value>任务详情</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>上下文用量</value></data>
+  <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 点数</value></data>
+  <data name="CopilotUsageCaption" xml:space="preserve"><value>此聊天中报告的 GitHub Copilot 模型用量</value></data>
+  <data name="CopilotUsagePartial" xml:space="preserve"><value>此聊天仅报告了部分 Copilot 用量。</value></data>
+  <data name="CopilotUsageUnavailable" xml:space="preserve"><value>此聊天未报告用量。</value></data>
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>选择首轮编程操作的运行位置。</value></data>
   <data name="AddToChat" xml:space="preserve"><value>添加到此聊天</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>文件和照片</value></data>

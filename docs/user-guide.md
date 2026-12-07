@@ -160,11 +160,13 @@ sign-in, the first connected account becomes the default so Lumi can work.
 On desktop, the GitHub Copilot account shows the amount used out of the reported
 allowance and when it resets (midnight UTC on the first of the month), with a link
 to GitHub for billing details.
-Inside a chat, open the context ring in the header to see **Copilot AI credits**.
-This is the chat's reported GitHub Copilot model usage, not a dollar charge or a
-measure of how full the context window is. Older or partially reported usage can
-be missing. Other AI accounts and Lumi's separate background helpers aren't
-included in this figure.
+Inside a chat, open the context ring in the desktop header to see **Copilot AI
+credits**. On Android or in the web app, tap the chat title to see the same
+figure in Chat Details (or on My Lumi's card). This is the chat's reported GitHub
+Copilot model usage, not a dollar charge, remaining allowance, or a measure of how
+full the context window is. The row says when usage is partial or wasn't reported
+and is hidden for chats that have only used your own accounts. Other AI accounts
+and Lumi's separate background helpers aren't included.
 
 Every account you add is a bring-your-own-key (BYOK) endpoint with its models, so
 there is one place for them. **Endpoints & models**, at the bottom of the AI accounts

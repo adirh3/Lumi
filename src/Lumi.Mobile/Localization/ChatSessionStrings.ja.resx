@@ -370,6 +370,10 @@
   <data name="JobDetails" xml:space="preserve">
     <value>ジョブの詳細</value>
   </data>
+  <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI クレジット</value></data>
+  <data name="CopilotUsageCaption" xml:space="preserve"><value>このチャットで報告された GitHub Copilot モデルの使用量</value></data>
+  <data name="CopilotUsagePartial" xml:space="preserve"><value>このチャットの Copilot 使用量は一部しか報告されていません。</value></data>
+  <data name="CopilotUsageUnavailable" xml:space="preserve"><value>このチャットの使用量は報告されていません。</value></data>
   <data name="ContextUsed" xml:space="preserve">
     <value>使用コンテキスト</value>
   </data>

@@ -193,6 +193,7 @@ public sealed partial class MobileShellViewModel :
         long SurfaceGeneration,
         long Version,
         long StatusVersion,
+        long CopilotUsageVersion,
         string? KnownVersion,
         string? KnownStatusDetails)
     {
@@ -3607,6 +3608,7 @@ public sealed partial class MobileShellViewModel :
                 _transcriptSurfaceGeneration,
                 version,
                 Chat.StatusVersion,
+                Chat.CopilotUsageVersion,
                 // An automatic refresh of the window already on screen asks the desktop whether
                 // it changed at all; an unchanged answer costs no body, parse or projection.
                 kind == TranscriptRefreshKind.Refresh && beforeMessageIndex is null
@@ -3765,7 +3767,7 @@ public sealed partial class MobileShellViewModel :
 
                     if (transcript.IsUnchanged)
                     {
-                        if (!Chat.ApplyUnchangedTranscript(transcript, request.StatusVersion))
+                        if (!Chat.ApplyUnchangedTranscript(transcript, request.StatusVersion, request.CopilotUsageVersion))
                         {
                             // The confirmation no longer describes what is on screen: read it all.
                             Chat.ForgetTranscriptVersion();
@@ -3785,7 +3787,7 @@ public sealed partial class MobileShellViewModel :
                     else
                     {
                         ApplyTranscriptNavigation(request, transcript);
-                        Chat.ApplyTranscript(transcript, request.StatusVersion);
+                        Chat.ApplyTranscript(transcript, request.StatusVersion, request.CopilotUsageVersion);
                         Chat.IsLoading = false;
                         if (CanReadChatTranscript
                             && request.StatusVersion == Chat.StatusVersion
@@ -4125,6 +4127,19 @@ public sealed partial class MobileShellViewModel :
                     list.SetSessionActive(state.ChatId, state.IsSessionActive);
                     list.SetAwaitingUser(state.ChatId, state.IsAwaitingInput, state.ReplyAwaitsInput);
                 }
+            }
+
+            case RemoteProtocol.Events.ChatCopilotUsage:
+            {
+                if (TryParse(frame.Data, RemoteJsonContext.Default.RemoteChatCopilotUsage) is { } usage)
+                {
+                    Post(() =>
+                    {
+                        if (!Client.SupportsScopedPayloads || !IsTranscriptCovered)
+                            Chat.ApplyCopilotUsage(usage);
+                    });
+                }
+                return;
             }
 
             case RemoteProtocol.Events.ChatStatus:

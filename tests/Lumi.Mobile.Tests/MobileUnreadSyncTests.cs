@@ -109,6 +109,62 @@ public sealed class MobileUnreadSyncTests
         await WaitAsync(() => Volatile.Read(ref acknowledgements) == 2);
     }
 
+    [Fact]
+    public async Task CopilotUsagePushDoesNotRepeatOrSupersedeAnUnreadTranscriptRead()
+    {
+        var chatId = Guid.NewGuid();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var desktop = new FakeLumiDesktop
+        {
+            Snapshot = Snapshot(chatId, unread: false),
+            Transcript = Transcript(chatId, unread: false)
+        };
+        var reads = 0;
+        desktop.TranscriptResponseFactory = async _ =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+                return desktop.Transcript;
+
+            var captured = Transcript(chatId, unread: true, revision: 2);
+            captured.Status.CopilotUsage = new(1, IsPartial: true);
+            requested.TrySetResult();
+            await release.Task;
+            return captured;
+        };
+        desktop.Start();
+        await using var shell = CreateShell();
+        await PairAsync(shell, desktop);
+        var row = Assert.Single(Assert.Single(shell.ChatList.Groups).Chats);
+        shell.ChatList.OpenChatCommand.Execute(row);
+        await WaitAsync(() => shell.Chat.ChatId == chatId && !shell.Chat.IsLoading && shell.Chat.IsLatestWindow);
+
+        try
+        {
+            await desktop.PushAsync(RemoteProtocol.Events.ChatStatus, JsonSerializer.Serialize(
+                new RemoteChatStatus { ChatId = chatId, HasUnreadMessages = true, CopilotUsage = new(1, IsPartial: true) },
+                RemoteJsonContext.Default.RemoteChatStatus));
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            var statusVersion = shell.Chat.StatusVersion;
+            var usage = new RemoteCopilotUsage(2);
+            await desktop.PushAsync(RemoteProtocol.Events.ChatCopilotUsage, JsonSerializer.Serialize(
+                new RemoteChatCopilotUsage(chatId, usage), RemoteJsonContext.Default.RemoteChatCopilotUsage));
+            await WaitAsync(() => shell.Chat.CopilotUsage == usage);
+            Assert.Equal(statusVersion, shell.Chat.StatusVersion);
+
+            release.TrySetResult();
+            await WaitAsync(() => ReadCommands(desktop).Any(command =>
+                command.Action == RemoteProtocol.Actions.OpenChat && command.GetInt("readThroughMessageCount") == 2));
+            Assert.Equal(usage, shell.Chat.CopilotUsage);
+            Assert.Equal(2, Volatile.Read(ref reads));
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+    }
+
     [Theory]
     [InlineData("settings")]
     [InlineData("drawer")]

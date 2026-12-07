@@ -370,6 +370,10 @@
   <data name="JobDetails" xml:space="preserve">
     <value>تفاصيل المهمة</value>
   </data>
+  <data name="CopilotUsageTitle" xml:space="preserve"><value>أرصدة Copilot للذكاء الاصطناعي</value></data>
+  <data name="CopilotUsageCaption" xml:space="preserve"><value>استخدام نماذج GitHub Copilot المُبلّغ عنه في هذه المحادثة</value></data>
+  <data name="CopilotUsagePartial" xml:space="preserve"><value>لم يُبلّغ إلا عن جزء من استخدام Copilot في هذه المحادثة.</value></data>
+  <data name="CopilotUsageUnavailable" xml:space="preserve"><value>لم يُبلّغ عن الاستخدام في هذه المحادثة.</value></data>
   <data name="ContextUsed" xml:space="preserve">
     <value>السياق المستخدم</value>
   </data>

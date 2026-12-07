@@ -149,6 +149,10 @@
   <data name="HowLumiWorked" xml:space="preserve"><value>Как работал Lumi</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Детали задания</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>Используемый контекст</value></data>
+  <data name="CopilotUsageTitle" xml:space="preserve"><value>ИИ-кредиты Copilot</value></data>
+  <data name="CopilotUsageCaption" xml:space="preserve"><value>Учтённое использование моделей GitHub Copilot в этом чате</value></data>
+  <data name="CopilotUsagePartial" xml:space="preserve"><value>Учтена только часть использования Copilot в этом чате.</value></data>
+  <data name="CopilotUsageUnavailable" xml:space="preserve"><value>Данных об использовании в этом чате нет.</value></data>
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>Выберите, где будет выполнена первая кодовая операция.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>Добавить к этому чату</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>Файлы и фотографии</value></data>

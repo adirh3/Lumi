@@ -10,6 +10,22 @@
              x:DataType="vm:MobileShellViewModel"
              Background="{DynamicResource Brush.Surface0}">
 
+  <UserControl.Resources>
+    <DataTemplate x:Key="CopilotUsageTemplate" x:DataType="vm:MobileChatViewModel">
+      <Border Classes="sheet-card">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+          <StackPanel Spacing="3">
+            <TextBlock Text="{loc:Str CopilotUsageTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding CopilotUsageDetail}" Classes="muted" TextWrapping="Wrap" />
+          </StackPanel>
+          <TextBlock Grid.Column="1" Text="{Binding CopilotCreditsDisplay}" VerticalAlignment="Center"
+                     FontWeight="SemiBold" Foreground="{DynamicResource Brush.AccentDefault}"
+                     FlowDirection="LeftToRight" />
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
   <UserControl.Styles>
     <Style Selector="sc|StrataBottomSheet.safe-area">
       <Setter Property="FlowDirection" Value="{x:Static loc:ChatSessionStrings.UiFlowDirection}" />
@@ -284,6 +300,10 @@
               </StackPanel>
             </Border>
 
+            <ContentControl x:Name="RunSettingsCopilotUsage" Margin="16,12,16,0"
+                            IsVisible="{Binding Chat.ShowsCopilotUsage}" Content="{Binding Chat}"
+                            ContentTemplate="{StaticResource CopilotUsageTemplate}" />
+
             <Border x:Name="RunSettingsWorkspace"
                     Classes="sheet-card"
                     IsVisible="{Binding Chat.CanChooseWorktree}"
@@ -425,6 +445,10 @@
               <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardSetOnPc}" Classes="muted"
                          FontSize="{DynamicResource Font.SizeCaption}" TextWrapping="Wrap" />
             </Grid>
+
+            <ContentControl x:Name="CompanionCardCopilotUsage" Margin="16,12,16,0"
+                            IsVisible="{Binding Chat.ShowsCopilotUsage}" Content="{Binding Chat}"
+                            ContentTemplate="{StaticResource CopilotUsageTemplate}" />
 
             <Button x:Name="CompanionCardStopButton" Classes="sheet-item destructive" Margin="8,14,8,0"
                     IsVisible="{Binding Chat.IsWorking}"

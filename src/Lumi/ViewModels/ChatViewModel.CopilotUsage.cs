@@ -8,9 +8,7 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
-    public bool ShowsCopilotCreditUsage => CurrentChat is { } chat
-        && (chat.CopilotCreditUsage is not null
-            || chat is { CopilotSessionId: not null, SessionProviderSignature: null });
+    public bool ShowsCopilotCreditUsage => CopilotChatUsage.IsVisibleFor(CurrentChat);
 
     public string? CopilotCreditsDisplay => CurrentChat?.CopilotCreditUsage?.ReportedNanoAiu is { } amount
         ? amount is > 0 and < 1_000_000
@@ -66,6 +64,7 @@ public partial class ChatViewModel
         chat.CopilotCreditUsage = usage;
         if (CurrentChat?.Id == chat.Id)
             NotifyCopilotCreditUsageChanged();
+        _chatEvents.PublishCopilotUsageChanged(chat.Id);
         if (persist)
             QueueSaveChatIndex(chat);
     }

@@ -3250,6 +3250,65 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
+    public async Task CopilotCreditsRenderInChatDetailsAndOnTheCompanionCard()
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+            OpenChat(shell);
+            Layout(window, shell, 412, 892);
+            Tap(window, Named(window, "HeaderDetailsButton"));
+            Pump(window);
+            Assert.True(shell.Chat.IsRunSettingsSheetOpen);
+            var details = Named(window, "RunSettingsCopilotUsage");
+            Assert.False(details.IsVisible);
+
+            // Even without a context limit, the chat may have reportable Copilot usage.
+            ApplyUsage(new());
+            Assert.True(details.IsEffectivelyVisible);
+            Assert.Contains(Strings("CopilotUsageUnavailable"), Texts(details));
+
+            ApplyUsage(new(0));
+            Assert.Contains("0", Texts(details));
+            Assert.Contains(Strings("CopilotUsageCaption"), Texts(details));
+
+            ApplyUsage(new(0.0004, IsPartial: true));
+            Assert.Contains($"<{0.001:N3}", Texts(details));
+            Assert.Contains(Strings("CopilotUsagePartial"), Texts(details));
+
+            // A response from an older host has no field, and another chat must not inherit it.
+            ApplyUsage(null);
+            Assert.False(details.IsVisible);
+            ApplyUsage(new(12.5));
+            OpenChat(shell);
+            Assert.False(shell.Chat.ShowsCopilotUsage);
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, Revision = 1, IsCompanion = true,
+                Companion = new RemoteCompanionProfile { Name = "Lumi" },
+                Status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, CopilotUsage = new(12.5) },
+            });
+            Pump(window);
+            Tap(window, Named(window, "HeaderDetailsButton"));
+            Pump(window);
+            Assert.True(shell.Chat.IsCompanionCardOpen);
+            var card = Named(window, "CompanionCardCopilotUsage");
+            Assert.True(card.IsEffectivelyVisible);
+            Assert.Contains($"{12.5:#,0.###}", Texts(card));
+
+            void ApplyUsage(RemoteCopilotUsage? usage)
+            {
+                shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = shell.Chat.ChatId, CopilotUsage = usage });
+                Pump(window);
+            }
+
+            static string Strings(string key) => ChatSessionStrings.Get(key);
+            static IEnumerable<string?> Texts(Control control) =>
+                control.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text);
+        });
+    }
+
+    [Fact]
     public async Task BlankCodingChatOffersLocalOrNewWorktree()
     {
         await Run((shell, window) =>

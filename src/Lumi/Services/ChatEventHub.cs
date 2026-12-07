@@ -52,6 +52,8 @@ public sealed class ChatEventHub
     /// </summary>
     public event Action<Guid, IReadOnlyList<string>>? SuggestionsSettled;
 
+    internal event Action<Guid>? CopilotUsageChanged;
+
     public void PublishAttention(ChatAttention attention)
     {
         ArgumentNullException.ThrowIfNull(attention);
@@ -63,6 +65,9 @@ public sealed class ChatEventHub
 
     public void PublishSuggestions(Guid chatId, IReadOnlyList<string> suggestions) =>
         Raise(SuggestionsSettled, handler => handler(chatId, suggestions));
+
+    internal void PublishCopilotUsageChanged(Guid chatId) =>
+        Raise(CopilotUsageChanged, handler => handler(chatId));
 
     private static void Raise<T>(T? handlers, Action<T> invoke) where T : Delegate
     {

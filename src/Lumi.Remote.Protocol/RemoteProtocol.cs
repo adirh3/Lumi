@@ -645,6 +645,8 @@ public static class RemoteProtocol
         /// <summary>Busy / streaming / status / token usage of a chat changed.</summary>
         public const string ChatStatus = "chat-status";
 
+        public const string ChatCopilotUsage = "chat-copilot-usage";
+
         /// <summary>A chat transcript changed and should be refetched.</summary>
         public const string TranscriptInvalidated = "transcript-invalidated";
 

@@ -149,6 +149,10 @@
   <data name="HowLumiWorked" xml:space="preserve"><value>How Lumi worked</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Job details</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>Context used</value></data>
+  <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI credits</value></data>
+  <data name="CopilotUsageCaption" xml:space="preserve"><value>Reported GitHub Copilot model usage in this chat</value></data>
+  <data name="CopilotUsagePartial" xml:space="preserve"><value>Only part of this chat’s Copilot usage was reported.</value></data>
+  <data name="CopilotUsageUnavailable" xml:space="preserve"><value>Usage wasn’t reported for this chat.</value></data>
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>Choose where the first coding turn runs.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>Add to this chat</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>Files and photos</value></data>

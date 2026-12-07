@@ -181,6 +181,87 @@ public sealed class RemoteEventHubObserverTests
     }
 
     [Fact]
+    public async Task CopilotUsageChangesReachOnlyTheSubscribedChatWithoutReloadingHistory()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("Phone chat");
+            chat.CopilotSessionId = "copilot-session";
+            chat.HasUnreadMessages = true;
+            var desktopChat = Chat("Desktop chat");
+            desktopChat.CopilotSessionId = "own-account-session";
+            desktopChat.SessionProviderSignature = "own-account";
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat, desktopChat],
+                Settings = new UserSettings { AutoSaveChats = false },
+            });
+            using var main = new MainViewModel(
+                store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = desktopChat;
+            Assert.Null(RemoteProjector.BuildStatus(store, main.ChatVM, desktopChat).CopilotUsage);
+            Assert.Equal(new RemoteCopilotUsage(), RemoteProjector.BuildStatus(store, main.ChatVM, chat).CopilotUsage);
+
+            chat.CopilotCreditUsage = new("copilot-session", SessionNanoAiu: 1_234_000_000);
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var phone = new RecordingStream();
+            var list = new RecordingStream();
+            using var phoneClient = hub.AddClient(phone, "credits-fixture", subscription: new RemoteEventSubscription
+            {
+                ChatId = chat.Id, CompactStatus = true, ScopedPayloads = true,
+            });
+            using var listClient = hub.AddClient(list, "list-fixture", subscription: new RemoteEventSubscription
+            {
+                IncludeChatList = true, LoadUnfilteredChatList = true, ScopedPayloads = true,
+            });
+            using var cancellation = new CancellationTokenSource();
+            var phoneWriter = phoneClient.RunAsync(cancellation.Token);
+            var listWriter = listClient.RunAsync(cancellation.Token);
+            try
+            {
+                Flush(hub);
+                WriteBarrierAndWait(hub, phone);
+                WriteBarrierAndWait(hub, list);
+                var phoneBaseline = phone.Text.Length;
+                var listBaseline = list.Text.Length;
+
+                var runtime = new ChatRuntimeState();
+                main.ChatVM.MarkChatCopilotUsagePending(chat, "copilot-session", runtime);
+                main.ChatVM.MarkChatCopilotUsagePending(chat, "copilot-session", runtime);
+                Flush(hub);
+                WriteBarrierAndWait(hub, phone);
+                WriteBarrierAndWait(hub, list);
+
+                var wire = phone.Text[phoneBaseline..];
+                var frame = wire.Split("\n\n").Single(part =>
+                    part.StartsWith($"event: {RemoteProtocol.Events.ChatCopilotUsage}\n", StringComparison.Ordinal));
+                var json = frame.Split('\n').Single(line => line.StartsWith("data: ", StringComparison.Ordinal))[6..];
+                var update = JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteChatCopilotUsage)!;
+                Assert.Equal(chat.Id, update.ChatId);
+                Assert.Equal(new RemoteCopilotUsage(1.234, IsPartial: true), update.Usage);
+                Assert.Equal(0, CountEvent(wire, RemoteProtocol.Events.ChatStatus));
+                Assert.Equal(0, CountEvent(wire, RemoteProtocol.Events.TranscriptInvalidated));
+                Assert.Equal(0, CountEvent(list.Text[listBaseline..], RemoteProtocol.Events.ChatCopilotUsage));
+                Assert.Same(desktopChat, main.ChatVM.CurrentChat);
+                Assert.InRange(Encoding.UTF8.GetByteCount(frame), 1, 160);
+
+                chat.SessionProviderSignature = "own-account";
+                Assert.Equal(update.Usage, RemoteProjector.BuildStatus(store, main.ChatVM, chat).CopilotUsage);
+                Assert.DoesNotContain("copilotUsage", JsonSerializer.Serialize(
+                    RemoteProjector.BuildStatus(store, main.ChatVM, desktopChat), RemoteJsonContext.Default.RemoteChatStatus));
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(phoneWriter);
+                Pump(listWriter);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task DesktopReadAndActivityTransitionsReachPagedListSubscribersWithoutOpeningAChat()
     {
         using var session = HeadlessTestSession.Start();

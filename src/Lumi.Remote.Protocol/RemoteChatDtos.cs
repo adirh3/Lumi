@@ -139,6 +139,7 @@ public sealed class RemoteChatStatus
     public RemoteModelSwitchState ModelSwitch { get; set; }
     public long ContextCurrentTokens { get; set; }
     public long ContextTokenLimit { get; set; }
+    public RemoteCopilotUsage? CopilotUsage { get; set; }
     public string? PlanContent { get; set; }
 
     /// <summary>
@@ -190,6 +191,16 @@ public sealed class RemoteChatStatus
     public bool HasComposerCatalogs { get; set; }
     public string? DetailsVersion { get; set; }
 }
+
+/// <summary>
+/// Reported chat usage, not account quota. An absent object hides the row (including on older hosts);
+/// a present object with no amount means usage wasn't reported.
+/// </summary>
+public sealed record RemoteCopilotUsage(
+    double? ReportedCredits = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsPartial = false);
+
+public sealed record RemoteChatCopilotUsage(Guid ChatId, RemoteCopilotUsage? Usage);
 
 public enum RemoteModelSwitchState
 {

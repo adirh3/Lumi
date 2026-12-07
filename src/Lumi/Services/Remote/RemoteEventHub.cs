@@ -411,6 +411,7 @@ internal sealed class RemoteEventHub : IDisposable
         _main.ChatDeleted += OnChatDeleted;
         _main.ChatActivityOrReadStateChanged += OnChatActivityOrReadStateChanged;
         _main.ChatEvents.SuggestionsSettled += OnSuggestionsSettled;
+        _main.ChatEvents.CopilotUsageChanged += OnCopilotUsageChanged;
         _main.ChatEvents.AttentionRaised += OnAttentionRaised;
         _main.ChatEvents.AttentionResolved += OnAttentionResolved;
         _dataStore.ChatContentChanged += OnChatContentChanged;
@@ -430,6 +431,7 @@ internal sealed class RemoteEventHub : IDisposable
         _main.ChatDeleted -= OnChatDeleted;
         _main.ChatActivityOrReadStateChanged -= OnChatActivityOrReadStateChanged;
         _main.ChatEvents.SuggestionsSettled -= OnSuggestionsSettled;
+        _main.ChatEvents.CopilotUsageChanged -= OnCopilotUsageChanged;
         _main.ChatEvents.AttentionRaised -= OnAttentionRaised;
         _main.ChatEvents.AttentionResolved -= OnAttentionResolved;
         _dataStore.ChatContentChanged -= OnChatContentChanged;
@@ -834,6 +836,25 @@ internal sealed class RemoteEventHub : IDisposable
             return;
         }
         MarkStatusDirty(chatId);
+    }
+
+    private void OnCopilotUsageChanged(Guid chatId)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnCopilotUsageChanged(chatId));
+            return;
+        }
+
+        if (!HasChatSubscriber(chatId)
+            || _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId) is not { } chat)
+            return;
+
+        // Unlike full chat status, this must not repeat the unread flag and trigger a transcript refresh.
+        BroadcastJson(RemoteProtocol.Events.ChatCopilotUsage,
+            new RemoteChatCopilotUsage(chatId, RemoteProjector.BuildCopilotUsage(chat)),
+            RemoteJsonContext.Default.RemoteChatCopilotUsage,
+            coalesceKey: $"copilot-usage:{chatId:N}", predicate: client => client.WantsChat(chatId));
     }
 
     private void MarkChatListDirtyIfChanged(Guid? chatId)

@@ -49,6 +49,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private long? _blankSendInFlightGeneration;
     private long _surfaceActivationGeneration;
     private long _statusVersion;
+    private long _copilotUsageVersion;
     private readonly Dictionary<Guid, string> _pendingStopRequestIds = [];
     private readonly Dictionary<ChatSurfaceIdentity, DraftState> _drafts = [];
     private readonly Dictionary<ChatSurfaceIdentity, ChatSurfaceIdentity> _surfaceMappings = [];
@@ -396,6 +397,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     internal void NotifyUnsentWorkChanged() => OnPropertyChanged(nameof(HasUnsentWork));
 
     internal long StatusVersion => Volatile.Read(ref _statusVersion);
+    internal long CopilotUsageVersion => Volatile.Read(ref _copilotUsageVersion);
 
     /// <summary>An upload in flight, so the composer can show progress instead of appearing to hang.</summary>
     [ObservableProperty]
@@ -1531,6 +1533,23 @@ public sealed partial class MobileChatViewModel : ObservableObject
         ? Strings.Get("ContextTokens", FormatTokens(ContextCurrentTokens), FormatTokens(ContextTokenLimit))
         : "";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsCopilotUsage), nameof(CopilotCreditsDisplay), nameof(CopilotUsageDetail))]
+    private RemoteCopilotUsage? _copilotUsage;
+
+    public bool ShowsCopilotUsage => CopilotUsage is not null;
+
+    public string? CopilotCreditsDisplay => CopilotUsage?.ReportedCredits is { } credits
+        ? credits is > 0 and < 0.001 ? $"<{0.001:N3}" : $"{credits:#,0.###}"
+        : null;
+
+    public string CopilotUsageDetail => CopilotUsage switch
+    {
+        { ReportedCredits: not null, IsPartial: true } => Strings.Get("CopilotUsagePartial"),
+        { ReportedCredits: not null } => Strings.Get("CopilotUsageCaption"),
+        _ => Strings.Get("CopilotUsageUnavailable"),
+    };
+
     /// <summary>
     /// Pressure buckets driving the meter colour: normal below 60%, warn to 85%, critical above.
     /// Exposed as booleans so the view can toggle a style class directly, with no converter.
@@ -2304,6 +2323,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             TranscriptErrorText = null;
             ContextCurrentTokens = 0;
             ContextTokenLimit = 0;
+            CopilotUsage = null;
             StatusText = null;
             ModelSwitch = RemoteModelSwitchState.None;
             ModelSwitchText = null;
@@ -2417,12 +2437,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 : draft.Configuration.TryGetScalar("runOptions", out var options) && options.Length > 0);
     }
 
-    public void ApplyTranscript(RemoteTranscript transcript, long? statusVersionAtRequest = null)
+    public void ApplyTranscript(RemoteTranscript transcript, long? statusVersionAtRequest = null,
+        long? copilotUsageVersionAtRequest = null)
     {
         IsApplyingTranscript = true;
         try
         {
-            ApplyTranscriptCore(transcript, statusVersionAtRequest);
+            ApplyTranscriptCore(transcript, statusVersionAtRequest, copilotUsageVersionAtRequest);
         }
         finally
         {
@@ -2433,7 +2454,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
     }
 
-    private void ApplyTranscriptCore(RemoteTranscript transcript, long? statusVersionAtRequest)
+    private void ApplyTranscriptCore(RemoteTranscript transcript, long? statusVersionAtRequest,
+        long? copilotUsageVersionAtRequest)
     {
         if (transcript.ChatId != ChatId)
             return;
@@ -2683,8 +2705,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             }
         }
 
-        if (statusVersionAtRequest is null || statusVersionAtRequest == StatusVersion)
-            ApplyStatus(transcript.Status, trackVersion: false);
+        ApplyTranscriptStatus(transcript.Status, statusVersionAtRequest, copilotUsageVersionAtRequest);
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(CanChooseWorktree));
         RefreshWorktreeChoice();
@@ -2803,7 +2824,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// only the live status, title and revision move. Returns false when the confirmation no longer
     /// describes what the phone shows, so the caller fetches the full window instead.
     /// </summary>
-    internal bool ApplyUnchangedTranscript(RemoteTranscript transcript, long? statusVersionAtRequest)
+    internal bool ApplyUnchangedTranscript(RemoteTranscript transcript, long? statusVersionAtRequest,
+        long? copilotUsageVersionAtRequest = null)
     {
         if (transcript.ChatId != ChatId
             || !transcript.IsUnchanged
@@ -2825,9 +2847,16 @@ public sealed partial class MobileChatViewModel : ObservableObject
         HasNewerActivity = false;
         TranscriptErrorText = null;
         _hasAuthoritativeTranscript = true;
-        if (statusVersionAtRequest is null || statusVersionAtRequest == StatusVersion)
-            ApplyStatus(transcript.Status, trackVersion: false);
+        ApplyTranscriptStatus(transcript.Status, statusVersionAtRequest, copilotUsageVersionAtRequest);
         return true;
+    }
+
+    private void ApplyTranscriptStatus(RemoteChatStatus status, long? statusVersionAtRequest,
+        long? copilotUsageVersionAtRequest)
+    {
+        if (statusVersionAtRequest is null || statusVersionAtRequest == StatusVersion)
+            ApplyStatus(status, trackVersion: false,
+                applyCopilotUsage: copilotUsageVersionAtRequest is null || copilotUsageVersionAtRequest == CopilotUsageVersion);
     }
 
     public void InvalidateTranscriptAuthority()
@@ -2844,6 +2873,14 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public void ApplyStatus(RemoteChatStatus status) => ApplyStatus(status, trackVersion: true);
 
+    internal void ApplyCopilotUsage(RemoteChatCopilotUsage update)
+    {
+        if (update.ChatId != ChatId)
+            return;
+        Interlocked.Increment(ref _copilotUsageVersion);
+        CopilotUsage = update.Usage;
+    }
+
     internal void ApplyReadState(bool unread)
     {
         Interlocked.Increment(ref _statusVersion);
@@ -2852,7 +2889,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     internal string? StatusDetailsVersion { get; private set; }
 
-    private void ApplyStatus(RemoteChatStatus status, bool trackVersion)
+    private void ApplyStatus(RemoteChatStatus status, bool trackVersion, bool applyCopilotUsage = true)
     {
         if (status.ChatId != Guid.Empty && status.ChatId != ChatId)
             return;
@@ -2910,6 +2947,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         SyncQueuedMessages(status.QueuedMessages);
         ContextCurrentTokens = status.ContextCurrentTokens;
         ContextTokenLimit = status.ContextTokenLimit;
+        if (applyCopilotUsage)
+            CopilotUsage = status.CopilotUsage;
         // A compact status frame leaves an unchanged plan out instead of repeating it.
         if (!status.IsPlanOmitted)
         {
