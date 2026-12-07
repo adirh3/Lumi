@@ -115,12 +115,23 @@ public sealed partial class DiscoverCard : ObservableObject
     [ObservableProperty] private bool _isBusy;
 
     public bool IsAdded => Installation is not null || AddedServer is not null;
+
+    /// <summary>Copilot lists the plugin but has it turned off, as it lists the plugins of a folder added as a marketplace.</summary>
+    public bool IsTurnedOff => Installation is { Enabled: false };
+
+    /// <summary>Copilot can't find the plugin's folder, so chats can't load it, whether it is on or off.</summary>
+    public bool IsUnavailable => Installation is { IsAvailable: false };
+
+    public bool ShowsAddedChip => IsAdded && !IsTurnedOff && !IsUnavailable;
     public bool HasAvatar => Avatar is not null;
 
-    /// <summary>The marketplace lists a newer version than the one installed.</summary>
-    public bool HasUpdate => Installation is not null && DisplayNames.IsNewerVersion(Listing?.Version, Installation.Version);
+    /// <summary>
+    /// The marketplace lists a newer version than the one installed. Copilot runs a folder plugin
+    /// straight from its folder, so there is nothing to update.
+    /// </summary>
+    public bool HasUpdate => Installation is { IsFolderBacked: false } installed && DisplayNames.IsNewerVersion(Listing?.Version, installed.Version);
 
-    public bool IsUpdateUnknown => Installation is not null && DisplayNames.CompareVersions(Listing?.Version, Installation.Version) is null;
+    public bool IsUpdateUnknown => Installation is { IsFolderBacked: false } installed && DisplayNames.CompareVersions(Listing?.Version, installed.Version) is null;
 
     public string VersionText => (Installation is { } installed ? installed.Version : Version) ?? "";
     public bool HasVersion => !string.IsNullOrWhiteSpace(VersionText);
@@ -177,6 +188,9 @@ public sealed partial class DiscoverCard : ObservableObject
     private void NotifyState()
     {
         OnPropertyChanged(nameof(IsAdded));
+        OnPropertyChanged(nameof(IsTurnedOff));
+        OnPropertyChanged(nameof(IsUnavailable));
+        OnPropertyChanged(nameof(ShowsAddedChip));
         OnPropertyChanged(nameof(HasUpdate));
         OnPropertyChanged(nameof(IsUpdateUnknown));
         OnPropertyChanged(nameof(VersionText));

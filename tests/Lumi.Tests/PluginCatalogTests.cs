@@ -111,14 +111,39 @@ public sealed class PluginCatalogTests
     }
 
     [Fact]
-    public async Task Update_UsesTheSdkReportedVersion_AndNotifiesOnlyAfterSuccess()
+    public async Task Update_UsesTheSdkReportedVersion_NotifiesOnlyAfterSuccess_AndReturnsTheRuntimesRecord()
     {
         using var fixture = new PluginCatalogFixture();
         using var rpc = new PluginCatalogRpc { UpdatedVersion = "0.3.2" };
         var service = fixture.Service(rpc, changed: () => rpc.Calls.Add("changed"));
         var result = await service.UpdateAsync(new("private-plugin", "private-plugin", "0.3.0", true, null, false), CancellationToken.None);
         Assert.Equal("0.3.2", result.NewVersion);
-        Assert.Equal(["update", "changed"], rpc.Calls);
+        Assert.Equal("0.3.2", result.Plugin?.Version);
+        Assert.Equal(["update", "changed", "list"], rpc.Calls);
+    }
+
+    [Fact]
+    public async Task Enable_TurnsOnThePluginBySpec_NotifiesSessions_AndReturnsTheRuntimesRecord()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { Enabled = false };
+        var service = fixture.Service(rpc, changed: () => rpc.Calls.Add("changed"));
+        var plugin = await service.EnableAsync(new("private-plugin", "private-plugin", "0.3.0", false, null, false), CancellationToken.None);
+        Assert.True(plugin?.Enabled);
+        Assert.Equal(["enable private-plugin@private-plugin", "changed", "list"], rpc.Calls);
+    }
+
+    [Fact]
+    public async Task Disable_TurnsOffAFolderPluginBySpec_NotifiesSessions_AndReturnsTheRuntimesRecord()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { InstalledFrom = fixture.Root };
+        var service = fixture.Service(rpc, changed: () => rpc.Calls.Add("changed"));
+        var plugin = await service.DisableAsync(
+            new("private-plugin", "private-plugin", "0.3.0", true, null, false, IsFolderBacked: true), CancellationToken.None);
+        Assert.False(plugin?.Enabled);
+        Assert.True(plugin?.IsFolderBacked);
+        Assert.Equal(["disable private-plugin@private-plugin", "changed", "list"], rpc.Calls);
     }
 
     [Fact]
@@ -646,7 +671,10 @@ internal sealed class PluginCatalogFixture : IDisposable
         });
 
     public PluginCatalogService Service(PluginCatalogRpc rpc, GitHubRepoReader? reader = null, Action? changed = null)
-        => new(() => rpc.Client, changed ?? (() => { }), reader ?? new GitHubRepoReader(_http, static () => "fixture-token"));
+        => new(
+            () => rpc.Client,
+            changed ?? (() => { }),
+            reader ?? new GitHubRepoReader(_http, static () => "fixture-token"));
 
     public void Dispose()
     {
@@ -666,6 +694,33 @@ internal sealed class PluginCatalogRpc : IDisposable
     public bool FailList { get; set; }
     public bool FailUpdate { get; set; }
     public string? UpdatedVersion { get; set; } = "0.3.1";
+
+    /// <summary>The version the runtime lists; updating the plugin moves it to <see cref="UpdatedVersion"/>.</summary>
+    public string? Version { get; set; } = "0.3.0";
+
+    /// <summary>Whether the runtime lists the plugin as on; asking it to enable the plugin turns it on.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>Whether the runtime lists the plugin at all, even after installing it.</summary>
+    public bool Listed { get; set; } = true;
+
+    /// <summary>
+    /// The folder the runtime reports the plugin runs from, as it does for a plugin from a local folder.
+    /// Like the runtime, the list leaves it out while that folder is missing.
+    /// </summary>
+    public string? RootPath { get; set; }
+
+    /// <summary>
+    /// The folder added as a marketplace that the runtime reports a plugin runs from (<c>installedFrom</c>),
+    /// which marks a plugin it never copies or uninstalls.
+    /// </summary>
+    public string? InstalledFrom { get; set; }
+
+    /// <summary>
+    /// Whether uninstalling leaves the plugin listed, turned off, as the runtime does for a plugin that
+    /// runs from a folder added as a marketplace.
+    /// </summary>
+    public bool KeepsAfterUninstall { get; set; }
     public List<string> Calls { get; } = [];
 
     /// <summary>What the runtime does when asked to add a marketplace, before it answers.</summary>
@@ -737,7 +792,58 @@ internal sealed class PluginCatalogRpc : IDisposable
         Calls.Add("update");
         if (FailUpdate)
             throw new InvalidOperationException("Failed to install plugin: Access is denied. (os error 5)");
-        return new { previousVersion = "0.3.0", newVersion = UpdatedVersion, skillsInstalled = 0 };
+        var previous = Version;
+        Version = UpdatedVersion;
+        return new { previousVersion = previous, newVersion = UpdatedVersion, skillsInstalled = 0 };
+    }
+
+    [JsonRpcMethod("plugins.enable", UseSingleObjectParameterDeserialization = true)]
+    public object Enable(PluginNames request)
+    {
+        Calls.Add("enable " + string.Join(",", request.Names));
+        Enabled = true;
+        return new { };
+    }
+
+    [JsonRpcMethod("plugins.disable", UseSingleObjectParameterDeserialization = true)]
+    public object Disable(PluginNames request)
+    {
+        Calls.Add("disable " + string.Join(",", request.Names));
+        Enabled = false;
+        return new { };
+    }
+
+    public sealed class PluginNames
+    {
+        public List<string> Names { get; set; } = [];
+    }
+
+    [JsonRpcMethod("plugins.install", UseSingleObjectParameterDeserialization = true)]
+    public object Install(PluginSource request)
+    {
+        Calls.Add("install " + request.Source);
+        return new { skillsInstalled = 0 };
+    }
+
+    public sealed class PluginSource
+    {
+        public string Source { get; set; } = "";
+    }
+
+    [JsonRpcMethod("plugins.uninstall", UseSingleObjectParameterDeserialization = true)]
+    public object Uninstall(PluginName request)
+    {
+        Calls.Add("uninstall " + request.Name);
+        if (KeepsAfterUninstall)
+            Enabled = false;
+        else
+            Listed = false;
+        return new { };
+    }
+
+    public sealed class PluginName
+    {
+        public string Name { get; set; } = "";
     }
 
     [JsonRpcMethod("plugins.list")]
@@ -746,7 +852,18 @@ internal sealed class PluginCatalogRpc : IDisposable
         Calls.Add("list");
         if (FailList)
             throw new InvalidOperationException("The installed plugin list is unavailable.");
-        return new { plugins = new[] { new { name = "private-plugin", marketplace = "private-plugin", version = "0.3.0", enabled = true } } };
+        object[] plugins = Listed
+            ? [new
+            {
+                name = "private-plugin",
+                marketplace = "private-plugin",
+                version = Version,
+                enabled = Enabled,
+                rootPath = Directory.Exists(RootPath) ? RootPath : null,
+                installedFrom = InstalledFrom,
+            }]
+            : [];
+        return new { plugins };
     }
 
     public void Dispose()

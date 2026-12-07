@@ -64,7 +64,15 @@ public sealed partial class DiscoverViewModel
     public bool CanUpdate => OpenCard is { IsPlugin: true, Installation.IsManaged: false, IsBusy: false } card
                              && (card.HasUpdate || card.IsUpdateUnknown);
     public bool IsUpdateUnknown => OpenCard?.IsUpdateUnknown == true;
-    public bool CanRemove => OpenCard is { IsAdded: true, IsBusy: false } card && card.Installation?.IsManaged != true;
+
+    /// <summary>Remove uninstalls; a plugin Copilot runs from a folder can only be turned off.</summary>
+    public bool CanRemove => OpenCard is { IsAdded: true, IsBusy: false } card
+                             && card.Installation is not ({ IsManaged: true } or { IsFolderBacked: true });
+    public bool IsDetailTurnedOff => OpenCard?.IsTurnedOff == true;
+    public bool ShowsDetailAddedChip => OpenCard?.ShowsAddedChip == true;
+    public bool IsDetailUnavailable => OpenCard?.IsUnavailable == true;
+    public bool CanTurnOn => OpenCard is { IsPlugin: true, IsTurnedOff: true, Installation.IsManaged: false, IsBusy: false };
+    public bool CanTurnOff => OpenCard is { IsPlugin: true, Installation: { Enabled: true, IsFolderBacked: true, IsManaged: false }, IsBusy: false };
     public bool HasParts => Parts.Count > 0;
     public bool HasNextSteps => NextSteps.Count > 0;
     public bool HasResult => !string.IsNullOrWhiteSpace(ResultMessage);
@@ -73,6 +81,9 @@ public sealed partial class DiscoverViewModel
     public bool HasRequiredInputs => RequiredInputs.Count > 0;
     public bool HasDetailLogo => DetailLogo is not null;
     public bool ShowsNothingToPreview => IsPluginDetail && !IsInspecting && !IsPreviewUnavailable && Parts.Count == 0 && !HasHooks;
+
+    /// <summary>A plugin whose folder is missing gives chats nothing, so there is nothing to list.</summary>
+    public bool ShowsWhatItAdds => IsPluginDetail && !IsDetailUnavailable;
 
     public string DetailMeta
     {
@@ -213,13 +224,60 @@ public sealed partial class DiscoverViewModel
         else if (card.IsPlugin)
         {
             if (card.Installation is not null)
+            {
                 ShowInstalledParts(card);
+                _ = RecheckInstallationAsync(card);
+            }
             else
                 _ = InspectAsync(card, version);
         }
 
         UpdateReadme();
         NotifyDetail();
+    }
+
+    /// <summary>
+    /// Asks Copilot again for an added plugin's record when its page opens. A plugin from a local
+    /// folder can be moved away or back while Discover stays loaded, and chats look for its folder
+    /// afresh each time, so only a fresh record says whether a new chat gets it.
+    /// </summary>
+    private async Task RecheckInstallationAsync(DiscoverCard card)
+    {
+        if (card.Installation is not { } known)
+            return;
+
+        PluginInstallation? current;
+        try
+        {
+            current = await _plugins.FindInstalledAsync(known.Name, known.Marketplace, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Discover] Rechecking '{known.Spec}' failed: {ex.Message}");
+            return;
+        }
+
+        // Adding, turning on, updating or removing it meanwhile sets a newer record.
+        if (current == known || card.IsBusy || !ReferenceEquals(card.Installation, known))
+            return;
+
+        ApplyInstallation(card, current);
+        if (IsOpen(card))
+            ShowPluginParts(card);
+        RefreshView();
+        NotifyDetail();
+    }
+
+    /// <summary>
+    /// Shows Copilot's record of a plugin, read again after something changed it. Lumi keeps no plugin
+    /// state of its own, so a card shows what Copilot lists, not what an action meant to do.
+    /// </summary>
+    private void ApplyInstallation(DiscoverCard card, PluginInstallation? installation)
+    {
+        _installed.RemoveAll(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == card.Key);
+        if (installation is not null)
+            _installed.Add(installation);
+        card.Installation = installation;
     }
 
     [RelayCommand]
@@ -339,6 +397,17 @@ public sealed partial class DiscoverViewModel
         NotifyDetail();
     }
 
+    /// <summary>What the open plugin adds: what Lumi sees of it while Copilot lists it, else its preview.</summary>
+    private void ShowPluginParts(DiscoverCard card)
+    {
+        if (card.Installation is not null)
+            ShowInstalledParts(card);
+        else if (card.Listing is not null)
+            _ = InspectAsync(card, _detailVersion);
+        else
+            Parts.Clear();
+    }
+
 
     [RelayCommand]
     private async Task AddAsync()
@@ -369,15 +438,14 @@ public sealed partial class DiscoverViewModel
         try
         {
             var outcome = await _plugins.InstallAsync(listing, CancellationToken.None);
-            var installation = outcome.Plugin
-                               ?? new PluginInstallation(listing.Name, listing.Marketplace, listing.Version, true, null, false);
-            _installed.RemoveAll(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == card.Key);
-            _installed.Add(installation);
-            card.Installation = installation;
+            var installation = outcome.Plugin ?? throw new InvalidOperationException(Loc.Setup_NotConfirmed);
+            ApplyInstallation(card, installation);
             Toast = string.Format(CultureInfo.CurrentCulture, Loc.Discover_AddedToast, card.Title);
             if (IsOpen(card))
             {
-                ResultMessage = Loc.Discover_PluginAdded;
+                // Ready only when Copilot lists it on and can find its folder.
+                if (installation is { Enabled: true, IsAvailable: true })
+                    ResultMessage = Loc.Discover_PluginAdded;
                 PostInstallMessage = outcome.PostInstallMessage;
                 if (!string.IsNullOrWhiteSpace(outcome.Warning))
                     ActionError = outcome.Warning;
@@ -447,22 +515,99 @@ public sealed partial class DiscoverViewModel
         {
             var outcome = await _plugins.UpdateAsync(installation, CancellationToken.None);
             var version = outcome.NewVersion;
-            card.Installation = installation with { Version = version };
-            _installed.RemoveAll(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == card.Key);
-            _installed.Add(card.Installation);
+            ApplyInstallation(card, outcome.Plugin);
             if (IsOpen(card))
             {
-                ResultMessage = string.IsNullOrWhiteSpace(version) ? Loc.Discover_UpdatedVersionUnknown
-                    : !string.IsNullOrWhiteSpace(outcome.PreviousVersion)
-                      && string.Equals(outcome.PreviousVersion, version, StringComparison.OrdinalIgnoreCase)
-                    ? Loc.Discover_UpToDate
-                    : string.Format(CultureInfo.CurrentCulture, Loc.Discover_Updated, version);
+                if (outcome.Plugin is null)
+                {
+                    // Copilot no longer lists it: show that, as after Remove, not an update.
+                    PostInstallMessage = null;
+                    NextSteps.Clear();
+                    ShowPluginParts(card);
+                }
+                else
+                    ResultMessage = string.IsNullOrWhiteSpace(version) ? Loc.Discover_UpdatedVersionUnknown
+                        : !string.IsNullOrWhiteSpace(outcome.PreviousVersion)
+                          && string.Equals(outcome.PreviousVersion, version, StringComparison.OrdinalIgnoreCase)
+                        ? Loc.Discover_UpToDate
+                        : string.Format(CultureInfo.CurrentCulture, Loc.Discover_Updated, version);
             }
         }
         catch (Exception ex)
         {
             if (IsOpen(card))
                 ActionError = string.Format(CultureInfo.CurrentCulture, Loc.Discover_UpdateFailed, Describe(ex));
+        }
+        finally
+        {
+            card.IsBusy = false;
+            RefreshView();
+            NotifyDetail();
+        }
+    }
+
+    [RelayCommand]
+    private async Task TurnOnAsync()
+    {
+        if (!CanTurnOn || OpenCard is not { Installation: { } installation } card)
+            return;
+
+        card.IsBusy = true;
+        ActionError = null;
+        ResultMessage = null;
+        NotifyDetail();
+        try
+        {
+            var plugin = await _plugins.EnableAsync(installation, CancellationToken.None);
+            ApplyInstallation(card, plugin);
+            if (plugin is not { Enabled: true })
+                throw new InvalidOperationException(Loc.Setup_TurnedOff);
+
+            if (IsOpen(card) && plugin.IsAvailable)
+            {
+                ResultMessage = Loc.Discover_PluginAdded;
+                ShowInstalledParts(card);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Discover] Turning on '{installation.Spec}' failed: {ex}");
+            if (IsOpen(card))
+                ActionError = string.Format(CultureInfo.CurrentCulture, Loc.Setup_Failed, Describe(ex));
+        }
+        finally
+        {
+            card.IsBusy = false;
+            RefreshView();
+            NotifyDetail();
+        }
+    }
+
+    [RelayCommand]
+    private async Task TurnOffAsync()
+    {
+        if (!CanTurnOff || OpenCard is not { Installation: { } installation } card)
+            return;
+
+        card.IsBusy = true;
+        ActionError = null;
+        ResultMessage = null;
+        NotifyDetail();
+        try
+        {
+            ApplyInstallation(card, await _plugins.DisableAsync(installation, CancellationToken.None));
+            if (IsOpen(card))
+            {
+                PostInstallMessage = null;
+                NextSteps.Clear();
+                ShowPluginParts(card);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Discover] Turning off '{installation.Spec}' failed: {ex}");
+            if (IsOpen(card))
+                ActionError = Describe(ex);
         }
         finally
         {
@@ -515,19 +660,17 @@ public sealed partial class DiscoverViewModel
         NotifyDetail();
         try
         {
-            await _plugins.UninstallAsync(installation, CancellationToken.None);
-            _installed.RemoveAll(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == card.Key);
-            card.Installation = null;
-            Toast = string.Format(CultureInfo.CurrentCulture, Loc.Discover_RemovedToast, card.Title);
+            // Copilot may still list it; show what it lists, not what removing meant to do.
+            var remaining = await _plugins.UninstallAsync(installation, CancellationToken.None);
+            ApplyInstallation(card, remaining);
+            if (remaining is null)
+                Toast = string.Format(CultureInfo.CurrentCulture, Loc.Discover_RemovedToast, card.Title);
             if (IsOpen(card))
             {
                 ResultMessage = null;
                 PostInstallMessage = null;
                 NextSteps.Clear();
-                if (card.Listing is not null)
-                    _ = InspectAsync(card, _detailVersion);
-                else
-                    Parts.Clear();
+                ShowPluginParts(card);
             }
         }
         catch (Exception ex)
@@ -602,10 +745,16 @@ public sealed partial class DiscoverViewModel
         OnPropertyChanged(nameof(CanUpdate));
         OnPropertyChanged(nameof(IsUpdateUnknown));
         OnPropertyChanged(nameof(CanRemove));
+        OnPropertyChanged(nameof(IsDetailTurnedOff));
+        OnPropertyChanged(nameof(ShowsDetailAddedChip));
+        OnPropertyChanged(nameof(IsDetailUnavailable));
+        OnPropertyChanged(nameof(CanTurnOn));
+        OnPropertyChanged(nameof(CanTurnOff));
         OnPropertyChanged(nameof(HasParts));
         OnPropertyChanged(nameof(HasNextSteps));
         OnPropertyChanged(nameof(HasRequiredInputs));
         OnPropertyChanged(nameof(ShowsNothingToPreview));
+        OnPropertyChanged(nameof(ShowsWhatItAdds));
         OnPropertyChanged(nameof(DetailMeta));
         OnPropertyChanged(nameof(AddButtonText));
         OnPropertyChanged(nameof(RemoveButtonText));

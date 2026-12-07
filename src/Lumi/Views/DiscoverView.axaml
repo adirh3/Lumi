@@ -48,11 +48,14 @@
                   <Border Classes="mg-chip accent" Padding="8,2,9,3" IsVisible="{Binding HasUpdate}">
                     <TextBlock Text="{loc:Str Discover_UpdateAvailable}" FontSize="11" />
                   </Border>
-                  <Border Classes="mg-chip success" Padding="7,2,9,3" IsVisible="{Binding IsAdded}">
+                  <Border Classes="mg-chip success" Padding="7,2,9,3" IsVisible="{Binding ShowsAddedChip}">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <PathIcon Data="{StaticResource Icon.Check}" />
                       <TextBlock Text="{Binding AddedLabel}" FontSize="11" />
                     </StackPanel>
+                  </Border>
+                  <Border Classes="mg-chip warning" Padding="8,2,9,3" IsVisible="{Binding IsTurnedOff}">
+                    <TextBlock Text="{loc:Str External_Off}" FontSize="11" />
                   </Border>
                 </StackPanel>
                 <Border Classes="mg-tile dc-avatar">
@@ -672,6 +675,15 @@
             <StackPanel Spacing="10">
               <TextBlock x:Name="DiscoverUpdateUnknown" Classes="dc-body"
                          Text="{loc:Str Discover_UpdateUnknown}" IsVisible="{Binding IsUpdateUnknown}" />
+              <TextBlock x:Name="DiscoverTurnedOff" Classes="dc-body"
+                         Text="{loc:Str Setup_TurnedOff}" IsVisible="{Binding IsDetailTurnedOff}" />
+              <Border x:Name="DiscoverFolderMissing" Classes="dc-banner neutral" IsVisible="{Binding IsDetailUnavailable}">
+                <DockPanel>
+                  <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.Folder}" Width="13" Height="13" Margin="0,2,10,0"
+                            VerticalAlignment="Top" Foreground="{DynamicResource Brush.WarningDefault}" />
+                  <TextBlock Classes="dc-body" Text="{loc:Str Discover_PluginFolderMissing}" />
+                </DockPanel>
+              </Border>
               <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                 <Button x:Name="DiscoverAddButton" AutomationProperties.Name="{Binding AddButtonText}" Classes="mg-button accent" Padding="16,8" Command="{Binding AddCommand}"
                         IsVisible="{Binding CanAdd}">
@@ -680,7 +692,14 @@
                     <TextBlock Text="{Binding AddButtonText}" />
                   </StackPanel>
                 </Button>
-                <Border Classes="mg-chip success" Padding="10,6,12,6" IsVisible="{Binding IsDetailAdded}">
+                <Button x:Name="DiscoverTurnOnButton" AutomationProperties.Name="{loc:Str Discover_TurnOn}" Classes="mg-button accent" Padding="16,8" Command="{Binding TurnOnCommand}"
+                        IsVisible="{Binding CanTurnOn}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <PathIcon Data="{StaticResource Icon.Play}" FlowDirection="LeftToRight" />
+                    <TextBlock Text="{loc:Str Discover_TurnOn}" />
+                  </StackPanel>
+                </Button>
+                <Border Classes="mg-chip success" Padding="10,6,12,6" IsVisible="{Binding ShowsDetailAddedChip}">
                   <StackPanel Orientation="Horizontal" Spacing="6">
                     <PathIcon Data="{StaticResource Icon.Check}" />
                     <TextBlock DataContext="{Binding OpenCard}" x:DataType="vm:DiscoverCard" Text="{Binding AddedLabel}" FontWeight="SemiBold" />
@@ -697,6 +716,12 @@
                   <StackPanel Orientation="Horizontal" Spacing="7">
                     <PathIcon Data="{StaticResource Icon.Plug}" />
                     <TextBlock Text="{loc:Str Discover_OpenInServers}" />
+                  </StackPanel>
+                </Button>
+                <Button x:Name="DiscoverTurnOffButton" AutomationProperties.Name="{loc:Str Discover_TurnOff}" Classes="subtle mg-button" Command="{Binding TurnOffCommand}" IsVisible="{Binding CanTurnOff}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <PathIcon Data="{StaticResource Icon.Pause}" />
+                    <TextBlock Text="{loc:Str Discover_TurnOff}" />
                   </StackPanel>
                 </Button>
                 <Button x:Name="DiscoverRemoveButton" AutomationProperties.Name="{Binding RemoveButtonText}" Classes="subtle mg-button" Command="{Binding RequestRemoveCommand}" IsVisible="{Binding CanRemove}">
@@ -755,7 +780,7 @@
               </DockPanel>
             </Border>
 
-            <Border Classes="mg-section" IsVisible="{Binding IsPluginDetail}">
+            <Border Classes="mg-section" IsVisible="{Binding ShowsWhatItAdds}">
               <StackPanel Spacing="16">
                 <DockPanel>
                   <Border DockPanel.Dock="Left" Classes="mg-section-icon">

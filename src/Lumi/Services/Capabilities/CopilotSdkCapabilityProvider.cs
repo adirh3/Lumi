@@ -37,17 +37,14 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
     private static readonly TimeSpan DiscoveryTimeout = TimeSpan.FromSeconds(20);
 
     private readonly Func<CopilotClient?> _clientAccessor;
-    private readonly Func<string> _runtimeHome;
     private readonly Func<IReadOnlyList<string>> _personalSkillDirectories;
 
     public CopilotSdkCapabilityProvider(
         Func<CopilotClient?> clientAccessor,
-        Func<string>? runtimeHome = null,
         Func<IReadOnlyList<string>>? personalSkillDirectories = null)
     {
         ArgumentNullException.ThrowIfNull(clientAccessor);
         _clientAccessor = clientAccessor;
-        _runtimeHome = runtimeHome ?? (static () => CopilotService.RuntimeHomeDirectory);
         _personalSkillDirectories = personalSkillDirectories ?? (static () => []);
     }
 
@@ -105,12 +102,15 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
     }
 
     /// <summary>
-    /// The folders of every enabled installed plugin.
+    /// The folders of every enabled installed plugin, as Copilot reports them
+    /// (<see cref="PluginInstallLocator.Root"/>, which Discover also uses to say whether chats can get a plugin).
     /// </summary>
     /// <remarks>
     /// The runtime installs plugins into its home (<c>~/.copilot</c>) and loads them for sessions
     /// configured from that home. Lumi's sessions use Lumi's own config folder, so without these
-    /// paths a plugin's skills, agents and MCP servers are listed but never reach a chat.
+    /// paths a plugin's skills, agents and MCP servers are listed but never reach a chat. A plugin
+    /// from a marketplace that is a local folder is never copied into that home: the runtime runs
+    /// it where it is and reports that folder as its root.
     /// </remarks>
     private async Task<IReadOnlyList<string>> LoadSessionPluginRootsAsync(CopilotClient client, CancellationToken cancellationToken)
     {
@@ -118,11 +118,9 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
         if (result?.Plugins is not { Count: > 0 } plugins)
             return [];
 
-        var home = _runtimeHome();
-        var locations = PluginInstallLocator.Read(home);
         return plugins
             .Where(static plugin => plugin.Enabled && plugin.Installed != false)
-            .Select(plugin => PluginInstallLocator.Resolve(locations, home, plugin.Name, plugin.Marketplace))
+            .Select(PluginInstallLocator.Root)
             .OfType<string>()
             .Distinct(CapabilityQuery.DirectoryComparer)
             .ToArray();

@@ -5,7 +5,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
@@ -40,20 +39,32 @@ public sealed record PluginListing(
 }
 
 /// <summary>An installed plugin as the runtime reports it.</summary>
+/// <param name="IsAvailable">
+/// Whether the folder Copilot reports for the plugin's content exists (<see cref="PluginInstallLocator.Root"/>,
+/// the lookup session setup uses), so chats can get it once it is on. Copilot keeps listing a plugin
+/// from a local folder, and turns it on, after that folder is gone. Separate from <paramref name="Enabled"/>.
+/// </param>
+/// <param name="IsFolderBacked">
+/// Copilot runs the plugin from a folder added as a marketplace (it reports that folder as
+/// <c>installedFrom</c>). Such a plugin is never copied or uninstalled: on or off is all that changes.
+/// </param>
 public sealed record PluginInstallation(
     string Name,
     string Marketplace,
     string? Version,
     bool Enabled,
     string? DirectSourceId,
-    bool IsManaged)
+    bool IsManaged,
+    bool IsAvailable = true,
+    bool IsFolderBacked = false)
 {
     public string Spec => string.IsNullOrEmpty(Marketplace) ? Name : $"{Name}@{Marketplace}";
 }
 
 public sealed record PluginInstallOutcome(PluginInstallation? Plugin, string? PostInstallMessage, string? Warning);
 
-public sealed record PluginUpdateOutcome(string? PreviousVersion, string? NewVersion);
+/// <param name="Plugin">Copilot's record of the plugin after the update, or null when it no longer lists it.</param>
+public sealed record PluginUpdateOutcome(string? PreviousVersion, string? NewVersion, PluginInstallation? Plugin);
 
 public sealed record MarketplaceRemoveOutcome(bool Removed, IReadOnlyList<string> DependentPlugins);
 
@@ -203,7 +214,9 @@ public sealed class PluginCatalogService
                 plugin.Version,
                 plugin.Enabled,
                 plugin.DirectSourceId,
-                plugin.Managed == true))
+                plugin.Managed == true,
+                PluginInstallLocator.Root(plugin) is not null,
+                !string.IsNullOrEmpty(plugin.InstalledFrom)))
             .ToArray();
     }
 
@@ -212,24 +225,58 @@ public sealed class PluginCatalogService
         var result = await Client.Rpc.Plugins.InstallAsync(listing.Spec, null, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
 
-        var installed = (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
-            .FirstOrDefault(plugin => plugin.Name.Equals(listing.Name, StringComparison.OrdinalIgnoreCase)
-                                      && plugin.Marketplace.Equals(listing.Marketplace, StringComparison.OrdinalIgnoreCase));
+        var installed = await FindInstalledAsync(listing.Name, listing.Marketplace, cancellationToken).ConfigureAwait(false);
         return new PluginInstallOutcome(installed, result?.PostInstallMessage, result?.DeprecationWarning);
     }
 
-    public async Task UninstallAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    /// <summary>Uninstalls a plugin and returns the runtime's record of it afterwards, or null once it's gone.</summary>
+    public async Task<PluginInstallation?> UninstallAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
         await Client.Rpc.Plugins.UninstallAsync(plugin.Spec, plugin.DirectSourceId, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PluginUpdateOutcome> UpdateAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
         var result = await Client.Rpc.Plugins.UpdateAsync(plugin.Spec, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
-        return new PluginUpdateOutcome(result?.PreviousVersion, result?.NewVersion);
+        var updated = await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+        return new PluginUpdateOutcome(result?.PreviousVersion, result?.NewVersion, updated);
     }
+
+    /// <summary>
+    /// Turns on a plugin the runtime lists as off (as it lists the plugins of a folder added as a
+    /// marketplace) and returns the runtime's record of it afterwards. The runtime ignores a plugin it
+    /// doesn't know, so only that record says whether the plugin is on.
+    /// </summary>
+    public async Task<PluginInstallation?> EnableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    {
+        await Client.Rpc.Plugins.EnableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
+        _pluginsChanged();
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Turns off a plugin Copilot runs from a folder added as a marketplace, which is all removing it would
+    /// do, and returns the runtime's record of it afterwards.
+    /// </summary>
+    public async Task<PluginInstallation?> DisableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
+    {
+        await Client.Rpc.Plugins.DisableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
+        _pluginsChanged();
+        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The runtime's current record of one plugin, or null when it no longer lists it. Its
+    /// <see cref="PluginInstallation.IsAvailable"/> comes from the folder lookup session setup uses, so
+    /// asking again tells whether a plugin from a local folder was moved away or back.
+    /// </summary>
+    public async Task<PluginInstallation?> FindInstalledAsync(string name, string marketplace, CancellationToken cancellationToken)
+        => (await ListInstalledAsync(cancellationToken).ConfigureAwait(false))
+            .FirstOrDefault(installed => installed.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                         && installed.Marketplace.Equals(marketplace, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// Registers a marketplace (<c>owner/repo</c>, a Git URL or a local folder). The runtime first
@@ -407,49 +454,14 @@ public sealed class PluginCatalogService
 }
 
 /// <summary>
-/// Where the runtime keeps each installed plugin. Its plugin list does not say, but the runtime
-/// records the folder in its own config; installs without a record use the runtime's layout.
+/// Where a plugin's content is: the folder Copilot reports for it (<c>rootPath</c>), which is where it
+/// installed the plugin or, for a plugin of a folder added as a marketplace, the plugin's folder there.
+/// Session setup loads plugins from these folders, and Discover uses the same lookup to say whether
+/// chats can get a plugin.
 /// </summary>
 public static class PluginInstallLocator
 {
-    public static IReadOnlyDictionary<string, string> Read(string runtimeHome)
-    {
-        var locations = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var path = Path.Combine(runtimeHome, "config.json");
-        try
-        {
-            if (!File.Exists(path))
-                return locations;
-
-            using var document = JsonDocument.Parse(File.ReadAllText(path), JsonOptions.Lenient);
-            if (!document.RootElement.TryGetProperty("installedPlugins", out var plugins) || plugins.ValueKind != JsonValueKind.Array)
-                return locations;
-
-            foreach (var plugin in plugins.EnumerateArray())
-            {
-                if (JsonText.String(plugin, "name") is { } name && JsonText.String(plugin, "cache_path") is { } cachePath)
-                    locations[Key(name, JsonText.String(plugin, "marketplace"))] = cachePath;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            System.Diagnostics.Debug.WriteLine($"[Plugins] Could not read '{path}': {ex.Message}");
-        }
-
-        return locations;
-    }
-
-    public static string? Resolve(IReadOnlyDictionary<string, string> locations, string runtimeHome, string name, string? marketplace)
-    {
-        if (locations.TryGetValue(Key(name, marketplace), out var recorded) && Directory.Exists(recorded))
-            return recorded;
-
-        if (string.IsNullOrEmpty(marketplace))
-            return null;
-
-        var conventional = Path.Combine(runtimeHome, "installed-plugins", marketplace, name);
-        return Directory.Exists(conventional) ? conventional : null;
-    }
-
-    private static string Key(string name, string? marketplace) => $"{name}@{marketplace}";
+    /// <summary>The plugin's folder, or null when Copilot reports none or the folder is gone.</summary>
+    public static string? Root(Microsoft.Copilot.Rpc.InstalledPluginInfo plugin)
+        => Directory.Exists(plugin.RootPath) ? plugin.RootPath : null;
 }
