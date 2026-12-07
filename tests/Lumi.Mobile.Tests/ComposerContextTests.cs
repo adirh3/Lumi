@@ -444,7 +444,7 @@ public sealed class ComposerContextTests
         chat.AttachmentPickRequested += () => picks++;
         chat.PhotoCaptureRequested += () => photos++;
 
-        // The desktop simulator and the web app have no camera to offer.
+        // Without a camera, as in the desktop simulator or a desktop browser, there is no photo to offer.
         chat.OpenAddSheetCommand.Execute(null);
         Assert.False(chat.CanTakePhoto);
         chat.TakePhotoCommand.Execute(null);
@@ -490,6 +490,15 @@ public sealed class ComposerContextTests
         {
             MobilePlatformServices.PhotoCapture = previous;
         }
+    }
+
+    [Fact]
+    public void APhotoIsNamedAsAPhonesCameraNamesOneKeepingItsExtension()
+    {
+        Assert.Matches(@"^IMG_\d{8}_\d{6}\.jpg$", CapturedPhoto.NameTakenNow());
+        Assert.Matches(@"^IMG_\d{8}_\d{6}\.heic$", CapturedPhoto.NameTakenNow("image.HEIC"));
+        // Some browsers name a shot by a bare number.
+        Assert.Matches(@"^IMG_\d{8}_\d{6}\.jpg$", CapturedPhoto.NameTakenNow("1765123456789"));
     }
 
     [Fact]

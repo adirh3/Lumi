@@ -183,11 +183,16 @@ internal static class Program
         Dispatcher.UIThread.Post(async () => await PrepareAttachmentPickerAsync(), DispatcherPriority.Background);
     }
 
+    /// <summary>The page's file picker, once the app is on screen.</summary>
+    internal static IStorageProvider? StorageProvider =>
+        Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime { MainView: { } view }
+            ? TopLevel.GetTopLevel(view)?.StorageProvider
+            : null;
+
     private static async Task PrepareAttachmentPickerAsync()
     {
         // Resolve Avalonia's lazy storage import before a tap; no folder is opened or permission requested.
-        if (Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime { MainView: { } view }
-            && TopLevel.GetTopLevel(view)?.StorageProvider is { } storage)
+        if (StorageProvider is { } storage)
         {
             try
             {

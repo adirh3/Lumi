@@ -429,6 +429,19 @@ export function destroyMediaPreview(host) {
     URL.revokeObjectURL(state.url);
 }
 
+// Mobile browsers hand a file input that asks to `capture` an image straight to the phone's camera. Desktop
+// browsers have no such handoff, and there Take photo would only be a second file picker.
+export function canTakePhoto() {
+    return 'capture' in HTMLInputElement.prototype;
+}
+
+let pickWithCamera = false;
+
+// Take photo opens the same picker as Files and photos, with its input asking for the camera while this is set.
+export function setPickWithCamera(value) {
+    pickWithCamera = value;
+}
+
 export function configureFilePickerCancellation({ StorageProvider }) {
     const openFileDialog = StorageProvider.openFileDialog;
     StorageProvider.openFileDialog = async function (...args) {
@@ -442,6 +455,11 @@ export function configureFilePickerCancellation({ StorageProvider }) {
             const target = event.target;
             if (!input && target?.tagName === 'INPUT' && target.type === 'file') {
                 input = target;
+                if (pickWithCamera) {
+                    // Set while its click is dispatched, before the browser reads them to choose what to open.
+                    input.accept = 'image/*';
+                    input.setAttribute('capture', 'environment');
+                }
                 input.addEventListener('cancel', canceled);
             }
         };
@@ -943,61 +961,6 @@ async function shareBlob(blob, fileName) {
         return 'shared';
     } catch (error) {
         return error?.name === 'AbortError' ? 'cancelled' : 'failed';
-    }
-}
-
-// Mobile browsers hand a file input that asks to `capture` an image straight to the phone's camera. Desktop
-// browsers have no such handoff, and there Take photo would only be a second file picker.
-export function canTakePhoto() {
-    return 'capture' in HTMLInputElement.prototype;
-}
-
-// Opens the camera and resolves with the photo, named as the phone's own camera names one, or null when the
-// user backs out. The input is clicked before anything is awaited, since a browser opens its camera only
-// within the user's tap, and it stays attached off-screen because iOS Safari reports a choice only then.
-export function takePhoto() {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.setAttribute('capture', 'environment');
-    Object.assign(input.style, { position: 'fixed', top: '-10000px', left: '-10000px' });
-    const photo = new Promise(resolve => {
-        const settle = file => {
-            input.removeEventListener('change', changed);
-            input.removeEventListener('cancel', cancelled);
-            input.remove();
-            resolve(file);
-        };
-        const changed = () => settle(input.files?.length ? photoFile(input.files[0]) : null);
-        const cancelled = () => settle(null);
-        input.addEventListener('change', changed);
-        input.addEventListener('cancel', cancelled);
-    });
-    document.body.appendChild(input);
-    input.click();
-    return photo;
-}
-
-const photoExtensions = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/heic': '.heic', 'image/heif': '.heif', 'image/webp': '.webp' };
-
-// Browsers name a camera photo "image.jpg" or a bare number; name it as the Android app does, keeping its bytes.
-function photoFile(file) {
-    const now = new Date();
-    const two = value => String(value).padStart(2, '0');
-    const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`
-        + `_${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
-    const extension = /\.[a-z0-9]+$/i.exec(file.name)?.[0].toLowerCase() ?? photoExtensions[file.type] ?? '.jpg';
-    return new File([file], `IMG_${stamp}${extension}`, { type: file.type, lastModified: file.lastModified });
-}
-
-// Copies part of a file the page holds straight into managed memory, as Avalonia reads a picked file.
-export async function readFileInto(file, offset, target) {
-    try {
-        const buffer = await file.slice(offset, offset + target.length).arrayBuffer();
-        target.set(new Uint8Array(buffer));
-        return buffer.byteLength;
-    } finally {
-        target.dispose();
     }
 }
 

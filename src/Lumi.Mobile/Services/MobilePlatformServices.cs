@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
@@ -117,12 +118,23 @@ public sealed class CapturedPhoto(string fileName, long size, Func<Task<Stream>>
 
     public string FileName { get; } = fileName;
 
-    /// <summary>The photo's size in bytes, known before it is read.</summary>
+    /// <summary>The photo's size in bytes, or 0 when the platform cannot tell before it is read.</summary>
     public long Size { get; } = size;
 
     public Task<Stream> OpenReadAsync() => openRead();
 
     public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+
+    /// <summary>
+    /// Names a photo taken now as a phone's own camera does (<c>IMG_yyyyMMdd_HHmmss</c>), keeping the extension
+    /// of the name the camera gave it, or <c>.jpg</c>.
+    /// </summary>
+    public static string NameTakenNow(string? cameraName = null)
+    {
+        var extension = Path.GetExtension(cameraName);
+        return $"IMG_{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}"
+            + (string.IsNullOrEmpty(extension) ? ".jpg" : extension.ToLowerInvariant());
+    }
 }
 
 /// <summary>

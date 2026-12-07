@@ -1,4 +1,3 @@
-using System.Globalization;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -40,7 +39,7 @@ internal sealed class AndroidPhotoCapture(Context context) : IPhotoCapture
         Directory.CreateDirectory(folder);
 
         var path = Path.Combine(folder, $"{Guid.NewGuid():N}.jpg");
-        var fileName = $"IMG_{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}.jpg";
+        var fileName = CapturedPhoto.NameTakenNow();
         var output = FileProvider.GetUriForFile(activity, $"{activity.PackageName}.files", new Java.IO.File(path));
         var intent = new Intent(MediaStore.ActionImageCapture)
             .PutExtra(MediaStore.ExtraOutput, output)

@@ -696,15 +696,8 @@ internal static partial class BrowserInterop
     [JSImport("canTakePhoto", "./browserHost.js")]
     internal static partial bool CanTakePhoto();
 
-    /// <summary>The photo the camera took, as the page's File, or null when the user backed out.</summary>
-    [JSImport("takePhoto", "./browserHost.js")]
-    internal static partial Task<JSObject?> TakePhoto();
-
-    [JSImport("readFileInto", "./browserHost.js")]
-    internal static partial Task<int> ReadFileInto(
-        JSObject file,
-        [JSMarshalAs<JSType.Number>] long offset,
-        [JSMarshalAs<JSType.MemoryView>] ArraySegment<byte> target);
+    [JSImport("setPickWithCamera", "./browserHost.js")]
+    internal static partial void SetPickWithCamera(bool value);
 
     [JSImport("showTextSelection", "./browserHost.js")]
     internal static partial void ShowTextSelection(string text);
