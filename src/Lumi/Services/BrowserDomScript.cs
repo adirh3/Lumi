@@ -52,9 +52,12 @@ internal static class BrowserDomScript
         const dialogSelector = 'dialog[open],[role="dialog"],[aria-modal="true"]';
         const fieldSelector = 'input,select,textarea,[contenteditable="true"],[role="textbox"],[role="combobox"]';
         const optionSelector = '[role="option"],[role="menuitem"],[role="listitem"],li[data-value],li[class*="option"],div[class*="option"],div[class*="Option"],span[class*="option"]';
+        // The boxes measured here, so a look that orders elements by where they are does not measure each one again.
+        const boxes = new Map();
         const visible = el => {
             if (!el || !el.isConnected || el.ownerDocument !== document || el.closest('[hidden],[inert]')) return false;
             const box = el.getBoundingClientRect();
+            boxes.set(el, box);
             if (box.width <= 0 || box.height <= 0) return false;
             for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
                 const style = getComputedStyle(node);
@@ -276,14 +279,57 @@ internal static class BrowserDomScript
             if (aria) name += ' "' + aria + '"';
             return 'the panel ' + redact(name);
         };
-        const visibleArea = el => {
-            if (el === page) return innerWidth * innerHeight;
-            const box = el.getBoundingClientRect();
-            return Math.max(0, Math.min(box.right, innerWidth) - Math.max(box.left, 0)) *
-                Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
+        // The viewport, and per element the part of it where its content can be seen: overflow clips content to the
+        // client area, and the clips around the box an element is placed in clip the element too.
+        const view = {left:0, top:0, right:innerWidth, bottom:innerHeight};
+        const area = clip => Math.max(0, clip.right - clip.left) * Math.max(0, clip.bottom - clip.top);
+        const meets = (box, clip) => Math.min(box.right, clip.right) - Math.max(box.left, clip.left) > 0.5 &&
+            Math.min(box.bottom, clip.bottom) - Math.max(box.top, clip.top) > 0.5;
+        const clips = new Map();
+        const clipIn = node => {
+            if (!node || node.nodeType !== 1 || node === html || node === document.body) return view;
+            let clip = clips.get(node);
+            if (clip) return clip;
+            const style = getComputedStyle(node);
+            clip = outerClip(node, style);
+            // An inline box does not clip, and the client area of an element inside an <svg> does not describe what the
+            // drawing clips, so neither narrows the clip.
+            if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && style.display !== 'inline' &&
+                style.display !== 'contents' && !node.ownerSVGElement) {
+                const box = boxes.get(node) || node.getBoundingClientRect();
+                const left = box.left + node.clientLeft, top = box.top + node.clientTop;
+                clip = {left:clip.left, top:clip.top, right:clip.right, bottom:clip.bottom};
+                if (style.overflowX !== 'visible') {
+                    clip.left = Math.max(clip.left, left);
+                    clip.right = Math.min(clip.right, left + node.clientWidth);
+                }
+                if (style.overflowY !== 'visible') {
+                    clip.top = Math.max(clip.top, top);
+                    clip.bottom = Math.min(clip.bottom, top + node.clientHeight);
+                }
+            }
+            clips.set(node, clip);
+            return clip;
         };
-        const centerChain = () => {
-            const x = innerWidth / 2, y = innerHeight / 2, chain = [];
+        // The box an element is placed in, which also takes the wheel it does not use. A fixed one, such as a modal dialog,
+        // is placed only in the viewport, so nothing on the page holds it. An absolute one is placed in the nearest ancestor
+        // that contains it (positioned, transformed or contained), across shadow roots, which offsetParent does not follow.
+        const transforms = ['transform','translate','rotate','scale','perspective','offsetPath','filter','backdropFilter'];
+        const hinted = /(^|, )(transform|translate|rotate|scale|perspective|(backdrop-)?filter|position|contain|offset-path)(,|$)/;
+        const holdsAbsolute = style => style.display !== 'contents' && (style.position !== 'static' ||
+            transforms.some(key => (style[key] || 'none') !== 'none') || style.transformStyle === 'preserve-3d' ||
+            hinted.test(style.willChange) || /layout|paint|strict|content/.test(style.contain || '') ||
+            (style.contentVisibility || 'visible') !== 'visible');
+        const containerOf = (el, style = getComputedStyle(el)) => {
+            if (style.position === 'fixed') return null;
+            if (style.position !== 'absolute') return flatParent(el);
+            let node = flatParent(el);
+            while (node && node !== html && !holdsAbsolute(getComputedStyle(node))) node = flatParent(node);
+            return node === html ? null : node;
+        };
+        // Where an element itself can be seen: what the clips around the box it is placed in leave of the viewport.
+        const outerClip = (el, style) => clipIn(containerOf(el, style));
+        const hitAt = (x, y) => {
             let hit = null;
             try {
                 hit = document.elementFromPoint(x, y);
@@ -293,83 +339,97 @@ internal static class BrowserDomScript
                     hit = inner;
                 }
             } catch {}
-            for (let node = hit; node; node = flatParent(node)) if (node.nodeType === 1) chain.push(node);
+            return hit;
+        };
+        const centerChain = () => {
+            const chain = [];
+            for (let node = hitAt(innerWidth / 2, innerHeight / 2); node; node = containerOf(node))
+                if (node.nodeType === 1) chain.push(node);
             return chain;
+        };
+        // How much of a panel can be seen and reached: what the clips around it leave of its client area, less the share
+        // that something else covers at a few points of it.
+        const reachableArea = el => {
+            const clip = clipIn(el), width = clip.right - clip.left, height = clip.bottom - clip.top;
+            if (width <= 0 || height <= 0) return 0;
+            let hits = 0;
+            for (const [x, y] of [[.5,.5], [.2,.2], [.8,.2], [.2,.8], [.8,.8]]) {
+                for (let node = hitAt(clip.left + width * x, clip.top + height * y); node; node = containerOf(node))
+                    if (node === el) { hits++; break; }
+            }
+            return width * height * hits / 5;
         };
         // Innermost substantial scroller under the center first, then outward, then smaller ones under it.
         const scrollTargets = () => {
-            const candidates = centerChain().filter(isScroller);
-            if (page && viewportScrolls() && page.scrollHeight - page.clientHeight > 1) candidates.push(page);
-            // The center can sit on an overlay or a gap; then fall back to the largest visible panel.
-            if (Math.max(0, ...candidates.map(visibleArea)) < innerWidth * innerHeight / 4) {
+            const areas = new Map();
+            for (const el of centerChain()) if (isScroller(el)) areas.set(el, area(clipIn(el)));
+            if (page && viewportScrolls() && page.scrollHeight - page.clientHeight > 1) areas.set(page, area(view));
+            // The center can sit on an overlay or a gap; then fall back to the largest panel that can be seen and reached.
+            if (Math.max(0, ...areas.values()) < area(view) / 4) {
                 let best = null, bestArea = 0;
                 for (const el of document.querySelectorAll('*')) {
-                    if (el.scrollHeight - el.clientHeight <= 1 || !isScroller(el) || !visible(el)) continue;
-                    const area = visibleArea(el);
-                    if (area > bestArea) { best = el; bestArea = area; }
+                    if (el.scrollHeight - el.clientHeight <= 1 || areas.has(el) || !isScroller(el) ||
+                        area(clipIn(el)) <= bestArea || !visible(el)) continue;
+                    const size = reachableArea(el);
+                    if (size > bestArea) { best = el; bestArea = size; }
                 }
-                if (best && !candidates.includes(best)) candidates.push(best);
+                if (best) areas.set(best, bestArea);
             }
-            const areas = candidates.map(visibleArea), largest = Math.max(0, ...areas);
-            const first = Math.max(0, areas.findIndex(area => area >= largest / 2));
+            // A panel that is clipped out of view is left alone, so either something on screen moves or nothing does.
+            const candidates = [...areas.keys()].filter(el => areas.get(el) > 0);
+            const largest = Math.max(0, ...candidates.map(el => areas.get(el)));
+            const first = Math.max(0, candidates.findIndex(el => areas.get(el) >= largest / 2));
             return candidates.slice(first).concat(candidates.slice(0, first).reverse());
         };
-        const scrolledNow = () => {
+        // Whether what is on screen is scrolled: the page, the panel scrolled last, or any panel around something on screen.
+        const scrolledNow = all => {
             if (Math.abs(scrollY) > 0.5) return true;
+            const scrolled = el => Math.abs(el.scrollTop) > 0.5 && area(clipIn(el)) > 0;
             const last = registry.scroller?.deref();
-            if (last?.isConnected && Math.abs(last.scrollTop) > 0.5) return true;
-            return centerChain().some(el => Math.abs(el.scrollTop) > 0.5);
-        };
-        // The bands of the viewport, [top, bottom], where the box of an element can be on screen (outer) and where its
-        // content can be (inner).
-        const bands = new Map();
-        const bandsOf = el => {
-            let edges = bands.get(el);
-            if (edges) return edges;
-            const style = getComputedStyle(el);
-            edges = {outer: style.position === 'fixed' ? [0, innerHeight] : band(flatParent(el))};
-            edges.inner = edges.outer;
-            // Overflow clips the content of a box to its client area. An inline box does not clip, and the client area of
-            // an element inside an <svg> does not describe what the drawing clips, so neither narrows the band.
-            if (style.overflowY !== 'visible' && style.display !== 'inline' && style.display !== 'contents'
-                && !el.ownerSVGElement) {
-                const top = el.getBoundingClientRect().top + el.clientTop;
-                edges.inner = [Math.max(edges.outer[0], top), Math.min(edges.outer[1], top + el.clientHeight)];
+            if (last?.isConnected && scrolled(last)) return true;
+            const seen = new Set();
+            for (const el of all) {
+                if (!meets(boxes.get(el) || el.getBoundingClientRect(), view)) continue;
+                for (let node = el; node?.nodeType === 1 && node !== html && !seen.has(node); node = flatParent(node)) {
+                    seen.add(node);
+                    if (scrolled(node)) return true;
+                }
             }
-            bands.set(el, edges);
-            return edges;
+            return centerChain().some(scrolled);
         };
-        // The band where the content of a node can be on screen; the content of the page can be anywhere in the viewport.
-        const band = node => !node || node.nodeType !== 1 || node === html || node === document.body
-            ? [0, innerHeight] : bandsOf(node).inner;
-        // 0 when an element is on screen, 1 when it is below the view, 2 when it is scrolled out above it.
+        // 0 when an element is on screen, 1 when it is below or beside the view, 2 when it is scrolled out above it.
         const screenRank = el => {
-            const box = el.getBoundingClientRect(), [top, bottom] = bandsOf(el).outer;
-            return box.bottom <= top + 0.5 ? 2 : box.top >= bottom - 0.5 ? 1 : 0;
+            const box = boxes.get(el) || el.getBoundingClientRect();
+            if (box.bottom <= 0.5) return 2;
+            if (!meets(box, view)) return 1;
+            const clip = outerClip(el);
+            return meets(box, clip) ? 0 : box.bottom <= clip.top + 0.5 ? 2 : 1;
+        };
+        const byScreen = elements => {
+            const ranked = [[], [], []];
+            for (const el of elements) ranked[screenRank(el)].push(el);
+            return ranked;
         };
         // Rendered text in document order, first what is on screen, then what is below it; what is scrolled out above
-        // its container is left out.
-        const textFromView = () => {
+        // its container is left out. Text runs on as it renders; the end of a block or a line break separates words.
+        const textFromView = onScreen => {
             if (!document.body) return '';
-            const shown = [], below = [], range = document.createRange();
-            let shownLength = 0, belowLength = 0;
-            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {acceptNode: node => {
-                if (node.nodeType === 3) return NodeFilter.FILTER_ACCEPT;
-                if (['SCRIPT','STYLE','NOSCRIPT','TEMPLATE'].includes(node.tagName)) return NodeFilter.FILTER_REJECT;
-                const box = node.getBoundingClientRect();
-                if (!box.width && !box.height)
-                    return getComputedStyle(node).display === 'none' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
-                const [top, bottom] = bandsOf(node).outer;
-                // Once enough text from below the view is kept, boxes that start below it are left out.
-                if (box.top >= bottom - 0.5) return belowLength < 1600 ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT;
-                if (box.height <= 0 || box.bottom > top + 0.5) return NodeFilter.FILTER_SKIP;
-                // A box that does not clip its content can end above the screen while its content goes on below.
-                return getComputedStyle(node).overflowY === 'visible' && box.top + node.clientTop + node.scrollHeight > top + 0.5
-                    ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT;
-            }});
+            const range = document.createRange(), budget = 1600;
+            const shown = {text:[], length:0, gap:false}, below = {text:[], length:0, gap:false};
+            const gap = () => { shown.gap = below.gap = true; };
+            // The budgets count text as the preview shows it; a long text node is cut well past what it can show.
+            const keep = (list, text, from, to) => {
+                if (list === below && below.length >= budget) return;
+                const piece = text.slice(from, Math.min(to, from + 16000)).replace(/\s+/g, ' ');
+                if (piece === ' ') list.gap = true;
+                if (!piece.trim()) return;
+                if (list.gap) { list.text.push(' '); list.length++; list.gap = false; }
+                list.text.push(piece);
+                list.length += piece.length;
+            };
             // Collapsed whitespace has no box; the next character that has one stands in for it.
-            const glyphBox = (node, i) => {
-                for (const end = Math.min(node.length, i + 64); i < end; i++) {
+            const glyphBox = (node, i, step = 1) => {
+                for (let n = 0; n < 64 && i >= 0 && i < node.length; n++, i += step) {
                     range.setStart(node, i);
                     range.setEnd(node, i + 1);
                     const box = range.getBoundingClientRect();
@@ -386,30 +446,173 @@ internal static class BrowserDomScript
                 }
                 return start;
             };
-            // The budgets count text as the preview shows it; a long text node is cut well past what it can show.
-            const keep = (list, text, from, to) => {
-                const piece = norm(text.slice(from, Math.min(to, from + 16000)));
-                if (piece) list.push(piece);
-                return piece ? piece.length + 1 : 0;
+            // Where the caret lands at an edge finds the crossing of a long text node much sooner, when it lands in it.
+            const caretIn = (node, x, ys) => {
+                for (const y of ys) {
+                    let hit = null, offset = 0;
+                    try {
+                        if (document.caretPositionFromPoint) {
+                            const caret = document.caretPositionFromPoint(x, y);
+                            hit = caret?.offsetNode; offset = caret?.offset;
+                        } else {
+                            const caret = document.caretRangeFromPoint?.(x, y);
+                            hit = caret?.startContainer; offset = caret?.startOffset;
+                        }
+                    } catch {}
+                    if (hit === node) return offset;
+                }
+                return -1;
             };
-            for (let node = walker.nextNode(); node && shownLength < 1600; node = walker.nextNode()) {
+            const readText = node => {
                 const text = node.nodeValue;
-                if (!/\S/.test(text)) continue;
-                if (node.parentElement && getComputedStyle(node.parentElement).visibility !== 'visible') continue;
-                range.selectNodeContents(node);
-                const box = range.getBoundingClientRect(), [top, bottom] = band(node.assignedSlot || node.parentElement);
-                if (!box.width && !box.height || box.bottom <= top + 0.5) continue;
-                if (box.top >= bottom - 0.5) {
-                    if (belowLength < 1600) belowLength += keep(below, text, 0, text.length);
+                if (!/\S/.test(text)) return gap();
+                const holder = node.assignedSlot || node.parentElement;
+                if (!holder || getComputedStyle(holder).visibility !== 'visible') return gap();
+                const clip = clipIn(holder), long = text.length > 10000;
+                let box;
+                if (long) {
+                    // Measuring all of a long text node is slow; the box that holds it bounds it, and its first and last
+                    // characters bound it more closely when it shares that box.
+                    box = holder.getBoundingClientRect();
+                    const first = holder.childNodes.length > 1 && glyphBox(node, 0);
+                    const last = first && glyphBox(node, text.length - 1, -1);
+                    if (last) box = {left:box.left, right:box.right, top:first.top, bottom:last.bottom};
+                } else {
+                    range.selectNodeContents(node);
+                    box = range.getBoundingClientRect();
+                }
+                if (box.right <= box.left && box.bottom <= box.top) return;
+                if (box.bottom <= clip.top + 0.5 || box.right <= clip.left + 0.5 || box.left >= clip.right - 0.5) return gap();
+                if (box.top >= clip.bottom - 0.5) return keep(below, text, 0, text.length);
+                const height = clip.bottom - clip.top;
+                let start = 0, stop = text.length;
+                if (box.top < clip.top + 0.5) {
+                    start = long ? caretIn(node, Math.max(box.left, clip.left) + 1,
+                        [clip.top + 1, clip.top + height * .1, clip.top + height * .25, clip.top + height * .5]) : -1;
+                    if (start < 0) start = firstPast(node, glyph => !glyph || glyph.bottom > clip.top + 0.5);
+                }
+                if (box.bottom > clip.bottom - 0.5) {
+                    stop = long ? caretIn(node, Math.min(box.right, clip.right) - 1,
+                        [clip.bottom - 1, clip.bottom - height * .1, clip.bottom - height * .25, clip.bottom - height * .5]) : -1;
+                    if (stop < 0) stop = firstPast(node, glyph => !!glyph && glyph.top >= clip.bottom - 0.5);
+                    stop = Math.max(start, stop);
+                }
+                keep(shown, text, start, stop);
+                keep(below, text, stop, text.length);
+            };
+            // Where an element is: 0 on screen, 1 below the view, 2 scrolled out above it, 3 beside it, 4 without a box.
+            const place = el => {
+                const box = el.getBoundingClientRect();
+                if (!box.width && !box.height) return {where:4, box, clip:view};
+                const clip = meets(box, view) ? outerClip(el) : view;
+                return {box, clip, where: meets(box, clip) ? 0 : box.bottom <= clip.top + 0.5 ? 2 : box.top >= clip.bottom - 0.5 ? 1 : 3};
+            };
+            // What holds an element on screen is read even where its own box is not, so a fixed control or notice stays
+            // in the preview after the section around it scrolls away, and so does a sticky table header after its row.
+            const kept = new Set();
+            const keepPath = el => {
+                for (let node = el; node && node !== document.body && !kept.has(node); node = node.parentElement) kept.add(node);
+            };
+            for (const el of onScreen) keepPath(el);
+            for (const el of document.querySelectorAll('[role="alert"],[role="status"],[aria-live],thead>tr>*,' + dialogSelector))
+                if (meets(el.getBoundingClientRect(), view)) keepPath(el);
+            // A long run of siblings on one side of the view is passed over where they are laid out in order from top to
+            // bottom: in no columns, and not reordered, reversed or wrapped into columns by flex, grid or slots.
+            const inOrder = parent => {
+                const style = getComputedStyle(parent);
+                if (parent.shadowRoot || style.writingMode !== 'horizontal-tb' || /contents|grid/.test(style.display) ||
+                    style.display.endsWith('flex') && (/reverse/.test(style.flexDirection + style.flexWrap) ||
+                        style.flexDirection === 'column' && style.flexWrap !== 'nowrap')) return false;
+                for (let node = parent; node && node !== html; node = node.parentElement) {
+                    const outer = node === parent ? style : getComputedStyle(node);
+                    if (outer.columnCount !== 'auto' || outer.columnWidth !== 'auto') return false;
+                }
+                return true;
+            };
+            // The first sibling after el, and before stop, that holds something on screen; it is not passed over.
+            const heldAfter = (el, stop) => {
+                if (![...kept].some(held => held.parentNode === el.parentNode)) return null;
+                let next = el.nextElementSibling;
+                while (next && next !== stop && !kept.has(next)) next = next.nextElementSibling;
+                return next === stop ? null : next;
+            };
+            // Above the view, the run goes on to the first sibling that may reach into it, found by bisection: within a
+            // screen of it, or placed out of the flow. A sibling without a box stands in for the next one that has one.
+            const passAbove = el => {
+                const kids = el.parentNode.children, clip = clipIn(el.parentNode), reach = clip.top - (clip.bottom - clip.top);
+                const reaches = kid => {
+                    for (; kid; kid = kid.nextElementSibling) {
+                        const box = kid.getBoundingClientRect();
+                        if (!box.width && !box.height) continue;
+                        const style = getComputedStyle(kid);
+                        return box.bottom > reach || !['static','relative','sticky'].includes(style.position) ||
+                            style.float !== 'none' || style.order !== '0';
+                    }
+                    return true;
+                };
+                if (reaches(kids[0])) return el.nextSibling;
+                let low = 1, high = kids.length;
+                while (low < high) {
+                    const middle = (low + high) >> 1;
+                    if (reaches(kids[middle])) high = middle; else low = middle + 1;
+                }
+                // The text after the last sibling passed over is still read, since its lines can reach into the view.
+                const last = kids[low - 1];
+                return last !== el && !(el.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING) ? el.nextSibling
+                    : heldAfter(el, kids[low] || null) || last.nextSibling;
+            };
+            const skipped = ['SCRIPT','STYLE','NOSCRIPT','TEMPLATE'], stack = [];
+            let node = document.body.firstChild, run = 0, side = 0;
+            while (shown.length < budget) {
+                if (!node) {
+                    const done = stack.pop();
+                    if (!done) break;
+                    if (done.block) gap();
+                    node = done.el.nextSibling;
+                    if (!done.boxless) run = 0;
                     continue;
                 }
-                const start = box.top < top + 0.5 ? firstPast(node, glyph => !glyph || glyph.bottom > top + 0.5) : 0;
-                const stop = box.bottom > bottom - 0.5
-                    ? Math.max(start, firstPast(node, glyph => !!glyph && glyph.top >= bottom - 0.5)) : text.length;
-                shownLength += keep(shown, text, start, stop);
-                if (stop < text.length && belowLength < 1600) belowLength += keep(below, text, stop, text.length);
+                const el = node;
+                node = el.nextSibling;
+                if (el.nodeType === 3) { readText(el); continue; }
+                if (el.nodeType !== 1 || skipped.includes(el.tagName)) continue;
+                if (el.tagName === 'BR') { gap(); continue; }
+                let style = null, boxless = false;
+                if (!kept.has(el)) {
+                    const {where, box, clip} = place(el);
+                    // A box that does not clip its content can lie outside the view while its content reaches into it.
+                    const enter = where === 0 || where === 1 && below.length < budget ||
+                        where === 2 && box.top + el.clientTop + el.scrollHeight > clip.top + 0.5 &&
+                            (style = getComputedStyle(el)).overflowY === 'visible' ||
+                        where === 3 && box.left < clip.right - 0.5 && box.left + el.scrollWidth > clip.left + 0.5 &&
+                            (style = getComputedStyle(el)).overflowX === 'visible' ||
+                        where === 4 && (style = getComputedStyle(el)).display !== 'none';
+                    // An element without a box, such as one not displayed or an empty inline, does not break a run of siblings.
+                    if (!enter) {
+                        if (where === 4) continue;
+                        gap();
+                        run = where === side ? run + 1 : 1;
+                        side = where;
+                        if (run < 64 || where !== 1 && where !== 2) continue;
+                        run = 0;
+                        if (!inOrder(el.parentNode)) continue;
+                        if (where === 2) { node = passAbove(el); continue; }
+                        // Below the view, once enough text from below is kept, the run goes on to the last sibling.
+                        let last = el.parentNode.lastElementChild;
+                        while (last && kept.has(last)) last = last.previousElementSibling;
+                        if (last && place(last).where === 1) node = heldAfter(el, null);
+                        continue;
+                    }
+                    boxless = where === 4;
+                }
+                style ||= getComputedStyle(el);
+                const block = !/^(inline|contents|ruby)/.test(style.display);
+                if (block) gap();
+                stack.push({el, block, boxless});
+                node = el.firstChild;
+                if (!boxless) run = 0;
             }
-            return shown.concat(below).join(' ');
+            return shown.text.join('') + ' ' + below.text.join('');
         };
         try {
             rememberSecrets();
@@ -449,7 +652,10 @@ internal static class BrowserDomScript
                 return ok('Selected ' + description);
             }
             if (operation === 'scroll') {
-                const down = target !== 'up', amount = Math.max(1, Math.abs(parseInt(value, 10) || 500));
+                // A distance of 0 moves nothing; only a missing or unreadable one means the default.
+                const down = target !== 'up', distance = Math.abs(parseInt(value, 10));
+                const amount = Number.isNaN(distance) ? 500 : distance;
+                if (!amount) return ok('Nothing scrolled: the requested distance was 0 px.');
                 const order = scrollTargets();
                 for (const el of order) {
                     if (room(el, down) <= 1) continue;
@@ -479,9 +685,9 @@ internal static class BrowserDomScript
                 const all = collect();
                 // Once scrolled, what is on screen comes first, then what is below it, then what is scrolled out above,
                 // and the preview starts at the current position.
-                const scrolled = operation === 'look' && scrolledNow();
-                const ranks = scrolled ? new Map(all.map(el => [el, screenRank(el)])) : null;
-                const ordered = scrolled ? all.slice().sort((a, b) => ranks.get(a) - ranks.get(b)) : all;
+                const scrolled = operation === 'look' && scrolledNow(all);
+                const ranked = scrolled ? byScreen(all) : null;
+                const ordered = ranked ? ranked.flat() : all;
                 let matching;
                 if (operation === 'look') {
                     matching = ordered.filter(el => !target || searchable(el).join(' ').toLowerCase().includes(target.toLowerCase())).slice(0,limit);
@@ -501,7 +707,7 @@ internal static class BrowserDomScript
                     '\n\n--- Elements ---\n' + (matching.map(describe).join('\n') || '(no matching elements)') +
                     '\n(' + matching.length + ' shown)';
                 if (operation === 'look') {
-                    const fromView = scrolled ? redact(norm(textFromView())).slice(0,1500) : '';
+                    const fromView = scrolled ? redact(norm(textFromView(ranked[0]))).slice(0,1500) : '';
                     output += fromView ? '\n\n--- Text Preview (from the current scroll position) ---\n' + fromView
                         : '\n\n--- Text Preview ---\n' + redact(norm(document.body?.innerText)).slice(0,1500);
                 }
