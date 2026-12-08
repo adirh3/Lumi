@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -526,6 +527,590 @@ public sealed class MobileConnectionEfficiencyTests
         await shell.RefreshTranscriptAsync();
         await WaitUntilAsync(() => desktop.TranscriptKnown.Count == 3);
         Assert.Equal([null, "v1", null], desktop.TranscriptKnown);
+    }
+
+    [Fact]
+    public async Task ReopeningAKeptChatShowsItsRowsAtOnceAndOnlyConfirmsTheirVersion()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = (id, known) =>
+            {
+                var transcript = known == $"v-{id}"
+                    ? new RemoteTranscript
+                    {
+                        ChatId = id, IsUnchanged = true, TranscriptVersion = known, Revision = 1,
+                        Status = new RemoteChatStatus { ChatId = id, StatusText = "confirmed" }
+                    }
+                    : Transcript(id, $"v-{id}", id == first ? "First" : "Second");
+                // Like the PC, every answer names the desktop run it comes from.
+                transcript.RevisionEpoch = "run-1";
+                return Task.FromResult(transcript);
+            }
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.Chat.RetainedTranscriptLimit = 2;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+        var firstTurns = shell.Chat.Turns;
+        var firstTurn = Assert.Single(firstTurns);
+
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+        Assert.NotSame(firstTurns, shell.Chat.Turns);
+
+        OpenChat(shell, first);
+        Assert.Same(firstTurns, shell.Chat.Turns);
+        Assert.Same(firstTurn, Assert.Single(shell.Chat.Turns));
+        Assert.False(shell.Chat.IsLoading);
+        Assert.Equal("First", AnswerText(shell));
+
+        await WaitUntilAsync(() => shell.Chat.StatusText == "confirmed");
+        Assert.Equal([null, null, $"v-{first}"], desktop.TranscriptKnown);
+        Assert.Same(firstTurn, Assert.Single(shell.Chat.Turns));
+        Assert.Equal(1, shell.Client.Stats.Snapshot().TranscriptsUnchanged);
+        Assert.Equal(1, shell.Chat.RetainedTranscriptCount);
+    }
+
+    [Fact]
+    public async Task AChatPushedPastTheKeptLimitIsReleasedAndRebuiltOnReopen()
+    {
+        using var temp = new TempDirectory();
+        Guid[] chats = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
+        var holdReopen = false;
+        var reopenRead = new TaskCompletionSource<RemoteTranscript>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = chats[0] },
+            TranscriptResponder = (id, _) => Volatile.Read(ref holdReopen) && id == chats[0]
+                ? reopenRead.Task
+                : Task.FromResult(Transcript(id, $"v-{id}", $"Answer {Array.IndexOf(chats, id)}"))
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.Chat.RetainedTranscriptLimit = 1;
+        var released = new ConcurrentQueue<ObservableCollection<TranscriptTurnViewModel>>();
+        shell.Chat.TurnListReleased += released.Enqueue;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer 0" && !shell.Chat.IsLoading);
+        var firstTurns = shell.Chat.Turns;
+        var firstTurn = Assert.Single(firstTurns);
+
+        foreach (var index in new[] { 1, 2 })
+        {
+            OpenChat(shell, chats[index]);
+            await WaitUntilAsync(() => AnswerText(shell) == $"Answer {index}" && !shell.Chat.IsLoading);
+        }
+        Assert.Same(firstTurns, Assert.Single(released));
+        Assert.Equal(1, shell.Chat.RetainedTranscriptCount);
+
+        Volatile.Write(ref holdReopen, true);
+        OpenChat(shell, chats[0]);
+        Assert.True(shell.Chat.IsLoading);
+        Assert.Empty(shell.Chat.Turns);
+        reopenRead.SetResult(Transcript(chats[0], $"v-{chats[0]}", "Answer 0"));
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer 0" && !shell.Chat.IsLoading);
+        Assert.NotSame(firstTurn, Assert.Single(shell.Chat.Turns));
+        Assert.Null(desktop.TranscriptKnown[^1]);
+    }
+
+    [Fact]
+    public async Task AKeptChatFromAnEarlierDesktopRunIsReadAgainInPlace()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var restarted = false;
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = (id, known) =>
+            {
+                // A restarted desktop counts revisions from scratch under a new epoch, which its versions carry.
+                var run = Volatile.Read(ref restarted);
+                var answer = id == second ? "Second" : run ? "After restart" : "Before restart";
+                var transcript = known == $"{run}-{id}"
+                    ? new RemoteTranscript
+                    {
+                        ChatId = id, IsUnchanged = true, TranscriptVersion = known, Revision = 1,
+                        Status = new RemoteChatStatus { ChatId = id }
+                    }
+                    : Transcript(id, $"{run}-{id}", answer, revision: run ? 1 : 5);
+                transcript.RevisionEpoch = run ? "run-2" : "run-1";
+                return Task.FromResult(transcript);
+            }
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.Chat.RetainedTranscriptLimit = 2;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Before restart" && !shell.Chat.IsLoading);
+        var firstTurn = Assert.Single(shell.Chat.Turns);
+
+        Volatile.Write(ref restarted, true);
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+
+        OpenChat(shell, first);
+        Assert.Same(firstTurn, Assert.Single(shell.Chat.Turns));
+        Assert.False(shell.Chat.IsLoading);
+        await WaitUntilAsync(() => AnswerText(shell) == "After restart");
+        Assert.Same(firstTurn, Assert.Single(shell.Chat.Turns));
+        Assert.Equal($"{false}-{first}", desktop.TranscriptKnown[^1]);
+    }
+
+    [Fact]
+    public async Task ADeletedChatGivesUpTheRowsItKept()
+    {
+        using var temp = new TempDirectory();
+        Guid[] chats = [Guid.NewGuid(), Guid.NewGuid()];
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = chats[0] },
+            TranscriptResponder = (id, _) =>
+                Task.FromResult(Transcript(id, $"v-{id}", $"Answer {Array.IndexOf(chats, id)}"))
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.Chat.RetainedTranscriptLimit = 1;
+        var released = new ConcurrentQueue<ObservableCollection<TranscriptTurnViewModel>>();
+        shell.Chat.TurnListReleased += released.Enqueue;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer 0" && !shell.Chat.IsLoading);
+        var firstTurns = shell.Chat.Turns;
+        OpenChat(shell, chats[1]);
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer 1" && !shell.Chat.IsLoading);
+        Assert.Equal(1, shell.Chat.RetainedTranscriptCount);
+
+        // The open chat is deleted: nothing will ever reopen it, so it is not kept.
+        desktop.Push(RemoteProtocol.Events.Chats, JsonSerializer.Serialize(
+            new RemoteChatPage { IsPatch = true, RemovedChatIds = [chats[1]] },
+            RemoteJsonContext.Default.RemoteChatPage));
+        await WaitUntilAsync(() => shell.Chat.ChatId == Guid.Empty);
+        Assert.Equal(1, shell.Chat.RetainedTranscriptCount);
+        Assert.Empty(released);
+
+        // A kept chat deleted elsewhere frees its slot and rows at once, instead of when it is pushed out.
+        desktop.Push(RemoteProtocol.Events.Chats, JsonSerializer.Serialize(
+            new RemoteChatPage { IsPatch = true, RemovedChatIds = [chats[0]] },
+            RemoteJsonContext.Default.RemoteChatPage));
+        await WaitUntilAsync(() => shell.Chat.RetainedTranscriptCount == 0);
+        Assert.Same(firstTurns, Assert.Single(released));
+    }
+
+    [Fact]
+    public async Task AReopenedKeptChatSendsNothingUntilTheDesktopConfirmsIt()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var holdReopen = false;
+        var reopenRead = new TaskCompletionSource<RemoteTranscript>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = (id, _) => Volatile.Read(ref holdReopen) && id == first
+                ? reopenRead.Task
+                : Task.FromResult(Transcript(id, $"v-{id}", id == first ? "First" : "Second"))
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.Chat.RetainedTranscriptLimit = 1;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+
+        // A reply picked in a notification reopens the kept chat at once, but waits for the desktop's word on it.
+        Volatile.Write(ref holdReopen, true);
+        shell.SendFromNotification(first, "Carry on");
+        Assert.Equal(first, shell.Chat.ChatId);
+        Assert.False(shell.Chat.IsLoading);
+        Assert.Equal("First", AnswerText(shell));
+        Assert.Equal("Carry on", shell.Chat.PromptText);
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        Assert.False(shell.Chat.SendCommand.CanExecute(null));
+        Assert.DoesNotContain(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+
+        // The chat moved on meanwhile: the reply goes once the desktop's current answer is on screen.
+        reopenRead.SetResult(Transcript(first, $"v-{first}-2", "First, continued", revision: 2));
+        await WaitUntilAsync(() => desktop.Commands.Any(command => command.Action == RemoteProtocol.Actions.SendMessage));
+        var sent = Assert.Single(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal(first.ToString(), sent.Get("chatId"));
+        Assert.Equal("Carry on", sent.Get("message"));
+        Assert.Equal("First, continued", AnswerText(shell));
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+    }
+
+    [Fact]
+    public async Task AKeptChatTheDesktopCannotConfirmDropsItsTurnsBeforeAnythingActsOnThem()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var holdReopen = false;
+        var reopenRead = new TaskCompletionSource<RemoteTranscript>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = (id, known) => Volatile.Read(ref holdReopen) && id == first
+                ? reopenRead.Task
+                : Task.FromResult(known == $"v-{id}"
+                    ? new RemoteTranscript
+                    {
+                        ChatId = id, IsUnchanged = true, TranscriptVersion = known, Revision = 1,
+                        Status = new RemoteChatStatus { ChatId = id }
+                    }
+                    : Transcript(id, $"v-{id}", id == first ? "First" : "Second"))
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.Chat.RetainedTranscriptLimit = 1;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+
+        Volatile.Write(ref holdReopen, true);
+        OpenChat(shell, first);
+        Assert.Equal("First", AnswerText(shell));
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        var shownOnceActionable = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.Chat.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MobileChatViewModel.IsConfirmingTranscript) && !shell.Chat.IsConfirmingTranscript)
+                shownOnceActionable.TrySetResult(AnswerText(shell));
+        };
+
+        // The desktop cannot confirm the kept turns: they are gone before sending, answering or editing is allowed.
+        reopenRead.SetResult(Transcript(second, $"v-{second}", "Second"));
+        Assert.Null(await shownOnceActionable.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        await WaitUntilAsync(() => !string.IsNullOrEmpty(shell.Chat.TranscriptErrorText));
+        Assert.Empty(shell.Chat.Turns);
+        Assert.False(shell.Chat.IsLoading);
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+
+        // The next read asks for the whole chat: the version of the turns dropped no longer describes the screen.
+        Volatile.Write(ref holdReopen, false);
+        desktop.Push(RemoteProtocol.Events.TranscriptInvalidated, JsonSerializer.Serialize(
+            new RemoteTranscriptInvalidated { ChatId = first, Revision = 2 },
+            RemoteJsonContext.Default.RemoteTranscriptInvalidated));
+        await WaitUntilAsync(() => AnswerText(shell) == "First");
+        Assert.Null(desktop.TranscriptKnown[^1]);
+        Assert.Null(shell.Chat.TranscriptErrorText);
+    }
+
+    [Fact]
+    public async Task AChatOpenedFreshIsShownFromAReadMadeWhileItsSubscriptionIsOnItsWay()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        reads.Chats[second] = ("v-second", "Second");
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = reads.Answer
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+
+        // The desktop is slow to take the new subscription: the chat is read meanwhile and shown, unconfirmed.
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.SubscriptionAnswer = () => subscribed.Task;
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+        await WaitUntilAsync(() => desktop.Subscriptions.Any(subscription => subscription.ChatId == second));
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        shell.Chat.PromptText = "Thanks";
+        Assert.False(shell.Chat.SendCommand.CanExecute(null));
+        Assert.Equal(new string?[] { null }, reads.Of(second));
+        Assert.Empty(MarksOf(desktop, second));
+
+        // Once subscribed, a cheap read confirms what is shown, and only then is the chat marked read.
+        subscribed.SetResult();
+        await WaitUntilAsync(() => MarksOf(desktop, second).Length == 1);
+        Assert.Equal(new string?[] { null, "v-second" }, reads.Of(second));
+        Assert.Equal("2", Assert.Single(MarksOf(desktop, second)).Get("readThroughMessageCount"));
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+        Assert.True(shell.Chat.SendCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task AChatSubscribedBeforeItsEarlyReadLandsIsConfirmedAfterThatRead()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        reads.Chats[second] = ("v-second", "Second");
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = reads.Answer
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+
+        // The subscription is in place first: the open waits for its early read rather than reading the chat twice.
+        var early = reads.Hold(second, known: null);
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => desktop.Subscriptions.Any(subscription => subscription.ChatId == second));
+        await Task.Delay(100);
+        Assert.True(shell.Chat.IsLoading);
+        Assert.Null(AnswerText(shell));
+        Assert.Equal(new string?[] { null }, reads.Of(second));
+        Assert.Empty(MarksOf(desktop, second));
+
+        // The early read shows the chat, and the read the open owed then confirms it.
+        early.SetResult(UnreadTranscript(second, null, "v-second", "Second"));
+        await WaitUntilAsync(() => MarksOf(desktop, second).Length == 1);
+        Assert.Equal("Second", AnswerText(shell));
+        Assert.Equal(new string?[] { null, "v-second" }, reads.Of(second));
+        Assert.False(shell.Chat.IsLoading);
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+    }
+
+    [Fact]
+    public async Task AnEarlyReadOfTheWrongChatLeavesTheOpenToTheReadAfterItsSubscription()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        reads.Chats[second] = ("v-second", "Second");
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = reads.Answer
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+
+        // Before the subscription, the desktop answers for another chat: nothing is shown, and no error either.
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.SubscriptionAnswer = () => subscribed.Task;
+        var early = reads.Hold(second, known: null);
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => reads.Of(second).Length == 1);
+        early.SetResult(Transcript(Guid.NewGuid(), "v-other", "Another chat"));
+        await Task.Delay(100);
+        Assert.True(shell.Chat.IsLoading);
+        Assert.Null(shell.Chat.TranscriptErrorText);
+        Assert.Null(AnswerText(shell));
+
+        // The read after the subscription shows the chat and marks it read.
+        subscribed.SetResult();
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+        await WaitUntilAsync(() => MarksOf(desktop, second).Length == 1);
+        Assert.Equal(new string?[] { null, null }, reads.Of(second));
+        Assert.Null(shell.Chat.TranscriptErrorText);
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+    }
+
+    [Fact]
+    public async Task TheFirstChatsOfTheListAreReadAheadAndOpenAtOnceWithoutBeingMarkedRead()
+    {
+        using var temp = new TempDirectory();
+        var time = new ManualTimeProvider();
+        var (first, running, a, b, c, d) =
+            (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var reads = new ListedReads();
+        var desktop = ListedDesktop(reads, first,
+            ListedChat(first, "First"), ListedChat(running, "Running", running: true),
+            ListedChat(a, "A"), ListedChat(b, "B"), ListedChat(c, "C"), ListedChat(d, "D"));
+        await using var shell = CreateShell(desktop, temp.Path, time);
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer First" && !shell.Chat.IsLoading);
+
+        // Shortly after the open chat is read, the next three idle chats of the list are read, one at a time.
+        await AdvanceUntilAsync(time, () => reads.Of(a).Length == 1 && reads.Of(b).Length == 1 && reads.Of(c).Length == 1);
+        await SettleReadAheadAsync(shell, c);
+        Assert.Equal(3, shell.Client.Stats.Snapshot().TranscriptPrefetches);
+        Assert.All(new[] { a, b, c }, chat => Assert.Equal(new string?[] { null }, reads.Of(chat)));
+        Assert.Empty(reads.Of(running));
+        Assert.Empty(reads.Of(d));
+        // Reading a chat ahead is not reading it: nothing is marked read.
+        Assert.All(new[] { a, b, c }, chat => Assert.Empty(MarksOf(desktop, chat)));
+        Assert.True(shell.ChatList.FindLoadedChat(a)!.HasUnreadMessages);
+
+        // Opening one shows it at once, unconfirmed until the desktop confirms it after the subscription.
+        var confirm = reads.Hold(a, "v-A");
+        OpenChat(shell, a);
+        Assert.False(shell.Chat.IsLoading);
+        Assert.Equal("Answer A", AnswerText(shell));
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        shell.Chat.PromptText = "Next";
+        Assert.False(shell.Chat.SendCommand.CanExecute(null));
+        await WaitUntilAsync(() => reads.Of(a).Length == 2);
+        Assert.Equal(new string?[] { null, "v-A" }, reads.Of(a));
+        Assert.Empty(MarksOf(desktop, a));
+
+        confirm.SetResult(UnreadTranscript(a, "v-A", "v-A", "Answer A"));
+        await WaitUntilAsync(() => MarksOf(desktop, a).Length == 1);
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+        Assert.True(shell.Chat.SendCommand.CanExecute(null));
+        await WaitUntilAsync(() => !shell.ChatList.FindLoadedChat(a)!.HasUnreadMessages);
+    }
+
+    [Fact]
+    public async Task AChatOpenedWhileItIsReadAheadUsesThatReadInsteadOfReadingItAgain()
+    {
+        using var temp = new TempDirectory();
+        var time = new ManualTimeProvider();
+        var first = Guid.NewGuid();
+        var a = Guid.NewGuid();
+        var reads = new ListedReads();
+        var desktop = ListedDesktop(reads, first, ListedChat(first, "First"), ListedChat(a, "A"));
+        var ahead = reads.Hold(a, known: null);
+        await using var shell = CreateShell(desktop, temp.Path, time);
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer First" && !shell.Chat.IsLoading);
+        await AdvanceUntilAsync(time, () => reads.Of(a).Length == 1);
+
+        var confirm = reads.Hold(a, "v-A");
+        OpenChat(shell, a);
+        Assert.True(shell.Chat.IsLoading);
+        await Task.Delay(100);
+        Assert.True(shell.Chat.IsLoading);
+        Assert.Equal(new string?[] { null }, reads.Of(a));
+
+        // The read on its way shows the chat, and the desktop confirms it after the subscription.
+        ahead.SetResult(UnreadTranscript(a, null, "v-A", "Answer A"));
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer A" && !shell.Chat.IsLoading);
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        await WaitUntilAsync(() => reads.Of(a).Length == 2);
+        Assert.Equal(new string?[] { null, "v-A" }, reads.Of(a));
+        Assert.Empty(MarksOf(desktop, a));
+
+        confirm.SetResult(UnreadTranscript(a, "v-A", "v-A", "Answer A"));
+        await WaitUntilAsync(() => MarksOf(desktop, a).Length == 1);
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+        Assert.Equal(1, shell.Client.Stats.Snapshot().TranscriptPrefetches);
+    }
+
+    [Fact]
+    public async Task AChatThatChangedSinceItWasReadAheadIsReadAgainBeforeItIsShown()
+    {
+        using var temp = new TempDirectory();
+        var time = new ManualTimeProvider();
+        var (first, a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var reads = new ListedReads();
+        var desktop = ListedDesktop(reads, first,
+            ListedChat(first, "First"), ListedChat(a, "A"), ListedChat(b, "B"), ListedChat(c, "C"));
+        await using var shell = CreateShell(desktop, temp.Path, time);
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer First" && !shell.Chat.IsLoading);
+        await AdvanceUntilAsync(time, () => reads.Of(a).Length == 1 && reads.Of(b).Length == 1 && reads.Of(c).Length == 1);
+        await SettleReadAheadAsync(shell, c);
+
+        // B moved on the desktop: its read is dropped, and B is read again ahead of its open.
+        var bChanged = ListedAt.AddMinutes(30);
+        reads.Chats[b] = ("v-B-2", "New B");
+        PushChatPatch(desktop, 4, ListedChat(b, "B", updatedAt: bChanged));
+        await WaitUntilAsync(() => shell.ChatList.FindLoadedChat(b)!.UpdatedAt == bChanged);
+        await AdvanceUntilAsync(time, () => reads.Of(b).Length == 2);
+        await SettleReadAheadAsync(shell, b);
+        OpenChat(shell, b);
+        Assert.False(shell.Chat.IsLoading);
+        Assert.Equal("New B", AnswerText(shell));
+        await WaitUntilAsync(() => MarksOf(desktop, b).Length == 1);
+
+        // A moved on just before its open: what was read ahead is not shown, the open reads it.
+        var aChanged = ListedAt.AddMinutes(40);
+        reads.Chats[a] = ("v-A-2", "New A");
+        var reread = reads.Hold(a, known: null);
+        PushChatPatch(desktop, 4, ListedChat(a, "A", updatedAt: aChanged));
+        await WaitUntilAsync(() => shell.ChatList.FindLoadedChat(a)!.UpdatedAt == aChanged);
+        await Task.Delay(50);
+        OpenChat(shell, a);
+        Assert.True(shell.Chat.IsLoading);
+        Assert.Null(AnswerText(shell));
+        await WaitUntilAsync(() => reads.Of(a).Length == 2);
+        reread.SetResult(UnreadTranscript(a, null, "v-A-2", "New A"));
+        await WaitUntilAsync(() => AnswerText(shell) == "New A" && !shell.Chat.IsLoading);
+    }
+
+    [Fact]
+    public async Task ChatsAreReadAheadOnlyWhileTheAppIsInFrontAndTheOptionIsOn()
+    {
+        using var temp = new TempDirectory();
+        var time = new ManualTimeProvider();
+        var (first, a, b, c) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var reads = new ListedReads();
+        var desktop = ListedDesktop(reads, first,
+            ListedChat(first, "First"), ListedChat(a, "A"), ListedChat(b, "B"), ListedChat(c, "C"));
+        await using var shell = CreateShell(desktop, temp.Path, time);
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer First" && !shell.Chat.IsLoading);
+
+        // In the background, nothing is read ahead.
+        await shell.NotifyApplicationDeactivatedAsync();
+        time.Advance(TimeSpan.FromSeconds(2));
+        await Task.Delay(200);
+        Assert.Equal(0, shell.Client.Stats.Snapshot().TranscriptPrefetches);
+        Assert.All(new[] { a, b, c }, chat => Assert.Empty(reads.Of(chat)));
+
+        await shell.NotifyApplicationActivatedAsync();
+        await AdvanceUntilAsync(time, () => shell.Client.Stats.Snapshot().TranscriptPrefetches == 3);
+        await SettleReadAheadAsync(shell, c);
+
+        // Turning the option off forgets what was read ahead: turned on again, an open reads the chat itself.
+        shell.KeepRecentChatsReady = false;
+        shell.KeepRecentChatsReady = true;
+        var reread = reads.Hold(a, known: null);
+        OpenChat(shell, a);
+        Assert.True(shell.Chat.IsLoading);
+        await WaitUntilAsync(() => reads.Of(a).Length == 2);
+        reread.SetResult(UnreadTranscript(a, null, "v-A", "Answer A"));
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer A" && !shell.Chat.IsLoading);
+    }
+
+    [Fact]
+    public async Task AChatThePointerRestsOnIsReadAheadEvenBeyondTheFirstChats()
+    {
+        using var temp = new TempDirectory();
+        var (first, running, empty, d) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var reads = new ListedReads();
+        var desktop = ListedDesktop(reads, first,
+            ListedChat(first, "First"), ListedChat(running, "Running", running: true),
+            ListedChat(empty, "Empty", messages: 0), ListedChat(Guid.NewGuid(), "A"),
+            ListedChat(Guid.NewGuid(), "B"), ListedChat(Guid.NewGuid(), "C"), ListedChat(d, "D"));
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        shell.KeepRecentChatsReady = true;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "Answer First" && !shell.Chat.IsLoading);
+
+        // The open chat, a running one, an empty one and one the list does not show are not read ahead.
+        Assert.Null(shell.ReadChatAhead(first, intent: true));
+        Assert.Null(shell.ReadChatAhead(running, intent: true));
+        Assert.Null(shell.ReadChatAhead(empty, intent: true));
+        Assert.Null(shell.ReadChatAhead(Guid.NewGuid(), intent: true));
+        Assert.NotNull(await shell.ReadChatAhead(d, intent: true)!.WaitAsync(WaitTimeout));
+        Assert.Equal(new string?[] { null }, reads.Of(d));
+        Assert.Empty(MarksOf(desktop, d));
+
+        OpenChat(shell, d);
+        Assert.False(shell.Chat.IsLoading);
+        Assert.Equal("Answer D", AnswerText(shell));
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        await WaitUntilAsync(() => MarksOf(desktop, d).Length == 1);
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+        Assert.Equal(new string?[] { null, "v-D" }, reads.Of(d));
+        Assert.Equal(1, shell.Client.Stats.Snapshot().TranscriptPrefetches);
     }
 
     [Fact]
@@ -1061,6 +1646,10 @@ public sealed class MobileConnectionEfficiencyTests
     private static string? AnswerText(MobileShellViewModel shell) =>
         shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>().FirstOrDefault()?.SourceText;
 
+    private static void OpenChat(MobileShellViewModel shell, Guid chatId) =>
+        shell.ChatList.OpenChatCommand.Execute(new ChatListItemViewModel(
+            new RemoteChat { Id = chatId, Title = "Chat", MessageCount = 2 }));
+
     private static RemoteTranscript Transcript(
         Guid chatId,
         string? version,
@@ -1153,6 +1742,132 @@ public sealed class MobileConnectionEfficiencyTests
                 throw new TimeoutException("The expected connection state was not reached.");
             await Task.Delay(5);
         }
+    }
+
+    private static readonly DateTimeOffset ListedAt = new(2026, 10, 14, 7, 0, 0, TimeSpan.Zero);
+
+    private static RemoteChat ListedChat(
+        Guid chatId,
+        string title,
+        bool running = false,
+        DateTimeOffset? updatedAt = null,
+        int messages = 2) => new()
+    {
+        Id = chatId,
+        Title = title,
+        MessageCount = messages,
+        UpdatedAt = updatedAt ?? ListedAt,
+        IsRunning = running,
+        IsSessionActive = running,
+        HasUnreadMessages = true
+    };
+
+    private static RemoteChatPage ListedChats(params RemoteChat[] chats) => new()
+    {
+        TotalCount = chats.Length,
+        Groups = [new RemoteChatGroup { Label = "Today", Chats = [.. chats] }]
+    };
+
+    private static void PushChatPatch(EfficiencyDesktop desktop, int totalCount, RemoteChat chat) =>
+        desktop.Push(RemoteProtocol.Events.Chats, JsonSerializer.Serialize(
+            new RemoteChatPage
+            {
+                TotalCount = totalCount,
+                IsPatch = true,
+                Groups = [new RemoteChatGroup { Label = "Today", Chats = [chat] }]
+            },
+            RemoteJsonContext.Default.RemoteChatPage));
+
+    /// <summary>A chat the desktop has not marked read: the full window, or unchanged when the phone knows it.</summary>
+    private static RemoteTranscript UnreadTranscript(Guid chatId, string? known, string version, string answer)
+    {
+        if (known == version)
+        {
+            return new RemoteTranscript
+            {
+                ChatId = chatId, Title = "Chat", IsUnchanged = true, TranscriptVersion = version, Revision = 1,
+                Status = new RemoteChatStatus { ChatId = chatId, HasUnreadMessages = true }
+            };
+        }
+
+        var transcript = Transcript(chatId, version, answer);
+        transcript.Status!.HasUnreadMessages = true;
+        return transcript;
+    }
+
+    private static EfficiencyDesktop ListedDesktop(ListedReads reads, Guid active, params RemoteChat[] chats)
+    {
+        foreach (var chat in chats)
+            reads.Chats[chat.Id] = ($"v-{chat.Title}", $"Answer {chat.Title}");
+        return new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot
+            {
+                HostName = "TEST-PC",
+                IsConnected = true,
+                ActiveChatId = active,
+                Chats = ListedChats(chats)
+            },
+            TranscriptResponder = reads.Answer
+        };
+    }
+
+    /// <summary>The commands that marked the chat read on the desktop.</summary>
+    private static RemoteCommand[] MarksOf(EfficiencyDesktop desktop, Guid chatId) =>
+    [
+        .. desktop.Commands.Where(command =>
+            command.Action == RemoteProtocol.Actions.OpenChat
+            && command.Get("chatId") == chatId.ToString()
+            && command.Get("readThroughMessageCount") is not null)
+    ];
+
+    /// <summary>Moves the clock on in steps, giving the shell real time after each, until the condition holds.</summary>
+    private static async Task AdvanceUntilAsync(ManualTimeProvider time, Func<bool> condition)
+    {
+        for (var step = 0; step < 4 && !condition(); step++)
+        {
+            time.Advance(TimeSpan.FromSeconds(2));
+            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            while (!condition() && DateTime.UtcNow < deadline)
+                await Task.Delay(5);
+        }
+
+        Assert.True(condition(), "The chats were not read ahead in time.");
+    }
+
+    /// <summary>Waits for a chat already read ahead to land, so that its open finds it ready.</summary>
+    private static async Task SettleReadAheadAsync(MobileShellViewModel shell, Guid chatId)
+    {
+        if (shell.ReadChatAhead(chatId, intent: false) is { } read)
+            await read.WaitAsync(WaitTimeout);
+    }
+
+    /// <summary>Answers each chat's transcript reads as the desktop would, holding the ones a test times itself.</summary>
+    private sealed class ListedReads
+    {
+        private readonly ConcurrentDictionary<(Guid Chat, string? Known), TaskCompletionSource<RemoteTranscript>> _holds = new();
+        private readonly ConcurrentQueue<(Guid Chat, string? Known)> _reads = new();
+
+        /// <summary>Each chat's current version and answer.</summary>
+        public ConcurrentDictionary<Guid, (string Version, string Answer)> Chats { get; } = new();
+
+        /// <summary>Holds the next read of the chat that names <paramref name="known"/> until the test answers it.</summary>
+        public TaskCompletionSource<RemoteTranscript> Hold(Guid chatId, string? known) =>
+            _holds.GetOrAdd((chatId, known), _ => new(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        public Task<RemoteTranscript> Answer(Guid chatId, string? known)
+        {
+            _reads.Enqueue((chatId, known));
+            if (_holds.TryRemove((chatId, known), out var hold))
+                return hold.Task;
+
+            var (version, answer) = Chats[chatId];
+            return Task.FromResult(UnreadTranscript(chatId, known, version, answer));
+        }
+
+        /// <summary>The version each read of the chat named, in order.</summary>
+        public string?[] Of(Guid chatId) =>
+            [.. _reads.Where(read => read.Chat == chatId).Select(read => read.Known)];
     }
 
     /// <summary>A desktop fake that speaks the remote wire and counts everything the phone asks for.</summary>

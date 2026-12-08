@@ -150,6 +150,16 @@ public sealed partial class MobileShellViewModel :
     private long _transcriptSurfaceGeneration;
     private bool _hasDeferredNewerActivity;
     private bool _canAdoptDesktopActiveChat = true;
+    // With recent chats kept ready, an open reads its chat while its subscription is on its way: the surface whose
+    // reads precede the subscription, and the surface owed a confirming read once those reads are done.
+    private long? _earlyReadSurface;
+    private long? _confirmAfterEarlyRead;
+
+    // The first few chats of the list, read ahead of their open while recent chats are kept ready.
+    private const int ReadAheadChatCount = 3;
+    internal static readonly TimeSpan ReadAheadDelay = TimeSpan.FromSeconds(1.5);
+    private readonly TranscriptPrefetchCache _readAhead;
+    private ReadAheadPass? _readAheadPass;
 
     // Streaming deltas that arrived while their row was missing or a transcript fetch was in
     // flight. They are replayed once that transcript lands instead of each forcing another fetch.
@@ -166,6 +176,13 @@ public sealed partial class MobileShellViewModel :
     private RemoteSettings? _cachedSettings;
 
     private sealed record HeldDelta(long Sequence, RemoteStreamDelta Delta);
+
+    /// <summary>One walk down the list reading chats ahead; asked for again while it runs, it walks once more.</summary>
+    private sealed class ReadAheadPass
+    {
+        public bool IsDirty { get; set; }
+        public HashSet<Guid> Attempted { get; } = [];
+    }
 
     internal int BootstrapSnapshotCount { get; private set; }
 
@@ -185,6 +202,9 @@ public sealed partial class MobileShellViewModel :
         CatalogEvent
     }
 
+    // PrecedesSubscription: made while the open's event subscription was still on its way. It shows the chat, but
+    // only a read made after the subscription can confirm the chat or mark it read.
+    // Adopted: the chat's read ahead of its open, still on its way, used instead of reading the chat again.
     private sealed record TranscriptRefreshRequest(
         Guid ChatId,
         int? BeforeMessageIndex,
@@ -195,7 +215,9 @@ public sealed partial class MobileShellViewModel :
         long StatusVersion,
         long CopilotUsageVersion,
         string? KnownVersion,
-        string? KnownStatusDetails)
+        string? KnownStatusDetails,
+        bool PrecedesSubscription = false,
+        Task<RemoteTranscript?>? Adopted = null)
     {
         public bool IsNavigation =>
             Kind is TranscriptRefreshKind.Restore
@@ -257,6 +279,15 @@ public sealed partial class MobileShellViewModel :
     [ObservableProperty] private MobileLayoutState _layout = MobileLayoutState.From(390, 844);
     [ObservableProperty] private ThemePreference _theme = ThemePreference.System;
     [ObservableProperty] private bool _sendWithEnter;
+
+    /// <summary>How many recently left chats stay built while <see cref="KeepRecentChatsReady"/> is on.</summary>
+    internal const int ReadyRecentChatCount = 3;
+
+    /// <summary>
+    /// Keeps the last few chats built and reads likely ones ahead so they open at once, for some memory and data.
+    /// A setting of this device only.
+    /// </summary>
+    [ObservableProperty] private bool _keepRecentChatsReady;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEnglishLanguage))]
     [NotifyPropertyChangedFor(nameof(IsHebrewLanguage))]
@@ -332,11 +363,13 @@ public sealed partial class MobileShellViewModel :
         Strings.Load(_settings.Language);
         _language = Strings.Language;
         _sendWithEnter = _settings.SendWithEnter;
+        _keepRecentChatsReady = _settings.KeepRecentChatsReady;
         _post = post ?? (action => Dispatcher.UIThread.Post(action));
 
         Client = client ?? new LumiRemoteClient(_settings.DeviceId, _settings.DeviceName);
         Discovery = discovery ?? new LumiDiscoveryClient();
         _connection = new RemoteConnectionSupervisor(connection);
+        _readAhead = new TranscriptPrefetchCache(Client.PrefetchTranscriptAsync, _connection.Time);
         Client.ReconnectPolicy = _connection;
         Client.KnownSnapshotSections = GetKnownSnapshotSections;
         _connection.OfflineChanged += () => _post(() =>
@@ -351,7 +384,10 @@ public sealed partial class MobileShellViewModel :
 
         ChatList = new ChatListViewModel(this);
         SearchChatList = new ChatListViewModel(this);
-        Chat = new MobileChatViewModel(this, _post);
+        Chat = new MobileChatViewModel(this, _post)
+        {
+            RetainedTranscriptLimit = KeepRecentChatsReady ? ReadyRecentChatCount : 0
+        };
         Library = new LibraryViewModel(this);
         NewChatBrief = Strings.Get("NewChatBrief");
         StartSetupsTitle = Strings.Get("UsualSetups");
@@ -371,6 +407,7 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.ChatActivated += OnChatActivated;
         ChatList.ChatRemoved += OnChatRemoved;
+        ChatList.RowsChanged += OnChatRowsChanged;
         SearchChatList.ChatActivated += OnChatActivated;
         Client.StreamFrameReceived += OnFrameReceived;
         Client.StateChanged += OnClientStateChanged;
@@ -411,6 +448,7 @@ public sealed partial class MobileShellViewModel :
                 or nameof(MobileChatViewModel.CanChangeProjectSelection))
                 UseStartSetupCommand.NotifyCanExecuteChanged();
             if (e.PropertyName is nameof(MobileChatViewModel.IsLoading)
+                or nameof(MobileChatViewModel.IsConfirmingTranscript)
                 or nameof(MobileChatViewModel.ChatId)
                 or nameof(MobileChatViewModel.PromptText))
                 SendFromNotificationWhenReady();
@@ -2141,6 +2179,18 @@ public sealed partial class MobileShellViewModel :
         _store.Save(_settings);
     }
 
+    partial void OnKeepRecentChatsReadyChanged(bool value)
+    {
+        _settings.KeepRecentChatsReady = value;
+        _store.Save(_settings);
+        // Turning it off gives the kept chats' rows back at once, and those read ahead.
+        Chat.RetainedTranscriptLimit = value ? ReadyRecentChatCount : 0;
+        if (value)
+            QueueReadAhead();
+        else
+            StopReadingAhead(forget: true);
+    }
+
     /// <summary>The theme in words, in the Appearance summary of the Settings list.</summary>
     public string ThemeLabel => Strings.Get(Theme.ToString());
 
@@ -2455,6 +2505,8 @@ public sealed partial class MobileShellViewModel :
         SaveResumeState();
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         _isApplicationActive = false;
+        // Nothing is read ahead in the background; what was read already is kept.
+        StopReadingAhead(forget: false);
         NotifyWebAppUpdateSafetyChanged();
         LogTransportSummary();
 
@@ -2500,6 +2552,7 @@ public sealed partial class MobileShellViewModel :
         var wasInBackground = !_isApplicationActive;
         _isApplicationActive = true;
         NotifyWebAppUpdateSafetyChanged();
+        QueueReadAhead();
         // The user may have allowed or blocked notifications in the system's settings meanwhile.
         if (NotificationsEnabled)
         {
@@ -2826,6 +2879,8 @@ public sealed partial class MobileShellViewModel :
         IsDisconnectConfirmationOpen = false;
         _canAdoptDesktopActiveChat = true;
         ActiveProjectId = null;
+        // The chats read ahead belong to the previous PC.
+        StopReadingAhead(forget: true);
         ResetTranscriptNavigation();
         Chat.ResetHostState();
         ApplyNewChatExperience(null);
@@ -3327,6 +3382,8 @@ public sealed partial class MobileShellViewModel :
         }
 
         ResetTranscriptNavigation();
+        // The open chat changes which chats are worth reading ahead.
+        _readAheadPass = null;
         if (chatId != Guid.Empty)
             _mobileUnreadToAcknowledge = Guid.Empty;
         var activation = _transcriptSurfaceGeneration;
@@ -3365,16 +3422,81 @@ public sealed partial class MobileShellViewModel :
                 else
                     await RefreshSnapshotAsync();
             }
+
+            QueueReadAhead();
             return;
         }
 
-        Chat.IsLoading = true;
-        await UpdateEventSubscriptionForConnectionAsync(BuildEventSubscription());
+        // A chat reopened from the turns it kept stays readable while the desktop confirms them.
+        var readsEarly = ReadsChatEarly();
+        var shownAhead = false;
+        Task<RemoteTranscript?>? adopted = null;
+        if (readsEarly)
+        {
+            lock (_transcriptRefreshSync)
+                _earlyReadSurface = activation;
+
+            // A chat read ahead of its open shows at once too, while the desktop confirms it.
+            var row = ChatList.FindLoadedChat(chatId);
+            var readAhead = _readAhead.Take(chatId, row is { IsRunning: false } ? row.UpdatedAt : null);
+            if (readAhead is { IsCompletedSuccessfully: true, Result: { } ready })
+            {
+                Client.RememberTranscriptRows(chatId, ready);
+                Chat.ApplyTranscript(ready, Chat.StatusVersion);
+                Chat.IsConfirmingTranscript = true;
+                shownAhead = true;
+            }
+            else if (readAhead is { IsCompleted: false })
+                adopted = readAhead;
+        }
+
+        Chat.IsLoading = !Chat.RestoredRetainedTranscript && !shownAhead;
+        // Otherwise the chat is read while its subscription is on its way rather than after it.
+        if (readsEarly && !shownAhead)
+        {
+            _ = RequestTranscriptRefreshAsync(
+                beforeMessageIndex: null,
+                TranscriptRefreshKind.Refresh,
+                showLoading: false,
+                cancelActive: false,
+                adopted);
+        }
+
+        try
+        {
+            await UpdateEventSubscriptionForConnectionAsync(BuildEventSubscription());
+        }
+        finally
+        {
+            if (readsEarly)
+            {
+                lock (_transcriptRefreshSync)
+                {
+                    if (_earlyReadSurface == activation)
+                        _earlyReadSurface = null;
+                }
+            }
+        }
+
         if (activation != _transcriptSurfaceGeneration
             || connection != Volatile.Read(ref _connectionGeneration) || Chat.ChatId != chatId)
             return;
 
-        await RefreshTranscriptAsync();
+        // What was read before the subscription is confirmed by a read after it, once those reads are done.
+        var confirmLater = false;
+        if (readsEarly)
+        {
+            lock (_transcriptRefreshSync)
+            {
+                confirmLater = IsEarlyReadQueuedLocked(activation);
+                if (confirmLater)
+                    _confirmAfterEarlyRead = activation;
+            }
+        }
+
+        if (!confirmLater)
+            await RefreshTranscriptAsync();
+        QueueReadAhead();
 
         void ShowActivatedChat(bool ownsSubscription)
         {
@@ -3479,12 +3601,15 @@ public sealed partial class MobileShellViewModel :
             OnPropertyChanged(nameof(CanGoBack));
         }
 
+        // A deleted chat must not hold one of the kept slots, nor the rows built for it.
+        Chat.ForgetRetainedTranscript(chatId);
+        _readAhead.Forget(chatId);
         if (Chat.ChatId != chatId)
             return;
 
         ResetTranscriptNavigation();
         ChatList.SelectedChatId = Guid.Empty;
-        Chat.Reset(Guid.Empty, Strings.Get("NewChat"));
+        Chat.Reset(Guid.Empty, Strings.Get("NewChat"), retainLeft: false);
     }
 
     public Task RefreshTranscriptAsync()
@@ -3574,7 +3699,8 @@ public sealed partial class MobileShellViewModel :
         int? beforeMessageIndex,
         TranscriptRefreshKind kind,
         bool showLoading,
-        bool cancelActive)
+        bool cancelActive,
+        Task<RemoteTranscript?>? adopted = null)
     {
         var chatId = Chat.ChatId;
         if (chatId == Guid.Empty)
@@ -3602,6 +3728,20 @@ public sealed partial class MobileShellViewModel :
                           && IsLatestReadQueuedLocked(chatId, includeApplying: true)
                 ? _transcriptRequestVersion
                 : ++_transcriptRequestVersion;
+            // A read asked for while the open's subscription travels only shows the chat; one replacing it keeps
+            // the read ahead it was going to use.
+            var precedesSubscription = kind == TranscriptRefreshKind.Refresh
+                                       && beforeMessageIndex is null
+                                       && _earlyReadSurface == _transcriptSurfaceGeneration;
+            if (precedesSubscription
+                && adopted is null
+                && _pendingTranscriptRefresh is { PrecedesSubscription: true, Adopted: { } pendingRead } replaced
+                && replaced.ChatId == chatId
+                && replaced.SurfaceGeneration == _transcriptSurfaceGeneration)
+            {
+                adopted = pendingRead;
+            }
+
             var request = new TranscriptRefreshRequest(
                 chatId,
                 beforeMessageIndex,
@@ -3616,7 +3756,9 @@ public sealed partial class MobileShellViewModel :
                 kind == TranscriptRefreshKind.Refresh && beforeMessageIndex is null
                     ? Chat.TranscriptVersion
                     : null,
-                Chat.StatusDetailsVersion);
+                Chat.StatusDetailsVersion,
+                precedesSubscription,
+                precedesSubscription ? adopted : null);
 
             // One pending slot is enough: every trigger asks for the newest known view of one exact
             // chat/window, so replacing it coalesces reconnect and invalidation bursts.
@@ -3689,7 +3831,14 @@ public sealed partial class MobileShellViewModel :
             var wasCancelled = false;
             try
             {
-                transcript = await Client
+                // A read ahead still on its way when the chat opened is awaited instead of read again.
+                if (request.Adopted is { } adoptedRead)
+                {
+                    transcript = await adoptedRead.WaitAsync(requestCts.Token).ConfigureAwait(false);
+                    Client.RememberTranscriptRows(request.ChatId, transcript);
+                }
+
+                transcript ??= await Client
                     .GetTranscriptAsync(
                         request.ChatId,
                         request.BeforeMessageIndex,
@@ -3743,7 +3892,12 @@ public sealed partial class MobileShellViewModel :
             }
 
             if (wasCancelled)
+            {
+                // A read made before the subscription may still owe the open its confirming read.
+                if (request.PrecedesSubscription && !_lifetime.IsCancellationRequested)
+                    _post(ConfirmEarlyReadIfDue);
                 continue;
+            }
 
             _post(() =>
             {
@@ -3756,6 +3910,12 @@ public sealed partial class MobileShellViewModel :
 
                     if (transcript is null)
                     {
+                        // The read made after the subscription shows the chat, or why it cannot.
+                        if (request.PrecedesSubscription)
+                            return;
+
+                        // Turns the desktop never confirmed are not left to act on once it cannot be read.
+                        Chat.DiscardUnconfirmedTranscript();
                         Chat.TranscriptErrorText = error;
                         Chat.IsLoading = false;
                         ApplyDeferredNewerActivity(request);
@@ -3777,7 +3937,12 @@ public sealed partial class MobileShellViewModel :
                         }
 
                         Chat.IsLoading = false;
+                        // Kept turns the desktop no longer describes stay unconfirmed until the full read lands, and
+                        // a read made before the subscription confirms nothing.
+                        if (!queueFullRefresh && !request.PrecedesSubscription)
+                            Chat.IsConfirmingTranscript = false;
                         if (!queueFullRefresh
+                            && !request.PrecedesSubscription
                             && CanReadChatTranscript
                             && request.StatusVersion == Chat.StatusVersion)
                         {
@@ -3791,7 +3956,10 @@ public sealed partial class MobileShellViewModel :
                         ApplyTranscriptNavigation(request, transcript);
                         Chat.ApplyTranscript(transcript, request.StatusVersion, request.CopilotUsageVersion);
                         Chat.IsLoading = false;
-                        if (CanReadChatTranscript
+                        // What was read before the subscription is shown, unconfirmed, until a read after it lands.
+                        Chat.IsConfirmingTranscript = request.PrecedesSubscription;
+                        if (!request.PrecedesSubscription
+                            && CanReadChatTranscript
                             && request.StatusVersion == Chat.StatusVersion
                             && transcript.IsLatestWindow)
                         {
@@ -3809,10 +3977,20 @@ public sealed partial class MobileShellViewModel :
                 }
                 finally
                 {
+                    bool confirm;
                     lock (_transcriptRefreshSync)
                     {
                         if (ReferenceEquals(_applyingTranscriptRefreshRequest, request))
                             _applyingTranscriptRefreshRequest = null;
+                        confirm = TakeEarlyReadConfirmationLocked();
+                    }
+
+                    // The open's confirming read also covers anything this read asked to read again.
+                    if (confirm)
+                    {
+                        queueTrailingLatestRefresh = false;
+                        queueFullRefresh = false;
+                        _ = RefreshTranscriptAsync();
                     }
                 }
 
@@ -3943,6 +4121,201 @@ public sealed partial class MobileShellViewModel :
            && _applyingTranscriptRefreshRequest is { BeforeMessageIndex: null } applying
            && applying.ChatId == chatId;
 
+    private bool IsEarlyReadQueuedLocked(long surface) =>
+        _activeTranscriptRefreshRequest is { PrecedesSubscription: true } active && active.SurfaceGeneration == surface
+        || _pendingTranscriptRefresh is { PrecedesSubscription: true } pending && pending.SurfaceGeneration == surface
+        || _applyingTranscriptRefreshRequest is { PrecedesSubscription: true } applying
+           && applying.SurfaceGeneration == surface;
+
+    /// <summary>
+    /// Takes the read an open still owes once the reads made before its subscription are done. One already on its
+    /// way after the subscription confirms the chat itself.
+    /// </summary>
+    private bool TakeEarlyReadConfirmationLocked()
+    {
+        if (_confirmAfterEarlyRead is not { } surface || IsEarlyReadQueuedLocked(surface))
+            return false;
+
+        _confirmAfterEarlyRead = null;
+        return surface == _transcriptSurfaceGeneration
+               && !(_activeTranscriptRefreshRequest is { PrecedesSubscription: false, BeforeMessageIndex: null } active
+                    && active.SurfaceGeneration == surface);
+    }
+
+    private void ConfirmEarlyReadIfDue()
+    {
+        bool confirm;
+        lock (_transcriptRefreshSync)
+            confirm = TakeEarlyReadConfirmationLocked();
+        if (confirm)
+            _ = RefreshTranscriptAsync();
+    }
+
+    /// <summary>
+    /// With recent chats kept ready, a chat opened fresh is read while its subscription is on its way, not after it.
+    /// Only on a desktop whose subscription takes a round trip and that can confirm a read cheaply afterwards.
+    /// </summary>
+    private bool ReadsChatEarly() =>
+        KeepRecentChatsReady
+        && IsConnected
+        && Client.SupportsScopedEvents
+        && Client.SupportsConditionalTranscript
+        && !Chat.RestoredRetainedTranscript
+        && _resumeTranscriptEnd is null
+        && Chat.IsLatestWindow
+        && !(Client.SupportsScopedPayloads && IsTranscriptCovered);
+
+    /// <summary>
+    /// With recent chats kept ready, the first chats of the list are read ahead of their open while the app is in
+    /// front, so opening one shows it at once. Only where an open reads early, which is when it can use them.
+    /// </summary>
+    private bool CanReadChatsAhead =>
+        KeepRecentChatsReady
+        && IsPaired
+        && IsConnected
+        && _isApplicationActive
+        && Client.SupportsScopedEvents
+        && Client.SupportsConditionalTranscript;
+
+    /// <summary>
+    /// Reads a chat of the list ahead of its open, unless it is open, running, empty or kept already. The drawer asks
+    /// for it when the pointer rests on the chat or presses it: that <paramref name="intent"/> comes first.
+    /// </summary>
+    internal Task<RemoteTranscript?>? ReadChatAhead(Guid chatId, bool intent)
+    {
+        if (!CanReadChatsAhead
+            || chatId == Guid.Empty
+            || chatId == Chat.ChatId
+            || Chat.HasRetainedTranscript(chatId)
+            || ChatList.FindLoadedChat(chatId) is not { IsRunning: false, MessageCount: > 0 } chat)
+        {
+            return null;
+        }
+
+        return _readAhead.Prefetch(chatId, chat.UpdatedAt, intent);
+    }
+
+    /// <summary>Reads the first chats of the list ahead, shortly, once the open chat has been read. Not in a search.</summary>
+    private void QueueReadAhead()
+    {
+        if (_readAheadPass is { } pass)
+        {
+            pass.IsDirty = true;
+            return;
+        }
+
+        if (!CanReadChatsAhead || ChatList.HasSearchQuery)
+            return;
+
+        pass = new ReadAheadPass();
+        _readAheadPass = pass;
+        _ = ContinueReadAheadLaterAsync(pass);
+    }
+
+    private async Task ContinueReadAheadLaterAsync(ReadAheadPass pass)
+    {
+        try
+        {
+            await Task.Delay(ReadAheadDelay, _connection.Time, _lifetime.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            return;
+        }
+
+        _post(() => ContinueReadAhead(pass));
+    }
+
+    private void ContinueReadAheadWhenDone(ReadAheadPass pass, Task reading) =>
+        _ = reading.ContinueWith(
+            _ =>
+            {
+                if (!_lifetime.IsCancellationRequested)
+                    _post(() => ContinueReadAhead(pass));
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+    /// <summary>Reads the next chat ahead, one at a time, never while the open chat is being read.</summary>
+    private void ContinueReadAhead(ReadAheadPass pass)
+    {
+        if (!ReferenceEquals(_readAheadPass, pass))
+            return;
+
+        // A search's results change with each key, so only the chat the pointer rests on is read ahead there.
+        if (!CanReadChatsAhead || ChatList.HasSearchQuery)
+        {
+            _readAheadPass = null;
+            return;
+        }
+
+        bool readingOpenChat;
+        lock (_transcriptRefreshSync)
+        {
+            readingOpenChat = _earlyReadSurface is not null
+                              || IsLatestReadQueuedLocked(Chat.ChatId, includeApplying: true);
+        }
+
+        if (Chat.IsLoading || readingOpenChat)
+        {
+            _ = ContinueReadAheadLaterAsync(pass);
+            return;
+        }
+
+        if (_readAhead.WhenIdle() is { IsCompleted: false } reading)
+        {
+            ContinueReadAheadWhenDone(pass, reading);
+            return;
+        }
+
+        var candidates = 0;
+        foreach (var row in ChatList.Groups.SelectMany(group => group.Chats))
+        {
+            if (row.Id == Chat.ChatId || row.IsRunning || row.MessageCount <= 0 || Chat.HasRetainedTranscript(row.Id))
+                continue;
+            if (++candidates > ReadAheadChatCount)
+                break;
+            if (!pass.Attempted.Add(row.Id))
+                continue;
+            if (ReadChatAhead(row.Id, intent: false) is { IsCompleted: false } read)
+            {
+                ContinueReadAheadWhenDone(pass, read);
+                return;
+            }
+        }
+
+        _readAheadPass = null;
+        if (pass.IsDirty)
+            QueueReadAhead();
+    }
+
+    /// <summary>
+    /// A chat the list shows changed or running since it was read ahead is dropped, and the first chats are read
+    /// again. One the list no longer shows, as outside a search, is kept: its open checks it again.
+    /// </summary>
+    private void OnChatRowsChanged()
+    {
+        if (!KeepRecentChatsReady)
+            return;
+
+        _readAhead.Prune((chatId, updatedAt) =>
+            ChatList.FindLoadedChat(chatId) is not { } chat || (!chat.IsRunning && chat.UpdatedAt == updatedAt));
+        QueueReadAhead();
+    }
+
+    private void StopReadingAhead(bool forget)
+    {
+        _readAheadPass = null;
+        if (forget)
+            _readAhead.Clear();
+        else
+            _readAhead.StopReads();
+    }
+
+    /// <summary>Whether chats of the list are queued or being read ahead. Lets a measurement start once they settle.</summary>
+    internal bool IsReadingChatsAhead => _readAheadPass is not null || !_readAhead.WhenIdle().IsCompleted;
+
     private bool IsCurrentTranscriptRequest(TranscriptRefreshRequest request)
     {
         lock (_transcriptRefreshSync)
@@ -3991,6 +4364,8 @@ public sealed partial class MobileShellViewModel :
             _activeTranscriptRefreshRequest = null;
             _applyingTranscriptRefreshRequest = null;
             _hasDeferredNewerActivity = false;
+            _earlyReadSurface = null;
+            _confirmAfterEarlyRead = null;
             _heldDeltas.Clear();
             active = _activeTranscriptRefreshCts;
         }
@@ -4532,6 +4907,7 @@ public sealed partial class MobileShellViewModel :
     {
         SaveResumeState();
         await _lifetime.CancelAsync();
+        StopReadingAhead(forget: true);
 
         Task? transcriptLoop;
         lock (_transcriptRefreshSync)
@@ -4575,6 +4951,9 @@ public sealed partial class MobileShellViewModel :
             previous = _connectionLifetime;
             _connectionLifetime = new CancellationTokenSource();
             Interlocked.Increment(ref _connectionGeneration);
+            // The reads of the previous connection are cancelled; the next one reads the open chat again.
+            _earlyReadSurface = null;
+            _confirmAfterEarlyRead = null;
         }
         try { previous.Cancel(); }
         catch (ObjectDisposedException) { }

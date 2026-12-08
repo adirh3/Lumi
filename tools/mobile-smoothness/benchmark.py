@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCENARIOS = [
     "composer-empty",
     "scroll-plain", "scroll-rich", "scroll-code", "scroll-chats", "scroll-models",
-    "switch-plain", "switch-rich", "switch-code",
+    "switch-plain", "switch-rich", "switch-code", "switch-deep",
     "popup-model", "popup-project", "popup-title",
     "nav-jobs", "nav-customize", "nav-settings", "nav-chats",
     "composer-plain", "composer-rich", "composer-code",
@@ -38,6 +38,13 @@ SURFACE_HISTORY_FRAMES = 128
 def stroke_count(scenario):
     return REVEAL_STROKES if scenario.startswith("scroll-reveal-") else (
         1 if scenario in ("scroll-chats", "scroll-models") else TRANSCRIPT_STROKES)
+
+
+def fixture_query(args):
+    """The in-memory PC's options, which the PWA reads from its address (see MobileSmoothnessFixture)."""
+    options = {"keep-chats-ready": int(args.keep_chats_ready), "subscription-ms": args.subscription_ms,
+               "transcript-ms": args.transcript_ms}
+    return "".join(f"&{name}={value}" for name, value in options.items() if value)
 
 # Installed before Avalonia/workerFrames. Clock opportunities, GL submissions and compositor swaps
 # are independent channels; none of these is advertised as physical input-to-photon latency.
@@ -404,7 +411,8 @@ async def browser_trial(args, root, output, trial, slowdown=False):
                     }});
                 """)
                 navigation_started = time.monotonic()
-                await page.goto(f"http://127.0.0.1:{server.server_port}/app/?smoothness=1&workerframes={args.workerframes}")
+                await page.goto(f"http://127.0.0.1:{server.server_port}/app/?smoothness=1"
+                                f"&workerframes={args.workerframes}{fixture_query(args)}")
                 await page.wait_for_function("window.lumiSmoothness", timeout=120000)
                 await page.wait_for_function("""() => {
                     const canvas=document.querySelector('#out canvas.avalonia-canvas');
@@ -715,8 +723,9 @@ def validate_trials(trials):
 
 
 def compare_reports(first, second):
+    # The kept-chats setting may differ, as it is what such a comparison measures; the simulated network may not.
     keys = ("platform", "fixture", "configuration", "driverSha256", "scenarios",
-            "transcriptStrokes", "revealStrokes", "warmup")
+            "transcriptStrokes", "revealStrokes", "warmup", "subscriptionMs", "transcriptMs")
     if any(first.get(key) != second.get(key) for key in keys):
         raise ValueError("The reports describe different workloads or collectors")
     if not first.get("complete") or not second.get("complete"):
@@ -816,6 +825,8 @@ async def run(args):
     report = {
         "platform": args.platform, "fixture": None, "configuration": None, "scenarios": args.scenarios,
         "warmup": args.warmup,
+        "keepChatsReady": args.keep_chats_ready, "subscriptionMs": args.subscription_ms,
+        "transcriptMs": args.transcript_ms,
         "transcriptStrokes": TRANSCRIPT_STROKES,
         "revealStrokes": REVEAL_STROKES,
         "firstComposerTapUnwarmed": "composer-empty",
@@ -899,6 +910,12 @@ def main():
     parser.add_argument("--dpr", type=float, default=0, help="Native Chromium scale override; 0 uses the display's own scale")
     parser.add_argument("--refresh-hz", type=float)
     parser.add_argument("--workerframes", choices=("0", "1", "clock"), default="0")
+    parser.add_argument("--keep-chats-ready", action="store_true",
+                        help="PWA only: turn on the in-memory PC's 'keep recent chats ready' setting")
+    parser.add_argument("--subscription-ms", type=int, default=0,
+                        help="PWA only: the in-memory PC answers a chat's subscription this many ms late")
+    parser.add_argument("--transcript-ms", type=int, default=0,
+                        help="PWA only: the in-memory PC answers transcript reads this many ms late")
     parser.add_argument("--compare", nargs=2, type=Path, metavar=("BASELINE", "CANDIDATE"))
     args = parser.parse_args()
     if args.compare:
@@ -919,6 +936,10 @@ def main():
         parser.error("PWA requires --web-root and a pinned --browser-exe")
     if args.platform == "android" and (not args.adb or not args.serial or not args.apk):
         parser.error("Android requires --adb, --serial and an isolated benchmark --apk")
+    if not 0 <= args.subscription_ms <= 10000 or not 0 <= args.transcript_ms <= 10000:
+        parser.error("Simulated network delays must be between 0 and 10000 ms")
+    if args.platform == "android" and (args.keep_chats_ready or args.subscription_ms or args.transcript_ms):
+        parser.error("The in-memory PC's options reach the PWA only")
     return asyncio.run(run(args))
 
 

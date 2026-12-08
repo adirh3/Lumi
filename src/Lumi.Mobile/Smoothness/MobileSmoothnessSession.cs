@@ -16,6 +16,8 @@ namespace Lumi.Mobile.Smoothness;
 
 internal sealed record SmoothnessRequest(string Operation, string? Scenario = null, int StallMs = 0);
 internal sealed record SmoothnessTarget(double X, double Y, double Width, double Height, double Scale);
+internal sealed record SmoothnessMemory(long ManagedBytes, int RetainedTranscripts, int TranscriptHosts,
+    int TurnViews, int Visuals);
 internal sealed record SmoothnessFrame(double TimeMs, double Offset, double BlankFraction, double KeyboardInset = 0);
 internal sealed record SmoothnessPresentation(double TimeMs, string TurnId, string[] Kinds, string Phase,
     double DurationMs, double ViewportDistance, int VisualCount = 0);
@@ -60,6 +62,7 @@ internal sealed class SmoothnessState
     public int ChatCount { get; set; } = MobileSmoothnessFixture.ChatCount;
     public int TotalMessageCount { get; set; } = MobileSmoothnessFixture.TurnCount * 2;
     public int LoadedTurns { get; set; }
+    public SmoothnessMemory? Memory { get; set; }
     public double ViewWidth { get; set; }
     public double ViewHeight { get; set; }
     public double Scale { get; set; }
@@ -82,7 +85,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
     internal static readonly string[] Scenarios =
     [
         "scroll-plain", "scroll-rich", "scroll-code", "scroll-chats", "scroll-models",
-        "switch-plain", "switch-rich", "switch-code",
+        "switch-plain", "switch-rich", "switch-code", "switch-deep",
         "popup-model", "popup-project", "popup-title",
         "nav-jobs", "nav-customize", "nav-settings", "nav-chats",
         "composer-empty", "composer-plain", "composer-rich", "composer-code",
@@ -177,6 +180,10 @@ internal sealed class MobileSmoothnessSession : IDisposable
                     if (_measurement is { Complete: false, StartMs: > 0 } measurement && Now - measurement.StartMs > 15000)
                         Fail("The action did not reach visible, settled content within 15 seconds.");
                     break;
+                case "memory":
+                    if (_measurement is { Complete: false, StartMs: > 0 })
+                        throw new InvalidOperationException("Read memory only between actions.");
+                    return SerializeState(MeasureMemory());
                 default:
                     throw new InvalidDataException($"Unknown benchmark operation: {request.Operation}.");
             }
@@ -210,7 +217,9 @@ internal sealed class MobileSmoothnessSession : IDisposable
         _shell.ActiveProjectId = null;
         _shell.Chat.PromptText = "";
         var reveal = scenario.StartsWith("scroll-reveal-", StringComparison.Ordinal);
-        var index = reveal ? 3 : scenario.EndsWith("plain", StringComparison.Ordinal) ? 0
+        // switch-deep's chat lies below the first chats of the list, the ones read ahead when recent chats are kept ready.
+        var index = reveal ? 3 : scenario == "switch-deep" ? 5
+            : scenario.EndsWith("plain", StringComparison.Ordinal) ? 0
             : scenario.EndsWith("code", StringComparison.Ordinal) ? 2 : 1;
         var chatView = _view.FindControl<ChatDetailView>("ChatSurface")!;
         chatView.ResetSmoothnessComposerFocus();
@@ -250,7 +259,10 @@ internal sealed class MobileSmoothnessSession : IDisposable
                 _shell.ShowHome();
             await WaitAsync(() => !_shell.IsDrawerMoving, "Navigation did not settle.");
             if (scenario.StartsWith("switch-", StringComparison.Ordinal))
+            {
                 Find<ScrollViewer>("DrawerScroll").Offset = default;
+                await SettleKeptChatsAsync();
+            }
         }
         if (scenario == "scroll-models")
         {
@@ -279,7 +291,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
                 chatShell.PreserveViewport();
                 for (var turnIndex = _shell.Chat.Turns.Count - 1; turnIndex >= 0; turnIndex--)
                 {
-                    chatView.FindControl<ItemsControl>("Transcript")!.ScrollIntoView(turnIndex);
+                    chatView.ActiveTranscript!.ScrollIntoView(turnIndex);
                     await WaitAsync(() => _root.IsMeasureValid && _root.IsArrangeValid,
                         "Retained transcript preparation did not settle.");
                     await Task.Delay(32);
@@ -390,6 +402,19 @@ internal sealed class MobileSmoothnessSession : IDisposable
         return sheet is { IsOpen: true, IsPresented: true, IsMeasureValid: true, IsArrangeValid: true }
             && sheet.GetVisualDescendants().OfType<Border>().Any(border =>
                 border.Name == "PART_Sheet" && border.Bounds.Height > 0);
+    }
+
+    /// <summary>
+    /// With recent chats kept ready, the PC confirms the setup chat and, shortly after it opens, the first chats of the
+    /// list are read ahead. A switch is armed only once both are done, so no read overlaps its measurement.
+    /// </summary>
+    private async Task SettleKeptChatsAsync()
+    {
+        if (!_shell.KeepRecentChatsReady)
+            return;
+        await WaitAsync(() => !_shell.Chat.IsConfirmingTranscript, "The PC did not confirm the setup chat.");
+        await Task.Delay(MobileShellViewModel.ReadAheadDelay + TimeSpan.FromMilliseconds(100));
+        await WaitAsync(() => !_shell.IsReadingChatsAhead, "Reading chats ahead did not settle.");
     }
 
     private async Task WaitAsync(Func<bool> predicate, string failure)
@@ -575,7 +600,18 @@ internal sealed class MobileSmoothnessSession : IDisposable
         measurement.Complete = true;
     }
 
-    private string SerializeState() => JsonSerializer.Serialize(new SmoothnessState
+    /// <summary>What stays reachable once collections settle, to compare variants after the same actions.</summary>
+    private SmoothnessMemory MeasureMemory()
+    {
+        GC.Collect();
+        var managed = GC.GetTotalMemory(forceFullCollection: true);
+        var visuals = _view.GetVisualDescendants().ToArray();
+        return new(managed, _shell.Chat.RetainedTranscriptCount,
+            visuals.Count(visual => visual is ItemsControl { Name: "Transcript" }),
+            visuals.Count(visual => visual is TranscriptTurnView), visuals.Length);
+    }
+
+    private string SerializeState(SmoothnessMemory? memory = null) => JsonSerializer.Serialize(new SmoothnessState
     {
         Target = _target,
         Measurement = _measurement is { Complete: true } ? _measurement : _measurement is null ? null
@@ -585,6 +621,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
                 InputToReadyMs = _measurement.InputToReadyMs, InputToScrollMs = _measurement.InputToScrollMs
             },
         LoadedTurns = _shell.Chat.Turns.Count,
+        Memory = memory,
         PreparationPresentations = _preparationPresentations,
         ViewWidth = _view.Bounds.Width, ViewHeight = _view.Bounds.Height,
         Scale = _root.RenderScaling, ClockMs = Now, NativeClockMs = _nativeClock()

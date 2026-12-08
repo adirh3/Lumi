@@ -106,6 +106,50 @@ public sealed class MobileLocalizationTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task KeepRecentChatsReadyIsSavedAndSizesTheKeptChats()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var cultures = new CultureScope();
+            var store = new MemorySettingsStore();
+            store.Settings.Language = "fr";
+            await using (var shell = new MobileShellViewModel(store: store, post: action => action()))
+            {
+                var view = new MobileSettingsView { DataContext = shell };
+                var window = new Window { Width = 412, Height = 892, Content = view };
+                try
+                {
+                    window.Show();
+                    Dispatcher.UIThread.RunJobs();
+                    var toggle = view.FindControl<ToggleSwitch>("KeepRecentChatsReadySwitch")!;
+                    Assert.Equal("Garder les conversations récentes prêtes",
+                        Avalonia.Automation.AutomationProperties.GetName(toggle));
+                    Assert.False(toggle.IsChecked);
+                    Assert.Equal(0, shell.Chat.RetainedTranscriptLimit);
+
+                    toggle.IsChecked = true;
+                    Assert.True(store.Settings.KeepRecentChatsReady);
+                    Assert.Equal(MobileShellViewModel.ReadyRecentChatCount, shell.Chat.RetainedTranscriptLimit);
+
+                    toggle.IsChecked = false;
+                    Assert.False(store.Settings.KeepRecentChatsReady);
+                    Assert.Equal(0, shell.Chat.RetainedTranscriptLimit);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            }
+
+            store.Settings.KeepRecentChatsReady = true;
+            await using var restarted = new MobileShellViewModel(store: store, post: action => action());
+            Assert.True(restarted.KeepRecentChatsReady);
+            Assert.Equal(MobileShellViewModel.ReadyRecentChatCount, restarted.Chat.RetainedTranscriptLimit);
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("en", "Suggested replies", "Tap to send. Long-press to edit first.", FlowDirection.LeftToRight)]
     [InlineData("he", "תשובות מוצעות", "הקישו לשליחה. לחיצה ארוכה לעריכה לפני השליחה.", FlowDirection.RightToLeft)]

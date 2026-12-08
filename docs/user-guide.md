@@ -1137,6 +1137,15 @@ In the mobile app or web app, **Settings → Send with Enter** lets Enter send a
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
 choice is independent of the desktop's send-key setting.
 
+**Settings → Keep recent chats ready** makes moving between chats on that device feel instant; it is
+off by default, as it uses a little more memory and data. The last three chats you left stay ready,
+so going back to one shows it at once. While the app is in front, it also reads ahead the first few
+chats of your list, and a chat you rest the pointer on or press, so opening one doesn't wait for the
+PC, and any other chat starts loading sooner. Reading a chat ahead doesn't mark it as read. A chat
+shown this way can be read and scrolled right away; sending, answering and the message actions wait
+the moment it takes the PC to confirm it is up to date. If the PC can't confirm it, the chat shows
+the usual error.
+
 Sending in an older chat brings it back to the top of your recent chats, below pinned chats.
 While the list is open, replies and background activity update rows without continually reordering them.
 

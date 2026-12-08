@@ -16,6 +16,8 @@
   <data name="HoldForSendOptions" xml:space="preserve"><value>Lumi 工作时，长按打开发送选项</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>按 Enter 发送</value></data>
   <data name="SendWithEnterDescription" xml:space="preserve"><value>按 Shift+Enter 换行。仅在此设备上生效。</value></data>
+  <data name="KeepRecentChatsReady" xml:space="preserve"><value>让最近的聊天随时就绪</value></data>
+  <data name="KeepRecentChatsReadyDescription" xml:space="preserve"><value>立即打开最近的聊天，并提前加载你可能打开的聊天。会多用一些内存和流量。仅在此设备上生效。</value></data>
   <data name="FollowUpSuggestions" xml:space="preserve"><value>建议回复</value></data>
   <data name="FollowUpHelp" xml:space="preserve"><value>点按即可发送。长按可先编辑。</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>

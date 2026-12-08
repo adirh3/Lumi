@@ -22,7 +22,8 @@ public sealed partial class MobileChatViewModel
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     private bool _isAwaitingInput;
     public bool SupportsInteractiveResponses => _sink.SupportsInteractiveResponses;
-    public bool CanSubmitInteractions => SupportsInteractiveResponses && ChatId != Guid.Empty && !IsBusy && !IsLoading;
+    public bool CanSubmitInteractions => SupportsInteractiveResponses && ChatId != Guid.Empty && !IsBusy && !IsLoading
+        && !IsConfirmingTranscript;
     internal void RefreshInteractiveCapabilities()
     {
         OnPropertyChanged(nameof(SupportsInteractiveResponses));

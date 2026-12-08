@@ -516,21 +516,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         await _transcriptGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var route = $"{RemoteProtocol.Routes.Transcript}?chatId={chatId}";
-            if (beforeMessageIndex is { } before)
-                route += $"&beforeMessageIndex={before}";
-            var maximum = SupportsCompactTranscript
-                ? RemoteProtocol.CompactTranscriptWindowVisibleItemLimit
-                : RemoteProtocol.TranscriptWindowRawMessageLimit;
-            route += $"&limit={Math.Clamp(maxItems, 1, maximum)}";
-            if (SupportsCompactTranscript)
-                route += "&mode=compact";
-            if (SupportsScopedPayloads && reuseRows)
-            {
-                route += "&scoped=true";
-                if (knownStatusDetails is { Length: > 0 and <= 32 })
-                    route += $"&status={Uri.EscapeDataString(knownStatusDetails)}";
-            }
+            var route = BuildTranscriptRoute(chatId, beforeMessageIndex, maxItems, reuseRows, knownStatusDetails);
             if (beforeMessageIndex is null
                 && SupportsConditionalTranscript
                 && knownVersion is { Length: > 0 and <= RemoteProtocol.MaxTranscriptVersionLength })
@@ -557,15 +543,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
                     cancellationToken)
                     .ConfigureAwait(false);
             }
-            if (reuseRows && SupportsScopedPayloads
-                && transcript is { IsLatestWindow: true, IsUnchanged: false, TranscriptVersion: not null }
-                && transcript.ChatId == chatId)
-            {
-                var items = new Dictionary<string, RemoteTranscriptItem>(StringComparer.Ordinal);
-                foreach (var item in transcript.Turns.SelectMany(turn => turn.Items).Take(RemoteTranscriptReuse.MaxKeys))
-                    items.TryAdd(RemoteTranscriptReuse.Key(item), item);
-                _transcriptRows = new TranscriptRows(chatId, items);
-            }
+            if (reuseRows)
+                RememberTranscriptRows(chatId, transcript);
             if (transcript is not null)
                 Stats.RecordTranscript(transcript.IsUnchanged);
             return transcript;
@@ -574,6 +553,101 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         {
             _transcriptGate.Release();
         }
+    }
+
+    /// <summary>
+    /// Keeps the rows of the latest window the phone now shows, so the next refresh of that chat only downloads the
+    /// rows it does not have. A window read ahead of its open is remembered once it is shown.
+    /// </summary>
+    internal void RememberTranscriptRows(Guid chatId, RemoteTranscript? transcript)
+    {
+        if (!SupportsScopedPayloads
+            || transcript is not { IsLatestWindow: true, IsUnchanged: false, TranscriptVersion: not null }
+            || transcript.ChatId != chatId)
+        {
+            return;
+        }
+
+        var items = new Dictionary<string, RemoteTranscriptItem>(StringComparer.Ordinal);
+        foreach (var item in transcript.Turns.SelectMany(turn => turn.Items).Take(RemoteTranscriptReuse.MaxKeys))
+            items.TryAdd(RemoteTranscriptReuse.Key(item), item);
+        Volatile.Write(ref _transcriptRows, new TranscriptRows(chatId, items));
+    }
+
+    /// <summary>
+    /// Reads a chat's latest window ahead of its open, quietly: it neither waits for nor holds up the transcript
+    /// reads of the open chat, never changes the link's state and keeps no rows. Reading a transcript marks
+    /// nothing read on the desktop. Any failure, cancellation included, is null: the open then reads the chat as
+    /// usual.
+    /// </summary>
+    internal async Task<RemoteTranscript?> PrefetchTranscriptAsync(Guid chatId, CancellationToken cancellationToken)
+    {
+        if (BaseUrl is not { Length: > 0 } baseUrl)
+            return null;
+
+        var route = BuildTranscriptRoute(
+            chatId,
+            beforeMessageIndex: null,
+            SupportsCompactTranscript
+                ? RemoteProtocol.InitialCompactTranscriptWindowVisibleItemLimit
+                : RemoteProtocol.InitialTranscriptWindowRawMessageLimit,
+            scoped: true,
+            knownStatusDetails: null);
+        Stats.RecordTranscriptPrefetch();
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, baseUrl + route);
+            ApplyAuth(request);
+            using var deadline = CreateDeadline(cancellationToken, _requestDeadline);
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                .ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            var path = request.RequestUri?.AbsolutePath;
+            var body = await ReadLimitedStringAsync(response.Content, GetResponseLimit(path), deadline.Token)
+                .ConfigureAwait(false);
+            Stats.RecordResponseBytes(path ?? "", body.Length);
+            var transcript = JsonSerializer.Deserialize(body, RemoteJsonContext.Default.RemoteTranscript);
+            return transcript is { IsLatestWindow: true, IsUnchanged: false }
+                   && transcript.ChatId == chatId
+                   && !transcript.Turns.Exists(turn => turn.ItemOrder is not null)
+                ? transcript
+                : null;
+        }
+        catch (Exception ex)
+        {
+            if (ex is not OperationCanceledException)
+                Trace.TraceInformation($"[Mobile] Reading a chat ahead of its open failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    private string BuildTranscriptRoute(
+        Guid chatId,
+        int? beforeMessageIndex,
+        int maxItems,
+        bool scoped,
+        string? knownStatusDetails)
+    {
+        var route = $"{RemoteProtocol.Routes.Transcript}?chatId={chatId}";
+        if (beforeMessageIndex is { } before)
+            route += $"&beforeMessageIndex={before}";
+        var maximum = SupportsCompactTranscript
+            ? RemoteProtocol.CompactTranscriptWindowVisibleItemLimit
+            : RemoteProtocol.TranscriptWindowRawMessageLimit;
+        route += $"&limit={Math.Clamp(maxItems, 1, maximum)}";
+        if (SupportsCompactTranscript)
+            route += "&mode=compact";
+        if (SupportsScopedPayloads && scoped)
+        {
+            route += "&scoped=true";
+            if (knownStatusDetails is { Length: > 0 and <= 32 })
+                route += $"&status={Uri.EscapeDataString(knownStatusDetails)}";
+        }
+
+        return route;
     }
 
     public Task<RemoteActivityDetails?> GetActivityDetailsAsync(

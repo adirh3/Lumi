@@ -13,7 +13,7 @@ namespace Lumi.Mobile.Smoothness;
 /// <summary>A deterministic, paged PC in memory. No model, pairing, disk profile or real network is used.</summary>
 internal sealed class MobileSmoothnessFixture : HttpMessageHandler
 {
-    internal const string Version = "mobile-smoothness-v8";
+    internal const string Version = "mobile-smoothness-v9";
     internal const int ChatCount = 1800;
     internal const int TurnCount = 6000;
     internal const int ModelCount = 72;
@@ -23,21 +23,56 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
     [
         RemoteProtocol.Capabilities.ScopedEventsV1,
         RemoteProtocol.Capabilities.CompactTranscriptV1,
+        RemoteProtocol.Capabilities.ConditionalTranscriptV1,
         RemoteProtocol.Capabilities.ModelPinsV1
     ];
 
     internal static Guid ChatId(int index) => new(index + 1, 0, 0, new byte[8]);
     private static Guid ProjectId(int index) => new(index + 1, 1, 0, new byte[8]);
 
-    internal static MobileShellViewModel CreateShell()
+    private readonly bool _keepRecentChatsReady;
+    private readonly int _subscriptionDelayMs;
+    private readonly int _transcriptDelayMs;
+
+    private MobileSmoothnessFixture(string query)
     {
-        var fixture = new MobileSmoothnessFixture();
-        return new MobileShellViewModel(
-            new LumiRemoteClient("smoothness-fixture", "Smoothness fixture", fixture),
-            store: new MemorySettings());
+        foreach (var part in query.Split('?', '&'))
+        {
+            var pair = part.Split('=', 2);
+            if (pair.Length != 2
+                || !int.TryParse(pair[1], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var value))
+                continue;
+            switch (pair[0])
+            {
+                case "keep-chats-ready":
+                    _keepRecentChatsReady = value != 0;
+                    break;
+                case "subscription-ms":
+                    _subscriptionDelayMs = Math.Min(value, 10_000);
+                    break;
+                case "transcript-ms":
+                    _transcriptDelayMs = Math.Min(value, 10_000);
+                    break;
+            }
+        }
     }
 
-    private sealed class MemorySettings : IMobileSettingsStore
+    internal static MobileShellViewModel CreateShell() => CreateShell("");
+
+    /// <summary>
+    /// The page's query tunes the run: keep-chats-ready=1 turns that setting on, and subscription-ms=N or
+    /// transcript-ms=N answer those routes N ms late, as a PC across a real network would.
+    /// </summary>
+    internal static MobileShellViewModel CreateShell(string query)
+    {
+        var fixture = new MobileSmoothnessFixture(query);
+        return new MobileShellViewModel(
+            new LumiRemoteClient("smoothness-fixture", "Smoothness fixture", fixture),
+            store: new MemorySettings(fixture._keepRecentChatsReady));
+    }
+
+    private sealed class MemorySettings(bool keepRecentChatsReady) : IMobileSettingsStore
     {
         public MobileConnectionSettings Load() => new()
         {
@@ -48,7 +83,8 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             HostName = "Benchmark PC",
             Theme = "Dark",
             Language = "en",
-            NotificationsPromptAnswered = true
+            NotificationsPromptAnswered = true,
+            KeepRecentChatsReady = keepRecentChatsReady
         };
 
         public void Save(MobileConnectionSettings settings) { }
@@ -88,6 +124,8 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                     }
                 };
             case RemoteProtocol.Routes.Subscription:
+                if (_subscriptionDelayMs > 0)
+                    await Task.Delay(_subscriptionDelayMs, cancellationToken);
                 return Json(new RemoteCommandResult { Ok = true }, RemoteJsonContext.Default.RemoteCommandResult);
             case RemoteProtocol.Routes.Chats:
                 return Json(ChatPage(Number("offset", 0), Number("limit", 50),
@@ -95,8 +133,11 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                     query.TryGetValue("projectId", out var project) ? Guid.Parse(project) : null),
                     RemoteJsonContext.Default.RemoteChatPage);
             case RemoteProtocol.Routes.Transcript:
+                if (_transcriptDelayMs > 0)
+                    await Task.Delay(_transcriptDelayMs, cancellationToken);
                 return Json(Transcript(Guid.Parse(query["chatId"]), Number("limit", 48),
-                    query.ContainsKey("beforeMessageIndex") ? Number("beforeMessageIndex", 0) : null),
+                    query.ContainsKey("beforeMessageIndex") ? Number("beforeMessageIndex", 0) : null,
+                    query.GetValueOrDefault("known")),
                     RemoteJsonContext.Default.RemoteTranscript);
             case RemoteProtocol.Routes.Command:
                 var bytes = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
@@ -196,7 +237,11 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         };
     }
 
-    internal static RemoteTranscript Transcript(Guid chatId, int limit, int? before = null)
+    /// <summary>
+    /// A window of the chat. The latest one has a version: as the desktop does, a phone that names it as
+    /// <paramref name="known"/> already shows it, and gets its status back without the turns.
+    /// </summary>
+    internal static RemoteTranscript Transcript(Guid chatId, int limit, int? before = null, string? known = null)
     {
         var index = Enumerable.Range(0, ChatCount).FirstOrDefault(i => ChatId(i) == chatId, -1);
         if (index < 0)
@@ -205,6 +250,16 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         var end = Math.Clamp((before ?? TurnCount * 2) / 2, 1, TurnCount);
         var count = Math.Clamp(limit / (kind is "rich" or "mixed" ? 3 : 2), 1, 24);
         var start = Math.Max(0, end - count);
+        var version = end == TurnCount ? $"{Version}:{index}:{start}:{end}" : null;
+        if (before is null && version is not null && string.Equals(known, version, StringComparison.Ordinal))
+        {
+            return new()
+            {
+                ChatId = chatId, Title = Title(index), Revision = 1, RevisionEpoch = Version,
+                IsLatestWindow = true, IsUnchanged = true, TranscriptVersion = version, Status = Status(chatId, index)
+            };
+        }
+
         var turns = Enumerable.Range(start, end - start).Select(turn =>
         {
             var items = new List<RemoteTranscriptItem>
@@ -243,16 +298,18 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             ChatId = chatId, Title = Title(index), Revision = 1, RevisionEpoch = Version,
             WindowStartMessageIndex = start * 2, WindowEndMessageIndex = end * 2,
             TotalRawMessageCount = TurnCount * 2, HasEarlierMessages = start > 0,
-            HasLaterMessages = end < TurnCount, IsLatestWindow = end == TurnCount, Turns = turns,
-            Status = new()
-            {
-                ChatId = chatId, Model = "gpt-6.1-sol", ProjectId = ProjectId(index % 20),
-                ProjectName = $"Project {index % 20 + 1}", HasUnreadMessages = false,
-                Quality = "medium", QualityLevels = ["low", "medium", "high"],
-                ContextWindowTier = "Default", ContextWindowTiers = ["Default", "Long"]
-            }
+            HasLaterMessages = end < TurnCount, IsLatestWindow = end == TurnCount, TranscriptVersion = version,
+            Turns = turns, Status = Status(chatId, index)
         };
     }
+
+    private static RemoteChatStatus Status(Guid chatId, int index) => new()
+    {
+        ChatId = chatId, Model = "gpt-6.1-sol", ProjectId = ProjectId(index % 20),
+        ProjectName = $"Project {index % 20 + 1}", HasUnreadMessages = false,
+        Quality = "medium", QualityLevels = ["low", "medium", "high"],
+        ContextWindowTier = "Default", ContextWindowTiers = ["Default", "Long"]
+    };
 
     private static string Answer(string kind, int turn)
     {

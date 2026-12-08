@@ -16,6 +16,8 @@
   <data name="HoldForSendOptions" xml:space="preserve"><value>Pendant que Lumi travaille, appui long pour les options d’envoi</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Envoyer avec Entrée</value></data>
   <data name="SendWithEnterDescription" xml:space="preserve"><value>Maj+Entrée ajoute une nouvelle ligne. Sur cet appareil uniquement.</value></data>
+  <data name="KeepRecentChatsReady" xml:space="preserve"><value>Garder les conversations récentes prêtes</value></data>
+  <data name="KeepRecentChatsReadyDescription" xml:space="preserve"><value>Ouvre aussitôt vos dernières conversations et lit à l’avance celles que vous allez sans doute ouvrir. Utilise un peu plus de mémoire et de données. Sur cet appareil uniquement.</value></data>
   <data name="FollowUpSuggestions" xml:space="preserve"><value>Réponses suggérées</value></data>
   <data name="FollowUpHelp" xml:space="preserve"><value>Appuyez pour envoyer. Appui long pour modifier d&apos;abord.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>

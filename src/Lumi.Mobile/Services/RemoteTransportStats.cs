@@ -41,6 +41,7 @@ public sealed class RemoteTransportStats
     private int _bootstrapSectionsReused;
     private int _transcripts;
     private int _transcriptsUnchanged;
+    private int _transcriptPrefetches;
 
     public RemoteTransportStats(TimeProvider? time = null)
     {
@@ -106,6 +107,13 @@ public sealed class RemoteTransportStats
         }
     }
 
+    /// <summary>A chat's latest window was read ahead of its open.</summary>
+    public void RecordTranscriptPrefetch()
+    {
+        lock (_gate)
+            _transcriptPrefetches++;
+    }
+
     public void RecordDelta(StreamDeltaDisposition disposition)
     {
         lock (_gate)
@@ -120,7 +128,7 @@ public sealed class RemoteTransportStats
             _frames.Clear();
             Array.Clear(_deltas);
             _streamConnects = _streamFailures = _bootstraps = _bootstrapSectionsReused = 0;
-            _transcripts = _transcriptsUnchanged = 0;
+            _transcripts = _transcriptsUnchanged = _transcriptPrefetches = 0;
             _since = _time.GetUtcNow();
         }
     }
@@ -141,7 +149,8 @@ public sealed class RemoteTransportStats
                 _bootstraps,
                 _bootstrapSectionsReused,
                 _transcripts,
-                _transcriptsUnchanged);
+                _transcriptsUnchanged,
+                _transcriptPrefetches);
         }
     }
 }
@@ -156,7 +165,8 @@ public sealed record RemoteTransportStatsSnapshot(
     int Bootstraps,
     int BootstrapSectionsReused,
     int Transcripts,
-    int TranscriptsUnchanged)
+    int TranscriptsUnchanged,
+    int TranscriptPrefetches = 0)
 {
     public int RequestCount => Requests.Values.Sum(static value => value.Count);
 
@@ -192,6 +202,11 @@ public sealed record RemoteTransportStatsSnapshot(
                     $"Streams: {StreamConnects} connected, {StreamFailures} failed; " +
                     $"{Bootstraps} bootstraps reused {BootstrapSectionsReused} cached sections")
             };
+            if (TranscriptPrefetches > 0)
+            {
+                lines.Add(string.Create(CultureInfo.InvariantCulture,
+                    $"Chats read ahead of their open: {TranscriptPrefetches}"));
+            }
             lines.AddRange(Requests
                 .OrderByDescending(static pair => pair.Value.Count)
                 .Select(static pair => string.Create(

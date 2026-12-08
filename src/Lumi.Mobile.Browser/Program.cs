@@ -122,7 +122,7 @@ internal static class Program
         };
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         if (smoothness)
-            App.ShellFactory = Mobile.Smoothness.MobileSmoothnessFixture.CreateShell;
+            App.ShellFactory = () => Mobile.Smoothness.MobileSmoothnessFixture.CreateShell(entry.Query);
 #endif
 
         await AppBuilder.Configure<App>()

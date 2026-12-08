@@ -112,8 +112,9 @@ plain conversation, rich markdown with compact work, and long highlighted code.
 The logical code history is tens of megabytes; it is not constructed in memory.
 
 The catalog covers transcript/chat-list/model-list **touch scrolling and flings**,
-switching to a different plain/rich/code chat, opening model/project/title sheets,
-and moving between Chats, Jobs, Customize, and Settings. Setup, warmups and initial
+switching to a different plain/rich/code chat or to one further down
+the list, opening model/project/title sheets, and moving between Chats,
+Jobs, Customize, and Settings. Setup, warmups and initial
 scroll positioning are excluded. Model opening uses a draft, as the compact
 composer exposes its model while composing. Measured input goes through Chromium's
 trusted touch injection or Android's native touchscreen input, not command execution
@@ -123,6 +124,18 @@ completed. A quiet gap between strokes cannot end recording early; settling and
 coverage checks run after that marker. Multi-stroke content cadence includes
 gesture boundaries, so read it alongside UI-frame gaps and input/readiness
 latency rather than treating every content gap as a UI-thread stall.
+
+`switch-deep` opens a chat below the first chats of the list, which are read ahead
+when recent chats are kept ready, so it remains a first open with that setting on.
+On the PWA, `--keep-chats-ready` turns the setting on in the in-memory PC, and
+`--subscription-ms N` and `--transcript-ms N` answer a chat's subscription and
+transcript reads N ms late, as a PC across a real network would (URL:
+`?keep-chats-ready=1&subscription-ms=N&transcript-ms=N`). Like the desktop, the
+in-memory PC answers a kept chat's unchanged latest window without its turns. With
+the setting on, a switch is armed only once the setup chat is confirmed and the
+chats read ahead have settled, so no background read overlaps the measurement.
+`--compare` accepts reports that differ in that setting, but not in their simulated
+delays.
 
 Transcript scrolling uses four consecutive real strokes, including their fling,
 so it crosses turns that were not built during setup rather than only moving within

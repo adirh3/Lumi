@@ -16,6 +16,8 @@
   <data name="HoldForSendOptions" xml:space="preserve"><value>While Lumi is working, long press for send options</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Send with Enter</value></data>
   <data name="SendWithEnterDescription" xml:space="preserve"><value>Shift+Enter adds a new line. Only on this device.</value></data>
+  <data name="KeepRecentChatsReady" xml:space="preserve"><value>Keep recent chats ready</value></data>
+  <data name="KeepRecentChatsReadyDescription" xml:space="preserve"><value>Opens your last few chats instantly and loads likely ones ahead. Uses a little more memory and data. Only on this device.</value></data>
   <data name="FollowUpSuggestions" xml:space="preserve"><value>Suggested replies</value></data>
   <data name="FollowUpHelp" xml:space="preserve"><value>Tap to send. Long-press to edit first.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>

@@ -16,6 +16,8 @@
   <data name="HoldForSendOptions" xml:space="preserve"><value>أثناء عمل Lumi، اضغط مطولًا لخيارات الإرسال</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>الإرسال باستخدام Enter</value></data>
   <data name="SendWithEnterDescription" xml:space="preserve"><value>يضيف Shift+Enter سطرًا جديدًا. على هذا الجهاز فقط.</value></data>
+  <data name="KeepRecentChatsReady" xml:space="preserve"><value>إبقاء المحادثات الأخيرة جاهزة</value></data>
+  <data name="KeepRecentChatsReadyDescription" xml:space="preserve"><value>يفتح محادثاتك الأخيرة فورًا ويحمّل مسبقًا المحادثات التي يُرجَّح أن تفتحها. يستخدم قدرًا أكبر قليلًا من الذاكرة والبيانات. على هذا الجهاز فقط.</value></data>
   <data name="FollowUpSuggestions" xml:space="preserve"><value>ردود مقترحة</value></data>
   <data name="FollowUpHelp" xml:space="preserve"><value>انقر للإرسال. اضغط مطولاً للتحرير أولاً.</value></data>
   <resheader name="resmimetype">

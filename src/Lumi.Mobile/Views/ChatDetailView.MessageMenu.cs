@@ -202,7 +202,7 @@ public partial class ChatDetailView
     {
         if (_messageMenuAnchor is { } current && IsMessageAnchor(current, message))
             return current;
-        return this.FindControl<ItemsControl>("Transcript")?.GetVisualDescendants().OfType<Control>()
+        return ActiveTranscript?.GetVisualDescendants().OfType<Control>()
             .FirstOrDefault(control => IsMessageAnchor(control, message));
     }
 

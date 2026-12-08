@@ -16,6 +16,8 @@
   <data name="HoldForSendOptions" xml:space="preserve"><value>Lumi가 작업 중일 때 길게 눌러 전송 옵션 열기</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Enter로 보내기</value></data>
   <data name="SendWithEnterDescription" xml:space="preserve"><value>Shift+Enter로 줄을 바꿉니다. 이 기기에만 적용됩니다.</value></data>
+  <data name="KeepRecentChatsReady" xml:space="preserve"><value>최근 채팅 미리 준비</value></data>
+  <data name="KeepRecentChatsReadyDescription" xml:space="preserve"><value>최근 채팅을 바로 열고, 열 것 같은 채팅을 미리 불러옵니다. 메모리와 데이터를 조금 더 사용합니다. 이 기기에만 적용됩니다.</value></data>
   <data name="FollowUpSuggestions" xml:space="preserve"><value>추천 답장</value></data>
   <data name="FollowUpHelp" xml:space="preserve"><value>탭하여 보내기. 길게 눌러 먼저 편집.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
