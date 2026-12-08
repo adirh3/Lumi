@@ -345,6 +345,7 @@ public partial class ChatViewModel
             || !_dataStore.PersistsTranscripts
             || !_dataStore.Data.Settings.AutoSaveChats
             || IsBusy || IsStreaming || IsLoadingChat || IsEditingMessage
+            || IsExternalSendReserved(chat.Id)
             || _isBulkLoadingMessages || _transcriptBuilder.IsRebuildingTranscript
             || HasPendingAssistantWork(chat.Id) || _inProgressMessages.ContainsKey(chat.Id)
             || _history.Chat is { } shown && !ReferenceEquals(shown, chat)

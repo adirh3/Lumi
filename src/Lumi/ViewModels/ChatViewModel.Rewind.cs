@@ -66,14 +66,16 @@ public partial class ChatViewModel
         {
             try
             {
-                var userMessagesBefore = await _dataStore.CountUserMessagesBeforeAsync(chat, message);
                 var totalUsers = _dataStore.CountUserMessages(chat);
-                var removedUserCount = Math.Max(1, totalUsers - userMessagesBefore);
                 var original = EnumerateShownMessages(chat).FirstOrDefault(candidate => candidate.Id == message.Id) ?? message;
                 var originalPrompt = _editingUserMessage?.Id == message.Id && _editingOriginalModelPrompt is not null
                     ? _editingOriginalModelPrompt
                     : ComposeModelPrompt(original.Content, original);
                 var retainedUserPrompts = await ReadRetainedUserPromptsAsync(chat, message, ct);
+                if (retainedUserPrompts is null)
+                    return;
+                var userMessagesBefore = retainedUserPrompts.Count;
+                var removedUserCount = Math.Max(1, totalUsers - userMessagesBefore);
                 var read = ReadFilesToPutBackAsync(
                     chat, sessionId, provider, providerModelId, wireModelId,
                     providerModelCapabilities, userMessagesBefore, removedUserCount,
@@ -252,35 +254,38 @@ public partial class ChatViewModel
             retainedUserPrompts);
     }
 
-    private async Task<List<string?>> ReadRetainedUserPromptsAsync(
+    private async Task<List<string?>?> ReadRetainedUserPromptsAsync(
         Chat chat, ChatMessage editedMessage, CancellationToken ct)
     {
-        var prompts = new List<string?>();
+        // Snapshot the live-tail boundary and live-tail user prompts synchronously before
+        // awaiting SQLite so a concurrent tail roll cannot invalidate the index or shift the
+        // boundary between stored and live messages.
+        var window = _dataStore.GetTranscriptWindow(chat);
         var index = chat.Messages.FindIndex(candidate => candidate.Id == editedMessage.Id);
         if (index >= 0)
         {
-            var stored = await ReadStoredUserPromptsBeforeAsync(chat, beforeSeq: null, ct);
-            if (stored is null)
-                return [];
-
-            prompts.AddRange(stored);
+            var liveTailUserPrompts = new List<string?>();
             for (var i = 0; i < index; i++)
             {
                 if (chat.Messages[i].Role == "user")
-                    prompts.Add(ComposeModelPrompt(chat.Messages[i].Content, chat.Messages[i]));
+                    liveTailUserPrompts.Add(ComposeModelPrompt(chat.Messages[i].Content, chat.Messages[i]));
             }
 
-            return prompts;
+            if (!window.HasHistory)
+                return liveTailUserPrompts;
+
+            var stored = await ReadStoredUserPromptsBeforeAsync(chat, beforeSeq: window.TailStartSeq, ct);
+            if (stored is null)
+                return null;
+
+            stored.AddRange(liveTailUserPrompts);
+            return stored;
         }
 
         if (editedMessage.StorageSeq > 0)
-        {
-            var stored = await ReadStoredUserPromptsBeforeAsync(chat, editedMessage.StorageSeq, ct);
-            if (stored is not null)
-                prompts.AddRange(stored);
-        }
+            return await ReadStoredUserPromptsBeforeAsync(chat, beforeSeq: editedMessage.StorageSeq, ct);
 
-        return prompts;
+        return null;
     }
 
     private async Task<List<string?>?> ReadStoredUserPromptsBeforeAsync(
