@@ -898,7 +898,9 @@
       the words in the composer to finish first. The row runs to the screen's edges, so the next pill
       peeks in and says the row scrolls. A pill grows with the row up to where the next one still peeks in:
       288 dp on a 390 dp phone, a little more on a larger one and far more on a tablet, so a long suggestion
-      reads whole wherever there is room for it. A pill is 36 dp drawn inside its 48 dp target.
+      reads whole where there is room for it. With no scrollbar, that peek is the only sign of more, so wide pills
+      don't take it away: where they would push the next one out of view, the row (FollowUpPillsPanel) has the
+      widest give way, never below 288 dp. A pill is 36 dp drawn inside its 48 dp target.
     -->
     <Style Selector="ScrollViewer#FollowUpSuggestions Button.follow-up">
       <Setter Property="Background" Value="Transparent" />
@@ -906,8 +908,6 @@
       <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MaxWidth"
-              Value="{Binding $parent[ScrollViewer].Bounds.Width, Converter={x:Static views:ChatDetailView.FollowUpPillMaxWidth}}" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -2883,7 +2883,8 @@
                           ItemsSource="{Binding Chat.Suggestions}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="8" />
+                  <layout:FollowUpPillsPanel Orientation="Horizontal" Spacing="8"
+                                             RowWidth="{Binding $parent[ScrollViewer].Bounds.Width}" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
