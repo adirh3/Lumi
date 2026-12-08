@@ -35,6 +35,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     [InlineData(360, false)]
     [InlineData(360, true)]
     [InlineData(884, false)]
+    [InlineData(1100, false)]
     public Task FollowUpsArePillsATapSendsAndAHoldOpensForEditing(double width, bool native) =>
         RunUiAsync(width, async (shell, view, window) =>
         {
@@ -86,7 +87,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 var frost = Assert.Single(button.GetVisualDescendants().OfType<StrataBackdropBlur>());
                 Assert.Contains("floating-frost", frost.Classes);
                 Assert.Equal(pill.Bounds.Size, frost.Bounds.Size);
-                Assert.True(button.Bounds.Width <= 288);
+                // A phone up to 390 dp keeps the pills it always had.
+                if (row.Bounds.Width <= 390)
+                    Assert.True(button.Bounds.Width <= 288);
                 var label = button.GetVisualDescendants().OfType<TextBlock>().Single();
                 Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, label.TextWrapping);
                 Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, label.TextTrimming);
@@ -101,6 +104,13 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(row.Extent.Width > row.Viewport.Width);
                 Assert.Equal(view.Bounds.Width, row.TranslatePoint(new Point(row.Bounds.Width, 0), view)!.Value.X, precision: 1);
             }
+            // A wider row grows the pills, never so far that the next one's arrow leaves the row: the long suggestion
+            // is trimmed on a phone and on half an unfolded Fold, and reads whole on a tablet.
+            var nextArrow = buttons[1].GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                .Single(path => path.Classes.Contains("follow-up-glyph"));
+            Assert.True(nextArrow.TranslatePoint(new Point(nextArrow.Bounds.Width, 0), row)!.Value.X <= row.Bounds.Width);
+            var firstLabel = buttons[0].GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Equal(width < 1100, firstLabel.TextLayout.TextLines.Any(line => line.HasCollapsed));
 
             // Holding one puts its words in the composer to finish first; nothing is sent.
             Assert.Null(shell.Chat.ErrorText);

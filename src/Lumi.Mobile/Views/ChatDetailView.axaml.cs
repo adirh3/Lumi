@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -34,6 +35,15 @@ public partial class ChatDetailView : UserControl
 {
     /// <summary>Latest copy confirmation per button, so an earlier tap's timer cannot cut a newer one short.</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Button, object> CopyFeedback = new();
+
+    /// <summary>
+    /// The widest a follow-up pill may grow in a row this wide: the row less the 12 dp before the first pill, the
+    /// 8 dp gap after it and the 82 dp of the next pill that peek in, its arrow and the start of its words, to say
+    /// the row scrolls. On a 390 dp phone that is 288 dp, and no row gives less: a narrower phone keeps its pills
+    /// and shows less of the next one, while a wider screen lets a long suggestion read whole.
+    /// </summary>
+    public static readonly FuncValueConverter<double, double> FollowUpPillMaxWidth =
+        new(rowWidth => Math.Max(288, rowWidth - 12 - 8 - 82));
 
     public Panel? InteractivePickerHost => this.FindControl<Panel>("ChatRoot");
     private MobilePresenceController? _presence;
