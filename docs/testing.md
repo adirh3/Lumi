@@ -89,6 +89,18 @@ validator has positive and negative regression tests in `QaCoreCoverageTests`.
 `summary.json` includes both results and links naturally to the adjacent TRX and
 logs. The script returns nonzero on an incomplete run; it does not retry tests.
 
+## Native Android share intent regressions
+
+The Debug APK accepts the `lumi.share_regressions` launch extra to run
+`AndroidShareIntentRegressionChecks` on real Android `Intent`/`ClipData` objects.
+It checks mixed supported/rejected URIs, caption lists, clip captions alongside
+files, repeated captions and error-only shares, without uploading or sending.
+Use an isolated Preview APK/emulator, force-stop that Preview package first, then
+launch its main activity with `--ez lumi.share_regressions true`.
+Success logs `LUMI_SHARE_INTENT_REGRESSIONS_OK cases=5` under `LumiShareTests`;
+a failed assertion throws with the failing requirement. This check is Debug-only;
+the regular mobile test project covers share destination selection and drafts.
+
 ## Mobile smoothness benchmark
 
 `tools\mobile-smoothness\benchmark.py` drives the **same mobile views and deterministic,

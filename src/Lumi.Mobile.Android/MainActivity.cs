@@ -35,7 +35,8 @@ namespace Lumi.Mobile.Android;
     Theme = "@style/MyTheme.NoActionBar",
     MainLauncher = true,
     Exported = true,
-    LaunchMode = LaunchMode.SingleTop,
+    // Sharesheets can request a new document/task; the process owns one shared Avalonia view.
+    LaunchMode = LaunchMode.SingleTask,
     WindowSoftInputMode = SoftInput.AdjustResize,
     ScreenOrientation = ScreenOrientation.FullUser,
     ConfigurationChanges = ConfigChanges.Orientation
@@ -45,6 +46,10 @@ namespace Lumi.Mobile.Android;
         | ConfigChanges.UiMode
         | ConfigChanges.Density
         | ConfigChanges.KeyboardHidden)]
+[IntentFilter(
+    new[] { Intent.ActionSend, Intent.ActionSendMultiple },
+    Categories = new[] { Intent.CategoryDefault },
+    DataMimeType = "*/*")]
 [IntentFilter(
     new[] { Intent.ActionView },
     Categories = new[] { Intent.CategoryDefault, Intent.CategoryBrowsable },
@@ -60,6 +65,9 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     private const string FoldableTag = "LumiFoldable";
     private const string LocalNetworkPermission = "android.permission.ACCESS_LOCAL_NETWORK";
     private const int LocalNetworkPermissionRequestCode = 47653;
+    private const string ShareLaunchState = "lumi.share.launch";
+    private static string? _lastShareLaunch;
+    private string? _shareLaunch;
 
     /// <summary>The activity on screen, for requests that need one (the notification permission).</summary>
     internal static MainActivity? Current { get; private set; }
@@ -97,8 +105,14 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         if (OperatingSystem.IsAndroidVersionAtLeast(30) && !OperatingSystem.IsAndroidVersionAtLeast(35))
             Window?.SetDecorFitsSystemWindows(false);
 
+#if DEBUG
+        if (Intent?.GetBooleanExtra("lumi.share_regressions", false) == true)
+            AndroidShareIntentRegressionChecks.Run();
+#endif
         base.OnCreate(savedInstanceState);
         Current = this;
+        _shareLaunch = savedInstanceState?.GetString(ShareLaunchState) ?? Guid.NewGuid().ToString();
+        DispatchShareIntent(Intent);
 #if LUMI_MOBILE_SMOOTHNESS
         var benchmarkAttempts = 0;
         DispatcherTimer.Run(() =>
@@ -188,12 +202,60 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);
+        Intent = intent;
+        _shareLaunch = Guid.NewGuid().ToString();
+        if (DispatchShareIntent(intent))
+            return;
         if (DispatchNotificationIntent(intent))
             return;
         if (!TryGetConnectionRequest(intent, out var request))
             return;
 
         DispatchConnectionRequest(request!);
+    }
+
+    protected override void OnSaveInstanceState(Bundle outState)
+    {
+        outState.PutString(ShareLaunchState, _shareLaunch);
+        base.OnSaveInstanceState(outState);
+    }
+
+    private bool DispatchShareIntent(Intent? intent)
+    {
+        if (!AndroidShareIntent.IsShare(intent))
+            return false;
+        // Rotation keeps the shell. A process restart gets a fresh shell and reads the intent again.
+        if (_lastShareLaunch == _shareLaunch)
+            return true;
+        _lastShareLaunch = _shareLaunch;
+        var resolver = ApplicationContext?.ContentResolver ?? ContentResolver;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var share = AndroidShareIntent.Read(intent!, resolver!, PackageName!);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Avalonia.Application.Current is App { Shell: { } shell })
+                    {
+                        if (share.HasContent)
+                            shell.ReceiveShare(share);
+                        else
+                            shell.ReceiveShare(new MobileShareRequest(null, [], Strings.Get("ReceiveShareFailed")));
+                    }
+                });
+            }
+            catch (Exception ex)
+            {
+                global::Android.Util.Log.Warn("LumiShare", $"Could not receive shared content: {ex}");
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Avalonia.Application.Current is App { Shell: { } shell })
+                        shell.ReceiveShare(new MobileShareRequest(null, [], Strings.Get("ReceiveShareFailed")));
+                });
+            }
+        });
+        return true;
     }
 
     /// <summary>Opens the chat a tapped notification was about. False for any other intent.</summary>

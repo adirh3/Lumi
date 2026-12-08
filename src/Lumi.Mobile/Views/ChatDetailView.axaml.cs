@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -1297,18 +1296,18 @@ public partial class ChatDetailView : UserControl
                 var size = await TryGetSizeAsync(file);
                 if (size > RemoteProtocol.MaxUploadBytes)
                 {
-                    shell.Chat.ErrorText = FileTooLargeMessage(file.Name, size);
+                    shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(file.Name, size);
                     continue;
                 }
 
                 await using var stream = await file.OpenReadAsync();
-                var read = await ReadBoundedAsync(
+                var read = await MobileAttachmentReader.ReadBoundedAsync(
                     stream,
                     checked((int)RemoteProtocol.MaxUploadBytes));
                 using var buffer = read.Buffer;
                 if (read.IsTooLarge)
                 {
-                    shell.Chat.ErrorText = FileTooLargeMessage(file.Name, size: null);
+                    shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(file.Name, size: null);
                     continue;
                 }
 
@@ -1330,83 +1329,6 @@ public partial class ChatDetailView : UserControl
             shell.Chat.IsPickingAttachment = false;
         }
     }
-
-    /// <summary>
-    /// Reads at most <paramref name="maxBytes"/> plus one sentinel byte. Some Android document
-    /// providers cannot report a size, so trusting metadata alone made a video-sized stream grow a
-    /// MemoryStream until the process ran out of memory. Capacity grows geometrically but is capped
-    /// at the same sentinel limit, and the successful buffer is passed directly to the uploader.
-    /// </summary>
-    internal static async Task<(MemoryStream Buffer, bool IsTooLarge)> ReadBoundedAsync(
-        Stream source,
-        int maxBytes,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
-        if (maxBytes == int.MaxValue)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(maxBytes),
-                "The upload limit must leave room for one sentinel byte.");
-        }
-
-        var limit = maxBytes + 1;
-        var initialCapacity = Math.Min(64 * 1024, limit);
-        var output = new MemoryStream(initialCapacity);
-        var rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, initialCapacity));
-
-        try
-        {
-            while (output.Length < limit)
-            {
-                var remaining = limit - (int)output.Length;
-                var read = await source.ReadAsync(
-                    rented.AsMemory(0, Math.Min(rented.Length, remaining)),
-                    cancellationToken);
-                if (read == 0)
-                {
-                    output.Position = 0;
-                    return (output, false);
-                }
-
-                EnsureCapacity(output, checked((int)output.Length + read), limit);
-                output.Write(rented, 0, read);
-            }
-
-            output.Position = 0;
-            return (output, true);
-        }
-        catch
-        {
-            output.Dispose();
-            throw;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
-        }
-    }
-
-    private static void EnsureCapacity(MemoryStream stream, int required, int limit)
-    {
-        if (stream.Capacity >= required)
-            return;
-
-        if (required > limit)
-            throw new InvalidOperationException("Required capacity exceeds the bounded read limit.");
-
-        var current = Math.Max(1, stream.Capacity);
-        stream.Capacity = (int)Math.Min(
-            limit,
-            Math.Max(required, (long)current * 2));
-    }
-
-    private static string FileTooLargeMessage(string fileName, long? size) =>
-        size is { } knownSize
-            ? Strings.Get("FileTooLargeKnownSize", fileName, knownSize / (1024 * 1024),
-                RemoteProtocol.MaxUploadBytes / (1024 * 1024))
-            : Strings.Get("FileTooLargeUnknownSize", fileName, RemoteProtocol.MaxUploadBytes / (1024 * 1024));
 
     /// <summary>Best-effort size probe; a provider that cannot answer returns 0 so the read proceeds.</summary>
     private static async Task<long> TryGetSizeAsync(IStorageFile file)

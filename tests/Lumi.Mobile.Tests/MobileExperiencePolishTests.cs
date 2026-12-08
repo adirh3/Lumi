@@ -176,7 +176,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             // On a phone the list is a screen of its own, so New chat sits beside search at its top right,
             // as it does in the chat's bar. The places pill holds only the places, centred.
             Assert.Same(shell.ChatList.NewChatCommand, Required<Button>(view, "NewChatButton").Command);
-            Assert.Same(shell.ChatList.NewChatCommand, Required<Button>(drawer, "DrawerNewChatButton").Command);
+            Assert.Same(shell.NewListedChatCommand, Required<Button>(drawer, "DrawerNewChatButton").Command);
             Assert.True(Required<Button>(drawer, "DrawerNewChatButton").IsEffectivelyVisible);
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(), button => button.Name == "PlacesNewChatButton");
             foreach (var name in new[]
