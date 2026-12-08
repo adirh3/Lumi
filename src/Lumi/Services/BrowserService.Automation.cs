@@ -12,8 +12,13 @@ public sealed partial class BrowserService
     private readonly BrowserOperationGate _operationGate = new();
     private readonly CancellationTokenSource _tabClosed = new();
     private const int WebViewReplyTimeoutMs = 10000;
+    // A poll that starts just before its loop's deadline still gets this long to reply, so a page that is
+    // briefly busy isn't reported as unresponsive. The loop can end up to this long after its deadline.
+    private const int MinPollReplyMs = 250;
 
     private static int RemainingMs(long deadline) => (int)Math.Max(0, deadline - Environment.TickCount64);
+
+    private static int PollReplyMs(long deadline) => Math.Max(RemainingMs(deadline), MinPollReplyMs);
 
     private async Task<string> CallPageAsync(Func<CoreWebView2, Task<string>> send,
         int timeoutMs = WebViewReplyTimeoutMs, bool mutates = false)
@@ -79,7 +84,7 @@ public sealed partial class BrowserService
                     while (true)
                     {
                         var targetState = await ExecuteDomScriptAsync("probe", target, operation,
-                            timeoutMs: RemainingMs(targetDeadline));
+                            timeoutMs: PollReplyMs(targetDeadline));
                         if (targetState.Succeeded) break;
                         if (!targetState.Pending)
                             return targetState with { TargetWaitMs = targetTimer.ElapsedMilliseconds };
@@ -91,7 +96,7 @@ public sealed partial class BrowserService
                     targetWaitMs = targetTimer.ElapsedMilliseconds;
                 }
                 var result = await ExecuteDomScriptAsync(operation, target, value, limit, preferDialog,
-                    probeDeadline is { } end ? RemainingMs(end) : WebViewReplyTimeoutMs);
+                    probeDeadline is { } end ? PollReplyMs(end) : WebViewReplyTimeoutMs);
                 if (operation != "select" || !result.Pending)
                     return result with { TargetWaitMs = targetWaitMs };
 
@@ -100,7 +105,7 @@ public sealed partial class BrowserService
                 var deadline = Environment.TickCount64 + 2500;
                 do
                 {
-                    result = await ExecuteDomScriptAsync("select_option", target, value, timeoutMs: RemainingMs(deadline));
+                    result = await ExecuteDomScriptAsync("select_option", target, value, timeoutMs: PollReplyMs(deadline));
                     if (!result.Pending)
                         return result with { TargetWaitMs = targetWaitMs + optionTimer.ElapsedMilliseconds };
                     await Task.Delay(Math.Min(100, RemainingMs(deadline)));

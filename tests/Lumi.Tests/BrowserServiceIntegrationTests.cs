@@ -562,6 +562,49 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     }
 
     [SkippableFact]
+    public async Task APollNearItsDeadlineStillGivesABusyPageTimeToReply()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException) { Skip.If(true, "WebView2 runtime is not installed."); }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        try
+        {
+            await session.RunAsync(async () =>
+            {
+                var window = new Window { Title = "Lumi isolated busy page test", Width = 800, Height = 600 };
+                window.Show();
+                try
+                {
+                    await using var browser = new BrowserService(root);
+                    browser.SetBounds(0, 0, 780, 560);
+                    browser.SetControllerVisible(true);
+                    await browser.InitializeAsync(window.TryGetPlatformHandle()!.Handle);
+                    var view = browser.WebView!;
+                    Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
+                        "data:text/html;charset=utf-8," + Uri.EscapeDataString("<p>Busy page</p>")));
+
+                    // The page runs a 100 ms script, so the wait's only poll, sent with at most 10 ms left, is answered late.
+                    // A busy page that still answers must end in an ordinary timeout with a snapshot.
+                    var busy = view.ExecuteScriptAsync("{ const end = performance.now() + 100; while (performance.now() < end); }");
+                    var wait = await browser.DoAsync("wait", "#missing", "10");
+                    await busy;
+                    Assert.DoesNotContain("did not reply", wait);
+                    Assert.Contains("Timeout waiting for a visible, enabled target.", wait);
+                    Assert.Contains("Page:", wait);
+                }
+                finally { window.Close(); }
+            }, timeout.Token);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [SkippableFact]
     public async Task TextCutInsideAnEmojiDoesNotHangBrowserCalls()
     {
         Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
