@@ -439,8 +439,9 @@ public sealed class RemoteEndToEndTests
         var probes = 0;
         IReadOnlySet<IPAddress> Provider()
         {
+            var isAvailable = Volatile.Read(ref available) == 1;
             Interlocked.Increment(ref probes);
-            return Volatile.Read(ref available) == 1
+            return isAvailable
                 ? new HashSet<IPAddress> { address }
                 : new HashSet<IPAddress>();
         }
@@ -453,12 +454,10 @@ public sealed class RemoteEndToEndTests
                 Assert.False(rig.Main.SettingsVM.IsMobileTailscaleAvailable);
 
                 Volatile.Write(ref available, 1);
-                await rig.Server.RefreshNetworkAddressesNowAsync();
-
-                Assert.Contains(address, rig.Server.VerifiedTailscaleAddresses);
                 await WaitAsync(
                     () => rig.Main.SettingsVM.IsMobileTailscaleAvailable,
-                    "the Tailscale availability UI update");
+                    "automatic Tailscale recovery without a network address change");
+                Assert.Contains(address, rig.Server.VerifiedTailscaleAddresses);
                 Assert.True(rig.Main.SettingsVM.IsMobileTailscaleSelected);
 
                 rig.Main.SettingsVM.SelectMobileLocalNetworkCommand.Execute(null);

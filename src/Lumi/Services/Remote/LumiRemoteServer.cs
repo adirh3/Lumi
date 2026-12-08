@@ -198,10 +198,14 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     internal IReadOnlySet<IPAddress> VerifiedTailscaleAddresses => Volatile.Read(ref _tailscaleAddresses);
     internal RemoteTailscaleHttpsState TailscaleHttps => CanUseTailscaleHttps ? _tailscaleServe.State : new();
 
-    private bool CanUseTailscaleHttps =>
-        IsRunning && !_disposed && IsTailscaleAvailable
-        && _dataStore.Data.Settings is
+    private bool UsesTailscale =>
+        _dataStore.Data.Settings is
             { RemoteAccessEnabled: true, RemoteUseDevTunnel: false, RemoteAllowInsecureLan: false };
+
+    private bool CanUseTailscaleHttps => IsRunning && !_disposed && IsTailscaleAvailable && UsesTailscale;
+
+    private bool IsCurrentTailscaleRun(string epoch) =>
+        IsRunning && !_disposed && _instanceId == epoch && UsesTailscale;
 
     internal Task CheckTailscaleHttpsAsync(bool enable = false) =>
         CanUseTailscaleHttps ? _tailscaleServe.CheckAsync(Port, enable) : Task.CompletedTask;
@@ -359,7 +363,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             RestartDevTunnel();
         WatchNetworkChanges();
         StateChanged?.Invoke();
-        _ = InitializeRuntimeStateAsync();
+        _ = InitializeRuntimeStateAsync(_instanceId);
     }
 
     /// <summary>
@@ -498,22 +502,30 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         _ = RefreshNetworkPolicyAsync();
     }
 
-    private async Task InitializeRuntimeStateAsync()
+    private async Task InitializeRuntimeStateAsync(string epoch)
     {
         try
         {
+            var cancellationToken = _cts.Token;
             await Task.WhenAll(
-                    RefreshTailscaleAddressesAsync(_cts.Token),
+                    RefreshTailscaleAddressesAsync(cancellationToken),
                     Task.Run(
                         () => CleanupStaleMobileUploads(GetMobileUploadRoot(), DateTimeOffset.UtcNow),
-                        _cts.Token))
+                        cancellationToken))
                 .ConfigureAwait(false);
 
-            if (IsRunning && !_disposed)
+            if (!IsRunning || _disposed || _instanceId != epoch)
+                return;
+
+            if (_dataStore.Data.Settings.RemoteTailscaleHttpsEnabled)
+                _ = CheckTailscaleHttpsAsync(enable: true);
+            StateChanged?.Invoke();
+
+            // Tailscale can become ready after Lumi without another OS address-change event.
+            for (var seconds = 2; seconds <= 32 && IsCurrentTailscaleRun(epoch) && !IsTailscaleAvailable; seconds *= 2)
             {
-                if (_dataStore.Data.Settings.RemoteTailscaleHttpsEnabled)
-                    _ = CheckTailscaleHttpsAsync(enable: true);
-                StateChanged?.Invoke();
+                await Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken).ConfigureAwait(false);
+                await RefreshNetworkAddressesNowAsync(cancellationToken, startupRetryEpoch: epoch).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
@@ -550,12 +562,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
     }
 
-    internal async Task RefreshNetworkAddressesNowAsync(CancellationToken cancellationToken = default)
+    internal async Task RefreshNetworkAddressesNowAsync(
+        CancellationToken cancellationToken = default, string? startupRetryEpoch = null)
     {
         await _networkPolicyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var tailscaleChanged = await RefreshTailscaleAddressesAsync(cancellationToken).ConfigureAwait(false);
+            if (startupRetryEpoch is not null && (!IsCurrentTailscaleRun(startupRetryEpoch) || IsTailscaleAvailable))
+                return;
+
+            var tailscaleChanged = await RefreshTailscaleAddressesAsync(cancellationToken, startupRetryEpoch)
+                .ConfigureAwait(false);
+            if (startupRetryEpoch is not null && !IsCurrentTailscaleRun(startupRetryEpoch))
+                return;
+
             var localChanged = RefreshSelectedLocalNetworkAddress();
             if (IsRunning && !_disposed && _dataStore.Data.Settings.RemoteUseDevTunnel
                 && DevTunnelOrigin is not null)
@@ -3602,9 +3622,13 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private static IPAddress NormalizeAddress(IPAddress address) =>
         address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 
-    private async Task<bool> RefreshTailscaleAddressesAsync(CancellationToken cancellationToken)
+    private async Task<bool> RefreshTailscaleAddressesAsync(
+        CancellationToken cancellationToken, string? startupRetryEpoch = null)
     {
         var addresses = await Task.Run(_tailscaleAddressProvider, cancellationToken).ConfigureAwait(false);
+        if (startupRetryEpoch is not null && !IsCurrentTailscaleRun(startupRetryEpoch))
+            return false;
+
         var previous = Volatile.Read(ref _tailscaleAddresses);
         if (previous.SetEquals(addresses))
             return false;
