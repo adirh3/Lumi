@@ -242,6 +242,175 @@ internal static class BrowserDomScript
             // Keep blur-driven validation while preserving ordinary type-then-Enter continuation.
             if (document.activeElement === document.body && visible(el)) el.focus({preventScroll:true});
         };
+        // Web apps often lock the page and scroll an inner panel instead, so scrolling follows what a mouse
+        // wheel at the center of the view would move, and reports what actually moved.
+        const html = document.documentElement, page = document.scrollingElement;
+        const flatParent = node => node.assignedSlot || node.parentElement || node.getRootNode?.().host || null;
+        // While the root's overflow is visible, the body's overflow applies to the viewport instead.
+        const propagates = () => {
+            if (!document.body) return false;
+            const style = getComputedStyle(html);
+            return style.overflowX === 'visible' && style.overflowY === 'visible';
+        };
+        const viewportScrolls = () => !['hidden','clip'].includes(getComputedStyle(propagates() ? document.body : html).overflowY);
+        const isScroller = el => !!el && el.nodeType === 1 && el !== html && el !== page &&
+            !(el === document.body && propagates()) && el.scrollHeight - el.clientHeight > 1 &&
+            ['auto','scroll','overlay'].includes(getComputedStyle(el).overflowY);
+        // A column-reverse list starts at its bottom, where scrollTop is 0; it goes negative upward.
+        const offset = el => {
+            if (el === page) return el.scrollTop;
+            const style = getComputedStyle(el);
+            return style.display.endsWith('flex') && style.flexDirection === 'column-reverse'
+                ? el.scrollTop + el.scrollHeight - el.clientHeight : el.scrollTop;
+        };
+        const room = (el, down) => down ? el.scrollHeight - el.clientHeight - offset(el) : offset(el);
+        const span = el => 'showing ' + Math.round(offset(el)) + '-' + Math.round(offset(el) + el.clientHeight) +
+            ' of ' + Math.round(el.scrollHeight) + ' px';
+        const scrollName = el => {
+            if (el === page) return 'the page';
+            let name = el.tagName.toLowerCase();
+            if (el.id) name += '#' + el.id.slice(0,40);
+            else if (typeof el.className === 'string' && el.className.trim())
+                name += '.' + el.className.trim().split(/\s+/)[0].slice(0,40);
+            const aria = norm(el.getAttribute('aria-label')).slice(0,40);
+            if (aria) name += ' "' + aria + '"';
+            return 'the panel ' + redact(name);
+        };
+        const visibleArea = el => {
+            if (el === page) return innerWidth * innerHeight;
+            const box = el.getBoundingClientRect();
+            return Math.max(0, Math.min(box.right, innerWidth) - Math.max(box.left, 0)) *
+                Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
+        };
+        const centerChain = () => {
+            const x = innerWidth / 2, y = innerHeight / 2, chain = [];
+            let hit = null;
+            try {
+                hit = document.elementFromPoint(x, y);
+                while (hit?.shadowRoot) {
+                    const inner = hit.shadowRoot.elementFromPoint(x, y);
+                    if (!inner || inner === hit) break;
+                    hit = inner;
+                }
+            } catch {}
+            for (let node = hit; node; node = flatParent(node)) if (node.nodeType === 1) chain.push(node);
+            return chain;
+        };
+        // Innermost substantial scroller under the center first, then outward, then smaller ones under it.
+        const scrollTargets = () => {
+            const candidates = centerChain().filter(isScroller);
+            if (page && viewportScrolls() && page.scrollHeight - page.clientHeight > 1) candidates.push(page);
+            // The center can sit on an overlay or a gap; then fall back to the largest visible panel.
+            if (Math.max(0, ...candidates.map(visibleArea)) < innerWidth * innerHeight / 4) {
+                let best = null, bestArea = 0;
+                for (const el of document.querySelectorAll('*')) {
+                    if (el.scrollHeight - el.clientHeight <= 1 || !isScroller(el) || !visible(el)) continue;
+                    const area = visibleArea(el);
+                    if (area > bestArea) { best = el; bestArea = area; }
+                }
+                if (best && !candidates.includes(best)) candidates.push(best);
+            }
+            const areas = candidates.map(visibleArea), largest = Math.max(0, ...areas);
+            const first = Math.max(0, areas.findIndex(area => area >= largest / 2));
+            return candidates.slice(first).concat(candidates.slice(0, first).reverse());
+        };
+        const scrolledNow = () => {
+            if (Math.abs(scrollY) > 0.5) return true;
+            const last = registry.scroller?.deref();
+            if (last?.isConnected && Math.abs(last.scrollTop) > 0.5) return true;
+            return centerChain().some(el => Math.abs(el.scrollTop) > 0.5);
+        };
+        // The bands of the viewport, [top, bottom], where the box of an element can be on screen (outer) and where its
+        // content can be (inner).
+        const bands = new Map();
+        const bandsOf = el => {
+            let edges = bands.get(el);
+            if (edges) return edges;
+            const style = getComputedStyle(el);
+            edges = {outer: style.position === 'fixed' ? [0, innerHeight] : band(flatParent(el))};
+            edges.inner = edges.outer;
+            // Overflow clips the content of a box to its client area. An inline box does not clip, and the client area of
+            // an element inside an <svg> does not describe what the drawing clips, so neither narrows the band.
+            if (style.overflowY !== 'visible' && style.display !== 'inline' && style.display !== 'contents'
+                && !el.ownerSVGElement) {
+                const top = el.getBoundingClientRect().top + el.clientTop;
+                edges.inner = [Math.max(edges.outer[0], top), Math.min(edges.outer[1], top + el.clientHeight)];
+            }
+            bands.set(el, edges);
+            return edges;
+        };
+        // The band where the content of a node can be on screen; the content of the page can be anywhere in the viewport.
+        const band = node => !node || node.nodeType !== 1 || node === html || node === document.body
+            ? [0, innerHeight] : bandsOf(node).inner;
+        // 0 when an element is on screen, 1 when it is below the view, 2 when it is scrolled out above it.
+        const screenRank = el => {
+            const box = el.getBoundingClientRect(), [top, bottom] = bandsOf(el).outer;
+            return box.bottom <= top + 0.5 ? 2 : box.top >= bottom - 0.5 ? 1 : 0;
+        };
+        // Rendered text in document order, first what is on screen, then what is below it; what is scrolled out above
+        // its container is left out.
+        const textFromView = () => {
+            if (!document.body) return '';
+            const shown = [], below = [], range = document.createRange();
+            let shownLength = 0, belowLength = 0;
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {acceptNode: node => {
+                if (node.nodeType === 3) return NodeFilter.FILTER_ACCEPT;
+                if (['SCRIPT','STYLE','NOSCRIPT','TEMPLATE'].includes(node.tagName)) return NodeFilter.FILTER_REJECT;
+                const box = node.getBoundingClientRect();
+                if (!box.width && !box.height)
+                    return getComputedStyle(node).display === 'none' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+                const [top, bottom] = bandsOf(node).outer;
+                // Once enough text from below the view is kept, boxes that start below it are left out.
+                if (box.top >= bottom - 0.5) return belowLength < 1600 ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT;
+                if (box.height <= 0 || box.bottom > top + 0.5) return NodeFilter.FILTER_SKIP;
+                // A box that does not clip its content can end above the screen while its content goes on below.
+                return getComputedStyle(node).overflowY === 'visible' && box.top + node.clientTop + node.scrollHeight > top + 0.5
+                    ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT;
+            }});
+            // Collapsed whitespace has no box; the next character that has one stands in for it.
+            const glyphBox = (node, i) => {
+                for (const end = Math.min(node.length, i + 64); i < end; i++) {
+                    range.setStart(node, i);
+                    range.setEnd(node, i + 1);
+                    const box = range.getBoundingClientRect();
+                    if (box.width || box.height) return box;
+                }
+                return null;
+            };
+            // One text node can hold a whole document, so where it crosses an edge is found by bisection.
+            const firstPast = (node, past) => {
+                let start = 0, end = node.length;
+                while (start < end) {
+                    const middle = (start + end) >> 1;
+                    if (past(glyphBox(node, middle))) end = middle; else start = middle + 1;
+                }
+                return start;
+            };
+            // The budgets count text as the preview shows it; a long text node is cut well past what it can show.
+            const keep = (list, text, from, to) => {
+                const piece = norm(text.slice(from, Math.min(to, from + 16000)));
+                if (piece) list.push(piece);
+                return piece ? piece.length + 1 : 0;
+            };
+            for (let node = walker.nextNode(); node && shownLength < 1600; node = walker.nextNode()) {
+                const text = node.nodeValue;
+                if (!/\S/.test(text)) continue;
+                if (node.parentElement && getComputedStyle(node.parentElement).visibility !== 'visible') continue;
+                range.selectNodeContents(node);
+                const box = range.getBoundingClientRect(), [top, bottom] = band(node.assignedSlot || node.parentElement);
+                if (!box.width && !box.height || box.bottom <= top + 0.5) continue;
+                if (box.top >= bottom - 0.5) {
+                    if (belowLength < 1600) belowLength += keep(below, text, 0, text.length);
+                    continue;
+                }
+                const start = box.top < top + 0.5 ? firstPast(node, glyph => !glyph || glyph.bottom > top + 0.5) : 0;
+                const stop = box.bottom > bottom - 0.5
+                    ? Math.max(start, firstPast(node, glyph => !!glyph && glyph.top >= bottom - 0.5)) : text.length;
+                shownLength += keep(shown, text, start, stop);
+                if (stop < text.length && belowLength < 1600) belowLength += keep(below, text, stop, text.length);
+            }
+            return shown.concat(below).join(' ');
+        };
         try {
             rememberSecrets();
             if (['type','clear','select','fill'].includes(operation)) registry.edited = [];
@@ -279,11 +448,43 @@ internal static class BrowserDomScript
                 option.click();
                 return ok('Selected ' + description);
             }
+            if (operation === 'scroll') {
+                const down = target !== 'up', amount = Math.max(1, Math.abs(parseInt(value, 10) || 500));
+                const order = scrollTargets();
+                for (const el of order) {
+                    if (room(el, down) <= 1) continue;
+                    const before = offset(el), delta = down ? amount : -amount;
+                    try { el.scrollBy({top:delta, behavior:'instant'}); }
+                    catch {
+                        // Without 'instant', a smooth scroll-behavior would move it only after it is measured.
+                        const owner = el === page ? html : el, inline = owner.getAttribute('style');
+                        owner.style.scrollBehavior = 'auto';
+                        el.scrollTop += delta;
+                        if (inline === null) owner.removeAttribute('style'); else owner.setAttribute('style', inline);
+                    }
+                    const moved = Math.abs(offset(el) - before);
+                    if (moved <= 0.5) continue;
+                    registry.scroller = el === page ? null : new WeakRef(el);
+                    return ok('Scrolled ' + (down ? 'down ' : 'up ') + Math.round(moved) + ' px in ' + scrollName(el) +
+                        '; now ' + span(el) + '.' + (room(el, down) > 1 ? '' : down ? ' Reached the bottom.' : ' Reached the top.'));
+                }
+                if (!order.length) return ok('Nothing scrolled: ' + (page && page.scrollHeight - page.clientHeight > 1
+                    ? 'the page has scrolling turned off and no visible panel can scroll.'
+                    : 'neither the page nor a visible panel is scrollable.'));
+                const primary = order[0];
+                return ok('Nothing scrolled: ' + scrollName(primary) + (room(primary, down) > 1 ? ' did not move'
+                    : ' is already at the ' + (down ? 'bottom' : 'top')) + ' (' + span(primary) + ').');
+            }
             if (operation === 'look' || operation === 'find') {
                 const all = collect();
+                // Once scrolled, what is on screen comes first, then what is below it, then what is scrolled out above,
+                // and the preview starts at the current position.
+                const scrolled = operation === 'look' && scrolledNow();
+                const ranks = scrolled ? new Map(all.map(el => [el, screenRank(el)])) : null;
+                const ordered = scrolled ? all.slice().sort((a, b) => ranks.get(a) - ranks.get(b)) : all;
                 let matching;
                 if (operation === 'look') {
-                    matching = all.filter(el => !target || searchable(el).join(' ').toLowerCase().includes(target.toLowerCase())).slice(0,limit);
+                    matching = ordered.filter(el => !target || searchable(el).join(' ').toLowerCase().includes(target.toLowerCase())).slice(0,limit);
                 } else {
                     const tokens = norm(target).toLowerCase().split(/\s+/).filter(Boolean);
                     matching = all.map((el, order) => {
@@ -299,7 +500,11 @@ internal static class BrowserDomScript
                     '; visibility: ' + document.visibilityState + (all.length ? '' : '; no interactive elements yet') +
                     '\n\n--- Elements ---\n' + (matching.map(describe).join('\n') || '(no matching elements)') +
                     '\n(' + matching.length + ' shown)';
-                if (operation === 'look') output += '\n\n--- Text Preview ---\n' + redact(norm(document.body?.innerText)).slice(0,1500);
+                if (operation === 'look') {
+                    const fromView = scrolled ? redact(norm(textFromView())).slice(0,1500) : '';
+                    output += fromView ? '\n\n--- Text Preview (from the current scroll position) ---\n' + fromView
+                        : '\n\n--- Text Preview ---\n' + redact(norm(document.body?.innerText)).slice(0,1500);
+                }
                 return ok(output);
             }
             if (operation === 'read_form') {

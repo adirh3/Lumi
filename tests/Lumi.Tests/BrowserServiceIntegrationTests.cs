@@ -645,6 +645,163 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
+    [SkippableFact]
+    public async Task ScrollMovesThePanelInViewAndReportsWhatIsOnScreen()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Exception? failure = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await session.RunAsync(async () =>
+        {
+            Window? window = null;
+            BrowserService? browser = null;
+            try
+            {
+                window = new Window { Title = "Lumi isolated scroll test", Width = 800, Height = 600 };
+                window.Show();
+                var live = browser = new BrowserService(Path.Combine(root, "profile"));
+                live.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
+                live.SetBounds(0, 0, 780, 560);
+                async Task Open(string html) => Assert.Contains("Navigation: completed.",
+                    await live.OpenAndSnapshotAsync("data:text/html;charset=utf-8," + Uri.EscapeDataString(html)));
+                Task<string> Read(string expression) => EvaluateString(live, expression);
+                static string From(string text, string marker)
+                {
+                    Assert.Contains(marker, text);
+                    return text[text.IndexOf(marker, StringComparison.Ordinal)..];
+                }
+
+                // Like many web apps, the page itself is locked and only the list panel scrolls. The item numbers are
+                // inline code set to scroll sideways, which does not clip them. As with Tailwind, whose reset makes every
+                // <svg> a block, the badge in the header is drawn in a nested <svg>.
+                var rows = string.Concat(Enumerable.Range(1, 60).Select(i =>
+                    $"<div class=row><button>Row {i}</button> Item <code>{i}</code></div>"));
+                await Open("<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+                    "header{height:60px}main{height:400px;overflow:auto}.row{height:50px}code{overflow-x:auto}svg{display:block}" +
+                    "</style></head><body><header><svg width=60 height=20><svg><text x=0 y=15>3 new</text></svg></svg>" +
+                    "<button>Top action</button> Inbox header</header><main id=list>" + rows + "</main>" +
+                    "<script>list.onclick = e => window.clicked = e.target.textContent</script></body></html>");
+
+                var down = await live.DoAsync("scroll", "down", "500");
+                output.WriteLine(down);
+                Assert.Contains("Scrolled down 500 px in the panel main#list; now showing 500-900 of 3000 px.", down);
+                Assert.Equal("500", await Read("String(Math.round(list.scrollTop))"));
+                Assert.Equal("0", await Read("String(Math.round(scrollY))"));
+                // The snapshot starts where the list now is: rows 1-10 are scrolled out above it.
+                var elements = From(down, "--- Elements ---");
+                Assert.Contains("text=\"Top action\"", elements);
+                Assert.Contains("text=\"Row 11\"",
+                    elements.Split('\n').First(line => line.Contains("text=\"Row ", StringComparison.Ordinal)));
+                var preview = From(down, "--- Text Preview (from the current scroll position) ---");
+                Assert.Contains("---\n3 new Top action Inbox header Row 11 Item 11 Row 12", preview);
+                Assert.DoesNotContain("Item 10", preview);
+
+                Assert.Contains("Scrolled down 2100 px in the panel main#list; now showing 2600-3000 of 3000 px. Reached the bottom.",
+                    await live.DoAsync("scroll", "down", "10000"));
+                var stuck = await live.DoAsync("scroll", "down");
+                Assert.Contains("Nothing scrolled: the panel main#list is already at the bottom (showing 2600-3000 of 3000 px).", stuck);
+                Assert.DoesNotContain("Error:", stuck);
+
+                // Back at the top, the snapshot is the same as before any scrolling.
+                var top = await live.DoAsync("scroll", "up", "10000");
+                Assert.Contains("Scrolled up 2600 px in the panel main#list; now showing 0-400 of 3000 px. Reached the top.", top);
+                Assert.Contains("--- Text Preview ---\n3 new Top action Inbox header Row 1 Item 1 Row 2", top);
+
+                var quiet = await live.DoAsync("scroll", "down quiet");
+                Assert.Contains("Scrolled down 500 px in the panel main#list", quiet);
+                Assert.Contains("no snapshot", quiet);
+                Assert.DoesNotContain("--- Elements ---", quiet);
+                var batch = await live.DoAsync("steps", value: """
+                    [{"action":"scroll","target":"down","value":"250"},{"action":"click","target":"Row 16"}]
+                    """);
+                Assert.Contains("Completed 2 of 2 steps", batch);
+                Assert.DoesNotContain("Error:", batch);
+                Assert.Equal("750", await Read("String(Math.round(list.scrollTop))"));
+                Assert.Equal("Row 16", await Read("window.clicked"));
+
+                // A chat list laid out bottom-up starts at its bottom, where scrollTop is 0 and goes negative upward.
+                var messages = string.Concat(Enumerable.Range(1, 40).Reverse().Select(i =>
+                    $"<p style=\"height:50px;margin:0;flex:none\">Message {i} <button>Reply {i}</button></p>"));
+                await Open("<!doctype html><html><body style=\"margin:0\"><div id=chat style=\"height:400px;" +
+                    "overflow:auto;display:flex;flex-direction:column-reverse\"><button style=\"position:fixed;right:10px;bottom:10px\">" +
+                    "Jump to newest</button>" + messages + "</div></body></html>");
+                Assert.Contains("Nothing scrolled: the panel div#chat is already at the bottom (showing 1600-2000 of 2000 px).",
+                    await live.DoAsync("scroll", "down"));
+                var older = await live.DoAsync("scroll", "up");
+                output.WriteLine(older);
+                Assert.Contains("Scrolled up 500 px in the panel div#chat; now showing 1100-1500 of 2000 px.", older);
+                Assert.Equal("-500", await Read("String(Math.round(chat.scrollTop))"));
+                // On screen are the button floating over the list and messages 23-30. The newer messages come first in the
+                // document but are below the view, so they follow.
+                var olderElements = From(older, "--- Elements ---").Split('\n');
+                Assert.Contains("text=\"Jump to newest\"", olderElements[1]);
+                Assert.Contains("text=\"Reply 30\"", olderElements[2]);
+                var olderPreview = From(older, "--- Text Preview (from the current scroll position) ---");
+                Assert.Contains("---\nJump to newest Message 30 Reply 30 Message 29 Reply 29 ", olderPreview);
+                Assert.Contains("Message 23 Reply 23 Message 40 Reply 40 ", olderPreview);
+                Assert.DoesNotContain("Message 22", olderPreview);
+
+                // An ordinary long page still scrolls the window.
+                await Open("<!doctype html><html><body style=\"margin:0\"><div style=\"height:3000px\">Long page</div></body></html>");
+                Assert.Contains("Scrolled down 500 px in the page; now showing 500-", await live.DoAsync("scroll", "down"));
+                Assert.Equal("500", await Read("String(Math.round(scrollY))"));
+
+                // A log or plain-text page can be one huge text node; its preview starts at the first line on screen.
+                await Open("<!doctype html><html><body style=\"margin:0\"><pre id=log style=\"margin:0;font:10px/12px monospace\"></pre>" +
+                    "<script>log.textContent = Array.from({length: 130000}, (_, i) => 'L' + i).join('\\n')</script></body></html>");
+                var log = await live.DoAsync("scroll", "down", "600000");
+                Assert.Contains("Scrolled down 600000 px in the page; now showing 600000-", log);
+                Assert.Contains("--- Text Preview (from the current scroll position) ---\nL50000 L50001 ", log);
+
+                // A wrapper only as tall as the screen ends above the view while its content goes on below it.
+                await Open("<!doctype html><html><head><style>html,body,#root{height:100%;margin:0}p{margin:0;height:20px}</style>" +
+                    "</head><body><div id=root>" + string.Concat(Enumerable.Range(1, 300).Select(i => $"<p>para-{i:000}</p>")) +
+                    "</div></body></html>");
+                var wrapped = await live.DoAsync("scroll", "down", "2000");
+                Assert.Contains("Scrolled down 2000 px in the page; now showing 2000-", wrapped);
+                Assert.Contains("--- Text Preview (from the current scroll position) ---\npara-101 para-102 ", wrapped);
+
+                // Engines that reject behavior 'instant' still move at once, even when the page asks for smooth scrolling.
+                await Open("<!doctype html><html style=\"scroll-behavior:smooth\"><body style=\"margin:0\">" +
+                    "<script>Element.prototype.scrollBy = () => { throw new TypeError('instant') }</script>" +
+                    "<div style=\"height:3000px\">Smooth page</div></body></html>");
+                Assert.Contains("Scrolled down 500 px in the page; now showing 500-", await live.DoAsync("scroll", "down"));
+                Assert.Equal("scroll-behavior:smooth", await Read("document.documentElement.getAttribute('style')"));
+
+                await Open("<!doctype html><html style=\"overflow:hidden\"><body><div style=\"height:3000px\">Locked</div></body></html>");
+                Assert.Contains("Nothing scrolled: the page has scrolling turned off and no visible panel can scroll.",
+                    await live.DoAsync("scroll", "down"));
+                Assert.Equal("0", await Read("String(Math.round(scrollY))"));
+
+                await Open("<!doctype html><html><body><p>Short page</p></body></html>");
+                var none = await live.DoAsync("scroll", "down");
+                Assert.Contains("Nothing scrolled: neither the page nor a visible panel is scrollable.", none);
+                Assert.DoesNotContain("Error:", none);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                if (browser is not null) await browser.DisposeAsync();
+                window?.Close();
+            }
+        }, timeout.Token);
+
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
     private async Task VerifyHardwareWebView(BrowserService browser, string phase)
     {
         var webView = browser.WebView ?? throw new InvalidOperationException("No live WebView for the GPU check.");
