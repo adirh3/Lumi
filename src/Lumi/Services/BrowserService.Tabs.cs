@@ -34,6 +34,14 @@ public sealed partial class BrowserService
     private System.Drawing.Rectangle _tabBounds;
     private int _tabCornerRadius;
     private double _tabScale = 1;
+    // Hidden WebView2 pages report visibilityState 'hidden' and pause requestAnimationFrame, so
+    // single-page apps stop rendering. While a chat's browser tools run, its hidden active tab keeps
+    // rendering outside the parent's client area: visible to Chromium, but never drawn over the app.
+    private static readonly TimeSpan BackgroundRenderingGracePeriod = TimeSpan.FromMinutes(2);
+    private static readonly System.Drawing.Size DefaultBackgroundViewport = new(1280, 800);
+    private static readonly System.Drawing.Size MinBackgroundViewport = new(320, 240);
+    private Avalonia.Threading.DispatcherTimer? _backgroundRenderingTimer;
+    private List<CoreWebView2Deferral>? _heldPermissionDeferrals;
     private string _tabUrl = "about:blank";
     private string _tabTitle = "";
     private bool _isNavigating;
@@ -103,14 +111,139 @@ public sealed partial class BrowserService
         BrowserService[] tabs;
         lock (_tabsSync)
             tabs = _tabs.ToArray();
+        var renderHidden = IsBackgroundRendering;
         foreach (var tab in tabs)
         {
+            var isActive = ReferenceEquals(tab, _activeTab);
+            var offscreen = renderHidden && isActive;
+            var shown = _panelVisible && isActive;
+            var visible = offscreen || shown;
             tab.SetParentHwnd(_pendingParentHwnd);
             tab.SyncRasterizationScale(_tabScale);
-            if (_tabBounds.Width > 0 && _tabBounds.Height > 0)
+            // Hide before moving back to the panel area, so an offscreen-rendering tab never flashes over the app.
+            if (!visible)
+                tab.SetControllerVisible(false);
+            if (offscreen)
+            {
+                // Child windows are clipped to their parent's client area, so the page renders without being drawn.
+                tab.CloseDefaultDownloadDialog();
+                var size = GetBackgroundViewport();
+                tab.SetBounds(-size.Width - 64, 0, size.Width, size.Height);
+            }
+            else if (_tabBounds.Width > 0 && _tabBounds.Height > 0)
                 tab.SetBounds(_tabBounds.X, _tabBounds.Y, _tabBounds.Width, _tabBounds.Height, _tabCornerRadius);
-            tab.SetControllerVisible(_panelVisible && ReferenceEquals(tab, _activeTab));
+            if (visible)
+                tab.SetControllerVisible(true);
+            if (shown)
+                tab.ReleaseHeldPermissionRequests();
         }
+    }
+
+    // Owner: the panel is hidden, but a recent browser tool call keeps the active tab rendering offscreen.
+    private bool IsBackgroundRendering => !_panelVisible && _backgroundRenderingTimer is { IsEnabled: true };
+
+    // Tab: WebView2's default download dialog is a top-level popup placed next to the page rather than
+    // clipped to the parent, so it must not open while the page renders offscreen.
+    private bool IsRenderingOffscreen =>
+        _tabOwner is { IsBackgroundRendering: true } owner && ReferenceEquals(owner._activeTab, this);
+
+    // Tab: the active tab of a visible browser panel.
+    private bool IsShownInPanel =>
+        _tabOwner is { _panelVisible: true } owner && ReferenceEquals(owner._activeTab, this);
+
+    private void CloseDefaultDownloadDialog()
+    {
+        var webView = _webView;
+        if (webView is not null)
+            InvokeOnLiveController("download dialog close", () =>
+            {
+                if (webView.IsDefaultDownloadDialogOpen)
+                    webView.CloseDefaultDownloadDialog();
+            });
+    }
+
+    // WebView2's permission prompt is also a top-level popup, and a hidden page's pending request prompts as soon
+    // as the page becomes visible, offscreen included. Requests are therefore held until the tab is shown in the
+    // panel; to the page, a held request looks like the pending request of a hidden page.
+    private void OnPermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        if (!IsShownInPanel)
+            (_heldPermissionDeferrals ??= []).Add(e.GetDeferral());
+    }
+
+    private void ReleaseHeldPermissionRequests()
+    {
+        if (_heldPermissionDeferrals is not { } deferrals)
+            return;
+        _heldPermissionDeferrals = null;
+        foreach (var deferral in deferrals)
+            InvokeOnLiveController("permission request release", deferral.Complete);
+    }
+
+    /// <summary>
+    /// Keeps the active tab rendering while the browser panel is hidden, for example when a chat that isn't
+    /// displayed uses its browser tools, until <paramref name="gracePeriod"/> (default
+    /// <see cref="BackgroundRenderingGracePeriod"/>) after the last renewal. The panel state takes precedence.
+    /// Safe to call from any thread. Returns true when the renewal resumed rendering for a hidden tab, which has
+    /// not drawn a frame yet.
+    /// </summary>
+    internal Task<bool> RenewBackgroundRenderingAsync(TimeSpan? gracePeriod = null)
+    {
+        var owner = _tabOwner ?? this;
+        var grace = gracePeriod ?? BackgroundRenderingGracePeriod;
+        if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+            return Task.FromResult(owner.RenewBackgroundRenderingOnUiThread(grace));
+        // Completes asynchronously, so a tool call awaiting the renewal doesn't continue on the UI thread.
+        var renewal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            try { renewal.TrySetResult(owner.RenewBackgroundRenderingOnUiThread(grace)); }
+            catch (Exception ex) { renewal.TrySetException(ex); }
+        });
+        return renewal.Task;
+    }
+
+    private bool RenewBackgroundRenderingOnUiThread(TimeSpan grace)
+    {
+        if (_isDisposed)
+            return false;
+        if (_backgroundRenderingTimer is not { } timer)
+        {
+            timer = _backgroundRenderingTimer = new Avalonia.Threading.DispatcherTimer();
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                if (!_isDisposed && !_panelVisible)
+                    ApplyTabPresentation();
+            };
+        }
+        var wasRendering = timer.IsEnabled;
+        timer.Stop();
+        timer.Interval = grace;
+        timer.Start();
+        if (wasRendering || _panelVisible)
+            return false;
+        ApplyTabPresentation();
+        return _activeTab is not null;
+    }
+
+    // The timer's tick references this service, so a running timer would keep a disposed browser alive.
+    private void StopBackgroundRenderingTimer()
+    {
+        _backgroundRenderingTimer?.Stop();
+        _backgroundRenderingTimer = null;
+    }
+
+    // The last panel size keeps the page layout (and the model's element numbers) stable across chat
+    // switches; a desktop-sized viewport is used when the panel was never laid out at a usable size.
+    private System.Drawing.Size GetBackgroundViewport()
+    {
+        var scale = _tabScale > 0 ? _tabScale : 1;
+        if (_tabBounds.Width >= MinBackgroundViewport.Width * scale && _tabBounds.Height >= MinBackgroundViewport.Height * scale)
+            return _tabBounds.Size;
+        return new System.Drawing.Size(
+            (int)Math.Round(DefaultBackgroundViewport.Width * scale),
+            (int)Math.Round(DefaultBackgroundViewport.Height * scale));
     }
 
     private async Task<BrowserService> CreateTabAsync(bool activate, bool initialize)

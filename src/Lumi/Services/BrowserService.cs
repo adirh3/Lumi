@@ -289,6 +289,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                 webView.NewWindowRequested -= OnNewWindowRequested;
                 webView.DownloadStarting -= OnDownloadStarting;
                 webView.ScriptDialogOpening -= OnScriptDialogOpening;
+                webView.PermissionRequested -= OnPermissionRequested;
             }
         }
         catch (Exception ex) when (IsWebViewInvalidState(ex))
@@ -479,6 +480,7 @@ public sealed partial class BrowserService : IAsyncDisposable
 
             // Track downloads so we can detect click-triggered downloads
             webView.DownloadStarting += OnDownloadStarting;
+            webView.PermissionRequested += OnPermissionRequested;
 
             _initialized = true;
             _tabOwner.ApplyTabPresentation();
@@ -605,6 +607,10 @@ public sealed partial class BrowserService : IAsyncDisposable
 
     private void OnDownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
     {
+        // Only the default dialog is suppressed; the download continues and is tracked below.
+        if (IsRenderingOffscreen)
+            e.Handled = true;
+
         var path = e.ResultFilePath;
         if (string.IsNullOrEmpty(path)) return;
 
@@ -2033,6 +2039,7 @@ public sealed partial class BrowserService : IAsyncDisposable
         _isDisposed = true;
         if (_tabOwner is null)
         {
+            _ = InvokeOnUiThreadAsync(StopBackgroundRenderingTimer);
             BrowserService[] tabs;
             lock (_tabsSync)
             {

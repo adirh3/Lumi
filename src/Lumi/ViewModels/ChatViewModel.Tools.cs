@@ -286,6 +286,23 @@ public partial class ChatViewModel
         const string nativeDownloadHint = "Embedded browser downloads are unsupported on Linux and macOS; use lumi_fetch to read a verified direct URL or curl to save a public file. Shell downloads do not inherit browser login cookies.";
         var isNativeBrowser = !OperatingSystem.IsWindows();
 
+        // A chat that isn't displayed keeps its page rendering during each browser call and for a grace
+        // period after it; hidden pages pause requestAnimationFrame and many web apps stop rendering.
+        static async Task<T> KeepRenderingAsync<T>(BrowserService browser, Func<Task<T>> call, bool letPageRender = true)
+        {
+            // A page that was hidden hasn't drawn a frame yet. Navigation waits for its page on its own.
+            if (await browser.RenewBackgroundRenderingAsync().ConfigureAwait(false) && letPageRender)
+                await Task.Delay(TimeSpan.FromMilliseconds(300)).ConfigureAwait(false);
+            try
+            {
+                return await call().ConfigureAwait(false);
+            }
+            finally
+            {
+                _ = browser.RenewBackgroundRenderingAsync();
+            }
+        }
+
         Task<string> OpenAsync(
             [Description("The full URL to navigate to (e.g. https://mail.google.com)")] string url
 #if WINDOWS
@@ -299,11 +316,11 @@ public partial class ChatViewModel
                 if (CurrentChat?.Id == chatId) HasUsedBrowser = true;
                 BrowserShowRequested?.Invoke(chatId);
             });
-            return svc.OpenAndSnapshotAsync(url
+            return KeepRenderingAsync(svc, () => svc.OpenAndSnapshotAsync(url
 #if WINDOWS
                 , diagnostics
 #endif
-                );
+                ), letPageRender: false);
         }
 
         Task<string> InteractAsync(
@@ -325,18 +342,21 @@ public partial class ChatViewModel
                     BrowserShowRequested?.Invoke(chatId);
                 });
             }
-            return svc.DoAsync(action ?? "", target, value
+            return KeepRenderingAsync(svc, () => svc.DoAsync(action ?? "", target, value
 #if WINDOWS
                 , diagnostics
 #endif
-                );
+                ));
         }
 
 #if WINDOWS
         Task<string> EvaluateAsync(
             [Description("JavaScript code to execute in the page context. Use return for the result; await and returned Promises are supported.")] string script,
             [Description("Maximum JavaScript execution/wait time in milliseconds (100-30000, default 10000).")] int timeoutMs = 10000)
-            => GetOrCreateBrowserService(chatId).EvaluateAsync(script, timeoutMs);
+        {
+            var svc = GetOrCreateBrowserService(chatId);
+            return KeepRenderingAsync(svc, () => svc.EvaluateAsync(script, timeoutMs));
+        }
 
         Func<string, bool, Task<string>> open = OpenAsync;
         Func<string, string?, string?, bool, Task<string>> interact = InteractAsync;
@@ -350,7 +370,10 @@ public partial class ChatViewModel
 
         Task<string> EvaluateAsync(
             [Description("Synchronous JavaScript code to execute in the page context. Use return for the result; await and returned Promises are not supported.")] string script)
-            => GetOrCreateBrowserService(chatId).EvaluateAsync(script);
+        {
+            var svc = GetOrCreateBrowserService(chatId);
+            return KeepRenderingAsync(svc, () => svc.EvaluateAsync(script));
+        }
 
         Func<string, Task<string>> open = OpenAsync;
         Func<string, string?, string?, Task<string>> interact = InteractOnNativeAsync;
@@ -377,18 +400,22 @@ public partial class ChatViewModel
                         if (CurrentChat?.Id == chatId) HasUsedBrowser = true;
                         BrowserShowRequested?.Invoke(chatId);
                     });
-                    return svc.ManageTabsAsync(action, tabId, url);
+                    return KeepRenderingAsync(svc, () => svc.ManageTabsAsync(action, tabId, url), letPageRender: false);
                 },
                 ToolDisplayHelper.BrowserTabsToolName,
                 "Manage browser tabs: list tabs with stable IDs, create a new active tab, switch tabs, or close a tab. Existing browser tools operate on the active tab. Use returned tab IDs, not positions or titles; refresh the page state after switching before using element numbers."),
 
-            BuildBrowserScreenshotTool(tabId => GetOrCreateBrowserService(chatId).CaptureScreenshotAsync(tabId)),
+            BuildBrowserScreenshotTool(tabId =>
+            {
+                var svc = GetOrCreateBrowserService(chatId);
+                return KeepRenderingAsync(svc, () => svc.CaptureScreenshotAsync(tabId));
+            }),
 
             AIFunctionFactory.Create(
                 ([Description("Optional text filter to narrow elements (e.g. 'button', 'download', 'search', 'Export'). Omit to see all.")] string? filter = null) =>
                 {
                     var svc = GetOrCreateBrowserService(chatId);
-                    return svc.LookAsync(filter);
+                    return KeepRenderingAsync(svc, () => svc.LookAsync(filter));
                 },
                 ToolDisplayHelper.BrowserLookToolName,
                 "Returns the active tab's page state: numbered interactive elements and text preview. Use filter to narrow results. For visual layout, canvas content, or icons, use lumi_browser_screenshot."),
@@ -400,7 +427,7 @@ public partial class ChatViewModel
                     int limit = 12) =>
                 {
                     var svc = GetOrCreateBrowserService(chatId);
-                    return svc.FindElementsAsync(query, limit, preferDialog: true);
+                    return KeepRenderingAsync(svc, () => svc.FindElementsAsync(query, limit, preferDialog: true));
                 },
                 ToolDisplayHelper.BrowserFindToolName,
                 "Find and rank interactive elements by query. Matches against text, aria-label, tooltip, title, and href. Returns stable element indices usable with lumi_browser_do."),

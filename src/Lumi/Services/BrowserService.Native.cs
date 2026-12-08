@@ -243,6 +243,13 @@ public sealed class BrowserService : IAsyncDisposable
 
     public void SetParentHwnd(IntPtr hwnd) => _ = hwnd;
 
+    // WebView2-only: the native backends keep their existing behavior for hidden pages.
+    internal Task<bool> RenewBackgroundRenderingAsync(TimeSpan? gracePeriod = null)
+    {
+        _ = gracePeriod;
+        return Task.FromResult(false);
+    }
+
     public void SetControllerVisible(bool visible) =>
         UpdatePresentation(() => _panelVisible = visible);
 
