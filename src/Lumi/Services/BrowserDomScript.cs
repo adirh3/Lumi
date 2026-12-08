@@ -80,12 +80,15 @@ internal static class BrowserDomScript
                 if (el.value) registry.secrets.add(el.value);
             }
         };
-        const redact = text => {
-            let result = String(text ?? '');
-            for (const secret of [...registry.secrets].sort((a,b) => b.length-a.length))
+        const redact = (text, prepare = String) => {
+            let result = prepare(text ?? '');
+            for (const secret of [...registry.secrets].map(prepare).sort((a,b) => b.length-a.length))
                 if (secret) result = result.split(secret).join('[redacted]');
             return result;
         };
+        // Normalizing the text and the secrets alike finds a secret the page splits with line breaks or no-break
+        // spaces whole, in one pass, so a shorter value stored while it was typed cannot break it up first.
+        const safe = text => redact(text, norm);
         const errorText = error => error instanceof AutomationError
             ? redact(error.message) : 'The page action failed; it was not retried.';
         const id = el => {
@@ -108,26 +111,116 @@ internal static class BrowserDomScript
             return elements;
         };
         const label = el => norm([...el.labels || []].map(l => l.innerText || l.textContent).join(' '));
+        // innerText stops at shadow roots, and inside one it skips what a slot shows, so text a component renders
+        // there (GitHub's relative-time writes "1h ago" in its shadow root) would be lost. Elements that host or hold
+        // one are read in flat-tree order, each plain subtree still by innerText; the second value is the same walk's
+        // DOM text, hidden text included. Past 512 nested walks an element is read as a plain one, so a page built
+        // that deep cannot exhaust the stack.
+        // Look and find read each row of a list again after its container, and resolving a target compares each
+        // candidate in up to four passes, so answers are kept: which elements hold a shadow root for the whole call,
+        // their text only while looking, finding or resolving a target, since an action may then change it.
+        const holdsShadow = new Map();
+        const shadowy = node => {
+            if (!holdsShadow.has(node)) {
+                const nodes = [node, ...node.getElementsByTagName('*')];
+                for (const el of nodes) holdsShadow.set(el, holdsShadow.get(el) || !!el.shadowRoot || el instanceof HTMLSlotElement);
+                for (let i = nodes.length - 1; i > 0; i--) if (holdsShadow.get(nodes[i])) holdsShadow.set(nodes[i].parentElement, true);
+            }
+            return holdsShadow.get(node);
+        };
+        let textCache, depth = 0;
+        const plain = node => depth > 512 || !shadowy(node);
+        const rendered = el => {
+            let result = textCache?.get(el);
+            if (result) return result;
+            if (plain(el)) result = [el.innerText ?? '', el.textContent];
+            else {
+                let text = '', dom = '';
+                const walk = (node, live) => {
+                    depth++;
+                    const shown = live && getComputedStyle(node).visibility === 'visible';
+                    const assigned = node instanceof HTMLSlotElement ? node.assignedNodes({flatten:true}) : [];
+                    for (const child of assigned.length ? assigned : (node.shadowRoot || node).childNodes) {
+                        if (child.nodeType === 3) { dom += child.data; if (shown) text += child.data; }
+                        else if (child.nodeType === 1 && child.localName !== 'style' && child.localName !== 'script') {
+                            const display = live ? getComputedStyle(child).display : 'none';
+                            if (display === 'none') { if (!plain(child)) walk(child, false); else dom += child.textContent; continue; }
+                            const gap = child.localName === 'br' || !/^(inline|contents)/.test(display) ? '\n' : '';
+                            const [inner, all] = rendered(child);
+                            text += gap + inner + gap; dom += all;
+                        }
+                    }
+                    depth--;
+                };
+                walk(el, true);
+                result = [text, dom];
+            }
+            textCache?.set(el, result);
+            return result;
+        };
         const searchable = el => [el.tagName, el.type, el.name, el.id, el.placeholder,
             el.getAttribute('aria-label'), el.getAttribute('role'), el.getAttribute('data-tooltip'),
-            el.title, el.href, label(el), el.type === 'password' ? '' : el.textContent].map(norm);
+            el.title, el.href, label(el), ...(el.type === 'password' ? [] : [rendered(el)[0], el.textContent])].map(norm);
+        // A target copied from a description still finds its element: ' … ' stands for the words clip cut.
+        const matchesText = (text, query, exact) => {
+            text = text.toLowerCase();
+            const parts = query.split(' … ');
+            if (parts.length === 1) return exact ? text === query : text.includes(query);
+            let at = 0;
+            for (const part of parts) {
+                const found = text.indexOf(part, at);
+                if (found < 0) return false;
+                at = found + part.length;
+            }
+            return !exact || text.startsWith(parts[0]) && text.endsWith(parts[parts.length - 1]);
+        };
+        // Long text keeps its start and its end, cut at word boundaries and joined by an ellipsis, so the
+        // status, date or price that ends a row stays visible. The result is never longer than max.
+        const clip = (text, max) => {
+            if (text.length <= max) return text;
+            const tail = Math.round((max - 3) * 0.4), head = max - 3 - tail;
+            let end = head, start = text.length - tail;
+            const space = text.lastIndexOf(' ', end);
+            if (space > head * 0.6) end = space;
+            // A start ending with the page's own ' …' would read as the cut and break the copied target.
+            while (end > 1 && text.endsWith(' …', end)) end -= 2;
+            // The kept end starts on a whole word, using the room the start gave up or skipping a fragment.
+            if (text[start - 1] !== ' ') {
+                const before = text.lastIndexOf(' ', start - 1), after = text.indexOf(' ', start);
+                if (before >= 0 && start - 1 - before <= head - end) start = before + 1;
+                else if (after >= 0 && after < start + tail * 0.4) start = after + 1;
+            }
+            return text.slice(0, end) + ' … ' + text.slice(start);
+        };
         const describe = el => {
             const type = el.tagName === 'INPUT' ? 'input[' + el.type + ']' :
                 el.getAttribute('role') || (el.tagName === 'A' ? 'link' : el.tagName.toLowerCase());
             const name = el.name || el.id || el.placeholder || '';
-            const text = el.type === 'password' ? '' : norm(el.textContent);
+            // Rendered text keeps the word breaks that textContent glues together ("Issues26"), leaves hidden
+            // text out and includes what components render in shadow roots. Elements that render none (a
+            // textarea, SVG) keep their DOM text, and so does an element whose DOM text holds a typed password
+            // more often than its rendered text: rendering split, hid or restyled it past redaction.
+            const [view, raw] = rendered(el).map(norm);
+            const text = el.type === 'password' ? '' : clip([...registry.secrets].map(norm).some(secret =>
+                secret && raw.split(secret).length > view.split(secret).length) ? safe(raw) : safe(view) || safe(raw), 100);
             let line = '[' + id(el) + '] ' + type;
-            if (text) line += ' text="' + redact(text).slice(0,80) + '"';
-            if (name) line += ' name="' + redact(name).slice(0,80) + '"';
-            const aria = el.getAttribute('aria-label'), tip = el.getAttribute('data-tooltip') || el.title;
-            if (aria) line += ' aria="' + redact(aria).slice(0,80) + '"';
-            if (label(el)) line += ' label="' + redact(label(el)).slice(0,80) + '"';
-            if (tip) line += ' tooltip="' + redact(tip).slice(0,80) + '"';
+            if (text) line += ' text="' + text + '"';
+            if (name) line += ' name="' + clip(safe(name), 80) + '"';
+            // An attribute that only repeats what the line already shows costs tokens and says nothing new.
+            const shown = [text.toLowerCase()];
+            for (const [key, value] of [['aria', el.getAttribute('aria-label')], ['label', label(el)],
+                ['tooltip', el.getAttribute('data-tooltip') || el.title]]) {
+                const clean = safe(value);
+                if (!clean || shown.some(part => part.includes(clean.toLowerCase()))) continue;
+                const clipped = clip(clean, 80);
+                shown.push(clipped.toLowerCase());
+                line += ' ' + key + '="' + clipped + '"';
+            }
             if (el.href) line += ' -> ' + redact(el.href).slice(0,200);
             if (el.closest(dialogSelector)) line += ' [dialog]';
             return line;
         };
-        const resolve = (query, fieldsOnly = false, forClick = false) => {
+        const resolveTarget = (query, fieldsOnly = false, forClick = false) => {
             query = String(query).trim();
             if (/^#?\d+$/.test(query)) {
                 const key = query.replace(/^#/, '');
@@ -151,17 +244,21 @@ internal static class BrowserDomScript
             if (forClick) {
                 for (const exact of [true, false]) for (const el of candidates) {
                     const text = [el.getAttribute('aria-label'), el.getAttribute('data-tooltip'),
-                        el.title, label(el), el.textContent,
+                        el.title, label(el), rendered(el)[0], el.textContent,
                         ['button','submit','reset'].includes(el.type) ? el.value : ''].map(norm);
-                    if (text.some(s => exact ? s.toLowerCase() === lower : s.toLowerCase().includes(lower)))
+                    if (text.some(s => matchesText(s, lower, exact)))
                         return el;
                 }
             }
             for (const exact of [true, false]) for (const el of candidates) {
-                if (searchable(el).some(s => exact ? s.toLowerCase() === lower : s.toLowerCase().includes(lower)))
+                if (searchable(el).some(s => matchesText(s, lower, exact)))
                     return el;
             }
             throw new AutomationError('No matching visible element found.');
+        };
+        const resolve = (...args) => {
+            textCache = new Map();
+            try { return resolveTarget(...args); } finally { textCache = undefined; }
         };
         const editable = (el, writing = false) => {
             if (!visible(el)) throw new AutomationError('The element is no longer visible.');
@@ -269,9 +366,10 @@ internal static class BrowserDomScript
                 const all = collect(optionSelector);
                 const options = containers.length ? all.filter(el => containers.some(root => root.contains(el))) :
                     all.filter(el => !dropdown.visibleBefore.has(el));
-                const matches = el => [norm(el.textContent), norm(el.getAttribute('data-value'))].map(s => s.toLowerCase());
+                const matches = el => [norm(rendered(el)[0]), norm(el.textContent), norm(el.getAttribute('data-value'))];
                 const lower = value.toLowerCase();
-                const option = options.find(el => matches(el).includes(lower)) || options.find(el => matches(el).some(s => s.includes(lower)));
+                const option = options.find(el => matches(el).some(s => matchesText(s, lower, true))) ||
+                    options.find(el => matches(el).some(s => matchesText(s, lower, false)));
                 if (!option) return pending('Waiting for the requested option.');
                 editable(option);
                 const description = describe(option);
@@ -280,10 +378,11 @@ internal static class BrowserDomScript
                 return ok('Selected ' + description);
             }
             if (operation === 'look' || operation === 'find') {
+                textCache = new Map();
                 const all = collect();
                 let matching;
                 if (operation === 'look') {
-                    matching = all.filter(el => !target || searchable(el).join(' ').toLowerCase().includes(target.toLowerCase())).slice(0,limit);
+                    matching = all.filter(el => !target || matchesText(searchable(el).join(' '), target.toLowerCase(), false)).slice(0,limit);
                 } else {
                     const tokens = norm(target).toLowerCase().split(/\s+/).filter(Boolean);
                     matching = all.map((el, order) => {

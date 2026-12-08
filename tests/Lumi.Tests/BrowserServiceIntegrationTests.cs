@@ -383,6 +383,8 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 output.WriteLine("PASS: coordinated fields validate their final state while invalid fills and lost values block submit.");
                 await VerifyPageLevelFormErrors(browser);
                 output.WriteLine("PASS: visible page-level errors are reported once, hidden errors omitted, and password text redacted.");
+                await VerifyElementDescriptions(browser);
+                output.WriteLine("PASS: element text keeps rendered word breaks, shadow-root text and a long row's end, without hidden text, repeated attributes or split passwords, and copied text resolves.");
                 await VerifyTargetReadinessAndForms(browser);
                 output.WriteLine("PASS: dynamic radio/custom-select/fill/submit batches wait for their targets, disabled/invalid fields stop, and submit runs once.");
                 await VerifyBackgroundJavaScriptAndUploads(browser, root);
@@ -1208,6 +1210,86 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         Assert.DoesNotContain("Hidden server error.", form);
         Assert.DoesNotContain(secret, form);
         await browser.EvaluateAsync("document.getElementById('page-error-fixture').remove()");
+    }
+
+    private async Task VerifyElementDescriptions(BrowserService browser)
+    {
+        await browser.EvaluateAsync("""
+            document.body.insertAdjacentHTML('beforeend', `
+                <section id="describe-fixture">
+                  <div id="describe-row" tabindex="0">Deploy the release candidate to the staging environment and run every smoke test,
+                    queued by octocat <span>Failed after 4m 12s</span></div>
+                  <button id="describe-tab" type="button" style="display:flex;gap:4px"><span>Pull requests</span><span>16</span></button>
+                  <button id="describe-save" type="button">Save draft<span style="display:none">Ctrl+S</span></button>
+                  <a id="describe-link" href="#mishnah" title="Mishnah">Mishnah</a>
+                  <button id="describe-close" type="button" aria-label="Close panel" title="Close panel">×</button>
+                  <button id="describe-source" type="button" title="This page is protected.\nYou can view its source">View source</button>
+                  <button id="describe-settings" type="button"
+                    aria-label="Open the notification, privacy, language and accessibility settings for this account (Alt+S)">⚙</button>
+                  <div id="describe-commit" tabindex="0">Merge pull request #4821 from octocat/fix-login-redirect … Fix the redirect loop after signing in with SSO when the session cookie has expired 3 days ago</div>
+                  <input id="describe-password" type="password" value="correct">
+                  <button id="describe-echo" type="button" style="display:flex;gap:4px"><span>correct&nbsp;horse</span><span>battery staple</span></button>
+                  <button id="describe-split" type="button" title="correct&nbsp;horse battery staple" style="display:flex"><span>correct hor</span><span>se battery staple</span></button>
+                  <div id="describe-shadow" tabindex="0">Fix the redirect loop · jesama opened <relative-date>on Dec 8, 2026</relative-date> <x-badge>2</x-badge></div>
+                  <div id="describe-shadow-secret" tabindex="0"><secret-card></secret-card></div>
+                  <button id="describe-svg" type="button"><svg width="10" height="10"><slot></slot></svg> Export</button>
+                  <div id="describe-deep" tabindex="0">Nested 3000 levels deep</div>
+                  <div id="describe-note" contenteditable="true">Draft note</div>
+                </section>`);
+            document.querySelector('#describe-shadow relative-date').attachShadow({mode:'open'}).textContent = '1h ago';
+            document.querySelector('#describe-shadow x-badge').attachShadow({mode:'open'}).innerHTML = '<b><slot></slot></b> comments';
+            document.querySelector('#describe-shadow-secret secret-card').attachShadow({mode:'open'}).innerHTML =
+                '<span style="display:block">correct horse battery sta</span><span style="display:block">ple</span>';
+            let deep = document.getElementById('describe-deep');
+            for (let i = 0; i < 3000; i++) deep = deep.appendChild(document.createElement('span'));
+            deep.attachShadow({mode:'open'}).textContent = 'with a shadow root';
+            """);
+        // A look while the password is still being typed stores the shorter value as a secret too.
+        await browser.LookAsync("describe-password");
+        await browser.EvaluateAsync("document.getElementById('describe-password').value='correct horse battery staple'");
+        var look = await browser.LookAsync("describe-");
+        output.WriteLine("Element descriptions: " + look);
+        string Line(string name) => look.Split('\n').Single(line => line.Contains("name=\"" + name + "\"", StringComparison.Ordinal));
+
+        // A long row keeps its start and the status that ends it, and shows where it was cut.
+        Assert.Contains("text=\"Deploy the release candidate to the staging environment … queued by octocat Failed after 4m 12s\"",
+            Line("describe-row"));
+        // Rendered text separates blocks that textContent glues together and leaves hidden text out.
+        Assert.Contains("text=\"Pull requests 16\"", Line("describe-tab"));
+        Assert.Contains("text=\"Save draft\"", Line("describe-save"));
+        // An attribute that repeats what the line already shows is left out; a multi-line one stays on its line.
+        Assert.DoesNotContain("tooltip=", Line("describe-link"));
+        Assert.Contains("aria=\"Close panel\"", Line("describe-close"));
+        Assert.DoesNotContain("tooltip=", Line("describe-close"));
+        Assert.Contains("tooltip=\"This page is protected. You can view its source\"", Line("describe-source"));
+        Assert.Matches("aria=\"Open the notification, privacy,[^\"]* … [^\"]*account \\(Alt\\+S\\)\"", Line("describe-settings"));
+        // A typed password stays redacted when the page splits it with no-break spaces, blocks or line breaks, also in a
+        // shadow root, and the shorter value stored while it was typed does not break it up before it is found.
+        foreach (var name in new[] { "describe-echo", "describe-split", "describe-shadow-secret" })
+        {
+            Assert.Contains("text=\"[redacted]\"", Line(name));
+            Assert.DoesNotContain("horse", Line(name));
+        }
+        // Text a component renders in its shadow root or through a slot is part of the element's text.
+        Assert.Contains("text=\"Fix the redirect loop · jesama opened 1h ago 2 comments\"", Line("describe-shadow"));
+        // A slot element inside SVG is no slot, and an element nested thousands of levels deep is still described.
+        Assert.Contains("text=\"Export\"", Line("describe-svg"));
+        Assert.Contains("text=\"Nested 3000 levels deep", Line("describe-deep"));
+        // The kept start never ends with the page's own " … ", so the cut stays unambiguous.
+        const string commit = "Merge pull request #4821 from octocat/fix-login-redirect … the session cookie has expired 3 days ago";
+        Assert.Contains("text=\"" + commit + "\"", Line("describe-commit"));
+        // A target copied from a description resolves to the element it describes.
+        Assert.Contains("name=\"describe-row\"", await browser.DoAsync("wait",
+            "Deploy the release candidate to the staging environment … queued by octocat Failed after 4m 12s", "3000"));
+        Assert.Contains("name=\"describe-tab\"", await browser.DoAsync("wait", "Pull requests 16", "3000"));
+        Assert.Contains("name=\"describe-commit\"", await browser.DoAsync("wait", commit, "3000"));
+        Assert.Contains("name=\"describe-shadow\"", await browser.DoAsync("wait", "jesama opened 1h ago", "3000"));
+        // Typing describes the text the field holds afterwards, not the text read while finding it. The snapshot
+        // that follows reads the page again, so only the action's own line shows which text it described.
+        var typed = (await browser.DoAsync("type", "describe-note", "Final note")).Split('\n')
+            .Single(line => line.StartsWith("Typed into ", StringComparison.Ordinal));
+        Assert.Contains("text=\"Final note\"", typed);
+        await browser.EvaluateAsync("document.getElementById('describe-fixture').remove()");
     }
 
     private async Task VerifyBackgroundJavaScriptAndUploads(BrowserService browser, string root)
