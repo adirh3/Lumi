@@ -1969,6 +1969,29 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(MessageSteerState.Failed, Assert.Single(host.ViewModel.Messages).SteerState);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopSession_DetachedShellCopilotWillNotCancel_StillStopsAndKeepsQueuedMessage(bool pause)
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc { ReportsDetachedShells = true, RejectTaskCancellation = true };
+        rpc.RunningShells.Add("dev-server");
+        host.AttachSession(rpc);
+        host.MarkTurnEndedWithBackgroundWorkPending();
+        host.QueuePrompt("send me after the stop");
+
+        var error = pause
+            ? await host.ViewModel.TrySetChatPausedAsync(host.Chat, true)
+            : await host.StopGenerationAsync();
+
+        Assert.Null(error);
+        Assert.Equal(pause, host.Chat.IsPaused);
+        Assert.False(host.Runtime.HasPendingBackgroundWork);
+        Assert.Contains("dev-server", rpc.RunningShells);
+        Assert.Equal(MessageSteerState.Queued, Assert.Single(host.ViewModel.Messages).SteerState);
+    }
+
     [Fact]
     public async Task SendNow_BackgroundOnlyAbortWithoutIdle_ReleasesTheChat()
     {

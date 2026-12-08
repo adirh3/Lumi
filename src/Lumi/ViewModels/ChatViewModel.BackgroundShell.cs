@@ -180,7 +180,7 @@ public partial class ChatViewModel
             {
                 // A task can finish between listing it and cancellation.
                 var remaining = await CopilotSessionTasks.ListAsync(session);
-                if (remaining.Any(task => GetRunningTaskId(task) == id))
+                if (remaining.Any(task => GetRunningTaskId(task) == id && !IsDetachedShell(task)))
                     throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_BackgroundStopFailed), id));
             }
         }
@@ -188,7 +188,8 @@ public partial class ChatViewModel
         if (confirmStopped)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while ((await CopilotSessionTasks.ListAsync(session, timeout.Token)).Any(task => GetRunningTaskId(task) is not null))
+            while ((await CopilotSessionTasks.ListAsync(session, timeout.Token))
+                   .Any(task => GetRunningTaskId(task) is not null && !IsDetachedShell(task)))
                 await Task.Delay(100, timeout.Token);
         }
 
@@ -199,6 +200,11 @@ public partial class ChatViewModel
             TaskInfoClient client when client.Status == TaskClientStatus.Running => client.Id,
             _ => null
         };
+
+        // Once Copilot has aborted a running turn, it refuses to cancel a detached shell. That process is
+        // independent of the session by design, so it keeps running instead of failing the stop.
+        static bool IsDetachedShell(TaskInfo task)
+            => task is TaskInfoShell shell && shell.AttachmentMode == TaskShellInfoAttachmentMode.Detached;
     }
 
     private static readonly TimeSpan BackgroundShellPollInterval = TimeSpan.FromMilliseconds(1500);
