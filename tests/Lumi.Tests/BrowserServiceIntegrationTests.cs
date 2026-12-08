@@ -604,6 +604,150 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         }
     }
 
+    private const string LateButtonPage =
+        """<button id="late" onclick="window.clicks++">Late</button><script>Object.assign(window, { clicks: 0, late: 0 });</script>""";
+
+    [SkippableFact]
+    public Task ReadinessReportedAfterTheTargetDeadlineDoesNotStartTheAction() => RunOnIsolatedPageAsync(
+        LateButtonPage, async (browser, view) =>
+        {
+            // The first probe sees the button disabled after 2.3 s. The second, sent before the 2.5 s target deadline,
+            // sees it enabled at 2.57 s: inside the reply grace, but too late to start the click. A probe that finds
+            // the button enabled reads disabled twice; later reads are plain.
+            var click = await RetryUntilTheLatePollIsReachedAsync(browser, LateButtonPage, async () =>
+            {
+                await view.ExecuteScriptAsync("""
+                    {
+                        let reads = 0, first = 0;
+                        Object.defineProperty(document.getElementById('late'), 'disabled', { get() {
+                            if (reads > 1) return false;
+                            if (reads++ === 0) {
+                                first = performance.now();
+                                while (performance.now() < first + 2300);
+                                return true;
+                            }
+                            window.late++;
+                            while (performance.now() < first + 2570);
+                            return false;
+                        } });
+                    }
+                    """);
+                var click = await browser.DoAsync("click", "#late");
+                Assert.True(await browser.EvaluateAsync("return window.clicks;") == "0", click);
+                return click;
+            }, reached: async _ => await browser.EvaluateAsync("return window.late;") != "0");
+            Assert.DoesNotContain("did not reply", click);
+            Assert.Contains("Timeout waiting for a visible, enabled target; no action was executed.", click);
+            Assert.Contains("Page:", click);
+        });
+
+    [SkippableFact]
+    public Task AWaitThatOnlySeesLateReadinessStopsTheBatch() => RunOnIsolatedPageAsync(
+        """<p id="ready">Ready</p><button id="submit" onclick="window.clicks++">Submit</button><script>window.clicks = 0;</script>""",
+        async (browser, view) =>
+        {
+            // The page runs a 100 ms script, so a 10 ms wait for an element that is already there only hears back
+            // after its deadline. That late answer must not let the batch go on to submit.
+            const string busy = "{ const end = performance.now() + 100; while (performance.now() < end); }";
+            var running = view.ExecuteScriptAsync(busy);
+            var steps = await browser.DoAsync("steps", value: """
+                [{"action":"wait","target":"#ready","value":"10"},{"action":"click","target":"#submit"}]
+                """);
+            await running;
+            Assert.DoesNotContain("did not reply", steps);
+            Assert.Contains("step 1 failed: Timeout waiting for a visible, enabled target.", steps);
+            Assert.Contains("Unexecuted steps: 2 (click)", steps);
+            Assert.Contains("Page:", steps);
+            Assert.Equal("0", await browser.EvaluateAsync("return window.clicks;"));
+
+            running = view.ExecuteScriptAsync(busy);
+            var wait = await browser.DoAsync("wait", "#ready", "10");
+            await running;
+            Assert.DoesNotContain("did not reply", wait);
+            Assert.Contains("Timeout waiting for a visible, enabled target.", wait);
+            Assert.Contains("Page:", wait);
+        });
+
+    [SkippableFact]
+    public Task AnOptionPollAnsweredAfterItsDeadlineGetsNoGraceAndStopsTheBatch() => RunOnIsolatedPageAsync(
+        DropdownPage, async (browser, view) =>
+        {
+            // The first option poll takes 2.3 s and finds no option. The second, sent before the 2.5 s option deadline,
+            // adds and picks the option at 2.59 s. Picking clicks, so that poll gets only the time left before the
+            // deadline, not the 250 ms read-only grace: its outcome is unknown and the batch stops without a retry.
+            // The second poll's hook counts in window.late. The page snapshot after an option timeout runs it too, so
+            // a run that timed out before sending that poll is retried rather than counted.
+            var steps = await RetryUntilTheLatePollIsReachedAsync(browser, DropdownPage, async () =>
+            {
+                await view.ExecuteScriptAsync("""
+                    window.polls = [
+                        () => { window.first = performance.now(); while (performance.now() < window.first + 2300); },
+                        () => { window.late++; while (performance.now() < window.first + 2590); addOption(); }];
+                    """);
+                var steps = await browser.DoAsync("steps", value: """
+                    [{"action":"select","target":"#open","value":"Beta"},{"action":"click","target":"#next"}]
+                    """);
+                Assert.True(await browser.EvaluateAsync("return window.next;") == "0", steps);
+                Assert.DoesNotContain("Completed 2 of 2 steps", steps);
+                return steps;
+            }, reached: async steps => !steps.Contains("did not appear before timeout") &&
+                await browser.EvaluateAsync("return window.late;") != "0");
+            var budget = Regex.Match(steps, @"did not reply within (\d+) ms");
+            Assert.True(budget.Success, steps);
+            Assert.InRange(int.Parse(budget.Groups[1].Value), 1, 249);
+            Assert.Contains("outcome is unknown", steps);
+            Assert.Contains("Unexecuted steps: 2 (click)", steps);
+            Assert.DoesNotContain("Page:", steps);
+            Assert.True(await browser.EvaluateAsync("return window.picked;") == "1", steps);
+        });
+
+    [SkippableFact]
+    public Task AnOptionPollQueuedPastItsDeadlineIsNotSent() => RunOnIsolatedPageAsync(
+        DropdownPage, async (browser, view) =>
+        {
+            Assert.Equal("function", await browser.EvaluateAsync("return typeof chrome.webview?.postMessage;"));
+            // The first option poll takes 2.3 s and finds no option. 20 ms after it returns, the page asks the test to
+            // hold Lumi's UI thread until the batch ends, for at most 250 ms. The delay lets Lumi take that poll's reply
+            // first, since WebView2 can deliver the message ahead of it. The hold still starts about 80 ms before the
+            // second poll is queued, and its cap ends at least 70 ms after the 2.5 s option deadline. Picking clicks,
+            // so that poll must be dropped rather than sent late. With a 250 ms reply grace it was sent when the hold
+            // ended, about 80 ms before that grace ran out. The page snapshot after an option timeout runs the second
+            // poll's hook too, so window.late is checked only once that poll was reached.
+            Task<string>? batch = null;
+            view.WebMessageReceived += (_, message) =>
+            {
+                if (message.TryGetWebMessageAsString() != "hold") return;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    var held = Stopwatch.StartNew();
+                    while (!batch!.IsCompleted && held.ElapsedMilliseconds < 250) Thread.SpinWait(20);
+                });
+            };
+            var steps = await RetryUntilTheLatePollIsReachedAsync(browser, DropdownPage, async () =>
+            {
+                await view.ExecuteScriptAsync("""
+                    window.polls = [
+                        () => {
+                            const end = performance.now() + 2300;
+                            while (performance.now() < end);
+                            setTimeout(() => chrome.webview.postMessage('hold'), 20);
+                        },
+                        () => { window.late++; addOption(); }];
+                    """);
+                batch = Task.Run(() => browser.DoAsync("steps", value: """
+                    [{"action":"select","target":"#open","value":"Beta"},{"action":"click","target":"#next"}]
+                    """));
+                var steps = await batch;
+                foreach (var counter in new[] { "picked", "next" })
+                    Assert.True(await browser.EvaluateAsync($"return window.{counter};") == "0", $"window.{counter}: {steps}");
+                return steps;
+            }, reached: steps => Task.FromResult(!steps.Contains("did not appear before timeout")));
+            Assert.Contains("No page command was sent", steps);
+            Assert.Contains("Unexecuted steps: 2 (click)", steps);
+            Assert.DoesNotContain("Page:", steps);
+            Assert.True(await browser.EvaluateAsync("return window.late;") == "0", steps);
+        });
+
     [SkippableFact]
     public async Task TextCutInsideAnEmojiDoesNotHangBrowserCalls()
     {
@@ -686,6 +830,86 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
 
         try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private const string DropdownPage = """
+        <button id="open" aria-haspopup="listbox" aria-controls="list" onclick="window.opened = true">Choose</button>
+        <ul id="list" role="listbox"></ul>
+        <button id="next" onclick="window.next++">Next</button>
+        <script>
+            Object.assign(window, { opened: false, picked: 0, next: 0, late: 0, polls: [] });
+            window.addOption = () => {
+                const option = document.createElement('li');
+                option.setAttribute('role', 'option');
+                option.textContent = 'Beta';
+                option.onclick = () => window.picked++;
+                document.getElementById('list').append(option);
+            };
+            {
+                // Once the dropdown is open, each option poll reads the opener's isConnected once and runs the next hook.
+                const connected = Object.getOwnPropertyDescriptor(Node.prototype, 'isConnected').get;
+                Object.defineProperty(document.getElementById('open'), 'isConnected',
+                    { get() { if (window.opened) window.polls.shift()?.(); return connected.call(this); } });
+            }
+        </script>
+        """;
+
+    // Opens html in a new real WebView2 browser with its own profile, then runs test against that page.
+    private async Task RunOnIsolatedPageAsync(string html, Func<BrowserService, CoreWebView2, Task> test)
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException) { Skip.If(true, "WebView2 runtime is not installed."); }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        try
+        {
+            await session.RunAsync(async () =>
+            {
+                var window = new Window { Title = "Lumi isolated late reply test", Width = 800, Height = 600 };
+                window.Show();
+                try
+                {
+                    await using var browser = new BrowserService(root);
+                    browser.SetBounds(0, 0, 780, 560);
+                    browser.SetControllerVisible(true);
+                    await browser.InitializeAsync(window.TryGetPlatformHandle()!.Handle);
+                    await OpenPageAsync(browser, html);
+                    await test(browser, browser.WebView!);
+                }
+                finally { window.Close(); }
+            }, timeout.Token);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task OpenPageAsync(BrowserService browser, string html) =>
+        Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
+            "data:text/html;charset=utf-8," + Uri.EscapeDataString(html)));
+
+    // These tests need their last poll queued in the ~80 ms left before a 2.5 s deadline once a 2.3 s poll and the
+    // 100 ms pause between polls have passed. A slow run can miss that and then proves nothing, so only then reload
+    // the page and try again, up to three attempts. Each attempt checks for side effects first, so a retry can't hide
+    // one.
+    private async Task<string> RetryUntilTheLatePollIsReachedAsync(BrowserService browser, string html,
+        Func<Task<string>> attempt, Func<string, Task<bool>> reached)
+    {
+        for (var i = 1; ; i++)
+        {
+            var result = await attempt();
+            if (await reached(result))
+            {
+                output.WriteLine($"The late poll was reached on attempt {i}.");
+                return result;
+            }
+            if (i == 3) Assert.Fail("The late poll was not reached in 3 attempts:\n" + result);
+            output.WriteLine($"Attempt {i} ended before the late poll; reloading the page:\n{result}");
+            await OpenPageAsync(browser, html);
+        }
     }
 
     private async Task VerifyHardwareWebView(BrowserService browser, string phase)
