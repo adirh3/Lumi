@@ -978,6 +978,29 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     });
 
     [SkippableFact]
+    public Task ScrollMovesTheBodyOfAModalOverAPageThatScrolls() => WithIsolatedBrowserAsync("Lumi isolated modal body test", async browser =>
+    {
+        // The page behind can scroll and is more than twice the size of the body of the modal, yet like a mouse wheel at the
+        // center, scrolling moves that body: in a <dialog> opened with showModal(), then in a box on a fixed backdrop.
+        var terms = string.Concat(Enumerable.Range(1, 30).Select(i => $"<p style=\"height:40px;margin:0\">Term {i}</p>"));
+        var body = "<div id=terms style=\"height:200px;overflow:auto\">" + terms + "</div><button>Accept</button>";
+        foreach (var modal in new[]
+        {
+            "<dialog id=modal style=\"width:400px\">" + body + "</dialog><script>modal.showModal()</script>",
+            "<div style=\"position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.4)\">" +
+                "<div style=\"width:400px;background:#fff\">" + body + "</div></div>",
+        })
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
+                "Page text <button>Behind</button></div>" + modal + "</body></html>");
+            var scrolled = await browser.DoAsync("scroll", "down", "300");
+            output.WriteLine(scrolled);
+            Assert.Contains("Scrolled down 300 px in the panel div#terms;", scrolled);
+            Assert.Equal("300 0", await EvaluateString(browser, "Math.round(terms.scrollTop) + ' ' + Math.round(scrollY)"));
+        }
+    });
+
+    [SkippableFact]
     public Task ScrolledPreviewReadsEveryColumnOnScreen() => WithIsolatedBrowserAsync("Lumi isolated columns test", async browser =>
     {
         // The paragraphs are in a wrapper inside the two columns, so in the document the top of the second column comes

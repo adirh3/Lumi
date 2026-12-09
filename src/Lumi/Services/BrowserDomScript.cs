@@ -359,10 +359,14 @@ internal static class BrowserDomScript
             }
             return width * height * hits / 5;
         };
-        // Innermost substantial scroller under the center first, then outward, then smaller ones under it.
+        // Innermost substantial scroller under the center first, then outward, then smaller ones under it. When the center is
+        // in a box fixed to the view, such as a modal dialog, which is in front of the page and of any panel behind it, what is
+        // substantial is weighed among the panels in that box alone, as the wheel scrolls them before the page.
         const scrollTargets = () => {
-            const areas = new Map();
-            for (const el of centerChain()) if (isScroller(el)) areas.set(el, area(clipIn(el)));
+            const areas = new Map(), chain = centerChain(), outer = chain[chain.length - 1];
+            for (const el of chain) if (isScroller(el)) areas.set(el, area(clipIn(el)));
+            const box = outer && getComputedStyle(outer).position === 'fixed' ? outer : null;
+            const inBox = el => { for (let node = el; node; node = flatParent(node)) if (node === box) return true; return false; };
             if (page && viewportScrolls() && page.scrollHeight - page.clientHeight > 1) areas.set(page, area(view));
             // The center can sit on an overlay or a gap; then fall back to the largest panel that can be seen and reached.
             if (Math.max(0, ...areas.values()) < area(view) / 4) {
@@ -377,7 +381,8 @@ internal static class BrowserDomScript
             }
             // A panel that is clipped out of view is left alone, so either something on screen moves or nothing does.
             const candidates = [...areas.keys()].filter(el => areas.get(el) > 0);
-            const largest = Math.max(0, ...candidates.map(el => areas.get(el)));
+            const front = box ? candidates.filter(inBox) : [];
+            const largest = Math.max(0, ...(front.length ? front : candidates).map(el => areas.get(el)));
             const first = Math.max(0, candidates.findIndex(el => areas.get(el) >= largest / 2));
             return candidates.slice(first).concat(candidates.slice(0, first).reverse());
         };
