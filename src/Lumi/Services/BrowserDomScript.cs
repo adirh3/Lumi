@@ -197,20 +197,27 @@ internal static class BrowserDomScript
             const memo = readers.map(() => new Map());
             const texts = (el, i) => {
                 let result = memo[i].get(el);
-                if (!result) memo[i].set(el, result = readers[i](el).map(s => [s.toLowerCase(), s]));
+                if (!result) memo[i].set(el, result = readers[i](el).map(s => s.toLowerCase()));
                 return result;
             };
             for (let i = 0; i < readers.length; i++) for (const exact of [true, false]) {
-                const found = candidates.find(el => texts(el, i).some(([s]) => exact ? s === query : s.includes(query)));
+                const found = candidates.find(el => texts(el, i).some(s => exact ? s === query : s.includes(query)));
                 if (found) return found;
             }
             if (!query.includes(' … ')) return null;
-            // Clip keeps text of up to 80 characters whole, so ' … ' stands for cut words only in a longer text, as
-            // written or as shown, where [redacted] can lengthen a short typed password. Waiting for a label the page
-            // writes with ' … ' then does not settle on a longer one that renders first.
-            const long = text => text.length > 80 || safe(text).length > 80;
+            // ' … ' then stands for the words clip cut from a value an element's line shows, so that value has to be
+            // the target or hold it. Sharing the words around ' … ' is not enough: a longer label that starts and ends
+            // with them shows other words, and a wait for a label the page writes with ' … ' would settle on it. A line
+            // is read only for an element whose texts hold the target's words in order, so a wait that finds none
+            // redacts nothing.
+            const lines = new Map();
+            const shows = (el, exact) => {
+                let values = lines.get(el);
+                if (!values) lines.set(el, values = shownValues(el).map(([, value]) => value.toLowerCase()));
+                return values.some(value => exact ? value === query : value.includes(query));
+            };
             for (let i = 0; i < readers.length; i++) for (const exact of [true, false]) {
-                const found = candidates.filter(el => texts(el, i).some(([s, text]) => matchesText(s, query, exact) && long(text)));
+                const found = candidates.filter(el => texts(el, i).some(s => matchesText(s, query, exact)) && shows(el, exact));
                 if (!found.length) continue;
                 const inside = new Set();
                 for (const el of found) for (let up = el.parentElement; up && !inside.has(up); up = up.parentElement) inside.add(up);
@@ -222,7 +229,9 @@ internal static class BrowserDomScript
             return null;
         };
         // The look filter follows the same order: when elements show the filter as written, only they are listed, so
-        // a label the page writes with ' … ' doesn't bring in longer ones; otherwise ' … ' stands for cut words.
+        // a label the page writes with ' … ' doesn't bring in longer ones; otherwise ' … ' stands for cut words. A
+        // filter only narrows a list, so it keeps every element whose texts hold those words in order, where an
+        // action needs its line to show the target.
         const withText = (elements, filter) => {
             if (!filter) return elements;
             const query = filter.toLowerCase(), texts = elements.map(el => searchable(el).join(' ').toLowerCase());
@@ -250,10 +259,9 @@ internal static class BrowserDomScript
             }
             return text.slice(0, end) + ' … ' + text.slice(start);
         };
-        const describe = el => {
-            const type = el.tagName === 'INPUT' ? 'input[' + el.type + ']' :
-                el.getAttribute('role') || (el.tagName === 'A' ? 'link' : el.tagName.toLowerCase());
-            const name = el.name || el.id || el.placeholder || '';
+        // An element's line shows its text, its name and the attributes that add to them, each cut by clip. A copied
+        // target is compared with these values, so the line and the target read them from here.
+        const shownValues = el => {
             // Rendered text keeps the word breaks that textContent glues together ("Issues26"), leaves hidden
             // text out and includes what components render in shadow roots. Elements that render none (a
             // textarea, SVG) keep their DOM text, and so does an element whose DOM text holds a typed password
@@ -261,9 +269,9 @@ internal static class BrowserDomScript
             const [view, raw] = rendered(el).map(norm);
             const text = el.type === 'password' ? '' : clip([...secrets()].map(norm).some(secret =>
                 secret && raw.split(secret).length > view.split(secret).length) ? safe(raw) : safe(view) || safe(raw), 100);
-            let line = '[' + id(el) + '] ' + type;
-            if (text) line += ' text="' + text + '"';
-            if (name) line += ' name="' + clip(safe(name), 80) + '"';
+            const name = el.name || el.id || el.placeholder, values = [];
+            if (text) values.push(['text', text]);
+            if (name) values.push(['name', clip(safe(name), 80)]);
             // An attribute that only repeats what the line already shows costs tokens and says nothing new.
             const shown = [text.toLowerCase()];
             for (const [key, value] of [['aria', el.getAttribute('aria-label')], ['label', label(el)],
@@ -272,8 +280,15 @@ internal static class BrowserDomScript
                 if (!clean || shown.some(part => part.includes(clean.toLowerCase()))) continue;
                 const clipped = clip(clean, 80);
                 shown.push(clipped.toLowerCase());
-                line += ' ' + key + '="' + clipped + '"';
+                values.push([key, clipped]);
             }
+            return values;
+        };
+        const describe = el => {
+            const type = el.tagName === 'INPUT' ? 'input[' + el.type + ']' :
+                el.getAttribute('role') || (el.tagName === 'A' ? 'link' : el.tagName.toLowerCase());
+            let line = '[' + id(el) + '] ' + type;
+            for (const [key, value] of shownValues(el)) line += ' ' + key + '="' + value + '"';
             if (el.href) line += ' -> ' + redact(el.href).slice(0,200);
             if (el.closest(dialogSelector)) line += ' [dialog]';
             return line;

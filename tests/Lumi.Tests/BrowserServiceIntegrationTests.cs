@@ -1341,9 +1341,11 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         await browser.EvaluateAsync("""
             const twin = n => 'Pay the Contoso invoice for the consulting work delivered in November, reference INV-2026-' + n +
                 ', before the end of this month';
+            const longer = "Download last quarter's preliminary export with all regional breakdowns and supporting details for the financial report";
             document.body.insertAdjacentHTML('beforeend', `
                 <section id="shortened-fixture">
                   <button id="shortened-old" type="button">Download … old draft … report</button>
+                  <button id="shortened-long" type="button">${longer}</button>
                   <button id="shortened-literal" type="button" hidden>Download … report</button>
                   <button id="shortened-twin-a" type="button">${twin(114)}</button>
                   <button id="shortened-twin-b" type="button">${twin(115)}</button>
@@ -1352,7 +1354,8 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                   <button id="shortened-trigger" type="button" role="combobox" aria-controls="shortened-options">Report format</button>
                   <div id="shortened-options" hidden>
                     <div role="option" data-value="old">Download … old draft … report</div>
-                    <div role="option" data-value="new">Download … report</div>
+                    <div role="option" data-value="long">${longer}</div>
+                    <div id="shortened-option-new" role="option" data-value="new">Download … report</div>
                     <div id="shortened-option-a" role="option" data-value="a">${twin(114)}</div>
                     <div id="shortened-option-b" role="option" data-value="b">${twin(115)}</div>
                   </div>
@@ -1365,26 +1368,43 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             document.getElementById('shortened-trigger').onclick = () => options.hidden = false;
             for (const option of options.children)
                 option.onclick = () => { window.shortenedChoice = option.dataset.value; options.hidden = true; };
-            // The label written with " … " shows up after a longer one with the same words around its own " … ".
-            setTimeout(() => document.getElementById('shortened-literal').hidden = false, 1000);
+            // A label written with " … " shows up a second after longer ones with the same words around its " … ".
+            window.shortenedLater = id => {
+                const label = document.getElementById(id);
+                label.hidden = true;
+                setTimeout(() => label.hidden = false, 1000);
+            };
             """);
         Task<string> Log() => EvaluateString(browser, "window.shortenedLog");
+        Task Later(string id) => browser.EvaluateAsync($"shortenedLater('{id}')");
         static string Line(string look, string name) =>
             look.Split('\n').Single(line => line.Contains("name=\"" + name + "\"", StringComparison.Ordinal));
         static string Text(string line) => Regex.Match(line, "text=\"([^\"]*)\"").Groups[1].Value;
 
-        // A target the page itself writes with " … " is matched as written before " … " stands for cut words, so a
-        // longer label with more words around its own " … " is not taken for it, on the page or in a dropdown, nor
-        // while the label has yet to show up, as a text short enough to be shown whole was never cut.
+        // A target the page itself writes with " … " is matched as written before " … " stands for cut words, and
+        // then only in a line that shows the target. So while the label has yet to show up, a wait, a click or a
+        // dropdown takes neither a label with more words around its own " … " nor a longer one that starts and ends
+        // with the same words, as neither line shows "Download … report".
+        await Later("shortened-literal");
         Assert.Contains("name=\"shortened-literal\"", await WaitFor(browser, "Download … report"));
+        await Later("shortened-literal");
         Assert.DoesNotContain("Error:", await browser.DoAsync("click", "Download … report"));
         Assert.Equal("shortened-literal ", await Log());
+        await Later("shortened-option-new");
         Assert.DoesNotContain("Error:", await browser.DoAsync("select", "#shortened-trigger", "Download … report"));
         Assert.Equal("new", await EvaluateString(browser, "window.shortenedChoice"));
-        // The look filter takes the label as written too, so it lists it without the longer one.
+        // The look filter takes the label as written too, so it lists it without the longer ones.
         var written = await browser.LookAsync("Download … report");
         Assert.Contains("name=\"shortened-literal\"", written);
         Assert.DoesNotContain("name=\"shortened-old\"", written);
+        Assert.DoesNotContain("name=\"shortened-long\"", written);
+        // Copied back as look shows it, the longer label's text still finds it, on the page and in the dropdown.
+        var longer = Text(Line(await browser.LookAsync("shortened-long"), "shortened-long"));
+        Assert.Equal("Download last quarter's preliminary export with all … supporting details for the financial report", longer);
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", longer));
+        Assert.Equal("shortened-literal shortened-long ", await Log());
+        Assert.DoesNotContain("Error:", await browser.DoAsync("select", "#shortened-trigger", longer));
+        Assert.Equal("long", await EvaluateString(browser, "window.shortenedChoice"));
 
         // Labels that differ only in the words a cut removed show the same text. Copied back, it acts on neither and
         // gives both numbers, also when waiting, as waiting cannot tell which one was meant.
@@ -1406,16 +1426,16 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             Assert.StartsWith("Error: More than one element shows this shortened text", error);
             Assert.Contains("[" + Reference(look, "name=\"shortened-twin-a\"") + "], [" + second + "]", error);
         }
-        Assert.Equal("shortened-literal ", await Log());
+        Assert.Equal("shortened-literal shortened-long ", await Log());
         Assert.DoesNotContain("Error:", await browser.DoAsync("click", second));
-        Assert.Equal("shortened-literal shortened-twin-b ", await Log());
+        Assert.Equal("shortened-literal shortened-long shortened-twin-b ", await Log());
 
         // A row that shows the text only through the button inside it is no second element.
         var row = Text(Line(look, "shortened-row-button"));
         Assert.Contains(" … ", row);
         Assert.Equal(row, Text(Line(look, "shortened-row")));
         Assert.DoesNotContain("Error:", await browser.DoAsync("click", row));
-        Assert.Equal("shortened-literal shortened-twin-b shortened-row-button ", await Log());
+        Assert.Equal("shortened-literal shortened-long shortened-twin-b shortened-row-button ", await Log());
 
         // [redacted] lengthens a short typed password, so a label of 80 characters that shows one is cut as well, and
         // the shortened text copied back still finds it.
@@ -1424,7 +1444,7 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         var secret = Regex.Match(Line(await browser.LookAsync("shortened-secret"), "shortened-secret"), "aria=\"([^\"]*)\"");
         Assert.Equal("Copy the recovery code saved for this phone … then store it somewhere safe.", secret.Groups[1].Value);
         Assert.DoesNotContain("Error:", await browser.DoAsync("click", secret.Groups[1].Value));
-        Assert.Equal("shortened-literal shortened-twin-b shortened-row-button shortened-secret ", await Log());
+        Assert.Equal("shortened-literal shortened-long shortened-twin-b shortened-row-button shortened-secret ", await Log());
 
         // Options sharing a shortened text are not selected either, and the list stays open on the numbers given.
         var select = (await browser.DoAsync("select", "#shortened-trigger", copied)).Split('\n')[1];
@@ -1432,7 +1452,7 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         var open = await browser.LookAsync("shortened-option");
         var optionB = Reference(open, "name=\"shortened-option-b\"");
         Assert.Contains("[" + Reference(open, "name=\"shortened-option-a\"") + "], [" + optionB + "]", select);
-        Assert.Equal("new", await EvaluateString(browser, "window.shortenedChoice"));
+        Assert.Equal("long", await EvaluateString(browser, "window.shortenedChoice"));
         Assert.DoesNotContain("Error:", await browser.DoAsync("click", optionB));
         Assert.Equal("b", await EvaluateString(browser, "window.shortenedChoice"));
         await browser.EvaluateAsync("document.getElementById('shortened-fixture').remove()");
