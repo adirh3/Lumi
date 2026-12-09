@@ -2593,6 +2593,112 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
+    public async Task EditingMessage_WhenResendHitsSessionNotFoundAfterSwitchingChats_DoesNotInvalidateOrSendToSecondChat()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+
+            var firstSendGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var eventsReplyA = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            eventsReplyA.SetResult(new
+            {
+                events = new object[]
+                {
+                    new
+                    {
+                        id = Guid.NewGuid().ToString(),
+                        type = "user.message",
+                        timestamp = DateTimeOffset.UtcNow,
+                        data = new { content = "Chat A original" }
+                    }
+                }
+            });
+
+            using var host = DeferredSendHost.Create();
+            var originalA = new ChatMessage { Role = "user", Content = "Chat A original" };
+            host.Chat.Messages.Add(originalA);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(originalA));
+
+            using var rpcA = new AbortRpc { EventsReply = eventsReplyA, FirstSendReply = firstSendGate.Task };
+            host.AttachSession(rpcA);
+            var sessionProviderSignatures = (Dictionary<Guid, string?>)typeof(ChatViewModel)
+                .GetField("_sessionProviderSignatures", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            sessionProviderSignatures[host.Chat.Id] = ByokConfigHelper.BuildProviderSignature(null);
+
+            // Prepare a second chat (Chat B) with its own live cached session and an active request.
+            var chatB = new Chat { Title = "Chat B" };
+            host.DataStore.Data.Chats.Add(chatB);
+            using var rpcB = new AbortRpc();
+            chatB.CopilotSessionId = rpcB.Session.SessionId;
+            var sessionCache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
+                .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            sessionCache[chatB.Id] = rpcB.Session;
+            sessionProviderSignatures[chatB.Id] = ByokConfigHelper.BuildProviderSignature(null);
+
+            using var chatBCts = new CancellationTokenSource();
+            var ctsSources = (Dictionary<Guid, CancellationTokenSource>)typeof(ChatViewModel)
+                .GetField("_ctsSources", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            ctsSources[chatB.Id] = chatBCts;
+
+            var runtimeStates = (Dictionary<Guid, ChatRuntimeState>)typeof(ChatViewModel)
+                .GetField("_runtimeStates", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            var runtimeB = new ChatRuntimeState
+            {
+                Chat = chatB,
+                IsBusy = true,
+                TurnInProgress = true,
+                StatusText = "Chat B working"
+            };
+            runtimeStates[chatB.Id] = runtimeB;
+
+            // Start editing and resending Chat A; wait until SendPauseAwareAsync reaches rpcA.Send.
+            host.BeginEdit(originalA);
+            host.ViewModel.PromptText = "Chat A edited";
+            var resendTask = host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            await rpcA.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Switch to Chat B while Chat A's resend is in flight.
+            await host.ViewModel.LoadChatAsync(chatB);
+            Assert.Same(chatB, host.ViewModel.CurrentChat);
+            Assert.Same(rpcB.Session, sessionCache[chatB.Id]);
+            Assert.True(host.ViewModel.IsBusy);
+            Assert.Equal("Chat B working", host.ViewModel.StatusText);
+
+            // Point Chat A at a stale BYOK model so Chat A's recovery terminates locally and
+            // deterministically without hitting a remote endpoint, while Chat B remains valid.
+            host.Chat.LastModelUsed = "byok:deleted-model";
+            firstSendGate.SetException(new LocalRpcException("Session not found"));
+            await resendTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Chat B's session, active request, transcript, and displayed status must be completely untouched.
+            var activeSession = (CopilotSession?)typeof(ChatViewModel)
+                .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel);
+            Assert.Same(chatB, host.ViewModel.CurrentChat);
+            Assert.True(sessionCache.TryGetValue(chatB.Id, out var cachedB));
+            Assert.Same(rpcB.Session, cachedB);
+            Assert.Same(rpcB.Session, activeSession);
+            Assert.Equal(0, rpcB.DestroyCount);
+            Assert.Equal(0, rpcB.SendCount);
+            Assert.Same(chatBCts, ctsSources[chatB.Id]);
+            Assert.False(chatBCts.IsCancellationRequested);
+            Assert.True(host.ViewModel.IsBusy);
+            Assert.Equal("Chat B working", host.ViewModel.StatusText);
+            Assert.Empty(chatB.Messages);
+
+            // Recovery and error handling stayed bound to Chat A.
+            Assert.False(sessionCache.ContainsKey(host.Chat.Id));
+            Assert.Contains(host.Chat.Messages, message => message.Role == "error");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task EditingUnrecordedLastTurn_SendsInSameSessionWithoutRewindingOrRecreating()
     {
         using var ui = HeadlessTestSession.Start();

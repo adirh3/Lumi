@@ -1808,13 +1808,17 @@ public partial class ChatViewModel
     // ── Git / Coding project helpers ──────────────────────
 
     /// <summary>Gets the project's original directory, or an unassigned chat's saved workspace.</summary>
-    private string GetProjectWorkingDirectory()
+    private string GetProjectWorkingDirectory() => GetProjectWorkingDirectory(CurrentChat);
+
+    private string GetProjectWorkingDirectory(Chat? chat)
     {
-        var project = GetCurrentProject();
+        var project = chat?.ProjectId is { } projectId
+            ? _dataStore.Data.Projects.FirstOrDefault(p => p.Id == projectId)
+            : GetCurrentProject();
         if (project is { WorkingDirectory: { Length: > 0 } dir } && Directory.Exists(dir))
             return dir;
         if (project is null
-            && CurrentChat?.WorktreePath is { Length: > 0 } workspace
+            && chat?.WorktreePath is { Length: > 0 } workspace
             && Directory.Exists(workspace))
             return workspace;
         return Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
