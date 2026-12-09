@@ -22,7 +22,8 @@ public sealed partial class MobileChatViewModel
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     private bool _isAwaitingInput;
     public bool SupportsInteractiveResponses => _sink.SupportsInteractiveResponses;
-    public bool CanSubmitInteractions => SupportsInteractiveResponses && ChatId != Guid.Empty && !IsBusy && !IsLoading;
+    public bool CanSubmitInteractions => SupportsInteractiveResponses && ChatId != Guid.Empty && !IsBusy && !IsLoading
+        && !IsConfirmingTranscript;
     internal void RefreshInteractiveCapabilities()
     {
         OnPropertyChanged(nameof(SupportsInteractiveResponses));
@@ -40,7 +41,8 @@ public sealed partial class MobileChatViewModel
             .FirstOrDefault(item => item.Id == messageId && item is AssistantItemViewModel or InputRequestItemViewModel);
         if (chatId == Guid.Empty || item is null)
             return new(false, Strings.Get("AnswerClosed"));
-        if (action is not null && !(item is InputRequestItemViewModel input ? input.CanSubmit : CanSubmitInteractions))
+        if (action is not null
+            && !(item is InputRequestItemViewModel input ? input.CanSubmit && CanAnswerRequests : CanSubmitInteractions))
             return new(false, Strings.Get("WaitForReply"));
         try
         {

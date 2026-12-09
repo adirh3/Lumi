@@ -39,6 +39,12 @@ def stroke_count(scenario):
     return REVEAL_STROKES if scenario.startswith("scroll-reveal-") else (
         1 if scenario in ("scroll-chats", "scroll-models") else TRANSCRIPT_STROKES)
 
+
+def fixture_query(args):
+    """The in-memory PC's simulated network, which the PWA reads from its address (see MobileSmoothnessFixture)."""
+    options = {"subscription-ms": args.subscription_ms, "transcript-ms": args.transcript_ms}
+    return "".join(f"&{name}={value}" for name, value in options.items() if value)
+
 # Installed before Avalonia/workerFrames. Clock opportunities, GL submissions and compositor swaps
 # are independent channels; none of these is advertised as physical input-to-photon latency.
 PROBE = r"""
@@ -151,6 +157,9 @@ def validate_measurement(state, scenario):
                          f"{row.get('error') if row else 'no measurement'}")
     if row.get("inputToReadyMs") is None or row["inputToReadyMs"] < 0:
         raise ValueError("Missing input-to-content-ready evidence")
+    if scenario.startswith("switch-") and (
+            row.get("inputToActionableMs") is None or row["inputToActionableMs"] < row["inputToReadyMs"]):
+        raise ValueError("Missing evidence that the opened chat was confirmed and could be acted on")
     if row["activeEndMs"] <= row["startMs"]:
         raise ValueError("Empty active measurement window")
     if scenario.startswith("scroll-"):
@@ -248,12 +257,16 @@ def controls(rows, slowed):
         for key, values in groups.items()
     }
     ready_spreads = {}
+    actionable_spreads = {}
     for scenario in groups:
         if not scenario.startswith("scroll-"):
             values = [row["measurement"]["inputToReadyMs"] for row in rows if row["scenario"] == scenario]
             ready_spreads[scenario] = (max(values) - min(values)) / max(statistics.median(values), 1)
+        actionable = [row["measurement"].get("inputToActionableMs") for row in rows if row["scenario"] == scenario]
+        if scenario.startswith("switch-") and all(value is not None for value in actionable):
+            actionable_spreads[scenario] = (max(actionable) - min(actionable)) / max(statistics.median(actionable), 1)
     repeatable_by_scenario = {
-        key: value <= .20 and ready_spreads.get(key, 0) <= .20
+        key: value <= .20 and ready_spreads.get(key, 0) <= .20 and actionable_spreads.get(key, 0) <= .20
         for key, value in spreads.items()
     }
     measurement = slowed["measurement"] if slowed else {}
@@ -266,6 +279,7 @@ def controls(rows, slowed):
     return {
         "spreadByScenario": spreads,
         "readySpreadByScenario": ready_spreads,
+        "actionableSpreadByScenario": actionable_spreads,
         "repeatableByScenario": repeatable_by_scenario,
         "maximumAllowedSpread": .20,
         "repeatable": all(repeatable_by_scenario.values()),
@@ -404,7 +418,8 @@ async def browser_trial(args, root, output, trial, slowdown=False):
                     }});
                 """)
                 navigation_started = time.monotonic()
-                await page.goto(f"http://127.0.0.1:{server.server_port}/app/?smoothness=1&workerframes={args.workerframes}")
+                await page.goto(f"http://127.0.0.1:{server.server_port}/app/?smoothness=1"
+                                f"&workerframes={args.workerframes}{fixture_query(args)}")
                 await page.wait_for_function("window.lumiSmoothness", timeout=120000)
                 await page.wait_for_function("""() => {
                     const canvas=document.querySelector('#out canvas.avalonia-canvas');
@@ -716,7 +731,7 @@ def validate_trials(trials):
 
 def compare_reports(first, second):
     keys = ("platform", "fixture", "configuration", "driverSha256", "scenarios",
-            "transcriptStrokes", "revealStrokes", "warmup")
+            "transcriptStrokes", "revealStrokes", "warmup", "subscriptionMs", "transcriptMs")
     if any(first.get(key) != second.get(key) for key in keys):
         raise ValueError("The reports describe different workloads or collectors")
     if not first.get("complete") or not second.get("complete"):
@@ -726,6 +741,11 @@ def compare_reports(first, second):
     fixture, configuration = validate_trials(first["trials"] + second["trials"])
     if fixture != first["fixture"] or configuration != first["configuration"]:
         raise ValueError("Report metadata does not match the measured fixture/build")
+
+    def actionable(rows):
+        values = [row["measurement"].get("inputToActionableMs") for row in rows]
+        return statistics.median(values) if all(value is not None for value in values) else None
+
     changes = []
     for scenario in first["scenarios"]:
         a = [row for trial in first["trials"] for row in trial["rows"] if row["scenario"] == scenario]
@@ -736,6 +756,8 @@ def compare_reports(first, second):
             "scenario": scenario,
             "readyBeforeMs": statistics.median(row["measurement"]["inputToReadyMs"] for row in a),
             "readyAfterMs": statistics.median(row["measurement"]["inputToReadyMs"] for row in b),
+            "actionableBeforeMs": actionable(a),
+            "actionableAfterMs": actionable(b),
             "contentGap95BeforeMs": statistics.median(row["contentFrameGaps"]["gapP95Ms"] for row in a),
             "contentGap95AfterMs": statistics.median(row["contentFrameGaps"]["gapP95Ms"] for row in b),
             "renderGap95BeforeMs": statistics.median(row["renderOutputGaps"]["gapP95Ms"] for row in a
@@ -776,6 +798,18 @@ def write_report(output, report):
         keyboard_rows.append(f"<tr><td>{html.escape(scenario)}</td><td>{timing('inputToFocusMs')}</td>"
                              f"<td>{timing('inputToKeyboardRequestMs')}</td>"
                              f"<td>{timing('inputToKeyboardReportedMs')}</td></tr>")
+    open_rows = []
+    for scenario in report["scenarios"]:
+        group = [row for row in rows if row["scenario"] == scenario]
+        if not scenario.startswith("switch-") or not group:
+            continue
+        def median(key):
+            values = [row["measurement"].get(key) for row in group]
+            return f"{statistics.median(values):.1f}" if all(value is not None for value in values) else "not available"
+        open_rows.append(f"<tr><td>{html.escape(scenario)}</td><td>{median('inputToReadyMs')}</td>"
+                         f"<td>{median('inputToActionableMs')}</td></tr>")
+    network = (f"<p>Simulated PC: subscriptions answered {report.get('subscriptionMs') or 0} ms late, "
+               f"transcript reads {report.get('transcriptMs') or 0} ms late.</p>")
     errors = "".join(f"<li>{html.escape(error)}</li>" for error in report["errors"])
     startup = [trial["controlAndCanvasReadyMs"] for trial in report["trials"]
                if "controlAndCanvasReadyMs" in trial]
@@ -795,9 +829,15 @@ th{{color:#b7b8cf}}code{{word-break:break-all}}a{{color:#a4b9ff}}p{{line-height:
 <p>Trusted touch, real shared mobile views, independent frame channels. Times are milliseconds;
 these are not physical touch-to-photon measurements. Rows are ranked by readiness/worst content gap.</p>
 {startup_html}
+{network}
 <table><tr><th>Action</th><th>Ready p95</th><th>Content gap p95<br>(median run)</th>
 <th>Worst content gap<br>(median run)</th><th>Rendered gap p95</th><th>Unbuilt viewport p95</th><th>Repeatable</th></tr>
 {''.join(row for _,row in sorted(table,reverse=True))}</table><ul>{errors}</ul>
+<h2>Opening a chat</h2>
+<p>Visible: the opened chat's latest turns are laid out. Actionable: the PC has also confirmed that
+transcript is current, so sending, editing and answering are allowed. Medians across all runs.</p>
+<table><tr><th>Action</th><th>Visible (median)</th><th>Actionable (median)</th></tr>
+{''.join(open_rows)}</table>
 <h2>Composer and keyboard</h2>
 <p>Focus, Lumi's native IME request, and the OS-reported keyboard opening are separate timings.
 The keyboard report is an inset notification, not the first visible keyboard pixel.
@@ -816,6 +856,7 @@ async def run(args):
     report = {
         "platform": args.platform, "fixture": None, "configuration": None, "scenarios": args.scenarios,
         "warmup": args.warmup,
+        "subscriptionMs": args.subscription_ms, "transcriptMs": args.transcript_ms,
         "transcriptStrokes": TRANSCRIPT_STROKES,
         "revealStrokes": REVEAL_STROKES,
         "firstComposerTapUnwarmed": "composer-empty",
@@ -875,7 +916,11 @@ async def run(args):
         rows = [row for trial in report["trials"] for row in trial["rows"] if row["scenario"] == scenario]
         outputs = [row["renderOutputGaps"]["gapP95Ms"] for row in rows if row["renderOutputGaps"] is not None]
         output_text = f"{statistics.median(outputs):6.1f} ms" if outputs else "single redraw (no cadence)"
+        actionable = [row["measurement"].get("inputToActionableMs") for row in rows]
+        actionable_text = f"  actionable {statistics.median(actionable):7.1f} ms" \
+            if scenario.startswith("switch-") and all(value is not None for value in actionable) else ""
         print(f"{scenario:20} ready {statistics.median(row['measurement']['inputToReadyMs'] for row in rows):7.1f} ms"
+              f"{actionable_text}"
               f"  content gap95 {statistics.median(row['contentFrameGaps']['gapP95Ms'] for row in rows):6.1f} ms"
               f"  output gap95 {output_text}")
     return 0 if report["repeatable"] else 3
@@ -899,6 +944,10 @@ def main():
     parser.add_argument("--dpr", type=float, default=0, help="Native Chromium scale override; 0 uses the display's own scale")
     parser.add_argument("--refresh-hz", type=float)
     parser.add_argument("--workerframes", choices=("0", "1", "clock"), default="0")
+    parser.add_argument("--subscription-ms", type=int, default=0,
+                        help="PWA only: the in-memory PC answers a chat's subscription this many ms late")
+    parser.add_argument("--transcript-ms", type=int, default=0,
+                        help="PWA only: the in-memory PC answers transcript reads this many ms late")
     parser.add_argument("--compare", nargs=2, type=Path, metavar=("BASELINE", "CANDIDATE"))
     args = parser.parse_args()
     if args.compare:
@@ -906,7 +955,9 @@ def main():
         args.output.mkdir(parents=True, exist_ok=False)
         (args.output / "comparison.json").write_text(json.dumps(changes, indent=2), encoding="utf-8")
         for row in changes:
-            print(f"{row['scenario']:20} ready {row['readyBeforeMs']:.1f} -> {row['readyAfterMs']:.1f} ms"
+            actionable = f"  actionable {row['actionableBeforeMs']:.1f} -> {row['actionableAfterMs']:.1f} ms" \
+                if row["actionableBeforeMs"] is not None and row["actionableAfterMs"] is not None else ""
+            print(f"{row['scenario']:20} ready {row['readyBeforeMs']:.1f} -> {row['readyAfterMs']:.1f} ms{actionable}"
                   f"  content gap95 {row['contentGap95BeforeMs']:.1f} -> {row['contentGap95AfterMs']:.1f} ms")
         return 0
     if args.repeats < 3 or not 0 <= args.warmup <= 5:
@@ -919,6 +970,10 @@ def main():
         parser.error("PWA requires --web-root and a pinned --browser-exe")
     if args.platform == "android" and (not args.adb or not args.serial or not args.apk):
         parser.error("Android requires --adb, --serial and an isolated benchmark --apk")
+    if not 0 <= args.subscription_ms <= 10000 or not 0 <= args.transcript_ms <= 10000:
+        parser.error("Simulated network delays must be between 0 and 10000 ms")
+    if args.platform == "android" and (args.subscription_ms or args.transcript_ms):
+        parser.error("The in-memory PC's simulated network reaches the PWA only")
     return asyncio.run(run(args))
 
 

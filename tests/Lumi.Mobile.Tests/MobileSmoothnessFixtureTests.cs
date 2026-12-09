@@ -69,6 +69,32 @@ public sealed class MobileSmoothnessFixtureTests
     }
 
     [Fact]
+    public void OnlyTheLatestWindowIsVersionedAndAKnownVersionIsAnsweredWithoutTurns()
+    {
+        var chat = MobileSmoothnessFixture.ChatId(5);
+        var latest = MobileSmoothnessFixture.Transcript(chat, 48);
+        Assert.False(string.IsNullOrEmpty(latest.TranscriptVersion));
+        Assert.Equal(latest.TranscriptVersion, MobileSmoothnessFixture.Transcript(chat, 48).TranscriptVersion);
+        Assert.NotEqual(latest.TranscriptVersion,
+            MobileSmoothnessFixture.Transcript(MobileSmoothnessFixture.ChatId(6), 48).TranscriptVersion);
+        Assert.Null(MobileSmoothnessFixture.Transcript(chat, 48, latest.WindowStartMessageIndex).TranscriptVersion);
+
+        var unchanged = MobileSmoothnessFixture.Transcript(chat, 48, known: latest.TranscriptVersion);
+        Assert.True(unchanged.IsUnchanged);
+        Assert.True(unchanged.IsLatestWindow);
+        Assert.Empty(unchanged.Turns);
+        Assert.Equal(latest.TranscriptVersion, unchanged.TranscriptVersion);
+        Assert.Equal(latest.RevisionEpoch, unchanged.RevisionEpoch);
+        Assert.Equal(latest.Status!.ChatId, unchanged.Status!.ChatId);
+
+        Assert.False(MobileSmoothnessFixture.Transcript(chat, 48, known: "stale").IsUnchanged);
+        Assert.False(MobileSmoothnessFixture.Transcript(chat, 48, latest.WindowStartMessageIndex,
+            latest.TranscriptVersion).IsUnchanged);
+        Assert.Contains(RemoteProtocol.Capabilities.ConditionalTranscriptV1,
+            MobileSmoothnessFixture.Snapshot().Capabilities);
+    }
+
+    [Fact]
     public void UnknownChatsAndUnexpectedRoutesFailRatherThanPretendingToBeEmpty()
     {
         Assert.Throws<InvalidDataException>(() =>
