@@ -1199,6 +1199,11 @@ public partial class ChatViewModel
                     var startedTurnSequence = sessionTurnSequence;
                     Dispatcher.UIThread.Post(() =>
                     {
+                        // A turn Copilot starts by itself once the stopped turn has gone idle (to report a
+                        // command it kept running, say) is a new one, not the turn the user stopped.
+                        if (runtime.ManualStopRequested && runtime.StoppedTurnIdle && !runtime.IsStopping)
+                            ClearManualStopRequested(chat.Id);
+
                         // Capture the model once per top-level user turn. Subsequent agentic turns within
                         // that turn must NOT overwrite this — if the user
                         // changed the model picker while a turn is streaming, the in-flight session still
@@ -2091,8 +2096,13 @@ public partial class ChatViewModel
                         CompleteAssistantResponse(shouldUpdateDisplayedChatUi, aborted: idle.Data.Aborted == true);
 
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
-                        // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread.
-                        MarkRuntimeTerminal(runtime);
+                        // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread. A stopped
+                        // turn's idle can come after the stop: the commands Copilot kept through it go on.
+                        IReadOnlyCollection<string> keptDetachedShellIds =
+                            idle.Data.Aborted == true ? [.. runtime.KeptDetachedShellIds] : [];
+                        MarkRuntimeSettled(runtime, statusText: null, keptDetachedShellIds);
+                        if (idle.Data.Aborted == true)
+                            runtime.StoppedTurnIdle = true;
                         if (IsAuthoritativeSession() && !chat.IsPaused)
                         {
                             // Fallback for abort/recovery paths where no authoritative turn-end arrived.
@@ -2118,7 +2128,12 @@ public partial class ChatViewModel
                         // Session idle == all attached background work has drained, so any terminal
                         // cards still shown "running in background" for this chat are now finished.
                         if (shouldUpdateDisplayedChatUi)
-                            CompleteAllBackgroundShellsAndStop();
+                        {
+                            if (keptDetachedShellIds.Count == 0)
+                                CompleteAllBackgroundShellsAndStop();
+                            else
+                                _ = RefreshBackgroundActivityAsync();
+                        }
 
                         if (shouldUpdateDisplayedChatUi)
                             ApplyDisplayedRuntimeState(runtime);
@@ -3044,6 +3059,11 @@ public partial class ChatViewModel
         => string.IsNullOrEmpty(evt.AgentId);
 
     private static void MarkRuntimeTerminal(ChatRuntimeState runtime, string? statusText = null)
+        => MarkRuntimeSettled(runtime, statusText, keptDetachedShellIds: []);
+
+    /// <summary>Ends the turn. Commands Copilot kept running through a stop keep the session active.</summary>
+    private static void MarkRuntimeSettled(
+        ChatRuntimeState runtime, string? statusText, IReadOnlyCollection<string> keptDetachedShellIds)
     {
         if (runtime.ManualStopRequested || runtime.Chat?.IsPaused == true)
             SetInteractionReceiptStatus(runtime, "Stopped");
@@ -3056,13 +3076,16 @@ public partial class ChatViewModel
         runtime.IsContinuationTurn = false;
         if (runtime.Chat?.IsPaused != true)
             runtime.IsComposerAutopilot = false;
-        runtime.HasPendingBackgroundWork = false;
+        runtime.KeptDetachedShellIds.Clear();
+        runtime.KeptDetachedShellIds.UnionWith(keptDetachedShellIds);
+        var keepsSession = runtime.KeptDetachedShellIds.Count > 0;
+        runtime.HasPendingBackgroundWork = keepsSession;
         runtime.ActiveSubagentExecutionDepth = 0;
         Volatile.Write(ref runtime.AssistantTurnStarted, false);
         runtime.SendQueuedNowWhenTurnStarts = false;
         runtime.ExpectTurnStartUserEcho = false;
         runtime.StatusText = statusText ?? string.Empty;
-        runtime.IsSessionActive = false;
+        runtime.IsSessionActive = keepsSession;
         if (runtime.Chat is { } chat)
             chat.IsPausePending = chat.IsPaused && runtime.StopOperation is { IsCompleted: false };
     }

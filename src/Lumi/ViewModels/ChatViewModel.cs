@@ -6543,6 +6543,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Record intent before cancellation or AbortAsync can synchronously emit Abort/Idle events.
         // Those handlers read this flag to distinguish a user stop from a broken session.
         SetManualStopRequested(chatId, true);
+        runtime.StoppedTurnIdle = false;
         runtime.PauseGate.CancelWaiters();
 
         // ask_question waits on a Lumi-owned TaskCompletionSource rather than the SDK turn token.
@@ -6559,13 +6560,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         ReleaseChatCancellation(chatId, cancel: true);
 
+        IReadOnlyList<Microsoft.Copilot.Rpc.TaskInfoShell> keptShells = [];
         try
         {
             await AbortCachedTurnAsync(chat);
             MarkAssistantIdle(runtime);
             if (_sessionCache.TryGetValue(chatId, out var session))
             {
-                await StopRemainingSessionTasksAsync(session, runtime, confirmStopped: preservePause);
+                keptShells = await StopRemainingSessionTasksAsync(session, runtime, confirmStopped: preservePause);
                 if (!preservePause && chat.IsPaused)
                 {
 #pragma warning disable GHCP001
@@ -6596,9 +6598,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return error;
         }
 
+        // A command Copilot kept running isn't stopped: its card stays live and the session stays active.
+        ExcludeKeptShellLaunches(chat, keptShells, runningBackgroundShells);
         var stoppedTools = MarkToolsStopped(chat, runningBackgroundShells);
+        foreach (var stoppedShell in runningBackgroundShells.Keys)
+            runtime.RunningBackgroundShells.Remove(stoppedShell);
         var settledStatus = preservePause ? Loc.Get("Chat_Paused") : Loc.Status_Stopped;
-        MarkRuntimeTerminal(runtime, settledStatus);
+        MarkRuntimeSettled(runtime, settledStatus, keptShells.Select(shell => shell.Id).ToList());
         if (!preservePause)
         {
             // Cancel task explicitly discards a paused continuation; Stop on a running reply does not.
@@ -6620,7 +6626,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // Both the assistant abort and explicit background cancellation have now completed.
         if (CurrentChat?.Id == chatId)
-            CompleteAllBackgroundShellsAndStop();
+        {
+            if (keptShells.Count == 0)
+                CompleteAllBackgroundShellsAndStop();
+            else
+                // Lists the kept commands, with why they still run, and keeps their cards running.
+                _ = RefreshBackgroundActivityAsync();
+        }
 
         // Only update UI properties if this is still the displayed chat
         if (CurrentChat?.Id == chatId)
