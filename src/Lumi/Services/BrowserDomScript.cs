@@ -46,6 +46,7 @@ internal static class BrowserDomScript
         const fail = message => ({ok:false, message});
         const pending = message => ({ok:false, message, pending:true});
         class AutomationError extends Error {}
+        class AmbiguousTarget extends AutomationError {}
         const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
         const selector = 'a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="radio"],[role="checkbox"],[role="switch"],[role="combobox"],[role="option"],[role="gridcell"],[role="spinbutton"],[role="slider"],[onclick],[tabindex],[contenteditable],[data-tooltip]';
         const clickSelector = 'a[href],button,summary,input[type="button"],input[type="submit"],input[type="reset"],input[type="image"],input[type="checkbox"],input[type="radio"],[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="radio"],[role="checkbox"],[role="switch"],[role="option"]';
@@ -75,22 +76,36 @@ internal static class BrowserDomScript
             };
             addEventListener('pageshow', restored);
         }
-        const rememberSecrets = () => {
-            for (const el of document.querySelectorAll('input[type="password"]')) {
+        const rememberSecrets = (root = document) => {
+            for (const el of root.querySelectorAll('input[type="password"]')) {
                 if (el.value) registry.secrets.add(el.value);
             }
         };
+        // The document's query cannot see a password typed in a shadow root, so before a call first redacts any text,
+        // it also remembers the passwords of every open root, and they are redacted wherever they show. A call that
+        // redacts nothing, such as a wait still polling for its target, skips the walk.
+        let shadowSecrets = false;
+        const secrets = () => {
+            if (!shadowSecrets) {
+                shadowSecrets = true;
+                const trees = [document];
+                while (trees.length) for (const el of trees.pop().querySelectorAll('*'))
+                    if (el.shadowRoot) { rememberSecrets(el.shadowRoot); trees.push(el.shadowRoot); }
+            }
+            return registry.secrets;
+        };
         const redact = (text, prepare = String) => {
             let result = prepare(text ?? '');
-            for (const secret of [...registry.secrets].map(prepare).sort((a,b) => b.length-a.length))
+            for (const secret of [...secrets()].map(prepare).sort((a,b) => b.length-a.length))
                 if (secret) result = result.split(secret).join('[redacted]');
             return result;
         };
         // Normalizing the text and the secrets alike finds a secret the page splits with line breaks or no-break
         // spaces whole, in one pass, so a shorter value stored while it was typed cannot break it up first.
         const safe = text => redact(text, norm);
-        const errorText = error => error instanceof AutomationError
-            ? redact(error.message) : 'The page action failed; it was not retried.';
+        // The numbers an ambiguous target lists hold no page text, and redacting a numeric password could garble them.
+        const errorText = error => error instanceof AmbiguousTarget ? error.message :
+            error instanceof AutomationError ? redact(error.message) : 'The page action failed; it was not retried.';
         const id = el => {
             let number = registry.ids.get(el);
             if (!number) {
@@ -161,9 +176,9 @@ internal static class BrowserDomScript
         const searchable = el => [el.tagName, el.type, el.name, el.id, el.placeholder,
             el.getAttribute('aria-label'), el.getAttribute('role'), el.getAttribute('data-tooltip'),
             el.title, el.href, label(el), ...(el.type === 'password' ? [] : [rendered(el)[0], el.textContent])].map(norm);
-        // A target copied from a description still finds its element: ' … ' stands for the words clip cut.
+        // In a copied target ' … ' stands for the words clip cut: its parts appear in order, and an exact match
+        // starts with the first and ends with the last. Text and query are lowercase.
         const matchesText = (text, query, exact) => {
-            text = text.toLowerCase();
             const parts = query.split(' … ');
             if (parts.length === 1) return exact ? text === query : text.includes(query);
             let at = 0;
@@ -174,6 +189,38 @@ internal static class BrowserDomScript
             }
             return !exact || text.startsWith(parts[0]) && text.endsWith(parts[parts.length - 1]);
         };
+        // A target is first matched as written, so a label the page itself writes with ' … ' finds its own element;
+        // only when no element shows it does ' … ' stand for cut words. Unrelated elements can share a shortened
+        // text, so then none is picked and their numbers are listed instead; an element and those inside it that
+        // show the same text count as one. Each reader returns an element's texts.
+        const pick = (candidates, readers, query, ambiguous) => {
+            const memo = readers.map(() => new Map());
+            const texts = (el, i) => {
+                let result = memo[i].get(el);
+                if (!result) memo[i].set(el, result = readers[i](el).map(s => [s.toLowerCase(), s]));
+                return result;
+            };
+            for (let i = 0; i < readers.length; i++) for (const exact of [true, false]) {
+                const found = candidates.find(el => texts(el, i).some(([s]) => exact ? s === query : s.includes(query)));
+                if (found) return found;
+            }
+            if (!query.includes(' … ')) return null;
+            // Clip keeps text of up to 80 characters whole, so ' … ' stands for cut words only in a longer text, as
+            // written or as shown, where [redacted] can lengthen a short typed password. Waiting for a label the page
+            // writes with ' … ' then does not settle on a longer one that renders first.
+            const long = text => text.length > 80 || safe(text).length > 80;
+            for (let i = 0; i < readers.length; i++) for (const exact of [true, false]) {
+                const found = candidates.filter(el => texts(el, i).some(([s, text]) => matchesText(s, query, exact) && long(text)));
+                if (!found.length) continue;
+                const inside = new Set();
+                for (const el of found) for (let up = el.parentElement; up && !inside.has(up); up = up.parentElement) inside.add(up);
+                const leaves = found.filter(el => !inside.has(el));
+                if (leaves.length === 1) return found[0];
+                throw new AmbiguousTarget(ambiguous(leaves.slice(0, 5).map(el => '[' + id(el) + ']').join(', ') +
+                    (leaves.length > 5 ? ', …' : '')));
+            }
+            return null;
+        };
         // Long text keeps its start and its end, cut at word boundaries and joined by an ellipsis, so the
         // status, date or price that ends a row stays visible. The result is never longer than max.
         const clip = (text, max) => {
@@ -182,6 +229,8 @@ internal static class BrowserDomScript
             let end = head, start = text.length - tail;
             const space = text.lastIndexOf(' ', end);
             if (space > head * 0.6) end = space;
+            // Half an emoji would show as U+FFFD, which a copied target cannot match, so no cut splits one.
+            else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
             // A start ending with the page's own ' …' would read as the cut and break the copied target.
             while (end > 1 && text.endsWith(' …', end)) end -= 2;
             // The kept end starts on a whole word, using the room the start gave up or skipping a fragment.
@@ -189,6 +238,7 @@ internal static class BrowserDomScript
                 const before = text.lastIndexOf(' ', start - 1), after = text.indexOf(' ', start);
                 if (before >= 0 && start - 1 - before <= head - end) start = before + 1;
                 else if (after >= 0 && after < start + tail * 0.4) start = after + 1;
+                else if (/[\uDC00-\uDFFF]/.test(text[start])) start++;
             }
             return text.slice(0, end) + ' … ' + text.slice(start);
         };
@@ -201,7 +251,7 @@ internal static class BrowserDomScript
             // textarea, SVG) keep their DOM text, and so does an element whose DOM text holds a typed password
             // more often than its rendered text: rendering split, hid or restyled it past redaction.
             const [view, raw] = rendered(el).map(norm);
-            const text = el.type === 'password' ? '' : clip([...registry.secrets].map(norm).some(secret =>
+            const text = el.type === 'password' ? '' : clip([...secrets()].map(norm).some(secret =>
                 secret && raw.split(secret).length > view.split(secret).length) ? safe(raw) : safe(view) || safe(raw), 100);
             let line = '[' + id(el) + '] ' + type;
             if (text) line += ' text="' + text + '"';
@@ -240,21 +290,13 @@ internal static class BrowserDomScript
                     if (visible(el)) { id(el); return el; }
                 }
             } catch {}
-            const lower = query.toLowerCase();
-            if (forClick) {
-                for (const exact of [true, false]) for (const el of candidates) {
-                    const text = [el.getAttribute('aria-label'), el.getAttribute('data-tooltip'),
-                        el.title, label(el), rendered(el)[0], el.textContent,
-                        ['button','submit','reset'].includes(el.type) ? el.value : ''].map(norm);
-                    if (text.some(s => matchesText(s, lower, exact)))
-                        return el;
-                }
-            }
-            for (const exact of [true, false]) for (const el of candidates) {
-                if (searchable(el).some(s => matchesText(s, lower, exact)))
-                    return el;
-            }
-            throw new AutomationError('No matching visible element found.');
+            const clickText = el => [el.getAttribute('aria-label'), el.getAttribute('data-tooltip'),
+                el.title, label(el), rendered(el)[0], el.textContent,
+                ['button','submit','reset'].includes(el.type) ? el.value : ''].map(norm);
+            const found = pick(candidates, forClick ? [clickText, searchable] : [searchable], query.toLowerCase(),
+                refs => 'More than one element shows this shortened text, so none was used: ' + refs + '. Target the one you mean by its number.');
+            if (!found) throw new AutomationError('No matching visible element found.');
+            return found;
         };
         const resolve = (...args) => {
             textCache = new Map();
@@ -366,10 +408,9 @@ internal static class BrowserDomScript
                 const all = collect(optionSelector);
                 const options = containers.length ? all.filter(el => containers.some(root => root.contains(el))) :
                     all.filter(el => !dropdown.visibleBefore.has(el));
-                const matches = el => [norm(rendered(el)[0]), norm(el.textContent), norm(el.getAttribute('data-value'))];
-                const lower = value.toLowerCase();
-                const option = options.find(el => matches(el).some(s => matchesText(s, lower, true))) ||
-                    options.find(el => matches(el).some(s => matchesText(s, lower, false)));
+                const option = pick(options, [el => [rendered(el)[0], el.textContent, el.getAttribute('data-value')].map(norm)],
+                    value.toLowerCase(), refs => 'More than one option shows this shortened text, so none was selected: ' + refs +
+                    '. The list is still open; click the number of the one you mean.');
                 if (!option) return pending('Waiting for the requested option.');
                 editable(option);
                 const description = describe(option);
@@ -382,7 +423,7 @@ internal static class BrowserDomScript
                 const all = collect();
                 let matching;
                 if (operation === 'look') {
-                    matching = all.filter(el => !target || matchesText(searchable(el).join(' '), target.toLowerCase(), false)).slice(0,limit);
+                    matching = all.filter(el => !target || matchesText(searchable(el).join(' ').toLowerCase(), target.toLowerCase(), false)).slice(0,limit);
                 } else {
                     const tokens = norm(target).toLowerCase().split(/\s+/).filter(Boolean);
                     matching = all.map((el, order) => {
@@ -456,7 +497,9 @@ internal static class BrowserDomScript
             try { el = resolve(target, ['type','clear'].includes(operation === 'probe' ? value : operation),
                 operation === 'click' || operation === 'probe' && value === 'click'); }
             catch (error) {
-                if (['wait','probe'].includes(operation) && error instanceof AutomationError && !/^#?\d+$/.test(target.trim()))
+                // Waiting cannot settle which of several elements a shortened text means.
+                if (['wait','probe'].includes(operation) && error instanceof AutomationError &&
+                    !(error instanceof AmbiguousTarget) && !/^#?\d+$/.test(target.trim()))
                     return pending('Waiting for a matching visible element.');
                 throw error;
             }
