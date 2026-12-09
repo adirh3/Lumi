@@ -1267,7 +1267,10 @@ five seconds in total; if the old stream can't be restored, Lumi replaces it wit
 interrupting a reconnect that's already underway. Reopening later starts a fresh
 stream without waiting on the old connection. It skips the handshake, and the startup
 snapshot omits the chat list, library and settings the phone already holds.
-Reopening a chat whose transcript has not changed returns no transcript body. Sends
+Reopening a chat whose transcript has not changed returns no transcript body. Opening a
+chat reads its latest messages while the phone subscribes to it, so they appear without
+waiting for the subscription; sending, answering, the message actions and loading earlier
+or newer messages wait the moment it takes the PC to confirm they are up to date. Sends
 and uploads finish even if the app is backgrounded mid-request. Answers stream to the
 phone at most every 150 ms, with each batch written in one network flush, and status
 and chat-list pushes leave out unchanged plans, pickers and rows. Streamed text is merged

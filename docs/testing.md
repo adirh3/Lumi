@@ -124,6 +124,16 @@ coverage checks run after that marker. Multi-stroke content cadence includes
 gesture boundaries, so read it alongside UI-frame gaps and input/readiness
 latency rather than treating every content gap as a UI-thread stall.
 
+On the PWA, `--subscription-ms N` and `--transcript-ms N` make the in-memory PC
+answer a chat's subscription and its transcript reads N ms late (at most 10,000),
+as a PC across a real network would (URL: `?subscription-ms=N&transcript-ms=N`).
+Like the desktop, it answers an unchanged latest window without its turns. A switch
+records two times: `inputToReadyMs`, when the opened chat is shown, and
+`inputToActionableMs`, when the PC has also confirmed that transcript, so sending,
+editing, answering and paging are allowed. A chat shown from the read made alongside its
+subscription is visible before it is actionable; the run settles from the later
+mark. `--compare` rejects reports whose simulated delays differ.
+
 Transcript scrolling uses four consecutive real strokes, including their fling,
 so it crosses turns that were not built during setup rather than only moving within
 one already-built answer. Composer scenarios cover a blank chat and each transcript
@@ -193,6 +203,13 @@ python tools\mobile-smoothness\benchmark.py --platform pwa `
   --web-root C:\bench\reference-pwa\wwwroot `
   --browser-exe "C:\Program Files\Google\Chrome\Application\chrome.exe" `
   --output C:\bench\pwa-reference
+
+# Opening chats from a PC across a network (compare only reports with the same delays).
+python tools\mobile-smoothness\benchmark.py --platform pwa `
+  --web-root C:\bench\reference-pwa\wwwroot `
+  --browser-exe "C:\Program Files\Google\Chrome\Application\chrome.exe" `
+  --filter switch --subscription-ms 230 --transcript-ms 470 `
+  --output C:\bench\pwa-reference-network
 
 # The APK has its OWN com.lumi.mobile.smoothness package and in-memory settings.
 # Use android-arm64 for a phone, android-x64 for an x64 emulator.
