@@ -2093,6 +2093,8 @@ public partial class ChatViewModel
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
                         // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread.
                         MarkRuntimeTerminal(runtime);
+                        // The turn's browser calls are over, so a hidden page needn't keep rendering for its next one.
+                        GetBrowserServiceForChat(chat.Id)?.EndBackgroundRenderingTail();
                         if (IsAuthoritativeSession() && !chat.IsPaused)
                         {
                             // Fallback for abort/recovery paths where no authoritative turn-end arrived.

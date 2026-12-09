@@ -286,22 +286,12 @@ public partial class ChatViewModel
         const string nativeDownloadHint = "Embedded browser downloads are unsupported on Linux and macOS; use lumi_fetch to read a verified direct URL or curl to save a public file. Shell downloads do not inherit browser login cookies.";
         var isNativeBrowser = !OperatingSystem.IsWindows();
 
-        // A chat that isn't displayed keeps its page rendering during each browser call and for a grace
-        // period after it; hidden pages pause requestAnimationFrame and many web apps stop rendering.
-        static async Task<T> KeepRenderingAsync<T>(BrowserService browser, Func<Task<T>> call, bool letPageRender = true)
-        {
-            // A page that was hidden hasn't drawn a frame yet. Navigation waits for its page on its own.
-            if (await browser.RenewBackgroundRenderingAsync().ConfigureAwait(false) && letPageRender)
-                await Task.Delay(TimeSpan.FromMilliseconds(300)).ConfigureAwait(false);
-            try
-            {
-                return await call().ConfigureAwait(false);
-            }
-            finally
-            {
-                _ = browser.RenewBackgroundRenderingAsync();
-            }
-        }
+        // A chat that isn't displayed keeps its page rendering while its browser calls run and for a grace
+        // period after the last one; hidden pages pause requestAnimationFrame and many web apps stop rendering.
+        // Observations of a page that has just resumed wait for its first frame. Navigation, and actions that
+        // wait for their own target, don't need to.
+        static Task<T> KeepRenderingAsync<T>(BrowserService browser, Func<Task<T>> call, bool waitForFrame = true) =>
+            browser.KeepRenderingDuringAsync(call, waitForFrame);
 
         Task<string> OpenAsync(
             [Description("The full URL to navigate to (e.g. https://mail.google.com)")] string url
@@ -320,7 +310,7 @@ public partial class ChatViewModel
 #if WINDOWS
                 , diagnostics
 #endif
-                ), letPageRender: false);
+                ), waitForFrame: false);
         }
 
         Task<string> InteractAsync(
@@ -346,7 +336,7 @@ public partial class ChatViewModel
 #if WINDOWS
                 , diagnostics
 #endif
-                ));
+                ), waitForFrame: act is not ("click" or "type" or "clear" or "select" or "wait"));
         }
 
 #if WINDOWS
@@ -400,7 +390,7 @@ public partial class ChatViewModel
                         if (CurrentChat?.Id == chatId) HasUsedBrowser = true;
                         BrowserShowRequested?.Invoke(chatId);
                     });
-                    return KeepRenderingAsync(svc, () => svc.ManageTabsAsync(action, tabId, url), letPageRender: false);
+                    return KeepRenderingAsync(svc, () => svc.ManageTabsAsync(action, tabId, url), waitForFrame: false);
                 },
                 ToolDisplayHelper.BrowserTabsToolName,
                 "Manage browser tabs: list tabs with stable IDs, create a new active tab, switch tabs, or close a tab. Existing browser tools operate on the active tab. Use returned tab IDs, not positions or titles; refresh the page state after switching before using element numbers."),

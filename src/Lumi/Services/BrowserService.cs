@@ -290,6 +290,7 @@ public sealed partial class BrowserService : IAsyncDisposable
                 webView.DownloadStarting -= OnDownloadStarting;
                 webView.ScriptDialogOpening -= OnScriptDialogOpening;
                 webView.PermissionRequested -= OnPermissionRequested;
+                webView.ContentLoading -= OnContentLoading;
             }
         }
         catch (Exception ex) when (IsWebViewInvalidState(ex))
@@ -341,7 +342,7 @@ public sealed partial class BrowserService : IAsyncDisposable
     {
         if (_tabOwner is null)
         {
-            _tabScale = scale;
+            _panelScale = scale;
             if (!_isDisposed)
                 ApplyTabPresentation();
             return;
@@ -354,8 +355,11 @@ public sealed partial class BrowserService : IAsyncDisposable
             "rasterization scale update",
             () =>
             {
-                if (Math.Abs(controller.RasterizationScale - scale) > 0.01)
-                    controller.RasterizationScale = scale;
+                // A new controller's getter can report 1 while its page renders at the monitor's scale.
+                if (ReferenceEquals(_scaledController, controller) && Math.Abs(controller.RasterizationScale - scale) <= 0.01)
+                    return;
+                controller.RasterizationScale = scale;
+                _scaledController = controller;
             });
     }
 
@@ -481,6 +485,11 @@ public sealed partial class BrowserService : IAsyncDisposable
             // Track downloads so we can detect click-triggered downloads
             webView.DownloadStarting += OnDownloadStarting;
             webView.PermissionRequested += OnPermissionRequested;
+            webView.ContentLoading += OnContentLoading;
+            // Prompts and held requests belonged to a previous, closed controller's page.
+            _panelPromptKinds = null;
+            _replacedPagePrompt = false;
+            _heldPermissionRequests = null;
 
             _initialized = true;
             _tabOwner.ApplyTabPresentation();
@@ -799,6 +808,30 @@ public sealed partial class BrowserService : IAsyncDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
+
+    private const uint GetAncestorRoot = 2;
+    private const uint GetWindowOwner = 4;
+
+    private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder className, int maxCount);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
 
     [DllImport("user32.dll")]
     private static extern short GetKeyState(int virtualKey);
@@ -2039,7 +2072,7 @@ public sealed partial class BrowserService : IAsyncDisposable
         _isDisposed = true;
         if (_tabOwner is null)
         {
-            _ = InvokeOnUiThreadAsync(StopBackgroundRenderingTimer);
+            _ = InvokeOnUiThreadAsync(StopBackgroundRendering);
             BrowserService[] tabs;
             lock (_tabsSync)
             {
