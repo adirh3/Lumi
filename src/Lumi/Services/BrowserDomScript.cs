@@ -365,7 +365,13 @@ internal static class BrowserDomScript
         const scrollTargets = () => {
             const areas = new Map(), chain = centerChain(), outer = chain[chain.length - 1];
             for (const el of chain) if (isScroller(el)) areas.set(el, area(clipIn(el)));
-            const box = outer && getComputedStyle(outer).position === 'fixed' ? outer : null;
+            let box = outer && getComputedStyle(outer).position === 'fixed' ? outer : null;
+            if (box && chain[0] === box) {
+                // A hit on the box itself outside its border box is on its backdrop, such as that of a modal dialog, from which
+                // the wheel goes to the page.
+                const edge = box.getBoundingClientRect(), x = innerWidth / 2, y = innerHeight / 2;
+                if (x < edge.left || x >= edge.right || y < edge.top || y >= edge.bottom) box = null;
+            }
             const inBox = el => { for (let node = el; node; node = flatParent(node)) if (node === box) return true; return false; };
             if (page && viewportScrolls() && page.scrollHeight - page.clientHeight > 1) areas.set(page, area(view));
             // The center can sit on an overlay or a gap; then fall back to the largest panel that can be seen and reached.
