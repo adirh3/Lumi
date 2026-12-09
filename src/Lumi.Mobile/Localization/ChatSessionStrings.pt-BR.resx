@@ -162,6 +162,7 @@
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>Escolha onde o primeiro turno de programação executa.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>Adicionar a esta conversa</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>Arquivos e fotos</value></data>
+  <data name="TakePhoto" xml:space="preserve"><value>Tirar foto</value></data>
   <data name="ForThisChat" xml:space="preserve"><value>Para esta conversa</value></data>
   <data name="ContextDescription" xml:space="preserve"><value>Quanto da conversa o modelo mantém em vista.</value></data>
   <data name="EffortDescription" xml:space="preserve"><value>Mais esforço dá respostas mais completas, mas demora mais.</value></data>
@@ -593,6 +594,7 @@
   <data name="AttachToLumi" xml:space="preserve"><value>Anexar ao Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>Esse arquivo é grande demais para este celular enviar.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>Não foi possível anexar esse arquivo.</value></data>
+  <data name="TakePhotoFailed" xml:space="preserve"><value>O Lumi não conseguiu obter uma foto da câmera.</value></data>
   <data name="FileTooLargeKnownSize" xml:space="preserve"><value>{0} é grande demais para enviar ({1} MB). O limite é {2} MB.</value></data>
   <data name="FileTooLargeUnknownSize" xml:space="preserve"><value>{0} é grande demais para enviar. O limite é {1} MB.</value></data>
   <data name="CopyAnswerFailed" xml:space="preserve"><value>Não foi possível copiar a resposta.</value></data>

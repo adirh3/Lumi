@@ -380,6 +380,16 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         }
     }
 
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode == AndroidPhotoCapture.RequestCode
+            && MobilePlatformServices.PhotoCapture is AndroidPhotoCapture camera)
+        {
+            camera.OnCameraClosed(resultCode);
+        }
+    }
+
     private static bool TryGetConnectionRequest(
         Intent? intent,
         out MobileConnectionLaunchRequest? request) =>
@@ -422,6 +432,16 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
 #endif
         if (ReferenceEquals(Current, this))
             Current = null;
+        // Android answers the camera only to the activity that opened it, and keeps that across a configuration
+        // change such as the font size. Once the activity is gone for good, as when the task is swiped away
+        // while the camera is up and the notification service keeps Lumi running, no answer will come: settle
+        // the capture, so its file goes and both attachment actions work on reopening.
+        if (IsFinishing
+            && !IsChangingConfigurations
+            && MobilePlatformServices.PhotoCapture is AndroidPhotoCapture camera)
+        {
+            camera.OnCameraClosed(Result.Canceled);
+        }
         MobilePlatformServices.ClearTextSelectionGesture();
         _textSelectionGestureDetector?.Dispose();
         _textSelectionGestureDetector = null;
