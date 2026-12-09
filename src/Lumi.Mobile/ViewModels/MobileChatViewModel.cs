@@ -4470,11 +4470,15 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         ResetVisibleActivityProgress();
-        IsSessionActive = false;
+        // A success with a note stopped the reply but left a command the PC can't stop running, so the
+        // session, and with it Stop session, stays.
+        var leftCommandRunning = !string.IsNullOrWhiteSpace(result.Error);
+        if (!leftCommandRunning)
+            IsSessionActive = false;
         IsBusy = false;
         IsStreaming = false;
         StatusText = null;
-        if (!string.IsNullOrWhiteSpace(result.Error))
+        if (leftCommandRunning)
             ErrorText = result.Error;
     }
 

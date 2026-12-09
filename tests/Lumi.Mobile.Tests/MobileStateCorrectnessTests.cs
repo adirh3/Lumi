@@ -2353,6 +2353,39 @@ public sealed class MobileStateCorrectnessTests
         Assert.Null(chat.StatusText);
     }
 
+    /// <summary>
+    /// #116: the PC stopped the reply, but a command Copilot can't stop still runs, and the success says so. The
+    /// session stays active, so Stop session stays for another try, even when the PC's status arrived first.
+    /// </summary>
+    [Fact]
+    public async Task StopThatLeavesACommandRunningKeepsStopSession()
+    {
+        var sink = new ControllableSink();
+        var chat = new MobileChatViewModel(sink);
+        var chatId = Guid.NewGuid();
+        chat.Reset(chatId, "Dev server");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true, IsSessionActive = true });
+
+        var stop = chat.StopCommand.ExecuteAsync(null);
+        await sink.CommandStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsSessionActive = true });
+        const string note = "Copilot can't stop a command it started on its own, so it keeps running.";
+        sink.CommandResult.SetResult(new RemoteCommandResult
+        {
+            Ok = true,
+            Message = "Stopped.",
+            Error = note,
+            ChatId = chatId
+        });
+        await stop;
+
+        Assert.False(chat.IsBusy);
+        Assert.False(chat.IsStreaming);
+        Assert.True(chat.IsSessionActive);
+        Assert.True(chat.HasBackgroundActivity);
+        Assert.Equal(note, chat.ErrorText);
+    }
+
     [Fact]
     public async Task StartedWorktreeChatCannotRemoveItsProject()
     {

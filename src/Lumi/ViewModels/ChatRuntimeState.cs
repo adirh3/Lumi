@@ -169,15 +169,18 @@ internal sealed class ChatRuntimeState
     public Dictionary<string, DateTimeOffset> RunningBackgroundShells { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Detached commands (task ids) still running after a stop because Copilot refused to cancel
-    /// them. They keep the session active, as other background work does, until Copilot reports it idle.</summary>
+    /// them. They keep the session active through any later reply, until Copilot's task list no longer shows
+    /// them running or the session ends. Like every detached command they run on their own, so they never
+    /// count as background work a turn or a send waits for.</summary>
     public HashSet<string> KeptDetachedShellIds { get; } = new(StringComparer.Ordinal);
 
     public bool HasActiveWork => IsSessionActive || HasPendingBackgroundWork || HasActiveTurnWork;
 
     /// <summary>Only commands Copilot kept running through a stop keep the session active.</summary>
-    public bool KeepsOnlyDetachedCommands => KeptDetachedShellIds.Count > 0 && !HasActiveTurnWork;
+    public bool KeepsOnlyDetachedCommands
+        => KeptDetachedShellIds.Count > 0 && !HasActiveTurnWork && !HasPendingBackgroundWork;
 
-    private bool HasActiveTurnWork
+    public bool HasActiveTurnWork
         => IsBusy
            || IsStreaming
            || IsStopping

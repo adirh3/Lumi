@@ -657,7 +657,7 @@ public partial class ChatViewModel
                     ReconcileInProgressSubagentTools(chat, "Failed");
                     SettleInterruptedInteractionReceipt(runtime);
                 }
-                MarkRuntimeTerminal(runtime);
+                MarkSessionEnded(runtime);
                 if (IsAuthoritativeSession())
                 {
                     PublishTerminalChatLifecycleEventOnce(
@@ -2096,11 +2096,9 @@ public partial class ChatViewModel
                         CompleteAssistantResponse(shouldUpdateDisplayedChatUi, aborted: idle.Data.Aborted == true);
 
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
-                        // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread. A stopped
-                        // turn's idle can come after the stop: the commands Copilot kept through it go on.
-                        IReadOnlyCollection<string> keptDetachedShellIds =
-                            idle.Data.Aborted == true ? [.. runtime.KeptDetachedShellIds] : [];
-                        MarkRuntimeSettled(runtime, statusText: null, keptDetachedShellIds);
+                        // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread. The commands
+                        // Copilot kept through a stop outlive this reply, stopped or not.
+                        MarkRuntimeTerminal(runtime);
                         if (idle.Data.Aborted == true)
                             runtime.StoppedTurnIdle = true;
                         if (IsAuthoritativeSession() && !chat.IsPaused)
@@ -2126,17 +2124,17 @@ public partial class ChatViewModel
                         }
 
                         // Session idle == all attached background work has drained, so any terminal
-                        // cards still shown "running in background" for this chat are now finished.
-                        if (shouldUpdateDisplayedChatUi)
-                        {
-                            if (keptDetachedShellIds.Count == 0)
-                                CompleteAllBackgroundShellsAndStop();
-                            else
-                                _ = RefreshBackgroundActivityAsync();
-                        }
+                        // cards still shown "running in background" for this chat are now finished,
+                        // unless Copilot kept their commands running through a stop.
+                        if (shouldUpdateDisplayedChatUi && runtime.KeptDetachedShellIds.Count == 0)
+                            CompleteAllBackgroundShellsAndStop();
 
                         if (shouldUpdateDisplayedChatUi)
                             ApplyDisplayedRuntimeState(runtime);
+
+                        // Copilot's task list says whether those commands ended, without holding up the
+                        // reply or the queued sends below.
+                        _ = CheckKeptCommandsAsync(chat, runtime, session);
 
                         _ = SaveIdleChatAsync(chat, RefreshChatCopilotUsageAsync(chat, session));
 
@@ -3058,8 +3056,17 @@ public partial class ChatViewModel
     internal static bool IsRootAgentEvent(SessionEvent evt)
         => string.IsNullOrEmpty(evt.AgentId);
 
+    /// <summary>Ends the turn. Commands Copilot kept running through a stop outlive it: only its task list
+    /// (<see cref="CheckKeptCommandsAsync"/>), another stop or the session ending lets them go.</summary>
     private static void MarkRuntimeTerminal(ChatRuntimeState runtime, string? statusText = null)
-        => MarkRuntimeSettled(runtime, statusText, keptDetachedShellIds: []);
+        => MarkRuntimeSettled(runtime, statusText, [.. runtime.KeptDetachedShellIds]);
+
+    /// <summary>The session itself ended, so nothing it kept running can be tracked or stopped through it.</summary>
+    private static void MarkSessionEnded(ChatRuntimeState runtime)
+    {
+        runtime.KeptDetachedShellIds.Clear();
+        MarkRuntimeTerminal(runtime);
+    }
 
     /// <summary>Ends the turn. Commands Copilot kept running through a stop keep the session active.</summary>
     private static void MarkRuntimeSettled(
@@ -3078,14 +3085,13 @@ public partial class ChatViewModel
             runtime.IsComposerAutopilot = false;
         runtime.KeptDetachedShellIds.Clear();
         runtime.KeptDetachedShellIds.UnionWith(keptDetachedShellIds);
-        var keepsSession = runtime.KeptDetachedShellIds.Count > 0;
-        runtime.HasPendingBackgroundWork = keepsSession;
+        runtime.HasPendingBackgroundWork = false;
         runtime.ActiveSubagentExecutionDepth = 0;
         Volatile.Write(ref runtime.AssistantTurnStarted, false);
         runtime.SendQueuedNowWhenTurnStarts = false;
         runtime.ExpectTurnStartUserEcho = false;
         runtime.StatusText = statusText ?? string.Empty;
-        runtime.IsSessionActive = keepsSession;
+        runtime.IsSessionActive = runtime.KeptDetachedShellIds.Count > 0;
         if (runtime.Chat is { } chat)
             chat.IsPausePending = chat.IsPaused && runtime.StopOperation is { IsCompleted: false };
     }
@@ -3170,7 +3176,9 @@ public partial class ChatViewModel
         // The turn is over, so its turn-start echo window is closed — clear the skip flag (belt-and-suspenders
         // for the rare case where the turn-start echo never arrived) so it can't leak into the next turn.
         runtime.ExpectTurnStartUserEcho = false;
-        if (ShouldKeepRuntimeBusyUntilSessionIdle(runtime))
+        // While Copilot keeps commands running through a stop, a turn settles at idle as one with background
+        // work does, so the turn Copilot starts by itself to report that one ended finishes as a reply.
+        if (ShouldKeepRuntimeBusyUntilSessionIdle(runtime) || runtime.KeptDetachedShellIds.Count > 0)
         {
             MarkRuntimeActive(
                 runtime,
@@ -3271,7 +3279,7 @@ public partial class ChatViewModel
 
         var runtime = GetOrCreateRuntimeState(chat.Id);
         SettleInterruptedInteractionReceipt(runtime);
-        MarkRuntimeTerminal(runtime);
+        MarkSessionEnded(runtime);
         // The session is gone, so nothing can deliver a deferred send any more.
         FailQueuedBusySends(chat.Id);
 
@@ -3393,7 +3401,7 @@ public partial class ChatViewModel
             if (runtime.Chat is { } runtimeChat)
                 ReconcileInProgressSubagentTools(runtimeChat, "Failed");
             SettleInterruptedInteractionReceipt(runtime);
-            MarkRuntimeTerminal(runtime);
+            MarkSessionEnded(runtime);
         }
 
         // Resolve any visible running-background card on the current chat and stop the monitor timer

@@ -1921,12 +1921,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // (idle/remote-shutdown/reconnect all clear HasPendingBackgroundWork via MarkRuntimeTerminal)
         // while this chat was hidden, any leftover entries are stale — the shell already finished — so
         // recreating the card would resurrect a "Running in background" card that ticks forever with no
-        // monitor to resolve it. Drop the stale map instead and rebuild the card as completed.
+        // monitor to resolve it. Drop the stale map instead and rebuild the card as completed. Commands
+        // Copilot kept running through a stop are still running.
         var runningShells = EmptyRunningBackgroundShells;
         if (CurrentChat is { } current)
         {
             var seedRuntime = GetOrCreateRuntimeState(current.Id);
-            if (seedRuntime.HasPendingBackgroundWork)
+            if (seedRuntime.HasPendingBackgroundWork || seedRuntime.KeptDetachedShellIds.Count > 0)
                 runningShells = seedRuntime.RunningBackgroundShells;
             else
                 seedRuntime.RunningBackgroundShells.Clear();
@@ -1968,7 +1969,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 StartedUtc = startedAt.UtcDateTime,
             });
         }
-        if (CurrentChat is not null && GetOrCreateRuntimeState(CurrentChat.Id).HasPendingBackgroundWork)
+        if (CurrentChat is not null
+            && GetOrCreateRuntimeState(CurrentChat.Id) is { } monitoredRuntime
+            && (monitoredRuntime.HasPendingBackgroundWork || monitoredRuntime.KeptDetachedShellIds.Count > 0))
             EnsureBackgroundShellMonitorRunning();
 
         RebuildWorkspacePanel();
@@ -3543,7 +3546,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            || _pendingSessionReconfigurations.Contains(chatId);
 
     private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedProviderSignature)
-        => IsChatRuntimeActive(chat.Id)
+        => HasWorkSendsWaitFor(chat.Id)
            && (_pendingSessionInvalidations.Contains(chat.Id)
                || (_pendingSessionReconfigurations.Contains(chat.Id) && IsAssistantBusy(chat.Id))
                || (chat.CopilotSessionId is not null
@@ -5034,7 +5037,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
 
         if (CurrentChat is { } activeChat
-            && IsChatRuntimeActive(activeChat.Id)
+            && HasWorkSendsWaitFor(activeChat.Id)
             && (!CanStartTurnOnReadySession(activeChat)
                 || (queuedMessage is null && _queuedBusySendPrompts.ContainsKey(activeChat.Id))))
         {

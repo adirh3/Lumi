@@ -219,6 +219,47 @@ public partial class ChatViewModel
         };
     }
 
+    /// <summary>
+    /// Once a reply has ended, asks Copilot's task list whether the commands it kept running through a stop
+    /// still run, and lets the session go once none does. A reply ending doesn't end them, and this never
+    /// holds up the reply or the queued sends.
+    /// </summary>
+    private async Task CheckKeptCommandsAsync(Chat chat, ChatRuntimeState runtime, CopilotSession session)
+    {
+        if (runtime.KeptDetachedShellIds.Count == 0)
+            return;
+
+        IList<TaskInfo> tasks;
+        try
+        {
+            tasks = await CopilotSessionTasks.ListAsync(session);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[Chat] Could not check the commands Copilot kept for {chat.Id}: {ex.Message}");
+            return;
+        }
+
+        if (_isDisposed || runtime.IsStopping
+            || !_sessionCache.TryGetValue(chat.Id, out var cached) || !ReferenceEquals(cached, session)
+            || !_runtimeStates.TryGetValue(chat.Id, out var current) || !ReferenceEquals(current, runtime))
+            return;
+
+        runtime.KeptDetachedShellIds.IntersectWith(tasks.OfType<TaskInfoShell>()
+            .Where(shell => shell.Status == Microsoft.Copilot.Rpc.TaskStatus.Running)
+            .Select(shell => shell.Id));
+        // A turn that started meanwhile checks again at its own idle.
+        if (runtime.KeptDetachedShellIds.Count > 0 || runtime.HasActiveTurnWork || runtime.HasPendingBackgroundWork)
+            return;
+
+        runtime.IsSessionActive = false;
+        if (CurrentChat?.Id == chat.Id)
+        {
+            CompleteAllBackgroundShellsAndStop();
+            ApplyDisplayedRuntimeState(runtime);
+        }
+    }
+
     private static readonly TimeSpan BackgroundShellPollInterval = TimeSpan.FromMilliseconds(1500);
 
     /// <summary>Shared empty map for <see cref="RebuildTranscript"/> when there is no current chat.</summary>
@@ -533,7 +574,8 @@ public partial class ChatViewModel
             UpdateBackgroundStatusLine(chat.Id);
 
             var runtime = GetOrCreateRuntimeState(chat.Id);
-            if (_trackedBackgroundShells.Count == 0 && !HasRunningSessionActivities && !runtime.HasPendingBackgroundWork)
+            if (_trackedBackgroundShells.Count == 0 && !HasRunningSessionActivities && !runtime.HasPendingBackgroundWork
+                && runtime.KeptDetachedShellIds.Count == 0)
                 StopBackgroundShellMonitor();
         }
         finally

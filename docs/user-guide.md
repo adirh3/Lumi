@@ -1056,8 +1056,8 @@ Workspace's **Agents** page, the same view its row in the chat opens. The list u
 in place while it is open, so an expanded command keeps streaming. While the session is
 still active, **Stop session** cancels the work Copilot tracks for that chat, including
 detached background commands. If Copilot can no longer stop a detached command (once Stop
-has interrupted a running reply), the reply still stops, and the command stays listed as running
-with a note that Copilot can't stop it.
+has interrupted a running reply), the reply still stops, and the command stays listed as running,
+through later replies, until it ends, with a note that Copilot can't stop it.
 
 For work that should outlast a reply, ask Lumi to create a background job. You can see its
 status and last result in **Jobs**. A script job can wait or poll for an event such as a
