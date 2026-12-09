@@ -221,6 +221,14 @@ internal static class BrowserDomScript
             }
             return null;
         };
+        // The look filter follows the same order: when elements show the filter as written, only they are listed, so
+        // a label the page writes with ' … ' doesn't bring in longer ones; otherwise ' … ' stands for cut words.
+        const withText = (elements, filter) => {
+            if (!filter) return elements;
+            const query = filter.toLowerCase(), texts = elements.map(el => searchable(el).join(' ').toLowerCase());
+            const shown = elements.filter((el, i) => texts[i].includes(query));
+            return shown.length ? shown : elements.filter((el, i) => matchesText(texts[i], query, false));
+        };
         // Long text keeps its start and its end, cut at word boundaries and joined by an ellipsis, so the
         // status, date or price that ends a row stays visible. The result is never longer than max.
         const clip = (text, max) => {
@@ -423,7 +431,7 @@ internal static class BrowserDomScript
                 const all = collect();
                 let matching;
                 if (operation === 'look') {
-                    matching = all.filter(el => !target || matchesText(searchable(el).join(' ').toLowerCase(), target.toLowerCase(), false)).slice(0,limit);
+                    matching = withText(all, target).slice(0,limit);
                 } else {
                     const tokens = norm(target).toLowerCase().split(/\s+/).filter(Boolean);
                     matching = all.map((el, order) => {

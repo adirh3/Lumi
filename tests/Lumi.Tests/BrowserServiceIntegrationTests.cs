@@ -1381,6 +1381,10 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         Assert.Equal("shortened-literal ", await Log());
         Assert.DoesNotContain("Error:", await browser.DoAsync("select", "#shortened-trigger", "Download … report"));
         Assert.Equal("new", await EvaluateString(browser, "window.shortenedChoice"));
+        // The look filter takes the label as written too, so it lists it without the longer one.
+        var written = await browser.LookAsync("Download … report");
+        Assert.Contains("name=\"shortened-literal\"", written);
+        Assert.DoesNotContain("name=\"shortened-old\"", written);
 
         // Labels that differ only in the words a cut removed show the same text. Copied back, it acts on neither and
         // gives both numbers, also when waiting, as waiting cannot tell which one was meant.
@@ -1389,6 +1393,10 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         var copied = Text(Line(look, "shortened-twin-a"));
         Assert.Contains(" … ", copied);
         Assert.Equal(copied, Text(Line(look, "shortened-twin-b")));
+        // No element shows that text as written, so the look filter reads its " … " as cut words and lists both.
+        var both = await browser.LookAsync(copied);
+        Assert.Contains("name=\"shortened-twin-a\"", both);
+        Assert.Contains("name=\"shortened-twin-b\"", both);
         var second = Reference(look, "name=\"shortened-twin-b\"");
         // The numbers hold no page text, so a typed password they happen to contain leaves them whole.
         await browser.EvaluateAsync($"document.getElementById('shortened-pin').value = '{second[^6..]}'");
