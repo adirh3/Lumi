@@ -2966,6 +2966,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                                    statusChatId != Guid.Empty &&
                                    _pendingStopRequestIds.Remove(statusChatId);
         var holdingProgress = !pendingStopCompleted &&
+                              !_nextIdleEndsProgress &&
                               _awaitingVisibleActivity &&
                               ModelSwitch != RemoteModelSwitchState.Switching &&
                               !reportsWorking &&
@@ -4066,6 +4067,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private bool _awaitingVisibleActivity;
     private bool _idleAwaitingVisibleActivity;
     private bool _hasVisibleResponseActivity;
+    /// <summary>A Stop's response kept a reply's progress that may be the stopped reply's, so the next idle ends
+    /// that progress instead of holding it for a first visible row that may never come.</summary>
+    private bool _nextIdleEndsProgress;
     private readonly HashSet<string> _visibleActivityBaselineItemIds = new(StringComparer.Ordinal);
     private string? _visibleActivityBaselineTurnId;
     private long? _pendingEchoBaselineRevision;
@@ -4073,6 +4077,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void BeginAwaitingVisibleActivity()
     {
+        _nextIdleEndsProgress = false;
         _idleAwaitingVisibleActivity = false;
         _hasVisibleResponseActivity = false;
         _visibleActivityBaselineItemIds.Clear();
@@ -4117,6 +4122,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void ResetVisibleActivityProgress()
     {
+        _nextIdleEndsProgress = false;
         _idleAwaitingVisibleActivity = false;
         _hasVisibleResponseActivity = false;
         _visibleActivityBaselineItemIds.Clear();
@@ -4419,6 +4425,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             : Guid.NewGuid().ToString("N");
         _pendingStopRequestIds[chatId] = requestId;
         StatusText = Strings.Get("Stopping");
+        var statusVersionAtStop = StatusVersion;
         var command = new RemoteCommand(RemoteProtocol.Actions.StopGeneration)
         {
             RequestId = requestId
@@ -4469,15 +4476,27 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
-        ResetVisibleActivityProgress();
         // A success with a note stopped the reply but left a command the PC can't stop running, so the
         // session, and with it Stop session, stays.
         var leftCommandRunning = !string.IsNullOrWhiteSpace(result.Error);
-        if (!leftCommandRunning)
-            IsSessionActive = false;
-        IsBusy = false;
-        IsStreaming = false;
-        StatusText = null;
+        // A status that reached the phone after the Stop went out and still reports work is the reply the PC
+        // started next (from its queue, say), so that reply's state stays and the response only adds its note.
+        var nextReplyRunning = StatusVersion != statusVersionAtStop && IsWorking && !_idleAwaitingVisibleActivity;
+        if (nextReplyRunning)
+        {
+            // That status can also be the stopped reply's own, sent just before the stop, or the stop can have
+            // stopped the reply that started next, so the next idle ends this progress instead of holding it.
+            _nextIdleEndsProgress = true;
+        }
+        else
+        {
+            ResetVisibleActivityProgress();
+            if (!leftCommandRunning)
+                IsSessionActive = false;
+            IsBusy = false;
+            IsStreaming = false;
+            StatusText = null;
+        }
         if (leftCommandRunning)
             ErrorText = result.Error;
     }

@@ -2014,8 +2014,8 @@ public sealed partial class DeferredSendQueueTests
     /// Once Copilot aborts a running turn it keeps detached commands running and refuses to cancel them, then
     /// reports the session idle anyway, during the stop or after it. The stop settles and the reply can be
     /// resumed, but such a command must not read as stopped: it stays listed as running, with why, until
-    /// Copilot's task list no longer shows it running, here once it ends and Copilot reports that in a turn
-    /// of its own.
+    /// Copilot's task list no longer shows it running. The activity poll usually finds that first, before the
+    /// turn Copilot starts to report it, which still finishes as a reply.
     /// </summary>
     [Theory]
     [InlineData(false, false)]
@@ -2070,11 +2070,15 @@ public sealed partial class DeferredSendQueueTests
                 Assert.Equal("Completed", launch.ToolStatus);
                 Assert.Equal("dev-server", Assert.Single(host.ViewModel.RunningSessionActivities).Id);
 
-                // The command ends, and Copilot says so in a turn of its own, which is no stopped reply. Its task
-                // list, read once that turn is idle, lets the command go.
+                // The command ends. Between replies, the activity poll finds that in Copilot's task list.
                 rpc.RunningShells.Remove("dev-server");
+                await PollActivityUntilAsync(host.ViewModel, () => !host.Runtime.IsSessionActive);
+                Assert.False(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+                Assert.False(card.IsRunningInBackground);
+                Assert.Empty(host.ViewModel.RunningSessionActivities);
                 if (!pause)
                 {
+                    // Copilot then reports that in a turn of its own, which is no stopped reply: it finishes as one.
                     rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "command-ended" } });
                     rpc.Emit(new AssistantMessageEvent
                     {
@@ -2082,14 +2086,9 @@ public sealed partial class DeferredSendQueueTests
                     });
                     rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "command-ended" } });
                     rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
-                }
-                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
-                await WaitUntilAsync(() => !host.Runtime.IsSessionActive);
-                Assert.False(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
-                Assert.False(card.IsRunningInBackground);
-                if (!pause)
-                {
-                    Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+                    rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+                    await WaitUntilAsync(() => !host.Runtime.IsBusy && host.Chat.UnfinishedTurn == UnfinishedChatTurn.None);
+                    Assert.False(host.Runtime.IsSessionActive);
                     Assert.False(host.ViewModel.ShowContinuationStatus);
                 }
 
@@ -2257,6 +2256,170 @@ public sealed partial class DeferredSendQueueTests
     }
 
     /// <summary>
+    /// The check at a reply's end can fail to read Copilot's task list. Once the command has ended, the next
+    /// successful activity poll between replies lets the session go, but never while a reply holds it: that
+    /// reply's own idle checks again.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedCheckAfterReply_DetachedCommandCopilotKept_ActivityPollLetsTheSessionGo(bool replyUnderWay)
+    {
+        var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                await TestCopilot.Shared.ConnectAsync();
+                using var host = DeferredSendHost.Create();
+                // The replies below finish: keep them from asking the shared Copilot for suggestions.
+                host.DataStore.Data.Settings.SuggestFollowUps = false;
+                using var rpc = new AbortRpc { ReportsDetachedShells = true, RejectTaskCancellation = true };
+                host.AttachSession(rpc, subscribe: true);
+                host.MarkTurnEndedWithBackgroundWorkPending();
+                host.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
+                var launch = new ChatMessage
+                {
+                    Role = "tool", ToolName = "powershell", ToolStatus = "Completed", ToolCallId = "launch-dev-server",
+                    Content = "{\"command\":\"Start-Sleep -Seconds 300\",\"mode\":\"async\",\"detach\":true}"
+                };
+                host.Chat.Messages.Add(launch);
+                host.RebuildTranscript();
+                host.ViewModel.RebuildTranscript();
+                host.TrackBackgroundShell(launch.ToolCallId!);
+                rpc.RunningShells.Add("dev-server");
+                var card = host.TerminalCard(launch.ToolCallId!);
+                Assert.Null(await host.StopGenerationAsync());
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+
+                // The command ends and Copilot reports it, but its task list can't be read when that turn is idle.
+                rpc.FailTaskLists = true;
+                rpc.RunningShells.Remove("dev-server");
+                rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "command-ended" } });
+                rpc.Emit(new AssistantMessageEvent
+                {
+                    Data = new AssistantMessageData { MessageId = "report", Content = "The dev server stopped." }
+                });
+                rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "command-ended" } });
+                rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+                var failed = rpc.FailedTaskLists;
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+                await WaitUntilAsync(() => rpc.FailedTaskLists > failed);
+                await Task.Delay(300);
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(host.Runtime.IsBusy);
+                Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+                Assert.True(host.Runtime.IsSessionActive);
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+
+                if (replyUnderWay)
+                {
+                    await host.SendCoreAsync("What should I check next?");
+                    await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "What should I check next?" } });
+                    rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "reply" } });
+                    Dispatcher.UIThread.RunJobs();
+
+                    // A successful poll while the reply runs leaves the session to it.
+                    rpc.FailTaskLists = false;
+                    var listed = rpc.TaskListCount;
+                    await PollActivityUntilAsync(host.ViewModel, () => rpc.TaskListCount > listed);
+                    await Task.Delay(100);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(host.Runtime.IsBusy);
+                    Assert.True(host.Runtime.IsSessionActive);
+                    Assert.True(host.ViewModel.IsChatBusy(host.Chat.Id));
+
+                    rpc.Emit(new AssistantMessageEvent
+                    {
+                        Data = new AssistantMessageData { MessageId = "answer", Content = "Check the logs." }
+                    });
+                    rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "reply" } });
+                    rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+                    rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+                    await WaitUntilAsync(() => !host.Runtime.IsSessionActive);
+                }
+                else
+                {
+                    // Between replies, the next successful poll finds the command ended and lets the session go.
+                    rpc.FailTaskLists = false;
+                    await PollActivityUntilAsync(host.ViewModel, () => !host.Runtime.IsSessionActive);
+                }
+
+                Assert.False(host.Runtime.IsBusy);
+                Assert.False(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+                Assert.False(host.ViewModel.IsChatBusy(host.Chat.Id));
+                Assert.False(host.ViewModel.IsSessionActive);
+                Assert.False(card.IsRunningInBackground);
+                Assert.Empty(host.ViewModel.RunningSessionActivities);
+                Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+                Assert.Empty(rpc.CancelledShells);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            await Task.Run(ui.Dispose);
+        }
+    }
+
+    /// <summary>
+    /// While another chat's session is set up, the displayed chat's activity poll can read that session's task
+    /// list. A command Copilot kept for this chat isn't on it, but that mustn't let the command go: the chat keeps
+    /// it until its own session's list stops showing it.
+    /// </summary>
+    [Fact]
+    public async Task ActivityPollOnAnotherChatsSession_KeepsTheCommandCopilotKept()
+    {
+        var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                using var host = DeferredSendHost.Create();
+                using var rpc = new AbortRpc { ReportsDetachedShells = true, RejectTaskCancellation = true };
+                using var otherChat = new AbortRpc();
+                host.AttachSession(rpc, subscribe: true);
+                host.MarkTurnEndedWithBackgroundWorkPending();
+                var launch = new ChatMessage
+                {
+                    Role = "tool", ToolName = "powershell", ToolStatus = "Completed", ToolCallId = "launch-dev-server",
+                    Content = "{\"command\":\"Start-Sleep -Seconds 300\",\"mode\":\"async\",\"detach\":true}"
+                };
+                host.Chat.Messages.Add(launch);
+                host.RebuildTranscript();
+                host.ViewModel.RebuildTranscript();
+                host.TrackBackgroundShell(launch.ToolCallId!);
+                rpc.RunningShells.Add("dev-server");
+                var card = host.TerminalCard(launch.ToolCallId!);
+                Assert.Null(await host.StopGenerationAsync());
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+
+                host.PointDisplayedSessionAt(otherChat);
+                await PollActivityUntilAsync(host.ViewModel, () => otherChat.TaskListCount > 0);
+                await Task.Delay(100);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+                Assert.True(host.Runtime.IsSessionActive);
+                Assert.True(host.ViewModel.IsChatBusy(host.Chat.Id));
+
+                // Back on its own session, the poll finds the command still running.
+                host.RestoreDisplayedSession();
+                await PollActivityUntilAsync(host.ViewModel, () => card.IsRunningInBackground);
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+                Assert.Equal("dev-server", Assert.Single(host.ViewModel.RunningSessionActivities).Id);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            await Task.Run(ui.Dispose);
+        }
+    }
+
+    /// <summary>
     /// Commands Copilot kept running through a stop never hold up a send, also when the session has to be
     /// resumed first (an error dropped it) or replaced (another account's model was picked): a phone message
     /// isn't queued behind them, and the session can be replaced. The chat still owns them, so Stop can try
@@ -2301,6 +2464,18 @@ public sealed partial class DeferredSendQueueTests
     {
         for (var waited = 0; !condition() && waited < 5000; waited += 20)
         {
+            await Task.Delay(20);
+            Dispatcher.UIThread.RunJobs();
+        }
+        Assert.True(condition());
+    }
+
+    /// <summary>Polls the displayed chat's activity, as its timer does, until <paramref name="condition"/> holds.</summary>
+    private static async Task PollActivityUntilAsync(ChatViewModel viewModel, Func<bool> condition)
+    {
+        for (var waited = 0; !condition() && waited < 5000; waited += 20)
+        {
+            await viewModel.RefreshBackgroundActivityAsync();
             await Task.Delay(20);
             Dispatcher.UIThread.RunJobs();
         }
@@ -4923,6 +5098,11 @@ public sealed partial class DeferredSendQueueTests
                 Invoke("SubscribeToSession", rpc.Session, Chat, Environment.CurrentDirectory, null);
         }
 
+        /// <summary>What setting up another chat's session does to the displayed session pointer until it ends.</summary>
+        public void PointDisplayedSessionAt(AbortRpc rpc) => SetField("_activeSession", rpc.Session);
+
+        public void RestoreDisplayedSession() => Invoke("RestoreDisplayedSessionFromCache");
+
         public void RegisterPendingSteer(ChatMessageViewModel message)
             => Invoke("RegisterPendingSteer", Chat.Id, message);
 
@@ -5052,6 +5232,11 @@ public sealed partial class DeferredSendQueueTests
         public TaskCompletionSource TaskListReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _taskListCount;
         public int TaskListCount => Volatile.Read(ref _taskListCount);
+        private volatile bool _failTaskLists;
+        private int _failedTaskLists;
+        /// <summary>While set, every read of the task list fails, as a passing fault in Copilot would.</summary>
+        public bool FailTaskLists { get => _failTaskLists; set => _failTaskLists = value; }
+        public int FailedTaskLists => Volatile.Read(ref _failedTaskLists);
         public TaskCompletionSource<object>? TaskProgressReply { get; init; }
         public TaskCompletionSource TaskProgressReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<object>? EventsReply { get; init; }
@@ -5095,6 +5280,11 @@ public sealed partial class DeferredSendQueueTests
         {
             Interlocked.Increment(ref _taskListCount);
             TaskListReceived.TrySetResult();
+            if (FailTaskLists)
+            {
+                Interlocked.Increment(ref _failedTaskLists);
+                throw new InvalidOperationException("Copilot couldn't list the session's tasks.");
+            }
             return TaskListReply is null ? BuildTaskList() : await TaskListReply.Task;
         }
 

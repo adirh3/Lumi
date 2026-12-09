@@ -212,6 +212,11 @@ internal sealed class ChatRuntimeState
     /// own (to report a command it kept running, say), not the stopped one.</summary>
     public bool StoppedTurnIdle { get; set; }
 
+    /// <summary>Commands were kept when the session last settled. Until it settles again, a turn ends at its
+    /// idle, so the one Copilot starts to report that a kept command ended finishes as a reply, even when the
+    /// activity poll let that command go before the turn began.</summary>
+    public bool HadKeptCommands { get; set; }
+
     /// <summary>
     /// Armed when a normal turn-start user message is sent; the SDK echoes exactly one
     /// <c>UserMessageEvent</c> when the agent consumes that prompt. Steer-confirmation consumes (and clears)

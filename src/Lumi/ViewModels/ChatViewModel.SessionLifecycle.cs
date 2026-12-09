@@ -3057,7 +3057,8 @@ public partial class ChatViewModel
         => string.IsNullOrEmpty(evt.AgentId);
 
     /// <summary>Ends the turn. Commands Copilot kept running through a stop outlive it: only its task list
-    /// (<see cref="CheckKeptCommandsAsync"/>), another stop or the session ending lets them go.</summary>
+    /// (<see cref="ForgetEndedKeptCommands"/>, when a reply ends or between replies), another stop or the session
+    /// ending lets them go.</summary>
     private static void MarkRuntimeTerminal(ChatRuntimeState runtime, string? statusText = null)
         => MarkRuntimeSettled(runtime, statusText, [.. runtime.KeptDetachedShellIds]);
 
@@ -3085,6 +3086,7 @@ public partial class ChatViewModel
             runtime.IsComposerAutopilot = false;
         runtime.KeptDetachedShellIds.Clear();
         runtime.KeptDetachedShellIds.UnionWith(keptDetachedShellIds);
+        runtime.HadKeptCommands = runtime.KeptDetachedShellIds.Count > 0;
         runtime.HasPendingBackgroundWork = false;
         runtime.ActiveSubagentExecutionDepth = 0;
         Volatile.Write(ref runtime.AssistantTurnStarted, false);
@@ -3176,9 +3178,10 @@ public partial class ChatViewModel
         // The turn is over, so its turn-start echo window is closed — clear the skip flag (belt-and-suspenders
         // for the rare case where the turn-start echo never arrived) so it can't leak into the next turn.
         runtime.ExpectTurnStartUserEcho = false;
-        // While Copilot keeps commands running through a stop, a turn settles at idle as one with background
-        // work does, so the turn Copilot starts by itself to report that one ended finishes as a reply.
-        if (ShouldKeepRuntimeBusyUntilSessionIdle(runtime) || runtime.KeptDetachedShellIds.Count > 0)
+        // While Copilot keeps commands running through a stop, and until the session settles again after they
+        // end, a turn settles at idle as one with background work does, so the turn Copilot starts by itself to
+        // report that a command ended finishes as a reply.
+        if (ShouldKeepRuntimeBusyUntilSessionIdle(runtime) || runtime.HadKeptCommands)
         {
             MarkRuntimeActive(
                 runtime,
