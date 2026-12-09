@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -10,6 +11,7 @@ using Avalonia.VisualTree;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Interactivity;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -83,6 +85,19 @@ public partial class ChatDetailView : UserControl
     private bool _realizationQueued;
     private bool _awaitingRealizationLayout;
     private int _realizationVersion;
+
+    /// <summary>
+    /// When the chat keeps recently left chats, each kept turn list has its own transcript host, hidden while another
+    /// chat is open, so reopening it shows the rows already built for it instead of building them again.
+    /// </summary>
+    private readonly Dictionary<ObservableCollection<TranscriptTurnViewModel>, ItemsControl> _transcriptHosts =
+        new(ReferenceEqualityComparer.Instance);
+    private ObservableCollection<TranscriptTurnViewModel>? _subscribedTurns;
+    private ItemsControl? _activeTranscript;
+    private bool _ownsTranscriptHosts;
+
+    /// <summary>The transcript host showing the open chat's turns.</summary>
+    internal ItemsControl? ActiveTranscript => _activeTranscript ?? this.FindControl<ItemsControl>("Transcript");
 
     public ChatDetailView()
     {
@@ -204,7 +219,7 @@ public partial class ChatDetailView : UserControl
             return;
         }
         var turn = shell.Chat.Turns.First(turn => turn.Items.Contains(source));
-        if (this.FindControl<ItemsControl>("Transcript") is { } transcript)
+        if (ActiveTranscript is { } transcript)
         {
             transcript.GetVisualDescendants().OfType<TranscriptTurnView>()
                 .FirstOrDefault(view => ReferenceEquals(view.DataContext, turn))?.BringIntoView();
@@ -1431,7 +1446,11 @@ public partial class ChatDetailView : UserControl
         _wasWorking = shell.Chat.IsWorking;
         _followUpsShown = shell.Chat.ShowFollowUpSuggestions;
         shell.PropertyChanged += OnShellPropertyChanged;
-        shell.Chat.Turns.CollectionChanged += OnTurnsChanged;
+        _subscribedTurns = shell.Chat.Turns;
+        _subscribedTurns.CollectionChanged += OnTurnsChanged;
+        shell.Chat.TurnListReleased += OnTurnListReleased;
+        if (_ownsTranscriptHosts || shell.Chat.RetainedTranscriptLimit > 0)
+            OwnTranscriptHosts(shell.Chat.Turns);
         shell.Chat.PropertyChanged += OnChatPropertyChanged;
         shell.Chat.ChatActivitySubmitted += OnChatActivitySubmitted;
         shell.Chat.ChatSurfaceReset += OnChatSurfaceReset;
@@ -1455,7 +1474,10 @@ public partial class ChatDetailView : UserControl
 
         if (_shell.KeepsWebAppResume && Shell is { } transcriptShell)
             transcriptShell.TranscriptViewportChanged -= OnResumeViewportChanged;
-        _shell.Chat.Turns.CollectionChanged -= OnTurnsChanged;
+        if (_subscribedTurns is not null)
+            _subscribedTurns.CollectionChanged -= OnTurnsChanged;
+        _subscribedTurns = null;
+        _shell.Chat.TurnListReleased -= OnTurnListReleased;
         _shell.Chat.PropertyChanged -= OnChatPropertyChanged;
         _shell.Chat.ChatActivitySubmitted -= OnChatActivitySubmitted;
         _shell.Chat.ChatSurfaceReset -= OnChatSurfaceReset;
@@ -1470,6 +1492,7 @@ public partial class ChatDetailView : UserControl
         _shell.PropertyChanged -= OnShellPropertyChanged;
 
         ClearObservers();
+        ReleaseTranscriptHosts();
         _loadingDelay?.Dispose();
         _loadingDelay = null;
         _chatEntranceVersion++;
@@ -1638,6 +1661,137 @@ public partial class ChatDetailView : UserControl
         RequestFollow(newContent: true);
     }
 
+    /// <summary>Shows the transcript through hosts this view assigns, so kept turn lists can each keep their own.</summary>
+    private void OwnTranscriptHosts(ObservableCollection<TranscriptTurnViewModel> turns)
+    {
+        if (this.FindControl<ItemsControl>("Transcript") is not { } host)
+            return;
+
+        if (!_ownsTranscriptHosts)
+        {
+            // The markup binds the template host to the chat's turns; a kept list must not follow it to the next chat.
+            BindingOperations.GetBindingExpressionBase(host, ItemsControl.ItemsSourceProperty)?.Dispose();
+            _ownsTranscriptHosts = true;
+        }
+
+        host.IsVisible = true;
+        host.ItemsSource = turns;
+        _transcriptHosts[turns] = host;
+        _activeTranscript = host;
+    }
+
+    private void OnTurnListChanged()
+    {
+        if (_shell is not { } shell || ReferenceEquals(shell.Chat.Turns, _subscribedTurns))
+            return;
+
+        if (_subscribedTurns is not null)
+            _subscribedTurns.CollectionChanged -= OnTurnsChanged;
+        _subscribedTurns = shell.Chat.Turns;
+        _subscribedTurns.CollectionChanged += OnTurnsChanged;
+        ResetRealizations();
+        ShowTranscriptHost(_subscribedTurns);
+        // The list was swapped rather than cleared: react as a cleared list would have.
+        OnTurnsChanged(_subscribedTurns, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+
+    private void ShowTranscriptHost(ObservableCollection<TranscriptTurnViewModel> turns)
+    {
+        if (!_ownsTranscriptHosts)
+        {
+            OwnTranscriptHosts(turns);
+            return;
+        }
+
+        if (this.FindControl<ItemsControl>("Transcript") is not { } template)
+            return;
+
+        var previous = _activeTranscript;
+        if (_transcriptHosts.TryGetValue(turns, out var host))
+        {
+            host.IsVisible = true;
+        }
+        else
+        {
+            host = _transcriptHosts.ContainsValue(template) ? CreateTranscriptHost(template) : template;
+            // Visible before it builds its rows, so they prepare themselves as any shown turn does.
+            host.IsVisible = true;
+            host.ItemsSource = turns;
+            _transcriptHosts[turns] = host;
+        }
+        _activeTranscript = host;
+
+        if (previous is not null && !ReferenceEquals(previous, host))
+        {
+            previous.IsVisible = false;
+            foreach (var turn in TurnViews(previous))
+                turn.SuspendHidden();
+        }
+
+        // Rows kept while hidden saw no viewport changes: let them catch up with where they now are.
+        foreach (var turn in TurnViews(host))
+            turn.QueueUpdate();
+    }
+
+    private static ItemsControl CreateTranscriptHost(ItemsControl template)
+    {
+        // Named before it is styled, so the transcript's styles apply to it as to the template host.
+        var host = new ItemsControl
+        {
+            Name = template.Name,
+            ItemTemplate = template.ItemTemplate,
+            FlowDirection = template.FlowDirection,
+        };
+        if (template.Parent is Panel panel)
+            panel.Children.Insert(panel.Children.IndexOf(template) + 1, host);
+        return host;
+    }
+
+    private void OnTurnListReleased(ObservableCollection<TranscriptTurnViewModel> turns)
+    {
+        if (!_transcriptHosts.Remove(turns, out var host))
+            return;
+
+        if (ReferenceEquals(host, _activeTranscript))
+            _activeTranscript = null;
+        if (ReferenceEquals(host, this.FindControl<ItemsControl>("Transcript")))
+        {
+            // The template host stays, free for the next list that needs one.
+            host.ItemsSource = null;
+            host.IsVisible = false;
+        }
+        else if (host.Parent is Panel panel)
+        {
+            panel.Children.Remove(host);
+        }
+    }
+
+    private void ReleaseTranscriptHosts()
+    {
+        if (!_ownsTranscriptHosts)
+            return;
+
+        var template = this.FindControl<ItemsControl>("Transcript");
+        foreach (var host in _transcriptHosts.Values)
+        {
+            if (!ReferenceEquals(host, template) && host.Parent is Panel panel)
+                panel.Children.Remove(host);
+        }
+        _transcriptHosts.Clear();
+        _activeTranscript = null;
+        if (template is not null)
+        {
+            template.ItemsSource = null;
+            template.IsVisible = true;
+        }
+    }
+
+    private static IEnumerable<TranscriptTurnView> TurnViews(ItemsControl host) =>
+        host.GetRealizedContainers()
+            .Select(container => container as TranscriptTurnView
+                ?? (container as Avalonia.Controls.Presenters.ContentPresenter)?.Child as TranscriptTurnView)
+            .OfType<TranscriptTurnView>();
+
     private void OnChatActivitySubmitted(Guid chatId, string _)
     {
         if (_shell?.Chat.ChatId == chatId)
@@ -1738,6 +1892,9 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     internal void RequestRealization(TranscriptTurnView turn)
     {
+        // A hidden kept chat prepares nothing; showing it again asks its rows afresh.
+        if (turn.IsInHiddenTranscript)
+            return;
         if (!_pendingRealizations.Contains(turn))
             _pendingRealizations.Add(turn);
         if (!_awaitingRealizationLayout)
@@ -1820,7 +1977,7 @@ public partial class ChatDetailView : UserControl
             || (Shell is { IsFollowingTail: true, CurrentDistanceFromBottom: >= 1 }))
             return false;
 
-        return transcript.GetVisualDescendants().OfType<TranscriptTurnView>()
+        return ((Visual?)_activeTranscript ?? transcript).GetVisualDescendants().OfType<TranscriptTurnView>()
             .All(turn => turn.IsReadyForEntrance);
     }
 
@@ -1941,6 +2098,12 @@ public partial class ChatDetailView : UserControl
 
     private void OnChatPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MobileChatViewModel.Turns))
+        {
+            OnTurnListChanged();
+            return;
+        }
+
         if (e.PropertyName is nameof(MobileChatViewModel.IsLoading) or nameof(MobileChatViewModel.IsEditingMessage))
             _promptCompletion?.Refresh();
 

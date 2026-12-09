@@ -685,7 +685,210 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
     }
 
-    public ObservableCollection<TranscriptTurnViewModel> Turns { get; } = [];
+    private ObservableCollection<TranscriptTurnViewModel> _turns = [];
+
+    /// <summary>
+    /// The open chat's turns. The list itself is only replaced when <see cref="RetainedTranscriptLimit"/> keeps
+    /// recently left chats: each of them keeps its own list, so the rows built for it survive the switch.
+    /// </summary>
+    public ObservableCollection<TranscriptTurnViewModel> Turns
+    {
+        get => _turns;
+        private set => SetProperty(ref _turns, value);
+    }
+
+    private int _retainedTranscriptLimit;
+
+    // Most recently left first.
+    private readonly List<RetainedTranscript> _retainedTranscripts = [];
+
+    /// <summary>
+    /// How many recently left chats keep their turns, and so the rows built for them: reopening one shows it at once
+    /// while the desktop confirms it is still current. 0 keeps none, so every switch rebuilds the chat it opens.
+    /// </summary>
+    internal int RetainedTranscriptLimit
+    {
+        get => _retainedTranscriptLimit;
+        set
+        {
+            _retainedTranscriptLimit = Math.Max(0, value);
+            TrimRetainedTranscripts();
+        }
+    }
+
+    internal int RetainedTranscriptCount => _retainedTranscripts.Count;
+
+    /// <summary>The last activation reopened a chat from the turns it kept when the user left it.</summary>
+    internal bool RestoredRetainedTranscript { get; private set; }
+
+    private bool _isConfirmingTranscript;
+
+    /// <summary>
+    /// The chat shows content the desktop has not confirmed yet: turns kept from an earlier visit, or read ahead of
+    /// the open. It is shown at once, but it neither sends, answers nor edits until the desktop has confirmed what it
+    /// shows: the chat may have moved on since then.
+    /// </summary>
+    internal bool IsConfirmingTranscript
+    {
+        get => _isConfirmingTranscript;
+        set
+        {
+            if (!SetProperty(ref _isConfirmingTranscript, value))
+                return;
+            NotifySendCommandsCanExecuteChanged();
+            OnPropertyChanged(nameof(CanSubmitInteractions));
+            OnPropertyChanged(nameof(CanEditSelectedMessage));
+        }
+    }
+
+    /// <summary>A chat that no longer exists gives up the turns it kept, and the rows built for them.</summary>
+    internal void ForgetRetainedTranscript(Guid chatId)
+    {
+        if (TakeRetainedTranscript(chatId) is { } entry)
+            ReleaseRetainedTranscript(entry);
+    }
+
+    /// <summary>
+    /// The desktop could not confirm what the chat shows: the unconfirmed turns go, so nothing is answered, edited or
+    /// replied to on their account, and the chat is left as a first open that could not be read.
+    /// </summary>
+    internal void DiscardUnconfirmedTranscript()
+    {
+        if (!IsConfirmingTranscript)
+            return;
+
+        DisposeTurns();
+        ExitCompanionMode();
+        Turns.Clear();
+        _revision = -1;
+        _transcriptVersion = null;
+        _hasAuthoritativeTranscript = false;
+        WindowStartMessageIndex = 0;
+        WindowEndMessageIndex = 0;
+        TotalRawMessageCount = 0;
+        ReadThroughMessageCount = 0;
+        HasEarlierMessages = false;
+        HasLaterMessages = false;
+        IsLatestWindow = true;
+        HasNewerActivity = false;
+        RestoredRetainedTranscript = false;
+        IsConfirmingTranscript = false;
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(IsInitialLoading));
+    }
+
+    /// <summary>The chat was left recently and kept its turns: reopening it shows them at once.</summary>
+    internal bool HasRetainedTranscript(Guid chatId) =>
+        chatId != Guid.Empty && _retainedTranscripts.Exists(entry => entry.ChatId == chatId);
+
+    /// <summary>A turn list this chat surface neither shows nor keeps any more: the rows built for it can go.</summary>
+    internal event Action<ObservableCollection<TranscriptTurnViewModel>>? TurnListReleased;
+
+    private sealed record RetainedTranscript(
+        Guid ChatId,
+        ObservableCollection<TranscriptTurnViewModel> Turns,
+        long Revision,
+        string? RevisionEpoch,
+        string? TranscriptVersion,
+        int WindowStartMessageIndex,
+        int WindowEndMessageIndex,
+        int TotalRawMessageCount,
+        int ReadThroughMessageCount,
+        bool HasEarlierMessages,
+        bool HasLaterMessages);
+
+    /// <summary>
+    /// The chat being left, if it can be shown again as is: the desktop confirmed its latest window and nothing of
+    /// this phone's is still on its way into it.
+    /// </summary>
+    private RetainedTranscript? CaptureLeftTranscript(Guid nextChatId)
+    {
+        if (_retainedTranscriptLimit <= 0 || ChatId == Guid.Empty || ChatId == nextChatId
+            || !_hasAuthoritativeTranscript || !IsLatestWindow || IsCompanion || IsLoading
+            || _pendingEchoRequestId is not null || _pendingEchoBaselineRevision is not null
+            || Turns.Count == 0 || Turns.Any(turn => turn.Id == EchoTurnId))
+        {
+            return null;
+        }
+
+        return new(ChatId, Turns, _revision, _revisionEpoch, _transcriptVersion, WindowStartMessageIndex,
+            WindowEndMessageIndex, TotalRawMessageCount, ReadThroughMessageCount, HasEarlierMessages,
+            HasLaterMessages);
+    }
+
+    private RetainedTranscript? TakeRetainedTranscript(Guid chatId)
+    {
+        var index = chatId == Guid.Empty ? -1 : _retainedTranscripts.FindIndex(entry => entry.ChatId == chatId);
+        if (index < 0)
+            return null;
+
+        var entry = _retainedTranscripts[index];
+        _retainedTranscripts.RemoveAt(index);
+        return entry;
+    }
+
+    /// <summary>Gives the surface the turns of the chat it now shows, keeping the left chat's when it can.</summary>
+    private void ReplaceTurns(RetainedTranscript? left, RetainedTranscript? restored)
+    {
+        if (left is null && restored is null)
+        {
+            DisposeTurns();
+            // Another chat (or a new one) is laid out as usual until its transcript says it is My Lumi.
+            ExitCompanionMode();
+            Turns.Clear();
+            return;
+        }
+
+        var previous = Turns;
+        Turns = restored?.Turns ?? [];
+        if (left is null)
+        {
+            // The rows built for the left chat go first, so disposing its turns updates nothing on screen.
+            TurnListReleased?.Invoke(previous);
+            foreach (var turn in previous)
+                turn.Dispose();
+        }
+        ExitCompanionMode();
+        if (left is null)
+            return;
+
+        _retainedTranscripts.Insert(0, left);
+        TrimRetainedTranscripts();
+    }
+
+    private void RestoreRetainedWindow(RetainedTranscript restored)
+    {
+        // The revision and version come back with the desktop run they belong to, so an unchanged answer from that
+        // run confirms the kept turns. A later run's answers name another run: its transcript replaces them even at a
+        // lower revision, and its unchanged answers confirm nothing.
+        _revision = restored.Revision;
+        _revisionEpoch = restored.RevisionEpoch;
+        _transcriptVersion = restored.TranscriptVersion;
+
+        WindowStartMessageIndex = restored.WindowStartMessageIndex;
+        WindowEndMessageIndex = restored.WindowEndMessageIndex;
+        TotalRawMessageCount = restored.TotalRawMessageCount;
+        ReadThroughMessageCount = restored.ReadThroughMessageCount;
+        HasEarlierMessages = restored.HasEarlierMessages;
+        HasLaterMessages = restored.HasLaterMessages;
+    }
+
+    private void TrimRetainedTranscripts()
+    {
+        while (_retainedTranscripts.Count > _retainedTranscriptLimit)
+        {
+            var evicted = _retainedTranscripts[^1];
+            _retainedTranscripts.RemoveAt(_retainedTranscripts.Count - 1);
+            ReleaseRetainedTranscript(evicted);
+        }
+    }
+
+    private void ReleaseRetainedTranscript(RetainedTranscript entry)
+    {
+        TurnListReleased?.Invoke(entry.Turns);
+        foreach (var turn in entry.Turns)
+            turn.Dispose();
+    }
 
     public ObservableCollection<string> Suggestions { get; } = [];
 
@@ -2328,9 +2531,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
     }
 
-    /// <summary>Clears everything so a chat switch never flashes the previous conversation.</summary>
+    /// <summary>
+    /// Clears everything so a chat switch never flashes the previous conversation. <paramref name="retainLeft"/>
+    /// false lets the left chat go even when <see cref="RetainedTranscriptLimit"/> would keep it (it was deleted).
+    /// </summary>
     public void Reset(Guid chatId, string title, string? model = null, bool isLoading = false,
-        bool restoreBlankDraft = false)
+        bool restoreBlankDraft = false, bool retainLeft = true)
     {
         StatusDetailsVersion = null;
         ResetMessageActions();
@@ -2356,13 +2562,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
             _pendingRetry = null;
             _setupBaseline = null;
 
+            var left = retainLeft ? CaptureLeftTranscript(chatId) : null;
+            var restored = TakeRetainedTranscript(chatId);
             ChatId = chatId;
             Title = title;
-            IsLoading = isLoading;
-            DisposeTurns();
-            // Another chat (or a new one) is laid out as usual until its transcript says it is My Lumi.
-            ExitCompanionMode();
-            Turns.Clear();
+            // A chat reopened from the turns it kept shows them while the desktop confirms them.
+            IsLoading = isLoading && restored is null;
+            ReplaceTurns(left, restored);
             IsInteractivePickerOpen = false;
             ChatSurfaceReset?.Invoke();
             Suggestions.Clear();
@@ -2426,6 +2632,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
             HasLaterMessages = false;
             IsLatestWindow = true;
             HasNewerActivity = false;
+            if (restored is not null)
+                RestoreRetainedWindow(restored);
+            RestoredRetainedTranscript = restored is not null;
+            IsConfirmingTranscript = restored is not null;
 
             RestoreDraft(CurrentSurface);
         }
@@ -2473,7 +2683,23 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _modelCatalogRevision++;
         ModelPinError = null;
         AvailableModels.Clear();
-        Reset(Guid.Empty, Strings.Get("NewChat"));
+        // Kept chats belong to the desktop this phone is leaving.
+        while (_retainedTranscripts.Count > 0)
+        {
+            var entry = _retainedTranscripts[^1];
+            _retainedTranscripts.RemoveAt(_retainedTranscripts.Count - 1);
+            ReleaseRetainedTranscript(entry);
+        }
+        var retainedTranscriptLimit = _retainedTranscriptLimit;
+        _retainedTranscriptLimit = 0;
+        try
+        {
+            Reset(Guid.Empty, Strings.Get("NewChat"));
+        }
+        finally
+        {
+            _retainedTranscriptLimit = retainedTranscriptLimit;
+        }
         _drafts.Clear();
         _surfaceMappings.Clear();
     }
@@ -3678,6 +3904,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private bool CanSend() =>
         !IsLoading
+        && !IsConfirmingTranscript
         && IsLatestWindow
         && !IsUploading
         && !IsTakingPhotoForCurrentDraft

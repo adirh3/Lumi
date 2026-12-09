@@ -238,6 +238,9 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public event Action<Guid>? ChatRemoved;
 
+    /// <summary>Raised once the rows were rebuilt from the loaded chats.</summary>
+    internal event Action? RowsChanged;
+
     internal IReadOnlyList<RemoteChatGroup> SnapshotLoadedGroups() =>
         _source.Select(group => new RemoteChatGroup
         {
@@ -720,6 +723,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowRefreshingBar));
         OnPropertyChanged(nameof(ShowEmptyState));
         OnPropertyChanged(nameof(ResultsLabel));
+        RowsChanged?.Invoke();
     }
 
     private bool MatchesFilter(RemoteChat chat, string query)

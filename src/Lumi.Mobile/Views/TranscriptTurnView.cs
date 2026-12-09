@@ -34,6 +34,7 @@ internal sealed class TranscriptTurnView : Decorator
     private ItemsControl? _items;
     private ScrollViewer? _scroll;
     private ChatDetailView? _chat;
+    private ItemsControl? _transcript;
     private Rect _viewport;
     private double _reservedHeight;
     private bool _attached;
@@ -44,6 +45,12 @@ internal sealed class TranscriptTurnView : Decorator
     private Action? _updateAction;
 
     internal bool IsRealized => _items?.IsVisible == true;
+
+    /// <summary>
+    /// This turn belongs to a chat kept for reopening while another one is shown. Its viewport is the visible
+    /// chat's, so it neither builds, hides nor anchors anything until its chat is shown again.
+    /// </summary>
+    internal bool IsInHiddenTranscript => _transcript is { IsVisible: false };
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
     internal static event Action<TranscriptTurnView, string, double>? PresentationMeasured;
 #endif
@@ -83,7 +90,7 @@ internal sealed class TranscriptTurnView : Decorator
 
     private void OnGeometryChanged()
     {
-        if (!_attached)
+        if (!_attached || IsInHiddenTranscript)
             return;
 
         var chat = _chat;
@@ -132,6 +139,7 @@ internal sealed class TranscriptTurnView : Decorator
         _attached = true;
         _scroll = this.FindAncestorOfType<ScrollViewer>();
         _chat = this.FindAncestorOfType<ChatDetailView>();
+        _transcript = this.FindAncestorOfType<ItemsControl>();
         if (_turn is not null)
             _turn.DisplayItems.CollectionChanged += OnItemsChanged;
         QueueUpdate();
@@ -150,9 +158,20 @@ internal sealed class TranscriptTurnView : Decorator
             _turn.DisplayItems.CollectionChanged -= OnItemsChanged;
         SetAnchor(false);
         _scroll = null;
+        _transcript = null;
         Child = null;
         _items = null;
         base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>
+    /// Its chat is being hidden to show another: stop anchoring the shared scroll and leave the build queue.
+    /// The built content stays, so showing the chat again needs no rebuild.
+    /// </summary>
+    internal void SuspendHidden()
+    {
+        _chat?.CancelRealization(this);
+        SetAnchor(false);
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -181,7 +200,7 @@ internal sealed class TranscriptTurnView : Decorator
 
     internal void QueueUpdate()
     {
-        if (!_attached || _updateQueued)
+        if (!_attached || _updateQueued || IsInHiddenTranscript)
             return;
         _updateQueued = true;
         if (_updateAction is null)
@@ -210,6 +229,9 @@ internal sealed class TranscriptTurnView : Decorator
         if (!_attached || version != _version)
             return;
         _updateQueued = false;
+        // Hidden after this update was queued; showing the chat again queues a fresh one.
+        if (IsInHiddenTranscript)
+            return;
         SetAnchor(IsWithin(0));
         var chat = _chat;
         if (_turn is null || chat?.ShouldDeferTranscriptRealization == true || !IsWithin(RetainBand))
@@ -238,7 +260,7 @@ internal sealed class TranscriptTurnView : Decorator
     /// <summary>Builds or restores this turn's content; false when there was nothing to do.</summary>
     internal bool Realize()
     {
-        if (!_attached || _turn is null || IsRealized || !IsWithin(RealizeBand)
+        if (!_attached || _turn is null || IsRealized || IsInHiddenTranscript || !IsWithin(RealizeBand)
             || _chat?.ShouldDeferTranscriptRealization == true)
             return false;
 

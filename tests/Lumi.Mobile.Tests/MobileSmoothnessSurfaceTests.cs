@@ -370,6 +370,51 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task WithRecentChatsKeptReadyASwitchIsArmedOnlyOnceTheChatsReadAheadHaveSettled()
+    {
+        using var session = HeadlessMobileSession.Start();
+        ExceptionDispatchInfo? failure = null;
+        await session.Dispatch(async () =>
+        {
+            await using var shell = MobileSmoothnessFixture.CreateShell("keep-chats-ready=1");
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 390, Height = 844, Content = view };
+            try
+            {
+                window.Show();
+                await shell.StartAsync();
+                using var benchmark = new MobileSmoothnessSession(view);
+                var prepare = benchmark.CommandAsync(JsonSerializer.Serialize(
+                    new SmoothnessRequest("prepare", "switch-rich"), SmoothnessJsonContext.Default.SmoothnessRequest));
+                var readAhead = false;
+                var deadline = DateTime.UtcNow.AddSeconds(15);
+                while (!prepare.IsCompleted && DateTime.UtcNow < deadline)
+                {
+                    readAhead |= shell.IsReadingChatsAhead;
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    await Task.Delay(16);
+                }
+                Assert.True(prepare.IsCompleted, "The kept-ready switch was not prepared.");
+                using var result = JsonDocument.Parse(await prepare);
+                Assert.Equal(JsonValueKind.Null, result.RootElement.GetProperty("error").ValueKind);
+                Assert.True(readAhead, "The setup never read chats ahead.");
+                Assert.False(shell.IsReadingChatsAhead);
+                Assert.False(shell.Chat.IsConfirmingTranscript);
+            }
+            catch (Exception error)
+            {
+                failure = ExceptionDispatchInfo.Capture(error);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+        failure?.Throw();
+    }
+
+    [Fact]
     public async Task PlaceSwitchesReuseRealizedRowsAndSectionPicker()
     {
         using var session = HeadlessMobileSession.Start();
@@ -443,6 +488,144 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
             finally
             {
                 window.Close();
+            }
+        }, CancellationToken.None);
+        failure?.Throw();
+    }
+
+    [Fact]
+    public async Task AKeptChatReopensWithTheRowsItAlreadyBuilt()
+    {
+        using var session = HeadlessMobileSession.Start();
+        ExceptionDispatchInfo? failure = null;
+        await session.Dispatch(async () =>
+        {
+            await using var shell = MobileSmoothnessFixture.CreateShell();
+            // Set before the view attaches, as the browser host does from its address.
+            shell.Chat.RetainedTranscriptLimit = 2;
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 984, Height = 1092, Content = view };
+            var phases = new List<string>();
+            void Presented(TranscriptTurnView turn, string phase, double duration)
+            {
+                if (ReferenceEquals(TopLevel.GetTopLevel(turn), window))
+                    phases.Add(phase);
+            }
+            TranscriptTurnView.PresentationMeasured += Presented;
+            try
+            {
+                window.Show();
+                await shell.StartAsync();
+                await PumpUntil(() => shell.IsConnected && shell.IsHostReady && shell.ChatList.Groups.Count > 0);
+                var chatView = view.FindControl<ChatDetailView>("ChatSurface")!;
+
+                await Open(0);
+                var firstTurns = shell.Chat.Turns;
+                var firstRows = Rows(chatView.ActiveTranscript!);
+                var firstContent = firstRows.Select(row => row.Child).ToArray();
+                Assert.Contains(firstContent, content => content is not null);
+
+                await Open(1);
+                var hosts = Hosts();
+                Assert.Equal(2, hosts.Length);
+                Assert.Same(shell.Chat.Turns, Assert.Single(hosts, host => host.IsVisible).ItemsSource);
+                Assert.All(firstRows, row => Assert.True(row.IsInHiddenTranscript));
+
+                phases.Clear();
+                Activate(0);
+                Assert.Same(firstTurns, shell.Chat.Turns);
+                Assert.False(shell.Chat.IsLoading);
+                await PumpUntil(() => Ready(0));
+                // Also lets the desktop's confirming read land on the rows already shown.
+                await SettleRealization();
+                output.WriteLine("Reopen: " + string.Join(", ",
+                    phases.GroupBy(phase => phase).Select(group => $"{group.Key} x{group.Count()}")));
+                Assert.Same(firstTurns, chatView.ActiveTranscript!.ItemsSource);
+                Assert.Equal(firstRows, Rows(chatView.ActiveTranscript!));
+                // Each turn built before leaving shows that same content again. One not built yet when the chat was
+                // left (still waiting to be prepared ahead of the viewport) may be built now, as in any shown chat.
+                for (var row = 0; row < firstRows.Length; row++)
+                {
+                    if (firstContent[row] is { } content)
+                        Assert.Same(content, firstRows[row].Child);
+                }
+
+                using var benchmark = new MobileSmoothnessSession(view);
+                var kept = await Memory();
+                Assert.Equal(1, kept.GetProperty("retainedTranscripts").GetInt32());
+                Assert.Equal(2, kept.GetProperty("transcriptHosts").GetInt32());
+                Assert.Equal(Hosts().Sum(host => Rows(host).Length), kept.GetProperty("turnViews").GetInt32());
+
+                // Keeping no chat any more releases the hidden one's rows and the host built for it.
+                shell.Chat.RetainedTranscriptLimit = 0;
+                await Settle();
+                Assert.Same(chatView.ActiveTranscript, Assert.Single(Hosts()));
+                var released = await Memory();
+                Assert.Equal(0, released.GetProperty("retainedTranscripts").GetInt32());
+                Assert.Equal(firstRows.Length, released.GetProperty("turnViews").GetInt32());
+
+                async Task<JsonElement> Memory()
+                {
+                    using var state = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"memory"}"""));
+                    Assert.Equal(JsonValueKind.Null, state.RootElement.GetProperty("error").ValueKind);
+                    return state.RootElement.GetProperty("memory").Clone();
+                }
+                ItemsControl[] Hosts() =>
+                    [.. chatView.GetVisualDescendants().OfType<ItemsControl>().Where(host => host.Name == "Transcript")];
+                bool Ready(int index) =>
+                    shell.Chat.ChatId == MobileSmoothnessFixture.ChatId(index) && !shell.Chat.IsLoading
+                    && chatView.CanAnimateArrival && !shell.IsNavigationCoveringContent
+                    && Rows(chatView.ActiveTranscript!).Any(row => row.IsRealized);
+                async Task Open(int index)
+                {
+                    Activate(index);
+                    await PumpUntil(() => Ready(index));
+                    await SettleRealization();
+                }
+            }
+            catch (Exception error)
+            {
+                failure = ExceptionDispatchInfo.Capture(error);
+            }
+            finally
+            {
+                TranscriptTurnView.PresentationMeasured -= Presented;
+                window.Close();
+            }
+
+            void Activate(int index) => shell.ChatList.OpenChatCommand.Execute(shell.ChatList.Groups
+                .SelectMany(group => group.Chats).Single(chat => chat.Id == MobileSmoothnessFixture.ChatId(index)));
+            static TranscriptTurnView[] Rows(ItemsControl host) =>
+                [.. host.GetVisualDescendants().OfType<TranscriptTurnView>()];
+            async Task PumpUntil(Func<bool> done)
+            {
+                var deadline = DateTime.UtcNow.AddSeconds(10);
+                while (!done() && DateTime.UtcNow < deadline)
+                    await Settle();
+                Assert.True(done(), "The kept chat surface did not settle.");
+            }
+            // Until rows stop being built or shown, so a later switch finds the chat as the user left it.
+            async Task SettleRealization()
+            {
+                var quiet = 0;
+                var deadline = DateTime.UtcNow.AddSeconds(10);
+                while (quiet < 10 && DateTime.UtcNow < deadline)
+                {
+                    var realized = phases.Count(phase => phase != "measure");
+                    await Settle();
+                    quiet = phases.Count(phase => phase != "measure") == realized ? quiet + 1 : 0;
+                }
+                Assert.Equal(10, quiet);
+            }
+            async Task Settle()
+            {
+                for (var frame = 0; frame < 3; frame++)
+                {
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    await Task.Delay(16);
+                }
             }
         }, CancellationToken.None);
         failure?.Throw();

@@ -676,7 +676,7 @@ public sealed partial class MobileShellViewModel
             return;
         }
 
-        if (!IsConnected || !Client.HasCompatibleBootstrap || Chat.IsLoading)
+        if (!IsConnected || !Client.HasCompatibleBootstrap || Chat.IsLoading || Chat.IsConfirmingTranscript)
             return;
 
         _notificationSend = null;
@@ -684,5 +684,13 @@ public sealed partial class MobileShellViewModel
             Chat.SendCommand.Execute(null);
     }
 
-    partial void OnIsConnectedChanged(bool value) => SendFromNotificationWhenReady();
+    partial void OnIsConnectedChanged(bool value)
+    {
+        SendFromNotificationWhenReady();
+        // Chats are read ahead only while connected; a read cut short starts again once back.
+        if (value)
+            QueueReadAhead();
+        else
+            StopReadingAhead(forget: false);
+    }
 }

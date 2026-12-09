@@ -16,6 +16,8 @@
   <data name="HoldForSendOptions" xml:space="preserve"><value>Lumi の作業中は、長押しで送信オプション</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Enter で送信</value></data>
   <data name="SendWithEnterDescription" xml:space="preserve"><value>Shift+Enter で改行します。このデバイスのみ。</value></data>
+  <data name="KeepRecentChatsReady" xml:space="preserve"><value>最近のチャットを準備しておく</value></data>
+  <data name="KeepRecentChatsReadyDescription" xml:space="preserve"><value>最近のチャットをすぐに開き、開きそうなチャットを先に読み込みます。メモリとデータを少し多く使います。このデバイスのみ。</value></data>
   <data name="FollowUpSuggestions" xml:space="preserve"><value>返信の候補</value></data>
   <data name="FollowUpHelp" xml:space="preserve"><value>タップで送信。長押しで編集してから送信。</value></data>
   <resheader name="resmimetype">

@@ -137,6 +137,13 @@ class MeasurementTests(unittest.TestCase):
         candidate["trials"][1]["refreshMs"] = 1000 / 120
         with self.assertRaises(ValueError):
             benchmark.compare_reports(reference, candidate)
+        reference.update(keepChatsReady=False, subscriptionMs=230, transcriptMs=470)
+        candidate = copy.deepcopy(reference)
+        candidate["keepChatsReady"] = True
+        self.assertEqual(1, len(benchmark.compare_reports(reference, candidate)))
+        candidate["transcriptMs"] = 0
+        with self.assertRaises(ValueError):
+            benchmark.compare_reports(reference, candidate)
 
     def test_composer_focus_does_not_claim_a_soft_keyboard_on_a_desktop_browser(self):
         measurement = {

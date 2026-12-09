@@ -84,6 +84,12 @@ public sealed class MobileConnectionSettings
     /// <summary>Send with Enter on this device instead of inserting a new line.</summary>
     public bool SendWithEnter { get; set; }
 
+    /// <summary>
+    /// Keeps the last few chats built and reads the ones likely to be opened next, so they open at once. It costs
+    /// some memory and data, so it is off until the user turns it on.
+    /// </summary>
+    public bool KeepRecentChatsReady { get; set; }
+
     /// <summary>Docked sidebar collapsed on a tablet or unfolded foldable.</summary>
     public bool IsSidebarCollapsed { get; set; }
 

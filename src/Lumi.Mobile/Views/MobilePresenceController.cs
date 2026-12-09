@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
 using Avalonia;
@@ -48,6 +49,7 @@ internal sealed class MobilePresenceController : IDisposable
     private readonly StrataPresence _presence;
     private readonly Panel _host;
     private MobileShellViewModel? _shell;
+    private ObservableCollection<TranscriptTurnViewModel>? _subscribedTurns;
     private bool _wasStreaming;
     private bool _wasBusy;
     private readonly HashSet<TranscriptTurnViewModel> _observedTurns =
@@ -126,7 +128,8 @@ internal sealed class MobilePresenceController : IDisposable
         _shell = shell;
         shell.PropertyChanged += OnShellChanged;
         shell.Chat.PropertyChanged += OnChatChanged;
-        shell.Chat.Turns.CollectionChanged += OnTurnsChanged;
+        _subscribedTurns = shell.Chat.Turns;
+        _subscribedTurns.CollectionChanged += OnTurnsChanged;
         shell.Chat.TranscriptApplied += OnTranscriptApplied;
         _host.LayoutUpdated += OnHostLayoutUpdated;
         SynchronizeObservers(shell.Chat, reactToNewItems: false);
@@ -145,7 +148,9 @@ internal sealed class MobilePresenceController : IDisposable
 
         _shell.PropertyChanged -= OnShellChanged;
         _shell.Chat.PropertyChanged -= OnChatChanged;
-        _shell.Chat.Turns.CollectionChanged -= OnTurnsChanged;
+        if (_subscribedTurns is not null)
+            _subscribedTurns.CollectionChanged -= OnTurnsChanged;
+        _subscribedTurns = null;
         _shell.Chat.TranscriptApplied -= OnTranscriptApplied;
         _host.LayoutUpdated -= OnHostLayoutUpdated;
 
@@ -282,6 +287,20 @@ internal sealed class MobilePresenceController : IDisposable
 
     private void OnChatChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MobileChatViewModel.Turns))
+        {
+            // A kept chat's turns replace the list instead of clearing it: follow the list now shown.
+            if (_shell is not { } shell || ReferenceEquals(shell.Chat.Turns, _subscribedTurns))
+                return;
+            if (_subscribedTurns is not null)
+                _subscribedTurns.CollectionChanged -= OnTurnsChanged;
+            _subscribedTurns = shell.Chat.Turns;
+            _subscribedTurns.CollectionChanged += OnTurnsChanged;
+            SynchronizeObservers(shell.Chat, reactToNewItems: false);
+            Sync();
+            return;
+        }
+
         if (e.PropertyName is nameof(MobileChatViewModel.IsBusy)
             or nameof(MobileChatViewModel.IsStreaming)
             or nameof(MobileChatViewModel.HasChat)
@@ -417,7 +436,7 @@ internal sealed class MobilePresenceController : IDisposable
     /// </summary>
     private Point? TryGetLiveTurnFocus()
     {
-        var transcript = ResolveNamed("Transcript");
+        var transcript = ResolveNamed("Transcript", visibleOnly: true);
         if (transcript is null)
             return null;
 
@@ -470,12 +489,15 @@ internal sealed class MobilePresenceController : IDisposable
 
     private readonly Dictionary<string, Control> _namedControls = [];
 
-    private Control? ResolveNamed(string name)
+    // visibleOnly skips hidden controls of that name, such as the transcripts of chats kept for reopening.
+    private Control? ResolveNamed(string name, bool visibleOnly = false)
     {
-        if (_namedControls.TryGetValue(name, out var cached) && cached.IsAttachedToVisualTree())
+        if (_namedControls.TryGetValue(name, out var cached) && cached.IsAttachedToVisualTree()
+            && (!visibleOnly || cached.IsVisible))
             return cached;
 
-        var found = _host.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name);
+        var found = _host.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(c => c.Name == name && (!visibleOnly || c.IsVisible));
         if (found is not null)
             _namedControls[name] = found;
         return found;

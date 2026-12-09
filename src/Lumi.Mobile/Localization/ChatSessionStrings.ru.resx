@@ -16,6 +16,8 @@
   <data name="HoldForSendOptions" xml:space="preserve"><value>Пока Lumi работает, долгое нажатие открывает варианты отправки</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Отправлять по Enter</value></data>
   <data name="SendWithEnterDescription" xml:space="preserve"><value>Shift+Enter добавляет новую строку. Только на этом устройстве.</value></data>
+  <data name="KeepRecentChatsReady" xml:space="preserve"><value>Держать недавние чаты наготове</value></data>
+  <data name="KeepRecentChatsReadyDescription" xml:space="preserve"><value>Мгновенно открывает последние чаты и заранее загружает те, что вы, вероятно, откроете. Расходует немного больше памяти и трафика. Только на этом устройстве.</value></data>
   <data name="FollowUpSuggestions" xml:space="preserve"><value>Предложенные ответы</value></data>
   <data name="FollowUpHelp" xml:space="preserve"><value>Нажмите, чтобы отправить. Удерживайте, чтобы сначала отредактировать ответ.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>

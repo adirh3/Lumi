@@ -94,7 +94,7 @@ public sealed partial class MobileChatViewModel
         && _sink.SupportsMessageEditing
         && Guid.TryParse(user.Id, out _)
         && !user.Text.Contains(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
-        && !IsLoading && !IsSavingMessageEdit;
+        && !IsLoading && !IsConfirmingTranscript && !IsSavingMessageEdit;
 
     public string? MessageEditUnavailableReason => SelectedUserMessage is not { } user ? null
         : !_sink.SupportsMessageEditing ? Strings.Get("MessageEditUnavailable")
