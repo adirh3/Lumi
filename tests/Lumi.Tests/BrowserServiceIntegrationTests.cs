@@ -748,6 +748,86 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             Assert.True(await browser.EvaluateAsync("return window.late;") == "0", steps);
         });
 
+    private const string DropdownPage = """
+        <button id="open" aria-haspopup="listbox" aria-controls="list" onclick="window.opened = true">Choose</button>
+        <ul id="list" role="listbox"></ul>
+        <button id="next" onclick="window.next++">Next</button>
+        <script>
+            Object.assign(window, { opened: false, picked: 0, next: 0, late: 0, polls: [] });
+            window.addOption = () => {
+                const option = document.createElement('li');
+                option.setAttribute('role', 'option');
+                option.textContent = 'Beta';
+                option.onclick = () => window.picked++;
+                document.getElementById('list').append(option);
+            };
+            {
+                // Once the dropdown is open, each option poll reads the opener's isConnected once and runs the next hook.
+                const connected = Object.getOwnPropertyDescriptor(Node.prototype, 'isConnected').get;
+                Object.defineProperty(document.getElementById('open'), 'isConnected',
+                    { get() { if (window.opened) window.polls.shift()?.(); return connected.call(this); } });
+            }
+        </script>
+        """;
+
+    // Opens html in a new real WebView2 browser with its own profile, then runs test against that page.
+    private async Task RunOnIsolatedPageAsync(string html, Func<BrowserService, CoreWebView2, Task> test)
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
+        catch (WebView2RuntimeNotFoundException) { Skip.If(true, "WebView2 runtime is not installed."); }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        try
+        {
+            await session.RunAsync(async () =>
+            {
+                var window = new Window { Title = "Lumi isolated late reply test", Width = 800, Height = 600 };
+                window.Show();
+                try
+                {
+                    await using var browser = new BrowserService(root);
+                    browser.SetBounds(0, 0, 780, 560);
+                    browser.SetControllerVisible(true);
+                    await browser.InitializeAsync(window.TryGetPlatformHandle()!.Handle);
+                    await OpenPageAsync(browser, html);
+                    await test(browser, browser.WebView!);
+                }
+                finally { window.Close(); }
+            }, timeout.Token);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task OpenPageAsync(BrowserService browser, string html) =>
+        Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
+            "data:text/html;charset=utf-8," + Uri.EscapeDataString(html)));
+
+    // These tests need their last poll queued in the ~80 ms left before a 2.5 s deadline once a 2.3 s poll and the
+    // 100 ms pause between polls have passed. A slow run can miss that and then proves nothing, so only then reload
+    // the page and try again, up to three attempts. Each attempt checks for side effects first, so a retry can't hide
+    // one.
+    private async Task<string> RetryUntilTheLatePollIsReachedAsync(BrowserService browser, string html,
+        Func<Task<string>> attempt, Func<string, Task<bool>> reached)
+    {
+        for (var i = 1; ; i++)
+        {
+            var result = await attempt();
+            if (await reached(result))
+            {
+                output.WriteLine($"The late poll was reached on attempt {i}.");
+                return result;
+            }
+            if (i == 3) Assert.Fail("The late poll was not reached in 3 attempts:\n" + result);
+            output.WriteLine($"Attempt {i} ended before the late poll; reloading the page:\n{result}");
+            await OpenPageAsync(browser, html);
+        }
+    }
+
     [SkippableFact]
     public async Task TextCutInsideAnEmojiDoesNotHangBrowserCalls()
     {
@@ -830,86 +910,6 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
 
         try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
-
-    private const string DropdownPage = """
-        <button id="open" aria-haspopup="listbox" aria-controls="list" onclick="window.opened = true">Choose</button>
-        <ul id="list" role="listbox"></ul>
-        <button id="next" onclick="window.next++">Next</button>
-        <script>
-            Object.assign(window, { opened: false, picked: 0, next: 0, late: 0, polls: [] });
-            window.addOption = () => {
-                const option = document.createElement('li');
-                option.setAttribute('role', 'option');
-                option.textContent = 'Beta';
-                option.onclick = () => window.picked++;
-                document.getElementById('list').append(option);
-            };
-            {
-                // Once the dropdown is open, each option poll reads the opener's isConnected once and runs the next hook.
-                const connected = Object.getOwnPropertyDescriptor(Node.prototype, 'isConnected').get;
-                Object.defineProperty(document.getElementById('open'), 'isConnected',
-                    { get() { if (window.opened) window.polls.shift()?.(); return connected.call(this); } });
-            }
-        </script>
-        """;
-
-    // Opens html in a new real WebView2 browser with its own profile, then runs test against that page.
-    private async Task RunOnIsolatedPageAsync(string html, Func<BrowserService, CoreWebView2, Task> test)
-    {
-        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
-        try { CoreWebView2Environment.GetAvailableBrowserVersionString(); }
-        catch (WebView2RuntimeNotFoundException) { Skip.If(true, "WebView2 runtime is not installed."); }
-
-        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
-        try
-        {
-            await session.RunAsync(async () =>
-            {
-                var window = new Window { Title = "Lumi isolated late reply test", Width = 800, Height = 600 };
-                window.Show();
-                try
-                {
-                    await using var browser = new BrowserService(root);
-                    browser.SetBounds(0, 0, 780, 560);
-                    browser.SetControllerVisible(true);
-                    await browser.InitializeAsync(window.TryGetPlatformHandle()!.Handle);
-                    await OpenPageAsync(browser, html);
-                    await test(browser, browser.WebView!);
-                }
-                finally { window.Close(); }
-            }, timeout.Token);
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
-    }
-
-    private static async Task OpenPageAsync(BrowserService browser, string html) =>
-        Assert.Contains("Navigation: completed.", await browser.OpenAndSnapshotAsync(
-            "data:text/html;charset=utf-8," + Uri.EscapeDataString(html)));
-
-    // These tests need their last poll queued in the ~80 ms left before a 2.5 s deadline once a 2.3 s poll and the
-    // 100 ms pause between polls have passed. A slow run can miss that and then proves nothing, so only then reload
-    // the page and try again, up to three attempts. Each attempt checks for side effects first, so a retry can't hide
-    // one.
-    private async Task<string> RetryUntilTheLatePollIsReachedAsync(BrowserService browser, string html,
-        Func<Task<string>> attempt, Func<string, Task<bool>> reached)
-    {
-        for (var i = 1; ; i++)
-        {
-            var result = await attempt();
-            if (await reached(result))
-            {
-                output.WriteLine($"The late poll was reached on attempt {i}.");
-                return result;
-            }
-            if (i == 3) Assert.Fail("The late poll was not reached in 3 attempts:\n" + result);
-            output.WriteLine($"Attempt {i} ended before the late poll; reloading the page:\n{result}");
-            await OpenPageAsync(browser, html);
-        }
     }
 
     private async Task VerifyHardwareWebView(BrowserService browser, string phase)
