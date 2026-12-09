@@ -981,8 +981,8 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     public Task ScrollMovesTheBodyOfAModalOverAPageThatScrolls() => WithIsolatedBrowserAsync("Lumi isolated modal body test", async browser =>
     {
         // The page behind can scroll and is more than twice the size of the body of the modal, yet like a mouse wheel at the
-        // center, scrolling moves that body: in a <dialog> opened with showModal(), in a box on a fixed backdrop, then in a
-        // popover.
+        // center, scrolling moves that body: in a <dialog> opened with showModal(), in a box on a fixed backdrop, in a
+        // popover, then in a dialog scrolled to its end, where the small list at the center still comes before the page.
         var terms = string.Concat(Enumerable.Range(1, 30).Select(i => $"<p style=\"height:40px;margin:0\">Term {i}</p>"));
         var body = "<div id=terms style=\"height:200px;overflow:auto\">" + terms + "</div><button>Accept</button>";
         foreach (var modal in new[]
@@ -991,6 +991,9 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             "<div style=\"position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.4)\">" +
                 "<div style=\"width:400px;background:#fff\">" + body + "</div></div>",
             "<div id=pop popover style=\"width:400px\">" + body + "</div><script>pop.showPopover()</script>",
+            "<dialog id=modal style=\"width:500px;height:400px;padding:0\"><div style=\"height:600px\">Header text</div>" +
+                "<div id=terms style=\"height:150px;overflow:auto\">" + terms + "</div><div style=\"height:100px\">Footer</div>" +
+                "</dialog><script>modal.showModal(); modal.scrollTop = modal.scrollHeight</script>",
         })
         {
             await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
@@ -1006,15 +1009,20 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     public Task ScrollMovesThePageWhenTheCenterIsOnTheBackdropOfAModal() => WithIsolatedBrowserAsync("Lumi isolated modal backdrop test", async browser =>
     {
         // The center of the view is on the backdrop of a modal drawer at the left, not on the drawer, so like a mouse wheel
-        // there, scrolling moves the page behind it, though the drawer can scroll too.
+        // there, scrolling moves the page behind it, though the drawer can scroll too: a drawer 300 px wide, then one exactly
+        // half the view wide, whose right edge is at the center and whose area is half the page's.
         var terms = string.Concat(Enumerable.Range(1, 60).Select(i => $"<p style=\"height:40px;margin:0\">Term {i}</p>"));
-        await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
-            "Page text <button>Behind</button></div><dialog id=drawer style=\"margin:0;width:300px;height:100vh;max-height:none;" +
-            "padding:0\">" + terms + "<button>Close</button></dialog><script>drawer.showModal(); drawer.scrollTop = 0</script></body></html>");
-        var scrolled = await browser.DoAsync("scroll", "down", "300");
-        output.WriteLine(scrolled);
-        Assert.Contains("Scrolled down 300 px in the page;", scrolled);
-        Assert.Equal("0 300", await EvaluateString(browser, "Math.round(drawer.scrollTop) + ' ' + Math.round(scrollY)"));
+        foreach (var width in new[] { "width:300px", "width:50vw;max-width:none;border:0;scrollbar-width:none" })
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
+                "Page text <button>Behind</button></div><dialog id=drawer style=\"margin:0;" + width + ";height:100vh;" +
+                "max-height:none;padding:0\">" + terms + "<button>Close</button></dialog>" +
+                "<script>drawer.showModal(); drawer.scrollTop = 0</script></body></html>");
+            var scrolled = await browser.DoAsync("scroll", "down", "300");
+            output.WriteLine(scrolled);
+            Assert.Contains("Scrolled down 300 px in the page;", scrolled);
+            Assert.Equal("0 300", await EvaluateString(browser, "Math.round(drawer.scrollTop) + ' ' + Math.round(scrollY)"));
+        }
     });
 
     [SkippableFact]

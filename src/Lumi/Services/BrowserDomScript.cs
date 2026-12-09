@@ -360,17 +360,17 @@ internal static class BrowserDomScript
             return width * height * hits / 5;
         };
         // Innermost substantial scroller under the center first, then outward, then smaller ones under it. When the center is
-        // in a box fixed to the view, such as a modal dialog, which is in front of the page and of any panel behind it, what is
-        // substantial is weighed among the panels in that box alone, as the wheel scrolls them before the page.
+        // in a box fixed to the view, such as a modal dialog, which is in front of the page and of any panel behind it, the
+        // panels in that box are weighed only against each other and all come before the page, as the wheel scrolls them first.
         const scrollTargets = () => {
             const areas = new Map(), chain = centerChain(), outer = chain[chain.length - 1];
             for (const el of chain) if (isScroller(el)) areas.set(el, area(clipIn(el)));
-            let box = outer && getComputedStyle(outer).position === 'fixed' ? outer : null;
+            let box = outer && getComputedStyle(outer).position === 'fixed' ? outer : null, backdrop = false;
             if (box && chain[0] === box) {
                 // A hit on the box itself outside its border box is on its backdrop, such as that of a modal dialog, from which
-                // the wheel goes to the page.
+                // the wheel goes to the page, so the page comes first.
                 const edge = box.getBoundingClientRect(), x = innerWidth / 2, y = innerHeight / 2;
-                if (x < edge.left || x >= edge.right || y < edge.top || y >= edge.bottom) box = null;
+                if (x < edge.left || x >= edge.right || y < edge.top || y >= edge.bottom) { box = null; backdrop = true; }
             }
             const inBox = el => { for (let node = el; node; node = flatParent(node)) if (node === box) return true; return false; };
             if (page && viewportScrolls() && page.scrollHeight - page.clientHeight > 1) areas.set(page, area(view));
@@ -387,10 +387,11 @@ internal static class BrowserDomScript
             }
             // A panel that is clipped out of view is left alone, so either something on screen moves or nothing does.
             const candidates = [...areas.keys()].filter(el => areas.get(el) > 0);
-            const front = box ? candidates.filter(inBox) : [];
-            const largest = Math.max(0, ...(front.length ? front : candidates).map(el => areas.get(el)));
-            const first = Math.max(0, candidates.findIndex(el => areas.get(el) >= largest / 2));
-            return candidates.slice(first).concat(candidates.slice(0, first).reverse());
+            const front = box ? candidates.filter(inBox) : backdrop && candidates.includes(page) ? [page] : [];
+            const pool = front.length ? front : candidates;
+            const largest = Math.max(0, ...pool.map(el => areas.get(el)));
+            const first = Math.max(0, pool.findIndex(el => areas.get(el) >= largest / 2));
+            return pool.slice(first).concat(pool.slice(0, first).reverse(), candidates.filter(el => !pool.includes(el)));
         };
         // Whether what is on screen is scrolled: the page, the panel scrolled last, or any panel around something on screen.
         const scrolledNow = all => {
