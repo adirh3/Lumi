@@ -366,11 +366,17 @@ internal static class BrowserDomScript
             const areas = new Map(), chain = centerChain(), outer = chain[chain.length - 1];
             for (const el of chain) if (isScroller(el)) areas.set(el, area(clipIn(el)));
             let box = outer && getComputedStyle(outer).position === 'fixed' ? outer : null, backdrop = false;
-            if (box && chain[0] === box) {
-                // A hit on the box itself outside its border box is on its backdrop, such as that of a modal dialog, from which
-                // the wheel goes to the page, so the page comes first.
+            if (box) {
+                // The wheel does not scroll the box from outside the inner edge of its border, so from its border or its
+                // backdrop, such as that of a modal dialog, but goes to the page, so the page comes first. The hit there is
+                // the box itself, or content the box clips under its border, which runs on under a border the box scrolls
+                // past. Its scrollbar, inside that edge, does scroll it.
                 const edge = box.getBoundingClientRect(), x = innerWidth / 2, y = innerHeight / 2;
-                if (x < edge.left || x >= edge.right || y < edge.top || y >= edge.bottom) { box = null; backdrop = true; }
+                const style = getComputedStyle(box), border = side => parseFloat(style['border' + side + 'Width']) || 0;
+                const inside = x >= edge.left + border('Left') && x < edge.right - border('Right') &&
+                    y >= edge.top + border('Top') && y < edge.bottom - border('Bottom');
+                const clips = style.overflowX !== 'visible' || style.overflowY !== 'visible';
+                if (!inside && (chain[0] === box || clips)) { box = null; backdrop = true; }
             }
             const inBox = el => { for (let node = el; node; node = flatParent(node)) if (node === box) return true; return false; };
             if (page && viewportScrolls() && page.scrollHeight - page.clientHeight > 1) areas.set(page, area(view));

@@ -1006,17 +1006,25 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     });
 
     [SkippableFact]
-    public Task ScrollMovesThePageWhenTheCenterIsOnTheBackdropOfAModal() => WithIsolatedBrowserAsync("Lumi isolated modal backdrop test", async browser =>
+    public Task ScrollMovesThePageWhenTheCenterIsOnTheBackdropOrBorderOfAModal() => WithIsolatedBrowserAsync("Lumi isolated modal backdrop test", async browser =>
     {
-        // The center of the view is on the backdrop of a modal drawer at the left, not on the drawer, so like a mouse wheel
-        // there, scrolling moves the page behind it, though the drawer can scroll too: a drawer 300 px wide, then one exactly
-        // half the view wide, whose right edge is at the center and whose area is half the page's.
+        // The center of the view is on the backdrop of a modal drawer at the left, or on its border, not inside it, so like a
+        // mouse wheel there, scrolling moves the page behind it, though the drawer can scroll too: a drawer 300 px wide, one
+        // exactly half the view wide, whose right edge is at the center and whose area is half the page's, one whose right
+        // border is at the center, then a sheet at the top whose bottom border is at the center, where the hit is a term the
+        // sheet clips under that border.
         var terms = string.Concat(Enumerable.Range(1, 60).Select(i => $"<p style=\"height:40px;margin:0\">Term {i}</p>"));
-        foreach (var width in new[] { "width:300px", "width:50vw;max-width:none;border:0;scrollbar-width:none" })
+        foreach (var style in new[]
+        {
+            "width:300px",
+            "width:50vw;max-width:none;border:0;scrollbar-width:none",
+            "box-sizing:border-box;width:calc(50vw + 5px);max-width:none;border-width:0 10px 0 0",
+            "box-sizing:border-box;width:600px;max-width:none;height:calc(50vh + 5px);border-width:0 0 10px 0",
+        })
         {
             await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
-                "Page text <button>Behind</button></div><dialog id=drawer style=\"margin:0;" + width + ";height:100vh;" +
-                "max-height:none;padding:0\">" + terms + "<button>Close</button></dialog>" +
+                "Page text <button>Behind</button></div><dialog id=drawer style=\"margin:0;height:100vh;max-height:none;" +
+                "padding:0;" + style + "\">" + terms + "<button>Close</button></dialog>" +
                 "<script>drawer.showModal(); drawer.scrollTop = 0</script></body></html>");
             var scrolled = await browser.DoAsync("scroll", "down", "300");
             output.WriteLine(scrolled);
