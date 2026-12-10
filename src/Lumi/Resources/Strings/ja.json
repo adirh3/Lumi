@@ -3969,6 +3969,7 @@
   "Plan_Updated": "計画を更新しました",
   "Plan_Ready": "計画の実行準備完了",
   "Chat_BackgroundStopFailed": "Copilot がバックグラウンドタスク {0} を停止できませんでした。",
+  "Chat_BackgroundCommandsKept": "応答は停止しました。単独で実行されるコマンドは Copilot が停止できないため、実行が続きます。",
   "Prompt_NoChatToShare": "プロンプトを共有するチャットがありません。",
   "Apps_CanvasNoInterface": "このキャンバスにはウェブ画面がありません。",
   "Apps_ConnectorNoInterface": "コネクタがアプリ画面を返しませんでした。",

@@ -3969,6 +3969,7 @@
   "Plan_Updated": "Actualizó el plan",
   "Plan_Ready": "Plan listo para ejecutar",
   "Chat_BackgroundStopFailed": "Copilot no pudo detener la tarea en segundo plano {0}.",
+  "Chat_BackgroundCommandsKept": "La respuesta se detuvo. Copilot no puede detener los comandos que se ejecutan por su cuenta, así que siguen ejecutándose.",
   "Prompt_NoChatToShare": "No hay un chat desde el que compartir una instrucción.",
   "Apps_CanvasNoInterface": "Este lienzo no tiene interfaz web.",
   "Apps_ConnectorNoInterface": "El conector no devolvió su interfaz de aplicación.",

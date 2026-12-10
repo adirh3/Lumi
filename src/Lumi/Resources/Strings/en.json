@@ -4023,6 +4023,7 @@
   "Plan_Updated": "Updated the plan",
   "Plan_Ready": "Plan ready to execute",
   "Chat_BackgroundStopFailed": "Copilot could not stop background task {0}.",
+  "Chat_BackgroundCommandsKept": "The reply stopped. Copilot can't stop commands that run on their own, so they keep running.",
   "Prompt_NoChatToShare": "There is no chat to share a prompt from.",
   "Apps_CanvasNoInterface": "This canvas has no web interface.",
   "Apps_ConnectorNoInterface": "The connector did not return its app interface.",

@@ -3969,6 +3969,7 @@
   "Plan_Updated": "Atualizou o plano",
   "Plan_Ready": "Plano pronto para executar",
   "Chat_BackgroundStopFailed": "O Copilot não conseguiu parar a tarefa em segundo plano {0}.",
+  "Chat_BackgroundCommandsKept": "A resposta parou. O Copilot não consegue parar comandos que rodam por conta própria, então eles continuam em execução.",
   "Prompt_NoChatToShare": "Não há conversa de onde compartilhar um prompt.",
   "Apps_CanvasNoInterface": "Este canvas não tem interface web.",
   "Apps_ConnectorNoInterface": "O conector não retornou sua interface de aplicativo.",

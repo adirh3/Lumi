@@ -4024,6 +4024,7 @@
   "Plan_Updated": "התוכנית עודכנה",
   "Plan_Ready": "התוכנית מוכנה לביצוע",
   "Chat_BackgroundStopFailed": "Copilot לא הצליח לעצור את משימת הרקע {0}.",
+  "Chat_BackgroundCommandsKept": "התשובה נעצרה. Copilot לא יכול לעצור פקודות שרצות באופן עצמאי, ולכן הן ממשיכות לרוץ.",
   "Prompt_NoChatToShare": "אין צ׳אט שאפשר לשתף ממנו הנחיה.",
   "Apps_CanvasNoInterface": "לקנבס הזה אין ממשק אינטרנט.",
   "Apps_ConnectorNoInterface": "המחבר לא החזיר את ממשק האפליקציה שלו.",

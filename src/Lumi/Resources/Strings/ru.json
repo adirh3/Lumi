@@ -3969,6 +3969,7 @@
   "Plan_Updated": "Обновлен план",
   "Plan_Ready": "План готов к выполнению",
   "Chat_BackgroundStopFailed": "Copilot не может остановить фоновую задачу {0}.",
+  "Chat_BackgroundCommandsKept": "Ответ остановлен. Copilot не может остановить команды, которые выполняются самостоятельно, поэтому они продолжают работать.",
   "Prompt_NoChatToShare": "Нет чата для отправки запроса.",
   "Apps_CanvasNoInterface": "Этот холст не имеет веб-интерфейса.",
   "Apps_ConnectorNoInterface": "Коннектор не вернул интерфейс приложения.",
