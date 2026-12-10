@@ -100,7 +100,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         string? TranscriptVersion = null,
         int UnacknowledgedTailCount = 0,
         bool IsUnchanged = false,
-        AgentRuntime? Runtime = null);
+        AgentRuntime? Runtime = null,
+        bool CanTakeBackSteers = false);
 
     private sealed record ActivityCapture(
         Chat Chat,
@@ -2202,6 +2203,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             var runningBackgroundToolCallIds =
                 (owner ?? _main.ChatVM).GetRunningBackgroundShellIds(chatId);
             var status = RemoteProjector.BuildStatus(_dataStore, owner ?? _main.ChatVM, chat, workCards is not null);
+            var canTakeBackSteers = RemoteProjector.ResolveSteerOwner(_main, chatId) is not null;
             if (scoped)
             {
                 status.DetailsVersion = RemoteContentVersions.StatusDetails(status);
@@ -2226,7 +2228,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     workingDirectory,
                     runningBackgroundToolCallIds,
                     status,
-                    workCards is not null);
+                    workCards is not null,
+                    canTakeBackSteers);
                 if (string.Equals(version, knownVersion, StringComparison.Ordinal))
                 {
                     // The phone already renders exactly this projection: skip the clone, the
@@ -2265,7 +2268,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 runningBackgroundToolCallIds,
                 version,
                 unacknowledgedTailCount,
-                Runtime: (owner ?? _main.ChatVM).RuntimeFor(chat));
+                Runtime: (owner ?? _main.ChatVM).RuntimeFor(chat),
+                CanTakeBackSteers: canTakeBackSteers);
         });
 
         if (capture is null)
@@ -2375,7 +2379,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             startingRun,
             workCards,
             finished,
-            capture.Runtime);
+            capture.Runtime,
+            capture.CanTakeBackSteers);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
         if (workCards is null)
@@ -2446,6 +2451,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             item.Skills = null;
             item.ReferencedChats = null;
             item.JobRunCount = null;
+            item.CanWithdraw = false;
+            item.CanEditSteer = false;
             foreach (var file in item.Attachments ?? [])
                 file.SizeText = null;
         }

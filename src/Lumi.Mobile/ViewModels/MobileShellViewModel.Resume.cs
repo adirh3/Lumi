@@ -105,6 +105,7 @@ public sealed partial class MobileShellViewModel
                 _ = ShowChatFromCopyAsync(saved.ChatId);
         }
         Chat.RestoreQueuedEdits(saved?.QueuedEdits);
+        Chat.RestoreSteerEdits(saved?.SteerEdits);
         _resumeStarted = true;
         if (RecoverToChatList)
             SaveResumeState();
@@ -193,6 +194,7 @@ public sealed partial class MobileShellViewModel
         return new MobileResumeState(
             Page == MobilePage.Search ? MobilePage.Chat : Page, Library.Scope, SettingsSection,
             Page == MobilePage.Search || IsDrawerOpen, Chat.ChatId, Chat.PromptText, _resumePosition,
-            Chat.CaptureQueuedEdits(), drafts.Count > 0 ? drafts : null, references.Count > 0 ? references : null);
+            Chat.CaptureQueuedEdits(), drafts.Count > 0 ? drafts : null, references.Count > 0 ? references : null,
+            Chat.CaptureSteerEdits());
     }
 }

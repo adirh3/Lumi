@@ -8526,11 +8526,11 @@ public partial class ChatMessageViewModel : ObservableObject, ISentState
     [NotifyPropertyChangedFor(nameof(IsSteerFailed))]
     [NotifyPropertyChangedFor(nameof(ShowSteerDot))]
     [NotifyPropertyChangedFor(nameof(SteerBadgeText))]
-    [NotifyPropertyChangedFor(nameof(CanSendNow))]
+    [NotifyPropertyChangedFor(nameof(CanSendNow), nameof(CanWithdraw), nameof(CanEditSteer))]
     private MessageSteerState _steerState;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanSendNow))]
+    [NotifyPropertyChangedFor(nameof(CanSendNow), nameof(CanWithdraw), nameof(CanEditSteer))]
     private bool _canSendNowWhenQueued;
 
     /// <summary>What going back did to the files the agent changed, under the message an edit sent in place of the edited one.</summary>
@@ -8564,6 +8564,10 @@ public partial class ChatMessageViewModel : ObservableObject, ISentState
     /// </summary>
     public bool CanSendNow => SteerState is MessageSteerState.Steering
                               || (SteerState is MessageSteerState.Queued && CanSendNowWhenQueued);
+
+    /// <summary>What can still be sent now can be taken back instead, also into the composer.</summary>
+    public bool CanWithdraw => CanSendNow;
+    public bool CanEditSteer => CanSendNow;
 
     /// <summary>True once the agent has actually consumed the steered message into the running turn.</summary>
     public bool IsSteerDelivered => SteerState is MessageSteerState.Steered;

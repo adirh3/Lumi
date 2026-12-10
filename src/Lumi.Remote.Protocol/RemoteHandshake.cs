@@ -356,8 +356,9 @@ public sealed class RemoteCommandResult
     public bool? HasUnreadMessages { get; set; }
     /// <summary>
     /// Text the command hands back to the phone: the whole queued message that
-    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns, or what
-    /// <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> reads.
+    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns, what
+    /// <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> reads, or the message
+    /// <see cref="RemoteProtocol.Actions.EditSteeredMessage"/> took back.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }

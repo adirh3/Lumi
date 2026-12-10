@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -19,6 +20,9 @@ public sealed partial class MobileChatViewModel
         Edit = EditMessage,
         Retry = error => _ = TryAgainAsync(error),
         SendNow = message => SendSteeredNowCommand.Execute(message),
+        EditSteer = message => RunOnce(EditSteeredMessageCommand, message),
+        QueueSteer = message => RunOnce(QueueSteeredMessageCommand, message),
+        CancelSteer = message => RunOnce(CancelSteeredMessageCommand, message),
         OpenPage = url => PageRequested?.Invoke(url),
         ReadSourcesAsync = _sink is IRemoteActivityDetailSink sink
             ? (messageId, token) => sink.GetSourcesAsync(ChatId, messageId, token)
@@ -36,6 +40,16 @@ public sealed partial class MobileChatViewModel
 
     /// <summary>A message of this chat is to come into view.</summary>
     public event Action<Guid>? MessageRequested;
+
+    /// <summary>
+    /// Runs a chat command from a message's button only while it isn't already waiting for the PC: the button doesn't
+    /// show that wait, and a second tap would ask again, and hear that the message is gone.
+    /// </summary>
+    private static void RunOnce(IAsyncRelayCommand command, object? message)
+    {
+        if (command.CanExecute(message))
+            command.Execute(message);
+    }
 
     /// <summary>The chat shows in a desktop's window, where its messages offer what the PC's own do.</summary>
     internal bool ShowsLikePc => (_sink as IRemoteActivityDetailSink)?.ShowsLikePc == true;

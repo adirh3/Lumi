@@ -27,6 +27,10 @@ public sealed record MessageSource
     /// <summary>Sends the message an error answered again.</summary>
     public Action<ErrorItemViewModel>? Retry { get; init; }
     public Action<UserTurnItemViewModel>? SendNow { get; init; }
+    /// <summary>Take a message still on its way into the reply back: into the composer, into the queue, or away.</summary>
+    public Action<UserTurnItemViewModel>? EditSteer { get; init; }
+    public Action<UserTurnItemViewModel>? QueueSteer { get; init; }
+    public Action<UserTurnItemViewModel>? CancelSteer { get; init; }
     public Action<string>? OpenPage { get; init; }
     public Func<Guid, CancellationToken, Task<List<RemoteSource>?>>? ReadSourcesAsync { get; init; }
     /// <summary>Opens a chat, by its id and the title it goes by.</summary>

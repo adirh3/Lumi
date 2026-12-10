@@ -916,6 +916,7 @@
   <data name="Sources_One" xml:space="preserve"><value>출처 1개</value></data>
   <data name="Steer_SendNow" xml:space="preserve"><value>지금 보내기</value></data>
   <data name="Steer_SendNowTooltip" xml:space="preserve"><value>현재 진행 중인 턴에 이 메시지를 바로 전달</value></data>
+  <data name="Steer_MoveToQueue" xml:space="preserve"><value>대기열로 이동</value></data>
   <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>에이전트 실행 열기</value></data>
   <data name="Steer_Queued" xml:space="preserve"><value>대기열에 추가됨…</value></data>
   <data name="Steer_Steering" xml:space="preserve"><value>방향 전달 중…</value></data>

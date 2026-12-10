@@ -54,6 +54,14 @@ public interface IUserMessage : INotifyPropertyChanged
 
     /// <summary>Hands a message still on its way to Lumi at once, interrupting what it is doing.</summary>
     ICommand? SendNowCommand { get; }
+
+    /// <summary>
+    /// Take a message still on its way to Lumi back before it reads it, without interrupting what it is doing: into
+    /// the composer, to be changed, into the queue, to follow the reply, or away.
+    /// </summary>
+    ICommand? EditSteerCommand { get; }
+    ICommand? QueueSteerCommand { get; }
+    ICommand? CancelSteerCommand { get; }
 }
 
 /// <summary>What still changes on a sent message: how far it got into a running reply, and what became of its files.</summary>
@@ -66,6 +74,12 @@ public interface ISentState : INotifyPropertyChanged
     bool IsSteerFailed { get; }
     bool ShowSteerDot { get; }
     bool CanSendNow { get; }
+
+    /// <summary>It can be taken back unread (<see cref="IUserMessage.QueueSteerCommand"/>, <see cref="IUserMessage.CancelSteerCommand"/>).</summary>
+    bool CanWithdraw { get; }
+
+    /// <summary>It can be taken back into the composer whole (<see cref="IUserMessage.EditSteerCommand"/>).</summary>
+    bool CanEditSteer { get; }
 
     /// <summary>What going back to this message did to the files Lumi had changed, shown by the app's own template.</summary>
     object? FileRewind { get; }
