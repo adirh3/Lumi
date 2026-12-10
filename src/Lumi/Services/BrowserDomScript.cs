@@ -415,10 +415,15 @@ internal static class BrowserDomScript
             return {order, bound, held};
         };
         // Whether what is on screen is scrolled: the page, the panel scrolled last, any panel around a control on screen, or
-        // any other panel on screen, such as a text-only one that the page scrolled itself.
+        // any other panel on screen, such as a text-only one that the page scrolled itself. The panel found is kept.
+        let moved = null;
         const scrolledNow = all => {
             if (Math.abs(scrollY) > 0.5) return true;
-            const scrolled = el => Math.abs(el.scrollTop) > 0.5 && area(clipIn(el)) > 0;
+            const scrolled = el => {
+                if (Math.abs(el.scrollTop) <= 0.5 || area(clipIn(el)) <= 0) return false;
+                moved = el;
+                return true;
+            };
             const last = registry.scroller?.deref();
             if (last?.isConnected && scrolled(last)) return true;
             const seen = new Set();
@@ -455,13 +460,16 @@ internal static class BrowserDomScript
             return meets(box, clip) ? 0 : box.bottom <= clip.top + 0.5 ? 2 : 1;
         };
         // Something in front, such as a modal dialog or a drawer over a veil, can cover what is on screen; what it covers
-        // comes last. It is looked for only where something is likely in front: a modal dialog is open, the panel scrolled
-        // last is in a box fixed over part of the view, or the first control on screen outside a dialog is covered. What
-        // is in such a dialog or box counts as shown, and what holds it is not covered as a whole. Elsewhere an element is
-        // covered when what is hit at the center of the part of it that can be seen, and at its corners, is neither in it
-        // nor around it, and lies in a layer of its own: positioned, below what holds them both. A modal dialog, or a box
-        // that holds all of that part, covers it from its center alone. Past a budget of hits, an element is left unchecked:
-        // it counts as shown, after what was found shown.
+        // comes last. It is looked for only where something is likely in front: a modal dialog is open, a panel that moved
+        // is in front (see frontOf), the panel scrolled last is in a box fixed over part of the view, or the first control
+        // on screen outside a dialog is covered. What is in such a dialog or panel counts as shown, unless that covered
+        // control is in it, and what holds it is not covered as a whole. Elsewhere an element is covered when what is hit
+        // at the center of the part of it that can be seen, and at its corners, is neither in it nor around it, and lies
+        // in a layer of its own: positioned, below what holds them both. A modal dialog, or a box that holds all of that
+        // part, covers it from its center alone. Where it is looked for only because a panel that moved is in front, what
+        // does not meet that panel is not covered, and is not hit, unless something veils the view around it (see veiled)
+        // or the first control on screen outside it is covered. Past a budget of hits, an element is left unchecked: it
+        // counts as shown, after what was found shown, and so does the text it holds.
         let cover = null;
         const within = (node, outer) => {
             for (; node; node = flatParent(node)) if (node === outer) return true;
@@ -469,10 +477,12 @@ internal static class BrowserDomScript
         };
         const isModal = el => { try { return el.matches(':modal'); } catch { return false; } };
         const covered = el => {
-            if (!cover || cover.front && (within(el, cover.front) || within(cover.front, el))) return false;
+            if (!cover || cover.front && (!cover.partly && within(el, cover.front) || within(cover.front, el))) return false;
             let result = cover.seen.get(el);
             if (result !== undefined) return result;
-            const box = boxes.get(el) || el.getBoundingClientRect(), clip = outerClip(el);
+            const box = boxes.get(el) || el.getBoundingClientRect();
+            if (cover.edge && !meets(box, cover.edge)) { cover.seen.set(el, false); return false; }
+            const clip = outerClip(el);
             const left = Math.max(box.left, clip.left), top = Math.max(box.top, clip.top);
             const right = Math.min(box.right, clip.right), bottom = Math.min(box.bottom, clip.bottom);
             result = right - left > 0.5 && bottom - top > 0.5 && getComputedStyle(el).pointerEvents !== 'none';
@@ -496,20 +506,97 @@ internal static class BrowserDomScript
             cover.seen.set(el, result);
             return result;
         };
+        // A panel that moved is in front when the box it is placed in is fixed to the view and the center of the part of it
+        // that can be seen shows it. What is in front is then its own layer: the nearest box around it, itself included,
+        // that is absolute or fixed, or stacked by a z-index, so a drawer placed in a region that also holds what is behind
+        // it is in front, and not the region, and so is all of a drawer whose body scrolls between its header and footer in
+        // a box that is only relative, transformed or contained. Where that layer covers nine tenths of the view, like a
+        // wrapper that spans it, the box inside it that covers less, or the panel itself, is in front.
+        const frontOf = panel => {
+            if (!panel?.isConnected) return null;
+            const chain = [];
+            for (let node = panel; node; node = containerOf(node)) chain.push(node);
+            if (getComputedStyle(chain[chain.length - 1]).position !== 'fixed') return null;
+            const clip = clipIn(panel);
+            if (area(clip) <= 0) return null;
+            if (!within(hitAt((clip.left + clip.right) / 2, (clip.top + clip.bottom) / 2), panel)) return null;
+            const layered = style => style.display !== 'contents' && (/^(absolute|fixed)$/.test(style.position) ||
+                style.zIndex !== 'auto');
+            let i = 0;
+            while (i < chain.length - 1 && !layered(getComputedStyle(chain[i]))) i++;
+            for (; i > 0; i--) if (area(inView(chain[i].getBoundingClientRect())) < area(view) * 0.9) break;
+            return chain[i];
+        };
+        const inView = box => ({left:Math.max(box.left, 0), top:Math.max(box.top, 0), right:Math.min(box.right, innerWidth),
+            bottom:Math.min(box.bottom, innerHeight)});
+        // Whether something veils the view around a layer in front, as the backdrop of a drawer does: at the middle of a band
+        // of the view that the layer leaves, what is hit is held in a positioned box that covers a quarter of the view or more
+        // and lies over something it does not hold or, when it holds nothing with a box but the layer, over nothing. What is
+        // hit is looked for inside shadow roots, as in hitAt, so a veil a web component holds is found.
+        const veiled = layer => {
+            const {left, top, right, bottom} = inView(layer.getBoundingClientRect()), wide = innerWidth, high = innerHeight;
+            const spots = [[left, left / 2, high / 2], [wide - right, (right + wide) / 2, high / 2],
+                [top, wide / 2, top / 2], [high - bottom, wide / 2, (bottom + high) / 2]];
+            const big = node => getComputedStyle(node).position !== 'static' &&
+                area(inView(node.getBoundingClientRect())) >= area(view) / 4;
+            const bare = node => [...node.children].every(child =>
+                within(layer, child) || area(child.getBoundingClientRect()) <= 0);
+            return spots.some(([band, x, y]) => {
+                if (band < 1) return false;
+                let stack = [];
+                try {
+                    stack = document.elementsFromPoint(x, y);
+                    while (stack[0]?.shadowRoot) {
+                        const inner = stack[0].shadowRoot.elementsFromPoint(x, y);
+                        if (!inner.length || inner[0] === stack[0]) break;
+                        stack = inner;
+                    }
+                } catch {}
+                if (!stack.length || within(stack[0], layer)) return false;
+                const below = stack.find(el => !within(stack[0], el));
+                for (let node = stack[0]; node?.nodeType === 1 && node !== html && node !== document.body &&
+                    !(below && within(below, node)); node = flatParent(node))
+                    if (big(node) && (below || bare(node))) return true;
+                return false;
+            });
+        };
+        // The panels that moved are the one scrolled last, the one found scrolled, then any scrolled around a control on
+        // screen, whether the tool or the page scrolled them. Past a budget of boxes, only those under the center are checked.
+        // The first control on screen outside a dialog is checked before any of them is in front.
         const inFront = onScreen => {
             for (const el of document.querySelectorAll('dialog[open],[aria-modal="true"]'))
                 if ((el.getAttribute('aria-modal') === 'true' || isModal(el)) && visible(el)) cover.front = el;
             if (cover.front) return true;
+            const first = onScreen.find(el => !el.closest(dialogSelector)), hidden = !!first && covered(first);
             const last = registry.scroller?.deref();
             let box = null;
             for (let node = last?.isConnected ? last : null; node; node = containerOf(node)) box = node;
-            if (box && getComputedStyle(box).position === 'fixed') {
-                const edge = box.getBoundingClientRect();
-                if (area({left:Math.max(edge.left, 0), top:Math.max(edge.top, 0), right:Math.min(edge.right, innerWidth),
-                    bottom:Math.min(edge.bottom, innerHeight)}) < area(view) * 0.9) { cover.front = box; return true; }
-            }
-            const first = onScreen.find(el => !el.closest(dialogSelector));
-            return !!first && covered(first);
+            const sure = hidden || !!box && getComputedStyle(box).position === 'fixed' &&
+                area(inView(box.getBoundingClientRect())) < area(view) * 0.9;
+            const tried = new Set(), seen = new Set();
+            const front = panel => {
+                if (!panel || tried.has(panel)) return false;
+                tried.add(panel);
+                if (!(cover.front = frontOf(panel))) return false;
+                cover.partly = hidden && within(first, cover.front);
+                if (sure || veiled(cover.front)) return true;
+                const next = onScreen.find(el => !el.closest(dialogSelector) && !within(el, cover.front) &&
+                    !within(cover.front, el));
+                if (!next || !covered(next)) cover.edge = cover.front.getBoundingClientRect();
+                return true;
+            };
+            if (front(last) || front(moved)) return true;
+            let left = 2000;
+            walk: for (const el of onScreen)
+                for (let node = flatParent(el); node && node !== html && !seen.has(node); node = flatParent(node)) {
+                    if (left-- <= 0) {
+                        if (centerChain().some(node => Math.abs(node.scrollTop) > 0.5 && front(node))) return true;
+                        break walk;
+                    }
+                    seen.add(node);
+                    if (Math.abs(node.scrollTop) > 0.5 && front(node)) return true;
+                }
+            return sure;
         };
         // On screen and shown, below or beside the view, scrolled out above it, and on screen but covered.
         const byScreen = elements => {
@@ -524,18 +611,19 @@ internal static class BrowserDomScript
             }
             return ranked;
         };
-        // Rendered text in document order, first what is on screen, then what is below it, then what something in front
-        // covers; what is scrolled out above its container is left out. Text runs on as it renders; the end of a block or
-        // a line break separates words.
+        // Rendered text in document order, first what is on screen and shown, then what is on screen but was left unchecked,
+        // then what is below it, then what something in front covers; what is scrolled out above its container is left
+        // out. Text runs on as it renders; the end of a block or a line break separates words.
         const textFromView = onScreen => {
             if (!document.body) return '';
             const range = document.createRange(), budget = 1600;
             const shown = {text:[], length:0, gap:false}, below = {text:[], length:0, gap:false};
-            const behind = {text:[], length:0, gap:false};
-            // How many of the elements being read are covered; their text goes behind the rest.
-            let hidden = 0;
+            const unsure = {text:[], length:0, gap:false}, behind = {text:[], length:0, gap:false};
+            // How many of the elements being read are covered, whose text goes behind the rest, and how many are left
+            // unchecked, whose text goes after what is shown, so what is known to be in front fills the preview first.
+            let hidden = 0, doubt = 0;
             if (cover) cover.hits = Math.max(cover.hits, 0) + 100;
-            const gap = () => { shown.gap = below.gap = behind.gap = true; };
+            const gap = () => { shown.gap = unsure.gap = below.gap = behind.gap = true; };
             // The budgets count text as the preview shows it; a long text node is cut well past what it can show.
             const keep = (list, text, from, to) => {
                 if (list !== shown && list.length >= budget) return;
@@ -616,7 +704,7 @@ internal static class BrowserDomScript
                     if (stop < 0) stop = firstPast(node, glyph => !!glyph && glyph.top >= clip.bottom - 0.5);
                     stop = Math.max(start, stop);
                 }
-                keep(hidden ? behind : shown, text, start, stop);
+                keep(hidden ? behind : doubt ? unsure : shown, text, start, stop);
                 keep(hidden ? behind : below, text, stop, text.length);
             };
             // Where an element is: 0 on screen, 1 below the view, 2 scrolled out above it, 3 beside it, 4 without a box.
@@ -629,9 +717,10 @@ internal static class BrowserDomScript
             // What holds an element on screen is read even where its own box is not, so a fixed control, dialog, alert,
             // status or live region stays in the preview after the section around it scrolls away, and so does a sticky
             // table header after its row. Other text fixed in such a section is not looked for, and is left out. What holds
-            // only controls left unchecked is read too, but can still be covered.
-            const kept = new Set(), loose = new Set();
+            // only controls left unchecked is read too, but can still be covered. So is what holds what is in front.
+            const kept = new Set(), loose = new Set(), ends = new Set();
             const keepPath = el => {
+                ends.add(el);
                 const sure = !cover?.unchecked.has(el);
                 for (let node = el; node && node !== document.body; node = node.parentElement) {
                     if (kept.has(node) && !(sure && loose.delete(node))) break;
@@ -642,6 +731,7 @@ internal static class BrowserDomScript
             for (const el of onScreen) keepPath(el);
             for (const el of document.querySelectorAll('[role="alert"],[role="status"],[aria-live],thead>tr>*,' + dialogSelector))
                 if (meets(el.getBoundingClientRect(), view) && !covered(el)) keepPath(el);
+            if (cover?.front && document.contains(cover.front)) keepPath(cover.front);
             // A long run of siblings is passed over at once only where they are laid out in order from top to bottom: in no
             // columns, and not reordered, reversed or wrapped into columns by flex, grid or slots.
             const inOrder = parent => {
@@ -738,20 +828,28 @@ internal static class BrowserDomScript
                 return last.nextSibling;
             };
             const skipped = ['SCRIPT','STYLE','NOSCRIPT','TEMPLATE'], stack = [];
-            let node = document.body.firstChild, run = 0, side = 0;
+            let node = document.body.firstChild, run = 0, side = 0, whole = 0;
             while (shown.length < budget) {
+                // What was left unchecked comes after what is shown, so once the two fill the budget, nothing more left
+                // unchecked, below or behind can show, and a block left unchecked is left. Something is left unchecked only
+                // once no hits remain, so from there the walk enters only what is kept, and reads whole what it was kept for.
+                const full = shown.length + unsure.length >= budget;
+                if (doubt && full) node = null;
                 if (!node) {
                     const done = stack.pop();
                     if (!done) break;
                     if (done.block) gap();
                     if (done.hides) hidden--;
                     if (done.shows) hidden = done.shows;
+                    if (done.doubts) doubt--;
+                    if (done.end) whole--;
                     node = done.el.nextSibling;
                     if (!done.boxless) run = 0;
                     continue;
                 }
                 const el = node;
                 node = el.nextSibling;
+                if (el.nodeType === 1 && !whole && full && !kept.has(el)) { gap(); continue; }
                 if (el.nodeType === 3) { readText(el); continue; }
                 if (el.nodeType !== 1 || skipped.includes(el.tagName)) continue;
                 if (el.tagName === 'BR') { gap(); continue; }
@@ -760,7 +858,8 @@ internal static class BrowserDomScript
                     const at = place(el), {box, clip} = at;
                     where = at.where;
                     // A box that does not clip its content can lie outside the view while its content reaches into it.
-                    const enter = loose.has(el) || where === 0 || where === 1 && (hidden ? behind : below).length < budget ||
+                    const enter = loose.has(el) || where === 0 ||
+                        where === 1 && unsure.length < budget && (hidden ? behind : below).length < budget ||
                         where === 2 && box.top + el.clientTop + el.scrollHeight > clip.top + 0.5 &&
                             (style = getComputedStyle(el)).overflowY === 'visible' ||
                         where === 3 && box.left < clip.right - 0.5 && box.left + el.scrollWidth > clip.left + 0.5 &&
@@ -784,17 +883,22 @@ internal static class BrowserDomScript
                 if (block) gap();
                 // What a covered element holds is covered with it, except a positioned part of it, which can lie in front of
                 // what covers the rest, such as a drawer held in the panel behind a veil: while hits remain, it is looked at on
-                // its own, unless clicks pass through it.
+                // its own, unless clicks pass through it. What an element left unchecked holds is unchecked with it, unless
+                // it is found covered.
                 const hides = !hidden && block && where === 0 && covered(el);
                 const shows = hidden && block && where === 0 && style.position !== 'static' && style.pointerEvents !== 'none' &&
                     cover.hits > 0 && !covered(el) ? hidden : 0;
+                const doubts = !hidden && !doubt && block && where === 0 && !hides && !!cover?.unchecked.has(el);
                 if (hides) hidden++;
                 if (shows) hidden = 0;
-                stack.push({el, block, boxless, hides, shows});
+                if (doubts) doubt++;
+                const end = ends.has(el);
+                if (end) whole++;
+                stack.push({el, block, boxless, hides, shows, doubts, end});
                 node = el.firstChild;
                 if (!boxless) run = 0;
             }
-            return [shown, below, behind].map(list => list.text.join('')).join(' ');
+            return [shown, unsure, below, behind].map(list => list.text.join('')).join(' ');
         };
         try {
             rememberSecrets();

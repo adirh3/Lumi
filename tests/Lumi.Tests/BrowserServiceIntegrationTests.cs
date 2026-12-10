@@ -900,6 +900,145 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     });
 
     [SkippableFact]
+    public Task LookKeepsTheDrawerThatMovedWhenTheFirstControlIsInFront() => WithIsolatedBrowserAsync("Lumi isolated header and drawer test", async browser =>
+    {
+        // A header outside the veil holds the first controls on screen, so they are not covered, while the veil covers a
+        // panel of controls and the drawer in front of it moved: the tool scrolls a drawer held in a wrapper that spans the
+        // view and lets clicks through, or the page scrolled a drawer of its own, alone or after the panel behind it. What
+        // the drawer shows comes right after the header, in the elements and in the text.
+        const string side = "right:0;top:40px;bottom:0;width:320px;overflow:auto;background:#fff";
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            ".t{height:20px;font-size:12px;white-space:nowrap}#big{position:absolute;inset:0;overflow:auto}" +
+            "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
+            "header{position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3}</style></head><body>" +
+            "<header><button>Home</button> <button>Menu</button></header><main id=big>" + string.Concat(Enumerable.Range(1, 120).Select(i =>
+                $"<div class=t>Background row {i} <button>A{i}</button><button>B{i}</button></div>")) + "</main><div id=veil></div>";
+        var wrapped = "<div style=\"position:fixed;inset:0;pointer-events:none;z-index:2\">" +
+            $"<aside id=drawer style=\"position:absolute;{side};pointer-events:auto\">{items}</aside></div>";
+        var alone = $"<aside id=drawer style=\"position:fixed;{side};z-index:2\">{items}</aside>";
+        foreach (var (drawer, script, state) in new[] { (wrapped, "", "0 500"), (alone, "drawer.scrollTop = 500", "0 500"),
+            (alone, "big.scrollTop = 300; drawer.scrollTop = 500", "300 500") })
+        {
+            await OpenFixtureAsync(browser, page + drawer + "<script>" + script + "</script></body></html>");
+            var look = script.Length == 0 ? await browser.DoAsync("scroll", "down", "500") : await browser.LookAsync();
+            output.WriteLine(look);
+            if (script.Length == 0) Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", look);
+            Assert.Equal(state, await EvaluateString(browser, "Math.round(big.scrollTop) + ' ' + Math.round(drawer.scrollTop)"));
+            var elements = Section(look, "--- Elements ---").Split('\n');
+            Assert.True(elements.Length > 3, look);
+            Assert.Contains("text=\"Home\"", elements[1]);
+            Assert.Contains("text=\"Menu\"", elements[2]);
+            Assert.Contains("text=\"Open 11\"", elements[3]);
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nHome Menu Drawer item 11 Open 11 Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookPreviewReadsTheDrawerInFrontBeforeTextLeftUnchecked() => WithIsolatedBrowserAsync("Lumi isolated dense grid test", async browser =>
+    {
+        // A veil covers the cells of a dense grid but not the space above them, so the grid is not covered as a whole, and
+        // more cells are on screen than are checked for being covered. The drawer in front of the veil moved, by the tool or
+        // by the page, and its text comes first in the preview, before the cells left unchecked.
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            "#big{position:absolute;inset:0;overflow:auto}#veil{position:fixed;inset:80px 0 0;background:#333;z-index:1}" +
+            "#grid{display:grid;grid-template-columns:repeat(20,1fr);grid-auto-rows:14px;padding-top:80px;font-size:9px}" +
+            "#drawer{position:fixed;right:0;top:0;bottom:0;width:320px;overflow:auto;background:#fff;z-index:2}</style></head>" +
+            "<body><main id=big><div id=grid>" + string.Concat(Enumerable.Range(1, 2000).Select(i => $"<div>c{i}</div>")) +
+            "</div></main><div id=veil></div><aside id=drawer>" + string.Concat(Enumerable.Range(1, 60).Select(i =>
+                $"<div class=r>Drawer item {i} <button>Open {i}</button></div>")) + "</aside>";
+        foreach (var script in new[] { "", "drawer.scrollTop = 500" })
+        {
+            await OpenFixtureAsync(browser, page + "<script>" + script + "</script></body></html>");
+            var look = script.Length == 0 ? await browser.DoAsync("scroll", "down", "500") : await browser.LookAsync();
+            output.WriteLine(look);
+            if (script.Length == 0) Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", look);
+            Assert.Equal("0 500", await EvaluateString(browser, "Math.round(big.scrollTop) + ' ' + Math.round(drawer.scrollTop)"));
+            Assert.Contains("text=\"Open 11\"", Section(look, "--- Elements ---").Split('\n')[1]);
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nDrawer item 11 Open 11 Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookKeepsTheDrawerInFrontOfASparsePage() => WithIsolatedBrowserAsync("Lumi isolated sparse page test", async browser =>
+    {
+        // Only a few small tools at the top of the page lie under the veil, so beside the drawer the veil lies over nothing.
+        // Under a header in front of it, the veil is empty and the page scrolled the drawer; or the veil holds the drawer and
+        // a close button, the first tool on screen is covered, and the tool scrolls the drawer. What the drawer shows comes
+        // right after what is in front of the veil, in the elements and in the text.
+        const string side = "right:0;bottom:0;width:320px;overflow:auto;background:#fff";
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        var tools = "<div style=\"font-size:10px\">" + string.Concat(Enumerable.Range(1, 30).Select(i => $"<button>T{i}</button>")) +
+            "</div>";
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            "#veil{position:fixed;inset:0;background:#333;z-index:1}</style></head><body>";
+        foreach (var (body, script, front) in new[]
+        {
+            ("<header style=\"position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3\"><button>Home</button> " +
+                $"<button>Menu</button></header><div style=\"height:40px\"></div>{tools}<div id=veil></div>" +
+                $"<aside id=drawer style=\"position:fixed;top:40px;{side};z-index:2\">{items}</aside>",
+                "drawer.scrollTop = 500", "Home Menu"),
+            (tools + "<div id=veil><button style=\"position:absolute;left:8px;bottom:8px\">Close</button>" +
+                $"<aside id=drawer style=\"position:absolute;top:0;{side}\">{items}</aside></div>", "", "Close")
+        })
+        {
+            await OpenFixtureAsync(browser, page + body + "<script>" + script + "</script></body></html>");
+            var look = script.Length == 0 ? await browser.DoAsync("scroll", "down", "500") : await browser.LookAsync();
+            output.WriteLine(look);
+            if (script.Length == 0) Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", look);
+            Assert.Equal("500", await EvaluateString(browser, "String(Math.round(drawer.scrollTop))"));
+            var elements = Section(look, "--- Elements ---").Split('\n');
+            var expected = front.Split(' ').Append("Open 11").ToArray();
+            Assert.True(elements.Length > expected.Length, look);
+            for (var i = 0; i < expected.Length; i++) Assert.Contains($"text=\"{expected[i]}\"", elements[i + 1]);
+            Assert.Contains($"--- Text Preview (from the current scroll position) ---\n{front} Drawer item 11 Open 11 Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookKeepsTheWholeDrawerInFrontWithAPositionedBodyOrInAShadowRoot() => WithIsolatedBrowserAsync("Lumi isolated drawer layer test", async browser =>
+    {
+        // The tool scrolls a drawer in front of a veil. A filter drawer over a grid of focusable cells holds a header and a
+        // footer around a body that scrolls and is positioned only to place what it holds: all of the drawer comes before the
+        // cells. A web component holds the veil and the drawer in its shadow root, under a header in front of them: what the
+        // drawer shows comes right after the header. Both show in the elements and in the text.
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            ".t{height:20px;font-size:12px;white-space:nowrap}#big{position:absolute;inset:0;overflow:auto}</style></head><body>";
+        var filters = "<main id=big><div style=\"display:grid;grid-template-columns:repeat(20,1fr);grid-auto-rows:14px;font-size:9px\">" +
+            string.Concat(Enumerable.Range(1, 2000).Select(i => $"<div role=gridcell tabindex=-1>c{i}</div>")) + "</div></main>" +
+            "<div style=\"position:fixed;inset:0;background:#333;z-index:1\"></div><aside style=\"position:fixed;right:0;top:0;" +
+            "bottom:0;width:320px;display:flex;flex-direction:column;background:#fff;z-index:2\"><div><button>Close filters</button> " +
+            $"Filters</div><div id=dbody style=\"flex:1;overflow:auto;position:relative\">{items}</div><div><button>Apply filters" +
+            "</button><button>Reset filters</button></div></aside>";
+        var shadow = "<header style=\"position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3\"><button>Home</button> " +
+            "<button>Menu</button></header><main id=big>" + string.Concat(Enumerable.Range(1, 120).Select(i =>
+                $"<div class=t>Background row {i} <button>A{i}</button><button>B{i}</button></div>")) + $"</main><x-drawer id=xd>{items}" +
+            "</x-drawer><script>customElements.define('x-drawer', class extends HTMLElement { constructor() { super(); " +
+            "this.attachShadow({mode:'open'}).innerHTML = '<style>:host{display:contents}.veil{position:fixed;inset:0;background:#333;" +
+            "z-index:1}aside{position:fixed;right:0;top:40px;bottom:0;width:420px;overflow:auto;background:#fff;z-index:2}</style>" +
+            "<div class=veil></div><aside id=panel><slot></slot></aside>'; } });</script>";
+        foreach (var (body, panel, scroller, text, front, footer) in new[]
+        {
+            (filters, "div#dbody", "dbody", "Close filters Filters", new[] { "Close filters", "Open 11" }, new[] { "Apply filters", "Reset filters" }),
+            (shadow, "aside#panel", "xd.shadowRoot.getElementById('panel')", "Home Menu", new[] { "Home", "Menu", "Open 11" }, new string[0])
+        })
+        {
+            await OpenFixtureAsync(browser, page + body + "</body></html>");
+            var look = await browser.DoAsync("scroll", "down", "500");
+            output.WriteLine(look);
+            Assert.Contains($"Scrolled down 500 px in the panel {panel};", look);
+            Assert.Equal("0 500", await EvaluateString(browser, $"Math.round(big.scrollTop) + ' ' + Math.round({scroller}.scrollTop)"));
+            var elements = Section(look, "--- Elements ---").Split('\n');
+            Assert.True(elements.Length > front.Length, look);
+            for (var i = 0; i < front.Length; i++) Assert.Contains($"text=\"{front[i]}\"", elements[i + 1]);
+            var drawer = elements.TakeWhile(e => !e.Contains(" gridcell ")).ToArray();
+            foreach (var control in footer) Assert.Contains(drawer, e => e.Contains($"text=\"{control}\""));
+            Assert.Contains($"--- Text Preview (from the current scroll position) ---\n{text} Drawer item 11 Open 11 Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
     public Task LookListsRowsOnScreenBeforeControlsClippedAtTheSide() => WithIsolatedBrowserAsync("Lumi isolated clipped toolbar test", async browser =>
     {
         // The toolbar comes first in the document, but it shows only its first few tools and clips the rest at its right
