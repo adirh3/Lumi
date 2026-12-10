@@ -61,7 +61,15 @@ public partial class ChatViewModel
                 item.Run = _transcriptBuilder.FindSubagentRun(item.ToolCallId);
         }
 
-        BackgroundActivityNotice = RunningSessionActivities.Count == 0 ? Loc.Get("Chat_BackgroundActivityEmpty") : null;
+        var kept = CurrentChat is { } chat && _runtimeStates.TryGetValue(chat.Id, out var runtime)
+            ? runtime.KeptDetachedShellIds
+            : null;
+        BackgroundActivityNotice = RunningSessionActivities.Count == 0
+            ? Loc.Get("Chat_BackgroundActivityEmpty")
+            // Says why a command is still listed after Stop.
+            : kept is { Count: > 0 } && RunningSessionActivities.Any(item => kept.Contains(item.Id))
+                ? Loc.Chat_BackgroundCommandsKept
+                : null;
     }
 
     /// <summary>Patches the list to the snapshot's tasks and order, keeping each task's row instance.</summary>
@@ -167,10 +175,12 @@ public partial class ChatViewModel
     private static DateTimeOffset ClampActivityStart(DateTimeOffset startedAt, DateTimeOffset now)
         => startedAt > now ? now : startedAt;
 
-    private static async Task StopRemainingSessionTasksAsync(
+    /// <summary>Cancels the session's running tasks and returns the detached commands Copilot kept running.</summary>
+    private static async Task<IReadOnlyList<TaskInfoShell>> StopRemainingSessionTasksAsync(
         CopilotSession session, ChatRuntimeState runtime, bool confirmStopped = false)
     {
         // session.abort stops the agent loop, but doesn't stop running shells.
+        var kept = new List<TaskInfoShell>();
         var tasks = await CopilotSessionTasks.ListAsync(session);
         foreach (var id in tasks.Select(GetRunningTaskId).OfType<string>())
         {
@@ -179,8 +189,13 @@ public partial class ChatViewModel
             if (!result.Cancelled)
             {
                 // A task can finish between listing it and cancellation.
-                var remaining = await CopilotSessionTasks.ListAsync(session);
-                if (remaining.Any(task => GetRunningTaskId(task) == id))
+                var remaining = (await CopilotSessionTasks.ListAsync(session))
+                    .FirstOrDefault(task => GetRunningTaskId(task) == id);
+                // Once Copilot has aborted a running turn, it refuses to cancel a detached shell. That
+                // process runs on its own by design, so it keeps running instead of failing the stop.
+                if (remaining is TaskInfoShell shell && shell.AttachmentMode == TaskShellInfoAttachmentMode.Detached)
+                    kept.Add(shell);
+                else if (remaining is not null)
                     throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_BackgroundStopFailed), id));
             }
         }
@@ -188,9 +203,12 @@ public partial class ChatViewModel
         if (confirmStopped)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while ((await CopilotSessionTasks.ListAsync(session, timeout.Token)).Any(task => GetRunningTaskId(task) is not null))
+            while ((await CopilotSessionTasks.ListAsync(session, timeout.Token))
+                   .Any(task => GetRunningTaskId(task) is { } id && kept.All(shell => shell.Id != id)))
                 await Task.Delay(100, timeout.Token);
         }
+
+        return kept;
 
         static string? GetRunningTaskId(TaskInfo task) => task switch
         {
@@ -199,6 +217,63 @@ public partial class ChatViewModel
             TaskInfoClient client when client.Status == TaskClientStatus.Running => client.Id,
             _ => null
         };
+    }
+
+    /// <summary>
+    /// Once a reply has ended, asks Copilot's task list whether the commands it kept running through a stop
+    /// still run, and lets the session go once none does. A reply ending doesn't end them, and this never
+    /// holds up the reply or the queued sends.
+    /// </summary>
+    private async Task CheckKeptCommandsAsync(Chat chat, ChatRuntimeState runtime, CopilotSession session)
+    {
+        if (runtime.KeptDetachedShellIds.Count == 0)
+            return;
+
+        // The list speaks only for the commands kept when it was read: a stop meanwhile can keep another.
+        string[] checkedIds = [.. runtime.KeptDetachedShellIds];
+        IList<TaskInfo> tasks;
+        try
+        {
+            tasks = await CopilotSessionTasks.ListAsync(session);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[Chat] Could not check the commands Copilot kept for {chat.Id}: {ex.Message}");
+            return;
+        }
+
+        if (_isDisposed || runtime.IsStopping
+            || !_sessionCache.TryGetValue(chat.Id, out var cached) || !ReferenceEquals(cached, session)
+            || !_runtimeStates.TryGetValue(chat.Id, out var current) || !ReferenceEquals(current, runtime)
+            || !ForgetEndedKeptCommands(runtime, checkedIds, tasks))
+            return;
+
+        if (CurrentChat?.Id == chat.Id)
+        {
+            CompleteAllBackgroundShellsAndStop();
+            ApplyDisplayedRuntimeState(runtime);
+        }
+    }
+
+    /// <summary>
+    /// Forgets the kept commands in <paramref name="checkedIds"/>, those kept when the task list was read, that the
+    /// list no longer shows running, and lets the session go once none is kept and no reply or background work holds
+    /// it. A command kept after the read began isn't one the list can speak for. True when it let the session go.
+    /// </summary>
+    private static bool ForgetEndedKeptCommands(
+        ChatRuntimeState runtime, IReadOnlyCollection<string> checkedIds, IEnumerable<TaskInfo> tasks)
+    {
+        var running = tasks.OfType<TaskInfoShell>()
+            .Where(shell => shell.Status == Microsoft.Copilot.Rpc.TaskStatus.Running)
+            .Select(shell => shell.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        runtime.KeptDetachedShellIds.RemoveWhere(id => checkedIds.Contains(id) && !running.Contains(id));
+        // A turn that started meanwhile checks again at its own idle.
+        if (runtime.KeptDetachedShellIds.Count > 0 || runtime.HasActiveTurnWork || runtime.HasPendingBackgroundWork)
+            return false;
+
+        runtime.IsSessionActive = false;
+        return true;
     }
 
     private static readonly TimeSpan BackgroundShellPollInterval = TimeSpan.FromMilliseconds(1500);
@@ -215,6 +290,25 @@ public partial class ChatViewModel
         _runtimeStates.TryGetValue(chatId, out var runtime)
             ? new HashSet<string>(runtime.RunningBackgroundShells.Keys, StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>True while a command Copilot refused to stop keeps the chat's session active.</summary>
+    internal bool KeepsDetachedCommands(Guid chatId)
+        => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.KeptDetachedShellIds.Count > 0;
+
+    /// <summary>Removes each kept command's newest launch from <paramref name="launches"/>, matching it by
+    /// command text as the monitor matches a shell to its card.</summary>
+    private static void ExcludeKeptShellLaunches(
+        Chat chat, IEnumerable<TaskInfoShell> keptShells, Dictionary<string, DateTimeOffset> launches)
+    {
+        foreach (var command in keptShells.Select(shell => shell.Command?.Trim()).OfType<string>())
+        {
+            var launch = chat.Messages.LastOrDefault(message => message.ToolCallId is { } id
+                && launches.ContainsKey(id)
+                && ToolDisplayHelper.ExtractJsonField(message.Content, "command")?.Trim() == command);
+            if (launch?.ToolCallId is { } toolCallId)
+                launches.Remove(toolCallId);
+        }
+    }
 
     /// <summary>Terminal cards (keyed by root tool-call id) whose async shell may still be running.</summary>
     private readonly Dictionary<string, TrackedBackgroundShell> _trackedBackgroundShells = new();
@@ -387,6 +481,8 @@ public partial class ChatViewModel
             bool PollStillApplies() => !_isDisposed && generation == _backgroundShellPollGeneration
                 && IsSessionActive && ReferenceEquals(_activeSession, session) && CurrentChat?.Id == chat.Id;
 
+            // The kept commands this list can speak for: a stop meanwhile can keep one it never saw.
+            string[] keptAtRead = [.. GetOrCreateRuntimeState(chat.Id).KeptDetachedShellIds];
             IList<TaskInfo> tasks;
             try
             {
@@ -405,6 +501,23 @@ public partial class ChatViewModel
             // poll rather than marking another chat's cards from this chat's shell list.
             if (!PollStillApplies())
                 return;
+
+            var runtime = GetOrCreateRuntimeState(chat.Id);
+            // A stop that kept a command after this list was read overtook it: the list would show that command
+            // ended, so the next poll shows the chat instead.
+            if (runtime.KeptDetachedShellIds.Any(id => !keptAtRead.Contains(id)))
+                return;
+            // Between replies the list also shows when the commands Copilot kept through a stop end, including
+            // after the check at a reply's end couldn't read it. Only the chat's own session can say so: while
+            // another chat's session is set up, _activeSession can briefly be that one.
+            if (runtime.KeptDetachedShellIds.Count > 0 && !runtime.HasActiveTurnWork
+                && _sessionCache.TryGetValue(chat.Id, out var chatSession) && ReferenceEquals(chatSession, session)
+                && ForgetEndedKeptCommands(runtime, keptAtRead, tasks))
+            {
+                CompleteAllBackgroundShellsAndStop();
+                ApplyDisplayedRuntimeState(runtime);
+                return;
+            }
 
             ApplyBackgroundActivitySnapshot(tasks, DateTimeOffset.UtcNow);
             var runningShells = tasks.OfType<TaskInfoShell>().Where(IsRunningBackgroundShell).ToList();
@@ -495,8 +608,8 @@ public partial class ChatViewModel
 
             UpdateBackgroundStatusLine(chat.Id);
 
-            var runtime = GetOrCreateRuntimeState(chat.Id);
-            if (_trackedBackgroundShells.Count == 0 && !HasRunningSessionActivities && !runtime.HasPendingBackgroundWork)
+            if (_trackedBackgroundShells.Count == 0 && !HasRunningSessionActivities && !runtime.HasPendingBackgroundWork
+                && runtime.KeptDetachedShellIds.Count == 0)
                 StopBackgroundShellMonitor();
         }
         finally

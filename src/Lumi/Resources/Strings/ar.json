@@ -3978,6 +3978,7 @@
   "Plan_Updated": "حُدّثت الخطة",
   "Plan_Ready": "الخطة جاهزة للتنفيذ",
   "Chat_BackgroundStopFailed": "تعذّر على Copilot إيقاف مهمة الخلفية {0}.",
+  "Chat_BackgroundCommandsKept": "توقف الرد. لا يستطيع Copilot إيقاف الأوامر التي تعمل بشكل مستقل، لذا تستمر في العمل.",
   "Prompt_NoChatToShare": "لا محادثة لمشاركة موجّه منها.",
   "Apps_CanvasNoInterface": "لا واجهة ويب لهذه اللوحة.",
   "Apps_ConnectorNoInterface": "لم يُعد الموصل واجهة تطبيقه.",

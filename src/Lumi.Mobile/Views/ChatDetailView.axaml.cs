@@ -1288,34 +1288,7 @@ public partial class ChatDetailView : UserControl
             });
 
             foreach (var file in files)
-            {
-                // Size is checked BEFORE reading. The upload encodes as base64, so a file costs
-                // roughly 2.4x its size in managed memory before it ever leaves the phone — reading
-                // a video first and validating afterwards is how you turn "too big" into an
-                // OutOfMemoryException that no catch block can usefully recover from.
-                var size = await TryGetSizeAsync(file);
-                if (size > RemoteProtocol.MaxUploadBytes)
-                {
-                    shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(file.Name, size);
-                    continue;
-                }
-
-                await using var stream = await file.OpenReadAsync();
-                var read = await MobileAttachmentReader.ReadBoundedAsync(
-                    stream,
-                    checked((int)RemoteProtocol.MaxUploadBytes));
-                using var buffer = read.Buffer;
-                if (read.IsTooLarge)
-                {
-                    shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(file.Name, size: null);
-                    continue;
-                }
-
-                // GetBuffer avoids a second full-size copy that ToArray would make.
-                await shell.Chat.AttachFileAsync(
-                    file.Name,
-                    buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
-            }
+                await AttachBoundedAsync(shell, file.Name, await TryGetSizeAsync(file), file.OpenReadAsync, shell.Chat.AttachFileAsync);
         }
         catch (Exception ex)
         {
@@ -1328,6 +1301,80 @@ public partial class ChatDetailView : UserControl
         {
             shell.Chat.IsPickingAttachment = false;
         }
+    }
+
+    /// <summary>
+    /// Takes a photo with the phone's camera and attaches it as a picked file is: read within the upload
+    /// limit, uploaded at once, then let go on the phone. The photo stays with the draft and PC on screen
+    /// when Take photo was tapped, whose Send waits for it. Backing out of the camera attaches nothing and
+    /// says nothing. Like <see cref="OnPickAttachment"/>, an <c>async void</c> handler that reports any
+    /// failure instead of letting it escape.
+    /// </summary>
+    private async void OnTakePhoto()
+    {
+        if (_shell is not { } shell || shell.Chat.IsPickingAttachment)
+            return;
+
+        shell.Chat.IsPickingAttachment = true;
+        shell.Chat.BeginPhotoCapture();
+        ReleaseComposerFocus();
+        try
+        {
+            // A browser opens its camera only within the tap, so nothing is awaited before this call.
+            using var photo = await MobilePlatformServices.PhotoCapture.TakePhotoAsync();
+            if (photo is not null)
+                await AttachBoundedAsync(shell, photo.FileName, photo.Size, photo.OpenReadAsync, shell.Chat.AttachPhotoAsync);
+        }
+        catch (Exception ex)
+        {
+            shell.Chat.ErrorText = ex is OutOfMemoryException
+                ? Strings.Get("PhoneAttachTooLarge")
+                : Strings.Get("TakePhotoFailed");
+            Trace.TraceWarning($"[Mobile] Taking a photo failed: {ex}");
+        }
+        finally
+        {
+            shell.Chat.EndPhotoCapture();
+            shell.Chat.IsPickingAttachment = false;
+        }
+    }
+
+    /// <summary>
+    /// Hands one file to <paramref name="attach"/>, which uploads it, unless it is over the upload limit.
+    ///
+    /// <para>Size is checked BEFORE reading. The upload encodes as base64, so a file costs roughly 2.4x
+    /// its size in managed memory before it ever leaves the phone — reading a video first and validating
+    /// afterwards is how you turn "too big" into an OutOfMemoryException that no catch block can usefully
+    /// recover from.</para>
+    /// </summary>
+    private static async Task AttachBoundedAsync(
+        MobileShellViewModel shell,
+        string fileName,
+        long size,
+        Func<Task<Stream>> openRead,
+        Func<string, ReadOnlyMemory<byte>, Task> attach)
+    {
+        if (size > RemoteProtocol.MaxUploadBytes)
+        {
+            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size);
+            return;
+        }
+
+        await using var stream = await openRead();
+        var read = await MobileAttachmentReader.ReadBoundedAsync(
+            stream,
+            checked((int)RemoteProtocol.MaxUploadBytes));
+        using var buffer = read.Buffer;
+        if (read.IsTooLarge)
+        {
+            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size: null);
+            return;
+        }
+
+        // GetBuffer avoids a second full-size copy that ToArray would make.
+        await attach(
+            fileName,
+            buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
     }
 
     /// <summary>Best-effort size probe; a provider that cannot answer returns 0 so the read proceeds.</summary>
@@ -1390,6 +1437,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.ChatSurfaceReset += OnChatSurfaceReset;
         shell.Chat.TranscriptApplied += OnTranscriptApplied;
         shell.Chat.AttachmentPickRequested += OnPickAttachment;
+        shell.Chat.PhotoCaptureRequested += OnTakePhoto;
         shell.Chat.ComposerFocusRequested += OnComposerFocusRequested;
         shell.Chat.ComposerCaretToEndRequested += OnComposerCaretToEndRequested;
         shell.Chat.CopyTextRequested += OnCopyTextRequested;
@@ -1413,6 +1461,7 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.ChatSurfaceReset -= OnChatSurfaceReset;
         _shell.Chat.TranscriptApplied -= OnTranscriptApplied;
         _shell.Chat.AttachmentPickRequested -= OnPickAttachment;
+        _shell.Chat.PhotoCaptureRequested -= OnTakePhoto;
         _shell.Chat.ComposerFocusRequested -= OnComposerFocusRequested;
         _shell.Chat.ComposerCaretToEndRequested -= OnComposerCaretToEndRequested;
         _shell.Chat.CopyTextRequested -= OnCopyTextRequested;

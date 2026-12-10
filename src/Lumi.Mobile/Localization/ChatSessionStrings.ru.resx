@@ -162,6 +162,7 @@
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>Выберите, где будет выполнена первая кодовая операция.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>Добавить к этому чату</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>Файлы и фотографии</value></data>
+  <data name="TakePhoto" xml:space="preserve"><value>Сделать фото</value></data>
   <data name="ForThisChat" xml:space="preserve"><value>Для этого чата</value></data>
   <data name="ContextDescription" xml:space="preserve"><value>Сколько из разговора модель учитывает при ответе.</value></data>
   <data name="EffortDescription" xml:space="preserve"><value>Более высокий уровень даёт подробные ответы, но требует больше времени.</value></data>
@@ -596,6 +597,7 @@
   <data name="AttachToLumi" xml:space="preserve"><value>Подключиться к Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>Этот файл слишком большой для отправки с этого телефона.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>Этот файл не удалось прикрепить.</value></data>
+  <data name="TakePhotoFailed" xml:space="preserve"><value>Lumi не удалось получить фото с камеры.</value></data>
   <data name="FileTooLargeKnownSize" xml:space="preserve"><value>{0} слишком большой для отправки ({1} МБ). Ограничение составляет {2} МБ.</value></data>
   <data name="FileTooLargeUnknownSize" xml:space="preserve"><value>{0} слишком большой для отправки. Ограничение составляет {1} МБ.</value></data>
   <data name="CopyAnswerFailed" xml:space="preserve"><value>Ответ не удалось скопировать.</value></data>

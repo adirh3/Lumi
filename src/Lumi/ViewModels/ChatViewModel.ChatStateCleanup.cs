@@ -261,6 +261,16 @@ public partial class ChatViewModel
            || HasPendingQuestion(chatId)
            || HasPendingPermissionRequest(chatId);
 
+    /// <summary>
+    /// Work a send waits for or steers into. The commands Copilot kept running through a stop are none: like
+    /// any detached command they run on their own, so a send starts a turn as on an idle chat, also when the
+    /// session must be resumed or replaced first.
+    /// </summary>
+    private bool HasWorkSendsWaitFor(Guid chatId)
+        => IsChatRuntimeActive(chatId)
+           && !(_runtimeStates.TryGetValue(chatId, out var runtime) && runtime.KeepsOnlyDetachedCommands
+                && !HasPendingQuestion(chatId) && !HasPendingPermissionRequest(chatId));
+
     internal bool OwnsLiveChat(Guid chatId)
     {
         if (IsChatRuntimeActive(chatId)
@@ -516,7 +526,7 @@ public partial class ChatViewModel
         if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
             return false;
 
-        if (IsChatRuntimeActive(chatId) && !CanStartTurnOnReadySession(current))
+        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current))
             return false;
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.

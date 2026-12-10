@@ -1925,12 +1925,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // (idle/remote-shutdown/reconnect all clear HasPendingBackgroundWork via MarkRuntimeTerminal)
         // while this chat was hidden, any leftover entries are stale — the shell already finished — so
         // recreating the card would resurrect a "Running in background" card that ticks forever with no
-        // monitor to resolve it. Drop the stale map instead and rebuild the card as completed.
+        // monitor to resolve it. Drop the stale map instead and rebuild the card as completed. Commands
+        // Copilot kept running through a stop are still running.
         var runningShells = EmptyRunningBackgroundShells;
         if (CurrentChat is { } current)
         {
             var seedRuntime = GetOrCreateRuntimeState(current.Id);
-            if (seedRuntime.HasPendingBackgroundWork)
+            if (seedRuntime.HasPendingBackgroundWork || seedRuntime.KeptDetachedShellIds.Count > 0)
                 runningShells = seedRuntime.RunningBackgroundShells;
             else
                 seedRuntime.RunningBackgroundShells.Clear();
@@ -1973,7 +1974,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 StartedUtc = startedAt.UtcDateTime,
             });
         }
-        if (CurrentChat is not null && GetOrCreateRuntimeState(CurrentChat.Id).HasPendingBackgroundWork)
+        if (CurrentChat is not null
+            && GetOrCreateRuntimeState(CurrentChat.Id) is { } monitoredRuntime
+            && (monitoredRuntime.HasPendingBackgroundWork || monitoredRuntime.KeptDetachedShellIds.Count > 0))
             EnsureBackgroundShellMonitorRunning();
 
         RebuildWorkspacePanel();
@@ -3556,7 +3559,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            || _pendingSessionReconfigurations.Contains(chatId);
 
     private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedProviderSignature)
-        => IsChatRuntimeActive(chat.Id)
+        => HasWorkSendsWaitFor(chat.Id)
            && (_pendingSessionInvalidations.Contains(chat.Id)
                || (_pendingSessionReconfigurations.Contains(chat.Id) && IsAssistantBusy(chat.Id))
                || (chat.CopilotSessionId is not null
@@ -5119,7 +5122,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
 
         if (CurrentChat is { } activeChat
-            && IsChatRuntimeActive(activeChat.Id)
+            && HasWorkSendsWaitFor(activeChat.Id)
             && (!CanStartTurnOnReadySession(activeChat)
                 || (queuedMessage is null && _queuedBusySendPrompts.ContainsKey(activeChat.Id))))
         {
@@ -6628,6 +6631,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Record intent before cancellation or AbortAsync can synchronously emit Abort/Idle events.
         // Those handlers read this flag to distinguish a user stop from a broken session.
         SetManualStopRequested(chatId, true);
+        runtime.StoppedTurnIdle = false;
         runtime.PauseGate.CancelWaiters();
 
         // ask_question waits on a Lumi-owned TaskCompletionSource rather than the SDK turn token.
@@ -6644,13 +6648,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         ReleaseChatCancellation(chatId, cancel: true);
 
+        IReadOnlyList<Microsoft.Copilot.Rpc.TaskInfoShell> keptShells = [];
         try
         {
             await AbortCachedTurnAsync(chat);
             MarkAssistantIdle(runtime);
             if (_sessionCache.TryGetValue(chatId, out var session))
             {
-                await StopRemainingSessionTasksAsync(session, runtime, confirmStopped: preservePause);
+                keptShells = await StopRemainingSessionTasksAsync(session, runtime, confirmStopped: preservePause);
                 if (!preservePause && chat.IsPaused)
                 {
 #pragma warning disable GHCP001
@@ -6681,9 +6686,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return error;
         }
 
+        // A command Copilot kept running isn't stopped: its card stays live and the session stays active.
+        ExcludeKeptShellLaunches(chat, keptShells, runningBackgroundShells);
         var stoppedTools = MarkToolsStopped(chat, runningBackgroundShells);
+        foreach (var stoppedShell in runningBackgroundShells.Keys)
+            runtime.RunningBackgroundShells.Remove(stoppedShell);
         var settledStatus = preservePause ? Loc.Get("Chat_Paused") : Loc.Status_Stopped;
-        MarkRuntimeTerminal(runtime, settledStatus);
+        MarkRuntimeSettled(runtime, settledStatus, keptShells.Select(shell => shell.Id).ToList());
         if (!preservePause)
         {
             // Cancel task explicitly discards a paused continuation; Stop on a running reply does not.
@@ -6705,7 +6714,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // Both the assistant abort and explicit background cancellation have now completed.
         if (CurrentChat?.Id == chatId)
-            CompleteAllBackgroundShellsAndStop();
+        {
+            if (keptShells.Count == 0)
+                CompleteAllBackgroundShellsAndStop();
+            else
+                // Lists the kept commands, with why they still run, and keeps their cards running.
+                _ = RefreshBackgroundActivityAsync();
+        }
 
         // Only update UI properties if this is still the displayed chat
         if (CurrentChat?.Id == chatId)

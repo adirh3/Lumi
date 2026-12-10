@@ -21,7 +21,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 - **Result-first replies** — While Lumi works, its progress updates stay in view, without the answer's actions, model and time, and only finished tool steps compact between them. Once the answer arrives, the updates fold with the rest of the work (tool calls, loaded skills, answered questions, finished agents) into one "Worked for 1m 42s" row above it, where they read in a quieter gray, while a linked chat or a plan card stays in view; a turn that ends without an answer folds its work the same way but keeps its last update in view. Open the row to see every step in order: it glides open (unless animations are off), and long work scrolls inside a bounded area that builds its steps a screen ahead as you scroll, so even hours of work open at once; in-chat search and reply jumps open it for you. Lumi tells updates from answers using the model's own labels (GPT) or the tool calls a message started (other models), and older chats read the same evidence from their history: a message followed by tool calls or by a later message was an update, so a turn stopped mid-work never shows its last update as the answer
   You don’t have to stay in a chat for its work to fold. Reasoning closes when it finishes streaming, and a plan row Lumi held open closes when the turn ends. Background commands can stay visible past the answer and fold when they finish. Finishing work doesn't close details you opened to inspect.
 - **Reply actions** — A compact footer below each answer groups its model name with copy, Share prompt, reply, and a more-actions menu for formatted copying and branching. The quiet actions stay discoverable without moving the answer; hovering over its timestamp shows the full date, time, and UTC offset. Missing snippet models use the recorded model for that turn; genuinely missing historical metadata is marked "Model not recorded" rather than guessed from the current model picker
-- **Select and copy** — Drag across paragraphs, lists, tables, code and adjacent messages, with edge scrolling and Shift-click extension. Right-click keeps the selection highlighted. Ctrl+C (Cmd+C on macOS) supplies both readable text and rich formatting; the context menu has one **Copy as** group for Plain text, Markdown and Rich text, each copying the selection or the message when nothing is selected. The footer's copy button always copies its whole message, and **Select message** / Ctrl+A selects that message. Cards, comparisons, charts, confidence, sources and interactive blocks become ordinary headings, lists and tables with current values instead of raw widget JSON; Markdown keeps Mermaid fences, while rich copying includes the rendered diagram when available. File and skill context still travels when pasted into Lumi
+- **Select and copy** — Drag across paragraphs, lists, tables, code and adjacent messages, with edge scrolling and Shift-click extension. Right-click keeps the selection highlighted. Ctrl+C (Cmd+C on macOS) supplies both readable text and rich formatting; the context menu has one **Copy as** group for Plain text, Markdown and Rich text, each copying the selection or the message when nothing is selected. The footer's copy button always copies its whole message, and **Select message** / Ctrl+A selects that message. On desktop and mobile, **Copy** at the top of a quoted draft copies just that draft as plain text, without the quote markers. Cards, comparisons, charts, confidence, sources and interactive blocks become ordinary headings, lists and tables with current values instead of raw widget JSON; Markdown keeps Mermaid fences, while rich copying includes the rendered diagram when available. File and skill context still travels when pasted into Lumi
 - **Reply to** — Ask about a specific part of an answer: select any words in Lumi's reply and tap the floating **Reply** pill (or hover a message and choose **Reply**). The quote rides along above your message, and clicking it jumps back to the highlighted source
 - **Glass composer** — The composer is a floating glass card over a pane of clear frost the width of the conversation: messages blur softly as they slide beneath it, and nothing else changes as you scroll. No tinted band switches on, nothing peeks out beside it, and Lumi's glow always shines through. Focusing it draws Lumi's Strata line under what you write. **+** holds everything a message can bring in: files and photos, your three most recent chats (or **All chats**), skills, agents, connectors and a project. **Skills** and **Connectors** stay one click away beside it. **+ → Agents** lists your agents; the one you choose answers and shows as a chip. The microphone beside send dictates, and the send button stops Lumi while it works. Chats you bring in are read when you send (their recent messages) and show as pills on your message that open the chat; type `#` for chats and files, `/` for skills or `@` for agents without leaving the keyboard
 - **Agents** — Create custom agent personas with their own system prompts, skills, and tools
@@ -1055,7 +1055,9 @@ Click a command to show its newest output lines, or an agent to open its run on 
 Workspace's **Agents** page, the same view its row in the chat opens. The list updates
 in place while it is open, so an expanded command keeps streaming. While the session is
 still active, **Stop session** cancels the work Copilot tracks for that chat, including
-detached background commands.
+detached background commands. If Copilot can no longer stop a detached command (once Stop
+has interrupted a running reply), the reply still stops, and the command stays listed as running,
+through later replies, until it ends, with a note that Copilot can't stop it.
 
 For work that should outlast a reply, ask Lumi to create a background job. You can see its
 status and last result in **Jobs**. A script job can wait or poll for an event such as a
@@ -1100,7 +1102,9 @@ counts from its next message, in the same conversation. Settings → Profile →
 talks on (your default model until you choose one) and turns it off: its follow-ups pause, nothing wakes it and your
 conversation waits for when you turn it back on. A paired phone shows the same chat as bubbles, pictures included, first among
 your pinned chats; tap its name there to see its card — its face, how it's doing and its manner — or to stop what
-it is doing. Editing one of your messages from the phone changes it in place, as on the PC.
+it is doing. Editing one of your messages from the phone changes it in place, as on the PC. Its **+** attaches
+files straight away, or, on a phone that can take a photo (the Android app or a mobile browser), offers
+**Files and photos** and **Take photo**.
 
 ### Jobs that report only changes
 
@@ -1188,10 +1192,13 @@ interrupts the current turn and sends that same message as a fresh turn. **Send 
 the queue controls require an updated Lumi desktop; older PCs keep the send actions they support.
 
 After a reply, Lumi's suggested replies from your PC sit as a row of pills on the composer; swipe
-sideways for more. Tap one to send it as it reads, just as clicking a suggestion does on the desktop,
-or long-press it to put its words in the composer and edit them first. Suggestions step aside while
-you write, attach files, read an older transcript window, answer a question, or Lumi is working. They
-follow the desktop's **AI Features → Follow-up suggestions** setting.
+sideways for more. On a tablet, an unfolded phone or a wide browser window, the pills widen to show
+more of each suggestion, but never so far that the next one stops peeking in; a long suggestion
+gives up a little width when it must. Tap one to send it as it reads, just as clicking a suggestion
+does on the desktop, or long-press it to put its words in the composer and edit them first.
+Suggestions step aside while you write, attach files, read an older transcript window, answer a
+question, or Lumi is working. They follow the desktop's **AI Features → Follow-up suggestions**
+setting.
 
 Long-press your message to open **Copy**, **Edit**, or **Select text**; long-press
 Lumi's message for **Copy** or **Select text**. As in other phone apps, the page dims
@@ -1399,7 +1406,13 @@ agent and skills as quiet chips above the message, each with a small tile in its
 new and started chats alike. Connectors are tools the chat may use rather than what a message
 carries, so, as the desktop keeps them behind its Connectors button, the phone keeps them behind
 **+**. A chip opens its picker. **+** opens a sheet with files and photos and one row each for the
-agent, project, skills and connectors, saying what is chosen now. An agent or project is one
+agent, project, skills and connectors, saying what is chosen now. On a phone or tablet, in the Android
+app or the web app, the sheet also offers **Take photo**: it opens the phone's own camera, and the photo
+you keep is attached as a picked one is (named like `IMG_20261207_175238.jpg`), with nothing left behind
+on the phone. Backing out of the camera attaches nothing. Lumi itself asks for no camera access, since the
+camera app takes the shot; a browser may ask once for its own camera permission. The web app offers it
+where the mobile browser can open its camera for a file (Chrome, Samsung Internet and Firefox on Android,
+Safari on iPhone and iPad); desktop browsers keep **Files and photos** only. An agent or project is one
 choice that closes its picker; skills and connectors switch on and off in place. The pickers list
 what the PC has (connectors that are on), and keep a skill or connector the chat already uses even
 when the PC no longer lists it, so it can be taken off. Every change reaches the PC as the
@@ -1759,8 +1772,10 @@ only when a private tunnel actually needs attention.
 
 With **Tailscale → Web app**, scan the QR code or copy the link and pair right
 away. The default HTTP link travels inside Tailscale's encrypted connection;
-both devices need Tailscale. If Lumi finds a private HTTPS route already serving
-it, it uses that instead. Otherwise, the optional HTTPS section explains how to
+both devices need Tailscale. If Tailscale isn't ready when Lumi starts, Lumi
+retries detection in the background without changing existing pairings.
+If Lumi finds a private HTTPS route already serving it, it uses that instead.
+Otherwise, the optional HTTPS section explains how to
 enable browser caching and push notifications. If needed, a tailnet admin enables
 **HTTPS Certificates** once in Tailscale DNS settings before you choose **Use HTTPS**.
 Lumi then runs a private Serve session on a separate port, without changing your

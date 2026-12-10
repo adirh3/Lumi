@@ -162,6 +162,7 @@
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>Choose where the first coding turn runs.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>Add to this chat</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>Files and photos</value></data>
+  <data name="TakePhoto" xml:space="preserve"><value>Take photo</value></data>
   <data name="ForThisChat" xml:space="preserve"><value>For this chat</value></data>
   <data name="ContextDescription" xml:space="preserve"><value>How much of the conversation the model keeps in view.</value></data>
   <data name="EffortDescription" xml:space="preserve"><value>More effort gives more thorough answers, but takes longer.</value></data>
@@ -596,6 +597,7 @@
   <data name="AttachToLumi" xml:space="preserve"><value>Attach to Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>That file is too large for this phone to send.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>That file could not be attached.</value></data>
+  <data name="TakePhotoFailed" xml:space="preserve"><value>Lumi could not get a photo from the camera.</value></data>
   <data name="FileTooLargeKnownSize" xml:space="preserve"><value>{0} is too large to send ({1} MB). The limit is {2} MB.</value></data>
   <data name="FileTooLargeUnknownSize" xml:space="preserve"><value>{0} is too large to send. The limit is {1} MB.</value></data>
   <data name="CopyAnswerFailed" xml:space="preserve"><value>The answer could not be copied.</value></data>

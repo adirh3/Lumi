@@ -68,7 +68,7 @@ public partial class ChatViewModel
         // A paused chat already holds every send until it resumes.
         if (CurrentChat is not { } chat
             || chat.IsPaused
-            || !IsChatRuntimeActive(chat.Id)
+            || !HasWorkSendsWaitFor(chat.Id)
             || CanStartTurnOnReadySession(chat))
         {
             await SendMessageCore(prompt, consumeComposerPrompt: true);
@@ -224,7 +224,7 @@ public partial class ChatViewModel
         if (CurrentChat is not { } chat || IsExternalSendReserved(chat.Id))
             return;
 
-        if (message.RunOptions != ChatRunOptions.None && IsChatRuntimeActive(chat.Id) && !CanStartTurnOnReadySession(chat))
+        if (message.RunOptions != ChatRunOptions.None && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat))
         {
             StatusText = Loc.Get("Composer_RunWaitsForReply");
             return;
@@ -234,7 +234,7 @@ public partial class ChatViewModel
 
         EnterTranscript(chat, message);
 
-        if (chat.IsPaused || !IsChatRuntimeActive(chat.Id) || CanStartTurnOnReadySession(chat))
+        if (chat.IsPaused || !HasWorkSendsWaitFor(chat.Id) || CanStartTurnOnReadySession(chat))
         {
             // The reply already finished: send it next, as it was about to be.
             QueueBusySendPrompt(chat.Id, message.Content, message);

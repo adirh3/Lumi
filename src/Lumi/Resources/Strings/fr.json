@@ -3978,6 +3978,7 @@
   "Plan_Updated": "Plan mis à jour",
   "Plan_Ready": "Plan prêt à exécuter",
   "Chat_BackgroundStopFailed": "Copilot n’a pas pu arrêter la tâche en arrière-plan {0}.",
+  "Chat_BackgroundCommandsKept": "La réponse s’est arrêtée. Copilot ne peut pas arrêter les commandes qui s’exécutent de façon autonome, elles continuent donc de s’exécuter.",
   "Prompt_NoChatToShare": "Aucune conversation depuis laquelle partager une consigne.",
   "Apps_CanvasNoInterface": "Ce canevas n’a pas d’interface web.",
   "Apps_ConnectorNoInterface": "Le connecteur n’a pas renvoyé son interface d’application.",

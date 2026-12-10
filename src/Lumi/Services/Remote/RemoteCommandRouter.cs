@@ -933,9 +933,14 @@ internal sealed class RemoteCommandRouter
             return Success(Loc.Remote_ChatAlreadyStopped, chat.Id);
 
         var error = await owner.TryStopGenerationAsync().ConfigureAwait(true);
-        return error is null
-            ? Success(Loc.Remote_GenerationStopped, chat.Id)
-            : Fail(error, chat.Id);
+        if (error is not null)
+            return Fail(error, chat.Id);
+
+        var result = Success(Loc.Remote_GenerationStopped, chat.Id);
+        // The reply stopped, but a command Copilot can't stop still runs: the phone shows why.
+        if (owner.KeepsDetachedCommands(chat.Id))
+            result.Error = Loc.Chat_BackgroundCommandsKept;
+        return result;
     }
 
     private async Task<RemoteCommandResult> SendSteeredNowAsync(RemoteCommand command)

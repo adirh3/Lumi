@@ -171,12 +171,22 @@ internal sealed class ChatRuntimeState
     /// running state (visible, expanded, correct elapsed clock) instead of a folded "finished" pill.</summary>
     public Dictionary<string, DateTimeOffset> RunningBackgroundShells { get; } = new(StringComparer.Ordinal);
 
-    public bool HasActiveWork
-        => IsSessionActive
-           || IsBusy
+    /// <summary>Detached commands (task ids) still running after a stop because Copilot refused to cancel
+    /// them. They keep the session active through any later reply, until Copilot's task list no longer shows
+    /// them running or the session ends. Like every detached command they run on their own, so they never
+    /// count as background work a turn or a send waits for.</summary>
+    public HashSet<string> KeptDetachedShellIds { get; } = new(StringComparer.Ordinal);
+
+    public bool HasActiveWork => IsSessionActive || HasPendingBackgroundWork || HasActiveTurnWork;
+
+    /// <summary>Only commands Copilot kept running through a stop keep the session active.</summary>
+    public bool KeepsOnlyDetachedCommands
+        => KeptDetachedShellIds.Count > 0 && !HasActiveTurnWork && !HasPendingBackgroundWork;
+
+    public bool HasActiveTurnWork
+        => IsBusy
            || IsStreaming
            || IsStopping
-           || HasPendingBackgroundWork
            || ActiveToolCount > 0
            || ActiveSubagentExecutionDepth > 0
            || PendingSessionUserMessageCount > 0
@@ -200,6 +210,15 @@ internal sealed class ChatRuntimeState
     /// <summary>True when the user explicitly clicked Stop for the current turn.
     /// Unexpected SDK aborts must not be mistaken for this state.</summary>
     public bool ManualStopRequested { get; set; }
+
+    /// <summary>Copilot reported the session idle after the last stop's abort, so a turn it starts now is its
+    /// own (to report a command it kept running, say), not the stopped one.</summary>
+    public bool StoppedTurnIdle { get; set; }
+
+    /// <summary>Commands were kept when the session last settled. Until it settles again, a turn ends at its
+    /// idle, so the one Copilot starts to report that a kept command ended finishes as a reply, even when the
+    /// activity poll let that command go before the turn began.</summary>
+    public bool HadKeptCommands { get; set; }
 
     /// <summary>
     /// Armed when a normal turn-start user message is sent; the SDK echoes exactly one

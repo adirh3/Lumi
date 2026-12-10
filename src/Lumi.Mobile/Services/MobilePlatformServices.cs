@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
@@ -104,6 +105,52 @@ public interface ITextShareService
     bool IsAvailable { get; }
 
     bool TryShare(string text, string? subject);
+}
+
+/// <summary>
+/// A photo the camera just took, held by the platform until it is uploaded: the Android app keeps it in its
+/// cache, the web app in the page. Disposing it lets it go.
+/// </summary>
+public sealed class CapturedPhoto(string fileName, long size, Func<Task<Stream>> openRead, Action? release = null)
+    : IDisposable
+{
+    private Action? _release = release;
+
+    public string FileName { get; } = fileName;
+
+    /// <summary>The photo's size in bytes, or 0 when the platform cannot tell before it is read.</summary>
+    public long Size { get; } = size;
+
+    public Task<Stream> OpenReadAsync() => openRead();
+
+    public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+
+    /// <summary>
+    /// Names a photo taken now as a phone's own camera does (<c>IMG_yyyyMMdd_HHmmss</c>), keeping the extension
+    /// of the name the camera gave it, or <c>.jpg</c>.
+    /// </summary>
+    public static string NameTakenNow(string? cameraName = null)
+    {
+        var extension = Path.GetExtension(cameraName);
+        return $"IMG_{DateTime.Now.ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture)}"
+            + (string.IsNullOrEmpty(extension) ? ".jpg" : extension.ToLowerInvariant());
+    }
+}
+
+/// <summary>
+/// Takes a photo with the device's camera for the next message: the Android app hands it to the phone's camera
+/// app, the web app to a mobile browser's camera. Hosts without one leave the composer's Take photo row hidden.
+/// </summary>
+public interface IPhotoCapture
+{
+    /// <summary>The device has a camera that can take a photo for Lumi now.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>
+    /// Opens the camera and waits for the user: the photo, or null when they backed out without one.
+    /// The caller disposes the photo once it has read it.
+    /// </summary>
+    Task<CapturedPhoto?> TakePhotoAsync();
 }
 
 /// <summary>A kind of notification the user can turn off on its own in the platform's settings.</summary>
@@ -379,6 +426,12 @@ public static class MobilePlatformServices
 
     public static ITextShareService TextShare { get; set; } = new DefaultTextShareService();
 
+    /// <summary>
+    /// The camera, for a photo taken straight into a message: the Android app's, or a mobile browser's in the
+    /// web app.
+    /// </summary>
+    public static IPhotoCapture PhotoCapture { get; set; } = new DefaultPhotoCapture();
+
     public static IPhoneNotificationPlatform Notifications { get; set; } = new DefaultPhoneNotificationPlatform();
 
     internal static INativeTextInputOverlayPresenter TextInputOverlayPresenter { get; set; } =
@@ -580,6 +633,13 @@ internal sealed class DefaultTextShareService : ITextShareService
     public bool IsAvailable => false;
 
     public bool TryShare(string text, string? subject) => false;
+}
+
+internal sealed class DefaultPhotoCapture : IPhotoCapture
+{
+    public bool IsAvailable => false;
+
+    public Task<CapturedPhoto?> TakePhotoAsync() => Task.FromResult<CapturedPhoto?>(null);
 }
 
 internal sealed class DefaultPhoneNotificationPlatform : IPhoneNotificationPlatform

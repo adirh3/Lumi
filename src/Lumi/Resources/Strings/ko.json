@@ -3978,6 +3978,7 @@
   "Plan_Updated": "계획을 업데이트했어요",
   "Plan_Ready": "실행할 계획이 준비됐어요",
   "Chat_BackgroundStopFailed": "Copilot이 백그라운드 작업 {0}을(를) 중지하지 못했어요.",
+  "Chat_BackgroundCommandsKept": "응답은 멈췄어요. 독립적으로 실행되는 명령은 Copilot이 멈출 수 없어서 계속 실행돼요.",
   "Prompt_NoChatToShare": "프롬프트를 공유할 채팅이 없어요.",
   "Apps_CanvasNoInterface": "이 캔버스에 웹 인터페이스가 없어요.",
   "Apps_ConnectorNoInterface": "커넥터가 앱 인터페이스를 반환하지 않았어요.",

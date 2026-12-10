@@ -49,6 +49,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private long? _blankSendInFlightGeneration;
     private long _surfaceActivationGeneration;
     private long _statusVersion;
+    /// <summary>Statuses a transcript carried. They leave <see cref="StatusVersion"/> alone, so Stop counts them
+    /// separately.</summary>
+    private long _transcriptStatusCount;
     private long _copilotUsageVersion;
     private readonly Dictionary<Guid, string> _pendingStopRequestIds = [];
     private readonly Dictionary<ChatSurfaceIdentity, DraftState> _drafts = [];
@@ -424,6 +427,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public event Action? AttachmentPickRequested;
 
+    /// <summary>
+    /// The phone can take a photo for the next message: the Android app on a phone with a camera, or the web
+    /// app in a mobile browser.
+    /// </summary>
+    public bool CanTakePhoto => Services.MobilePlatformServices.PhotoCapture.IsAvailable;
+
+    /// <summary>
+    /// Asks the view to take a photo and attach it, as <see cref="AttachmentPickRequested"/> asks it to
+    /// pick files: the view reads the photo and calls back into <see cref="AttachFileAsync"/>.
+    /// </summary>
+    public event Action? PhotoCaptureRequested;
+
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SearchFilesAsync(string? rawQuery)
     {
@@ -519,17 +534,24 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>
     /// Uploads a picked file and stages it for the next message.
     ///
-    /// <para>Never throws. The only caller is an <c>async void</c> event handler, and the upload
+    /// <para>Never throws. Its callers are <c>async void</c> event handlers, and the upload
     /// crosses the network — a dropped Wi-Fi association mid-send would otherwise escape as an
     /// unhandled exception and kill the process rather than showing a message.</para>
     /// </summary>
-    public async Task AttachFileAsync(string fileName, ReadOnlyMemory<byte> content)
+    public Task AttachFileAsync(string fileName, ReadOnlyMemory<byte> content) =>
+        AttachFileAsync(fileName, content, Volatile.Read(ref _hostGeneration), CurrentSurface);
+
+    private async Task AttachFileAsync(
+        string fileName,
+        ReadOnlyMemory<byte> content,
+        long hostGeneration,
+        ChatSurfaceIdentity surface)
     {
-        var hostGeneration = Volatile.Read(ref _hostGeneration);
-        var surface = CurrentSurface;
         _attachmentUploads.Add((hostGeneration, surface));
         _uploadsInFlight++;
-        IsUploading = true;
+        // Progress shows on the draft on screen; a taken photo can be bound for one that is not.
+        if (IsCurrentSurface(surface))
+            IsUploading = true;
         try
         {
             var result = await _sink.UploadAsync(fileName, content);
@@ -565,6 +587,37 @@ public sealed partial class MobileChatViewModel : ObservableObject
             OnPropertyChanged(nameof(HasUnsentWork));
         }
     }
+
+    /// <summary>The draft and PC on screen when Take photo was tapped, until the photo is staged or dropped.</summary>
+    private PhotoDestination? _photoDestination;
+
+    /// <summary>
+    /// Take photo was tapped: the photo belongs to the draft and PC on screen now, even if another chat is
+    /// opened while it is taken, and that draft's Send waits for it until <see cref="EndPhotoCapture"/>.
+    /// </summary>
+    internal void BeginPhotoCapture()
+    {
+        _photoDestination = new PhotoDestination(Volatile.Read(ref _hostGeneration), CurrentSurface);
+        NotifySendCommandsCanExecuteChanged();
+    }
+
+    /// <summary>Uploads the taken photo to the draft it was taken for, or drops it once another PC is paired.</summary>
+    internal Task AttachPhotoAsync(string fileName, ReadOnlyMemory<byte> content) =>
+        _photoDestination is { } destination && IsCurrentHost(destination.HostGeneration)
+            ? AttachFileAsync(fileName, content, destination.HostGeneration, destination.Surface)
+            : Task.CompletedTask;
+
+    /// <summary>The photo is staged, or the capture ended without one: its draft can send again.</summary>
+    internal void EndPhotoCapture()
+    {
+        _photoDestination = null;
+        NotifySendCommandsCanExecuteChanged();
+    }
+
+    private bool IsTakingPhotoForCurrentDraft =>
+        _photoDestination is { } destination
+        && IsCurrentHost(destination.HostGeneration)
+        && IsCurrentSurface(destination.Surface);
 
     [RelayCommand]
     private void RemoveAttachment(PendingAttachment? attachment)
@@ -2902,6 +2955,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         if (trackVersion)
             Interlocked.Increment(ref _statusVersion);
+        else
+            _transcriptStatusCount++;
 
         // Status and transcript frames are independent. The desktop can report busy and then idle
         // before the transcript carrying the first reasoning/tool/assistant row reaches the phone.
@@ -2921,6 +2976,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                                    statusChatId != Guid.Empty &&
                                    _pendingStopRequestIds.Remove(statusChatId);
         var holdingProgress = !pendingStopCompleted &&
+                              !_nextIdleEndsProgress &&
                               _awaitingVisibleActivity &&
                               ModelSwitch != RemoteModelSwitchState.Switching &&
                               !reportsWorking &&
@@ -3638,6 +3694,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         !IsLoading
         && IsLatestWindow
         && !IsUploading
+        && !IsTakingPhotoForCurrentDraft
         && !HasPendingSend
         && HasSendDraft;
 
@@ -4025,6 +4082,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private bool _awaitingVisibleActivity;
     private bool _idleAwaitingVisibleActivity;
     private bool _hasVisibleResponseActivity;
+    /// <summary>A Stop's response kept a reply's progress that may be the stopped reply's, so the next idle ends
+    /// that progress instead of holding it for a first visible row that may never come.</summary>
+    private bool _nextIdleEndsProgress;
     private readonly HashSet<string> _visibleActivityBaselineItemIds = new(StringComparer.Ordinal);
     private string? _visibleActivityBaselineTurnId;
     private long? _pendingEchoBaselineRevision;
@@ -4032,6 +4092,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void BeginAwaitingVisibleActivity()
     {
+        _nextIdleEndsProgress = false;
         _idleAwaitingVisibleActivity = false;
         _hasVisibleResponseActivity = false;
         _visibleActivityBaselineItemIds.Clear();
@@ -4076,6 +4137,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void ResetVisibleActivityProgress()
     {
+        _nextIdleEndsProgress = false;
         _idleAwaitingVisibleActivity = false;
         _hasVisibleResponseActivity = false;
         _visibleActivityBaselineItemIds.Clear();
@@ -4378,6 +4440,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             : Guid.NewGuid().ToString("N");
         _pendingStopRequestIds[chatId] = requestId;
         StatusText = Strings.Get("Stopping");
+        var statusVersionAtStop = StatusVersion;
+        var transcriptStatusesAtStop = _transcriptStatusCount;
         var command = new RemoteCommand(RemoteProtocol.Actions.StopGeneration)
         {
             RequestId = requestId
@@ -4428,12 +4492,30 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
-        ResetVisibleActivityProgress();
-        IsSessionActive = false;
-        IsBusy = false;
-        IsStreaming = false;
-        StatusText = null;
-        if (!string.IsNullOrWhiteSpace(result.Error))
+        // A success with a note stopped the reply but left a command the PC can't stop running, so the
+        // session, and with it Stop session, stays.
+        var leftCommandRunning = !string.IsNullOrWhiteSpace(result.Error);
+        // A status that reached the phone after the Stop went out, pushed or carried by a transcript, and still
+        // reports work is the reply the PC started next (from its queue, say), so that reply's state stays and the
+        // response only adds its note.
+        var newerStatus = StatusVersion != statusVersionAtStop || _transcriptStatusCount != transcriptStatusesAtStop;
+        var nextReplyRunning = newerStatus && IsWorking && !_idleAwaitingVisibleActivity;
+        if (nextReplyRunning)
+        {
+            // That status can also be the stopped reply's own, sent just before the stop, or the stop can have
+            // stopped the reply that started next, so the next idle ends this progress instead of holding it.
+            _nextIdleEndsProgress = true;
+        }
+        else
+        {
+            ResetVisibleActivityProgress();
+            if (!leftCommandRunning)
+                IsSessionActive = false;
+            IsBusy = false;
+            IsStreaming = false;
+            StatusText = null;
+        }
+        if (leftCommandRunning)
             ErrorText = result.Error;
     }
 
@@ -4623,6 +4705,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         public bool IsBlank => ChatId == Guid.Empty;
     }
+
+    private readonly record struct PhotoDestination(long HostGeneration, ChatSurfaceIdentity Surface);
 
     private sealed record DraftState(
         string PromptText,

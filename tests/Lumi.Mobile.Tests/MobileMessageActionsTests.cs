@@ -192,6 +192,39 @@ public sealed class MobileMessageActionsTests
         });
 
     [Fact]
+    public Task QuoteCopyUsesPhoneLanguageAndRequiresATapEvenWhenTheTranscriptCannotScroll() =>
+        RunUiAsync(412, async (shell, view, window) =>
+        {
+            var transcript = Transcript(shell.Chat.ChatId);
+            transcript.Revision++;
+            var answer = transcript.Turns[0].Items[1];
+            answer.Text = ">Hi team,\n>Thanks for reviewing.";
+            answer.InteractionLanguage = "ja";
+            shell.Chat.ApplyTranscript(transcript);
+            await SettleAsync(window);
+
+            var copy = Named<Button>(view, "PART_CopyQuoteButton");
+            Assert.True(copy.Bounds.Width >= 48 && copy.Bounds.Height >= 48);
+            var label = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>());
+            Assert.Equal("Copy", label.Text);
+
+            var clipboard = window.Clipboard!;
+            await clipboard.SetTextAsync("Previous clipboard contents");
+            var start = copy.TranslatePoint(new Point(copy.Bounds.Width / 2, copy.Bounds.Height - 6), window)!.Value;
+            var end = start - new Vector(0, 32);
+            var touch = window.TouchBegin(start);
+            window.TouchMove(touch, end);
+            window.TouchEnd(touch, end);
+            Pump(window);
+            Assert.Equal("Previous clipboard contents", await clipboard.TryGetTextAsync());
+
+            window.TouchEnd(window.TouchBegin(end), end);
+            Pump(window);
+            Assert.Equal("Hi team,\nThanks for reviewing.", await clipboard.TryGetTextAsync());
+            Assert.Equal("Copied!", label.Text);
+        });
+
+    [Fact]
     public Task AssistantActionsHaveNoEditAndExplicitSelectionCanCopyOnlyPartOfTheAnswer() =>
         RunUiAsync(412, async (shell, view, window) =>
         {

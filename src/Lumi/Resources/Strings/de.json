@@ -3978,6 +3978,7 @@
   "Plan_Updated": "Plan aktualisiert",
   "Plan_Ready": "Plan zur Ausführung bereit",
   "Chat_BackgroundStopFailed": "Copilot konnte Hintergrundaufgabe {0} nicht stoppen.",
+  "Chat_BackgroundCommandsKept": "Die Antwort wurde gestoppt. Copilot kann eigenständig laufende Befehle nicht stoppen, daher laufen sie weiter.",
   "Prompt_NoChatToShare": "Es gibt keinen Chat, aus dem ein Prompt geteilt werden kann.",
   "Apps_CanvasNoInterface": "Dieser Canvas hat keine Weboberfläche.",
   "Apps_ConnectorNoInterface": "Der Konnektor hat seine App-Oberfläche nicht zurückgegeben.",

@@ -392,6 +392,9 @@
   <data name="FilesAndPhotos" xml:space="preserve">
     <value>الملفات والصور</value>
   </data>
+  <data name="TakePhoto" xml:space="preserve">
+    <value>التقاط صورة</value>
+  </data>
   <data name="ForThisChat" xml:space="preserve">
     <value>لهذه المحادثة</value>
   </data>
@@ -1689,6 +1692,9 @@
   </data>
   <data name="AttachFileFailed" xml:space="preserve">
     <value>تعذّر إرفاق الملف.</value>
+  </data>
+  <data name="TakePhotoFailed" xml:space="preserve">
+    <value>تعذّر على Lumi الحصول على صورة من الكاميرا.</value>
   </data>
   <data name="FileTooLargeKnownSize" xml:space="preserve">
     <value>{0} كبير جدًا للإرسال ({1} MB). الحد {2} MB.</value>

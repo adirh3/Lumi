@@ -126,8 +126,11 @@ public partial class ChatViewModel
 
     private bool CanResumeInterruptedTurn(Chat chat)
         => !chat.IsPaused && HasUnfinishedSession(chat)
-           && !chat.IsRunning && !chat.IsSessionActive
-           && !IsChatRuntimeActive(chat.Id)
+           && !chat.IsRunning
+           && ((!chat.IsSessionActive && !IsChatRuntimeActive(chat.Id))
+               // Commands Copilot kept running through the stop don't hold the interrupted reply.
+               || (_runtimeStates.TryGetValue(chat.Id, out var runtime) && runtime.KeepsOnlyDetachedCommands
+                   && !HasPendingQuestion(chat.Id) && !HasPendingPermissionRequest(chat.Id)))
            && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     private static bool HasUnfinishedSession(Chat chat)
@@ -360,7 +363,9 @@ public partial class ChatViewModel
 
         chat.IsPausePending = chat.IsPaused
                               && (runtime.StopOperation is { IsCompleted: false }
-                                  || (runtime.IsSessionActive && !runtime.PauseGate.IsWaiting));
+                                  // A command Copilot kept running through the pause doesn't hold it up.
+                                  || (runtime.IsSessionActive && !runtime.PauseGate.IsWaiting
+                                      && runtime.KeptDetachedShellIds.Count == 0));
         if (CurrentChat?.Id == chat.Id)
             NotifyChatPausePropertiesChanged();
     }

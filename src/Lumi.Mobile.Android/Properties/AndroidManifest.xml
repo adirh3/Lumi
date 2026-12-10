@@ -32,6 +32,14 @@
       <category android:name="android.intent.category.DEFAULT" />
       <data android:mimeType="*/*" />
     </intent>
+    <!--
+      The composer's Take photo hands the shot to the phone's own camera app, which writes it through the
+      FileProvider below. No CAMERA permission is declared: declaring it would make Android refuse this
+      intent until the user granted a permission Lumi never needs itself.
+    -->
+    <intent>
+      <action android:name="android.media.action.IMAGE_CAPTURE" />
+    </intent>
   </queries>
 
   <application

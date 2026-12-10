@@ -3978,6 +3978,7 @@
   "Plan_Updated": "已更新计划",
   "Plan_Ready": "计划已准备好执行",
   "Chat_BackgroundStopFailed": "Copilot 无法停止后台任务 {0}。",
+  "Chat_BackgroundCommandsKept": "回复已停止。Copilot 无法停止独立运行的命令，因此它们会继续运行。",
   "Prompt_NoChatToShare": "没有可用于分享提示词的聊天。",
   "Apps_CanvasNoInterface": "此画布没有网页界面。",
   "Apps_ConnectorNoInterface": "连接器未返回应用界面。",

@@ -97,7 +97,10 @@ public sealed partial class ContextOption : ObservableObject
 /// </summary>
 public sealed partial class MobileChatViewModel
 {
-    /// <summary>The composer's +: files and photos, then the agent, project, skills and connectors.</summary>
+    /// <summary>
+    /// The composer's +: files and photos and, where the phone has a camera, a photo taken now; then the
+    /// agent, project, skills and connectors (My Lumi's chat has none of those to choose).
+    /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenSheet))]
     private bool _isAddSheetOpen;
@@ -268,8 +271,10 @@ public sealed partial class MobileChatViewModel
     [RelayCommand]
     private void OpenAddSheet()
     {
-        // My Lumi's + only attaches: its chat has no project, agent or connectors to choose.
-        if (IsCompanion)
+        OnPropertyChanged(nameof(CanTakePhoto));
+        // My Lumi's + only attaches: its chat has no project, agent or connectors to choose, so without a
+        // camera to offer beside the files it opens the picker straight away.
+        if (IsCompanion && !CanTakePhoto)
         {
             PickAttachment();
             return;
@@ -285,6 +290,15 @@ public sealed partial class MobileChatViewModel
     {
         IsAddSheetOpen = false;
         PickAttachment();
+    }
+
+    /// <summary>The + sheet's camera row: a photo taken now, attached as a picked file is.</summary>
+    [RelayCommand]
+    private void TakePhoto()
+    {
+        IsAddSheetOpen = false;
+        if (CanTakePhoto)
+            PhotoCaptureRequested?.Invoke();
     }
 
     /// <summary>Opens the picker for one kind, from the + sheet or from the chip that names it.</summary>
