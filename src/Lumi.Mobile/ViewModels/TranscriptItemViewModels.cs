@@ -79,6 +79,8 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
     [ObservableProperty] private DateTimeOffset? _timestamp;
     [ObservableProperty] private string? _steerState;
     [ObservableProperty] private bool _canSendNow;
+    [ObservableProperty] private bool _canWithdraw;
+    [ObservableProperty] private bool _canEditSteer;
 
     public ObservableCollection<RemoteAttachment> Attachments { get; } = [];
     public ObservableCollection<RunOptionBadge> RunOptions { get; } = [];
@@ -125,6 +127,8 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
         Timestamp = item.Timestamp;
         SteerState = item.SteerState;
         CanSendNow = item.CanSendNow;
+        CanWithdraw = item.CanWithdraw;
+        CanEditSteer = item.CanEditSteer;
         QuoteAuthor = item.QuoteAuthor;
         QuoteText = item.QuoteText;
 

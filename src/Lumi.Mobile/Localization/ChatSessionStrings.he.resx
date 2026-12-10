@@ -7,6 +7,7 @@
   <data name="SharedFileName" xml:space="preserve"><value>קובץ ששותף</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>לא ניתן לפתוח את התוכן ששותף. יש לנסות לשתף אותו שוב מהאפליקציה האחרת.</value></data>
   <data name="SendNow" xml:space="preserve"><value>שלח עכשיו</value></data>
+  <data name="MoveToQueue" xml:space="preserve"><value>העברה לתור</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>בתור</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>יישלח כשהתשובה הזאת תסתיים</value></data>
   <data name="QueuedSteerNow" xml:space="preserve"><value>הכוונה עכשיו</value></data>

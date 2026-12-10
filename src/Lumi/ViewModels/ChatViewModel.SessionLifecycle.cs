@@ -1948,8 +1948,11 @@ public partial class ChatViewModel
                     // For an immediate-mode steer this is the authoritative "the agent has now seen your
                     // message" signal, so flip the pending steer badge from "Steering…" to "Steered into
                     // response" only now — never merely when SendAsync accepted the inject into the queue.
+                    // The echo names the message it consumed, so a steer taken back meanwhile can't be
+                    // mistaken for the one read in its place.
                     // Autopilot continuations are the SDK's own internal messages, not user steers, so they
                     // must not consume a pending steer.
+                    var consumedMessageId = userMessage.Data?.MessageId;
                     if (userMessage.Data?.IsAutopilotContinuation != true)
                         Dispatcher.UIThread.Post(() =>
                         {
@@ -1965,7 +1968,7 @@ public partial class ChatViewModel
                                 return;
                             }
 
-                            ConfirmOldestPendingSteer(chat.Id);
+                            ConfirmPendingSteer(chat.Id, consumedMessageId);
                         });
                     break;
 

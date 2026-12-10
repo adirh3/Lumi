@@ -7,6 +7,7 @@
   <data name="SharedFileName" xml:space="preserve"><value>Shared file</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>The shared content couldn't be opened. Try sharing it again from the other app.</value></data>
   <data name="SendNow" xml:space="preserve"><value>Send now</value></data>
+  <data name="MoveToQueue" xml:space="preserve"><value>Move to queue</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>Queued</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>Sends when this reply finishes</value></data>
   <data name="QueuedSteerNow" xml:space="preserve"><value>Steer now</value></data>

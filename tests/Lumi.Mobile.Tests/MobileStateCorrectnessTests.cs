@@ -1266,6 +1266,115 @@ public sealed class MobileStateCorrectnessTests
     }
 
     [Fact]
+    public async Task PendingSteerIsTakenBackOnlyWhenThePcOffersIt_AndEditTakesItBackInOneStep()
+    {
+        var sink = new ScriptedCommandSink(
+            new RemoteCommandResult { Ok = true },
+            new RemoteCommandResult { Ok = true, Text = "use tea" });
+        var chatId = Guid.NewGuid();
+        var messageId = Guid.NewGuid().ToString("N");
+        var chat = new MobileChatViewModel(sink);
+        chat.Reset(chatId, "Existing chat");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+
+        // A PC from before these actions, or one not showing the chat, doesn't offer them.
+        await chat.CancelSteeredMessageCommand.ExecuteAsync(ApplySteer(revision: 1, canWithdraw: false));
+        Assert.Empty(sink.Commands);
+
+        var bubble = ApplySteer(revision: 2, canWithdraw: true);
+        await chat.CancelSteeredMessageCommand.ExecuteAsync(bubble);
+        var cancel = Assert.Single(sink.Commands);
+        Assert.Equal(RemoteProtocol.Actions.RemoveSteeredMessage, cancel.Action);
+        Assert.Equal(chatId.ToString(), cancel.Get("chatId"));
+        Assert.Equal(messageId, cancel.Get("messageId"));
+        Assert.False(bubble.CanWithdraw);
+        Assert.False(bubble.CanSendNow);
+
+        // A message the phone's composer can't take back whole (say, with files) keeps Edit on the PC.
+        await chat.EditSteeredMessageCommand.ExecuteAsync(ApplySteer(revision: 3, canWithdraw: true, canEdit: false));
+        Assert.Single(sink.Commands);
+
+        // Edit has the PC take the message back and hand it over in one step, never through the PC's queue,
+        // where the reply ending could send it unchanged.
+        chat.PromptText = "and more";
+        var edited = ApplySteer(revision: 4, canWithdraw: true);
+        await chat.EditSteeredMessageCommand.ExecuteAsync(edited);
+
+        Assert.Equal(
+            [RemoteProtocol.Actions.RemoveSteeredMessage, RemoteProtocol.Actions.EditSteeredMessage],
+            sink.Commands.Select(command => command.Action));
+        Assert.Equal(messageId, sink.Commands[1].Get("messageId"));
+        Assert.Equal("use tea\n\nand more", chat.PromptText);
+        Assert.Empty(chat.QueuedMessages);
+        Assert.False(edited.CanEditSteer);
+        Assert.False(edited.CanWithdraw);
+
+        UserTurnItemViewModel ApplySteer(long revision, bool canWithdraw, bool canEdit = true)
+            => ApplyPendingSteer(chat, chatId, messageId, revision, canWithdraw, canEdit);
+    }
+
+    [Fact]
+    public async Task SteerEditWhoseAnswerWasLost_AsksAgainUnderTheSameRequestOnceThePcIsHeardFrom()
+    {
+        var chatId = Guid.NewGuid();
+        var sink = new ScriptedCommandSink(
+            new RemoteCommandResult { Ok = false, Error = "connection reset", IsOutcomeUnknown = true },
+            // Asking again meets a tunnel that wants a sign-in: that never reached the PC, so it settles nothing.
+            new RemoteCommandResult { Ok = false, Error = "Sign in again" },
+            new RemoteCommandResult { Ok = true, ChatId = chatId, Text = "use tea" });
+        var chat = new MobileChatViewModel(sink);
+        chat.Reset(chatId, "Existing chat");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+
+        await chat.EditSteeredMessageCommand.ExecuteAsync(
+            ApplyPendingSteer(chat, chatId, Guid.NewGuid().ToString("N"), revision: 1, canWithdraw: true, canEdit: true));
+        Assert.Equal("connection reset", chat.ErrorText);
+        Assert.Equal("", chat.PromptText);
+        // The PC may have taken it out already, and only its answer carries the words.
+        Assert.True(chat.HasUnsentWork);
+
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+        Assert.Equal("Sign in again", chat.ErrorText);
+        Assert.NotNull(chat.CaptureSteerEdits());
+
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+
+        Assert.Equal(3, sink.Commands.Count);
+        Assert.All(sink.Commands, command => Assert.Equal(RemoteProtocol.Actions.EditSteeredMessage, command.Action));
+        Assert.Single(sink.Commands.Select(command => command.RequestId).Distinct());
+        Assert.Equal("use tea", chat.PromptText);
+        Assert.Null(chat.ErrorText);
+        Assert.Null(chat.CaptureSteerEdits());
+    }
+
+    private static UserTurnItemViewModel ApplyPendingSteer(
+        MobileChatViewModel chat, Guid chatId, string messageId, long revision, bool canWithdraw, bool canEdit)
+    {
+        chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = chatId,
+            Revision = revision,
+            TotalRawMessageCount = 1,
+            Status = new RemoteChatStatus { ChatId = chatId, IsBusy = true },
+            Turns = [new()
+            {
+                Id = "steer-turn",
+                Items = [new()
+                {
+                    Id = messageId,
+                    Kind = RemoteProtocol.ItemKinds.User,
+                    Text = "use tea",
+                    SteerState = "Steering",
+                    CanSendNow = true,
+                    CanWithdraw = canWithdraw,
+                    CanEditSteer = canWithdraw && canEdit
+                }]
+            }]
+        });
+        return Assert.Single(Assert.Single(chat.Turns).Items.OfType<UserTurnItemViewModel>());
+    }
+
+    [Fact]
     public async Task AuthoritativeTranscriptClearsAnAmbiguousRetryThatWasAccepted()
     {
         var sink = new ScriptedCommandSink(new RemoteCommandResult
