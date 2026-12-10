@@ -61,7 +61,7 @@
     <Border x:Name="SearchTopInset" Padding="{Binding CanvasHeaderInset}">
       <Border x:Name="SearchHeaderSideInset" Padding="{Binding SafeAreaSides}">
         <Grid x:Name="SearchHeaderLayout"
-              RowDefinitions="Auto,Auto"
+              RowDefinitions="Auto,Auto,Auto"
               ColumnDefinitions="Auto,*,Auto"
               ColumnSpacing="2"
               MaxWidth="720"
@@ -99,6 +99,16 @@
           </Button>
           <views:WebAppUpdateBannerView x:Name="SearchUpdateBanner"
                                         Grid.Row="1" Grid.ColumnSpan="3" />
+          <Border x:Name="SearchIncomingShareBanner" Grid.Row="2" Grid.ColumnSpan="3"
+                  Classes="floating-banner" Padding="14,10" Margin="0,8,0,0"
+                  IsVisible="{Binding HasPendingShare}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{loc:Str ChooseShareConversation}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding PendingShareDescription}" Classes="supporting" TextWrapping="Wrap" />
+              <Button Classes="touch" Content="{loc:Str Cancel}" HorizontalAlignment="Left"
+                      Command="{Binding CancelShareCommand}" />
+            </StackPanel>
+          </Border>
         </Grid>
       </Border>
     </Border>
@@ -167,7 +177,7 @@
                   <Button Classes="search-result" Classes.unread="{Binding HasUnreadMessages}"
                           Classes.running="{Binding IsRunning}"
                           AutomationProperties.Name="{Binding AccessibilityName}"
-                          Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).SearchChatList.OpenChatCommand}"
+                          Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
                           CommandParameter="{Binding}">
                     <!-- The chat list's line, then a second one search needs: where the chat lives and
                          its last reply, so a match can be recognised before it is opened. -->

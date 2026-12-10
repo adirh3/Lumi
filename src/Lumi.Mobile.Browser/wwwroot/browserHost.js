@@ -429,6 +429,19 @@ export function destroyMediaPreview(host) {
     URL.revokeObjectURL(state.url);
 }
 
+// Mobile browsers hand a file input that asks to `capture` an image straight to the phone's camera. Desktop
+// browsers have no such handoff, and there Take photo would only be a second file picker.
+export function canTakePhoto() {
+    return 'capture' in HTMLInputElement.prototype;
+}
+
+let pickWithCamera = false;
+
+// Take photo opens the same picker as Files and photos, with its input asking for the camera while this is set.
+export function setPickWithCamera(value) {
+    pickWithCamera = value;
+}
+
 export function configureFilePickerCancellation({ StorageProvider }) {
     const openFileDialog = StorageProvider.openFileDialog;
     StorageProvider.openFileDialog = async function (...args) {
@@ -442,6 +455,11 @@ export function configureFilePickerCancellation({ StorageProvider }) {
             const target = event.target;
             if (!input && target?.tagName === 'INPUT' && target.type === 'file') {
                 input = target;
+                if (pickWithCamera) {
+                    // Set while its click is dispatched, before the browser reads them to choose what to open.
+                    input.accept = 'image/*';
+                    input.setAttribute('capture', 'environment');
+                }
                 input.addEventListener('cancel', canceled);
             }
         };

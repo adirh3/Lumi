@@ -503,6 +503,7 @@ public static class DesignPreview
                 {
                     Id = "answer-2", Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "claude-opus-5.5", Timestamp = now.AddMinutes(-10),
                     Text = $"The layout checks pass at large display size, with no stale keyboard gap.\n\n"
+                        + "> Hi team,\n>\n> The updated preview is ready for review. Thanks for taking a look!\n\n"
                         + $"![Phone preview]({viewerImage})\n\n![Fold preview]({viewerImage})",
                     IsProgress = false
                 },
