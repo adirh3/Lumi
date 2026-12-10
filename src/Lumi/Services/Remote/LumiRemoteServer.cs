@@ -86,7 +86,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private volatile bool _disposed;
 
     /// <summary>Where a chat's transcript is: its stored history before the live messages, if loaded.</summary>
-    private sealed record TranscriptSource(bool IsLoaded, int HistoryCount);
+    private sealed record TranscriptSource(bool IsLoaded, int HistoryCount, long TailStartSeq = long.MaxValue);
 
     private sealed record TranscriptCapture(
         Chat Chat,
@@ -2102,7 +2102,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new TranscriptCapture(
                 new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 liveMessages?.Select(CloneMessageForRemote).ToList(),
-                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
+                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 status,
                 settings.ShowReasoning,
                 settings.ShowToolCalls,
@@ -2150,6 +2150,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Quiet job runs show as their jobs' status rows, which the whole chat decides; the pages count
+        // them as they show, and a window that starts inside one shows nothing of it.
+        var jobRunRows = await _dataStore.ReadJobRunRowsAsync(
+                capture.Chat.Id,
+                capture.Source.IsLoaded ? capture.Source.TailStartSeq : long.MaxValue,
+                capture.LoadedMessages ?? [],
+                cancellationToken)
+            .ConfigureAwait(false);
+
         // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
         // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
         var window = capture.Chat.IsCompanion
@@ -2160,7 +2169,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     beforeMessageIndex,
                     maxMessages,
                     latestStatus: capture.Status,
-                    runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds)
+                    runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds,
+                    jobRunRows: jobRunRows)
                 : RemoteProjector.SelectTranscriptWindow(
                     messages,
                     beforeMessageIndex,
@@ -2169,15 +2179,24 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         // rows and folded work are read from, and the whole chat says which local images it showed.
         IReadOnlyList<ChatMessage> activitySource = messages;
         IReadOnlySet<string>? imagePaths = null;
+        // A window that opens on a hidden exchange opens on its wake: nothing before it needs reading.
+        var startsHidden = window.HiddenExchanges is [var firstHidden, ..]
+                           && firstHidden.Start == window.StartMessageIndex;
         if (messages is RemoteMessageSource paged)
         {
             activitySource = window.TotalMessageCount == 0
                 ? []
-                : paged.Slice(paged.FindTurnStart(window.StartMessageIndex), window.EndMessageIndex);
+                : paged.SliceExcept(
+                    startsHidden ? window.StartMessageIndex : paged.FindTurnStart(window.StartMessageIndex),
+                    window.EndMessageIndex,
+                    window.HiddenExchanges);
             imagePaths = await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
                 .ConfigureAwait(false);
         }
 
+        var startsInQuietJobRun = window.TotalMessageCount > 0
+            && !startsHidden
+            && RemoteProjector.StartsInQuietJobRun(messages, window.StartMessageIndex);
         var transcript = RemoteProjector.BuildTranscript(
             capture.Chat,
             window,
@@ -2190,7 +2209,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             capture.WorkingDirectory,
             activitySource,
             capture.RunningBackgroundToolCallIds,
-            imagePaths);
+            imagePaths,
+            jobRunRows,
+            startsInQuietJobRun);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
         if (scoped)
@@ -2299,7 +2320,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new ActivityCapture(
                 new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 GetLiveTranscript(chat, owner).Messages?.Select(CloneMessageForRemote).ToList(),
-                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
+                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 workingDirectory,
                 runningBackgroundToolCallIds);
         });
@@ -2384,7 +2405,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new RemoteMessageSource(
                 (start, count) => _dataStore.ReadStoredMessagesByIndex(chatId, start, count),
                 source.HistoryCount,
-                live ?? []);
+                live ?? [],
+                (end, endSeq, max) => _dataStore.ReadStoredExchangeStartsBefore(chatId, end, endSeq, max));
         }
 
         if (live is not { Count: > 0 })
@@ -2393,7 +2415,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new RemoteMessageSource(
                 (start, count) => _dataStore.ReadStoredMessagesByIndex(chatId, start, count),
                 stored,
-                []);
+                [],
+                (end, endSeq, max) => _dataStore.ReadStoredExchangeStartsBefore(chatId, end, endSeq, max));
         }
 
         // Rare: messages were added while the chat was not loaded (a job's prompt). They are newer
@@ -3841,6 +3864,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             QuestionAllowMultiSelect = message.QuestionAllowMultiSelect,
             InputKind = message.InputKind, InputDefinition = message.InputDefinition,
             InputAnswer = message.InputAnswer, InputCanceled = message.InputCanceled,
+            JobRun = message.JobRun,
             InteractionReceipt = message.InteractionReceipt?.Clone(),
             InteractionStates = message.InteractionStates is null
                 ? null : new Dictionary<string, string>(message.InteractionStates, StringComparer.Ordinal),

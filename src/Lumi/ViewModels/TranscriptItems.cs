@@ -367,6 +367,15 @@ public sealed partial class JobWakeItem : TranscriptItem
     public bool IsScheduled => Kind is JobWakeKind.Scheduled or JobWakeKind.RunManually;
     public bool IsScript => Kind == JobWakeKind.Script;
     public bool IsChatEvent => Kind == JobWakeKind.ChatEvent;
+
+    /// <summary>
+    /// The card is its job's status row (see <see cref="Lumi.Services.JobRunVisibility"/>): it says where
+    /// things stand, when the job last checked and how many checks it stands for, instead of opening a reply.
+    /// </summary>
+    public bool IsStatusLine { get; }
+
+    /// <summary>The status row's run is still checking.</summary>
+    public bool IsChecking { get; }
     public bool IsFailed { get; }
     public bool HasTimestamp => TimestampText.Length > 0;
     public bool HasBody => BodyText.Length > 0;
@@ -378,11 +387,12 @@ public sealed partial class JobWakeItem : TranscriptItem
     public bool CanOpenJob => _openJob is not null;
     public bool HasActions => CanOpenSourceChat || CanOpenJob;
 
-    public JobWakeItem(
+    internal JobWakeItem(
         ChatMessageViewModel source,
         bool showTimestamps,
         Action<string>? openJob = null,
-        Action<Guid>? openChat = null)
+        Action<Guid>? openChat = null,
+        Lumi.Services.JobRunRow? statusRow = null)
         : base($"message:job-wake:{source.Message.Id}")
     {
         _openJob = openJob;
@@ -481,6 +491,34 @@ public sealed partial class JobWakeItem : TranscriptItem
             ReasonText = Loc.Jobs_ChatWakeEyebrow;
             BodyText = WakeSignal;
         }
+
+        if (statusRow is { } row)
+        {
+            IsStatusLine = true;
+            IsChecking = row.IsPending;
+            IsFailed = false;
+            // The row says when it checked; the wake's own time would only repeat it.
+            TimestampText = "";
+            ReasonText = row.IsPending
+                ? Loc.JobWake_StatusLineChecking
+                : Loc.Get(nameof(Loc.JobWake_StatusLineChecked), FormatCheckedAt(row.At));
+            BodyText = !string.IsNullOrWhiteSpace(row.Status)
+                ? row.Status
+                : row.IsPending ? "" : Loc.Get(nameof(Loc.JobWake_StatusLineNoStatus));
+            DurationText = row.RunCount > 1
+                ? Loc.Get(nameof(Loc.JobWake_StatusLineQuietRuns), row.RunCount)
+                : "";
+            if (BodyText.Length > 0)
+                SearchText = string.IsNullOrEmpty(SearchText) ? BodyText : SearchText + "\n" + BodyText;
+        }
+    }
+
+    private static string FormatCheckedAt(DateTimeOffset checkedAt)
+    {
+        var local = checkedAt.ToLocalTime();
+        return local.Date == DateTimeOffset.Now.Date
+            ? local.ToString("t", CultureInfo.CurrentCulture)
+            : local.ToString("g", CultureInfo.CurrentCulture);
     }
 
     public static bool IsJobWakeMessage(ChatMessageViewModel source)

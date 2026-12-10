@@ -583,7 +583,7 @@ public static class SystemPromptBuilder
             - Chat-event jobs wake the linked chat immediately when a different source chat emits selected lifecycle events (`turn_start`, `turn_end`, `idle`, `error`, `aborted`, or `*`). Prefer `idle` when the source chat must be fully finished, including background work.
             - Script jobs are one-shot wake scripts. Wait until something worth attention happens, then exit with the details. Unless the script explicitly requests a skip, the linked chat receives stdout, stderr, and the exit code. If monitoring should continue after a wake, create another script job.
             {(isWindows && isEmbeddedBrowserAvailable ? browserScriptGuidance + "\n" : "")}- Before calling a watcher ready, use the same interpreter the job uses to exercise an actionable event or error, not just a quiet poll or a check that the process is running. Check that the script exits with useful output and does not request a skip for that event.
-            - Use chat-event jobs instead of timers or polling when one Lumi chat should react to another chat's progress. Use time jobs for recurring reminders and planning. Use script jobs for external "sleep until condition" workflows like polling a PR, watching a feed, or monitoring a price.
+            - Use chat-event jobs instead of timers or polling when one Lumi chat should react to another chat's progress. Use time jobs for recurring reminders and planning. Use script jobs for external "sleep until condition" workflows like polling a PR, watching a feed, or monitoring a price, when a deterministic check can decide the condition. When deciding needs judgment or Lumi's tools, use a time job instead, with quiet delivery (`noChangeBehavior`) if the user only wants to hear when something changes.
 
             **Safety:**
             - Do not create background jobs silently. Create or update a job only after the user asks for it or clearly accepts your suggestion.
@@ -819,8 +819,10 @@ public static class SystemPromptBuilder
                 .Append(" | next: ")
                 .Append(job.NextRunAt?.ToLocalTime().ToString("g") ?? "(none)")
                 .Append(" | last: ")
-                .Append(string.IsNullOrWhiteSpace(job.LastRunStatus) ? BackgroundJobRunStatuses.Idle : job.LastRunStatus)
-                .Append('\n');
+                .Append(string.IsNullOrWhiteSpace(job.LastRunStatus) ? BackgroundJobRunStatuses.Idle : job.LastRunStatus);
+            if (job.HasQuietDelivery)
+                builder.Append(" | delivery: ").Append(BackgroundJobNoChangeBehaviors.Normalize(job.NoChangeBehavior)).Append(" (replies only when a run notifies)");
+            builder.Append('\n');
         }
 
         return builder.ToString();

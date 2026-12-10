@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.Services;
 
 namespace Lumi.ViewModels;
 
@@ -17,7 +18,7 @@ public partial class ChatViewModel
     /// reports sub-agent runs; history builds each older exchange on its own.
     /// </summary>
     internal TranscriptBuilder CreateTranscriptBuilder(Action? subagentRunsChanged)
-        => new(
+        => new TranscriptBuilder(
             _dataStore,
             showDiffAction: item => DiffShowRequested?.Invoke(item),
             submitQuestionAnswerAction: SubmitQuestionAnswer,
@@ -41,7 +42,10 @@ public partial class ChatViewModel
                 ReactToCompanionMessage,
                 ReplyToCompanionMessage,
                 BeginCompanionEdit,
-                CopyCompanionText));
+                CopyCompanionText))
+        {
+            JobRunRows = () => _jobRunRows,
+        };
 
     /// <summary>True when <paramref name="message"/> belongs to the chat's stored history, before its live tail.</summary>
     private bool IsStoredHistoryMessage(Chat chat, ChatMessage message)
@@ -387,7 +391,7 @@ public partial class ChatViewModel
     {
         var rolled = chat.Messages.GetRange(0, keepFrom);
         var tailStartSeq = chat.Messages[keepFrom].StorageSeq;
-        if (SplitRolledExchanges(rolled, chat.Messages[keepFrom]) is not { } exchanges)
+        if (SplitRolledExchanges(rolled, chat.Messages.Skip(keepFrom)) is not { } exchanges)
         {
             Trace.TraceWarning("[Transcript] The live tail's turns do not line up with its exchanges; it stays live.");
             return;
@@ -433,20 +437,39 @@ public partial class ChatViewModel
     /// <summary>
     /// The rolled messages' exchanges with the live turns that show them, in order: each exchange
     /// from its user message's turn up to the next one's (what precedes the first user message joins
-    /// the first exchange), the last one up to the kept exchange's first turn. Null when a user
-    /// message has no turn of its own, so turns and messages cannot be matched.
+    /// the first exchange), the last one up to the kept messages' first turn. Null when a user
+    /// message that always shows has no turn of its own, so turns and messages cannot be matched.
     /// </summary>
-    private List<(List<TranscriptTurn> Turns, List<ChatMessage> Messages)>? SplitRolledExchanges(List<ChatMessage> rolled, ChatMessage kept)
+    private List<(List<TranscriptTurn> Turns, List<ChatMessage> Messages)>? SplitRolledExchanges(
+        List<ChatMessage> rolled,
+        IEnumerable<ChatMessage> kept)
     {
-        // A user message starts a turn of its own (see TranscriptBuilder.ProcessChatMessage); in My Lumi, a
-        // cue the user never typed shows nothing, so it stays in the exchange before it.
+        // A user message starts a turn of its own (see TranscriptBuilder.ProcessChatMessage). One that
+        // shows nothing stays in the exchange before it, as a reopened chat builds it: a quiet job run's
+        // wake without a status row (JobRunVisibility), or in My Lumi a cue the user never typed.
         var turns = TranscriptTurns.Where(static turn => turn.HistorySegment is null).ToList();
         var companion = CurrentChat?.IsCompanion == true;
+        bool MayShowNothing(ChatMessage message) => companion || JobRunVisibility.IsQuietWake(message);
         bool StartsExchange(ChatMessage message)
-            => message.Role == "user" && (!companion || IndexOfExchangeTurn(turns, message) >= 0);
+            => message.Role == "user" && (!MayShowNothing(message) || IndexOfExchangeTurn(turns, message) >= 0);
 
-        var keptStart = IndexOfExchangeTurn(turns, kept);
-        if (keptStart < 0 || !companion && rolled[0].Role == "user" && IndexOfExchangeTurn(turns, rolled[0]) < 0)
+        // The kept messages start at their first user message's turn, or after every turn when they are
+        // only quiet job runs, which draw nothing past a status row. A My Lumi cue is different: the reply
+        // after it has turns of its own, so a cue without a turn leaves the tail live.
+        var keptStart = turns.Count;
+        foreach (var message in kept)
+        {
+            if (message.Role != "user")
+                continue;
+            var turn = IndexOfExchangeTurn(turns, message);
+            if (turn >= 0 || !JobRunVisibility.IsQuietWake(message))
+            {
+                keptStart = turn;
+                break;
+            }
+        }
+
+        if (keptStart < 0 || rolled[0].Role == "user" && !MayShowNothing(rolled[0]) && IndexOfExchangeTurn(turns, rolled[0]) < 0)
             return null;
 
         var exchanges = new List<(List<TranscriptTurn>, List<ChatMessage>)>();

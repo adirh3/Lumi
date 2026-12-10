@@ -176,7 +176,8 @@ internal readonly record struct ChatOutlineEntry(
     string? TextStart = null,
     bool IsReceipt = false,
     string? ReceiptTitle = null,
-    string? ReceiptSummary = null);
+    string? ReceiptSummary = null,
+    JobRunRecord? JobRun = null);
 
 /// <summary>The newest exchange of a chat, read to become its live tail.</summary>
 internal sealed record ChatTailRead(

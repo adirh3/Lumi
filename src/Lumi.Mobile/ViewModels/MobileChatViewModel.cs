@@ -89,6 +89,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     private bool _isStreaming;
+    /// <summary>The turn is a job run that has not notified: busy, but not Lumi typing or thinking.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowThinking))]
+    [NotifyPropertyChangedFor(nameof(ShowsWorkingIndicator))]
+    private bool _isQuietJobRun;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     private bool _isSessionActive;
@@ -887,7 +892,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// The transcript-level "thinking" row. It is asserted optimistically in the same frame as the
     /// user's message, then yields only once another visible response row can take over.
     /// </summary>
-    public bool ShowThinking => !IsAwaitingInput && (IsBusy || IsStreaming) && _awaitingVisibleActivity;
+    public bool ShowThinking => !IsAwaitingInput && !IsQuietJobRun && (IsBusy || IsStreaming) && _awaitingVisibleActivity;
 
     public bool IsWorking => IsBusy || IsStreaming;
 
@@ -2976,6 +2981,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                               ModelSwitch != RemoteModelSwitchState.Switching &&
                               !reportsWorking &&
                               wasWorking &&
+                              // The work that just ended was a quiet job run: it has no reply to wait for.
+                              !IsQuietJobRun &&
                               // My Lumi can end a turn with nothing to show (a reaction, or silence), so once it has
                               // taken the user's newest message there is no reply to wait for.
                               (!IsCompanion || IsCompanionMessageOnItsWay());
@@ -3001,6 +3008,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (status.HasUnreadMessages is { } unread)
             HasUnreadMessages = unread;
         IsAwaitingInput = status.IsAwaitingInput;
+        IsQuietJobRun = status.IsQuietJobRun;
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
         ContextCurrentTokens = status.ContextCurrentTokens;
@@ -3778,6 +3786,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         {
             BeginAwaitingVisibleActivity();
             IsBusy = true;
+            // The user's message has a reply on its way, even if it lands during a quiet job run.
+            IsQuietJobRun = false;
             echo = AddPendingEcho(text, requestId, effectiveMode, attached, payload.RunOptions);
             if (surface.ChatId != Guid.Empty)
                 ChatActivitySubmitted?.Invoke(surface.ChatId, text);
