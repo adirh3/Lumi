@@ -687,6 +687,61 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public ObservableCollection<TranscriptTurnViewModel> Turns { get; } = [];
 
+    private bool _isConfirmingTranscript;
+
+    /// <summary>
+    /// The chat shows a read made while its event subscription was on its way, which the desktop has not confirmed
+    /// yet. It is shown at once, but it neither sends, answers, edits nor pages until a read made after the
+    /// subscription confirms what it shows: the chat may have moved on in between.
+    /// </summary>
+    internal bool IsConfirmingTranscript
+    {
+        get => _isConfirmingTranscript;
+        set
+        {
+            if (!SetProperty(ref _isConfirmingTranscript, value))
+                return;
+            NotifySendCommandsCanExecuteChanged();
+            OnPropertyChanged(nameof(CanSubmitInteractions));
+            OnPropertyChanged(nameof(CanEditSelectedMessage));
+            OnPropertyChanged(nameof(CanAnswerRequests));
+            OnPropertyChanged(nameof(CanNavigateTranscript));
+        }
+    }
+
+    /// <summary>
+    /// The questions and input requests the chat shows can be answered: not before the desktop confirms them.
+    /// </summary>
+    public bool CanAnswerRequests => !IsConfirmingTranscript;
+
+    /// <summary>
+    /// The desktop could not confirm what the chat shows: the unconfirmed turns go, so nothing is answered, edited or
+    /// replied to on their account, and the chat is left as a first open that could not be read.
+    /// </summary>
+    internal void DiscardUnconfirmedTranscript()
+    {
+        if (!IsConfirmingTranscript)
+            return;
+
+        DisposeTurns();
+        ExitCompanionMode();
+        Turns.Clear();
+        _revision = -1;
+        _transcriptVersion = null;
+        _hasAuthoritativeTranscript = false;
+        WindowStartMessageIndex = 0;
+        WindowEndMessageIndex = 0;
+        TotalRawMessageCount = 0;
+        ReadThroughMessageCount = 0;
+        HasEarlierMessages = false;
+        HasLaterMessages = false;
+        IsLatestWindow = true;
+        HasNewerActivity = false;
+        IsConfirmingTranscript = false;
+        OnPropertyChanged(nameof(IsEmpty));
+        OnPropertyChanged(nameof(IsInitialLoading));
+    }
+
     public ObservableCollection<string> Suggestions { get; } = [];
 
     public bool ShowFollowUpSuggestions =>
@@ -870,7 +925,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public event Action? TranscriptApplied;
 
-    public bool CanNavigateTranscript => !IsLoading;
+    // A page read while the open's subscription travels would be taken for a confirmation.
+    public bool CanNavigateTranscript => !IsLoading && !IsConfirmingTranscript;
 
     public string NewerActivityLabel => HasNewerActivity
         ? Strings.Get("NewerActivityAvailable")
@@ -2426,6 +2482,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             HasLaterMessages = false;
             IsLatestWindow = true;
             HasNewerActivity = false;
+            IsConfirmingTranscript = false;
 
             RestoreDraft(CurrentSurface);
         }
@@ -3678,6 +3735,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private bool CanSend() =>
         !IsLoading
+        && !IsConfirmingTranscript
         && IsLatestWindow
         && !IsUploading
         && !IsTakingPhotoForCurrentDraft
@@ -4654,11 +4712,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
     }
 
     public Task AnswerQuestionAsync(string questionId, string answer) =>
-        _sink.SendCommandAsync(
-            new RemoteCommand(RemoteProtocol.Actions.AnswerQuestion)
-                .With("chatId", ChatId.ToString())
-                .With("questionId", questionId)
-                .With("answer", answer));
+        !CanAnswerRequests
+            ? Task.CompletedTask
+            : _sink.SendCommandAsync(
+                new RemoteCommand(RemoteProtocol.Actions.AnswerQuestion)
+                    .With("chatId", ChatId.ToString())
+                    .With("questionId", questionId)
+                    .With("answer", answer));
 
     private readonly record struct ChatSurfaceIdentity(Guid ChatId, long BlankGeneration)
     {

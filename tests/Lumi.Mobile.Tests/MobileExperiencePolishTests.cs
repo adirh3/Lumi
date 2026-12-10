@@ -3455,6 +3455,75 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         });
 
     [Fact]
+    public Task RequestsShownBeforeTheDesktopConfirmsTheChatAreAnsweredOnlyOnceItDoes() =>
+        RunUiAsync(390, async (shell, view, window) =>
+        {
+            RemoteTranscriptItem Question(string id, bool answered) => new()
+            {
+                Id = $"{id}-row", Kind = RemoteProtocol.ItemKinds.Question,
+                Question = new RemoteQuestion
+                {
+                    QuestionId = id, Text = "Which option?", Options = ["First", "Second"],
+                    IsAnswered = answered, Answer = answered ? "First" : null
+                }
+            };
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, Revision = 1,
+                TotalRawMessageCount = 1, WindowEndMessageIndex = 1,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "requests-turn",
+                    Items =
+                    [
+                        Question("answered", answered: true),
+                        Question("open", answered: false),
+                        new RemoteTranscriptItem
+                        {
+                            Id = "input", Kind = RemoteProtocol.ItemKinds.Input,
+                            InputRequest = new() { Kind = "form", Status = "Waiting",
+                                Definition = """{"id":"form","title":"Form","fields":[{"id":"name","label":"Name"}]}""" }
+                        }
+                    ]
+                }]
+            });
+            // As an open shows the read made while the chat's subscription is on its way.
+            shell.Chat.IsConfirmingTranscript = true;
+            Pump(window);
+            await Task.Delay(80);
+            Pump(window);
+            var cards = view.GetVisualDescendants().OfType<StrataQuestionCard>().ToArray();
+            var answered = cards.Single(card => card.DataContext is QuestionItemViewModel { QuestionId: "answered" });
+            var open = cards.Single(card => card.DataContext is QuestionItemViewModel { QuestionId: "open" });
+            var item = Assert.IsType<QuestionItemViewModel>(open.DataContext);
+            var form = view.GetVisualDescendants().OfType<StrataInteractiveBlock>().Single();
+            Button Option(string label) => open.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Classes.Contains("question-option") && (string?)button.Tag == label);
+
+            Assert.True(answered.IsEnabled);
+            Assert.False(open.IsEnabled);
+            Assert.False(form.CanSubmit);
+            var second = Option("Second");
+            var point = second.TranslatePoint(new Point(second.Bounds.Width / 2, second.Bounds.Height / 2), window);
+            Assert.NotNull(point);
+            // The tap lands on the option itself, which is disabled rather than covered.
+            var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point.Value, enabledElementsOnly: false));
+            Assert.True(ReferenceEquals(hit, second) || hit.GetVisualAncestors().Contains(second));
+            window.MouseDown(point.Value, MouseButton.Left);
+            window.MouseUp(point.Value, MouseButton.Left);
+            Pump(window);
+            Assert.False(item.IsAnswered);
+
+            shell.Chat.IsConfirmingTranscript = false;
+            Pump(window);
+            Assert.True(open.IsEnabled);
+            Assert.True(form.CanSubmit);
+            Tap(window, Option("Second"));
+            Assert.True(item.IsAnswered);
+            Assert.Equal("Second", item.Answer);
+        });
+
+    [Fact]
     public async Task BrowserUpdatesWaitForInFlightRemoteActions()
     {
         await using var desktop = new FakeLumiDesktop();

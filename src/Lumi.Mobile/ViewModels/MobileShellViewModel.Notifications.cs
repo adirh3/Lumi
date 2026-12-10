@@ -676,7 +676,7 @@ public sealed partial class MobileShellViewModel
             return;
         }
 
-        if (!IsConnected || !Client.HasCompatibleBootstrap || Chat.IsLoading)
+        if (!IsConnected || !Client.HasCompatibleBootstrap || Chat.IsLoading || Chat.IsConfirmingTranscript)
             return;
 
         _notificationSend = null;

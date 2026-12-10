@@ -2314,11 +2314,19 @@
       </views:AnswerViewportPanel>
     </DataTemplate>
 
+    <!-- A request is answered only once the desktop confirms the chat it was read with. -->
     <DataTemplate DataType="vm:InputRequestItemViewModel">
       <sc:StrataInteractiveBlock Definition="{Binding Definition}" StateJson="{Binding StateJson}"
                                 Language="{Binding Language}" InputStatus="{Binding InputStatus}"
-                                CanSubmit="{Binding CanSubmit}" IsHosted="True" TouchMode="True"
-                                PickerHost="{Binding $parent[views:ChatDetailView].InteractivePickerHost}" />
+                                IsHosted="True" TouchMode="True"
+                                PickerHost="{Binding $parent[views:ChatDetailView].InteractivePickerHost}">
+        <sc:StrataInteractiveBlock.CanSubmit>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="CanSubmit" />
+            <Binding Path="$parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanAnswerRequests" />
+          </MultiBinding>
+        </sc:StrataInteractiveBlock.CanSubmit>
+      </sc:StrataInteractiveBlock>
     </DataTemplate>
 
     <DataTemplate DataType="vm:InteractionReceiptItemViewModel">
@@ -2412,7 +2420,8 @@
                                 Status="{Binding Status}" />
     </DataTemplate>
 
-    <!-- A question Lumi asks: Strata's glass card, folded to one line once answered. -->
+    <!-- A question Lumi asks: Strata's glass card, folded to one line once answered. An open one waits for the
+         desktop to confirm the chat it was read with. -->
     <DataTemplate DataType="vm:QuestionItemViewModel">
       <sc:StrataQuestionCard x:Name="QuestionCard" TouchMode="True" Margin="0,4"
                              FreeTextPlaceholder="{loc:Str AnswerPlaceholder}"
@@ -2423,7 +2432,14 @@
                              IsAnswered="{Binding IsAnswered, Mode=TwoWay}"
                              SelectedAnswer="{Binding Answer, Mode=TwoWay}"
                              HasInput="{Binding HasAnswerDraft, Mode=OneWayToSource}"
-                             AnswerSubmitted="OnQuestionAnswered" />
+                             AnswerSubmitted="OnQuestionAnswered">
+        <sc:StrataQuestionCard.IsEnabled>
+          <MultiBinding Converter="{x:Static BoolConverters.Or}">
+            <Binding Path="IsAnswered" />
+            <Binding Path="$parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanAnswerRequests" />
+          </MultiBinding>
+        </sc:StrataQuestionCard.IsEnabled>
+      </sc:StrataQuestionCard>
     </DataTemplate>
 
     <!-- Files Lumi makes while a turn is still under way follow its work as the desktop's file chips;

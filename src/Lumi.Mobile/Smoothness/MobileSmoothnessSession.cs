@@ -26,6 +26,8 @@ internal sealed class SmoothnessMeasurement
     public bool Complete { get; set; }
     public string? Error { get; set; }
     public double? InputToReadyMs { get; set; }
+    /// <summary>For switches, when the opened chat is shown and the PC has confirmed it, so it can be acted on.</summary>
+    public double? InputToActionableMs { get; set; }
     public double? InputToScrollMs { get; set; }
     public double? InputToFocusMs { get; set; }
     public double? InputToKeyboardRequestMs { get; set; }
@@ -239,6 +241,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
                 .First(chat => chat.Id == MobileSmoothnessFixture.ChatId(setupIndex));
             _shell.ChatList.OpenChatCommand.Execute(row);
             await WaitAsync(() => _shell.Chat.ChatId == row.Id && !_shell.Chat.IsLoading
+                && !_shell.Chat.IsConfirmingTranscript
                 && chatView.CanAnimateArrival && !_shell.IsDrawerMoving, "The setup chat did not appear.");
         }
         if (scenario.StartsWith("switch-", StringComparison.Ordinal) || scenario is "scroll-chats" or "popup-project"
@@ -499,6 +502,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
         if (_disposed || version != _version || _measurement is not { Complete: false } measurement)
             return;
         var now = Now;
+        var switching = _scenario.StartsWith("switch-", StringComparison.Ordinal);
         if (_scenario.StartsWith("composer-", StringComparison.Ordinal) && ComposerFocused())
             measurement.InputToFocusMs ??= now - measurement.StartMs;
         var offset = _scroll?.Offset.Y ?? 0;
@@ -521,16 +525,23 @@ internal sealed class MobileSmoothnessSession : IDisposable
                 Thread.SpinWait(64);
         }
         if (_ready?.Invoke() == true && _root.IsMeasureValid && _root.IsArrangeValid)
+        {
             measurement.InputToReadyMs ??= now - measurement.StartMs;
+            // A chat shown from a read made before its subscription can be acted on once the PC confirms it.
+            if (switching && !_shell.Chat.IsConfirmingTranscript)
+                measurement.InputToActionableMs ??= now - measurement.StartMs;
+        }
         if (now - measurement.StartMs > 15000 || measurement.Frames.Count > 3000)
         {
             Fail("The measured action did not finish with valid frame/readiness evidence.");
             return;
         }
         var scroll = _scroll is not null;
+        // A switch settles from the moment its chat can be acted on, which is when it is ready for other scenarios.
         if (measurement.InputFinishedMs > 0 && _releasedMs is not null && measurement.InputToReadyMs is not null
-            && now - Math.Max(measurement.InputFinishedMs,
-                scroll ? _lastMovementMs : measurement.StartMs + measurement.InputToReadyMs.Value) >= 450)
+            && (!switching || measurement.InputToActionableMs is not null)
+            && now - Math.Max(measurement.InputFinishedMs, scroll ? _lastMovementMs
+                : measurement.StartMs + (measurement.InputToActionableMs ?? measurement.InputToReadyMs.Value)) >= 450)
         {
             measurement.ActiveEndMs = scroll ? _lastMovementMs : now;
             measurement.EndMs = now;
@@ -569,7 +580,8 @@ internal sealed class MobileSmoothnessSession : IDisposable
         var chatView = _view.FindControl<ChatDetailView>("ChatSurface");
         var chatShell = chatView?.FindControl<StrataChatShell>("ChatShell");
         measurement.Error = error + $" Chat={_shell.Chat.ChatId}; page={_shell.Page}; " +
-            $"loading={_shell.Chat.IsLoading}; drawer={_shell.IsDrawerPresented}/{_shell.IsDrawerMoving}; " +
+            $"loading={_shell.Chat.IsLoading}; confirming={_shell.Chat.IsConfirmingTranscript}; " +
+            $"drawer={_shell.IsDrawerPresented}/{_shell.IsDrawerMoving}; " +
             $"arrivalReady={chatView?.CanAnimateArrival}; tailGap={chatShell?.CurrentDistanceFromBottom}.";
         measurement.EndMs = Now;
         measurement.Complete = true;
@@ -582,7 +594,8 @@ internal sealed class MobileSmoothnessSession : IDisposable
             : new SmoothnessMeasurement
             {
                 Scenario = _measurement.Scenario, StartMs = _measurement.StartMs,
-                InputToReadyMs = _measurement.InputToReadyMs, InputToScrollMs = _measurement.InputToScrollMs
+                InputToReadyMs = _measurement.InputToReadyMs, InputToActionableMs = _measurement.InputToActionableMs,
+                InputToScrollMs = _measurement.InputToScrollMs
             },
         LoadedTurns = _shell.Chat.Turns.Count,
         PreparationPresentations = _preparationPresentations,
