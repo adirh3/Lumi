@@ -49,6 +49,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private long? _blankSendInFlightGeneration;
     private long _surfaceActivationGeneration;
     private long _statusVersion;
+    /// <summary>Statuses a transcript carried. They leave <see cref="StatusVersion"/> alone, so Stop counts them
+    /// separately.</summary>
+    private long _transcriptStatusCount;
     private long _copilotUsageVersion;
     private readonly Dictionary<Guid, string> _pendingStopRequestIds = [];
     private readonly Dictionary<ChatSurfaceIdentity, DraftState> _drafts = [];
@@ -2947,6 +2950,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         if (trackVersion)
             Interlocked.Increment(ref _statusVersion);
+        else
+            _transcriptStatusCount++;
 
         // Status and transcript frames are independent. The desktop can report busy and then idle
         // before the transcript carrying the first reasoning/tool/assistant row reaches the phone.
@@ -4426,6 +4431,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _pendingStopRequestIds[chatId] = requestId;
         StatusText = Strings.Get("Stopping");
         var statusVersionAtStop = StatusVersion;
+        var transcriptStatusesAtStop = _transcriptStatusCount;
         var command = new RemoteCommand(RemoteProtocol.Actions.StopGeneration)
         {
             RequestId = requestId
@@ -4479,9 +4485,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
         // A success with a note stopped the reply but left a command the PC can't stop running, so the
         // session, and with it Stop session, stays.
         var leftCommandRunning = !string.IsNullOrWhiteSpace(result.Error);
-        // A status that reached the phone after the Stop went out and still reports work is the reply the PC
-        // started next (from its queue, say), so that reply's state stays and the response only adds its note.
-        var nextReplyRunning = StatusVersion != statusVersionAtStop && IsWorking && !_idleAwaitingVisibleActivity;
+        // A status that reached the phone after the Stop went out, pushed or carried by a transcript, and still
+        // reports work is the reply the PC started next (from its queue, say), so that reply's state stays and the
+        // response only adds its note.
+        var newerStatus = StatusVersion != statusVersionAtStop || _transcriptStatusCount != transcriptStatusesAtStop;
+        var nextReplyRunning = newerStatus && IsWorking && !_idleAwaitingVisibleActivity;
         if (nextReplyRunning)
         {
             // That status can also be the stopped reply's own, sent just before the stop, or the stop can have

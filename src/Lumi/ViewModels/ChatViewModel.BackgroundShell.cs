@@ -229,6 +229,8 @@ public partial class ChatViewModel
         if (runtime.KeptDetachedShellIds.Count == 0)
             return;
 
+        // The list speaks only for the commands kept when it was read: a stop meanwhile can keep another.
+        string[] checkedIds = [.. runtime.KeptDetachedShellIds];
         IList<TaskInfo> tasks;
         try
         {
@@ -243,7 +245,7 @@ public partial class ChatViewModel
         if (_isDisposed || runtime.IsStopping
             || !_sessionCache.TryGetValue(chat.Id, out var cached) || !ReferenceEquals(cached, session)
             || !_runtimeStates.TryGetValue(chat.Id, out var current) || !ReferenceEquals(current, runtime)
-            || !ForgetEndedKeptCommands(runtime, tasks))
+            || !ForgetEndedKeptCommands(runtime, checkedIds, tasks))
             return;
 
         if (CurrentChat?.Id == chat.Id)
@@ -254,14 +256,18 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Forgets the kept commands Copilot's task list no longer shows running, and lets the session go once none
-    /// does and no reply or background work holds it. True when it let the session go.
+    /// Forgets the kept commands in <paramref name="checkedIds"/>, those kept when the task list was read, that the
+    /// list no longer shows running, and lets the session go once none is kept and no reply or background work holds
+    /// it. A command kept after the read began isn't one the list can speak for. True when it let the session go.
     /// </summary>
-    private static bool ForgetEndedKeptCommands(ChatRuntimeState runtime, IEnumerable<TaskInfo> tasks)
+    private static bool ForgetEndedKeptCommands(
+        ChatRuntimeState runtime, IReadOnlyCollection<string> checkedIds, IEnumerable<TaskInfo> tasks)
     {
-        runtime.KeptDetachedShellIds.IntersectWith(tasks.OfType<TaskInfoShell>()
+        var running = tasks.OfType<TaskInfoShell>()
             .Where(shell => shell.Status == Microsoft.Copilot.Rpc.TaskStatus.Running)
-            .Select(shell => shell.Id));
+            .Select(shell => shell.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        runtime.KeptDetachedShellIds.RemoveWhere(id => checkedIds.Contains(id) && !running.Contains(id));
         // A turn that started meanwhile checks again at its own idle.
         if (runtime.KeptDetachedShellIds.Count > 0 || runtime.HasActiveTurnWork || runtime.HasPendingBackgroundWork)
             return false;
@@ -475,6 +481,8 @@ public partial class ChatViewModel
             bool PollStillApplies() => !_isDisposed && generation == _backgroundShellPollGeneration
                 && IsSessionActive && ReferenceEquals(_activeSession, session) && CurrentChat?.Id == chat.Id;
 
+            // The kept commands this list can speak for: a stop meanwhile can keep one it never saw.
+            string[] keptAtRead = [.. GetOrCreateRuntimeState(chat.Id).KeptDetachedShellIds];
             IList<TaskInfo> tasks;
             try
             {
@@ -495,12 +503,16 @@ public partial class ChatViewModel
                 return;
 
             var runtime = GetOrCreateRuntimeState(chat.Id);
+            // A stop that kept a command after this list was read overtook it: the list would show that command
+            // ended, so the next poll shows the chat instead.
+            if (runtime.KeptDetachedShellIds.Any(id => !keptAtRead.Contains(id)))
+                return;
             // Between replies the list also shows when the commands Copilot kept through a stop end, including
             // after the check at a reply's end couldn't read it. Only the chat's own session can say so: while
             // another chat's session is set up, _activeSession can briefly be that one.
             if (runtime.KeptDetachedShellIds.Count > 0 && !runtime.HasActiveTurnWork
                 && _sessionCache.TryGetValue(chat.Id, out var chatSession) && ReferenceEquals(chatSession, session)
-                && ForgetEndedKeptCommands(runtime, tasks))
+                && ForgetEndedKeptCommands(runtime, keptAtRead, tasks))
             {
                 CompleteAllBackgroundShellsAndStop();
                 ApplyDisplayedRuntimeState(runtime);

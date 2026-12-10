@@ -2483,6 +2483,63 @@ public sealed class MobileStateCorrectnessTests
         Assert.True(chat.IsSessionActive);
     }
 
+    /// <summary>
+    /// A transcript refresh showed the reply the PC started next before the Stop's response, while no pushed status
+    /// had come since the Stop went out. That reply keeps working, the response only adds its note, and the idle
+    /// that follows ends it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StopResponseAfterATranscriptShowedTheNextReply_KeepsThatReplyWorking(bool leftCommandRunning)
+    {
+        var sink = new ControllableSink();
+        var chat = new MobileChatViewModel(sink);
+        var chatId = Guid.NewGuid();
+        chat.Reset(chatId, "Dev server");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true, IsSessionActive = true });
+
+        var stop = chat.StopCommand.ExecuteAsync(null);
+        await sink.CommandStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        chat.ApplyTranscript(
+            new RemoteTranscript
+            {
+                ChatId = chatId,
+                Revision = 1,
+                Status = new RemoteChatStatus
+                {
+                    ChatId = chatId,
+                    IsBusy = true,
+                    IsStreaming = true,
+                    IsSessionActive = true,
+                    StatusText = "Writing…"
+                }
+            },
+            chat.StatusVersion);
+        const string note = "Copilot can't stop a command it started on its own, so it keeps running.";
+        sink.CommandResult.SetResult(new RemoteCommandResult
+        {
+            Ok = true,
+            Message = "Stopped.",
+            Error = leftCommandRunning ? note : null,
+            ChatId = chatId
+        });
+        await stop;
+
+        Assert.True(chat.IsBusy);
+        Assert.True(chat.IsStreaming);
+        Assert.True(chat.IsSessionActive);
+        Assert.Equal("Writing…", chat.StatusText);
+        Assert.Equal(leftCommandRunning ? note : null, chat.ErrorText);
+
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsSessionActive = leftCommandRunning });
+
+        Assert.False(chat.IsBusy);
+        Assert.False(chat.IsStreaming);
+        Assert.False(chat.ShowThinking);
+        Assert.Equal(leftCommandRunning, chat.IsSessionActive);
+    }
+
     [Fact]
     public async Task StartedWorktreeChatCannotRemoveItsProject()
     {

@@ -2420,6 +2420,115 @@ public sealed partial class DeferredSendQueueTests
     }
 
     /// <summary>
+    /// The activity poll can read Copilot's task list before a detached command starts and get the answer only
+    /// after Stop kept that command. That list can't speak for the command: the chat keeps it, its card stays
+    /// running, and the next poll lists it.
+    /// </summary>
+    [Fact]
+    public async Task ActivityPollReadBeforeStopKeptACommand_KeepsItRunning()
+    {
+        var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                using var host = DeferredSendHost.Create();
+                using var rpc = new AbortRpc { ReportsDetachedShells = true, RejectTaskCancellation = true };
+                host.AttachSession(rpc, subscribe: true);
+                host.MarkTurnEndedWithBackgroundWorkPending();
+                host.ApplyDisplayedRuntimeState();
+                var launch = new ChatMessage
+                {
+                    Role = "tool", ToolName = "powershell", ToolStatus = "Completed", ToolCallId = "launch-dev-server",
+                    Content = "{\"command\":\"Start-Sleep -Seconds 300\",\"mode\":\"async\",\"detach\":true}"
+                };
+                host.Chat.Messages.Add(launch);
+                host.RebuildTranscript();
+                host.ViewModel.RebuildTranscript();
+                await host.StopActivityPollsAsync();
+
+                // A poll reads the list before the command starts, and Copilot is slow to answer it.
+                var answer = rpc.HoldNextTaskList();
+                var listed = rpc.TaskListCount;
+                var poll = host.ViewModel.RefreshBackgroundActivityAsync();
+                await WaitUntilAsync(() => rpc.TaskListCount > listed);
+
+                // The command starts, and Stop keeps it.
+                rpc.RunningShells.Add("dev-server");
+                host.TrackBackgroundShell(launch.ToolCallId!);
+                var card = host.TerminalCard(launch.ToolCallId!);
+                Assert.Null(await host.StopGenerationAsync());
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+
+                answer.SetResult();
+                await poll;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+                Assert.True(host.Runtime.IsSessionActive);
+                Assert.True(host.ViewModel.IsChatBusy(host.Chat.Id));
+                Assert.True(card.IsRunningInBackground);
+
+                await PollActivityUntilAsync(host.ViewModel, () => host.ViewModel.HasRunningSessionActivities);
+                Assert.Equal("dev-server", Assert.Single(host.ViewModel.RunningSessionActivities).Id);
+                Assert.Equal(Loc.Chat_BackgroundCommandsKept, host.ViewModel.BackgroundActivityNotice);
+                Assert.True(card.IsRunningInBackground);
+                Assert.Empty(rpc.CancelledShells);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            await Task.Run(ui.Dispose);
+        }
+    }
+
+    /// <summary>
+    /// The check after an idle can read Copilot's task list before another Stop keeps a second command, and get the
+    /// answer only after. It can only let go of the commands it set out to check, so the newly kept one stays.
+    /// </summary>
+    [Fact]
+    public async Task IdleCheckReadBeforeAnotherStop_KeepsTheCommandThatStopKept()
+    {
+        var ui = HeadlessTestSession.Start();
+        try
+        {
+            await ui.Dispatch(async () =>
+            {
+                using var host = DeferredSendHost.Create();
+                using var rpc = new AbortRpc { ReportsDetachedShells = true, RejectTaskCancellation = true };
+                host.AttachSession(rpc, subscribe: true);
+                host.MarkTurnEndedWithBackgroundWorkPending();
+                rpc.RunningShells.Add("debug-process");
+                Assert.Null(await host.StopGenerationAsync());
+                Assert.True(host.ViewModel.KeepsDetachedCommands(host.Chat.Id));
+                await host.StopActivityPollsAsync();
+
+                // Copilot reports the stopped turn idle, and the check that follows is slow to get its answer.
+                var answer = rpc.HoldNextTaskList();
+                var listed = rpc.TaskListCount;
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+                await WaitUntilAsync(() => rpc.TaskListCount > listed);
+
+                // Another command starts, and Stop keeps it too.
+                rpc.RunningShells.Add("dev-server");
+                Assert.Null(await host.StopGenerationAsync());
+                Assert.Contains("dev-server", host.Runtime.KeptDetachedShellIds);
+
+                answer.SetResult();
+                await Task.Delay(300);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains("debug-process", host.Runtime.KeptDetachedShellIds);
+                Assert.Contains("dev-server", host.Runtime.KeptDetachedShellIds);
+                Assert.True(host.Runtime.IsSessionActive);
+                Assert.Empty(rpc.CancelledShells);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            await Task.Run(ui.Dispose);
+        }
+    }
+
+    /// <summary>
     /// Commands Copilot kept running through a stop never hold up a send, also when the session has to be
     /// resumed first (an error dropped it) or replaced (another account's model was picked): a phone message
     /// isn't queued behind them, and the session can be replaced. The chat still owns them, so Stop can try
@@ -5103,6 +5212,14 @@ public sealed partial class DeferredSendQueueTests
 
         public void RestoreDisplayedSession() => Invoke("RestoreDisplayedSessionFromCache");
 
+        /// <summary>Stops the displayed chat's activity polls once none is in flight, so the task list is read only
+        /// when a test asks.</summary>
+        public async Task StopActivityPollsAsync()
+        {
+            await WaitUntilAsync(() => !GetField<bool>("_backgroundShellPollInFlight"));
+            Invoke("StopBackgroundShellMonitor");
+        }
+
         public void RegisterPendingSteer(ChatMessageViewModel message)
             => Invoke("RegisterPendingSteer", Chat.Id, message);
 
@@ -5237,6 +5354,16 @@ public sealed partial class DeferredSendQueueTests
         /// <summary>While set, every read of the task list fails, as a passing fault in Copilot would.</summary>
         public bool FailTaskLists { get => _failTaskLists; set => _failTaskLists = value; }
         public int FailedTaskLists => Volatile.Read(ref _failedTaskLists);
+        private TaskCompletionSource? _heldTaskListAnswer;
+
+        /// <summary>The next read of the task list takes the list when it arrives but answers only once the returned
+        /// source completes, as a read Copilot is slow to answer does.</summary>
+        public TaskCompletionSource HoldNextTaskList()
+        {
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref _heldTaskListAnswer, answer);
+            return answer;
+        }
         public TaskCompletionSource<object>? TaskProgressReply { get; init; }
         public TaskCompletionSource TaskProgressReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<object>? EventsReply { get; init; }
@@ -5284,6 +5411,12 @@ public sealed partial class DeferredSendQueueTests
             {
                 Interlocked.Increment(ref _failedTaskLists);
                 throw new InvalidOperationException("Copilot couldn't list the session's tasks.");
+            }
+            if (Interlocked.Exchange(ref _heldTaskListAnswer, null) is { } answer)
+            {
+                var list = BuildTaskList();
+                await answer.Task;
+                return list;
             }
             return TaskListReply is null ? BuildTaskList() : await TaskListReply.Task;
         }
