@@ -2061,6 +2061,32 @@
     <Style Selector="Button#SteerSendNow.steer-send-now:pointerover /template/ Border#PART_Surface">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
     </Style>
+    <!-- Edit, Move to queue and Cancel beside a pending steer: quiet icons, as on the queue's rows. -->
+    <Style Selector="Button.steer-icon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Width" Value="23" />
+      <Setter Property="Height" Value="23" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.steer-icon sc|StrataLineIcon">
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+      <Setter Property="StrokeThickness" Value="1.8" />
+    </Style>
+    <Style Selector="Button.steer-icon /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Button.steer-icon:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
     <!-- A steered message bubble stays visually tentative (ghosted) until the agent actually applies it,
          then solidifies to full opacity. The transition is declared on the bubble itself in the template. -->
     <Style Selector="sc|StrataChatMessage.steer-pending">
@@ -4308,7 +4334,10 @@
 
         <!-- Steering delivery status pill + inline "Send now" action. The pill stays crisp while the
              bubble ghosts, so it's clear when a steered message reaches (and is applied by) the session;
-             "Send now" appears only while still steering, to force delivery without waiting for the tool. -->
+             "Send now" appears only while still steering, to force delivery without waiting for the tool.
+             Beside it, Edit, Move to queue and Cancel take the message back unread, drawn as the queue
+             rows' own actions; like those rows they carry no tooltips, because the message leaves the
+             transcript from under the pointer. -->
         <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right"
                     IsVisible="{Binding Source.HasSteerBadge}">
           <Border x:Name="SteerBadge" Classes="steer-pill"
@@ -4331,6 +4360,27 @@
                   IsVisible="{Binding Source.CanSendNow}"
                   Content="{loc:Str Steer_SendNow}"
                   ToolTip.Tip="{loc:Str Steer_SendNowTooltip}" />
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                      IsVisible="{Binding Source.CanSendNow}">
+            <Button x:Name="SteerEdit" Classes="steer-icon"
+                    Command="{Binding WithdrawSteerCommand}"
+                    CommandParameter="{x:Static vm:PendingSteerAction.Edit}"
+                    AutomationProperties.Name="{loc:Str Chat_QueuedEdit}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
+            </Button>
+            <Button x:Name="SteerMoveToQueue" Classes="steer-icon"
+                    Command="{Binding WithdrawSteerCommand}"
+                    CommandParameter="{x:Static vm:PendingSteerAction.Queue}"
+                    AutomationProperties.Name="{loc:Str Steer_MoveToQueue}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Queue}" />
+            </Button>
+            <Button x:Name="SteerCancel" Classes="steer-icon"
+                    Command="{Binding WithdrawSteerCommand}"
+                    CommandParameter="{x:Static vm:PendingSteerAction.Cancel}"
+                    AutomationProperties.Name="{loc:Str Common_Cancel}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+            </Button>
+          </StackPanel>
         </StackPanel>
 
         <!-- What going back did to the files Lumi had changed: under the message an edit sent in place of the

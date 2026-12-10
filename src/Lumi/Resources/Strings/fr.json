@@ -1621,6 +1621,7 @@
   "Steer_Failed": "Non transmis",
   "Steer_SendNow": "Envoyer maintenant",
   "Steer_SendNowTooltip": "Transmettre ce message au tour en cours maintenant",
+  "Steer_MoveToQueue": "Déplacer dans la file",
   "Chat_QueuedTitle": "En file",
   "Chat_QueuedSubtitle": "Envoyé à la fin de cette réponse",
   "Chat_QueuedEdit": "Modifier",

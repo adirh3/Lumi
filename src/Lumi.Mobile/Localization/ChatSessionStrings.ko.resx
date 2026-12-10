@@ -7,6 +7,7 @@
   <data name="SharedFileName" xml:space="preserve"><value>공유 파일</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>공유된 콘텐츠를 열 수 없습니다. 다른 앱에서 다시 공유해 보세요.</value></data>
   <data name="SendNow" xml:space="preserve"><value>지금 보내기</value></data>
+  <data name="MoveToQueue" xml:space="preserve"><value>대기열로 이동</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>대기열</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>이 응답이 끝나면 보내요</value></data>
   <data name="QueuedSteerNow" xml:space="preserve"><value>지금 반영</value></data>

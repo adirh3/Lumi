@@ -4914,6 +4914,114 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal([("two", 1), ("three", 2)], host.ViewModel.QueuedSends.Select(item => (item.Text, item.Position)));
     }
 
+    [Theory]
+    [InlineData(PendingSteerAction.Cancel)]
+    [InlineData(PendingSteerAction.Queue)]
+    [InlineData(PendingSteerAction.Edit)]
+    public async Task PendingSteer_IsTakenBackFromTheSession_WithoutStoppingTheReply(PendingSteerAction action)
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy(turnInProgress: true);
+        host.Runtime.PendingSessionUserMessageCount = 1;
+        host.ViewModel.PromptText = "draft in progress";
+        await host.SendCoreAsync("actually, use tea");
+        var steer = Assert.Single(host.ViewModel.Messages);
+        Assert.Equal(MessageSteerState.Steering, steer.SteerState);
+        Assert.Contains(UserBubbles(host), item => item.Message == steer.Message);
+        Assert.Equal(1, host.ViewModel.WorkspaceMessages.TotalCount);
+
+        Assert.True(await host.ViewModel.WithdrawPendingSteerAsync(steer.Message, action));
+
+        var withdrawal = Assert.Single(rpc.Withdrawals);
+        Assert.Equal(Assert.Single(rpc.SentMessageIds), withdrawal.GetProperty("messageId").GetString());
+        Assert.Equal(
+            Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString(),
+            withdrawal.GetProperty("expectedPrompt").GetString());
+        Assert.Equal(0, rpc.AbortCount);
+        Assert.True(host.Runtime.IsBusy);
+        Assert.Empty(host.Chat.Messages);
+        Assert.Empty(host.ViewModel.Messages);
+        Assert.Empty(UserBubbles(host));
+        Assert.Equal(0, host.ViewModel.WorkspaceMessages.TotalCount);
+        Assert.Equal(
+            action == PendingSteerAction.Queue ? ["actually, use tea"] : [],
+            host.ViewModel.QueuedSends.Select(item => item.Text));
+        Assert.Equal(
+            action == PendingSteerAction.Edit
+                ? "actually, use tea" + Environment.NewLine + Environment.NewLine + "draft in progress"
+                : "draft in progress",
+            host.ViewModel.PromptText);
+    }
+
+    [Fact]
+    public async Task TakingBackASteer_LeavesTheSkillsItCarriedForTheNextMessage()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy(turnInProgress: true);
+        host.Runtime.PendingSessionUserMessageCount = 1;
+        var skill = new Lumi.Models.Skill { Name = "Tea expert", Content = "Brew green tea at 80 degrees." };
+        host.DataStore.Data.Skills.Add(skill);
+        host.ViewModel.AddSkill(skill);
+
+        await host.SendCoreAsync("actually, use tea");
+        Assert.Contains(skill.Content, Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+        Assert.True(await host.ViewModel.WithdrawPendingSteerAsync(
+            Assert.Single(host.ViewModel.Messages).Message, PendingSteerAction.Cancel));
+
+        await host.SendCoreAsync("use tea, but iced");
+        Assert.Contains(skill.Content, rpc.SentMessages[1].GetProperty("prompt").GetString());
+    }
+
+    [Fact]
+    public async Task TakingBackASteer_LeavesTheSessionsEchoesToTheOthers()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy(turnInProgress: true);
+        host.Runtime.PendingSessionUserMessageCount = 1;
+        await host.SendCoreAsync("first");
+        await host.SendCoreAsync("second");
+        var (first, second) = (host.ViewModel.Messages[0], host.ViewModel.Messages[1]);
+
+        Assert.True(await host.ViewModel.WithdrawPendingSteerAsync(first.Message, PendingSteerAction.Cancel));
+        // The session read the second one first: it stays, and its echo still confirms it.
+        rpc.WithdrawRemoves = false;
+        Assert.False(await host.ViewModel.WithdrawPendingSteerAsync(second.Message, PendingSteerAction.Cancel));
+        host.ConfirmOldestPendingSteer();
+
+        Assert.Same(second, Assert.Single(host.ViewModel.Messages));
+        Assert.Equal(MessageSteerState.Steered, second.SteerState);
+        Assert.Equal(2, rpc.Withdrawals.Count);
+    }
+
+    [Fact]
+    public async Task DeferredSteer_IsTakenBackWithoutAskingTheSession()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy();
+        host.QueuePrompt("wait for the turn");
+        var deferred = Assert.Single(host.ViewModel.Messages);
+        Assert.True(deferred.CanSendNow);
+
+        Assert.True(await host.ViewModel.WithdrawPendingSteerAsync(deferred.Message, PendingSteerAction.Queue));
+
+        Assert.Empty(rpc.Withdrawals);
+        Assert.Empty(host.QueuedPrompts());
+        Assert.Empty(host.Chat.Messages);
+        Assert.Empty(UserBubbles(host));
+        Assert.Equal("wait for the turn", Assert.Single(host.ViewModel.QueuedSends).Text);
+    }
+
+    private static IEnumerable<UserMessageItem> UserBubbles(DeferredSendHost host)
+        => host.ViewModel.TranscriptTurns.SelectMany(turn => turn.Items).OfType<UserMessageItem>();
+
     private sealed partial class DeferredSendHost : IDisposable
     {
         private DeferredSendHost(ChatViewModel viewModel, Chat chat)
@@ -5223,6 +5331,9 @@ public sealed partial class DeferredSendQueueTests
         public void RegisterPendingSteer(ChatMessageViewModel message)
             => Invoke("RegisterPendingSteer", Chat.Id, message);
 
+        public void ConfirmOldestPendingSteer()
+            => Invoke("ConfirmOldestPendingSteer", Chat.Id);
+
         public void FinishTurnBeforeSteerSubmission()
         {
             Invoke("ResolvePendingSteersAsDelivered", Chat.Id);
@@ -5480,7 +5591,24 @@ public sealed partial class DeferredSendQueueTests
                 await reply;
             if (SendCount == 2)
                 SecondSendReceived.TrySetResult();
-            return new SendResult { MessageId = Guid.NewGuid().ToString() };
+            var messageId = Guid.NewGuid().ToString();
+            SentMessageIds.Add(messageId);
+            return new SendResult { MessageId = messageId };
+        }
+
+        /// <summary>The id the session gave each message sent, in order.</summary>
+        public List<string> SentMessageIds { get; } = [];
+
+        /// <summary>Every request to take a message back; <see cref="WithdrawRemoves"/> is the session's answer.</summary>
+        public List<JsonElement> Withdrawals { get; } = [];
+        public bool WithdrawRemoves { get; set; } = true;
+
+        [JsonRpcMethod("session.queue.withdrawMessage", UseSingleObjectParameterDeserialization = true)]
+        public object WithdrawMessage(Dictionary<string, object> request)
+        {
+            Withdrawals.Add(JsonSerializer.Deserialize<JsonElement>(
+                Newtonsoft.Json.JsonConvert.SerializeObject(request)));
+            return new { removed = WithdrawRemoves, interrupted = false };
         }
 
         [JsonRpcMethod("session.mode.set", UseSingleObjectParameterDeserialization = true)]

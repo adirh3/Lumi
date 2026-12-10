@@ -2645,6 +2645,8 @@ internal static class RemoteProjector
         var content = RemoteUserMessageContent.Parse(message.Content, message.Author);
         var attachments = (BuildAttachments(message) ?? [])
             .Concat(content.Attachments.Where(file => !message.Attachments.Contains(file.Path))).ToList();
+        var canSendNow = message.SteerDelivery == MessageSteerState.Steering
+                         || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued;
         return new RemoteTranscriptItem
         {
             Id = message.Id.ToString("N"),
@@ -2663,8 +2665,10 @@ internal static class RemoteProjector
             SteerState = message.SteerDelivery == MessageSteerState.None
                 ? null
                 : message.SteerDelivery.ToString(),
-            CanSendNow = message.SteerDelivery == MessageSteerState.Steering
-                         || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
+            CanSendNow = canSendNow,
+            // What can be sent now can also be taken back, as beside it on the PC.
+            CanWithdraw = canSendNow,
+            CanEditSteer = canSendNow && CanEditQueuedMessage(message),
             Attachments = attachments.Count == 0 ? null : attachments,
             RunOptions = FormatRunOptionsOrNull(message.RunOptions)
         };

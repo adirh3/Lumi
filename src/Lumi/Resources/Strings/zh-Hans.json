@@ -1621,6 +1621,7 @@
   "Steer_Failed": "未送达",
   "Steer_SendNow": "立即发送",
   "Steer_SendNowTooltip": "立即将此消息送达正在运行的轮次",
+  "Steer_MoveToQueue": "移至队列",
   "Chat_QueuedTitle": "已排队",
   "Chat_QueuedSubtitle": "此回复结束后发送",
   "Chat_QueuedEdit": "编辑",
