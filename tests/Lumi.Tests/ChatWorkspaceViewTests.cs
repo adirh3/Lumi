@@ -17,6 +17,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
+using StrataTheme.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -206,6 +207,100 @@ public sealed class ChatWorkspaceViewTests
                 Assert.True(page.IsEffectivelyVisible);
                 Assert.True(workspace.IsBrowserOpen);
                 Assert.True(chatVm.IsBrowserOpen);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FullScreenViewerHidesPageContentWithoutClosingTheBrowser()
+    {
+        using var session = HeadlessTestSession.Start();
+
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var store = new DataStore(CreateAppData());
+            var chat = new Chat { Title = "Browser and image" };
+            using var chatVm = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
+            chatVm.GetOrCreateBrowserService(chat.Id);
+            chatVm.IsBrowserOpen = true;
+            using var windowVm = new ChatWindowViewModel(chatVm);
+            var window = new ChatWindow(store, windowVm);
+            window.Show();
+            try
+            {
+                await PumpAsync();
+                var workspace = window.FindControl<ChatWorkspaceView>("DetachedChatView")!;
+                var page = workspace.FindControl<ContentControl>("WorkspacePageHost")!;
+                Assert.True(page.IsEffectivelyVisible);
+
+                var viewer = StrataFullScreenOverlay.Open(workspace, "ImageViewer", new Border(), () => { });
+                Assert.NotNull(viewer);
+                await PumpAsync();
+                Assert.False(page.IsEffectivelyVisible);
+                Assert.True(workspace.IsPageContentVisible);
+                Assert.True(workspace.IsBrowserOpen);
+
+                // A host dialog still hides the page after the viewer closes.
+                windowVm.IsWorktreeDeleteDialogOpen = true;
+                viewer.Close();
+                await PumpAsync();
+                Assert.False(page.IsEffectivelyVisible);
+
+                windowVm.CancelDeleteWorktreeDialogCommand.Execute(null);
+                await PumpAsync();
+                Assert.True(page.IsEffectivelyVisible);
+                Assert.True(workspace.IsBrowserOpen);
+                Assert.True(chatVm.IsBrowserOpen);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FullScreenViewerReturnsFocusToItsOpenerOnThePage()
+    {
+        using var session = HeadlessTestSession.Start();
+
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var store = new DataStore(CreateAppData());
+            var chat = new Chat { Title = "Diagram" };
+            using var chatVm = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
+            chatVm.GetOrCreateBrowserService(chat.Id);
+            chatVm.IsBrowserOpen = true;
+            using var windowVm = new ChatWindowViewModel(chatVm);
+            var window = new ChatWindow(store, windowVm);
+            window.Show();
+            try
+            {
+                await PumpAsync();
+                var workspace = window.FindControl<ChatWorkspaceView>("DetachedChatView")!;
+                var page = workspace.FindControl<ContentControl>("WorkspacePageHost")!;
+                // Stands in for a page's own viewer button, such as the expand button of a plan's diagram.
+                var opener = new Button { Content = "Expand" };
+                page.Content = opener;
+                await PumpAsync();
+                Assert.True(opener.Focus());
+
+                var content = new Button { Content = "Diagram" };
+                var viewer = StrataFullScreenOverlay.Open(opener, "DiagramViewer", content, () => content.Focus());
+                Assert.NotNull(viewer);
+                await PumpAsync();
+                Assert.False(page.IsEffectivelyVisible);
+                Assert.True(content.IsFocused);
+
+                viewer.Close();
+                Assert.True(page.IsEffectivelyVisible);
+                Assert.True(opener.IsFocused);
             }
             finally
             {

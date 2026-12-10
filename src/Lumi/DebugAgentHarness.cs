@@ -361,6 +361,10 @@ public static class DebugAgentHarness
 
             The inline-code link `[hidden](https://example.com/not-a-workspace-link)` must not appear in Links.
 
+            > Hi team,
+            >
+            > The updated preview is ready for review. Thanks for taking a look!
+
             | Item | Expected |
             | --- | --- |
             | Markdown | rendered |

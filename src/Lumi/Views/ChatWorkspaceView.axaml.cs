@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
@@ -12,6 +14,7 @@ using Avalonia.VisualTree;
 using Lumi.Presence;
 using Lumi.Services;
 using Lumi.ViewModels;
+using StrataTheme.Controls;
 
 namespace Lumi.Views;
 
@@ -43,6 +46,9 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     private Border? _chatIslandHighlight;
     private Border? _workspacePanel;
     private Control? _workspaceHeaderBar;
+    private Panel? _workspacePageContent;
+    private OverlayLayer? _overlayLayer;
+    private bool _isFullScreenViewerPresented;
     private DataStore? _dataStore;
     private DataStore? _attachedDataStore;
     private ChatViewModel? _attachedChatViewModel;
@@ -56,6 +62,9 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     public ChatWorkspaceView()
     {
         InitializeComponent();
+        // Native pages (the browser, file previews) draw above the overlay layer, so they make way
+        // while a full-screen image, chart or diagram viewer covers the window.
+        LayoutUpdated += (_, _) => SyncFullScreenViewer();
     }
 
     public bool ShowInternalTitle
@@ -76,7 +85,10 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
         set => SetValue(IsPresenceEnabledProperty, value);
     }
 
-    /// <summary>Temporarily hides page content, including native views, beneath a host's modal dialog.</summary>
+    /// <summary>
+    /// Temporarily hides page content, including native views, beneath a host's modal dialog. The view also
+    /// hides it by itself while a full-screen viewer is open.
+    /// </summary>
     public bool IsPageContentVisible
     {
         get => GetValue(IsPageContentVisibleProperty);
@@ -145,10 +157,16 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     {
         base.OnAttachedToVisualTree(e);
         ReconnectWorkspace();
+        _overlayLayer = OverlayLayer.GetOverlayLayer(this);
+        if (_overlayLayer is not null)
+            _overlayLayer.Children.CollectionChanged += OnOverlayLayerChanged;
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        if (_overlayLayer is not null)
+            _overlayLayer.Children.CollectionChanged -= OnOverlayLayerChanged;
+        _overlayLayer = null;
         DisposeWorkspace();
         DisposePresence();
         base.OnDetachedFromVisualTree(e);
@@ -163,12 +181,36 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
         else if (change.Property == IsPresenceEnabledProperty)
             _presenceController?.SetEnabled(change.GetNewValue<bool>());
         else if (change.Property == IsPageContentVisibleProperty)
-        {
-            if (IsPageContentVisible)
-                Dispatcher.UIThread.Post(UpdateNativePageVisibility, DispatcherPriority.Loaded);
-            else
-                UpdateNativePageVisibility();
-        }
+            UpdatePageContentVisibility();
+    }
+
+    // A closing viewer leaves the overlay layer before it returns focus to its opener, which may be on
+    // the page, so the page comes back then rather than at the next layout pass.
+    private void OnOverlayLayerChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        SyncFullScreenViewer();
+
+    private void SyncFullScreenViewer()
+    {
+        var presented = StrataFullScreenOverlay.IsPresented(this);
+        if (presented == _isFullScreenViewerPresented)
+            return;
+
+        _isFullScreenViewerPresented = presented;
+        UpdatePageContentVisibility();
+    }
+
+    private bool ShowsPageContent => IsPageContentVisible && !_isFullScreenViewerPresented;
+
+    private void UpdatePageContentVisibility()
+    {
+        if (_workspacePageContent is null || _workspacePageContent.IsVisible == ShowsPageContent)
+            return;
+
+        _workspacePageContent.IsVisible = ShowsPageContent;
+        if (ShowsPageContent)
+            Dispatcher.UIThread.Post(UpdateNativePageVisibility, DispatcherPriority.Loaded);
+        else
+            UpdateNativePageVisibility();
     }
 
     private void UpdateNativePageVisibility()
@@ -178,7 +220,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
 
         foreach (var browser in _workspacePanel.GetVisualDescendants().OfType<BrowserView>())
         {
-            if (IsPageContentVisible)
+            if (ShowsPageContent)
             {
                 browser.RefreshBounds();
                 browser.ShowCurrentController();
@@ -197,6 +239,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
         _chatIslandHighlight = this.FindControl<Border>("ChatIslandHighlight");
         _workspacePanel = this.FindControl<Border>("WorkspacePanel");
         _workspaceHeaderBar = this.FindControl<Control>("WorkspaceHeaderBar");
+        _workspacePageContent = this.FindControl<Panel>("WorkspacePageContent");
 
         SizeChanged += (_, _) => _workspace?.RefreshVisibility();
         _workspacePanel?.AddHandler(KeyDownEvent, OnWorkspaceKeyDown, RoutingStrategies.Bubble);
