@@ -807,6 +807,62 @@ public sealed class MobileStateCorrectnessTests
     }
 
     [Fact]
+    public async Task APhotoStaysWithTheDraftItWasTakenForAndHoldsOnlyThatDraftsSend()
+    {
+        var sink = new ControllableSink();
+        var chat = new MobileChatViewModel(sink);
+        var originChatId = Guid.NewGuid();
+        chat.Reset(originChatId, "Origin");
+        chat.PromptText = "What is this?";
+        Assert.True(chat.SendCommand.CanExecute(null));
+
+        chat.BeginPhotoCapture();
+        Assert.False(chat.SendCommand.CanExecute(null));
+
+        // Another chat opened while the camera is up keeps its own Send, and the photo still goes home.
+        chat.Reset(Guid.NewGuid(), "Next");
+        chat.PromptText = "next draft";
+        Assert.True(chat.SendCommand.CanExecute(null));
+        var upload = chat.AttachPhotoAsync("IMG_20261207_175238.jpg", new byte[] { 1, 2, 3 });
+        await sink.UploadStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.False(chat.IsUploading);
+        sink.UploadResult.SetResult(new RemoteUploadResponse
+        {
+            Ok = true,
+            FileName = "IMG_20261207_175238.jpg",
+            Path = @"C:\uploads\IMG_20261207_175238.jpg"
+        });
+        await upload;
+        Assert.Empty(chat.Attachments);
+
+        chat.Reset(originChatId, "Origin");
+        Assert.Equal("IMG_20261207_175238.jpg", Assert.Single(chat.Attachments).FileName);
+        Assert.False(chat.SendCommand.CanExecute(null));
+        chat.EndPhotoCapture();
+        Assert.True(chat.SendCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task APhotoTakenBeforeAnotherPcWasPairedIsDropped()
+    {
+        var sink = new ControllableSink();
+        var chat = new MobileChatViewModel(sink);
+        chat.Reset(Guid.NewGuid(), "PC A chat");
+        chat.BeginPhotoCapture();
+
+        chat.ResetHostState();
+        chat.Reset(Guid.NewGuid(), "PC B chat");
+        chat.PromptText = "PC B draft";
+        Assert.True(chat.SendCommand.CanExecute(null));
+        await chat.AttachPhotoAsync("IMG_20261207_175238.jpg", new byte[] { 1, 2, 3 });
+        chat.EndPhotoCapture();
+
+        Assert.False(sink.UploadStarted.Task.IsCompleted, "PC B never receives PC A's photo.");
+        Assert.Empty(chat.Attachments);
+        Assert.Null(chat.ErrorText);
+    }
+
+    [Fact]
     public async Task UpdateSafetyKeepsUploadsUnsafeAcrossChatSwitchesUntilTheirAttachmentIsCleared()
     {
         var sink = new ControllableSink();
@@ -1698,7 +1754,7 @@ public sealed class MobileStateCorrectnessTests
         const int limit = 1024;
         await using var source = new CountingReadStream(limit + 500);
 
-        var read = await ChatDetailView.ReadBoundedAsync(source, limit);
+        var read = await MobileAttachmentReader.ReadBoundedAsync(source, limit);
         await using var buffer = read.Buffer;
 
         Assert.True(read.IsTooLarge);

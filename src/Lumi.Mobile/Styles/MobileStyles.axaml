@@ -165,6 +165,12 @@
     <Setter Property="Height" Value="48" />
   </Style>
 
+  <Style Selector=":is(sc|StrataMarkdown) Button.strata-md-quote-copy">
+    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="behaviors:TouchScrollClickGuard.IsEnabled" Value="True" />
+  </Style>
+
   <Style Selector="Button.nav-item">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />

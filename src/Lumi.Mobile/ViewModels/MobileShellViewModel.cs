@@ -862,7 +862,7 @@ public sealed partial class MobileShellViewModel :
     /// The chat list carries New chat beside search only when it is a screen of its own; docked beside
     /// a chat, the chat's title bar has it.
     /// </summary>
-    public bool ShowListNewChat => !CanDockDrawer;
+    public bool ShowListNewChat => !CanDockDrawer || HasPendingShare;
 
     private void NotifyProjectSwitcherChanged()
     {
@@ -1587,6 +1587,8 @@ public sealed partial class MobileShellViewModel :
         try
         {
             ShowHome();
+            if (HasPendingShare && IsPaired)
+                IsNavigationOpen = true;
             // A docked list is in view without the drawer opening; the snapshot brings its chats.
             FollowChatListVisibility();
         }
@@ -2435,7 +2437,7 @@ public sealed partial class MobileShellViewModel :
         await _store.SavePairingAsync(_settings);
 
         HostName = hostName;
-        _canAdoptDesktopActiveChat = true;
+        _canAdoptDesktopActiveChat = !HasPendingShare;
         IsPaired = true;
 
         // A newly paired phone opens on the PC's chats, the app's home.
