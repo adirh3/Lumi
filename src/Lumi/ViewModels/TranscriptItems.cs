@@ -79,7 +79,9 @@ public partial class UserMessageItem : TranscriptItem
     private readonly Action<ChatMessage>? _beginEditAction;
     private readonly Action<ChatMessage, bool>? _resendAction;
 
-    [ObservableProperty] private string _content;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasContent))]
+    private string _content;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TimestampToolTip))]
     private string _timestampText;
@@ -126,6 +128,14 @@ public partial class UserMessageItem : TranscriptItem
 
     /// <summary>Scrolls to the replied-to message and highlights the quoted text.</summary>
     public IRelayCommand OpenReplySourceCommand { get; }
+
+    /// <summary>A message sent with comments alone has no text of its own.</summary>
+    public bool HasContent => !string.IsNullOrWhiteSpace(Content);
+
+    /// <summary>The comments this message was sent with; each opens its excerpt.</summary>
+    public List<SentCommentItem> Comments { get; }
+    public bool HasComments => Comments.Count > 0;
+    public List<SentCommentItem>? DisplayComments => HasComments ? Comments : null;
 
     /// <summary>Other chats this message brought in. Each pill opens its chat.</summary>
     public List<LinkedChatChipItem> ReferencedChats { get; }
@@ -177,6 +187,16 @@ public partial class UserMessageItem : TranscriptItem
             if (Reply is { } reply)
                 openReplySourceAction?.Invoke(reply);
         });
+        Comments = source.Message.Comments?
+            .Where(static comment => !string.IsNullOrWhiteSpace(comment.Quote))
+            .Select(comment => new SentCommentItem(comment, () => openReplySourceAction?.Invoke(new MessageReply
+            {
+                MessageId = comment.MessageId,
+                Quote = comment.Quote,
+                IsSelection = true,
+                Author = comment.Author
+            })))
+            .ToList() ?? [];
     }
 
     public void ResendFromMessage() => _resendAction?.Invoke(_source.Message, false);
@@ -195,6 +215,28 @@ public partial class UserMessageItem : TranscriptItem
         Content = newContent;
         _resendAction?.Invoke(_source.Message, true);
     }
+}
+
+// ── Comment sent with a message (clickable; opens its excerpt) ──
+
+/// <summary>A comment a user message was sent with: its excerpt on one line and what the user wrote.</summary>
+public partial class SentCommentItem
+{
+    private readonly Action _openAction;
+
+    public SentCommentItem(MessageComment comment, Action openAction)
+    {
+        QuotePreview = MessageCommentFormatter.BuildQuotePreview(comment);
+        Text = comment.Text;
+        _openAction = openAction;
+    }
+
+    public string QuotePreview { get; }
+    public string Text { get; }
+    public bool HasText => Text.Length > 0;
+
+    [RelayCommand]
+    private void Open() => _openAction();
 }
 
 // ── Skill chip (clickable; opens the skill markdown in the right-side island) ──
@@ -599,6 +641,7 @@ public partial class AssistantMessageItem : TranscriptItem
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanReply))]
+    [NotifyPropertyChangedFor(nameof(CanComment))]
     [NotifyPropertyChangedFor(nameof(CanSharePrompt))]
     private string _content;
     [ObservableProperty]
@@ -606,6 +649,7 @@ public partial class AssistantMessageItem : TranscriptItem
     private string _timestampText;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSharePrompt))]
+    [NotifyPropertyChangedFor(nameof(CanComment))]
     private bool _isStreaming;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HeaderLabel))]
@@ -613,6 +657,9 @@ public partial class AssistantMessageItem : TranscriptItem
 
     /// <summary>True while the composer holds a reply to this message.</summary>
     [ObservableProperty] private bool _isReplySource;
+
+    /// <summary>The excerpts of this message the composer holds comments on, marked in its text; null for none.</summary>
+    [ObservableProperty] private IReadOnlyList<StrataTheme.Controls.StrataCommentHighlight>? _commentHighlights;
 
     /// <summary>
     /// True when this message is a progress update written while working rather than part of the
@@ -624,6 +671,9 @@ public partial class AssistantMessageItem : TranscriptItem
 
     /// <summary>Only an answer with text can be quoted; a bubble that just carries files cannot.</summary>
     public bool CanReply => !string.IsNullOrWhiteSpace(Content);
+
+    /// <summary>A finished answer with text can be commented on; one still arriving keeps changing under the selection.</summary>
+    public bool CanComment => CanReply && !IsStreaming;
     public bool CanSharePrompt => !IsStreaming && !string.IsNullOrWhiteSpace(Content)
         && _source.Message.ParentToolCallId is null;
 

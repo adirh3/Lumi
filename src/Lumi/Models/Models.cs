@@ -305,6 +305,14 @@ public class ChatMessage
     /// send, resend, and transcript replay.
     /// </summary>
     public MessageReply? ReplyTo { get => _replyTo; set => SetPersisted(ref _replyTo, value); }
+    private List<MessageComment>? _comments;
+    /// <summary>
+    /// Comments the user left on parts of earlier assistant messages and sent with this message, or null for
+    /// none. Like a reply's quote, they travel with the message, so the model receives them on every send,
+    /// resend and transcript replay.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<MessageComment>? Comments { get => _comments; set => SetPersisted(ref _comments, value); }
     private string? _reaction;
     /// <summary>
     /// A reaction on this message, in My Lumi's bubbles: the user's on a message from Lumi, Lumi's on one
@@ -465,6 +473,7 @@ public class ChatMessage
         IsPendingPausedSend = IsPendingPausedSend,
         RunOptions = RunOptions,
         ReplyTo = ReplyTo?.Clone(),
+        Comments = Comments?.Select(static comment => comment.Clone()).ToList(),
         Reaction = Reaction,
         EditedAt = EditedAt,
         ReferencedChats = ReferencedChats?.Select(static reference => reference.Clone()).ToList(),
@@ -524,6 +533,33 @@ public sealed class MessageReply
         MessageId = MessageId,
         Quote = Quote,
         IsSelection = IsSelection,
+        Author = Author
+    };
+}
+
+/// <summary>
+/// A comment the user left on part of an earlier assistant message: the excerpt they selected and what they
+/// wrote about it. A message can carry several, each on its own excerpt.
+/// </summary>
+public sealed class MessageComment
+{
+    /// <summary>Id of the assistant message the excerpt is from.</summary>
+    public Guid MessageId { get; set; }
+
+    /// <summary>The selected excerpt.</summary>
+    public string Quote { get; set; } = "";
+
+    /// <summary>What the user wrote about the excerpt; empty when they only point at it.</summary>
+    public string Text { get; set; } = "";
+
+    /// <summary>Display name of the excerpt's author (e.g. "Lumi" or an agent name).</summary>
+    public string? Author { get; set; }
+
+    public MessageComment Clone() => new()
+    {
+        MessageId = MessageId,
+        Quote = Quote,
+        Text = Text,
         Author = Author
     };
 }

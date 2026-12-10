@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -505,7 +506,7 @@ public sealed class ChatViewReplyWiringTests
 
                 var popup = SelectionReplyPopup(message);
                 pillShown = popup?.IsOpen == true;
-                Press(Assert.IsType<Button>(popup!.Child));
+                Press(SelectionAction(popup!, "PART_SelectionReplyButton"));
                 await PumpAsync();
 
                 pending = vm.PendingReply;
@@ -542,6 +543,206 @@ public sealed class ChatViewReplyWiringTests
             .OfType<StrataChatMessage>()
             .FirstOrDefault(message => message.CanReply && message.DataContext is AssistantMessageItem);
 
+    // ── Comments: the pill's Comment, its editor at the text, the marks, and the composer's card ──
+
+    [Fact]
+    public async Task SelectingAnswerText_ThenComment_WritesItAtTheText_AndTheComposerCarriesIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        var editorOpened = false;
+        var editorFocused = false;
+        var draftMarked = false;
+        var draftCleared = false;
+        PendingCommentItem? pending = null;
+        var cardVisible = false;
+        var selectionCleared = false;
+        var marks = 0;
+        string? placeholder = null;
+        var canSendWithoutText = false;
+
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var text = AnswerText(message, "small and focused");
+                await WaitForScrollToSettleAsync(text.GetVisualAncestors().OfType<ScrollViewer>().Last());
+                SelectText(text, "small and focused");
+                await ReleaseAsync(window, text);
+
+                var popup = Assert.IsType<Popup>(SelectionReplyPopup(message));
+                Press(SelectionAction(popup, "PART_SelectionCommentButton"));
+                for (var i = 0; i < 5; i++)
+                    await PumpAsync();
+
+                editorOpened = popup.IsOpen && message.IsCommentEditorOpen;
+                // The words stay marked while the comment is written, even once the selection gives way to the editor.
+                draftMarked = HighlightMarks(message).Any(mark => mark.IsDraft && mark.Block == text);
+                var box = Assert.IsType<TextBox>(message.CommentEditorBox);
+                editorFocused = box.IsFocused;
+                box.Text = "Why only one job?";
+                box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                for (var i = 0; i < 5; i++)
+                    await PumpAsync();
+
+                pending = vm.PendingComments.SingleOrDefault();
+                cardVisible = view.FindControl<Border>("ComposerCommentsCard")!.IsVisible;
+                selectionCleared = string.IsNullOrEmpty(text.SelectedText);
+                marks = await WaitForHighlightMarksAsync(message);
+                draftCleared = !HighlightMarks(message).Any(mark => mark.IsDraft || mark.IsActive);
+                placeholder = vm.ComposerPlaceholder;
+                canSendWithoutText = view.FindControl<StrataChatComposer>("Composer")!.CanSendWithoutPrompt;
+            });
+        }, CancellationToken.None);
+
+        Assert.True(editorOpened, "Comment should turn the pill into an editor at the selection.");
+        Assert.True(editorFocused, "The editor should take the keyboard, so the comment can be typed at once.");
+        Assert.True(draftMarked, "The words being commented on stay marked while the editor is open.");
+        Assert.NotNull(pending);
+        Assert.Equal("small and focused", pending!.Comment.Quote);
+        Assert.Equal("Why only one job?", pending.Text);
+        Assert.Equal(answer.Id, pending.Comment.MessageId);
+        Assert.True(cardVisible, "The composer should show the comments the next message carries.");
+        Assert.True(selectionCleared, "Once commented on, the words give way to their mark.");
+        Assert.True(marks > 0, "The commented words should stay marked in the answer.");
+        Assert.True(draftCleared, "Once written, the draft's mark gives way to the comment's own.");
+        Assert.Equal("Add a message, or send your comments\u2026", placeholder);
+        Assert.True(canSendWithoutText, "Comments can be sent with nothing typed.");
+    }
+
+    [Fact]
+    public async Task ClickingCommentedWords_OpensTheComment_ToChangeOrRemoveIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        string? openedWith = null;
+        string? changedTo = null;
+        var removed = false;
+        var markGone = false;
+
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var text = AnswerText(message, "small and focused");
+                await WaitForScrollToSettleAsync(text.GetVisualAncestors().OfType<ScrollViewer>().Last());
+                vm.AddComment(answer.Id, "small and focused", "Why?", "Lumi");
+                Assert.True(await WaitForHighlightMarksAsync(message) > 0);
+
+                var inside = (text.Inlines?.Text ?? text.Text)!.IndexOf("small and focused", StringComparison.Ordinal) + 3;
+                await ClickTextAsync(window, text, inside);
+                var box = Assert.IsType<TextBox>(message.CommentEditorBox);
+                Assert.True(message.IsCommentEditorOpen, "A click on the marked words should open their comment.");
+                Assert.Contains(HighlightMarks(message), mark => mark.IsActive && !mark.IsDraft);
+                openedWith = box.Text;
+                box.Text = "Why only one?";
+                box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                await PumpAsync();
+                changedTo = vm.PendingComments.Single().Text;
+                Assert.DoesNotContain(HighlightMarks(message), mark => mark.IsActive);
+
+                await ClickTextAsync(window, text, inside);
+                var popup = Assert.IsType<Popup>(SelectionReplyPopup(message));
+                SelectionAction(popup, "PART_CommentRemoveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 5; i++)
+                    await PumpAsync();
+                removed = vm.PendingComments.Count == 0;
+                markGone = !message.GetVisualChildren().OfType<StrataCommentHighlightLayer>().Any();
+            });
+        }, CancellationToken.None);
+
+        Assert.Equal("Why?", openedWith);
+        Assert.Equal("Why only one?", changedTo);
+        Assert.True(removed, "Remove should take the comment out of the composer.");
+        Assert.True(markGone, "A removed comment leaves no mark behind.");
+    }
+
+    [Fact]
+    public async Task ComposerCard_ChangesACommentInPlace_AndRemovesIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        var editorFocused = false;
+        string? saved = null;
+        string? afterEscape = null;
+        var removedByCross = false;
+
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, _) =>
+            {
+                await WaitForAnswerAsync(view, answer.Id);
+                vm.AddComment(answer.Id, "small and focused", "", "Lumi");
+                vm.AddComment(answer.Id, "Name things clearly", "Which names?", "Lumi");
+                await PumpAsync();
+                var list = view.FindControl<ItemsControl>("ComposerCommentList")!;
+                var first = vm.PendingComments[0];
+
+                // A comment that only points at its words offers to add some; clicking there edits it in place.
+                list.GetVisualDescendants().OfType<Button>()
+                    .First(button => button.Classes.Contains("composer-comment-text") && ReferenceEquals(button.DataContext, first))
+                    .Command!.Execute(null);
+                for (var i = 0; i < 5; i++)
+                    await PumpAsync();
+                var editor = list.GetVisualDescendants().OfType<TextBox>().Single(box => ReferenceEquals(box.DataContext, first));
+                editorFocused = editor.IsFocused;
+                editor.Text = "Too vague";
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                await PumpAsync();
+                saved = first.Text;
+
+                first.EditCommand.Execute(null);
+                for (var i = 0; i < 5; i++)
+                    await PumpAsync();
+                editor = list.GetVisualDescendants().OfType<TextBox>().Single(box => ReferenceEquals(box.DataContext, first));
+                editor.Text = "discarded";
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await PumpAsync();
+                afterEscape = first.Text;
+
+                first.RemoveCommand.Execute(null);
+                await PumpAsync();
+                removedByCross = vm.PendingComments.Count == 1 && vm.PendingComments[0].Text == "Which names?";
+            });
+        }, CancellationToken.None);
+
+        Assert.True(editorFocused, "Editing a comment in the composer puts the caret in it.");
+        Assert.Equal("Too vague", saved);
+        Assert.Equal("Too vague", afterEscape);
+        Assert.True(removedByCross);
+    }
+
+    private static SelectableTextBlock AnswerText(StrataChatMessage message, string excerpt)
+        => message.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .First(block => block.FindAncestorOfType<StrataCodeBlock>() is null
+                && (block.Inlines?.Text ?? block.Text)?.Contains(excerpt, StringComparison.Ordinal) == true);
+
+    /// <summary>How many line marks the message draws over commented words, once its layout has run.</summary>
+    private static async Task<int> WaitForHighlightMarksAsync(StrataChatMessage message)
+    {
+        for (var i = 0; i < 20; i++)
+        {
+            if (message.GetVisualChildren().OfType<StrataCommentHighlightLayer>().SingleOrDefault() is { Marks.Count: > 0 } layer)
+                return layer.Marks.Count;
+            await PumpAsync();
+        }
+
+        return 0;
+    }
+
+    private static IReadOnlyList<StrataCommentHighlightLayer.Mark> HighlightMarks(StrataChatMessage message)
+        => message.GetVisualChildren().OfType<StrataCommentHighlightLayer>().SingleOrDefault()?.Marks ?? [];
+
+    /// <summary>A plain click on <paramref name="text"/> at a character, which selects nothing.</summary>
+    private static async Task ClickTextAsync(Window window, SelectableTextBlock text, int index)
+    {
+        DragSelect(window, text, index, index);
+        for (var i = 0; i < 5; i++)
+            await PumpAsync();
+    }
+
     private const string MarkdownAnswer =
         "Three habits that pay off:\n\n"
         + "1. **Name things clearly** so code reads like prose.\n"
@@ -570,11 +771,15 @@ public sealed class ChatViewReplyWiringTests
                 await ReleaseAsync(window, text);
 
                 var popup = Assert.IsType<Popup>(SelectionReplyPopup(message));
-                var pill = Assert.IsType<Button>(popup.Child);
-                Assert.Equal(new Thickness(10, 5, 12, 5), pill.Padding);
-                Assert.Equal(FontWeight.SemiBold, pill.FontWeight);
-                Assert.True(pill.TryFindResource("Brush.AccentGradient", pill.ActualThemeVariant, out var accent));
-                Assert.Same(accent, pill.Background);
+                // The popup's one child holds the capsule of actions: Reply, then Comment, on one accent pill.
+                var pill = Assert.IsAssignableFrom<Control>(popup.Child);
+                var capsule = pill.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_SelectionActions");
+                var reply = SelectionAction(popup, "PART_SelectionReplyButton");
+                Assert.True(SelectionAction(popup, "PART_SelectionCommentButton").IsVisible);
+                Assert.Equal(new Thickness(9, 4, 11, 4), reply.Padding);
+                Assert.Equal(FontWeight.SemiBold, reply.FontWeight);
+                Assert.True(capsule.TryFindResource("Brush.AccentGradient", capsule.ActualThemeVariant, out var accent));
+                Assert.Same(accent, capsule.Background);
                 for (var i = 0; i < 2; i++)
                 {
                     using var frame = window.CaptureRenderedFrame();
@@ -647,7 +852,7 @@ public sealed class ChatViewReplyWiringTests
 
                 Assert.True(popup.IsOpen);
                 Assert.Same(code, popup.PlacementTarget);
-                Press(Assert.IsType<Button>(popup.Child));
+                Press(SelectionAction(popup, "PART_SelectionReplyButton"));
                 await PumpAsync();
                 Assert.Equal("items.Sum", vm.PendingReply?.Quote);
                 Assert.Equal(answer.Id, vm.PendingReply?.MessageId);
@@ -738,7 +943,7 @@ public sealed class ChatViewReplyWiringTests
 
                 SelectText(codeText, code);
                 await ReleaseAsync(window, codeText);
-                Press(Assert.IsType<Button>(popup.Child));
+                Press(SelectionAction(popup, "PART_SelectionReplyButton"));
                 await PumpAsync();
                 pending = vm.PendingReply;
             });
@@ -1415,6 +1620,12 @@ public sealed class ChatViewReplyWiringTests
         => typeof(StrataChatMessage)
             .GetField("_selectionReplyPopup", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(message) as Popup;
+
+    /// <summary>One of the pill's actions (or the comment editor's buttons), by name.</summary>
+    private static Button SelectionAction(Popup popup, string name)
+        => Assert.IsAssignableFrom<Control>(popup.Child)
+            .GetLogicalDescendants().OfType<Button>()
+            .Single(button => button.Name == name);
 
     /// <summary>
     /// Presses the pill with the left button, the way a user does. The pill acts on press so the

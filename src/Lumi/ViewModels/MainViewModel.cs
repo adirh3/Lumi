@@ -2463,8 +2463,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             // Forking from a user turn means "ask this differently", so the prompt comes back as an
             // editable draft. Set after navigation, and only if the fork is what actually opened —
             // otherwise the draft would land in whichever chat is on screen.
-            if (opened && plan.ComposerPrefill is { Length: > 0 } draft)
-                ChatVM.SetComposerDraft(draft, plan.ComposerReply, plan.ComposerReferencedChats, plan.ComposerRunOptions);
+            if (opened && (plan.ComposerPrefill is { Length: > 0 } || plan.ComposerComments is { Count: > 0 }))
+                ChatVM.SetComposerDraft(plan.ComposerPrefill ?? "", plan.ComposerReply, plan.ComposerReferencedChats,
+                    plan.ComposerRunOptions, plan.ComposerComments);
 
             return fork;
         }

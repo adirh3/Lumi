@@ -121,6 +121,7 @@ public partial class ChatViewModel
                 ? BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames)
                 : BuildSkillReferences(activeChat.ActiveSkillIds, activeChat.ActiveExternalSkillNames),
             ReplyTo = consumeComposerPrompt ? TakePendingReply(chatId) : null,
+            Comments = consumeComposerPrompt ? TakePendingComments(chatId) : null,
             ReferencedChats = consumeComposerPrompt ? TakeReferencedChats(chatId, prompt) : referencedChats
         };
 

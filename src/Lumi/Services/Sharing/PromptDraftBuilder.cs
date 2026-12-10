@@ -207,6 +207,9 @@ public static partial class PromptDraftBuilder
                 : Sanitize(message.Content);
             if (message.Role == "user" && message.ReplyTo is { Quote.Length: > 0 } reply)
                 content = "Quoted context: " + Sanitize(reply.Quote) + "\n" + content;
+            if (message.Role == "user" && message.Comments is { Count: > 0 } comments)
+                content = string.Concat(comments.Select(comment => "Commented context: " + Sanitize(comment.Quote)
+                    + (comment.Text.Length > 0 ? "\nComment: " + Sanitize(comment.Text) : "") + "\n")) + content;
             if (content.Length == 0 && message.Attachments.Count == 0)
                 continue;
             if (content.Length > MaxMessageLength)

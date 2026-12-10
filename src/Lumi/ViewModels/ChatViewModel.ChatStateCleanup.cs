@@ -358,7 +358,7 @@ public partial class ChatViewModel
         ChatRunOptions runOptions = ChatRunOptions.None,
         List<ChatReference>? referencedChats = null)
     {
-        if (existing is null && string.IsNullOrWhiteSpace(prompt))
+        if (existing is null && string.IsNullOrWhiteSpace(prompt) && !(authorOverride is null && HasPendingCommentsFor(chatId)))
             return null;
 
         var message = existing ?? CreateQueuedBusySend(
@@ -419,7 +419,7 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Captures a send that has to wait — its text with the composer's attachments, skills, agent, reply and
+    /// Captures a send that has to wait — its text with the composer's attachments, skills, agent, reply, comments and
     /// the chats it brings in — without showing it yet.
     /// </summary>
     private ChatMessage? BuildQueuedSend(
@@ -430,7 +430,10 @@ public partial class ChatViewModel
         ChatRunOptions runOptions = ChatRunOptions.None,
         List<ChatReference>? referencedChats = null)
     {
-        if (string.IsNullOrWhiteSpace(prompt))
+        // Composer sends carry no author override (remote and orchestrated ones always do), so only they take the
+        // composer's pending reply, comments and the chats it brings in. Comments can go without any text.
+        var takesComposerContext = authorOverride is null;
+        if (string.IsNullOrWhiteSpace(prompt) && !(takesComposerContext && HasPendingCommentsFor(chat.Id)))
             return null;
 
         var chatId = chat.Id;
@@ -451,10 +454,9 @@ public partial class ChatViewModel
             SteerDelivery = MessageSteerState.Queued,
             IsPendingPausedSend = chat.IsPaused,
             CanSendNowWhenQueued = IsChatRuntimeActive(chatId) && !chat.IsPaused,
-            // Composer sends carry no author override (remote and orchestrated ones always do), so
-            // only they take the composer's pending reply and the chats it brings in.
-            ReplyTo = authorOverride is null ? TakePendingReply(chatId) : null,
-            ReferencedChats = authorOverride is null ? TakeReferencedChats(chatId, prompt) : referencedChats,
+            ReplyTo = takesComposerContext ? TakePendingReply(chatId) : null,
+            Comments = takesComposerContext ? TakePendingComments(chatId) : null,
+            ReferencedChats = takesComposerContext ? TakeReferencedChats(chatId, prompt) : referencedChats,
             RunOptions = runOptions
         };
 

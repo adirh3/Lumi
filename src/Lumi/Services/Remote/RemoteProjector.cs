@@ -470,6 +470,9 @@ internal static class RemoteProjector
         foreach (var message in queued.Take(RemoteProtocol.MobileStatusCollectionCountLimit))
         {
             var (text, files) = RemoteUserMessageContent.Parse(message.Content, message.Author);
+            // A message sent with comments alone shows what it carries, as the desktop's queue does.
+            if (string.IsNullOrWhiteSpace(text) && message.Comments is { Count: > 0 } comments)
+                text = MessageCommentFormatter.DescribeCount(comments.Count);
             messages.Add(new RemoteQueuedMessage
             {
                 Id = message.Id,
@@ -489,6 +492,7 @@ internal static class RemoteProjector
     internal static bool CanEditQueuedMessage(ChatMessage message)
         => message.Attachments.Count == 0
            && message.ReplyTo is null
+           && message.Comments is not { Count: > 0 }
            && message.ReferencedChats is not { Count: > 0 }
            && message.RunOptions == ChatRunOptions.None
            && message.Content.Length <= RemoteProtocol.MobileUserTextLimit;
@@ -2645,11 +2649,15 @@ internal static class RemoteProjector
         var content = RemoteUserMessageContent.Parse(message.Content, message.Author);
         var attachments = (BuildAttachments(message) ?? [])
             .Concat(content.Attachments.Where(file => !message.Attachments.Contains(file.Path))).ToList();
+        // A message sent with comments alone shows them, rather than an empty bubble.
+        var text = string.IsNullOrWhiteSpace(content.Text) && message.Comments is { Count: > 0 } comments
+            ? MessageCommentFormatter.DescribeForDisplay(comments)
+            : content.Text;
         return new RemoteTranscriptItem
         {
             Id = message.Id.ToString("N"),
             Kind = RemoteProtocol.ItemKinds.User,
-            Text = RemoteProtocol.TruncateForMobile(content.Text, RemoteProtocol.MobileUserTextLimit),
+            Text = RemoteProtocol.TruncateForMobile(text, RemoteProtocol.MobileUserTextLimit),
             Author = message.Author,
             RequestId = message.RemoteRequestId,
             Timestamp = message.Timestamp,

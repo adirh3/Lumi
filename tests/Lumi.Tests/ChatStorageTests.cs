@@ -2459,6 +2459,45 @@ public sealed class ChatStorageTests : IDisposable
                 .Select(static entry => TranscriptBuilder.ShowsAsUserMessage(entry.Role, entry.Author, entry.TextStart, entry.IsReceipt)));
     }
 
+    [Fact]
+    public async Task Outline_StartsAMessageSentWithCommentsAlone_WithItsFirstComment()
+    {
+        var dataStore = OpenDataStore(out var store);
+        var chat = new Chat { Title = "comments" };
+        ChatMessage[] users =
+        [
+            new()
+            {
+                Role = "user",
+                Content = "",
+                Comments =
+                [
+                    new MessageComment { Quote = "small and focused", Text = "Why only one job?" },
+                    new MessageComment { Quote = "Name things clearly" },
+                ]
+            },
+            new() { Role = "user", Content = "", Comments = [new MessageComment { Quote = "the edges" }] },
+            new() { Role = "user", Content = "Typed too", Comments = [new MessageComment { Quote = "the edges", Text = "Test them" }] },
+        ];
+        foreach (var user in users)
+        {
+            chat.Messages.Add(user);
+            chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Done." });
+        }
+
+        dataStore.Data.Chats.Add(chat);
+        await dataStore.SaveChatAsync(chat);
+
+        var starts = (await store.ReadOutlineAsync(chat.Id))
+            .Where(static entry => entry.Role == "user")
+            .Select(static entry => entry.TextStart)
+            .ToList();
+
+        // The rail previews a stored message from the outline and one in memory from the message itself: both read alike.
+        Assert.Equal(["\u201Csmall and focused\u201D \u2014 Why only one job?", "\u201Cthe edges\u201D", "Typed too"], starts);
+        Assert.Equal(users.Select(MessageCommentFormatter.TextStart), starts);
+    }
+
     // ── Runs that span exchanges ────────────────────────────────────────────
 
     [Fact]

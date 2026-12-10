@@ -397,7 +397,7 @@ internal sealed class TranscriptHistory
                 IsFirst = isFirst,
                 StartsWithUserMessage = StartsWithUsersOwnMessage(
                     messages[0].Role, messages[0].Author, messages[0].Content, messages[0].InteractionReceipt is not null),
-                FirstMessageStart = ChatStore.OutlineTextStart(messages[0].Content),
+                FirstMessageStart = ChatStore.OutlineTextStart(MessageCommentFormatter.TextStart(messages[0])),
                 FirstMessageAt = messages[0].Timestamp,
                 RailInputs = messages
                     .Select(TranscriptRailMarks.Describe)

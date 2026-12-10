@@ -1021,6 +1021,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         List<Guid> PendingSkillInjections,
         List<string> PendingExternalSkillInjections,
         MessageReply? PendingReply,
+        List<MessageComment>? PendingComments,
         List<ChatReference>? ReferencedChats,
         ChatRunOptions DraftRunOptions);
 
@@ -1108,6 +1109,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         ? Loc.Get("Chat_EditPlaceholder")
         : IsRecording ? Loc.Voice_Placeholder
         : ShowPauseStatus ? Loc.Get("Chat_PausedPlaceholder")
+        : HasPendingComments && !IsCompanionChat ? Loc.Chat_CommentsPlaceholder
         : HasPendingReply && !IsCompanionChat ? Loc.Chat_ReplyPlaceholder
         : IsCompanionChat ? CompanionPlaceholder : Loc.Chat_Placeholder;
 
@@ -1774,6 +1776,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         InitializeMvvmUiState();
         InitializeWorkspace();
+        InitializeComments();
         RunningSessionActivities.CollectionChanged += (_, _) => NotifyHeaderRunningChanged();
     }
 
@@ -1954,6 +1957,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _history.InsertInto(TranscriptTurns);
         UpdateUserMessageEditState();
         UpdateReplySourceHighlight();
+        UpdateCommentHighlights();
         _transcriptWindow.BindTranscript(TranscriptTurns, "rebuild");
         _transcriptWindow.ResetToLatest(TranscriptWindowController.DefaultInitialViewportHeight, "rebuild");
 
@@ -4438,7 +4442,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         PromptText = userMessage.Content;
         // A reply being edited shows its quote in the composer, where it can be kept or dismissed.
         PendingReply = userMessage.ReplyTo?.Clone();
-        // So do the chats it brought in.
+        // So do its comments and the chats it brought in.
+        ReplacePendingComments(userMessage.Comments);
         ReplaceReferencedChats(userMessage.ReferencedChats);
         ReplacePendingAttachments(userMessage.Attachments);
         ReplaceActiveSkillsFromMessage(userMessage, syncToChat: false);
@@ -4504,6 +4509,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _pendingSkillInjections.ToList(),
             _pendingExternalSkillInjections.ToList(),
             PendingReply,
+            PeekPendingComments(),
             PeekReferencedChats(),
             DraftRunOptions);
 
@@ -4553,6 +4559,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         PromptText = snapshot.PromptText;
         PendingReply = snapshot.PendingReply;
+        ReplacePendingComments(snapshot.PendingComments);
         ReplaceReferencedChats(snapshot.ReferencedChats);
         SetDraftRunOptions(snapshot.DraftRunOptions, syncToChat: true);
         ReplacePendingAttachments(snapshot.PendingAttachments);
@@ -4654,7 +4661,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         if (CurrentChat is null || _editingUserMessage is not { } userMessage)
             return;
 
-        if (string.IsNullOrWhiteSpace(PromptText))
+        // An edit can keep only comments, with nothing typed, as a new message can.
+        if (string.IsNullOrWhiteSpace(PromptText) && !HasPendingComments)
             return;
 
         // The files the bar offers as the edit is sent; an offer that only appears later isn't taken. Ending the
@@ -4662,7 +4670,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // already resumed it is a pending release, which the resend waits for.
         var restoreFiles = EditFileRewind is { IsChosen: true } offer ? offer.Preview : null;
 
-        var prompt = PromptText.Trim();
+        var prompt = PromptText?.Trim() ?? "";
         var selectedReasoningEffort = GetPersistedReasoningEffortPreference();
         var attachments = TakePendingAttachments() ?? [];
         var edited = EditTargetFor(CurrentChat, userMessage);
@@ -4674,7 +4682,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             .ToList();
         // The composer's reply (kept, changed, or dismissed while editing) becomes the edited turn's reply.
         edited.ReplyTo = PendingReply;
-        // Likewise the chats it brings in and its Strategy chips.
+        // Likewise its comments, the chats it brings in and its Strategy chips.
+        edited.Comments = TakePendingComments(CurrentChat.Id);
         edited.ReferencedChats = TakeReferencedChats(edited.Content);
         edited.RunOptions = _editingRunOptions;
         ApplyCurrentComposerSelectionsToMessage(edited, selectedReasoningEffort);
@@ -5048,8 +5057,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         if (!await FinishVoiceBeforeSendAsync())
             return;
-        var prompt = PromptText?.Trim();
-        if (string.IsNullOrWhiteSpace(prompt))
+        var prompt = PromptText?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(prompt) && !(CurrentChat is { } draftChat && HasPendingCommentsFor(draftChat.Id)))
             return;
 
         if (IsPaused)
@@ -5089,13 +5098,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         ChatMessage? queuedMessage = null,
         bool isSilentRetry = false)
     {
-        if (string.IsNullOrWhiteSpace(promptText))
+        // Comments can be sent on their own, with nothing typed.
+        if (string.IsNullOrWhiteSpace(promptText)
+            && !(queuedMessage?.Comments is { Count: > 0 })
+            && !(consumeComposerPrompt && queuedMessage is null && CurrentChat is { } draftChat && HasPendingCommentsFor(draftChat.Id)))
             return;
 
         if (CurrentChat is { } queuedChat)
             RestoreQueuedExternalModelSelection(queuedChat, queuedMessage);
 
-        var prompt = promptText.Trim();
+        var prompt = promptText?.Trim() ?? "";
         var guardChat = CurrentChat;
         var selectedModelForSend = guardChat is not null
             ? ResolveSelectedModelForChat(guardChat)
@@ -5324,6 +5336,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 Attachments = attachments?.OfType<AttachmentFile>().Select(a => a.Path).ToList() ?? [],
                 ActiveSkills = BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames),
                 ReplyTo = consumeComposerPrompt ? TakePendingReply(targetChat.Id) : null,
+                Comments = consumeComposerPrompt ? TakePendingComments(targetChat.Id) : null,
                 ReferencedChats = referencedChats,
                 RunOptions = runOptions
             };
@@ -6985,7 +6998,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         for (var i = assistantIndex - 1; i >= 0; i--)
         {
             var message = chat.Messages[i];
-            if (message.Role == "user" && !string.IsNullOrWhiteSpace(message.Content))
+            if (message.Role == "user" && MessageCommentFormatter.HasWords(message))
             {
                 // My Lumi's turns also hear what the user never wrote (its cues, a job's wake, another chat's message,
                 // a note that they edited an earlier one): the turn's input is the last thing they wrote in it.
@@ -7012,7 +7025,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             .Select(m => new MemoryAgentConversationItem
             {
                 Role = m.Role,
-                Content = m.Content
+                Content = MessageCommentFormatter.TextWithComments(m)
             })
             .ToList();
 
@@ -7046,7 +7059,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             ChatId = chat.Id,
             InteractionSignature = $"{userMessage.Id:N}:{assistantMessage.Id:N}",
-            UserMessage = userMessage.Content,
+            UserMessage = MessageCommentFormatter.TextWithComments(userMessage),
             // My Lumi's turn can end in a reaction alone, its silence only marking the turn's end.
             AssistantMessage = chat.IsCompanion ? LatestAnswerText(chat) ?? "(no reply)" : assistantMessage.Content,
             UserName = _dataStore.Data.Settings.UserName,
@@ -7062,7 +7075,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     // only its bubbles count there.
     private static bool IsMemoryConversation(Chat chat, ChatMessage message)
         => message.Role is "user" or "assistant"
-           && !string.IsNullOrWhiteSpace(message.Content)
+           && MessageCommentFormatter.HasWords(message)
            && (!chat.IsCompanion || Services.MyLumi.CompanionText.ShownText(message) is not null);
 
     /// <summary>Starts writing suggestions for the chat's latest reply. True while they are being written.</summary>
@@ -7172,7 +7185,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Use the user message that led to this assistant reply for tighter context.
         var lastUser = chat.Messages
             .Take(assistantIndex)
-            .LastOrDefault(m => m.Role == "user" && !string.IsNullOrWhiteSpace(m.Content));
+            .LastOrDefault(m => m.Role == "user" && MessageCommentFormatter.HasWords(m));
 
         var loadedMessageSnapshots = _dataStore.Data.Chats
             .Where(static item => item.Messages.Count > 0)
@@ -7188,7 +7201,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         return new SuggestionGenerationContext(
             assistantMessage.Content,
-            lastUser?.Content,
+            lastUser is null ? null : MessageCommentFormatter.TextWithComments(lastUser),
             lastUser?.Id,
             chat.ProjectId,
             projectName,
@@ -7207,13 +7220,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             string? reply = null;
             foreach (var message in recent)
             {
-                if (message.Role == "user" && !string.IsNullOrWhiteSpace(message.Content))
+                if (message.Role == "user" && MessageCommentFormatter.HasWords(message))
                 {
                     if (message.Id == latestUserMessageId)
                         break;
                     if (user is not null)
                         turns.Add(new FollowUpTurn(user, reply ?? ""));
-                    user = message.Content;
+                    user = MessageCommentFormatter.TextWithComments(message);
                     reply = null;
                 }
                 else if (user is not null && message.Role == "assistant" && !string.IsNullOrWhiteSpace(message.Content))
@@ -7270,7 +7283,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return null;
 
         var userIndex = chat.Messages.FindLastIndex(static m =>
-            m.Role == "user" && !string.IsNullOrWhiteSpace(m.Content));
+            m.Role == "user" && MessageCommentFormatter.HasWords(m));
         return userIndex > assistantIndex ? null : chat.Messages[assistantIndex];
     }
 
@@ -7754,6 +7767,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 })
                 .ToList(),
             ReplyTo = userMessage.ReplyTo?.Clone(),
+            Comments = userMessage.Comments?.Select(static comment => comment.Clone()).ToList(),
             ReferencedChats = userMessage.ReferencedChats?.Select(static reference => reference.Clone()).ToList(),
             RunOptions = userMessage.RunOptions
         };
@@ -8243,7 +8257,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         foreach (var msg in retainedContext)
         {
-            if (string.IsNullOrWhiteSpace(msg.Content))
+            if (string.IsNullOrWhiteSpace(msg.Content) && msg.Comments is not { Count: > 0 })
                 continue;
 
             string role = msg.Role switch
@@ -8257,9 +8271,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             {
                 var replyMarker = msg.Role == "user"
                     ? MessageReplyFormatter.DescribeForTranscript(msg.ReplyTo)
+                        + MessageCommentFormatter.DescribeForTranscript(msg.Comments)
                         + ChatReferenceFormatter.DescribeForTranscript(msg.ReferencedChats)
                     : "";
-                lines.Add($"{role}: {replyMarker}{msg.Content.Trim()}");
+                lines.Add($"{role}: {replyMarker}{msg.Content.Trim()}".TrimEnd());
             }
         }
 

@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
 using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -16,6 +17,9 @@ public sealed partial class QueuedSendItem : ObservableObject
     {
         Message = message;
         Text = string.Join(' ', message.Content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        // A message sent with comments alone shows what it carries.
+        if (Text.Length == 0 && message.Comments is { Count: > 0 } comments)
+            Text = MessageCommentFormatter.DescribeCount(comments.Count);
         SteerNowCommand = new AsyncRelayCommand(() => owner.SteerQueuedSendNowAsync(message));
         EditCommand = new RelayCommand(() => owner.EditQueuedSend(message));
         RemoveCommand = new RelayCommand(() => owner.RemoveQueuedSend(message));
@@ -62,8 +66,8 @@ public partial class ChatViewModel
         if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null)
             return;
 
-        var prompt = PromptText?.Trim();
-        if (string.IsNullOrWhiteSpace(prompt))
+        var prompt = PromptText?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(prompt) && !(CurrentChat is { } draftChat && HasPendingCommentsFor(draftChat.Id)))
             return;
 
         // A paused chat already holds every send until it resumes.
@@ -220,6 +224,7 @@ public partial class ChatViewModel
         foreach (var path in message.Attachments)
             AddAttachment(path);
         PendingReply ??= message.ReplyTo;
+        AppendPendingComments(message.Comments);
         if (message.RunOptions != ChatRunOptions.None)
             SetDraftRunOptions(message.RunOptions);
 

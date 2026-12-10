@@ -83,6 +83,7 @@ public partial class ChatViewModel
     {
         UpdateUserMessageEditState();
         UpdateReplySourceHighlight();
+        UpdateCommentHighlights();
         PlaceHistoryPlanCard();
     }
 
@@ -224,6 +225,9 @@ public partial class ChatViewModel
         edited.StorageSeq = original.StorageSeq;
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
         edited.ReferencedChats?.RemoveAll(reference => !reference.IsInPrompt(text));
+        // A phone shows a message sent with comments alone as the comments' text, so what it sends back replaces them.
+        if (string.IsNullOrWhiteSpace(content.Text))
+            edited.Comments = null;
         var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         _ = RunAsync();
@@ -301,6 +305,7 @@ public partial class ChatViewModel
             return;
 
         PromptText = edited.Content;
+        AppendPendingComments(edited.Comments);
         if (CurrentChat is { } chat)
             InvalidateSessionConfiguration(chat);
     }

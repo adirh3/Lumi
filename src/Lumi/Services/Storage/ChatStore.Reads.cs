@@ -89,8 +89,9 @@ internal sealed partial class ChatStore
     /// <summary>
     /// The conversation outline: every user, assistant, system and error message's position, id,
     /// role, time and text length, read from an index without touching message bodies — except a
-    /// user message's author, the start of its text and whether it is a form's receipt (see
-    /// <see cref="ChatOutlineEntry"/>), read from the few user rows.
+    /// user message's author, the start of its text (or of its first comment, for one sent with
+    /// comments alone, as <see cref="MessageCommentFormatter.TextStart"/> writes it) and whether it is
+    /// a form's receipt (see <see cref="ChatOutlineEntry"/>), read from the few user rows.
     /// </summary>
     public Task<List<ChatOutlineEntry>> ReadOutlineAsync(Guid chatId, long beforeSeq = long.MaxValue)
         => ReadAsync(chatId, (connection, chatKey) =>
@@ -98,7 +99,12 @@ internal sealed partial class ChatStore
             using var command = CreateCommand(connection, null, $"""
                 SELECT seq, id, role, timestamp, text_length,
                     CASE WHEN role = 'user' THEN json_extract(body, '$.author') END,
-                    CASE WHEN role = 'user' THEN substr(json_extract(body, '$.content'), 1, {OutlineTextStartLength}) END,
+                    CASE WHEN role = 'user' THEN substr(COALESCE(
+                        NULLIF(json_extract(body, '$.content'), ''),
+                        char(8220) || json_extract(body, '$.comments[0].quote') || char(8221)
+                            || CASE WHEN json_extract(body, '$.comments[0].text') <> ''
+                                THEN ' ' || char(8212) || ' ' || json_extract(body, '$.comments[0].text') ELSE '' END,
+                        json_extract(body, '$.content')), 1, {OutlineTextStartLength}) END,
                     role = 'user' AND json_type(body, '$.interactionReceipt') IS NOT NULL,
                     CASE WHEN role = 'user' THEN json_extract(body, '$.interactionReceipt.title') END,
                     CASE WHEN role = 'user' THEN substr(json_extract(body, '$.interactionReceipt.summary'), 1, {OutlineTextStartLength}) END,

@@ -3907,7 +3907,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             // My Lumi's bubbles show these; the projection only reads them.
             Reaction = message.Reaction,
             EditedAt = message.EditedAt,
-            ReplyTo = message.ReplyTo
+            ReplyTo = message.ReplyTo,
+            Comments = message.Comments
         };
 
     private static T? Deserialize<T>(string body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)
