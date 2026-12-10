@@ -580,6 +580,7 @@ public sealed partial class MobileShellViewModel :
     public bool SupportsModelPins => Client.SupportsModelPins;
     public bool SupportsMessageEditing => Client.SupportsMessageEditing;
     public bool SupportsRunOptions => Client.SupportsRunOptions;
+    public bool SupportsChatReferences => Client.SupportsChatReferences;
 
     public ILumiDiscoveryClient Discovery { get; }
 
@@ -1823,7 +1824,10 @@ public sealed partial class MobileShellViewModel :
         // Closing or docking the list can expose the recovered new-chat composer without selecting a row.
         if (_resumeStarted && IsChatPage && !IsDrawerOverlay && Chat.ChatId == Guid.Empty
             && Chat.PromptText.Length == 0 && TakeRecoveryDraft(Guid.Empty) is { } draft)
-            Chat.PromptText = draft;
+        {
+            Chat.PromptText = draft.Prompt;
+            Chat.RestoreChatReferences(draft.References);
+        }
 
         var shown = IsDrawerVisible;
         if (shown == _isChatListShown)
@@ -3333,7 +3337,10 @@ public sealed partial class MobileShellViewModel :
         var connection = Volatile.Read(ref _connectionGeneration);
         Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty, restoreBlankDraft: restoreBlankDraft);
         if (TakeRecoveryDraft(chatId) is { } draft)
-            Chat.PromptText = draft;
+        {
+            Chat.PromptText = draft.Prompt;
+            Chat.RestoreChatReferences(draft.References);
+        }
 
         // Picking a chat is the drawer's whole purpose, so get out of the way and show it.
         ShowActivatedChat(ownsSubscription: chatId != Guid.Empty);

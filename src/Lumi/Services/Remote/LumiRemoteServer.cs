@@ -2709,6 +2709,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             Append(key);
             Append(value);
         }
+        if (command.ChatReferences is { Length: > 0 } references)
+        {
+            canonical.Append('|');
+            foreach (var reference in references)
+            {
+                Append(reference?.ChatId.ToString("D"));
+                Append(reference?.InlineText);
+            }
+        }
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())));
 

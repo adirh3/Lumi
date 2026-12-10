@@ -537,7 +537,12 @@ public sealed class ChatReference
     public Guid ChatId { get; set; }
     public string Title { get; set; } = "";
 
-    public ChatReference Clone() => new() { ChatId = ChatId, Title = Title };
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InlineText { get; set; }
+
+    internal bool IsInPrompt(string prompt) => InlineText is null || prompt.Contains(InlineText, StringComparison.Ordinal);
+
+    public ChatReference Clone() => new() { ChatId = ChatId, Title = Title, InlineText = InlineText };
 }
 
 /// <summary>The immutable selection submitted by a user action, with independent reply lifecycle state.</summary>

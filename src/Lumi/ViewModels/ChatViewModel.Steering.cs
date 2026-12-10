@@ -36,7 +36,8 @@ public partial class ChatViewModel
         ChatMessage? queuedMessage = null,
         string? authorOverride = null,
         IReadOnlyCollection<string>? explicitAttachmentPaths = null,
-        string? remoteRequestId = null)
+        string? remoteRequestId = null,
+        List<ChatReference>? referencedChats = null)
     {
         RestoreQueuedExternalModelSelection(activeChat, queuedMessage);
         if (BlockSendForByokOnly(
@@ -78,7 +79,7 @@ public partial class ChatViewModel
             // This surface can send into an off-screen runtime, but it can only drain its displayed chat's queue.
             if (!isCurrent)
                 return SteerResult.Rejected;
-            if (QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId) is null)
+            if (QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId, referencedChats) is null)
                 return SteerResult.Rejected;
             if (CurrentChat?.Id == chatId && CanStartTurnOnReadySession(activeChat))
                 ScheduleQueuedBusySendDrain(chatId);
@@ -105,7 +106,7 @@ public partial class ChatViewModel
             queuedViewModel = ResolveQueuedViewModel(queuedMessage);
             if (queuedViewModel is null)
             {
-                QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId);
+                QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId, referencedChats);
                 return SteerResult.Queued;
             }
         }
@@ -120,7 +121,7 @@ public partial class ChatViewModel
                 ? BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames)
                 : BuildSkillReferences(activeChat.ActiveSkillIds, activeChat.ActiveExternalSkillNames),
             ReplyTo = consumeComposerPrompt ? TakePendingReply(chatId) : null,
-            ReferencedChats = consumeComposerPrompt ? TakeReferencedChats(chatId) : null
+            ReferencedChats = consumeComposerPrompt ? TakeReferencedChats(chatId, prompt) : referencedChats
         };
 
         if (attachments is { Count: > 0 })
@@ -184,11 +185,11 @@ public partial class ChatViewModel
                 ? await ActivateTurnExternalSkillsAsync(session, activeChat, sessionLostHistory: false, token)
                 : string.Empty;
 
-            var referencedChats = await BuildReferencedChatsContextAsync(userMsg, token);
+            var referencedContext = await BuildReferencedChatsContextAsync(userMsg, token);
             var interactionContext = await BuildInteractionContextAsync(activeChat, token);
             var sendOptions = new MessageOptions
             {
-                Prompt = skillDirectives + ComposeModelPrompt(prompt, userMsg) + referencedChats
+                Prompt = skillDirectives + ComposeModelPrompt(prompt, userMsg) + referencedContext
                     + BuildSendPromptAdditions(consumePendingSkillInjections: CurrentChat?.Id == chatId, targetChat: activeChat)
                     + interactionContext,
                 Mode = Microsoft.Copilot.Rpc.SendMode.Immediate.Value
@@ -237,11 +238,13 @@ public partial class ChatViewModel
         ChatMessage? queuedMessage,
         string? authorOverride,
         IReadOnlyCollection<string>? explicitAttachmentPaths,
-        string? remoteRequestId)
+        string? remoteRequestId,
+        List<ChatReference>? referencedChats)
     {
         if (queuedMessage is not null || explicitAttachmentPaths is null)
         {
-            return QueueBusySendPrompt(chatId, prompt, queuedMessage, authorOverride, remoteRequestId);
+            return QueueBusySendPrompt(chatId, prompt, queuedMessage, authorOverride, remoteRequestId,
+                referencedChats: referencedChats);
         }
 
         // QueueBusySendPrompt intentionally snapshots the desktop composer. Present only the
@@ -252,7 +255,8 @@ public partial class ChatViewModel
         try
         {
             ReplacePendingAttachments(explicitAttachmentPaths);
-            return QueueBusySendPrompt(chatId, prompt, queuedMessage, authorOverride, remoteRequestId);
+            return QueueBusySendPrompt(chatId, prompt, queuedMessage, authorOverride, remoteRequestId,
+                referencedChats: referencedChats);
         }
         finally
         {
@@ -269,17 +273,19 @@ public partial class ChatViewModel
     /// process the user's steering text only afterward. This method keeps all of the desktop path's
     /// routing, provider-consistency, queue-ordering, attachment, and confirmation safeguards.</para>
     /// </summary>
-    internal async Task<bool> SteerExternalMessageAsync(Chat targetChat, string prompt, string author, string? requestId = null)
+    internal async Task<bool> SteerExternalMessageAsync(
+        Chat targetChat, string prompt, string author, string? requestId = null, List<ChatReference>? referencedChats = null)
     {
         ArgumentNullException.ThrowIfNull(targetChat);
         if (CurrentChat?.Id != targetChat.Id)
             throw new InvalidOperationException("The target chat must be active before it can be steered.");
 
         // A failed attempt is already in the transcript. Don't restore it to the phone's composer.
-        return await SteerManagedMessageAsync(targetChat, prompt, author, requestId) != SteerResult.Rejected;
+        return await SteerManagedMessageAsync(targetChat, prompt, author, requestId, referencedChats) != SteerResult.Rejected;
     }
 
-    internal Task<SteerResult> SteerManagedMessageAsync(Chat targetChat, string prompt, string author, string? requestId = null) =>
+    internal Task<SteerResult> SteerManagedMessageAsync(
+        Chat targetChat, string prompt, string author, string? requestId = null, List<ChatReference>? referencedChats = null) =>
         SteerActiveTurnAsync(
             targetChat,
             prompt,
@@ -287,7 +293,8 @@ public partial class ChatViewModel
             queuedMessage: null,
             authorOverride: author,
             explicitAttachmentPaths: [],
-            remoteRequestId: requestId);
+            remoteRequestId: requestId,
+            referencedChats: referencedChats);
     internal async Task<bool> StopAndSendExternalMessageAsync(
         Chat targetChat,
         string prompt,
@@ -295,7 +302,8 @@ public partial class ChatViewModel
         string? remoteDeviceId = null,
         string? remoteRequestId = null,
         CancellationToken cancellationToken = default,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
         ArgumentNullException.ThrowIfNull(targetChat);
         if (CurrentChat?.Id != targetChat.Id)
@@ -319,7 +327,8 @@ public partial class ChatViewModel
             targetChat.DraftRunOptions = ChatRunOptions.None;
 
         var queuedMessage = CreateQueuedBusySend(
-            targetChat.Id, prompt, author, explicitAttachmentPaths: [], remoteRequestId: remoteRequestId, runOptions: runOptions);
+            targetChat.Id, prompt, author, explicitAttachmentPaths: [], remoteRequestId: remoteRequestId,
+            runOptions: runOptions, referencedChats: referencedChats);
         if (queuedMessage is null)
         {
             targetChat.LastRemoteDeviceId = previousDeviceId;

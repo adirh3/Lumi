@@ -355,13 +355,15 @@ public partial class ChatViewModel
         ChatMessage? existing = null,
         string? authorOverride = null,
         string? remoteRequestId = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
         if (existing is null && string.IsNullOrWhiteSpace(prompt))
             return null;
 
         var message = existing ?? CreateQueuedBusySend(
-            chatId, prompt, authorOverride, remoteRequestId: remoteRequestId, runOptions: runOptions);
+            chatId, prompt, authorOverride, remoteRequestId: remoteRequestId, runOptions: runOptions,
+            referencedChats: referencedChats);
         if (message is null)
             return null;
 
@@ -398,7 +400,8 @@ public partial class ChatViewModel
         string? authorOverride = null,
         IReadOnlyCollection<string>? explicitAttachmentPaths = null,
         string? remoteRequestId = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
         var chat = CurrentChat?.Id == chatId
             ? CurrentChat
@@ -406,7 +409,7 @@ public partial class ChatViewModel
         if (chat is null)
             return null;
 
-        var message = BuildQueuedSend(chat, prompt, authorOverride, explicitAttachmentPaths, runOptions);
+        var message = BuildQueuedSend(chat, prompt, authorOverride, explicitAttachmentPaths, runOptions, referencedChats);
         if (message is not null)
         {
             message.RemoteRequestId = remoteRequestId;
@@ -424,7 +427,8 @@ public partial class ChatViewModel
         string prompt,
         string? authorOverride = null,
         IReadOnlyCollection<string>? explicitAttachmentPaths = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
         if (string.IsNullOrWhiteSpace(prompt))
             return null;
@@ -450,7 +454,7 @@ public partial class ChatViewModel
             // Composer sends carry no author override (remote and orchestrated ones always do), so
             // only they take the composer's pending reply and the chats it brings in.
             ReplyTo = authorOverride is null ? TakePendingReply(chatId) : null,
-            ReferencedChats = authorOverride is null ? TakeReferencedChats(chatId) : null,
+            ReferencedChats = authorOverride is null ? TakeReferencedChats(chatId, prompt) : referencedChats,
             RunOptions = runOptions
         };
 

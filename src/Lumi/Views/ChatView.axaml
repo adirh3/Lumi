@@ -7018,6 +7018,7 @@
                              AvailableProjects="{Binding AvailableProjectChips}"
                              AvailableChats="{Binding AvailableChatChips}"
                              ChatsRequestedCommand="{Binding RefreshChatReferencesCommand}"
+                             InlinesChatReferences="True"
                              SkillsManageCommand="{Binding ManageSkillsCommand}"
                              AvailableFiles="{Binding AvailableFileSuggestions}"
                              DraftOptions="{Binding ComposerRunOptions}"

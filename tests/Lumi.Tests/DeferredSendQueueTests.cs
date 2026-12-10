@@ -4960,7 +4960,7 @@ public sealed partial class DeferredSendQueueTests
         }
 
         public void QueuePrompt(string prompt, Guid? chatId = null, string? authorOverride = null)
-            => Invoke("QueueBusySendPrompt", chatId ?? Chat.Id, prompt, null, authorOverride, null, ChatRunOptions.None);
+            => Invoke("QueueBusySendPrompt", chatId ?? Chat.Id, prompt, null, authorOverride, null, ChatRunOptions.None, null);
 
         public void BeginEdit(ChatMessage message)
             => Invoke("BeginComposerEdit", message);

@@ -2040,11 +2040,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
             overwriteScalars: true,
             overwriteCollectionValues: true);
 
-        var promptText = target.PromptText.Length > 0
-            ? target.PromptText
-            : source.PromptText;
+        var textDraft = target.PromptText.Length > 0 ? target : source;
+        var promptText = textDraft.PromptText;
         var retry = target.PendingRetry ?? source.PendingRetry;
-        if (retry is not null && !retry.Payload.Matches(promptText, attachments, GetDraftRunOptions(configuration, retry)))
+        if (retry is not null && !retry.Payload.Matches(promptText, attachments, GetDraftRunOptions(configuration, retry), textDraft.ChatReferences))
             retry = null;
 
         return new DraftState(
@@ -2052,7 +2051,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             [.. attachments],
             target.ErrorText ?? source.ErrorText,
             configuration,
-            retry);
+            retry,
+            textDraft.ChatReferences);
     }
 
     private void SaveDraft(ChatSurfaceIdentity surface)
@@ -2071,7 +2071,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             [.. Attachments],
             ErrorText,
             _pendingConfiguration.Clone(),
-            _pendingRetry?.Copy());
+            _pendingRetry?.Copy(),
+            CaptureChatReferences());
 
     private DraftState GetDraft(ChatSurfaceIdentity surface)
     {
@@ -2097,6 +2098,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         try
         {
             PromptText = draft.PromptText;
+            RestoreChatReferences(draft.ChatReferences);
             Attachments.Clear();
             foreach (var attachment in draft.Attachments)
                 Attachments.Add(attachment);
@@ -2196,7 +2198,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             attachments.Add(attachment);
 
         var retry = draft.PendingRetry;
-        if (retry is not null && !retry.Payload.Matches(draft.PromptText, attachments, GetDraftRunOptions(draft.Configuration, retry)))
+        if (retry is not null && !retry.Payload.Matches(draft.PromptText, attachments, GetDraftRunOptions(draft.Configuration, retry), draft.ChatReferences))
             retry = retry with { PayloadEdited = true };
 
         StoreDraft(surface, draft with
@@ -2223,7 +2225,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private void ClearPendingRetryIfPayloadChanged()
     {
         if (_pendingRetry is { PayloadEdited: false } pending &&
-            !pending.Payload.Matches(PromptText, Attachments, GetSelectedRunOptionIds()))
+            !pending.Payload.Matches(PromptText, Attachments, GetSelectedRunOptionIds(), CaptureChatReferences()))
         {
             // Editing starts a new explicit send, but the old request still needs a receipt check.
             _pendingRetry = pending with { PayloadEdited = true };
@@ -2355,6 +2357,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _surfaceActivationGeneration++;
         CancelFileSuggestionSearch();
         AvailableFiles.Clear();
+        SearchChatReferencesCommand.Cancel();
+        AvailableChatReferences.Clear();
 
         _applyingServerState = true;
         try
@@ -3723,6 +3727,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
 
         var attached = Attachments.ToArray();
+        var chatReferences = CaptureChatReferences();
         var runOptions = GetSelectedRunOptionIds();
         if (runOptions.Contains(RemoteProtocol.RunOptions.Research, StringComparer.Ordinal) && !CanUseResearch)
         {
@@ -3730,9 +3735,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
-        var payload = new SendPayload(draftText, attached, runOptions, TotalRawMessageCount + 1);
+        var payload = new SendPayload(draftText, attached, runOptions, TotalRawMessageCount + 1, chatReferences);
         var matchingRetry = _pendingRetry is { PayloadEdited: false } pendingRetry &&
-                            pendingRetry.Payload.Matches(draftText, attached, runOptions)
+                            pendingRetry.Payload.Matches(draftText, attached, runOptions, chatReferences)
             ? pendingRetry
             : null;
         if (matchingRetry is not null &&
@@ -3762,6 +3767,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         var effectiveMode = matchingRetry?.Mode ?? mode;
 
         PromptText = "";
+        ChatReferenceItems.Clear();
         ErrorText = null;
 
         // Lumi reads files by path, so an attachment reaches it as a line naming where the file is.
@@ -3797,7 +3803,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             ? RemoteProtocol.Actions.QueueMessage
             : RemoteProtocol.Actions.SendMessage)
         {
-            RequestId = requestId
+            RequestId = requestId,
+            ChatReferences = payload.ChatReferences.Length > 0 ? payload.ChatReferences : null
         }.With("message", prompt);
         if (surface.ChatId != Guid.Empty)
         {
@@ -3989,11 +3996,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         // A queue request the PC turned down returns ahead of anything typed since, as Edit
         // returns a queued message. One whose outcome is unknown may be in the PC's queue.
-        var promptText = mode == SendMode.Queue && !preserveRequestIdentity
-            ? PrependReturnedText(sentPayload.PromptText, draft.PromptText)
+        var (promptText, chatReferences) = mode == SendMode.Queue && !preserveRequestIdentity
+            ? PrependReferenceDraft(sentPayload.PromptText, sentPayload.ChatReferences, draft.PromptText, draft.ChatReferences)
             : draft.PromptText.Length == 0
-                ? sentPayload.PromptText
-                : draft.PromptText;
+                ? (sentPayload.PromptText, sentPayload.ChatReferences)
+                : (draft.PromptText, draft.ChatReferences);
         var configuration = draft.Configuration.Clone();
         configuration.MergeFrom(
             sentConfiguration,
@@ -4012,7 +4019,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 ReplayAllowed: true)
             {
                 PayloadEdited = !sentPayload.Matches(promptText, attachments,
-                    restoreRunOptions ? sentPayload.RunOptions : GetDraftRunOptions(configuration)),
+                    restoreRunOptions ? sentPayload.RunOptions : GetDraftRunOptions(configuration), chatReferences),
                 RestoresRunOptions = restoreRunOptions,
                 ErrorText = error
             }
@@ -4022,7 +4029,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             [.. attachments],
             error ?? draft.ErrorText,
             configuration,
-            retry);
+            retry,
+            chatReferences);
 
         if (!preserveRequestIdentity)
             ReleaseBlankProjectSelection(originSurface);
@@ -4713,10 +4721,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
         PendingAttachment[] Attachments,
         string? ErrorText,
         PendingChatConfiguration Configuration,
-        PendingRetry? PendingRetry)
+        PendingRetry? PendingRetry,
+        RemoteChatReference[] ChatReferences)
     {
         public static DraftState Empty =>
-            new("", [], null, new PendingChatConfiguration(), null);
+            new("", [], null, new PendingChatConfiguration(), null, []);
 
         public bool HasUnsentWork =>
             PromptText.Length > 0 ||
@@ -4749,15 +4758,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
         string PromptText,
         PendingAttachment[] Attachments,
         string[] RunOptions,
-        int BeforeMessageIndex)
+        int BeforeMessageIndex,
+        RemoteChatReference[] ChatReferences)
     {
         public bool Matches(
             string promptText,
             IReadOnlyList<PendingAttachment> attachments,
-            IReadOnlyList<string> runOptions) =>
+            IReadOnlyList<string> runOptions,
+            IReadOnlyList<RemoteChatReference> chatReferences) =>
             string.Equals(PromptText, promptText, StringComparison.Ordinal) &&
             Attachments.SequenceEqual(attachments) &&
-            RunOptions.SequenceEqual(runOptions, StringComparer.Ordinal);
+            RunOptions.SequenceEqual(runOptions, StringComparer.Ordinal) &&
+            ChatReferences.SequenceEqual(chatReferences);
 
         public SendPayload Copy() =>
             this with
@@ -5032,6 +5044,7 @@ public interface IRemoteCommandSink
 
     /// <summary>True when the PC supports per-message Strategy options (Autopilot, Parallel, Research).</summary>
     bool SupportsRunOptions => false;
+    bool SupportsChatReferences => false;
 
     Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command);
 

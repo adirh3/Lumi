@@ -223,6 +223,7 @@ public partial class ChatViewModel
         var edited = original.Clone();
         edited.StorageSeq = original.StorageSeq;
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
+        edited.ReferencedChats?.RemoveAll(reference => !reference.IsInPrompt(text));
         var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         _ = RunAsync();

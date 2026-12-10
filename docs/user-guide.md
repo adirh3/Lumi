@@ -1416,7 +1416,10 @@ Safari on iPhone and iPad); desktop browsers keep **Files and photos** only. An 
 choice that closes its picker; skills and connectors switch on and off in place. The pickers list
 what the PC has (connectors that are on), and keep a skill or connector the chat already uses even
 when the PC no longer lists it, so it can be taken off. Every change reaches the PC as the
-desktop's menus do, and `@`, `/`, `$` and `#` still work while typing. **+** and send are
+desktop's menus do, and `@`, `/`, `$` and `#` still work while typing. Type `#` and choose a chat
+to reference it right where you're writing, on your phone or PC. A chat chip appears with the
+attachments. Delete the inline reference or remove the chip to leave that chat out of the message.
+**+** and send are
 two discs of one size at the composer's ends, in the desktop's line glyphs: send is quiet until
 there is something to send, Lumi's gradient once there is, and to stop while Lumi works the quiet
 disc a shade stronger, its square in the theme's own ink, with a breathing ring. The model sits beside send, as on the desktop, and opens its picker: the

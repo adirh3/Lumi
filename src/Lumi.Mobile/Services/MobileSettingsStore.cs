@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Lumi.Mobile.ViewModels;
+using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.Services;
@@ -34,7 +35,8 @@ internal sealed record MobileResumeState(
     string Draft,
     MobileResumePosition? Position,
     IReadOnlyList<MobileResumeQueuedEdit>? QueuedEdits = null,
-    Dictionary<Guid, string>? RecoveryDrafts = null);
+    Dictionary<Guid, string>? RecoveryDrafts = null,
+    Dictionary<Guid, RemoteChatReference[]>? DraftChatReferences = null);
 
 internal sealed record MobileResumePosition(int EndMessageIndex, bool WasLatestWindow, double Offset);
 

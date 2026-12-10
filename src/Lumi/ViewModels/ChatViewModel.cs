@@ -3838,7 +3838,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 string? remoteDeviceId = null,
                 string? remoteRequestId = null,
                 InteractionReceipt? interactionReceipt = null,
-                ChatRunOptions runOptions = ChatRunOptions.None)
+                ChatRunOptions runOptions = ChatRunOptions.None,
+                List<ChatReference>? referencedChats = null)
             {
             var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
@@ -3864,7 +3865,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         remoteDeviceId: remoteDeviceId,
                         remoteRequestId: remoteRequestId,
                         interactionReceipt: interactionReceipt,
-                        runOptions: runOptions).ConfigureAwait(true);
+                        runOptions: runOptions,
+                        referencedChats: referencedChats).ConfigureAwait(true);
 
                     // A completed no-op path is still an accepted request.
                     accepted.TrySetResult(ExternalMessageStartResult.Success);
@@ -3894,7 +3896,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             InteractionReceipt? interactionReceipt = null,
             ChatRunOptions runOptions = ChatRunOptions.None,
             Action? onTurnStarted = null,
-            JobRunRequest? jobRun = null)
+            JobRunRequest? jobRun = null,
+            List<ChatReference>? referencedChats = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
@@ -4019,6 +4022,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             Author = author,
             RemoteRequestId = remoteRequestId,
             InteractionReceipt = interactionReceipt,
+            ReferencedChats = referencedChats,
             HasExternalModelSelection = hasModelOverride || hasEffortOverride,
             Model = hasModelOverride || hasEffortOverride ? modelRoute.SelectionToken : null,
             ReasoningEffort = hasModelOverride || hasEffortOverride
@@ -4122,6 +4126,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             consumePendingSkillInjections: false,
             targetChat);
         var skillDirectives = string.Empty;
+        var modelPrompt = prompt;
         var localUserMessageCount = 0;
         var localAssistantMessageCount = 0;
 
@@ -4198,9 +4203,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (hasEffortOverride)
                 targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
 
+            modelPrompt += await BuildReferencedChatsContextAsync(userMsg, cts.Token);
             var basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), prompt)
-                : prompt;
+                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
+                : modelPrompt;
             // Background/orchestrated turns carry the skill selection persisted on the chat, not the
             // live composer state — the target chat is usually not the displayed one.
             skillDirectives = sessionLostSkillLoads
@@ -4251,7 +4257,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         targetChat.ActiveExternalSkillNames,
                         cts.Token);
                     sendOptions.Prompt = skillDirectives
-                        + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), prompt)
+                        + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
                         + promptAdditions;
                 }
                 var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
@@ -4669,7 +4675,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // The composer's reply (kept, changed, or dismissed while editing) becomes the edited turn's reply.
         edited.ReplyTo = PendingReply;
         // Likewise the chats it brings in and its Strategy chips.
-        edited.ReferencedChats = TakeReferencedChats();
+        edited.ReferencedChats = TakeReferencedChats(edited.Content);
         edited.RunOptions = _editingRunOptions;
         ApplyCurrentComposerSelectionsToMessage(edited, selectedReasoningEffort);
         ApplyCurrentComposerSelectionsToChat(CurrentChat, selectedReasoningEffort);
@@ -5200,7 +5206,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Taken before a new chat is created: becoming that chat would otherwise stash them as the
         // draft's. A queued message already carries its own, and a silent retry adds no message to carry them.
         var referencedChats = consumeComposerPrompt && queuedMessage is null && !isSilentRetry
-            ? TakeReferencedChats()
+            ? TakeReferencedChats(prompt)
             : null;
         var createdChat = false;
 

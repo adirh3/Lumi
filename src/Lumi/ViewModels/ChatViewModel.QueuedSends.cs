@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
 
@@ -203,14 +204,22 @@ public partial class ChatViewModel
         if (IsEditingMessage || CurrentChat is not { } chat || !chat.WaitingSends.Remove(message))
             return;
 
+        var returned = message.Content;
+        if (message.ReferencedChats is { Count: > 0 } references)
+        {
+            var merged = InlineChatReferenceText.Merge(
+                returned, references, PromptText ?? "", PeekReferencedChats() ?? [],
+                reference => reference.ChatId, reference => reference.InlineText,
+                (reference, marker) => new ChatReference { ChatId = reference.ChatId, Title = reference.Title, InlineText = marker });
+            returned = merged.Text;
+            ReplaceReferencedChats(merged.References);
+        }
         PromptText = string.IsNullOrWhiteSpace(PromptText)
-            ? message.Content
-            : message.Content + Environment.NewLine + Environment.NewLine + PromptText;
+            ? returned
+            : returned + Environment.NewLine + Environment.NewLine + PromptText;
         foreach (var path in message.Attachments)
             AddAttachment(path);
         PendingReply ??= message.ReplyTo;
-        if (message.ReferencedChats is { Count: > 0 } references)
-            ReplaceReferencedChats(references.Concat(PeekReferencedChats() ?? []).DistinctBy(static reference => reference.ChatId));
         if (message.RunOptions != ChatRunOptions.None)
             SetDraftRunOptions(message.RunOptions);
 
