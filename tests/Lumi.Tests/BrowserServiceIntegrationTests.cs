@@ -935,6 +935,48 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     });
 
     [SkippableFact]
+    public Task LookKeepsATextOnlyDrawerWhenTheDocumentIsScrolledToo() => WithIsolatedBrowserAsync("Lumi isolated scrolled document test", async browser =>
+    {
+        // The page scrolled a drawer of plain text in front of a veil over its records, with the document at the top or
+        // scrolled too, so nothing on screen can be listed but the controls of a header in front of the veil. What the drawer
+        // shows comes first in the text either way, whether the drawer scrolls itself, a list under its heading, or itself
+        // inside a wrapper that spans the view, and when a box of records behind the veil is scrolled too. The records clip
+        // their text, so the page does not scroll sideways at any scale.
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i}</div>"));
+        var page = "<!doctype html><html><head><style>body{margin:0}.t{height:24px;white-space:nowrap;overflow:hidden}.r{height:42px}" +
+            "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
+            "header{position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3}" +
+            "aside{position:fixed;top:0;right:0;bottom:0;width:320px;background:#fff;z-index:2}</style></head><body>" +
+            string.Concat(Enumerable.Range(1, 300).Select(i =>
+                $"<div class=t>Covered record {i}: invoice settled for account {1000 + i}, region west, team billing</div>")) +
+            "<div id=veil></div>";
+        var drawer = $"<aside id=list style=\"overflow:auto\">{items}</aside>";
+        const string both = "scrollTo(0, 504); list.scrollTop = 420";
+        foreach (var (body, script, text) in new[]
+        {
+            (drawer, "list.scrollTop = 420", "Drawer item 11"),
+            (drawer, both, "Drawer item 11"),
+            ("<aside style=\"display:flex;flex-direction:column\"><h2 style=\"margin:0\">Activity</h2>" +
+                $"<div id=list style=\"flex:1;overflow:auto\">{items}</div></aside>", both, "Activity Drawer item 11"),
+            ($"<header><button>Home</button> <button>Menu</button></header><aside id=list style=\"top:40px;overflow:auto\">{items}</aside>",
+                both, "Home Menu Drawer item 11"),
+            ("<div style=\"position:fixed;inset:0;pointer-events:none;z-index:2\"><aside id=list style=\"position:absolute;" +
+                $"overflow:auto;pointer-events:auto\">{items}</aside></div>", both, "Drawer item 11"),
+            ("<section id=box style=\"position:absolute;top:520px;left:0;width:300px;height:200px;overflow:auto\">" +
+                string.Concat(Enumerable.Range(1, 40).Select(i => $"<div class=t>Boxed record {i}</div>")) + "</section>" + drawer,
+                both + "; box.scrollTop = 200", "Drawer item 11"),
+        })
+        {
+            await OpenFixtureAsync(browser, page + body + "<script>" + script + "</script></body></html>");
+            var look = await browser.LookAsync();
+            output.WriteLine(look);
+            Assert.Equal(script.StartsWith(both, StringComparison.Ordinal) ? "504 420" : "0 420",
+                await EvaluateString(browser, "Math.round(scrollY) + ' ' + Math.round(list.scrollTop)"));
+            Assert.Contains($"--- Text Preview (from the current scroll position) ---\n{text} Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
     public Task LookPreviewReadsTheDrawerInFrontBeforeTextLeftUnchecked() => WithIsolatedBrowserAsync("Lumi isolated dense grid test", async browser =>
     {
         // A veil covers the cells of a dense grid but not the space above them, so the grid is not covered as a whole, and

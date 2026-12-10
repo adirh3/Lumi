@@ -414,6 +414,24 @@ internal static class BrowserDomScript
             const order = pool.slice(first).concat(pool.slice(0, first).reverse(), candidates.filter(el => !pool.includes(el)));
             return {order, bound, held};
         };
+        // Whether a box on screen is found, level by level, so the panels of a layout come before the long lists in them. A
+        // box off screen is not entered; one with no size, such as a wrapper of positioned content, is unless it is not
+        // displayed. Past the budget, only the panels under the center are checked.
+        const panelOnScreen = found => {
+            const queue = document.body ? [document.body] : [], limit = 2000;
+            const add = children => { for (const child of children) { if (queue.length > limit) return; queue.push(child); } };
+            for (let i = 0; i < queue.length; i++) {
+                if (i === limit) return centerChain().some(found);
+                const el = queue[i], box = boxes.get(el) || el.getBoundingClientRect();
+                if (box.width > 0 && box.height > 0) {
+                    if (!meets(box, view)) continue;
+                    if (found(el)) return true;
+                } else if (!el.firstElementChild && !el.shadowRoot || getComputedStyle(el).display === 'none') continue;
+                add(el.children);
+                if (el.shadowRoot) add(el.shadowRoot.children);
+            }
+            return false;
+        };
         // Whether what is on screen is scrolled: the page, the panel scrolled last, any panel around a control on screen, or
         // any other panel on screen, such as a text-only one that the page scrolled itself. The panel found is kept.
         let moved = null;
@@ -434,22 +452,7 @@ internal static class BrowserDomScript
                     if (scrolled(node)) return true;
                 }
             }
-            // Level by level, so the panels of a layout come before the long lists in them. A box off screen is not entered;
-            // one with no size, such as a wrapper of positioned content, is unless it is not displayed. Past the budget,
-            // only the panels under the center are checked.
-            const queue = document.body ? [document.body] : [], limit = 2000;
-            const add = children => { for (const child of children) { if (queue.length > limit) return; queue.push(child); } };
-            for (let i = 0; i < queue.length; i++) {
-                if (i === limit) return centerChain().some(scrolled);
-                const el = queue[i], box = boxes.get(el) || el.getBoundingClientRect();
-                if (box.width > 0 && box.height > 0) {
-                    if (!meets(box, view)) continue;
-                    if (scrolled(el)) return true;
-                } else if (!el.firstElementChild && !el.shadowRoot || getComputedStyle(el).display === 'none') continue;
-                add(el.children);
-                if (el.shadowRoot) add(el.shadowRoot.children);
-            }
-            return false;
+            return panelOnScreen(scrolled);
         };
         // 0 when an element is on screen, 1 when it is below or beside the view, 2 when it is scrolled out above it.
         const screenRank = el => {
@@ -561,8 +564,9 @@ internal static class BrowserDomScript
             });
         };
         // The panels that moved are the one scrolled last, the one found scrolled, then any scrolled around a control on
-        // screen, whether the tool or the page scrolled them. Past a budget of boxes, only those under the center are checked.
-        // The first control on screen outside a dialog is checked before any of them is in front.
+        // screen, whether the tool or the page scrolled them, then, once the page is scrolled, any other on screen, such as a
+        // drawer of plain text. Past a budget of boxes, only those under the center are checked. The first control on screen
+        // outside a dialog is checked before any of them is in front.
         const inFront = onScreen => {
             for (const el of document.querySelectorAll('dialog[open],[aria-modal="true"]'))
                 if ((el.getAttribute('aria-modal') === 'true' || isModal(el)) && visible(el)) cover.front = el;
@@ -596,6 +600,9 @@ internal static class BrowserDomScript
                     seen.add(node);
                     if (Math.abs(node.scrollTop) > 0.5 && front(node)) return true;
                 }
+            // With the page scrolled, scrolledNow did not look for a panel, so any panel on screen is looked for here, past
+            // those that are not in front.
+            if (Math.abs(scrollY) > 0.5 && panelOnScreen(el => Math.abs(el.scrollTop) > 0.5 && front(el))) return true;
             return sure;
         };
         // On screen and shown, below or beside the view, scrolled out above it, and on screen but covered.
