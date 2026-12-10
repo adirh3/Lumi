@@ -205,19 +205,19 @@ internal static class BrowserDomScript
                 if (found) return found;
             }
             if (!query.includes(' … ')) return null;
-            // ' … ' then stands for the words clip cut from a value an element's line shows, so that value has to be
-            // the target or hold it. Sharing the words around ' … ' is not enough: a longer label that starts and ends
-            // with them shows other words, and a wait for a label the page writes with ' … ' would settle on it. A line
-            // is read only for an element whose texts hold the target's words in order, so a wait that finds none
-            // redacts nothing.
+            // ' … ' then stands for the words clip cut from a value an element's line shows, so the target has to be
+            // that whole value. Sharing the words around ' … ' is not enough, nor is holding the target: a longer
+            // label can start and end with those words or show the target inside its own text, and a wait for a label
+            // the page writes with ' … ' would settle on it. A line is read only for an element whose texts hold the
+            // target's words in order, so a wait that finds none redacts nothing.
             const lines = new Map();
-            const shows = (el, exact) => {
+            const shows = el => {
                 let values = lines.get(el);
                 if (!values) lines.set(el, values = shownValues(el).map(([, value]) => value.toLowerCase()));
-                return values.some(value => exact ? value === query : value.includes(query));
+                return values.includes(query);
             };
             for (let i = 0; i < readers.length; i++) for (const exact of [true, false]) {
-                const found = candidates.filter(el => texts(el, i).some(s => matchesText(s, query, exact)) && shows(el, exact));
+                const found = candidates.filter(el => texts(el, i).some(s => matchesText(s, query, exact)) && shows(el));
                 if (!found.length) continue;
                 const inside = new Set();
                 for (const el of found) for (let up = el.parentElement; up && !inside.has(up); up = up.parentElement) inside.add(up);
@@ -231,7 +231,7 @@ internal static class BrowserDomScript
         // The look filter follows the same order: when elements show the filter as written, only they are listed, so
         // a label the page writes with ' … ' doesn't bring in longer ones; otherwise ' … ' stands for cut words. A
         // filter only narrows a list, so it keeps every element whose texts hold those words in order, where an
-        // action needs its line to show the target.
+        // action needs its line to show the target as a whole value.
         const withText = (elements, filter) => {
             if (!filter) return elements;
             const query = filter.toLowerCase(), texts = elements.map(el => searchable(el).join(' ').toLowerCase());
