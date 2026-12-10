@@ -383,6 +383,19 @@ public sealed class RemoteTranscriptItem
     public string? SteerState { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanSendNow { get; set; }
+    /// <summary>
+    /// The PC can still take this mid-turn message back before the reply reads it
+    /// (<see cref="RemoteProtocol.Actions.QueueSteeredMessage"/>, <see cref="RemoteProtocol.Actions.RemoveSteeredMessage"/>).
+    /// False from a PC that predates them.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanWithdraw { get; set; }
+    /// <summary>
+    /// Edit applies beside a message the PC can take back: the phone's composer can take the whole
+    /// message back, as <see cref="RemoteQueuedMessage.CanEdit"/> says for a queued one.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanEditSteer { get; set; }
     public bool IsStreaming { get; set; }
     /// <summary>
     /// The desktop's recorded assistant role: true for progress, false for an answer part. Null for

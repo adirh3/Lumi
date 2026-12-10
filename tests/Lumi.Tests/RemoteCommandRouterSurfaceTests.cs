@@ -2670,6 +2670,43 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task MobileSteerActionsTakeBackOnlyTheRequestedPendingSteer() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        MarkBusy(rig.DetachedSurface, rig.DetachedChat);
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+
+        async Task<ChatMessage> SteerAsync(string text)
+        {
+            var sent = await router.ExecuteAsync(
+                new RemoteCommand(RemoteProtocol.Actions.SendMessage) { RequestId = text }
+                    .With("chatId", rig.DetachedChat.Id.ToString())
+                    .With("message", text)
+                    .With("steer", "true"),
+                CancellationToken.None);
+            Assert.True(sent.Ok, sent.Error);
+            return rig.DetachedChat.Messages.Single(message => message.Content == text);
+        }
+
+        Task<RemoteCommandResult> ActAsync(string action, Guid chatId, ChatMessage message) => router.ExecuteAsync(
+            new RemoteCommand(action)
+                .With("chatId", chatId.ToString())
+                .With("messageId", message.Id.ToString()),
+            CancellationToken.None);
+
+        var later = await SteerAsync("save this for later");
+        var dropped = await SteerAsync("never mind");
+
+        Assert.False((await ActAsync(RemoteProtocol.Actions.QueueSteeredMessage, rig.MainChat.Id, later)).Ok);
+        Assert.True((await ActAsync(RemoteProtocol.Actions.QueueSteeredMessage, rig.DetachedChat.Id, later)).Ok);
+        Assert.True((await ActAsync(RemoteProtocol.Actions.RemoveSteeredMessage, rig.DetachedChat.Id, dropped)).Ok);
+        Assert.False((await ActAsync(RemoteProtocol.Actions.RemoveSteeredMessage, rig.DetachedChat.Id, dropped)).Ok);
+
+        Assert.Same(later, Assert.Single(rig.DetachedSurface.GetWaitingSends(rig.DetachedChat.Id)));
+        Assert.DoesNotContain(rig.DetachedChat.Messages, message => message == later || message == dropped);
+    });
+
+    [Fact]
     public Task MobileQueueActionsReachTheWindowHoldingTheQueueById() => RunAsync(async () =>
     {
         using var rig = await DetachedRig.CreateAsync();

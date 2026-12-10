@@ -1621,6 +1621,7 @@
   "Steer_Failed": "لم يصل",
   "Steer_SendNow": "إرسال الآن",
   "Steer_SendNowTooltip": "إيصال هذه الرسالة إلى الجولة الجارية الآن",
+  "Steer_MoveToQueue": "نقل إلى قائمة الانتظار",
   "Chat_QueuedTitle": "في قائمة الانتظار",
   "Chat_QueuedSubtitle": "تُرسل عند انتهاء هذا الرد",
   "Chat_QueuedEdit": "تعديل",

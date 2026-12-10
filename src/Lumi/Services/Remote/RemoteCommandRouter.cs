@@ -69,6 +69,8 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.SendMessage => await SendMessageAsync(command, cancellationToken),
             RemoteProtocol.Actions.QueueMessage => await SendMessageAsync(command, cancellationToken, queue: true),
             RemoteProtocol.Actions.SendSteeredNow => await SendSteeredNowAsync(command),
+            RemoteProtocol.Actions.QueueSteeredMessage => await WithdrawSteeredMessageAsync(command, PendingSteerAction.Queue),
+            RemoteProtocol.Actions.RemoveSteeredMessage => await WithdrawSteeredMessageAsync(command, PendingSteerAction.Cancel),
             RemoteProtocol.Actions.SteerQueuedMessage => await SteerQueuedMessageAsync(command),
             RemoteProtocol.Actions.GetQueuedMessage => GetQueuedMessage(command),
             RemoteProtocol.Actions.RemoveQueuedMessage => await RemoveQueuedMessageAsync(command, cancellationToken),
@@ -991,6 +993,26 @@ internal sealed class RemoteCommandRouter
         return error is null
             ? Success(Loc.Remote_TurnStoppedMessageQueued, chat.Id)
             : Fail(error, chat.Id);
+    }
+
+    /// <summary>
+    /// Takes a message still on its way into the running reply back into the queue or drops it, as Move to
+    /// queue and Cancel beside it on the PC do. Fails once the reply has read it.
+    /// </summary>
+    private async Task<RemoteCommandResult> WithdrawSteeredMessageAsync(RemoteCommand command, PendingSteerAction action)
+    {
+        if (ResolveExplicitChat(command) is not { } chat)
+            return Fail(Loc.Remote_ChatNotFound);
+        if (command.GetGuid("messageId") is not { } messageId)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
+
+        // Like Send now, only the window showing the chat holds its pending steers.
+        var owner = TryResolveRegisteredOwner(chat.Id);
+        return owner?.CurrentChat?.Id == chat.Id
+               && chat.Messages.FirstOrDefault(message => message.Id == messageId) is { } message
+               && await owner.WithdrawPendingSteerAsync(message, action).ConfigureAwait(true)
+            ? Success(action == PendingSteerAction.Queue ? Loc.Steer_Queued : Loc.Remote_QueuedMessageRemoved, chat.Id)
+            : Fail(Loc.Remote_QueuedMessageGone, chat.Id);
     }
 
     /// <summary>

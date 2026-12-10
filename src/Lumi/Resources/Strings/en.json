@@ -1639,6 +1639,7 @@
   "Steer_Failed": "Not delivered",
   "Steer_SendNow": "Send now",
   "Steer_SendNowTooltip": "Deliver this message to the running turn now",
+  "Steer_MoveToQueue": "Move to queue",
   "Chat_QueuedTitle": "Queued",
   "Chat_QueuedSubtitle": "Sends when this reply finishes",
   "Chat_QueuedEdit": "Edit",

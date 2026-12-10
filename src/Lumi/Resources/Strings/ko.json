@@ -1621,6 +1621,7 @@
   "Steer_Failed": "전달되지 않음",
   "Steer_SendNow": "지금 보내기",
   "Steer_SendNowTooltip": "현재 진행 중인 턴에 이 메시지를 바로 전달",
+  "Steer_MoveToQueue": "대기열로 이동",
   "Chat_QueuedTitle": "대기열",
   "Chat_QueuedSubtitle": "이 응답이 끝나면 보내요",
   "Chat_QueuedEdit": "편집",

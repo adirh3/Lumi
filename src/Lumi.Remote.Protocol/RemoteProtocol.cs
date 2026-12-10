@@ -499,6 +499,14 @@ public static class RemoteProtocol
         public const string SendMessage = "send_message";
         public const string QueueMessage = "queue_message";
         public const string SendSteeredNow = "send_steered_now";
+        /// <summary>
+        /// Takes a message (<c>messageId</c>) still on its way into the running reply back into the queue, to be
+        /// sent after the reply, as Move to queue beside it on the PC does. Offered while
+        /// <see cref="RemoteTranscriptItem.CanWithdraw"/>.
+        /// </summary>
+        public const string QueueSteeredMessage = "queue_steered_message";
+        /// <summary>Takes such a message (<c>messageId</c>) back unsent, as Cancel beside it on the PC does.</summary>
+        public const string RemoveSteeredMessage = "remove_steered_message";
         /// <summary>Steers a queued message (<c>messageId</c>) into the running reply now.</summary>
         public const string SteerQueuedMessage = "steer_queued_message";
         /// <summary>

@@ -1621,6 +1621,7 @@
   "Steer_Failed": "未配信",
   "Steer_SendNow": "今すぐ送信",
   "Steer_SendNowTooltip": "このメッセージを実行中のターンに今すぐ届ける",
+  "Steer_MoveToQueue": "キューに移動",
   "Chat_QueuedTitle": "キュー",
   "Chat_QueuedSubtitle": "この返信が終わると送信されます",
   "Chat_QueuedEdit": "編集",

@@ -2063,6 +2063,24 @@
                   Content="{loc:Str SendNow}" IsVisible="{Binding CanSendNow}"
                   Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.SendSteeredNowCommand}"
                   CommandParameter="{Binding}" />
+          <!-- Each takes the message back before the reply reads it, as beside it on the PC. -->
+          <StackPanel Orientation="Horizontal" IsVisible="{Binding CanWithdraw}">
+            <Button x:Name="SteerEditButton" Classes="subtle touch" IsVisible="{Binding CanEditSteer}"
+                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.EditSteeredMessageCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="{loc:Str Edit}">
+              <sc:StrataLineIcon Width="18" Height="18" Data="{x:Static sc:StrataIcons.Pencil}" />
+            </Button>
+            <Button x:Name="SteerQueueButton" Classes="subtle touch"
+                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.QueueSteeredMessageCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="{loc:Str MoveToQueue}">
+              <sc:StrataLineIcon Width="18" Height="18" Data="{x:Static sc:StrataIcons.Queue}" />
+            </Button>
+            <Button x:Name="SteerCancelButton" Classes="subtle touch"
+                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CancelSteeredMessageCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="{loc:Str Cancel}">
+              <sc:StrataLineIcon Width="18" Height="18" Data="{x:Static sc:StrataIcons.Cross}" />
+            </Button>
+          </StackPanel>
         </StackPanel>
       </StackPanel>
     </DataTemplate>

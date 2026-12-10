@@ -27,6 +27,7 @@ public partial class TranscriptBuilder
     private readonly Func<string, SkillReference?>? _resolveSkill;
     private readonly Func<string?> _getSelectedModel;
     private readonly Func<ChatMessageViewModel, Task>? _sendSteeredNowAsync;
+    private readonly Func<ChatMessageViewModel, PendingSteerAction, Task>? _withdrawPendingSteerAsync;
     private readonly Action<SubagentToolCallItem>? _openSubagentRunAction;
     private readonly Action? _subagentRunsChanged;
     private readonly Func<string, string>? _resolveFilePath;
@@ -191,9 +192,11 @@ public partial class TranscriptBuilder
         Func<ChatMessage, EmbeddedAppItem?>? appItemFor = null,
         Action<string>? openJobAction = null,
         Action<string>? openFilePreviewAction = null,
-        CompanionBubbleActions? companionActions = null)
+        CompanionBubbleActions? companionActions = null,
+        Func<ChatMessageViewModel, PendingSteerAction, Task>? withdrawPendingSteerAsync = null)
     {
         _companionActions = companionActions;
+        _withdrawPendingSteerAsync = withdrawPendingSteerAsync;
         _dataStore = dataStore;
         _showDiffAction = showDiffAction;
         _submitQuestionAnswerAction = submitQuestionAnswerAction;
@@ -1865,7 +1868,8 @@ public partial class TranscriptBuilder
                 _openSkillAction,
                 _sendSteeredNowAsync,
                 _openReplySourceAction,
-                _openChatAction);
+                _openChatAction,
+                _withdrawPendingSteerAsync);
             if (!IsRebuildingTranscript && _dataStore.Data.Settings.ShowAnimations)
                 userItem.RequestEntranceAnimation();
             AppendToCurrentTurn(userItem, TurnStableIdFor($"message:{msgVm.Message.Id}"));
@@ -3654,6 +3658,18 @@ public partial class TranscriptBuilder
     {
         var turns = GetTurnTarget();
         return turns?.FirstOrDefault(turn => turn.Items.Contains(item));
+    }
+
+    /// <summary>Takes a user message off the transcript, as when it is taken back before the reply reads it.</summary>
+    internal void RemoveUserMessage(ChatMessage message)
+    {
+        if (GetTurnTarget()?.SelectMany(turn => turn.Items).OfType<UserMessageItem>()
+                .FirstOrDefault(item => ReferenceEquals(item.Message, message)) is not { } item
+            || FindTurnContaining(item) is not { } turn)
+            return;
+
+        turn.Remove(item);
+        RemoveTurnIfEmpty(turn);
     }
 
     private IList<TranscriptTurn>? GetTurnTarget() => _rebuildTarget ?? _liveTarget;

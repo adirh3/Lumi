@@ -115,6 +115,10 @@ public partial class UserMessageItem : TranscriptItem
     /// steering badge — forces the still-pending message through as a fresh turn.</summary>
     public IAsyncRelayCommand SendNowCommand { get; }
 
+    /// <summary>Edit, Move to queue and Cancel beside the same badge (the parameter): each takes the message
+    /// back before the running turn reads it.</summary>
+    public IAsyncRelayCommand<PendingSteerAction> WithdrawSteerCommand { get; }
+
     /// <summary>What this message replies to, when it was sent as a reply.</summary>
     public MessageReply? Reply => _source.Message.ReplyTo;
     public bool HasReply => Reply is { Quote.Length: > 0 };
@@ -146,7 +150,8 @@ public partial class UserMessageItem : TranscriptItem
         Action<SkillReference>? openSkillAction = null,
         Func<ChatMessageViewModel, Task>? sendSteeredNowAsync = null,
         Action<MessageReply>? openReplySourceAction = null,
-        Action<Guid>? openChatAction = null)
+        Action<Guid>? openChatAction = null,
+        Func<ChatMessageViewModel, PendingSteerAction, Task>? withdrawPendingSteerAsync = null)
         : base($"message:user:{source.Message.Id}")
     {
         _source = source;
@@ -172,6 +177,8 @@ public partial class UserMessageItem : TranscriptItem
         ResendCommand = new RelayCommand(ResendFromMessage);
         SendNowCommand = new AsyncRelayCommand(
             () => sendSteeredNowAsync?.Invoke(_source) ?? Task.CompletedTask);
+        WithdrawSteerCommand = new AsyncRelayCommand<PendingSteerAction>(
+            action => withdrawPendingSteerAsync?.Invoke(_source, action) ?? Task.CompletedTask);
         OpenReplySourceCommand = new RelayCommand(() =>
         {
             if (Reply is { } reply)

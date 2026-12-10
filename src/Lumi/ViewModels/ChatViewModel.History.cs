@@ -42,7 +42,8 @@ public partial class ChatViewModel
                 ReactToCompanionMessage,
                 ReplyToCompanionMessage,
                 BeginCompanionEdit,
-                CopyCompanionText))
+                CopyCompanionText),
+            withdrawPendingSteerAsync: (message, action) => WithdrawPendingSteerAsync(message.Message, action))
         {
             JobRunRows = () => _jobRunRows,
         };

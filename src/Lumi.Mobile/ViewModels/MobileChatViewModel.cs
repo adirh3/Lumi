@@ -4537,14 +4537,64 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [RelayCommand]
     private async Task SendSteeredNowAsync(UserTurnItemViewModel? item)
     {
-        if (item is not { CanSendNow: true } || !Guid.TryParse(item.Id, out _)
-            || ChatId == Guid.Empty || !Turns.Any(turn => turn.Items.Contains(item)))
+        if (item is { CanSendNow: true } && await SendSteerActionAsync(item, RemoteProtocol.Actions.SendSteeredNow))
+            item.CanSendNow = false;
+    }
+
+    [RelayCommand]
+    private Task QueueSteeredMessageAsync(UserTurnItemViewModel? item) =>
+        WithdrawSteeredMessageAsync(item, RemoteProtocol.Actions.QueueSteeredMessage);
+
+    [RelayCommand]
+    private Task CancelSteeredMessageAsync(UserTurnItemViewModel? item) =>
+        WithdrawSteeredMessageAsync(item, RemoteProtocol.Actions.RemoveSteeredMessage);
+
+    /// <summary>
+    /// Has the PC take the message out of the running reply into its queue first, so it can't be steered while
+    /// it's being changed, then edits it there as Edit on a queued message does.
+    /// </summary>
+    [RelayCommand]
+    private async Task EditSteeredMessageAsync(UserTurnItemViewModel? item)
+    {
+        if (item is not { CanEditSteer: true }
+            || !await WithdrawSteeredMessageAsync(item, RemoteProtocol.Actions.QueueSteeredMessage))
             return;
+
+        var id = Guid.Parse(item.Id);
+        var row = QueuedMessages.FirstOrDefault(queued => queued.Id == id);
+        if (row is null)
+        {
+            // The PC's next status lists it too; until then this row carries the edit.
+            row = new QueuedMessageItemViewModel(this, id)
+            {
+                Text = item.Text, AttachmentCount = item.Attachments.Count, CanEdit = true
+            };
+            QueuedMessages.Add(row);
+            RenumberQueuedMessages();
+        }
+
+        await EditQueuedMessageAsync(row);
+    }
+
+    private async Task<bool> WithdrawSteeredMessageAsync(UserTurnItemViewModel? item, string action)
+    {
+        if (item is not { CanWithdraw: true } || !await SendSteerActionAsync(item, action))
+            return false;
+
+        item.CanSendNow = item.CanWithdraw = item.CanEditSteer = false;
+        return true;
+    }
+
+    /// <summary>Asks the PC to act on a message still on its way into the running reply. True once it has.</summary>
+    private async Task<bool> SendSteerActionAsync(UserTurnItemViewModel item, string action)
+    {
+        if (!Guid.TryParse(item.Id, out _) || ChatId == Guid.Empty || !Turns.Any(turn => turn.Items.Contains(item)))
+            return false;
 
         var surface = CurrentSurface;
         var activation = _surfaceActivationGeneration;
         var host = Volatile.Read(ref _hostGeneration);
-        var command = new RemoteCommand(RemoteProtocol.Actions.SendSteeredNow)
+        var command = new RemoteCommand(action)
         {
             RequestId = Guid.NewGuid().ToString("N")
         }.With("chatId", surface.ChatId.ToString()).With("messageId", item.Id);
@@ -4556,16 +4606,15 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            Trace.TraceWarning($"[Mobile] Send now failed: {ex}");
+            Trace.TraceWarning($"[Mobile] {action} failed: {ex}");
             result = new RemoteCommandResult { Error = Strings.Get("SendMessageFailed") };
         }
 
         if (!IsCurrentHost(host) || !IsCurrentSurfaceActivation(surface, activation))
-            return;
+            return false;
 
         ErrorText = result.Ok ? null : result.Error ?? Strings.Get("SendMessageFailed");
-        if (result.Ok)
-            item.CanSendNow = false;
+        return result.Ok;
     }
 
     [RelayCommand]

@@ -1629,6 +1629,7 @@
   "Steer_Failed": "לא נמסר",
   "Steer_SendNow": "שלח עכשיו",
   "Steer_SendNowTooltip": "מסור את ההודעה לתשובה הרצה עכשיו",
+  "Steer_MoveToQueue": "העברה לתור",
   "Chat_QueuedTitle": "בתור",
   "Chat_QueuedSubtitle": "יישלח כשהתשובה הזאת תסתיים",
   "Chat_QueuedEdit": "עריכה",

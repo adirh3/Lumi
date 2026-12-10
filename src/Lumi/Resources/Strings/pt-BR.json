@@ -1621,6 +1621,7 @@
   "Steer_Failed": "Não entregue",
   "Steer_SendNow": "Enviar agora",
   "Steer_SendNowTooltip": "Entregar esta mensagem ao turno em execução agora",
+  "Steer_MoveToQueue": "Mover para a fila",
   "Chat_QueuedTitle": "Na fila",
   "Chat_QueuedSubtitle": "Será enviada quando esta resposta terminar",
   "Chat_QueuedEdit": "Editar",

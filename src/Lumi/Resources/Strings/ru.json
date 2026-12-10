@@ -1621,6 +1621,7 @@
   "Steer_Failed": "Не доставлено",
   "Steer_SendNow": "Отправить сейчас",
   "Steer_SendNowTooltip": "Доставить это сообщение в текущий ход сейчас",
+  "Steer_MoveToQueue": "Переместить в очередь",
   "Chat_QueuedTitle": "В очереди",
   "Chat_QueuedSubtitle": "Отправится после завершения этого ответа",
   "Chat_QueuedEdit": "Изменить",

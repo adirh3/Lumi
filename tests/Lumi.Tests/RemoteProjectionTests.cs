@@ -420,6 +420,22 @@ public sealed class RemoteProjectionTests
         var projected = Assert.Single(Assert.Single(transcript.Turns).Items);
         Assert.Equal(state.ToString(), projected.SteerState);
         Assert.Equal(new ChatMessageViewModel(user).CanSendNow, projected.CanSendNow);
+        Assert.Equal(projected.CanSendNow, projected.CanWithdraw);
+        Assert.Equal(projected.CanSendNow, projected.CanEditSteer);
+    }
+
+    [Fact]
+    public void Transcript_OffersNoEditForAPendingSteerThePhoneCannotTakeBackWhole()
+    {
+        var chat = new Chat { Id = Guid.NewGuid(), Title = "Steer" };
+        var user = Message("user", "this one instead");
+        user.SteerDelivery = MessageSteerState.Steering;
+        user.ReplyTo = new MessageReply { MessageId = Guid.NewGuid(), Quote = "second tip", IsSelection = true };
+
+        var projected = Assert.Single(Assert.Single(Build(chat, [user]).Turns).Items);
+
+        Assert.True(projected.CanWithdraw);
+        Assert.False(projected.CanEditSteer);
     }
 
     [Fact]

@@ -1621,6 +1621,7 @@
   "Steer_Failed": "Nicht zugestellt",
   "Steer_SendNow": "Jetzt senden",
   "Steer_SendNowTooltip": "Diese Nachricht jetzt an die laufende Antwort übergeben",
+  "Steer_MoveToQueue": "In die Warteschlange verschieben",
   "Chat_QueuedTitle": "In Warteschlange",
   "Chat_QueuedSubtitle": "Wird gesendet, wenn diese Antwort fertig ist",
   "Chat_QueuedEdit": "Bearbeiten",
