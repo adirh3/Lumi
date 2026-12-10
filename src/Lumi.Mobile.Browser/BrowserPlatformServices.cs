@@ -693,6 +693,12 @@ internal static partial class BrowserInterop
     [return: JSMarshalAs<JSType.Promise<JSType.String>>]
     internal static partial Task<string> ShareFile(string url, string fileName);
 
+    [JSImport("canTakePhoto", "./browserHost.js")]
+    internal static partial bool CanTakePhoto();
+
+    [JSImport("setPickWithCamera", "./browserHost.js")]
+    internal static partial void SetPickWithCamera(bool value);
+
     [JSImport("showTextSelection", "./browserHost.js")]
     internal static partial void ShowTextSelection(string text);
 

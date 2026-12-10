@@ -32,7 +32,7 @@ public static class Program
 #endif
         // An isolated data dir keeps simulator runs from clobbering a real phone pairing on this box.
         if (args.Contains("--isolated") || args.Contains("--popup-preview") || args.Contains("--design-preview")
-            || args.Contains("--install-preview"))
+            || args.Contains("--install-preview") || args.Contains("--share-preview"))
         {
             var dir = Path.Combine(Path.GetTempPath(), "Lumi-mobile-sim", Guid.NewGuid().ToString("n"));
             Directory.CreateDirectory(dir);
@@ -48,7 +48,8 @@ public static class Program
         {
             var settingsStore = new MobileSettingsStore();
             var settings = settingsStore.Load();
-            if (args.Contains("--install-preview") && ReadOption(args, "--language") is { } previewLanguage)
+            if ((args.Contains("--install-preview") || args.Contains("--share-preview"))
+                && ReadOption(args, "--language") is { } previewLanguage)
             {
                 settings.Language = previewLanguage;
                 settingsStore.Save(settings);
@@ -60,7 +61,8 @@ public static class Program
 #if DEBUG
         var interactiveProfile = ReadOption(args, "--interactive-controls");
         var popupPreview = args.Contains("--popup-preview");
-        var designPreview = args.Contains("--design-preview");
+        var sharePreview = args.Contains("--share-preview");
+        var designPreview = args.Contains("--design-preview") || sharePreview;
         var designFile = ReadOption(args, "--open-file");
         var modelSwitchPreview = args.Contains("--model-switch-preview");
         var installPreview = ReadOption(args, "--install-preview");
@@ -94,7 +96,12 @@ public static class Program
             if (popupPreview)
                 window.Opened += (_, _) => window.OpenPopupPreview();
             if (designPreview)
-                window.Opened += (_, _) => window.OpenDesignPreview(designFile, modelSwitchPreview);
+                window.Opened += (_, _) =>
+                {
+                    window.OpenDesignPreview(designFile, modelSwitchPreview);
+                    if (sharePreview && window.DataContext is MobileShellViewModel shell)
+                        shell.ReceiveShare(new MobileShareRequest("Please help me with this shared text.", []));
+                };
             if (installPreview is not null)
                 window.Opened += (_, _) =>
                 {

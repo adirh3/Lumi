@@ -419,6 +419,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public event Action? AttachmentPickRequested;
 
+    /// <summary>
+    /// The phone can take a photo for the next message: the Android app on a phone with a camera, or the web
+    /// app in a mobile browser.
+    /// </summary>
+    public bool CanTakePhoto => Services.MobilePlatformServices.PhotoCapture.IsAvailable;
+
+    /// <summary>
+    /// Asks the view to take a photo and attach it, as <see cref="AttachmentPickRequested"/> asks it to
+    /// pick files: the view reads the photo and calls back into <see cref="AttachFileAsync"/>.
+    /// </summary>
+    public event Action? PhotoCaptureRequested;
+
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SearchFilesAsync(string? rawQuery)
     {
@@ -514,16 +526,24 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>
     /// Uploads a picked file and stages it for the next message.
     ///
-    /// <para>Never throws. The only caller is an <c>async void</c> event handler, and the upload
+    /// <para>Never throws. Its callers are <c>async void</c> event handlers, and the upload
     /// crosses the network — a dropped Wi-Fi association mid-send would otherwise escape as an
     /// unhandled exception and kill the process rather than showing a message.</para>
     /// </summary>
-    public async Task AttachFileAsync(string fileName, ReadOnlyMemory<byte> content)
+    public Task AttachFileAsync(string fileName, ReadOnlyMemory<byte> content) =>
+        AttachFileAsync(fileName, content, Volatile.Read(ref _hostGeneration), CurrentSurface);
+
+    private async Task AttachFileAsync(
+        string fileName,
+        ReadOnlyMemory<byte> content,
+        long hostGeneration,
+        ChatSurfaceIdentity surface)
     {
-        var hostGeneration = Volatile.Read(ref _hostGeneration);
-        var surface = CurrentSurface;
+        _attachmentUploads.Add((hostGeneration, surface));
         _uploadsInFlight++;
-        IsUploading = true;
+        // Progress shows on the draft on screen; a taken photo can be bound for one that is not.
+        if (IsCurrentSurface(surface))
+            IsUploading = true;
         try
         {
             var result = await _sink.UploadAsync(fileName, content);
@@ -552,12 +572,44 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         finally
         {
+            _attachmentUploads.Remove((hostGeneration, surface));
             if (IsCurrentHost(hostGeneration) && IsCurrentSurface(surface))
-                IsUploading = false;
+                IsUploading = HasAttachmentUpload;
             _uploadsInFlight--;
             OnPropertyChanged(nameof(HasUnsentWork));
         }
     }
+
+    /// <summary>The draft and PC on screen when Take photo was tapped, until the photo is staged or dropped.</summary>
+    private PhotoDestination? _photoDestination;
+
+    /// <summary>
+    /// Take photo was tapped: the photo belongs to the draft and PC on screen now, even if another chat is
+    /// opened while it is taken, and that draft's Send waits for it until <see cref="EndPhotoCapture"/>.
+    /// </summary>
+    internal void BeginPhotoCapture()
+    {
+        _photoDestination = new PhotoDestination(Volatile.Read(ref _hostGeneration), CurrentSurface);
+        NotifySendCommandsCanExecuteChanged();
+    }
+
+    /// <summary>Uploads the taken photo to the draft it was taken for, or drops it once another PC is paired.</summary>
+    internal Task AttachPhotoAsync(string fileName, ReadOnlyMemory<byte> content) =>
+        _photoDestination is { } destination && IsCurrentHost(destination.HostGeneration)
+            ? AttachFileAsync(fileName, content, destination.HostGeneration, destination.Surface)
+            : Task.CompletedTask;
+
+    /// <summary>The photo is staged, or the capture ended without one: its draft can send again.</summary>
+    internal void EndPhotoCapture()
+    {
+        _photoDestination = null;
+        NotifySendCommandsCanExecuteChanged();
+    }
+
+    private bool IsTakingPhotoForCurrentDraft =>
+        _photoDestination is { } destination
+        && IsCurrentHost(destination.HostGeneration)
+        && IsCurrentSurface(destination.Surface);
 
     [RelayCommand]
     private void RemoveAttachment(PendingAttachment? attachment)
@@ -2360,7 +2412,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             SupportsQueuedSends = false;
             QueuedMessages.Clear();
             SyncQueuedMessages(null);
-            IsUploading = false;
+            IsUploading = HasAttachmentUpload;
             _revision = -1;
             _transcriptVersion = null;
             _pendingEchoBaselineRevision = null;
@@ -3628,6 +3680,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         !IsLoading
         && IsLatestWindow
         && !IsUploading
+        && !IsTakingPhotoForCurrentDraft
         && !HasPendingSend
         && HasSendDraft;
 
@@ -4611,6 +4664,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         public bool IsBlank => ChatId == Guid.Empty;
     }
+
+    private readonly record struct PhotoDestination(long HostGeneration, ChatSurfaceIdentity Surface);
 
     private sealed record DraftState(
         string PromptText,

@@ -539,6 +539,41 @@ test('canceling the native file picker resolves its wait and allows another sele
     assert.equal(removed.length, 3);
 });
 
+test('Take photo asks the picker its input for the camera, and only for that pick', async () => {
+    const app = viewportHost();
+    const inputs = [];
+    const storage = {
+        StorageProvider: {
+            openFileDialog() {
+                const input = eventTarget({ tagName: 'INPUT', type: 'file', files: [], accept: '', attributes: new Map() });
+                input.setAttribute = (name, value) => input.attributes.set(name, value);
+                input.remove = () => {};
+                inputs.push(input);
+                return new Promise(resolve => {
+                    input.addEventListener('change', () => resolve({ files: input.files }));
+                    app.document.dispatch('click', { target: input });
+                });
+            }
+        }
+    };
+    app.context.configureFilePickerCancellation(storage);
+
+    app.context.setPickWithCamera(true);
+    const photo = storage.StorageProvider.openFileDialog();
+    assert.equal(inputs[0].accept, 'image/*');
+    assert.equal(inputs[0].attributes.get('capture'), 'environment', 'a mobile browser opens its rear camera');
+    inputs[0].files = [{ name: 'image.jpg' }];
+    inputs[0].dispatch('change');
+    assert.deepEqual((await photo).files, [{ name: 'image.jpg' }]);
+    app.context.setPickWithCamera(false);
+
+    const picked = storage.StorageProvider.openFileDialog();
+    assert.equal(inputs[1].accept, '');
+    assert.equal(inputs[1].attributes.has('capture'), false, 'Files and photos keeps the file chooser');
+    inputs[1].dispatch('cancel');
+    assert.deepEqual((await picked).files, []);
+});
+
 test('native picker errors still reach the caller without retaining its input or listeners', async () => {
     const app = viewportHost();
     let removed = false;
