@@ -1063,6 +1063,14 @@ restart. If a reply is interrupted and can be resumed, the queue stays above the
 a running reply sends the next queued message without resuming that reply. If a failed reply
 cannot be resumed, the queued messages enter the transcript marked **Not delivered**.
 
+A steered message shows **Steering…** until Lumi reads it at its next step. Until then, the icons
+beside it take it back without stopping the reply: **Edit** (pencil) puts it back in the composer,
+**Move to queue** sends it after the reply instead, and **Cancel** (×) drops it. **Edit** takes the
+message out of the reply first, so Lumi never reads it while you're changing it. In the rare moment
+the message has just started Lumi's next step, taking it back stops that step, as **Stop** does; if
+Lumi had already read it, it stays. **Send now** stops the reply and sends the message as a fresh
+turn. Once Lumi has read the message, these actions go away.
+
 ### Sub-chats
 
 A sub-chat is a side conversation that belongs to another chat: a focused subtask, a question that
@@ -1302,8 +1310,14 @@ shows. If the PC turns down a queued message
 with its files. **Stop & send** interrupts the current work and sends the draft as a fresh turn.
 **Stop session** stops the work and keeps the draft; with no draft, the square in the composer
 does the same. If a steered message is still waiting to take effect, **Send now** beside it
-interrupts the current turn and sends that same message as a fresh turn. **Send now**, queuing and
-the queue controls require an updated Lumi desktop; older PCs keep the send actions they support.
+interrupts the current turn and sends that same message as a fresh turn, and while the chat is open
+on the PC, **Edit**, **Move to queue** and **Cancel** take it back without stopping the reply, as on
+the PC. **Edit** has the PC take it back and hand it to the phone's composer in one step (with the
+same limits as editing a queued message), so it's never steered or sent while you change it; if the
+answer is lost, the phone asks again as soon as it hears from the PC, even after signing in again in
+the web app. **Send now**, taking back a
+steered message, queuing and the queue controls require an updated Lumi desktop; older PCs keep the
+send actions they support.
 
 After a reply, Lumi's suggested replies from your PC sit as a row of pills on the composer; swipe
 sideways for more. On a tablet, an unfolded phone or a wide browser window, the pills widen to show

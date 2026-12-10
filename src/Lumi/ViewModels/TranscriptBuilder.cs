@@ -27,6 +27,7 @@ public partial class TranscriptBuilder
     private readonly Func<string, SkillReference?>? _resolveSkill;
     private readonly Func<string?> _getSelectedModel;
     private readonly Func<ChatMessageViewModel, Task>? _sendSteeredNowAsync;
+    private readonly Func<ChatMessageViewModel, PendingSteerAction, Task>? _withdrawPendingSteerAsync;
     private readonly Action<SubagentToolCallItem>? _openSubagentRunAction;
     private readonly Action? _subagentRunsChanged;
     private readonly Func<string, string>? _resolveFilePath;
@@ -192,9 +193,11 @@ public partial class TranscriptBuilder
         Func<ChatMessage, EmbeddedAppItem?>? appItemFor = null,
         Action<string>? openJobAction = null,
         Action<string>? openFilePreviewAction = null,
-        CompanionBubbleActions? companionActions = null)
+        CompanionBubbleActions? companionActions = null,
+        Func<ChatMessageViewModel, PendingSteerAction, Task>? withdrawPendingSteerAsync = null)
     {
         _companionActions = companionActions;
+        _withdrawPendingSteerAsync = withdrawPendingSteerAsync;
         _dataStore = dataStore;
         _showDiffAction = showDiffAction;
         _submitQuestionAnswerAction = submitQuestionAnswerAction;
@@ -1915,7 +1918,8 @@ public partial class TranscriptBuilder
                 _openSkillAction,
                 _sendSteeredNowAsync,
                 _openReplySourceAction,
-                _openChatAction) { OpenBrowserComment = OpenBrowserComment };
+                _openChatAction,
+                _withdrawPendingSteerAsync) { OpenBrowserComment = OpenBrowserComment };
             if (!IsRebuildingTranscript && _dataStore.Data.Settings.ShowAnimations)
                 userItem.RequestEntranceAnimation();
             AppendToCurrentTurn(userItem, TurnStableIdFor($"message:{msgVm.Message.Id}"));

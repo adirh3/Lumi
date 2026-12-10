@@ -452,6 +452,90 @@ public sealed class BrowserSameOriginTests
         }
     }
 
+    [Fact]
+    public async Task ASteerEditWhoseAnswerWasLostStillBringsTheMessageThroughTheSignInReload()
+    {
+        const string origin = "https://private-47654.uks1.devtunnels.ms";
+        var previousHost = MobilePlatformServices.HostEnvironment;
+        var host = new RecoverableWebHost(origin);
+        MobilePlatformServices.HostEnvironment = host;
+        try
+        {
+            var store = new ResumablePairedStore(new MobileConnectionSettings
+            {
+                DeviceId = "test-device", DeviceName = "Web fixture",
+                BaseUrl = origin, Token = "test-pairing-token", HostName = "Fixture PC"
+            });
+            var chatId = Guid.NewGuid();
+            var pc = new TunnelPcThatLosesTheSteerEditAnswer(chatId, "use tea");
+            await using (var client = new LumiRemoteClient("test-device", "Web fixture",
+                             new BrowserSameOriginHandler(new Uri(origin), pc),
+                             requestDeadline: TimeSpan.FromSeconds(1), uploadDeadline: TimeSpan.FromSeconds(1)))
+            {
+                await using var shell = new MobileShellViewModel(client, store: store, post: action => action());
+                client.MarkProtocolCompatibleForTests();
+                shell.ShowStartupSurface();
+                shell.Chat.Reset(chatId, "Steer");
+                shell.Chat.ApplyTranscript(new RemoteTranscript
+                {
+                    ChatId = chatId,
+                    Revision = 1,
+                    TotalRawMessageCount = 1,
+                    Status = new RemoteChatStatus { ChatId = chatId, IsBusy = true },
+                    Turns = [new()
+                    {
+                        Id = "steer-turn",
+                        Items = [new()
+                        {
+                            Id = pc.MessageId,
+                            Kind = RemoteProtocol.ItemKinds.User,
+                            Text = "use tea",
+                            SteerState = "Steering",
+                            CanSendNow = true,
+                            CanWithdraw = true,
+                            CanEditSteer = true
+                        }]
+                    }]
+                });
+                shell.Chat.PromptText = "typed meanwhile";
+
+                // The PC takes the message out, but its answer is lost, and asking again meets the tunnel's sign-in.
+                await shell.Chat.EditSteeredMessageCommand.ExecuteAsync(
+                    Assert.Single(Assert.Single(shell.Chat.Turns).Items.OfType<UserTurnItemViewModel>()));
+
+                Assert.False(pc.IsSteering);
+                Assert.True(shell.IsGatewaySignInRequired);
+                Assert.Equal("typed meanwhile", shell.Chat.PromptText);
+                shell.SignInToGatewayCommand.Execute(null);
+                Assert.Equal(1, host.SignIns);
+            }
+
+            // Signing in opens the web app afresh from what this phone saved, and the PC no longer lists the message.
+            pc.SignIn();
+            await using var signedIn = new LumiRemoteClient("test-device", "Web fixture",
+                new BrowserSameOriginHandler(new Uri(origin), pc));
+            await using var reloaded = new MobileShellViewModel(signedIn, store: store, post: action => action());
+            signedIn.MarkProtocolCompatibleForTests();
+            reloaded.ShowStartupSurface();
+            Assert.Equal("typed meanwhile", reloaded.Chat.PromptText);
+
+            // Hearing from the PC asks the same question again, which the PC had already answered with the message.
+            reloaded.Chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+            for (var wait = 0; wait < 200 && reloaded.Chat.PromptText == "typed meanwhile"; wait++)
+                await Task.Delay(25);
+
+            Assert.Equal("use tea\n\ntyped meanwhile", reloaded.Chat.PromptText);
+            Assert.Equal(2, pc.EditRequestIds.Count);
+            Assert.Single(pc.EditRequestIds.Distinct());
+            Assert.Null(reloaded.Chat.ErrorText);
+            Assert.Null(reloaded.Chat.CaptureSteerEdits());
+        }
+        finally
+        {
+            MobilePlatformServices.HostEnvironment = previousHost;
+        }
+    }
+
     /// <summary>Keeps the screen and draft the way the web app does, as JSON in the browser's storage.</summary>
     private sealed class ResumablePairedStore(MobileConnectionSettings settings) : IMobileSettingsStore, IMobileResumeStore
     {
@@ -620,6 +704,67 @@ public sealed class BrowserSameOriginTests
                 }
             }
 
+            result.RequestId = command.RequestId;
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(result, RemoteJsonContext.Default.RemoteCommandResult),
+                    Encoding.UTF8, "application/json")
+            };
+            response.Headers.Add(RemoteProtocol.ServerResponseHeader, RemoteProtocol.ServerResponseValue);
+            return response;
+        }
+    }
+
+    /// <summary>
+    /// A PC behind a tunnel that takes a steered message back for the phone's Edit, then asks to sign in again
+    /// before its answer arrives. Asked again with the same request id, it gives the answer it kept.
+    /// </summary>
+    private sealed class TunnelPcThatLosesTheSteerEditAnswer(Guid chatId, string steerText) : HttpMessageHandler
+    {
+        private readonly Dictionary<string, RemoteCommandResult> _answers = [];
+        private bool _asksToSignIn;
+
+        public string MessageId { get; } = Guid.NewGuid().ToString("N");
+        public bool IsSteering { get; private set; } = true;
+        public List<string> EditRequestIds { get; } = [];
+
+        public void SignIn() => _asksToSignIn = false;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri?.AbsolutePath != RemoteProtocol.Routes.Command)
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (_asksToSignIn)
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Redirect)
+                {
+                    Content = new StringContent("", Encoding.UTF8, "text/html")
+                };
+                redirect.Headers.Location = new Uri("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
+                return redirect;
+            }
+
+            var json = await request.Content!.ReadAsStringAsync(cancellationToken);
+            var command = JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteCommand)!;
+            var requestId = command.RequestId ?? "";
+            if (command.Action != RemoteProtocol.Actions.EditSteeredMessage)
+                return Answer(new RemoteCommandResult { Ok = true, ChatId = chatId }, command);
+
+            EditRequestIds.Add(requestId);
+            if (!_answers.TryGetValue(requestId, out var result))
+            {
+                IsSteering = false;
+                _answers[requestId] = result = new RemoteCommandResult { Ok = true, ChatId = chatId, Text = steerText };
+                _asksToSignIn = true;
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            return Answer(result, command);
+        }
+
+        private static HttpResponseMessage Answer(RemoteCommandResult result, RemoteCommand command)
+        {
             result.RequestId = command.RequestId;
             var response = new HttpResponseMessage(HttpStatusCode.OK)
             {

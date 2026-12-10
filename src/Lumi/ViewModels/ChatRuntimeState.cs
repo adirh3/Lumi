@@ -229,6 +229,10 @@ internal sealed class ChatRuntimeState
     /// Unexpected SDK aborts must not be mistaken for this state.</summary>
     public bool ManualStopRequested { get; set; }
 
+    /// <summary>Steers the user is taking back whose answer hasn't arrived. Taking back a steer that already
+    /// started a turn interrupts that turn, so an abort meanwhile is the user's. Guarded by the state's lock.</summary>
+    public int SteerWithdrawalsInFlight { get; set; }
+
     /// <summary>Copilot reported the session idle after the last stop's abort, so a turn it starts now is its
     /// own (to report a command it kept running, say), not the stopped one.</summary>
     public bool StoppedTurnIdle { get; set; }

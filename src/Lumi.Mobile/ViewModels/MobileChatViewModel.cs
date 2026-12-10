@@ -54,6 +54,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private long _transcriptStatusCount;
     private long _copilotUsageVersion;
     private readonly Dictionary<Guid, string> _pendingStopRequestIds = [];
+    // Steer Edits whose answer may not have arrived, by chat and message.
+    private readonly Dictionary<(Guid ChatId, string MessageId), SteerEdit> _steerEdits = [];
     private readonly Dictionary<ChatSurfaceIdentity, DraftState> _drafts = [];
     private readonly Dictionary<ChatSurfaceIdentity, ChatSurfaceIdentity> _surfaceMappings = [];
     private CancellationTokenSource? _fileSuggestionCts;
@@ -401,6 +403,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingConfiguration
         || HasPendingReplay
         || HasUnfinishedQueuedEdits
+        || _steerEdits.Count > 0
         || Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>()
             .Any(question => question.HasAnswerDraft && question.IsPending)
         || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasUnsentWork);
@@ -2570,6 +2573,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         ResetVoiceForHost();
         Interlocked.Increment(ref _hostGeneration);
         _pendingStopRequestIds.Clear();
+        _steerEdits.Clear();
         _runOptionsSendsInFlight.Clear();
         _queuedActionRequests.Clear();
         _drafts.Clear();
@@ -3223,6 +3227,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             .Take(3)
             .ToList());
         OnPropertyChanged(nameof(Starters));
+        RetrySteerEdits();
     }
 
     private void ApplyWorkingState(bool isBusy, bool isStreaming)
@@ -4688,35 +4693,180 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [RelayCommand]
     private async Task SendSteeredNowAsync(UserTurnItemViewModel? item)
     {
-        if (item is not { CanSendNow: true } || !Guid.TryParse(item.Id, out _)
-            || ChatId == Guid.Empty || !Turns.Any(turn => turn.Items.Contains(item)))
+        if (item is { CanSendNow: true } && await SendSteerActionAsync(item, RemoteProtocol.Actions.SendSteeredNow))
+            item.CanSendNow = false;
+    }
+
+    [RelayCommand]
+    private Task QueueSteeredMessageAsync(UserTurnItemViewModel? item) =>
+        WithdrawSteeredMessageAsync(item, RemoteProtocol.Actions.QueueSteeredMessage);
+
+    [RelayCommand]
+    private Task CancelSteeredMessageAsync(UserTurnItemViewModel? item) =>
+        WithdrawSteeredMessageAsync(item, RemoteProtocol.Actions.RemoveSteeredMessage);
+
+    /// <summary>
+    /// Has the PC take the message out of the running reply and hand it over whole in one step, so it is never left
+    /// where it could be sent, then puts it in the composer.
+    /// </summary>
+    [RelayCommand]
+    private async Task EditSteeredMessageAsync(UserTurnItemViewModel? item)
+    {
+        if (item is not { CanEditSteer: true } || !IsShownSteer(item))
             return;
+
+        var key = (ChatId, item.Id);
+        if (!_steerEdits.TryGetValue(key, out var edit) || !CanStillAnswer(edit))
+        {
+            _steerEdits[key] = edit = new SteerEdit(CurrentSurface, item.Id, Guid.NewGuid().ToString("N"), _now());
+            OnPropertyChanged(nameof(HasUnsentWork));
+        }
+
+        if (await AskForSteerEditAsync(edit))
+            item.CanSendNow = item.CanWithdraw = item.CanEditSteer = false;
+    }
+
+    /// <summary>
+    /// Asks the PC for a steer Edit, and puts the message in its chat's composer once the PC hands it over. Once a
+    /// request may have reached the PC, only the PC's answer settles it, since the PC may have taken the message out
+    /// already and only that answer carries it: tapping Edit again, or the PC's next status, asks again under the
+    /// same id, which gets that answer, and the web app keeps the request across a reload.
+    /// </summary>
+    private async Task<bool> AskForSteerEditAsync(SteerEdit edit)
+    {
+        if (edit.IsAsking)
+            return false;
+
+        edit.IsAsking = true;
+        var activation = _surfaceActivationGeneration;
+        var result = await SendSteerCommandAsync(
+            edit.Surface, edit.MessageId, RemoteProtocol.Actions.EditSteeredMessage, edit.RequestId);
+        edit.IsAsking = false;
+        if (result is null)
+            return false;
+
+        edit.MayHaveReachedPc |= IsAmbiguousFailure(result);
+        // The PC's answers name the chat; a failure that never left the phone (a tunnel asking to sign in) doesn't.
+        if ((result.Ok || result.ChatId == edit.Surface.ChatId || !edit.MayHaveReachedPc)
+            && _steerEdits.Remove((edit.Surface.ChatId, edit.MessageId)))
+            OnPropertyChanged(nameof(HasUnsentWork));
+        if (IsCurrentSurfaceActivation(edit.Surface, activation))
+            ErrorText = result.Ok ? null : result.Error ?? Strings.Get("MessageEditFailed");
+        if (result is not { Ok: true, Text: { } text })
+            return false;
+
+        ReturnQueuedMessageToComposer(edit.Surface, text);
+        return true;
+    }
+
+    /// <summary>
+    /// The PC answered again: a steer Edit whose answer may have been lost asks once more, while the PC still keeps
+    /// that answer.
+    /// </summary>
+    private void RetrySteerEdits()
+    {
+        foreach (var edit in _steerEdits.Values.ToList())
+        {
+            if (CanStillAnswer(edit))
+                _ = AskForSteerEditAsync(edit);
+            else if (_steerEdits.Remove((edit.Surface.ChatId, edit.MessageId)))
+                OnPropertyChanged(nameof(HasUnsentWork));
+        }
+    }
+
+    // The PC keeps a command's answer for ten minutes; asking later can't bring the message back.
+    private bool CanStillAnswer(SteerEdit edit) => _now() - edit.AskedAt < PendingRetryReplayWindow;
+
+    /// <summary>The steer Edits whose answer hasn't arrived, for the web app to keep across a reload. Null when none.</summary>
+    internal IReadOnlyList<Services.MobileResumeSteerEdit>? CaptureSteerEdits() => _steerEdits.Count == 0
+        ? null
+        : [.. _steerEdits.Values.Select(edit =>
+            new Services.MobileResumeSteerEdit(edit.Surface.ChatId, edit.MessageId, edit.RequestId, edit.AskedAt))];
+
+    /// <summary>
+    /// Brings back the steer Edits a reload interrupted. Any of them may have reached the PC, so the PC's next status
+    /// asks for their answers again.
+    /// </summary>
+    internal void RestoreSteerEdits(IReadOnlyList<Services.MobileResumeSteerEdit>? edits)
+    {
+        foreach (var saved in edits ?? [])
+        {
+            var edit = new SteerEdit(new ChatSurfaceIdentity(saved.ChatId, 0), saved.MessageId, saved.RequestId, saved.AskedAt)
+            {
+                MayHaveReachedPc = true
+            };
+            if (saved.ChatId != Guid.Empty && saved.MessageId.Length > 0 && saved.RequestId.Length > 0 && CanStillAnswer(edit))
+                _steerEdits.TryAdd((saved.ChatId, saved.MessageId), edit);
+        }
+
+        OnPropertyChanged(nameof(HasUnsentWork));
+    }
+
+    /// <summary>A steer Edit, asked under one request id until the PC's answer arrives.</summary>
+    private sealed class SteerEdit(ChatSurfaceIdentity surface, string messageId, string requestId, DateTimeOffset askedAt)
+    {
+        public ChatSurfaceIdentity Surface { get; } = surface;
+        public string MessageId { get; } = messageId;
+        public string RequestId { get; } = requestId;
+        public DateTimeOffset AskedAt { get; } = askedAt;
+
+        /// <summary>An answer may have been lost, so the PC may have taken the message out already.</summary>
+        public bool MayHaveReachedPc { get; set; }
+
+        public bool IsAsking { get; set; }
+    }
+
+    private async Task<bool> WithdrawSteeredMessageAsync(UserTurnItemViewModel? item, string action)
+    {
+        if (item is not { CanWithdraw: true } || !await SendSteerActionAsync(item, action))
+            return false;
+
+        item.CanSendNow = item.CanWithdraw = item.CanEditSteer = false;
+        return true;
+    }
+
+    /// <summary>Asks the PC to act on a message still on its way into the running reply. True once it has.</summary>
+    private async Task<bool> SendSteerActionAsync(UserTurnItemViewModel item, string action)
+    {
+        if (!IsShownSteer(item))
+            return false;
 
         var surface = CurrentSurface;
         var activation = _surfaceActivationGeneration;
-        var host = Volatile.Read(ref _hostGeneration);
-        var command = new RemoteCommand(RemoteProtocol.Actions.SendSteeredNow)
-        {
-            RequestId = Guid.NewGuid().ToString("N")
-        }.With("chatId", surface.ChatId.ToString()).With("messageId", item.Id);
+        if (await SendSteerCommandAsync(surface, item.Id, action) is not { } result
+            || !IsCurrentSurfaceActivation(surface, activation))
+            return false;
 
+        ErrorText = result.Ok ? null : result.Error ?? Strings.Get("SendMessageFailed");
+        return result.Ok;
+    }
+
+    private bool IsShownSteer(UserTurnItemViewModel item) =>
+        Guid.TryParse(item.Id, out _) && ChatId != Guid.Empty && Turns.Any(turn => turn.Items.Contains(item));
+
+    /// <summary>
+    /// Sends one action on a message still on its way into the running reply and returns the PC's answer, or null
+    /// once the phone is connected to another PC.
+    /// </summary>
+    private async Task<RemoteCommandResult?> SendSteerCommandAsync(
+        ChatSurfaceIdentity surface, string messageId, string action, string? requestId = null)
+    {
+        var host = Volatile.Read(ref _hostGeneration);
         RemoteCommandResult result;
         try
         {
-            result = await _sink.SendCommandAsync(command);
+            result = await _sink.SendCommandAsync(new RemoteCommand(action)
+            {
+                RequestId = requestId ?? Guid.NewGuid().ToString("N")
+            }.With("chatId", surface.ChatId.ToString()).With("messageId", messageId));
         }
         catch (Exception ex)
         {
-            Trace.TraceWarning($"[Mobile] Send now failed: {ex}");
-            result = new RemoteCommandResult { Error = Strings.Get("SendMessageFailed") };
+            Trace.TraceWarning($"[Mobile] {action} failed: {ex}");
+            result = new RemoteCommandResult { Error = Strings.Get("SendMessageFailed"), IsOutcomeUnknown = true };
         }
 
-        if (!IsCurrentHost(host) || !IsCurrentSurfaceActivation(surface, activation))
-            return;
-
-        ErrorText = result.Ok ? null : result.Error ?? Strings.Get("SendMessageFailed");
-        if (result.Ok)
-            item.CanSendNow = false;
+        return IsCurrentHost(host) ? result : null;
     }
 
     [RelayCommand]
