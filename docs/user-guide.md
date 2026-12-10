@@ -1746,8 +1746,10 @@ only when a private tunnel actually needs attention.
 
 With **Tailscale → Web app**, scan the QR code or copy the link and pair right
 away. The default HTTP link travels inside Tailscale's encrypted connection;
-both devices need Tailscale. If Lumi finds a private HTTPS route already serving
-it, it uses that instead. Otherwise, the optional HTTPS section explains how to
+both devices need Tailscale. If Tailscale isn't ready when Lumi starts, Lumi
+retries detection in the background without changing existing pairings.
+If Lumi finds a private HTTPS route already serving it, it uses that instead.
+Otherwise, the optional HTTPS section explains how to
 enable browser caching and push notifications. If needed, a tailnet admin enables
 **HTTPS Certificates** once in Tailscale DNS settings before you choose **Use HTTPS**.
 Lumi then runs a private Serve session on a separate port, without changing your
