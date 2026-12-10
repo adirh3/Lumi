@@ -35,6 +35,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     [InlineData(360, false)]
     [InlineData(360, true)]
     [InlineData(884, false)]
+    [InlineData(1100, false)]
     public Task FollowUpsArePillsATapSendsAndAHoldOpensForEditing(double width, bool native) =>
         RunUiAsync(width, async (shell, view, window) =>
         {
@@ -86,7 +87,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 var frost = Assert.Single(button.GetVisualDescendants().OfType<StrataBackdropBlur>());
                 Assert.Contains("floating-frost", frost.Classes);
                 Assert.Equal(pill.Bounds.Size, frost.Bounds.Size);
-                Assert.True(button.Bounds.Width <= 288);
+                // A phone up to 390 dp keeps the pills it always had.
+                if (row.Bounds.Width <= 390)
+                    Assert.True(button.Bounds.Width <= 288);
                 var label = button.GetVisualDescendants().OfType<TextBlock>().Single();
                 Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, label.TextWrapping);
                 Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, label.TextTrimming);
@@ -101,6 +104,13 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(row.Extent.Width > row.Viewport.Width);
                 Assert.Equal(view.Bounds.Width, row.TranslatePoint(new Point(row.Bounds.Width, 0), view)!.Value.X, precision: 1);
             }
+            // A wider row grows the pills, never so far that the next one's arrow leaves the row: the long suggestion
+            // is trimmed on a phone and on half an unfolded Fold, and reads whole on a tablet.
+            var nextArrow = buttons[1].GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                .Single(path => path.Classes.Contains("follow-up-glyph"));
+            Assert.True(nextArrow.TranslatePoint(new Point(nextArrow.Bounds.Width, 0), row)!.Value.X <= row.Bounds.Width);
+            var firstLabel = buttons[0].GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Equal(width < 1100, firstLabel.TextLayout.TextLines.Any(line => line.HasCollapsed));
 
             // Holding one puts its words in the composer to finish first; nothing is sent.
             Assert.Null(shell.Chat.ErrorText);
@@ -145,6 +155,93 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal("Show me what changed", shell.Chat.PromptText);
             Assert.False(row.IsEffectivelyVisible);
         }, nativeFactory: native ? new FocusEditorFactory() : null);
+
+    // The row hides its scrollbar, so the next pill peeking in is the only sign that it goes on. Wide pills give way
+    // for it, never below a phone's 288 dp, whatever the order of short and long suggestions: in a 714 dp chat pane
+    // beside the list (1074) and on the Tablet landscape and Large tablet landscape presets (1112, 1280). A pill cut
+    // only by its rounded end still reads whole, so the one after it peeks in (1104). A row that fits, or already
+    // shows enough of the next pill, keeps every pill as wide as its words.
+    [Theory]
+    [InlineData(1074, "Show me what changed", "Compare the tablet layout with the phone layout side by side",
+                "Explain how the keyboard insets work when I switch between apps", true)]
+    [InlineData(1074, "Run the tests", "Explain how the keyboard insets work when I switch between apps",
+                "Compare the tablet layout with the phone layout side by side", true)]
+    [InlineData(1104, "Explain how the keyboard insets work when I switch between apps", "Show me what changed",
+                "Check the unfolded layout", true)]
+    [InlineData(1112, "Explain how the keyboard insets work when I switch between apps", "Show me what changed",
+                "Check the unfolded layout", true)]
+    [InlineData(1280, "Show me what changed", "Compare the tablet layout with the phone layout side by side",
+                "Explain how the keyboard insets work when I switch between apps", true)]
+    [InlineData(1280, "Run the tests", "Explain how the keyboard insets work when I switch between apps",
+                "Compare the tablet layout with the phone layout side by side", false)]
+    [InlineData(1074, "Show me what changed", "Run the tests", "Open the PR", false)]
+    public Task TheNextFollowUpPeeksInHoweverLongTheOnesBeforeIt(
+        double width, string first, string second, string third, bool givesWay) =>
+        RunUiAsync(width, async (shell, view, window) =>
+        {
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "suggestion-turn",
+                    Items = [new RemoteTranscriptItem
+                    {
+                        Id = "suggestion-answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "The change is ready."
+                    }]
+                }]
+            });
+            shell.Chat.ApplyStatus(new RemoteChatStatus
+            {
+                ChatId = shell.Chat.ChatId,
+                Suggestions = [first, second, third]
+            });
+            await Task.Delay(320);
+            Pump(window);
+
+            // What a pill at its cap leaves of the next one: the arrow, which ends 27 dp in, and the start of its words.
+            const double peek = 82;
+            // Words cut by no more than 3 dp, the space after the last letter and a sliver of it, still read whole.
+            const double sliver = 3;
+            // Past a pill's words, its rounded end: 15 dp of padding and its 1 dp rim. Past the last pill, the items'
+            // 12 dp margin. A row whose pills all read whole can still scroll by these and the sliver.
+            const double roundedEnd = 16, margin = 12;
+            var row = Required<ScrollViewer>(view, "FollowUpSuggestions");
+            Assert.True(row.IsEffectivelyVisible);
+            var buttons = Required<ItemsControl>(view, "FollowUpSuggestionItems")
+                .GetVisualDescendants().OfType<Button>().ToArray();
+            Assert.Equal(3, buttons.Length);
+            var labels = buttons.Select(button => button.GetVisualDescendants().OfType<TextBlock>().Single()).ToArray();
+            double Start(Control control) => control.TranslatePoint(default, row)!.Value.X;
+            double End(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), row)!.Value.X;
+
+            // The first suggestion whose words read cut at the row's end shows its arrow and the start of its words.
+            var next = Array.FindIndex(labels, label => End(label) > row.Bounds.Width + sliver);
+            if (next < 0)
+            {
+                var scroll = row.Extent.Width - row.Viewport.Width;
+                Assert.True(scroll <= sliver + roundedEnd + margin,
+                    $"The row scrolls {scroll} dp though every pill reads whole.");
+            }
+            else
+            {
+                Assert.True(row.Extent.Width > row.Viewport.Width);
+                var shown = row.Bounds.Width - Start(buttons[next]);
+                Assert.True(shown >= peek, $"Only {shown} dp of suggestion {next + 1} is in the row; it needs {peek}.");
+                var arrow = buttons[next].GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>()
+                    .Single(path => path.Classes.Contains("follow-up-glyph"));
+                Assert.True(End(arrow) <= row.Bounds.Width);
+            }
+
+            // Only a pill wider than a phone's gives way, and never below one: a short suggestion still reads whole.
+            var trimmed = labels.Select(label => label.TextLayout.TextLines.Any(line => line.HasCollapsed)).ToArray();
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                if (trimmed[i])
+                    Assert.True(buttons[i].Bounds.Width >= 288, $"Suggestion {i + 1} is {buttons[i].Bounds.Width} dp.");
+            }
+            Assert.Equal(givesWay, trimmed.Any(isTrimmed => isTrimmed));
+        });
 
     [Fact]
     public Task NavigationIsAQuietListWithTwoLineRowsAndPlacesInTheThumbZone() =>
