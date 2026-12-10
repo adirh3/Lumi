@@ -996,6 +996,8 @@
   "Chat_Pausing": "Pausando...",
   "Chat_PauseDescription": "Seu progresso está salvo. Retome quando quiser.",
   "Chat_PausingDescription": "Interrompendo a execução atual e parando o trabalho associado.",
+  "Chat_Resuming": "Retomando...",
+  "Chat_ResumingDescription": "Reconectando a sessão para retomar de onde a Lumi parou.",
   "Chat_PauseTooltip": "Interrompe esta execução e mantém o estado da conversa. Retomar continua desse estado; comandos interrompidos podem ser executados novamente.",
   "Chat_ResumeTooltip": "Continuar do estado salvo da conversa sem adicionar mensagem.",
   "Chat_PauseFailed": "Não foi possível pausar esta conversa: {0}",

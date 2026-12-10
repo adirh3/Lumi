@@ -121,6 +121,9 @@ internal sealed class ChatRuntimeState
     /// <summary>True while "Switch now" interrupts the running step to continue it on the picked model.</summary>
     public bool IsSwitchingModel { get; set; }
 
+    /// <summary>True while reconnecting or restoring a paused or interrupted chat before the resumed turn starts.</summary>
+    public bool IsResuming { get; set; }
+
     public int ActiveToolCount { get; set; }
 
     /// <summary>Number of sub-agents currently executing. The SDK completes the wrapping

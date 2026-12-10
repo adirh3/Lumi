@@ -996,6 +996,8 @@
   "Chat_Pausing": "Pausando...",
   "Chat_PauseDescription": "Tu progreso se conserva. Reanuda cuando quieras.",
   "Chat_PausingDescription": "Interrumpiendo la ejecución actual y deteniendo el trabajo asociado.",
+  "Chat_Resuming": "Reanudando...",
+  "Chat_ResumingDescription": "Reconectando la sesión para retomar desde donde se quedó Lumi.",
   "Chat_PauseTooltip": "Interrumpe esta ejecución y conserva el estado de la conversación. Reanudar continúa desde ese estado; los comandos interrumpidos pueden volver a intentarse.",
   "Chat_ResumeTooltip": "Continuar desde el estado guardado de la conversación sin añadir un mensaje.",
   "Chat_PauseFailed": "No se pudo pausar este chat: {0}",

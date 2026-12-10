@@ -996,6 +996,8 @@
   "Chat_Pausing": "Wird pausiert...",
   "Chat_PauseDescription": "Dein Fortschritt bleibt erhalten. Mach weiter, wenn du bereit bist.",
   "Chat_PausingDescription": "Der aktuelle Lauf und seine angehängten Arbeiten werden unterbrochen.",
+  "Chat_Resuming": "Wird fortgesetzt...",
+  "Chat_ResumingDescription": "Sitzung wird wiederverbunden, um dort weiterzumachen, wo Lumi aufgehört hat.",
   "Chat_PauseTooltip": "Diesen Lauf unterbrechen und den Gesprächszustand behalten. Fortsetzen macht dort weiter; unterbrochene Befehle können erneut versucht werden.",
   "Chat_ResumeTooltip": "Ohne zusätzliche Nachricht mit dem gespeicherten Gesprächszustand fortfahren.",
   "Chat_PauseFailed": "Dieser Chat konnte nicht pausiert werden: {0}",

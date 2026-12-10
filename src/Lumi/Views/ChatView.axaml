@@ -2795,6 +2795,14 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
+    <Style Selector="Border#ChatPauseStatusPanel sc|StrataLineIcon.resume-badge-glyph">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="StrokeThickness" Value="1.9" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
     <Style Selector="TextBlock#ChatPauseStatusTitle.pause-bar-title">
       <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -2846,6 +2854,32 @@
     </Style>
     <Style Selector="Border#ChatPauseStatusPanel.pause-bar:not(.motion-disabled) Button.pause-bar-resume:pointerover PathIcon.resume-glyph">
       <Setter Property="RenderTransform" Value="translateX(2px)" />
+    </Style>
+    <!-- Replaces Resume in place with the same pill height while reconnecting the session. -->
+    <Style Selector="Border#ChatPauseStatusPanel sc|StrataTypingIndicator#ResumeChatProgressIndicator">
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Surface"
+                  Height="30"
+                  CornerRadius="15"
+                  Padding="14,0"
+                  Background="{DynamicResource Brush.AccentSubtle}"
+                  VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="4"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+              <Border Name="PART_Dot1" Width="5" Height="5" CornerRadius="2.5"
+                      Background="{DynamicResource Brush.AccentDefault}" />
+              <Border Name="PART_Dot2" Width="5" Height="5" CornerRadius="2.5"
+                      Background="{DynamicResource Brush.AccentDefault}" />
+              <Border Name="PART_Dot3" Width="5" Height="5" CornerRadius="2.5"
+                      Background="{DynamicResource Brush.AccentDefault}" />
+            </StackPanel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
     </Style>
     <Style Selector="Border#ChatPauseProgressLine.pause-bar-line">
       <Setter Property="IsVisible" Value="False" />
@@ -6713,7 +6747,7 @@
       <Border x:Name="ChatPauseStatusPanel"
               TextOptions.TextRenderingMode="Antialias"
               Classes="pause-bar"
-              Classes.pending="{Binding IsPausePending}"
+              Classes.pending="{Binding IsContinuationPending}"
               Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
               IsVisible="{Binding ShowContinuationStatus}"
               AutomationProperties.Name="{Binding PauseStatusTitle}"
@@ -6722,7 +6756,14 @@
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" Margin="10,9,9,9">
             <Panel VerticalAlignment="Center">
               <Border Classes="pause-badge-disc">
-                <PathIcon Classes="pause-badge-glyph" Data="{StaticResource Chat.Icon.Pause}" />
+                <Panel>
+                  <PathIcon Classes="pause-badge-glyph"
+                            IsVisible="{Binding !IsResumePending}"
+                            Data="{StaticResource Chat.Icon.Pause}" />
+                  <sc:StrataLineIcon Classes="resume-badge-glyph"
+                                     IsVisible="{Binding IsResumePending}"
+                                     Data="{x:Static sc:StrataIcons.Retry}" />
+                </Panel>
               </Border>
               <Border Classes="pause-badge-rim" />
             </Panel>
@@ -6744,6 +6785,7 @@
                       Focusable="True" />
               <Button x:Name="ResumeChatButton"
                       Classes="accent pause-bar-action pause-bar-resume"
+                      IsVisible="{Binding !IsResumePending}"
                       Command="{Binding ResumeChatCommand}"
                       ToolTip.Tip="{loc:Str Chat_ResumeTooltip}"
                       ToolTip.Placement="Top"
@@ -6756,6 +6798,11 @@
                   <TextBlock Text="{loc:Str Chat_Resume}" />
                 </StackPanel>
               </Button>
+              <sc:StrataTypingIndicator x:Name="ResumeChatProgressIndicator"
+                                        IsVisible="{Binding IsResumePending}"
+                                        IsActive="{Binding AreAnimationsEnabled}"
+                                        Label=""
+                                        AutomationProperties.Name="{loc:Str Chat_Resuming}" />
             </StackPanel>
           </Grid>
           <Border x:Name="ChatPauseProgressLine" Classes="pause-bar-line" />

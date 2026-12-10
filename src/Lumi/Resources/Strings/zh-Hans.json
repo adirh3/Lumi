@@ -996,6 +996,8 @@
   "Chat_Pausing": "正在暂停...",
   "Chat_PauseDescription": "进度已保留。准备好后即可继续。",
   "Chat_PausingDescription": "正在中断当前运行并停止其附属工作。",
+  "Chat_Resuming": "正在继续...",
+  "Chat_ResumingDescription": "正在重新连接会话，以继续 Lumi 尚未完成的回复。",
   "Chat_PauseTooltip": "中断本次运行并保留对话状态。继续时会从该状态恢复；中断的命令可能会重试。",
   "Chat_ResumeTooltip": "从保存的对话状态继续，不添加消息。",
   "Chat_PauseFailed": "无法暂停此聊天：{0}",

@@ -996,6 +996,8 @@
   "Chat_Pausing": "일시 중지 중...",
   "Chat_PauseDescription": "진행 상황은 유지돼요. 준비되면 재개하세요.",
   "Chat_PausingDescription": "현재 실행과 연결된 작업을 중단하는 중이에요.",
+  "Chat_Resuming": "재개 중...",
+  "Chat_ResumingDescription": "Lumi가 멈춘 곳부터 이어서 진행하기 위해 세션에 다시 연결하는 중이에요.",
   "Chat_PauseTooltip": "실행을 중단하고 대화 상태를 유지해요. 재개하면 해당 상태에서 계속하며 중단된 명령을 다시 실행할 수 있어요.",
   "Chat_ResumeTooltip": "메시지 추가 없이 저장된 대화 상태에서 계속해요.",
   "Chat_PauseFailed": "채팅을 일시 중지하지 못했어요: {0}",

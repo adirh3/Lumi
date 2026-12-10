@@ -1911,6 +1911,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         if (IsBusy && !IsPaused)
             _transcriptBuilder.UpdateTypingIndicatorLabel(value);
+        if (IsResumePending)
+            OnPropertyChanged(nameof(PauseStatusDescription));
         OnPropertyChanged(nameof(HeaderActivityText));
     }
 

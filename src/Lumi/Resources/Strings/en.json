@@ -1008,6 +1008,8 @@
   "Chat_Pausing": "Pausing...",
   "Chat_PauseDescription": "Your progress is kept. Resume when you're ready.",
   "Chat_PausingDescription": "Interrupting the current run and stopping its attached work.",
+  "Chat_Resuming": "Resuming...",
+  "Chat_ResumingDescription": "Reconnecting the session to pick up where Lumi left off.",
   "Chat_PauseTooltip": "Interrupt this run and keep its conversation state. Resume continues from that state; interrupted commands may be retried.",
   "Chat_ResumeTooltip": "Continue from the saved conversation state without adding a message.",
   "Chat_PauseFailed": "Couldn't pause this chat: {0}",

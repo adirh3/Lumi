@@ -996,6 +996,8 @@
   "Chat_Pausing": "Suspension...",
   "Chat_PauseDescription": "Votre progression est conservée. Reprenez quand vous le souhaitez.",
   "Chat_PausingDescription": "Interruption de l’exécution et arrêt du travail associé.",
+  "Chat_Resuming": "Reprise...",
+  "Chat_ResumingDescription": "Reconnexion à la session pour reprendre là où Lumi s’est arrêté.",
   "Chat_PauseTooltip": "Interrompt cette exécution en conservant l’état de la conversation. La reprise repart de cet état ; les commandes interrompues peuvent être retentées.",
   "Chat_ResumeTooltip": "Continuer depuis l’état enregistré sans ajouter de message.",
   "Chat_PauseFailed": "Impossible de suspendre cette conversation : {0}",

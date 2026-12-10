@@ -996,6 +996,8 @@
   "Chat_Pausing": "一時停止中...",
   "Chat_PauseDescription": "進行状況は保存されています。準備ができたら再開できます。",
   "Chat_PausingDescription": "現在の実行と、それに付随する作業を停止しています。",
+  "Chat_Resuming": "再開中...",
+  "Chat_ResumingDescription": "Lumi が中断したところから続けるため、セッションに再接続しています。",
   "Chat_PauseTooltip": "この実行を中断し、会話の状態を保持します。再開時はその状態から続けます。中断したコマンドは再試行される場合があります。",
   "Chat_ResumeTooltip": "メッセージを追加せず、保存済みの会話の状態から続けます。",
   "Chat_PauseFailed": "チャットを一時停止できませんでした: {0}",
