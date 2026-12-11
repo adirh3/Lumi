@@ -76,7 +76,8 @@ public partial class BackgroundJobsViewModel
         string BrowserReadySelector,
         int BrowserTimeoutSeconds,
         string ChatEventTypes,
-        bool IsTemporary);
+        bool IsTemporary,
+        string NoChangeBehavior);
 
     /// <summary>What decides when a time job runs next.</summary>
     private readonly record struct ScheduleSnapshot(
@@ -103,7 +104,8 @@ public partial class BackgroundJobsViewModel
         EditBrowserReadySelector,
         EditBrowserTimeoutSeconds,
         CanonicalChatEvents(EditChatEventTypes),
-        EditIsTemporary);
+        EditIsTemporary,
+        BackgroundJobNoChangeBehaviors.Normalize(EditNoChangeBehavior));
 
     private ScheduleSnapshot CaptureSchedule() => new(
         EditTriggerTypeIndex,
@@ -195,6 +197,29 @@ public partial class BackgroundJobsViewModel
     partial void OnEditBrowserTimeoutSecondsChanged(int value) => UpdateDirtyState();
     partial void OnEditIsEnabledChanged(bool value) => OnScheduleFieldChanged();
     partial void OnEditIsTemporaryChanged(bool value) => UpdateDirtyState();
+
+    partial void OnEditNoChangeBehaviorChanged(string value)
+    {
+        OnPropertyChanged(nameof(IsReplyOnNoChange));
+        OnPropertyChanged(nameof(IsStatusLineOnNoChange));
+        OnPropertyChanged(nameof(IsSilentOnNoChange));
+        UpdateDirtyState();
+    }
+
+    /// <summary>Only time and chat-event jobs choose their delivery; a script decides itself when to wake its chat.</summary>
+    public bool CanChooseDelivery => IsTimeTrigger || IsChatEventTrigger;
+
+    public bool IsReplyOnNoChange => BackgroundJobNoChangeBehaviors.Normalize(EditNoChangeBehavior) == BackgroundJobNoChangeBehaviors.Reply;
+    public bool IsStatusLineOnNoChange => BackgroundJobNoChangeBehaviors.Normalize(EditNoChangeBehavior) == BackgroundJobNoChangeBehaviors.StatusLine;
+    public bool IsSilentOnNoChange => BackgroundJobNoChangeBehaviors.Normalize(EditNoChangeBehavior) == BackgroundJobNoChangeBehaviors.Silent;
+
+    /// <summary>Picks what a run that finds nothing new leaves in the chat: reply, status_line or silent.</summary>
+    [RelayCommand]
+    private void SetNoChangeBehavior(string? value)
+    {
+        if (BackgroundJobNoChangeBehaviors.TryNormalize(value, out var normalized))
+            EditNoChangeBehavior = normalized;
+    }
 
     partial void OnEditIntervalMinutesChanged(int value) => OnScheduleFieldChanged();
     partial void OnEditDailyTimeChanged(string value) => OnScheduleFieldChanged();

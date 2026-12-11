@@ -3,6 +3,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
+using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
 
@@ -15,6 +17,9 @@ public sealed partial class QueuedSendItem : ObservableObject
     {
         Message = message;
         Text = string.Join(' ', message.Content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        // A message sent with comments alone shows what it carries.
+        if (Text.Length == 0 && message.Comments is { Count: > 0 } comments)
+            Text = MessageCommentFormatter.DescribeCount(comments.Count);
         SteerNowCommand = new AsyncRelayCommand(() => owner.SteerQueuedSendNowAsync(message));
         EditCommand = new RelayCommand(() => owner.EditQueuedSend(message));
         RemoveCommand = new RelayCommand(() => owner.RemoveQueuedSend(message));
@@ -61,14 +66,14 @@ public partial class ChatViewModel
         if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null)
             return;
 
-        var prompt = PromptText?.Trim();
-        if (string.IsNullOrWhiteSpace(prompt))
+        var prompt = PromptText?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(prompt) && !(CurrentChat is { } draftChat && HasPendingCommentsFor(draftChat.Id)))
             return;
 
         // A paused chat already holds every send until it resumes.
         if (CurrentChat is not { } chat
             || chat.IsPaused
-            || !IsChatRuntimeActive(chat.Id)
+            || !HasWorkSendsWaitFor(chat.Id)
             || CanStartTurnOnReadySession(chat))
         {
             await SendMessageCore(prompt, consumeComposerPrompt: true);
@@ -203,14 +208,23 @@ public partial class ChatViewModel
         if (IsEditingMessage || CurrentChat is not { } chat || !chat.WaitingSends.Remove(message))
             return;
 
+        var returned = message.Content;
+        if (message.ReferencedChats is { Count: > 0 } references)
+        {
+            var merged = InlineChatReferenceText.Merge(
+                returned, references, PromptText ?? "", PeekReferencedChats() ?? [],
+                reference => reference.ChatId, reference => reference.InlineText,
+                (reference, marker) => new ChatReference { ChatId = reference.ChatId, Title = reference.Title, InlineText = marker });
+            returned = merged.Text;
+            ReplaceReferencedChats(merged.References);
+        }
         PromptText = string.IsNullOrWhiteSpace(PromptText)
-            ? message.Content
-            : message.Content + Environment.NewLine + Environment.NewLine + PromptText;
+            ? returned
+            : returned + Environment.NewLine + Environment.NewLine + PromptText;
         foreach (var path in message.Attachments)
             AddAttachment(path);
         PendingReply ??= message.ReplyTo;
-        if (message.ReferencedChats is { Count: > 0 } references)
-            ReplaceReferencedChats(references.Concat(PeekReferencedChats() ?? []).DistinctBy(static reference => reference.ChatId));
+        AppendPendingComments(message.Comments);
         if (message.RunOptions != ChatRunOptions.None)
             SetDraftRunOptions(message.RunOptions);
 
@@ -224,7 +238,7 @@ public partial class ChatViewModel
         if (CurrentChat is not { } chat || IsExternalSendReserved(chat.Id))
             return;
 
-        if (message.RunOptions != ChatRunOptions.None && IsChatRuntimeActive(chat.Id) && !CanStartTurnOnReadySession(chat))
+        if (message.RunOptions != ChatRunOptions.None && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat))
         {
             StatusText = Loc.Get("Composer_RunWaitsForReply");
             return;
@@ -234,7 +248,7 @@ public partial class ChatViewModel
 
         EnterTranscript(chat, message);
 
-        if (chat.IsPaused || !IsChatRuntimeActive(chat.Id) || CanStartTurnOnReadySession(chat))
+        if (chat.IsPaused || !HasWorkSendsWaitFor(chat.Id) || CanStartTurnOnReadySession(chat))
         {
             // The reply already finished: send it next, as it was about to be.
             QueueBusySendPrompt(chat.Id, message.Content, message);

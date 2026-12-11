@@ -80,6 +80,7 @@ public partial class ChatViewModel
 
     // What the user was writing when the edit began.
     private string? _draftBeforeCompanionEdit;
+    private List<ChatReference>? _referencesBeforeCompanionEdit;
 
     public bool IsCompanionEditing => CompanionEditingMessage is not null;
 
@@ -104,6 +105,7 @@ public partial class ChatViewModel
         {
             CompanionEditingMessage = null;
             _draftBeforeCompanionEdit = null;
+            _referencesBeforeCompanionEdit = null;
         }
     }
 
@@ -271,9 +273,13 @@ public partial class ChatViewModel
             return;
 
         if (CompanionEditingMessage is null)
+        {
             _draftBeforeCompanionEdit = PromptText;
+            _referencesBeforeCompanionEdit = PeekReferencedChats();
+        }
         CompanionEditingMessage = message;
         PromptText = message.Content;
+        ReplaceReferencedChats(message.ReferencedChats);
         FocusComposerAtEndRequested?.Invoke();
     }
 
@@ -286,6 +292,8 @@ public partial class ChatViewModel
         CompanionEditingMessage = null;
         PromptText = _draftBeforeCompanionEdit ?? "";
         _draftBeforeCompanionEdit = null;
+        ReplaceReferencedChats(_referencesBeforeCompanionEdit);
+        _referencesBeforeCompanionEdit = null;
     }
 
     private static void CopyCompanionText(string text) => _ = ClipboardHelper.CopyTextAsync(text);
@@ -322,21 +330,27 @@ public partial class ChatViewModel
             return;
 
         var edited = PromptText?.Trim() ?? "";
+        var references = PeekReferencedChats(edited) ?? [];
         EndCompanionEdit();
-        await ApplyCompanionEditAsync(chat, message, edited);
+        await ApplyCompanionEditAsync(chat, message, edited, references);
     }
 
     /// <summary>
     /// Changes one of the user's messages in My Lumi in place, from this composer or a phone: My Lumi's
     /// conversation is never rewound and sent again, as an ordinary chat's edit is.
     /// </summary>
-    internal async Task ApplyCompanionEditAsync(Chat chat, ChatMessage message, string edited)
+    internal async Task ApplyCompanionEditAsync(
+        Chat chat, ChatMessage message, string edited, List<ChatReference>? references = null)
     {
         var previous = message.Content;
-        if (edited.Length == 0 || string.Equals(edited, previous.Trim(), StringComparison.Ordinal))
+        references ??= message.ReferencedChats?.Where(reference => reference.IsInPrompt(edited)).ToList() ?? [];
+        if (edited.Length == 0 || (string.Equals(edited, previous.Trim(), StringComparison.Ordinal)
+            && (message.ReferencedChats ?? []).Select(reference => (reference.ChatId, reference.InlineText))
+                .SequenceEqual(references.Select(reference => (reference.ChatId, reference.InlineText)))))
             return;
 
         message.Content = edited;
+        message.ReferencedChats = references.Count > 0 ? references : null;
         message.EditedAt = DateTimeOffset.Now;
         Messages.FirstOrDefault(candidate => ReferenceEquals(candidate.Message, message))?.NotifyContentChanged();
         RefreshCompanionBubbles(message, edited);
@@ -346,7 +360,8 @@ public partial class ChatViewModel
         if (message.SteerDelivery == MessageSteerState.Queued)
             return;
 
-        await SendCompanionEventAsync(chat, MyLumiPrompt.BuildEditNote(previous, edited));
+        await SendCompanionEventAsync(chat, MyLumiPrompt.BuildEditNote(previous, edited),
+            referencedChats: message.ReferencedChats);
     }
 
     /// <summary>
@@ -354,19 +369,21 @@ public partial class ChatViewModel
     /// working on, or as a turn of its own. It shows in no bubble. A cue that asks Lumi to speak
     /// (<paramref name="expectsReply"/>, its hello) shows it typing at once, rather than once its words stream.
     /// </summary>
-    internal async Task SendCompanionEventAsync(Chat chat, string prompt, bool expectsReply = false)
+    internal async Task SendCompanionEventAsync(
+        Chat chat, string prompt, bool expectsReply = false, List<ChatReference>? referencedChats = null)
     {
         try
         {
             if (CurrentChat?.Id == chat.Id && IsChatRuntimeActive(chat.Id))
             {
-                await SteerExternalMessageAsync(chat, prompt, CompanionText.EventAuthor);
+                await SteerExternalMessageAsync(chat, prompt, CompanionText.EventAuthor, referencedChats: referencedChats);
                 ExpectCompanionReply(chat, expectsReply);
                 return;
             }
 
             // Accepted means the cue is in the transcript and the turn has begun, before its session is set up.
-            var result = await StartExternalMessageAsync(chat, prompt, CompanionText.EventAuthor);
+            var result = await StartExternalMessageAsync(chat, prompt, CompanionText.EventAuthor,
+                referencedChats: referencedChats);
             if (!result.Accepted)
                 System.Diagnostics.Trace.TraceWarning($"[MyLumi] Event not delivered: {result.Error}");
             else

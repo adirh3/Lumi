@@ -534,7 +534,7 @@ public sealed class ChatListIncrementalRealizationRenderTests
                 var realizedRows = window.GetVisualDescendants()
                     .OfType<Button>()
                     .Where(button => button.DataContext is ChatListItemViewModel
-                                     && ReferenceEquals(button.Command, list.OpenChatCommand))
+                                     && ReferenceEquals(button.Command, shell.OpenListedChatCommand))
                     .ToList();
                 Assert.Equal(ChatListViewModel.InitialVisibleChatLimit, list.VisibleChatCount);
                 Assert.InRange(realizedRows.Count, 1, 30);
@@ -546,7 +546,7 @@ public sealed class ChatListIncrementalRealizationRenderTests
                 Dispatcher.UIThread.RunJobs();
                 var afterScroll = window.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.DataContext is ChatListItemViewModel
-                                     && ReferenceEquals(button.Command, list.OpenChatCommand)).ToList();
+                                     && ReferenceEquals(button.Command, shell.OpenListedChatCommand)).ToList();
                 Assert.InRange(afterScroll.Count, 1, 30);
                 Assert.Contains(afterScroll, row => !firstVisibleIds.Contains(((ChatListItemViewModel)row.DataContext!).Id));
 

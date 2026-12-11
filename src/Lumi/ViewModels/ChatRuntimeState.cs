@@ -121,6 +121,9 @@ internal sealed class ChatRuntimeState
     /// <summary>True while "Switch now" interrupts the running step to continue it on the picked model.</summary>
     public bool IsSwitchingModel { get; set; }
 
+    /// <summary>True while reconnecting or restoring a paused or interrupted chat before the resumed turn starts.</summary>
+    public bool IsResuming { get; set; }
+
     public int ActiveToolCount { get; set; }
 
     /// <summary>Number of sub-agents currently executing. The SDK completes the wrapping
@@ -154,6 +157,9 @@ internal sealed class ChatRuntimeState
     public long PendingTurnSequence { get; set; }
 
     public long LifecycleTurnSequence { get; set; }
+
+    /// <summary>The quiet-delivery job run the chat's current turn belongs to, if any.</summary>
+    public JobRunState? JobRun { get; set; }
     public Guid? InteractionReceiptMessageId { get; set; }
 
     public CancellationTokenSource? PostToolReconciliationCts { get; set; }
@@ -168,12 +174,22 @@ internal sealed class ChatRuntimeState
     /// running state (visible, expanded, correct elapsed clock) instead of a folded "finished" pill.</summary>
     public Dictionary<string, DateTimeOffset> RunningBackgroundShells { get; } = new(StringComparer.Ordinal);
 
-    public bool HasActiveWork
-        => IsSessionActive
-           || IsBusy
+    /// <summary>Detached commands (task ids) still running after a stop because Copilot refused to cancel
+    /// them. They keep the session active through any later reply, until Copilot's task list no longer shows
+    /// them running or the session ends. Like every detached command they run on their own, so they never
+    /// count as background work a turn or a send waits for.</summary>
+    public HashSet<string> KeptDetachedShellIds { get; } = new(StringComparer.Ordinal);
+
+    public bool HasActiveWork => IsSessionActive || HasPendingBackgroundWork || HasActiveTurnWork;
+
+    /// <summary>Only commands Copilot kept running through a stop keep the session active.</summary>
+    public bool KeepsOnlyDetachedCommands
+        => KeptDetachedShellIds.Count > 0 && !HasActiveTurnWork && !HasPendingBackgroundWork;
+
+    public bool HasActiveTurnWork
+        => IsBusy
            || IsStreaming
            || IsStopping
-           || HasPendingBackgroundWork
            || ActiveToolCount > 0
            || ActiveSubagentExecutionDepth > 0
            || PendingSessionUserMessageCount > 0
@@ -198,6 +214,15 @@ internal sealed class ChatRuntimeState
     /// Unexpected SDK aborts must not be mistaken for this state.</summary>
     public bool ManualStopRequested { get; set; }
 
+    /// <summary>Copilot reported the session idle after the last stop's abort, so a turn it starts now is its
+    /// own (to report a command it kept running, say), not the stopped one.</summary>
+    public bool StoppedTurnIdle { get; set; }
+
+    /// <summary>Commands were kept when the session last settled. Until it settles again, a turn ends at its
+    /// idle, so the one Copilot starts to report that a kept command ended finishes as a reply, even when the
+    /// activity poll let that command go before the turn began.</summary>
+    public bool HadKeptCommands { get; set; }
+
     /// <summary>
     /// Armed when a normal turn-start user message is sent; the SDK echoes exactly one
     /// <c>UserMessageEvent</c> when the agent consumes that prompt. Steer-confirmation consumes (and clears)
@@ -207,4 +232,36 @@ internal sealed class ChatRuntimeState
     /// </summary>
     public bool ExpectTurnStartUserEcho { get; set; }
 
+}
+
+/// <summary>
+/// A quiet-delivery job run in flight. Its outcome is decided once: pending until then, it becomes
+/// notified as soon as anything is news, or quiet when the session goes idle after the agent reported
+/// nothing new. Until it is decided it holds back what a reply would announce.
+/// </summary>
+internal sealed class JobRunState
+{
+    public required Guid JobId { get; init; }
+
+    public required string Delivery { get; init; }
+
+    /// <summary>The message that woke the chat for the run.</summary>
+    public required ChatMessage Wake { get; init; }
+
+    /// <summary>The chat's lifecycle turn the run is; -1 until its turn starts.</summary>
+    public long TurnSequence { get; set; } = -1;
+
+    /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
+    public string Outcome { get; set; } = JobRunOutcomes.Pending;
+
+    /// <summary>The agent reported the run found nothing to notify the user about.</summary>
+    public bool ReportedNothingNew { get; set; }
+
+    /// <summary>The user-facing status the agent last reported, or "".</summary>
+    public string Status { get; set; } = "";
+
+    public List<Lumi.Services.ChatLifecycleEvent> HeldEvents { get; } = [];
+
+    /// <summary>What the finished reply would have announced, released if the run notifies.</summary>
+    public Action? HeldAnnouncement { get; set; }
 }

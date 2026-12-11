@@ -243,7 +243,8 @@
 
         <Panel x:Name="WorkspaceBody">
           <views:WorkspaceOverview x:Name="WorkspaceOverview" />
-          <Panel IsVisible="{Binding IsPageContentVisible, RelativeSource={RelativeSource AncestorType=views:ChatWorkspaceView}}">
+          <!-- Hidden beneath a host's dialog or a full-screen viewer (ChatWorkspaceView.UpdatePageContentVisibility). -->
+          <Panel x:Name="WorkspacePageContent">
             <ContentControl x:Name="WorkspacePageHost"
                             IsVisible="False"
                             HorizontalContentAlignment="Stretch"

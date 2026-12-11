@@ -439,8 +439,9 @@ public sealed class RemoteEndToEndTests
         var probes = 0;
         IReadOnlySet<IPAddress> Provider()
         {
+            var isAvailable = Volatile.Read(ref available) == 1;
             Interlocked.Increment(ref probes);
-            return Volatile.Read(ref available) == 1
+            return isAvailable
                 ? new HashSet<IPAddress> { address }
                 : new HashSet<IPAddress>();
         }
@@ -453,12 +454,10 @@ public sealed class RemoteEndToEndTests
                 Assert.False(rig.Main.SettingsVM.IsMobileTailscaleAvailable);
 
                 Volatile.Write(ref available, 1);
-                await rig.Server.RefreshNetworkAddressesNowAsync();
-
-                Assert.Contains(address, rig.Server.VerifiedTailscaleAddresses);
                 await WaitAsync(
                     () => rig.Main.SettingsVM.IsMobileTailscaleAvailable,
-                    "the Tailscale availability UI update");
+                    "automatic Tailscale recovery without a network address change");
+                Assert.Contains(address, rig.Server.VerifiedTailscaleAddresses);
                 Assert.True(rig.Main.SettingsVM.IsMobileTailscaleSelected);
 
                 rig.Main.SettingsVM.SelectMobileLocalNetworkCommand.Execute(null);
@@ -468,6 +467,64 @@ public sealed class RemoteEndToEndTests
                 rig.Main.SettingsVM.SelectMobileTailscaleCommand.Execute(null);
                 Assert.False(rig.Main.SettingsVM.UseLocalNetworkForMobile);
                 Assert.True(rig.Main.SettingsVM.IsMobileTailscaleSelected);
+            },
+            tailscaleAddressProvider: Provider);
+    }
+
+    [Fact]
+    public Task StaleFirstTailscaleProbeDoesNotOverwriteNewerRun()
+    {
+        var address = IPAddress.Parse("100.64.12.35");
+        var probeCalls = 0;
+        var firstProbeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstProbeReturning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        IReadOnlySet<IPAddress> Provider()
+        {
+            if (Interlocked.Increment(ref probeCalls) == 1)
+            {
+                firstProbeStarted.TrySetResult();
+                releaseFirstProbe.Task.Wait(TimeSpan.FromSeconds(30));
+                firstProbeReturning.TrySetResult();
+                return new HashSet<IPAddress>();
+            }
+
+            return new HashSet<IPAddress> { address };
+        }
+
+        return RunAsync(
+            async rig =>
+            {
+                try
+                {
+                    await firstProbeStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+                    // Switch mobile access off and back on while the original probe is pending.
+                    rig.Main.SettingsVM.RemoteAccessEnabled = false;
+                    Assert.False(rig.Server.IsRunning);
+                    rig.Main.SettingsVM.RemoteAccessEnabled = true;
+                    Assert.True(rig.Server.IsRunning);
+
+                    await WaitAsync(
+                        () => rig.Main.SettingsVM.IsMobileTailscaleAvailable,
+                        "the restarted run to verify Tailscale");
+                    Assert.Contains(address, rig.Server.VerifiedTailscaleAddresses);
+
+                    releaseFirstProbe.TrySetResult();
+                    await firstProbeReturning.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Task.Delay(150);
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.Contains(address, rig.Server.VerifiedTailscaleAddresses);
+                    Assert.True(rig.Server.IsTailscaleAvailable);
+                    Assert.True(rig.Main.SettingsVM.IsMobileTailscaleAvailable);
+                    Assert.Equal(2, Volatile.Read(ref probeCalls));
+                }
+                finally
+                {
+                    releaseFirstProbe.TrySetResult();
+                }
             },
             tailscaleAddressProvider: Provider);
     }

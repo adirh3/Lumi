@@ -451,7 +451,11 @@ internal static class AppDataSnapshotFactory
             LastRunSummary = source.LastRunSummary,
             LastScriptOutput = source.LastScriptOutput,
             LastScriptExitCode = source.LastScriptExitCode,
-            RunCount = source.RunCount
+            RunCount = source.RunCount,
+            NoChangeBehavior = source.NoChangeBehavior,
+            LastReportedStatus = source.LastReportedStatus,
+            LastCheckedAt = source.LastCheckedAt,
+            LastNotifiedAt = source.LastNotifiedAt
         };
     }
 

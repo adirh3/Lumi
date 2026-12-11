@@ -380,7 +380,7 @@ public sealed partial class MobileChatViewModel
         }
 
         var retry = draft.PendingRetry;
-        if (retry is not null && !retry.Payload.Matches(prompt, attachments, GetDraftRunOptions(draft.Configuration, retry)))
+        if (retry is not null && !retry.Payload.Matches(prompt, attachments, GetDraftRunOptions(draft.Configuration, retry), draft.ChatReferences))
             retry = retry with { PayloadEdited = true };
 
         StoreDraft(surface, draft with

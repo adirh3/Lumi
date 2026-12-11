@@ -325,6 +325,7 @@ public static class RemoteProtocol
         /// status drafts, sent user messages, <see cref="Actions.ConfigureChat"/>, and <see cref="Actions.SendMessage"/>.
         /// </summary>
         public const string RunOptionsV1 = "run-options-v1";
+        public const string ChatReferencesV1 = "chat-references-v1";
 
         /// <summary>
         /// My Lumi reaches the phone as a chat of bubbles: <see cref="RemoteChat.IsCompanion"/> and
@@ -353,6 +354,7 @@ public static class RemoteProtocol
             LaunchpadV2,
             ScopedPayloadsV1,
             RunOptionsV1,
+            ChatReferencesV1,
             CompanionChatV1
         ];
     }

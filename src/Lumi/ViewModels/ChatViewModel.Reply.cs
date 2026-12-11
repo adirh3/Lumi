@@ -155,8 +155,9 @@ public partial class ChatViewModel
         if (oldValue?.Id == newValue?.Id)
             return;
 
-        // Chats brought into a draft stay with that draft, like its reply below.
+        // Chats brought into a draft stay with that draft, like its reply and comments below.
         SwapChatReferenceDrafts(oldValue, newValue);
+        SwapCommentDrafts(oldValue, newValue);
         OnPropertyChanged(nameof(ComposerRunOptions));
 
         if (oldValue is not null)
@@ -172,7 +173,12 @@ public partial class ChatViewModel
             : null;
     }
 
-    /// <summary>The prompt the model receives for <paramref name="message"/>: its text, framed as a reply when it is one.</summary>
+    /// <summary>
+    /// The prompt the model receives for <paramref name="message"/>: its text, framed with the comments it carries
+    /// and the reply it is, when it has them.
+    /// </summary>
     private string ComposeModelPrompt(string prompt, ChatMessage? message)
-        => MessageReplyFormatter.ComposePrompt(prompt, message?.ReplyTo);
+        => MessageReplyFormatter.ComposePrompt(
+            MessageCommentFormatter.ComposePrompt(prompt, message?.Comments),
+            message?.ReplyTo);
 }

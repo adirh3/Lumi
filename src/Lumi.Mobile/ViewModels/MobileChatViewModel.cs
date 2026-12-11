@@ -49,6 +49,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private long? _blankSendInFlightGeneration;
     private long _surfaceActivationGeneration;
     private long _statusVersion;
+    /// <summary>Statuses a transcript carried. They leave <see cref="StatusVersion"/> alone, so Stop counts them
+    /// separately.</summary>
+    private long _transcriptStatusCount;
     private long _copilotUsageVersion;
     private readonly Dictionary<Guid, string> _pendingStopRequestIds = [];
     private readonly Dictionary<ChatSurfaceIdentity, DraftState> _drafts = [];
@@ -86,6 +89,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     private bool _isStreaming;
+    /// <summary>The turn is a job run that has not notified: busy, but not Lumi typing or thinking.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowThinking))]
+    [NotifyPropertyChangedFor(nameof(ShowsWorkingIndicator))]
+    private bool _isQuietJobRun;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     private bool _isSessionActive;
@@ -419,6 +427,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public event Action? AttachmentPickRequested;
 
+    /// <summary>
+    /// The phone can take a photo for the next message: the Android app on a phone with a camera, or the web
+    /// app in a mobile browser.
+    /// </summary>
+    public bool CanTakePhoto => Services.MobilePlatformServices.PhotoCapture.IsAvailable;
+
+    /// <summary>
+    /// Asks the view to take a photo and attach it, as <see cref="AttachmentPickRequested"/> asks it to
+    /// pick files: the view reads the photo and calls back into <see cref="AttachFileAsync"/>.
+    /// </summary>
+    public event Action? PhotoCaptureRequested;
+
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task SearchFilesAsync(string? rawQuery)
     {
@@ -514,16 +534,24 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>
     /// Uploads a picked file and stages it for the next message.
     ///
-    /// <para>Never throws. The only caller is an <c>async void</c> event handler, and the upload
+    /// <para>Never throws. Its callers are <c>async void</c> event handlers, and the upload
     /// crosses the network — a dropped Wi-Fi association mid-send would otherwise escape as an
     /// unhandled exception and kill the process rather than showing a message.</para>
     /// </summary>
-    public async Task AttachFileAsync(string fileName, ReadOnlyMemory<byte> content)
+    public Task AttachFileAsync(string fileName, ReadOnlyMemory<byte> content) =>
+        AttachFileAsync(fileName, content, Volatile.Read(ref _hostGeneration), CurrentSurface);
+
+    private async Task AttachFileAsync(
+        string fileName,
+        ReadOnlyMemory<byte> content,
+        long hostGeneration,
+        ChatSurfaceIdentity surface)
     {
-        var hostGeneration = Volatile.Read(ref _hostGeneration);
-        var surface = CurrentSurface;
+        _attachmentUploads.Add((hostGeneration, surface));
         _uploadsInFlight++;
-        IsUploading = true;
+        // Progress shows on the draft on screen; a taken photo can be bound for one that is not.
+        if (IsCurrentSurface(surface))
+            IsUploading = true;
         try
         {
             var result = await _sink.UploadAsync(fileName, content);
@@ -552,12 +580,44 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         finally
         {
+            _attachmentUploads.Remove((hostGeneration, surface));
             if (IsCurrentHost(hostGeneration) && IsCurrentSurface(surface))
-                IsUploading = false;
+                IsUploading = HasAttachmentUpload;
             _uploadsInFlight--;
             OnPropertyChanged(nameof(HasUnsentWork));
         }
     }
+
+    /// <summary>The draft and PC on screen when Take photo was tapped, until the photo is staged or dropped.</summary>
+    private PhotoDestination? _photoDestination;
+
+    /// <summary>
+    /// Take photo was tapped: the photo belongs to the draft and PC on screen now, even if another chat is
+    /// opened while it is taken, and that draft's Send waits for it until <see cref="EndPhotoCapture"/>.
+    /// </summary>
+    internal void BeginPhotoCapture()
+    {
+        _photoDestination = new PhotoDestination(Volatile.Read(ref _hostGeneration), CurrentSurface);
+        NotifySendCommandsCanExecuteChanged();
+    }
+
+    /// <summary>Uploads the taken photo to the draft it was taken for, or drops it once another PC is paired.</summary>
+    internal Task AttachPhotoAsync(string fileName, ReadOnlyMemory<byte> content) =>
+        _photoDestination is { } destination && IsCurrentHost(destination.HostGeneration)
+            ? AttachFileAsync(fileName, content, destination.HostGeneration, destination.Surface)
+            : Task.CompletedTask;
+
+    /// <summary>The photo is staged, or the capture ended without one: its draft can send again.</summary>
+    internal void EndPhotoCapture()
+    {
+        _photoDestination = null;
+        NotifySendCommandsCanExecuteChanged();
+    }
+
+    private bool IsTakingPhotoForCurrentDraft =>
+        _photoDestination is { } destination
+        && IsCurrentHost(destination.HostGeneration)
+        && IsCurrentSurface(destination.Surface);
 
     [RelayCommand]
     private void RemoveAttachment(PendingAttachment? attachment)
@@ -832,7 +892,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// The transcript-level "thinking" row. It is asserted optimistically in the same frame as the
     /// user's message, then yields only once another visible response row can take over.
     /// </summary>
-    public bool ShowThinking => !IsAwaitingInput && (IsBusy || IsStreaming) && _awaitingVisibleActivity;
+    public bool ShowThinking => !IsAwaitingInput && !IsQuietJobRun && (IsBusy || IsStreaming) && _awaitingVisibleActivity;
 
     public bool IsWorking => IsBusy || IsStreaming;
 
@@ -1980,11 +2040,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
             overwriteScalars: true,
             overwriteCollectionValues: true);
 
-        var promptText = target.PromptText.Length > 0
-            ? target.PromptText
-            : source.PromptText;
+        var textDraft = target.PromptText.Length > 0 ? target : source;
+        var promptText = textDraft.PromptText;
         var retry = target.PendingRetry ?? source.PendingRetry;
-        if (retry is not null && !retry.Payload.Matches(promptText, attachments, GetDraftRunOptions(configuration, retry)))
+        if (retry is not null && !retry.Payload.Matches(promptText, attachments, GetDraftRunOptions(configuration, retry), textDraft.ChatReferences))
             retry = null;
 
         return new DraftState(
@@ -1992,7 +2051,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             [.. attachments],
             target.ErrorText ?? source.ErrorText,
             configuration,
-            retry);
+            retry,
+            textDraft.ChatReferences);
     }
 
     private void SaveDraft(ChatSurfaceIdentity surface)
@@ -2011,7 +2071,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             [.. Attachments],
             ErrorText,
             _pendingConfiguration.Clone(),
-            _pendingRetry?.Copy());
+            _pendingRetry?.Copy(),
+            CaptureChatReferences());
 
     private DraftState GetDraft(ChatSurfaceIdentity surface)
     {
@@ -2037,6 +2098,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         try
         {
             PromptText = draft.PromptText;
+            RestoreChatReferences(draft.ChatReferences);
             Attachments.Clear();
             foreach (var attachment in draft.Attachments)
                 Attachments.Add(attachment);
@@ -2136,7 +2198,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             attachments.Add(attachment);
 
         var retry = draft.PendingRetry;
-        if (retry is not null && !retry.Payload.Matches(draft.PromptText, attachments, GetDraftRunOptions(draft.Configuration, retry)))
+        if (retry is not null && !retry.Payload.Matches(draft.PromptText, attachments, GetDraftRunOptions(draft.Configuration, retry), draft.ChatReferences))
             retry = retry with { PayloadEdited = true };
 
         StoreDraft(surface, draft with
@@ -2163,7 +2225,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private void ClearPendingRetryIfPayloadChanged()
     {
         if (_pendingRetry is { PayloadEdited: false } pending &&
-            !pending.Payload.Matches(PromptText, Attachments, GetSelectedRunOptionIds()))
+            !pending.Payload.Matches(PromptText, Attachments, GetSelectedRunOptionIds(), CaptureChatReferences()))
         {
             // Editing starts a new explicit send, but the old request still needs a receipt check.
             _pendingRetry = pending with { PayloadEdited = true };
@@ -2295,6 +2357,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _surfaceActivationGeneration++;
         CancelFileSuggestionSearch();
         AvailableFiles.Clear();
+        SearchChatReferencesCommand.Cancel();
+        AvailableChatReferences.Clear();
 
         _applyingServerState = true;
         try
@@ -2360,7 +2424,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             SupportsQueuedSends = false;
             QueuedMessages.Clear();
             SyncQueuedMessages(null);
-            IsUploading = false;
+            IsUploading = HasAttachmentUpload;
             _revision = -1;
             _transcriptVersion = null;
             _pendingEchoBaselineRevision = null;
@@ -2895,6 +2959,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         if (trackVersion)
             Interlocked.Increment(ref _statusVersion);
+        else
+            _transcriptStatusCount++;
 
         // Status and transcript frames are independent. The desktop can report busy and then idle
         // before the transcript carrying the first reasoning/tool/assistant row reaches the phone.
@@ -2914,10 +2980,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
                                    statusChatId != Guid.Empty &&
                                    _pendingStopRequestIds.Remove(statusChatId);
         var holdingProgress = !pendingStopCompleted &&
+                              !_nextIdleEndsProgress &&
                               _awaitingVisibleActivity &&
                               ModelSwitch != RemoteModelSwitchState.Switching &&
                               !reportsWorking &&
                               wasWorking &&
+                              // The work that just ended was a quiet job run: it has no reply to wait for.
+                              !IsQuietJobRun &&
                               // My Lumi can end a turn with nothing to show (a reaction, or silence), so once it has
                               // taken the user's newest message there is no reply to wait for.
                               (!IsCompanion || IsCompanionMessageOnItsWay());
@@ -2943,6 +3012,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (status.HasUnreadMessages is { } unread)
             HasUnreadMessages = unread;
         IsAwaitingInput = status.IsAwaitingInput;
+        IsQuietJobRun = status.IsQuietJobRun;
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
         ContextCurrentTokens = status.ContextCurrentTokens;
@@ -3628,6 +3698,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         !IsLoading
         && IsLatestWindow
         && !IsUploading
+        && !IsTakingPhotoForCurrentDraft
         && !HasPendingSend
         && HasSendDraft;
 
@@ -3656,6 +3727,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
 
         var attached = Attachments.ToArray();
+        var chatReferences = CaptureChatReferences();
         var runOptions = GetSelectedRunOptionIds();
         if (runOptions.Contains(RemoteProtocol.RunOptions.Research, StringComparer.Ordinal) && !CanUseResearch)
         {
@@ -3663,9 +3735,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
-        var payload = new SendPayload(draftText, attached, runOptions, TotalRawMessageCount + 1);
+        var payload = new SendPayload(draftText, attached, runOptions, TotalRawMessageCount + 1, chatReferences);
         var matchingRetry = _pendingRetry is { PayloadEdited: false } pendingRetry &&
-                            pendingRetry.Payload.Matches(draftText, attached, runOptions)
+                            pendingRetry.Payload.Matches(draftText, attached, runOptions, chatReferences)
             ? pendingRetry
             : null;
         if (matchingRetry is not null &&
@@ -3695,6 +3767,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         var effectiveMode = matchingRetry?.Mode ?? mode;
 
         PromptText = "";
+        ChatReferenceItems.Clear();
         ErrorText = null;
 
         // Lumi reads files by path, so an attachment reaches it as a line naming where the file is.
@@ -3719,6 +3792,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         {
             BeginAwaitingVisibleActivity();
             IsBusy = true;
+            // The user's message has a reply on its way, even if it lands during a quiet job run.
+            IsQuietJobRun = false;
             echo = AddPendingEcho(text, requestId, effectiveMode, attached, payload.RunOptions);
             if (surface.ChatId != Guid.Empty)
                 ChatActivitySubmitted?.Invoke(surface.ChatId, text);
@@ -3728,7 +3803,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             ? RemoteProtocol.Actions.QueueMessage
             : RemoteProtocol.Actions.SendMessage)
         {
-            RequestId = requestId
+            RequestId = requestId,
+            ChatReferences = payload.ChatReferences.Length > 0 ? payload.ChatReferences : null
         }.With("message", prompt);
         if (surface.ChatId != Guid.Empty)
         {
@@ -3920,11 +3996,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         // A queue request the PC turned down returns ahead of anything typed since, as Edit
         // returns a queued message. One whose outcome is unknown may be in the PC's queue.
-        var promptText = mode == SendMode.Queue && !preserveRequestIdentity
-            ? PrependReturnedText(sentPayload.PromptText, draft.PromptText)
+        var (promptText, chatReferences) = mode == SendMode.Queue && !preserveRequestIdentity
+            ? PrependReferenceDraft(sentPayload.PromptText, sentPayload.ChatReferences, draft.PromptText, draft.ChatReferences)
             : draft.PromptText.Length == 0
-                ? sentPayload.PromptText
-                : draft.PromptText;
+                ? (sentPayload.PromptText, sentPayload.ChatReferences)
+                : (draft.PromptText, draft.ChatReferences);
         var configuration = draft.Configuration.Clone();
         configuration.MergeFrom(
             sentConfiguration,
@@ -3943,7 +4019,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 ReplayAllowed: true)
             {
                 PayloadEdited = !sentPayload.Matches(promptText, attachments,
-                    restoreRunOptions ? sentPayload.RunOptions : GetDraftRunOptions(configuration)),
+                    restoreRunOptions ? sentPayload.RunOptions : GetDraftRunOptions(configuration), chatReferences),
                 RestoresRunOptions = restoreRunOptions,
                 ErrorText = error
             }
@@ -3953,7 +4029,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             [.. attachments],
             error ?? draft.ErrorText,
             configuration,
-            retry);
+            retry,
+            chatReferences);
 
         if (!preserveRequestIdentity)
             ReleaseBlankProjectSelection(originSurface);
@@ -4013,6 +4090,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private bool _awaitingVisibleActivity;
     private bool _idleAwaitingVisibleActivity;
     private bool _hasVisibleResponseActivity;
+    /// <summary>A Stop's response kept a reply's progress that may be the stopped reply's, so the next idle ends
+    /// that progress instead of holding it for a first visible row that may never come.</summary>
+    private bool _nextIdleEndsProgress;
     private readonly HashSet<string> _visibleActivityBaselineItemIds = new(StringComparer.Ordinal);
     private string? _visibleActivityBaselineTurnId;
     private long? _pendingEchoBaselineRevision;
@@ -4020,6 +4100,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void BeginAwaitingVisibleActivity()
     {
+        _nextIdleEndsProgress = false;
         _idleAwaitingVisibleActivity = false;
         _hasVisibleResponseActivity = false;
         _visibleActivityBaselineItemIds.Clear();
@@ -4064,6 +4145,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void ResetVisibleActivityProgress()
     {
+        _nextIdleEndsProgress = false;
         _idleAwaitingVisibleActivity = false;
         _hasVisibleResponseActivity = false;
         _visibleActivityBaselineItemIds.Clear();
@@ -4366,6 +4448,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             : Guid.NewGuid().ToString("N");
         _pendingStopRequestIds[chatId] = requestId;
         StatusText = Strings.Get("Stopping");
+        var statusVersionAtStop = StatusVersion;
+        var transcriptStatusesAtStop = _transcriptStatusCount;
         var command = new RemoteCommand(RemoteProtocol.Actions.StopGeneration)
         {
             RequestId = requestId
@@ -4416,12 +4500,30 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
-        ResetVisibleActivityProgress();
-        IsSessionActive = false;
-        IsBusy = false;
-        IsStreaming = false;
-        StatusText = null;
-        if (!string.IsNullOrWhiteSpace(result.Error))
+        // A success with a note stopped the reply but left a command the PC can't stop running, so the
+        // session, and with it Stop session, stays.
+        var leftCommandRunning = !string.IsNullOrWhiteSpace(result.Error);
+        // A status that reached the phone after the Stop went out, pushed or carried by a transcript, and still
+        // reports work is the reply the PC started next (from its queue, say), so that reply's state stays and the
+        // response only adds its note.
+        var newerStatus = StatusVersion != statusVersionAtStop || _transcriptStatusCount != transcriptStatusesAtStop;
+        var nextReplyRunning = newerStatus && IsWorking && !_idleAwaitingVisibleActivity;
+        if (nextReplyRunning)
+        {
+            // That status can also be the stopped reply's own, sent just before the stop, or the stop can have
+            // stopped the reply that started next, so the next idle ends this progress instead of holding it.
+            _nextIdleEndsProgress = true;
+        }
+        else
+        {
+            ResetVisibleActivityProgress();
+            if (!leftCommandRunning)
+                IsSessionActive = false;
+            IsBusy = false;
+            IsStreaming = false;
+            StatusText = null;
+        }
+        if (leftCommandRunning)
             ErrorText = result.Error;
     }
 
@@ -4612,15 +4714,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
         public bool IsBlank => ChatId == Guid.Empty;
     }
 
+    private readonly record struct PhotoDestination(long HostGeneration, ChatSurfaceIdentity Surface);
+
     private sealed record DraftState(
         string PromptText,
         PendingAttachment[] Attachments,
         string? ErrorText,
         PendingChatConfiguration Configuration,
-        PendingRetry? PendingRetry)
+        PendingRetry? PendingRetry,
+        RemoteChatReference[] ChatReferences)
     {
         public static DraftState Empty =>
-            new("", [], null, new PendingChatConfiguration(), null);
+            new("", [], null, new PendingChatConfiguration(), null, []);
 
         public bool HasUnsentWork =>
             PromptText.Length > 0 ||
@@ -4653,15 +4758,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
         string PromptText,
         PendingAttachment[] Attachments,
         string[] RunOptions,
-        int BeforeMessageIndex)
+        int BeforeMessageIndex,
+        RemoteChatReference[] ChatReferences)
     {
         public bool Matches(
             string promptText,
             IReadOnlyList<PendingAttachment> attachments,
-            IReadOnlyList<string> runOptions) =>
+            IReadOnlyList<string> runOptions,
+            IReadOnlyList<RemoteChatReference> chatReferences) =>
             string.Equals(PromptText, promptText, StringComparison.Ordinal) &&
             Attachments.SequenceEqual(attachments) &&
-            RunOptions.SequenceEqual(runOptions, StringComparer.Ordinal);
+            RunOptions.SequenceEqual(runOptions, StringComparer.Ordinal) &&
+            ChatReferences.SequenceEqual(chatReferences);
 
         public SendPayload Copy() =>
             this with
@@ -4936,6 +5044,7 @@ public interface IRemoteCommandSink
 
     /// <summary>True when the PC supports per-message Strategy options (Autopilot, Parallel, Research).</summary>
     bool SupportsRunOptions => false;
+    bool SupportsChatReferences => false;
 
     Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command);
 

@@ -703,9 +703,11 @@ public sealed class ChatOrchestrationService : IDisposable
             {
                 error = await owner.StopExternalChatAsync(chat).ConfigureAwait(true);
                 owner.ApplyStopError(chat.Id, error);
-                return error is null
-                    ? $"Stopped the running work in chat {Quote(chat.Title)}."
-                    : $"Could not stop chat {Quote(chat.Title)}: {error}";
+                return error is not null
+                    ? $"Could not stop chat {Quote(chat.Title)}: {error}"
+                    : owner.KeepsDetachedCommands(chat.Id)
+                        ? $"Stopped the reply in chat {Quote(chat.Title)}. Its detached commands keep running because Copilot can't stop them."
+                        : $"Stopped the running work in chat {Quote(chat.Title)}.";
             }
             finally
             {

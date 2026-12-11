@@ -79,6 +79,18 @@ public partial class BackgroundJobsViewModel
         : "";
     public bool HasSelectedLastRunTime => SelectedJob?.LastRunAt is not null;
 
+    /// <summary>A quiet-delivery job whose runs have reported where things stand.</summary>
+    public bool HasSelectedReport => SelectedJob is { HasQuietDelivery: true, LastCheckedAt: not null };
+
+    /// <summary>The open job's last reported status ("Still pending: 1 of 2 approvals").</summary>
+    public string SelectedReportedStatus => HasSelectedReport ? SelectedJob!.LastReportedStatus : "";
+    public bool HasSelectedReportedStatus => SelectedReportedStatus.Length > 0;
+
+    /// <summary>When the open job last checked, and when it last had news: "Checked 5 min ago · last news 2 days ago".</summary>
+    public string SelectedReportTimes => SelectedJob is { HasQuietDelivery: true, LastCheckedAt: { } checkedAt } job
+        ? JobCard.ReportTimes(checkedAt, job.LastNotifiedAt)
+        : "";
+
     private static string Count(int count) => count.ToString(CultureInfo.CurrentCulture);
 
     /// <summary>A run time phrased for the middle of a sentence ("tomorrow 09:15"), standing on its own.</summary>
@@ -216,5 +228,9 @@ public partial class BackgroundJobsViewModel
         OnPropertyChanged(nameof(SelectedLastRunRelative));
         OnPropertyChanged(nameof(SelectedLastRunDate));
         OnPropertyChanged(nameof(HasSelectedLastRunTime));
+        OnPropertyChanged(nameof(HasSelectedReport));
+        OnPropertyChanged(nameof(SelectedReportedStatus));
+        OnPropertyChanged(nameof(HasSelectedReportedStatus));
+        OnPropertyChanged(nameof(SelectedReportTimes));
     }
 }

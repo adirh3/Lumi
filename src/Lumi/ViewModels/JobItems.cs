@@ -61,6 +61,16 @@ public sealed class JobCard : ObservableObject
         }
     }
 
+    /// <summary>Where a quiet-delivery job stands, as its last run reported it.</summary>
+    public string ReportedStatus => _model.HasQuietDelivery ? _model.LastReportedStatus : "";
+    public bool HasReportedStatus => ReportedStatus.Length > 0;
+
+    internal static string ReportTimes(DateTimeOffset checkedAt, DateTimeOffset? notifiedAt)
+        => Loc.Get("Jobs_ReportCheckedAt", ManagementText.Relative(checkedAt)) + " · "
+           + (notifiedAt is { } at
+               ? Loc.Get("Jobs_ReportLastNewsAt", ManagementText.Relative(at))
+               : Loc.Get("Jobs_ReportNoNewsYet"));
+
     public string ToggleAutomationName => _model.ActivationActionAutomationName;
     public string RunNowAutomationName => _model.RunNowAutomationName;
 

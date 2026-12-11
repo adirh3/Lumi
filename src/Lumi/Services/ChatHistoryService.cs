@@ -338,6 +338,8 @@ public sealed class ChatHistoryService
                 return includeReasoning && !string.IsNullOrWhiteSpace(message.Content);
             case "tool":
                 return includeToolCalls;
+            case "user":
+                return !string.IsNullOrWhiteSpace(message.Content) || message.Comments is { Count: > 0 };
             default:
                 return !string.IsNullOrWhiteSpace(message.Content);
         }
@@ -348,7 +350,7 @@ public sealed class ChatHistoryService
         switch (message.Role)
         {
             case "user":
-                return $"[{message.Id}] User: {MessageReplyFormatter.DescribeForTranscript(message.ReplyTo)}{ChatReferenceFormatter.DescribeForTranscript(message.ReferencedChats)}{Truncate(message.Content.Trim(), MaxMessageChars)}";
+                return $"[{message.Id}] User: {MessageReplyFormatter.DescribeForTranscript(message.ReplyTo)}{MessageCommentFormatter.DescribeForTranscript(message.Comments)}{ChatReferenceFormatter.DescribeForTranscript(message.ReferencedChats)}{Truncate(message.Content.Trim(), MaxMessageChars)}".TrimEnd();
             case "assistant":
             {
                 var speaker = string.IsNullOrWhiteSpace(message.Author) ? "Lumi" : message.Author!.Trim();

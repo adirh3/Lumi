@@ -23,7 +23,8 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
     [
         RemoteProtocol.Capabilities.ScopedEventsV1,
         RemoteProtocol.Capabilities.CompactTranscriptV1,
-        RemoteProtocol.Capabilities.ModelPinsV1
+        RemoteProtocol.Capabilities.ModelPinsV1,
+        RemoteProtocol.Capabilities.ChatReferencesV1
     ];
 
     internal static Guid ChatId(int index) => new(index + 1, 0, 0, new byte[8]);

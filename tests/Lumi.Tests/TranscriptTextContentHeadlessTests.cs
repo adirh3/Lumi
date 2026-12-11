@@ -58,6 +58,25 @@ public sealed class TranscriptTextContentHeadlessTests
     }
 
     [Fact]
+    public async Task QuoteWithoutSpace_RendersTheCopyAction()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var control = new TranscriptTextContent { Text = ">Hi team,\n>Thanks for reviewing." };
+            var window = new Window { Width = 500, Height = 220, Content = control };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Single(control.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "PART_CopyQuoteButton");
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task StreamingMarkdown_UsesSelectablePlainTextUntilStreamingEnds()
     {
         using var session = HeadlessTestSession.Start();
