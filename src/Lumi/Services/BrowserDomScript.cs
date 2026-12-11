@@ -415,17 +415,35 @@ internal static class BrowserDomScript
             return {order, bound, held};
         };
         // Whether a box on screen is found, level by level, so the panels of a layout come before the long lists in them. A
-        // box off screen is not entered; one with no size, such as a wrapper of positioned content, is unless it is not
-        // displayed. Past the budget, only the panels under the center are checked.
+        // box off screen is not entered, unless it is above the view and what runs on past it without being clipped, such as
+        // the content of a body as tall as the view that the document scrolled past, reaches into the view; one with no
+        // size, such as a wrapper of positioned content, is unless it is not displayed. Past the budget, the panels under the
+        // center of the view are checked, and, when the center is in a box fixed to the view, such as a veil, those near the
+        // middle of each edge of the view too, where a drawer is docked.
         const panelOnScreen = found => {
             const queue = document.body ? [document.body] : [], limit = 2000;
             const add = children => { for (const child of children) { if (queue.length > limit) return; queue.push(child); } };
             for (let i = 0; i < queue.length; i++) {
-                if (i === limit) return centerChain().some(found);
+                if (i === limit) {
+                    const chain = centerChain(), outer = chain[chain.length - 1], seen = new Set(chain);
+                    if (chain.some(found)) return true;
+                    if (!outer || getComputedStyle(outer).position !== 'fixed') return false;
+                    const x = innerWidth / 2, y = innerHeight / 2;
+                    return [[innerWidth - 48, y], [48, y], [x, innerHeight - 48], [x, 48]].some(([left, top]) => {
+                        for (let node = hitAt(left, top); node && !seen.has(node); node = containerOf(node)) {
+                            seen.add(node);
+                            if (found(node)) return true;
+                        }
+                        return false;
+                    });
+                }
                 const el = queue[i], box = boxes.get(el) || el.getBoundingClientRect();
                 if (box.width > 0 && box.height > 0) {
-                    if (!meets(box, view)) continue;
-                    if (found(el)) return true;
+                    if (!meets(box, view)) {
+                        if (box.bottom > 0.5 || !el.firstElementChild && !el.shadowRoot ||
+                            !meets({left:box.left, top:box.top, right:box.right, bottom:box.top + el.scrollHeight}, view) ||
+                            getComputedStyle(el).overflowY !== 'visible') continue;
+                    } else if (found(el)) return true;
                 } else if (!el.firstElementChild && !el.shadowRoot || getComputedStyle(el).display === 'none') continue;
                 add(el.children);
                 if (el.shadowRoot) add(el.shadowRoot.children);
