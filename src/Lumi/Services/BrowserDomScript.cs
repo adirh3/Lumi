@@ -487,10 +487,11 @@ internal static class BrowserDomScript
         // control is in it, and what holds it is not covered as a whole. Elsewhere an element is covered when what is hit
         // at the center of the part of it that can be seen, and at its corners, is neither in it nor around it, and lies
         // in a layer of its own: positioned, below what holds them both. A modal dialog, or a box that holds all of that
-        // part, covers it from its center alone. Where it is looked for only because a panel that moved is in front, what
-        // does not meet that panel is not covered, and is not hit, unless something veils the view around it (see veiled)
-        // or the first control on screen outside it is covered. Past a budget of hits, an element is left unchecked: it
-        // counts as shown, after what was found shown, and so does the text it holds.
+        // part, covers it from its center alone. A corner where nothing is hit, as happens within half a pixel of the
+        // edge of the view, is passed over. Where it is looked for only because a panel that moved is in front, what
+        // does not meet that panel is not covered, and is not hit, unless something veils the view around it (see
+        // veiled) or the first control on screen outside it is covered. Past a budget of hits, an element is left
+        // unchecked: it counts as shown, after what was found shown, and so does the text it holds.
         let cover = null;
         const within = (node, outer) => {
             for (; node; node = flatParent(node)) if (node === outer) return true;
@@ -518,6 +519,7 @@ internal static class BrowserDomScript
                 if (!result) break;
                 if (cover.hits-- <= 0) { cover.unchecked.add(el); return false; }
                 const hit = hitAt(left + (right - left) * x, top + (bottom - top) * y);
+                if (!hit && x !== .5) continue;
                 result = !!hit && !around.has(hit) && !within(hit, el) && layered(hit);
                 if (!result || x !== .5) continue;
                 const over = hit.getBoundingClientRect();

@@ -942,8 +942,9 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         // shows comes first in the text either way, whether the drawer scrolls itself, a list under its heading, or itself
         // inside a wrapper that spans the view, when a box of records behind the veil is scrolled too, when a grid behind the
         // veil holds more cells than the boxes looked through for a panel, and when the drawer is placed in a body as tall as
-        // the view that the document scrolled past. The records clip their text, so the page does not scroll sideways at any
-        // scale.
+        // the view that the document scrolled past. A record partly behind a drawer that reaches the middle of the view can
+        // show only a few pixels at the foot of the view, where nothing is hit at its lower corners: it is still covered. The
+        // records clip their text, so the page does not scroll sideways at any scale.
         var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i}</div>"));
         var page = "<!doctype html><html><head><style>body{margin:0}.t{height:24px;white-space:nowrap;overflow:hidden}.r{height:42px}" +
             "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
@@ -955,7 +956,8 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         var drawer = $"<aside id=list style=\"overflow:auto\">{items}</aside>";
         var headed = "<aside style=\"display:flex;flex-direction:column\"><h2 style=\"margin:0\">Activity</h2>" +
             $"<div id=list style=\"flex:1;overflow:auto\">{items}</div></aside>";
-        const string both = "scrollTo(0, 504); list.scrollTop = 420", past = "scrollTo(0, 1500); list.scrollTop = 420";
+        const string both = "scrollTo(0, 504); list.scrollTop = 420", past = "scrollTo(0, 1500); list.scrollTop = 420",
+            foot = "scrollTo(0, 500); list.scrollTop = 420";
         foreach (var (body, script, text) in new[]
         {
             (drawer, "list.scrollTop = 420", "Drawer item 11"),
@@ -972,13 +974,14 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 "font-size:9px\">" + string.Concat(Enumerable.Range(1, 2000).Select(i => $"<div>c{i}</div>")) + "</div>" + headed,
                 both, "Activity Drawer item 11"),
             ("<style>html,body{height:100%}</style>" + drawer, past, "Drawer item 11"),
+            ($"<aside id=list style=\"width:60%;overflow:auto\">{items}</aside>", foot, "Drawer item 11"),
         })
         {
             await OpenFixtureAsync(browser, page + body + "<script>" + script + "</script></body></html>");
             var look = await browser.LookAsync();
             output.WriteLine(look);
             Assert.Equal(script.StartsWith(past, StringComparison.Ordinal) ? "1500 420" :
-                script.StartsWith(both, StringComparison.Ordinal) ? "504 420" : "0 420",
+                script.StartsWith(both, StringComparison.Ordinal) ? "504 420" : script == foot ? "500 420" : "0 420",
                 await EvaluateString(browser, "Math.round(scrollY) + ' ' + Math.round(list.scrollTop)"));
             Assert.Contains($"--- Text Preview (from the current scroll position) ---\n{text} Drawer item 12 ", look);
         }
