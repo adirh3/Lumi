@@ -808,6 +808,13 @@ under the main session/SDK's policy, not this internal-helper setting. Memory ma
 the launchpad's choice of starters use deterministic local logic, not LLM calls; the starters a
 project's brief holds are written by the nightly daily-briefs review.
 
+### Programmatic tool calling
+
+**Settings → Chat → Sessions → Programmatic tool calling** is off by default. Turn it
+on to let Copilot chain tool calls in a short program (`run_program`) instead of going
+back to the model after every step. Tool availability, approvals, and sandbox rules
+still apply. Changes take effect on the next turn without interrupting ongoing work.
+
 ### Copilot telemetry and idle sessions
 
 Lumi disables the bundled Copilot CLI's optional client telemetry, including during sign-in, and
@@ -2142,7 +2149,7 @@ fail explicitly; startup failures include the recent captured output.
 ## Tool approvals
 
 How much Lumi does on its own is one choice, enforced by GitHub Copilot's native permission
-controls (Microsoft.Copilot.SDK **2.0.1**, runtime **1.0.114**), never by asking the
+controls (Microsoft.Copilot.SDK **2.0.11**, runtime **1.0.124**), never by asking the
 model to check first. Lumi only chooses them and installs them again on every session create and
 resume, because the runtime keeps neither rules nor session approvals across a resume.
 

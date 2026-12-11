@@ -1240,6 +1240,15 @@
                          AutomationProperties.Name="{loc:Str Setting_IdleSessionTimeout}"
                          Width="140" />
         </sc:StrataSetting>
+        <sc:StrataSetting x:Name="ProgrammaticToolCallingSetting"
+                          Header="{loc:Str Setting_ProgrammaticToolCalling}"
+                          Description="{loc:Str SettingDesc_ProgrammaticToolCalling}"
+                          st:SettingsChrome.SearchText="run_program"
+                          IsModified="{Binding IsEnableProgrammaticToolCallingModified}">
+          <ToggleSwitch x:Name="ProgrammaticToolCallingToggle"
+                        IsChecked="{Binding EnableProgrammaticToolCalling, Mode=TwoWay}"
+                        AutomationProperties.Name="{loc:Str Setting_ProgrammaticToolCalling}" />
+        </sc:StrataSetting>
       </sc:StrataSettingGroup>
 
       <sc:StrataSettingGroup Header="{loc:Str SettingsGroup_PersonalSkills}"

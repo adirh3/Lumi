@@ -204,7 +204,15 @@ public partial class ChatViewModel
             // Revalidate the route/session consistency after the rate-limit await: the user (or a
             // configuration change) could have flipped the model/provider while we were waiting for a
             // slot. If so, do NOT inject into the now-stale session; requeue the prompt if possible.
-            if (!CanSteerImmediately(runtime) || !IsCachedSessionProviderConsistentWithSelection(chatId, session!))
+            bool CanSubmitToSession() => CanSteerImmediately(runtime)
+                && IsCachedSessionProviderConsistentWithSelection(chatId, session);
+
+            // If the reply ended during preparation, this send can start a new turn while background
+            // work continues. Apply the latest tool setting only in that case, not to an active steer.
+            if (!IsAssistantBusy(chatId) && CanSubmitToSession())
+                await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(session, token);
+
+            if (!CanSubmitToSession())
             {
                 if (CurrentChat?.Id != chatId)
                 {

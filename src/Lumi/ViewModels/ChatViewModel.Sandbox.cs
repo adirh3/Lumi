@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
@@ -75,7 +77,7 @@ public partial class ChatViewModel
         {
             chat.SandboxDisabled = !on;
             QueueSaveChatIndex(chat);
-            _ = ApplySandboxPolicyAsync(chat);
+            _ = ApplySandboxPolicyAsync(chat, reenable: on);
         }
         else
             _draftSandboxDisabled = !on;
@@ -115,7 +117,7 @@ public partial class ChatViewModel
 
     /// <summary>Applies a changed project or chat sandbox to the chat's live session, if it has one.</summary>
     /// <returns>False when the live session couldn't take the change and was released: the next turn starts one that has it.</returns>
-    internal async Task<bool> ApplySandboxPolicyAsync(Chat chat)
+    internal async Task<bool> ApplySandboxPolicyAsync(Chat chat, bool reenable = false)
     {
         NotifySandboxPropertiesChanged();
         if (!_sessionCache.TryGetValue(chat.Id, out var session) || !_sessionSandboxes.TryGetValue(chat.Id, out var built))
@@ -140,14 +142,8 @@ public partial class ChatViewModel
         _sessionSandboxes[chat.Id] = built with { Applied = description };
         try
         {
-            var result = await session.Rpc.Options.UpdateAsync(
-                permissions: new Microsoft.Copilot.Rpc.SessionUpdatePermissionOptions
-                {
-                    Sandbox = config ?? new SandboxConfig { Enabled = false },
-                    SandboxSource = SandboxPolicy.SourceOf(_dataStore.Data.Settings, project, chat.SandboxDisabled)
-                });
-            if (!result.Success)
-                throw new InvalidOperationException(Loc.Get("Sandbox_NotApplied"));
+            await ApplyNativeSandboxPolicyAsync(session, config,
+                SandboxPolicy.SourceOf(_dataStore.Data.Settings, project, chat.SandboxDisabled), reenable);
             return true;
         }
         catch (Exception error) when (!_isDisposed)
@@ -158,6 +154,33 @@ public partial class ChatViewModel
                 ReleaseSessionResources(chat.Id, cancelActiveRequest: false);
             return false;
         }
+    }
+
+    internal static async Task ApplyNativeSandboxPolicyAsync(CopilotSession session, SandboxConfig? config,
+        SandboxConfigSource source, bool reenable, CancellationToken ct = default)
+    {
+        if (reenable && config is { Enabled: true })
+        {
+            // Policy refreshes now preserve an explicit session opt-out; turning the sandbox back on clears it.
+            var state = await session.Rpc.Sandbox.ResetSessionChoicesAsync(config, source, ct);
+            if (!state.DisabledForSession && !state.AutoApproveBypass
+                && state.Config.ValueKind == JsonValueKind.Object
+                && state.Config.TryGetProperty("enabled", out var enabled)
+                && enabled.ValueKind == JsonValueKind.True)
+                return;
+        }
+        else if ((await session.Rpc.Options.UpdateAsync(
+                     permissions: new SessionUpdatePermissionOptions
+                     {
+                         Sandbox = config ?? new SandboxConfig { Enabled = false },
+                         SandboxSource = source
+                     },
+                     cancellationToken: ct)).Success)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(Loc.Get("Sandbox_NotApplied"));
     }
 
     /// <summary>

@@ -9,7 +9,7 @@ Lumi is a cross-platform Avalonia desktop app — a personal agentic assistant t
 - **.NET 11** with C# and nullable reference types
 - **Avalonia UI 12.2.1** — cross-platform desktop framework
 - **CommunityToolkit.Mvvm 8.4** — MVVM source generators (`[ObservableProperty]`, `[RelayCommand]`)
-- **Microsoft.Copilot.SDK 2.0.1** — agentic backend for LLM interaction
+- **Microsoft.Copilot.SDK 2.0.11** — agentic backend for LLM interaction
 - **StrataTheme** — custom UI component library (external project reference at `../../../Strata/src/StrataTheme/`)
 
 ## Core Concepts

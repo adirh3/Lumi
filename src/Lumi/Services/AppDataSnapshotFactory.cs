@@ -53,6 +53,7 @@ internal static class AppDataSnapshotFactory
                 ExpandReasoningWhileStreaming = settings.ExpandReasoningWhileStreaming,
                 AutoGenerateTitles = settings.AutoGenerateTitles,
                 IdleSessionTimeoutMinutes = settings.IdleSessionTimeoutMinutes,
+                EnableProgrammaticToolCalling = settings.EnableProgrammaticToolCalling,
                 SuggestFollowUps = settings.SuggestFollowUps,
                 PersonalSkillDirectories = [.. settings.PersonalSkillDirectories],
                 DefaultApprovalMode = settings.DefaultApprovalMode,

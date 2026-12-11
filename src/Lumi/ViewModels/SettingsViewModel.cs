@@ -155,6 +155,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _expandReasoningWhileStreaming;
     [ObservableProperty] private bool _autoGenerateTitles;
     [ObservableProperty] private bool _suggestFollowUps;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEnableProgrammaticToolCallingModified))]
+    private bool _enableProgrammaticToolCalling;
     private decimal? _idleSessionTimeoutMinutes;
 
     public decimal? IdleSessionTimeoutMinutes
@@ -752,6 +755,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _expandReasoningWhileStreaming = s.ExpandReasoningWhileStreaming;
         _autoGenerateTitles = s.AutoGenerateTitles;
         _suggestFollowUps = s.SuggestFollowUps;
+        _enableProgrammaticToolCalling = s.EnableProgrammaticToolCalling;
         _idleSessionTimeoutMinutes = s.IdleSessionTimeoutMinutes;
         InitializePersonalSkillDirectories(s);
         InitializePermissions(s);
@@ -1213,6 +1217,12 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnExpandReasoningWhileStreamingChanged(bool value) { _dataStore.Data.Settings.ExpandReasoningWhileStreaming = value; Save(); NotifyModified(); }
     partial void OnAutoGenerateTitlesChanged(bool value) { _dataStore.Data.Settings.AutoGenerateTitles = value; Save(); NotifyModified(); }
     partial void OnSuggestFollowUpsChanged(bool value) { _dataStore.Data.Settings.SuggestFollowUps = value; Save(); NotifyModified(); }
+    partial void OnEnableProgrammaticToolCallingChanged(bool value)
+    {
+        _dataStore.Data.Settings.EnableProgrammaticToolCalling = value;
+        Save();
+    }
+
     partial void OnGlobalCustomInstructionsChanged(string value)
     {
         _dataStore.Data.Settings.GlobalCustomInstructions = value;
@@ -2308,6 +2318,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public bool IsShowReasoningModified => ShowReasoning != _defaults.ShowReasoning;
     public bool IsExpandReasoningWhileStreamingModified => ExpandReasoningWhileStreaming != _defaults.ExpandReasoningWhileStreaming;
     public bool IsIdleSessionTimeoutModified => IdleSessionTimeoutMinutes != _defaults.IdleSessionTimeoutMinutes;
+    public bool IsEnableProgrammaticToolCallingModified => EnableProgrammaticToolCalling != _defaults.EnableProgrammaticToolCalling;
 
     public bool IsDefaultModelSelectionModified => PreferredModel != _defaults.PreferredModel
         || ReasoningEffort != _defaults.ReasoningEffort
@@ -2407,6 +2418,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand] private void RevertShowReasoning() => ShowReasoning = _defaults.ShowReasoning;
     [RelayCommand] private void RevertExpandReasoningWhileStreaming() => ExpandReasoningWhileStreaming = _defaults.ExpandReasoningWhileStreaming;
     [RelayCommand] private void RevertIdleSessionTimeout() => IdleSessionTimeoutMinutes = _defaults.IdleSessionTimeoutMinutes;
+    [RelayCommand] private void RevertEnableProgrammaticToolCalling() => EnableProgrammaticToolCalling = _defaults.EnableProgrammaticToolCalling;
 
     [RelayCommand]
     private void RevertDefaultModelSelection()
@@ -2603,6 +2615,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         AutoGenerateTitles = defaults.AutoGenerateTitles;
         SuggestFollowUps = defaults.SuggestFollowUps;
         IdleSessionTimeoutMinutes = defaults.IdleSessionTimeoutMinutes;
+        EnableProgrammaticToolCalling = defaults.EnableProgrammaticToolCalling;
         SetPersonalSkillDirectories(defaults.PersonalSkillDirectories);
         ResetPermissions(defaults);
         ResetSandbox(defaults);
