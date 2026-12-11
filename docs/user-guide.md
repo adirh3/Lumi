@@ -1087,6 +1087,7 @@ is called Lumi until you rename it), a face — Lumi's mark, an emoji on a colou
 (warm, playful, crisp or professional). Beside your choices it already stands as you make it, its face in a glow of
 its colour, typing a hello the way the manner you chose talks, with what it can do. Choose **Say hello** and its
 chat opens with it typing its first message, in that name and manner. Its chat then stays pinned above your chats.
+On desktop, its conversation's ambient glow uses the colour from its profile when ambient presence is on.
 
 It talks in short messages, as bubbles: yours on the right, its own on the left. Each reply is one message, the way a
 friend texts; it sends a second only when it has a second thing to say. After a pause (or on a new day)
@@ -1095,9 +1096,10 @@ Seen once My Lumi has taken it. Hover one of its bubbles and its quick reactions
 click away; beside any bubble its time and actions appear, to reply to that message, edit one of yours or copy it
 (on the phone, long-press to react or copy). It hears of your reactions with your next message and of an edit
 right away. It reacts too, and doesn't answer what needs no answer. While it works it can tell you so
-("checking 👀") and you can keep writing, as in any chat. Bigger work goes into an ordinary chat it starts for
-you, shown in the conversation as a card with that chat's title and state that opens it; when that chat finishes,
-My Lumi tells you how it went — or that it ran into trouble. Now and then it shares a picture, a card or a file, each as a message of its own,
+("checking 👀") and you can keep writing, as in any chat. For bigger work, My Lumi keeps its message to you short
+but briefs the chat doing the work with the goal, relevant decisions and limits. You can open that chat from its
+card and see how it stands; when it finishes, My Lumi tells you how it went — or that it ran into trouble.
+Now and then it shares a picture, a card or a file, each as a message of its own,
 and numbers come as a chart you can read and switch to a table. It sets its own reminders and check-ins as
 background jobs when you ask, or offers to when something is worth following up, and it keeps Lumi tidy: tagging
 chats, moving them into projects and suggesting projects. While **Automatic Memories** is on (Settings →
