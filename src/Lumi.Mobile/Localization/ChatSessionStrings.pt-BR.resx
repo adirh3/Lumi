@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
+  <data name="ChooseShareConversation" xml:space="preserve"><value>Escolha uma conversa</value></data>
+  <data name="ShareFilesToConversation" xml:space="preserve"><value>Arquivos: {0}. Adicione ou edite o texto antes de enviar.</value></data>
+  <data name="ShareTextToConversation" xml:space="preserve"><value>Texto compartilhado. Edite antes de enviar.</value></data>
+  <data name="SharedFileFailed" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="SharedFileName" xml:space="preserve"><value>Arquivo compartilhado</value></data>
+  <data name="ReceiveShareFailed" xml:space="preserve"><value>Não foi possível abrir o conteúdo compartilhado. Tente compartilhar novamente pelo outro aplicativo.</value></data>
   <data name="SendNow" xml:space="preserve"><value>Enviar agora</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>Na fila</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>Será enviada quando esta resposta terminar</value></data>
@@ -156,6 +162,7 @@
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>Escolha onde o primeiro turno de programação executa.</value></data>
   <data name="AddToChat" xml:space="preserve"><value>Adicionar a esta conversa</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>Arquivos e fotos</value></data>
+  <data name="TakePhoto" xml:space="preserve"><value>Tirar foto</value></data>
   <data name="ForThisChat" xml:space="preserve"><value>Para esta conversa</value></data>
   <data name="ContextDescription" xml:space="preserve"><value>Quanto da conversa o modelo mantém em vista.</value></data>
   <data name="EffortDescription" xml:space="preserve"><value>Mais esforço dá respostas mais completas, mas demora mais.</value></data>
@@ -409,6 +416,9 @@
   <data name="Steered" xml:space="preserve"><value>Redirecionado</value></data>
   <data name="SteerFailed" xml:space="preserve"><value>Não foi possível redirecionar</value></data>
   <data name="JobWakeSummary" xml:space="preserve"><value>A tarefa despertou esta conversa.</value></data>
+  <data name="JobStatusLineCaption" xml:space="preserve"><value>Verificado, nada novo</value></data>
+  <data name="JobStatusLineNoStatus" xml:space="preserve"><value>Nenhuma mudança desde a última atualização.</value></data>
+  <data name="JobStatusLineChecking" xml:space="preserve"><value>Verificando…</value></data>
   <data name="SourceCountOne" xml:space="preserve"><value>1 fonte</value></data>
   <data name="SourceCountMany" xml:space="preserve"><value>{0} fontes</value></data>
   <data name="Thinking" xml:space="preserve"><value>Pensando</value></data>
@@ -587,6 +597,7 @@
   <data name="AttachToLumi" xml:space="preserve"><value>Anexar ao Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>Esse arquivo é grande demais para este celular enviar.</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>Não foi possível anexar esse arquivo.</value></data>
+  <data name="TakePhotoFailed" xml:space="preserve"><value>O Lumi não conseguiu obter uma foto da câmera.</value></data>
   <data name="FileTooLargeKnownSize" xml:space="preserve"><value>{0} é grande demais para enviar ({1} MB). O limite é {2} MB.</value></data>
   <data name="FileTooLargeUnknownSize" xml:space="preserve"><value>{0} é grande demais para enviar. O limite é {1} MB.</value></data>
   <data name="CopyAnswerFailed" xml:space="preserve"><value>Não foi possível copiar a resposta.</value></data>

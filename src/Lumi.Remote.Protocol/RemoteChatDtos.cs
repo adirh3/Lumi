@@ -112,6 +112,12 @@ public sealed class RemoteChatStatus
     /// <summary>The main assistant is working, independently of background session activity.</summary>
     public bool IsBusy { get; set; }
     public bool IsStreaming { get; set; }
+    /// <summary>
+    /// The turn is a quiet-delivery job run that has not notified: it is busy, but shows at most as its
+    /// status row, not as Lumi typing.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsQuietJobRun { get; set; }
     public bool IsAwaitingInput { get; set; }
     /// <summary>The latest finished reply ends with a form or a pick the user hasn't answered.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -412,7 +418,6 @@ public sealed class RemoteTranscriptItem
     public RemoteInputRequest? InputRequest { get; set; }
     public RemoteInteractionReceipt? InteractionReceipt { get; set; }
     public Guid? LinkedChatId { get; set; }
-
     /// <summary>My Lumi: the stored message this bubble shows (one reply can show as several bubbles).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MessageId { get; set; }
@@ -430,6 +435,14 @@ public sealed class RemoteTranscriptItem
     public string? QuoteAuthor { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteText { get; set; }
+    /// <summary>
+    /// For a job wake shown as its job's single status line: the latest status a run that found
+    /// nothing new reported. Null for any other row, and from hosts that predate status lines.
+    /// </summary>
+    public string? JobRunStatus { get; set; }
+    /// <summary>For a status line: its run is still checking (<see cref="JobRunStatus"/> is the status before it).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? JobRunChecking { get; set; }
 }
 
 /// <summary>One user turn plus everything the assistant produced in response.</summary>

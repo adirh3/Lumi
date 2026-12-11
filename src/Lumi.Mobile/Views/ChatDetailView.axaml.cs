@@ -1,5 +1,4 @@
 using System;
-using System.Buffers;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -1289,34 +1288,7 @@ public partial class ChatDetailView : UserControl
             });
 
             foreach (var file in files)
-            {
-                // Size is checked BEFORE reading. The upload encodes as base64, so a file costs
-                // roughly 2.4x its size in managed memory before it ever leaves the phone — reading
-                // a video first and validating afterwards is how you turn "too big" into an
-                // OutOfMemoryException that no catch block can usefully recover from.
-                var size = await TryGetSizeAsync(file);
-                if (size > RemoteProtocol.MaxUploadBytes)
-                {
-                    shell.Chat.ErrorText = FileTooLargeMessage(file.Name, size);
-                    continue;
-                }
-
-                await using var stream = await file.OpenReadAsync();
-                var read = await ReadBoundedAsync(
-                    stream,
-                    checked((int)RemoteProtocol.MaxUploadBytes));
-                using var buffer = read.Buffer;
-                if (read.IsTooLarge)
-                {
-                    shell.Chat.ErrorText = FileTooLargeMessage(file.Name, size: null);
-                    continue;
-                }
-
-                // GetBuffer avoids a second full-size copy that ToArray would make.
-                await shell.Chat.AttachFileAsync(
-                    file.Name,
-                    buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
-            }
+                await AttachBoundedAsync(shell, file.Name, await TryGetSizeAsync(file), file.OpenReadAsync, shell.Chat.AttachFileAsync);
         }
         catch (Exception ex)
         {
@@ -1332,81 +1304,78 @@ public partial class ChatDetailView : UserControl
     }
 
     /// <summary>
-    /// Reads at most <paramref name="maxBytes"/> plus one sentinel byte. Some Android document
-    /// providers cannot report a size, so trusting metadata alone made a video-sized stream grow a
-    /// MemoryStream until the process ran out of memory. Capacity grows geometrically but is capped
-    /// at the same sentinel limit, and the successful buffer is passed directly to the uploader.
+    /// Takes a photo with the phone's camera and attaches it as a picked file is: read within the upload
+    /// limit, uploaded at once, then let go on the phone. The photo stays with the draft and PC on screen
+    /// when Take photo was tapped, whose Send waits for it. Backing out of the camera attaches nothing and
+    /// says nothing. Like <see cref="OnPickAttachment"/>, an <c>async void</c> handler that reports any
+    /// failure instead of letting it escape.
     /// </summary>
-    internal static async Task<(MemoryStream Buffer, bool IsTooLarge)> ReadBoundedAsync(
-        Stream source,
-        int maxBytes,
-        CancellationToken cancellationToken = default)
+    private async void OnTakePhoto()
     {
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
-        if (maxBytes == int.MaxValue)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(maxBytes),
-                "The upload limit must leave room for one sentinel byte.");
-        }
+        if (_shell is not { } shell || shell.Chat.IsPickingAttachment)
+            return;
 
-        var limit = maxBytes + 1;
-        var initialCapacity = Math.Min(64 * 1024, limit);
-        var output = new MemoryStream(initialCapacity);
-        var rented = ArrayPool<byte>.Shared.Rent(Math.Max(1, initialCapacity));
-
+        shell.Chat.IsPickingAttachment = true;
+        shell.Chat.BeginPhotoCapture();
+        ReleaseComposerFocus();
         try
         {
-            while (output.Length < limit)
-            {
-                var remaining = limit - (int)output.Length;
-                var read = await source.ReadAsync(
-                    rented.AsMemory(0, Math.Min(rented.Length, remaining)),
-                    cancellationToken);
-                if (read == 0)
-                {
-                    output.Position = 0;
-                    return (output, false);
-                }
-
-                EnsureCapacity(output, checked((int)output.Length + read), limit);
-                output.Write(rented, 0, read);
-            }
-
-            output.Position = 0;
-            return (output, true);
+            // A browser opens its camera only within the tap, so nothing is awaited before this call.
+            using var photo = await MobilePlatformServices.PhotoCapture.TakePhotoAsync();
+            if (photo is not null)
+                await AttachBoundedAsync(shell, photo.FileName, photo.Size, photo.OpenReadAsync, shell.Chat.AttachPhotoAsync);
         }
-        catch
+        catch (Exception ex)
         {
-            output.Dispose();
-            throw;
+            shell.Chat.ErrorText = ex is OutOfMemoryException
+                ? Strings.Get("PhoneAttachTooLarge")
+                : Strings.Get("TakePhotoFailed");
+            Trace.TraceWarning($"[Mobile] Taking a photo failed: {ex}");
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            shell.Chat.EndPhotoCapture();
+            shell.Chat.IsPickingAttachment = false;
         }
     }
 
-    private static void EnsureCapacity(MemoryStream stream, int required, int limit)
+    /// <summary>
+    /// Hands one file to <paramref name="attach"/>, which uploads it, unless it is over the upload limit.
+    ///
+    /// <para>Size is checked BEFORE reading. The upload encodes as base64, so a file costs roughly 2.4x
+    /// its size in managed memory before it ever leaves the phone — reading a video first and validating
+    /// afterwards is how you turn "too big" into an OutOfMemoryException that no catch block can usefully
+    /// recover from.</para>
+    /// </summary>
+    private static async Task AttachBoundedAsync(
+        MobileShellViewModel shell,
+        string fileName,
+        long size,
+        Func<Task<Stream>> openRead,
+        Func<string, ReadOnlyMemory<byte>, Task> attach)
     {
-        if (stream.Capacity >= required)
+        if (size > RemoteProtocol.MaxUploadBytes)
+        {
+            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size);
             return;
+        }
 
-        if (required > limit)
-            throw new InvalidOperationException("Required capacity exceeds the bounded read limit.");
+        await using var stream = await openRead();
+        var read = await MobileAttachmentReader.ReadBoundedAsync(
+            stream,
+            checked((int)RemoteProtocol.MaxUploadBytes));
+        using var buffer = read.Buffer;
+        if (read.IsTooLarge)
+        {
+            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size: null);
+            return;
+        }
 
-        var current = Math.Max(1, stream.Capacity);
-        stream.Capacity = (int)Math.Min(
-            limit,
-            Math.Max(required, (long)current * 2));
+        // GetBuffer avoids a second full-size copy that ToArray would make.
+        await attach(
+            fileName,
+            buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
     }
-
-    private static string FileTooLargeMessage(string fileName, long? size) =>
-        size is { } knownSize
-            ? Strings.Get("FileTooLargeKnownSize", fileName, knownSize / (1024 * 1024),
-                RemoteProtocol.MaxUploadBytes / (1024 * 1024))
-            : Strings.Get("FileTooLargeUnknownSize", fileName, RemoteProtocol.MaxUploadBytes / (1024 * 1024));
 
     /// <summary>Best-effort size probe; a provider that cannot answer returns 0 so the read proceeds.</summary>
     private static async Task<long> TryGetSizeAsync(IStorageFile file)
@@ -1468,6 +1437,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.ChatSurfaceReset += OnChatSurfaceReset;
         shell.Chat.TranscriptApplied += OnTranscriptApplied;
         shell.Chat.AttachmentPickRequested += OnPickAttachment;
+        shell.Chat.PhotoCaptureRequested += OnTakePhoto;
         shell.Chat.ComposerFocusRequested += OnComposerFocusRequested;
         shell.Chat.ComposerCaretToEndRequested += OnComposerCaretToEndRequested;
         shell.Chat.CopyTextRequested += OnCopyTextRequested;
@@ -1491,6 +1461,7 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.ChatSurfaceReset -= OnChatSurfaceReset;
         _shell.Chat.TranscriptApplied -= OnTranscriptApplied;
         _shell.Chat.AttachmentPickRequested -= OnPickAttachment;
+        _shell.Chat.PhotoCaptureRequested -= OnTakePhoto;
         _shell.Chat.ComposerFocusRequested -= OnComposerFocusRequested;
         _shell.Chat.ComposerCaretToEndRequested -= OnComposerCaretToEndRequested;
         _shell.Chat.CopyTextRequested -= OnCopyTextRequested;

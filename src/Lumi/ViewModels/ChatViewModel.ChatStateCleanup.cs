@@ -261,6 +261,16 @@ public partial class ChatViewModel
            || HasPendingQuestion(chatId)
            || HasPendingPermissionRequest(chatId);
 
+    /// <summary>
+    /// Work a send waits for or steers into. The commands Copilot kept running through a stop are none: like
+    /// any detached command they run on their own, so a send starts a turn as on an idle chat, also when the
+    /// session must be resumed or replaced first.
+    /// </summary>
+    private bool HasWorkSendsWaitFor(Guid chatId)
+        => IsChatRuntimeActive(chatId)
+           && !(_runtimeStates.TryGetValue(chatId, out var runtime) && runtime.KeepsOnlyDetachedCommands
+                && !HasPendingQuestion(chatId) && !HasPendingPermissionRequest(chatId));
+
     internal bool OwnsLiveChat(Guid chatId)
     {
         if (IsChatRuntimeActive(chatId)
@@ -345,13 +355,15 @@ public partial class ChatViewModel
         ChatMessage? existing = null,
         string? authorOverride = null,
         string? remoteRequestId = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
-        if (existing is null && string.IsNullOrWhiteSpace(prompt))
+        if (existing is null && string.IsNullOrWhiteSpace(prompt) && !(authorOverride is null && HasPendingCommentsFor(chatId)))
             return null;
 
         var message = existing ?? CreateQueuedBusySend(
-            chatId, prompt, authorOverride, remoteRequestId: remoteRequestId, runOptions: runOptions);
+            chatId, prompt, authorOverride, remoteRequestId: remoteRequestId, runOptions: runOptions,
+            referencedChats: referencedChats);
         if (message is null)
             return null;
 
@@ -388,7 +400,8 @@ public partial class ChatViewModel
         string? authorOverride = null,
         IReadOnlyCollection<string>? explicitAttachmentPaths = null,
         string? remoteRequestId = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
         var chat = CurrentChat?.Id == chatId
             ? CurrentChat
@@ -396,7 +409,7 @@ public partial class ChatViewModel
         if (chat is null)
             return null;
 
-        var message = BuildQueuedSend(chat, prompt, authorOverride, explicitAttachmentPaths, runOptions);
+        var message = BuildQueuedSend(chat, prompt, authorOverride, explicitAttachmentPaths, runOptions, referencedChats);
         if (message is not null)
         {
             message.RemoteRequestId = remoteRequestId;
@@ -406,7 +419,7 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Captures a send that has to wait — its text with the composer's attachments, skills, agent, reply and
+    /// Captures a send that has to wait — its text with the composer's attachments, skills, agent, reply, comments and
     /// the chats it brings in — without showing it yet.
     /// </summary>
     private ChatMessage? BuildQueuedSend(
@@ -414,9 +427,13 @@ public partial class ChatViewModel
         string prompt,
         string? authorOverride = null,
         IReadOnlyCollection<string>? explicitAttachmentPaths = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
-        if (string.IsNullOrWhiteSpace(prompt))
+        // Composer sends carry no author override (remote and orchestrated ones always do), so only they take the
+        // composer's pending reply, comments and the chats it brings in. Comments can go without any text.
+        var takesComposerContext = authorOverride is null;
+        if (string.IsNullOrWhiteSpace(prompt) && !(takesComposerContext && HasPendingCommentsFor(chat.Id)))
             return null;
 
         var chatId = chat.Id;
@@ -437,10 +454,9 @@ public partial class ChatViewModel
             SteerDelivery = MessageSteerState.Queued,
             IsPendingPausedSend = chat.IsPaused,
             CanSendNowWhenQueued = IsChatRuntimeActive(chatId) && !chat.IsPaused,
-            // Composer sends carry no author override (remote and orchestrated ones always do), so
-            // only they take the composer's pending reply and the chats it brings in.
-            ReplyTo = authorOverride is null ? TakePendingReply(chatId) : null,
-            ReferencedChats = authorOverride is null ? TakeReferencedChats(chatId) : null,
+            ReplyTo = takesComposerContext ? TakePendingReply(chatId) : null,
+            Comments = takesComposerContext ? TakePendingComments(chatId) : null,
+            ReferencedChats = takesComposerContext ? TakeReferencedChats(chatId, prompt) : referencedChats,
             RunOptions = runOptions
         };
 
@@ -516,7 +532,7 @@ public partial class ChatViewModel
         if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
             return false;
 
-        if (IsChatRuntimeActive(chatId) && !CanStartTurnOnReadySession(current))
+        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current))
             return false;
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.

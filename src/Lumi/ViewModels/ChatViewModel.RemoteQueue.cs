@@ -17,7 +17,7 @@ public partial class ChatViewModel
 
     /// <summary>The reply is still running, so a phone message queued now waits for it.</summary>
     internal bool CanQueueExternalMessage(Chat chat) =>
-        !chat.IsPaused && IsChatRuntimeActive(chat.Id) && !CanStartTurnOnReadySession(chat);
+        !chat.IsPaused && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat);
 
     /// <summary>
     /// Adds a phone message to the queue without consuming the desktop draft. A strategy the phone
@@ -28,11 +28,12 @@ public partial class ChatViewModel
         string prompt,
         string author,
         string? remoteRequestId = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        List<ChatReference>? referencedChats = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
         if (BlockSendForByokOnly(chat, ResolveSelectedModelForChat(chat), prompt, consumeComposerPrompt: false)
-            || BuildQueuedSend(chat, prompt, author, explicitAttachmentPaths: [], runOptions) is not { } message)
+            || BuildQueuedSend(chat, prompt, author, explicitAttachmentPaths: [], runOptions, referencedChats) is not { } message)
         {
             return false;
         }

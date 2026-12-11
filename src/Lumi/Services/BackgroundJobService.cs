@@ -422,7 +422,9 @@ public sealed class BackgroundJobService : IDisposable
         Prompt = job.Prompt,
         TriggerType = job.TriggerType,
         IsEnabled = job.IsEnabled,
-        IsTemporary = job.IsTemporary
+        IsTemporary = job.IsTemporary,
+        NoChangeBehavior = job.NoChangeBehavior,
+        LastReportedStatus = job.LastReportedStatus
     };
 
     private async Task ExecuteChatEventDeliveryAsync(

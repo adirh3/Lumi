@@ -1,3 +1,4 @@
+using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using Xunit;
@@ -435,6 +436,72 @@ public sealed class ComposerContextTests
     }
 
     [Fact]
+    public void TheAddSheetsCameraRowTakesAPhotoOnlyWhereThePhoneHasACamera()
+    {
+        var (chat, _) = StartedChat();
+        var picks = 0;
+        var photos = 0;
+        chat.AttachmentPickRequested += () => picks++;
+        chat.PhotoCaptureRequested += () => photos++;
+
+        // Without a camera, as in the desktop simulator or a desktop browser, there is no photo to offer.
+        chat.OpenAddSheetCommand.Execute(null);
+        Assert.False(chat.CanTakePhoto);
+        chat.TakePhotoCommand.Execute(null);
+        Assert.False(chat.IsAddSheetOpen);
+        Assert.Equal(0, photos);
+
+        var myLumi = new MobileChatViewModel(new RecordingSink());
+        var myLumiId = Guid.NewGuid();
+        myLumi.Reset(myLumiId, "Pixel");
+        myLumi.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = myLumiId, Revision = 1, IsCompanion = true, Status = new RemoteChatStatus { ChatId = myLumiId }
+        });
+        myLumi.AttachmentPickRequested += () => picks++;
+        myLumi.PhotoCaptureRequested += () => photos++;
+        // My Lumi's + only attaches, so with nothing to choose between it opens the files at once.
+        myLumi.OpenAddSheetCommand.Execute(null);
+        Assert.False(myLumi.IsAddSheetOpen);
+        Assert.Equal(1, picks);
+
+        var previous = MobilePlatformServices.PhotoCapture;
+        MobilePlatformServices.PhotoCapture = new AvailableCamera();
+        try
+        {
+            var changes = new List<string?>();
+            chat.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+            chat.OpenAddSheetCommand.Execute(null);
+            Assert.True(chat.CanTakePhoto);
+            Assert.Contains(nameof(MobileChatViewModel.CanTakePhoto), changes);
+            chat.TakePhotoCommand.Execute(null);
+            Assert.False(chat.IsAddSheetOpen);
+            Assert.Equal(1, photos);
+
+            // With a camera, My Lumi's + offers it beside the files.
+            myLumi.OpenAddSheetCommand.Execute(null);
+            Assert.True(myLumi.IsAddSheetOpen);
+            Assert.Equal(1, picks);
+            myLumi.TakePhotoCommand.Execute(null);
+            Assert.False(myLumi.IsAddSheetOpen);
+            Assert.Equal(2, photos);
+        }
+        finally
+        {
+            MobilePlatformServices.PhotoCapture = previous;
+        }
+    }
+
+    [Fact]
+    public void APhotoIsNamedAsAPhonesCameraNamesOneKeepingItsExtension()
+    {
+        Assert.Matches(@"^IMG_\d{8}_\d{6}\.jpg$", CapturedPhoto.NameTakenNow());
+        Assert.Matches(@"^IMG_\d{8}_\d{6}\.heic$", CapturedPhoto.NameTakenNow("image.HEIC"));
+        // Some browsers name a shot by a bare number.
+        Assert.Matches(@"^IMG_\d{8}_\d{6}\.jpg$", CapturedPhoto.NameTakenNow("1765123456789"));
+    }
+
+    [Fact]
     public async Task StrategyChipsCombineTogglePersistAcrossDraftsAndTravelWithSend()
     {
         var sink = new RecordingSink { SupportsRunOptions = true };
@@ -666,6 +733,34 @@ public sealed class ComposerContextTests
         Assert.Empty(chat.GetPendingSendReconciliations());
     }
 
+    [Fact]
+    public async Task InlineChatReference_TravelsWithItsOwnDraft_AndRetainsItsIdAcrossRetry()
+    {
+        var target = Guid.NewGuid();
+        var reference = new RemoteChatReference(Guid.NewGuid(), "#[Trip plan]");
+        var removed = new RemoteChatReference(Guid.NewGuid(), "#[Budget]");
+        var sink = new RecordingSink { NextSendResult = new() { IsOutcomeUnknown = true, Error = "Timeout" } };
+        var chat = new MobileChatViewModel(sink, action => action());
+        chat.Reset(target, "Current");
+        chat.PromptText = $"Compare {reference.InlineText} with this";
+        chat.RestoreChatReferences([reference, removed]);
+        chat.Reset(Guid.NewGuid(), "Other");
+        Assert.Empty(chat.ChatReferenceItems);
+        chat.Reset(target, "Current");
+
+        await chat.SendCommand.ExecuteAsync(null);
+        var first = Assert.Single(sink.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal(reference, Assert.Single(first.ChatReferences!));
+        Assert.Equal(reference, Assert.Single(chat.CaptureChatReferences()));
+
+        sink.NextSendResult = new() { Ok = true };
+        await chat.SendCommand.ExecuteAsync(null);
+        var retried = sink.Commands.Last(command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal(first.RequestId, retried.RequestId);
+        Assert.Equal(reference, Assert.Single(retried.ChatReferences!));
+        Assert.Empty(chat.ChatReferenceItems);
+    }
+
     private sealed class RecordingSink : IRemoteCommandSink
     {
         public bool SupportsRunOptions { get; set; }
@@ -688,5 +783,12 @@ public sealed class ComposerContextTests
 
         public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) =>
             Task.FromResult(new RemoteUploadResponse { Ok = true });
+    }
+
+    private sealed class AvailableCamera : IPhotoCapture
+    {
+        public bool IsAvailable => true;
+
+        public Task<CapturedPhoto?> TakePhotoAsync() => Task.FromResult<CapturedPhoto?>(null);
     }
 }

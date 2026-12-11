@@ -28,13 +28,17 @@ namespace Lumi.Services;
 /// <param name="ComposerReferencedChats">
 /// The other chats the forked user message brought in, so the draft brings them in again.
 /// </param>
+/// <param name="ComposerComments">
+/// The comments the forked user message carried, pointing at the fork's copies of the answers they are on.
+/// </param>
 public readonly record struct ForkPlan(
     Chat Chat,
     string? ComposerPrefill,
     int? SessionForkCutUserTurns,
     MessageReply? ComposerReply = null,
     IReadOnlyList<ChatReference>? ComposerReferencedChats = null,
-    ChatRunOptions ComposerRunOptions = ChatRunOptions.None);
+    ChatRunOptions ComposerRunOptions = ChatRunOptions.None,
+    IReadOnlyList<MessageComment>? ComposerComments = null);
 
 /// <summary>
 /// Builds a forked copy of a <see cref="Chat"/> — an independent chat that carries the source
@@ -147,7 +151,8 @@ public static class ChatForkFactory
             sessionForkCutUserTurns,
             RepointReply(draft?.ReplyTo, copiedIds),
             draft?.ReferencedChats?.Select(static reference => reference.Clone()).ToList(),
-            draft?.RunOptions ?? ChatRunOptions.None);
+            draft?.RunOptions ?? ChatRunOptions.None,
+            RepointComments(draft?.Comments, copiedIds));
     }
 
     internal static void ReconcileTag(Chat fork, IReadOnlyList<ChatTag> currentTags)
@@ -250,6 +255,7 @@ public static class ChatForkFactory
             var copy = CopyMessage(source);
             copiedIds[source.Id] = copy.Id;
             copy.ReplyTo = RepointReply(source.ReplyTo, copiedIds);
+            copy.Comments = RepointComments(source.Comments, copiedIds);
             if (copy.InteractionReceipt is { } receipt
                 && copiedIds.TryGetValue(receipt.SourceMessageId, out var copiedSourceId))
                 receipt.SourceMessageId = copiedSourceId;
@@ -273,6 +279,16 @@ public static class ChatForkFactory
             copy.MessageId = copiedSourceId;
         return copy;
     }
+
+    /// <summary>Copies comments so each points at the fork's copy of the answer it is on, as a reply does.</summary>
+    private static List<MessageComment>? RepointComments(List<MessageComment>? comments, IReadOnlyDictionary<Guid, Guid> copiedIds)
+        => comments?.Select(comment =>
+        {
+            var copy = comment.Clone();
+            if (copiedIds.TryGetValue(comment.MessageId, out var copiedSourceId))
+                copy.MessageId = copiedSourceId;
+            return copy;
+        }).ToList();
 
     /// <summary>
     /// Copies a message into the fork. The id is regenerated because transcript identity,

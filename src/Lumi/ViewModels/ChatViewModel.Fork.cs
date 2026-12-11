@@ -17,18 +17,20 @@ namespace Lumi.ViewModels;
 public partial class ChatViewModel
 {
     /// <summary>
-    /// Seeds the composer with an editable draft, the reply it quotes and the chats it brings in (if any),
-    /// and puts the caret at the end. Used by "fork and edit", where the user's own turn becomes the opening
+    /// Seeds the composer with an editable draft, the reply it quotes, its comments and the chats it brings in (if
+    /// any), and puts the caret at the end. Used by "fork and edit", where the user's own turn becomes the opening
     /// prompt of the new branch instead of a copied message that nothing has answered.
     /// </summary>
     internal void SetComposerDraft(
         string draft,
         MessageReply? reply = null,
         IEnumerable<ChatReference>? referencedChats = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None,
+        IEnumerable<MessageComment>? comments = null)
     {
         PromptText = draft;
         PendingReply = reply;
+        ReplacePendingComments(comments);
         ReplaceReferencedChats(referencedChats);
         SetDraftRunOptions(runOptions);
         FocusComposerAtEndRequested?.Invoke();

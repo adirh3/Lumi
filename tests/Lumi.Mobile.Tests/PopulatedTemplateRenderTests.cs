@@ -137,14 +137,13 @@ public sealed class PopulatedTemplateRenderTests
                 : new MobileDrawerView { DataContext = shell },
             (window, shell) =>
             {
-                var list = search ? shell.SearchChatList : shell.ChatList;
                 var rows = Rows(window, search ? "SearchResults" : "DrawerChatGroups")
-                    .Where(row => ReferenceEquals(row.Command, list.OpenChatCommand)).ToList();
+                    .Where(row => ReferenceEquals(row.Command, shell.OpenListedChatCommand)).ToList();
                 Assert.Equal(3, rows.Count);
 
                 // The command binding is the exact thing that used to throw. A bound, executable
                 // command proves the cast through the vm: prefix resolved.
-                Assert.Same(list.OpenChatCommand, rows[0].Command);
+                Assert.Same(shell.OpenListedChatCommand, rows[0].Command);
                 Assert.NotNull(rows[0].CommandParameter);
                 if (!search)
                     Assert.True(

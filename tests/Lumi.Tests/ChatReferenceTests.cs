@@ -275,15 +275,62 @@ public sealed class ChatReferenceTests
         var trip = host.AddChat("Trip plan", DateTimeOffset.Now);
         host.Reference(trip);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null);
         Assert.Null(host.Chat.Messages.Single().ReferencedChats);
         Assert.Single(host.ViewModel.ReferencedChatChips);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None, null);
         var reference = Assert.Single(host.Chat.Messages.Last().ReferencedChats!);
         Assert.Equal(trip.Id, reference.ChatId);
         Assert.Equal("Trip plan", reference.Title);
         Assert.Empty(host.ViewModel.ReferencedChatChips);
+    }
+
+    [Fact]
+    public void QueuedComposerSend_OnlyTakesInlineReferencesStillInTheText()
+    {
+        using var host = ReferenceHost.Create();
+        var trip = host.AddChat("Trip plan", DateTimeOffset.Now);
+        var budget = host.AddChat("Budget", DateTimeOffset.Now);
+        const string marker = "#[Trip plan]";
+        host.ViewModel.ReferencedChatChips.Add(new StrataComposerChip(trip.Title, Value: trip.Id.ToString()) { InlineText = marker });
+        host.ViewModel.ReferencedChatChips.Add(new StrataComposerChip(budget.Title, Value: budget.Id.ToString()) { InlineText = "#[Budget]" });
+
+        var queued = Assert.IsType<ChatMessage>(host.Invoke("QueueBusySendPrompt",
+            host.Chat.Id, $"Summarize {marker} please", null, null, null, ChatRunOptions.None, null));
+
+        var reference = Assert.Single(queued.ReferencedChats!);
+        Assert.Equal(trip.Id, reference.ChatId);
+        Assert.Equal(marker, reference.InlineText);
+        Assert.Empty(host.ViewModel.ReferencedChatChips);
+    }
+
+    [Fact]
+    public void EditingQueuedSend_DisambiguatesSameTitledReferencesInTheDraft()
+    {
+        using var host = ReferenceHost.Create();
+        var queuedChat = host.AddChat("Budget", DateTimeOffset.Now);
+        var draftChat = host.AddChat("Budget", DateTimeOffset.Now);
+        var queued = new ChatMessage
+        {
+            Role = "user",
+            Content = "Review #[Budget]",
+            ReferencedChats = [new ChatReference { ChatId = queuedChat.Id, Title = queuedChat.Title, InlineText = "#[Budget]" }]
+        };
+        host.Chat.WaitingSends.Add(queued);
+        host.ViewModel.PromptText = "Compare #[Budget]";
+        host.ViewModel.ReferencedChatChips.Add(new StrataComposerChip(draftChat.Title, Value: draftChat.Id.ToString())
+        {
+            InlineText = "#[Budget]"
+        });
+
+        host.ViewModel.EditQueuedSend(queued);
+
+        Assert.StartsWith("Review #[Budget (2)]", host.ViewModel.PromptText);
+        Assert.EndsWith("Compare #[Budget]", host.ViewModel.PromptText);
+        var chips = host.ViewModel.ReferencedChatChips.Cast<StrataComposerChip>().ToDictionary(chip => chip.Value!);
+        Assert.Equal("#[Budget (2)]", chips[queuedChat.Id.ToString()].InlineText);
+        Assert.Equal("#[Budget]", chips[draftChat.Id.ToString()].InlineText);
     }
 
     [Fact]

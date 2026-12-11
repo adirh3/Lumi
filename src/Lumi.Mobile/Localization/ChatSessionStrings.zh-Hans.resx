@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
+  <data name="ChooseShareConversation" xml:space="preserve"><value>选择对话</value></data>
+  <data name="ShareFilesToConversation" xml:space="preserve"><value>文件：{0}。发送前可添加或编辑文本。</value></data>
+  <data name="ShareTextToConversation" xml:space="preserve"><value>共享的文本。发送前可编辑。</value></data>
+  <data name="SharedFileFailed" xml:space="preserve"><value>{0}：{1}</value></data>
+  <data name="SharedFileName" xml:space="preserve"><value>共享的文件</value></data>
+  <data name="ReceiveShareFailed" xml:space="preserve"><value>无法打开共享内容。请尝试从其他应用重新共享。</value></data>
   <data name="SendNow" xml:space="preserve"><value>立即发送</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>已排队</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>此回复结束后发送</value></data>
@@ -156,6 +162,7 @@
   <data name="ChooseFirstWorkspace" xml:space="preserve"><value>选择首轮编程操作的运行位置。</value></data>
   <data name="AddToChat" xml:space="preserve"><value>添加到此聊天</value></data>
   <data name="FilesAndPhotos" xml:space="preserve"><value>文件和照片</value></data>
+  <data name="TakePhoto" xml:space="preserve"><value>拍照</value></data>
   <data name="ForThisChat" xml:space="preserve"><value>用于此聊天</value></data>
   <data name="ContextDescription" xml:space="preserve"><value>模型能看到多少对话内容。</value></data>
   <data name="EffortDescription" xml:space="preserve"><value>更高强度可得到更深入的回答，但耗时更长。</value></data>
@@ -409,6 +416,9 @@
   <data name="Steered" xml:space="preserve"><value>已引导</value></data>
   <data name="SteerFailed" xml:space="preserve"><value>无法引导</value></data>
   <data name="JobWakeSummary" xml:space="preserve"><value>任务唤醒了此聊天。</value></data>
+  <data name="JobStatusLineCaption" xml:space="preserve"><value>已检查，没有新内容</value></data>
+  <data name="JobStatusLineNoStatus" xml:space="preserve"><value>自上次更新以来没有变化。</value></data>
+  <data name="JobStatusLineChecking" xml:space="preserve"><value>正在检查…</value></data>
   <data name="SourceCountOne" xml:space="preserve"><value>1 个来源</value></data>
   <data name="SourceCountMany" xml:space="preserve"><value>{0} 个来源</value></data>
   <data name="Thinking" xml:space="preserve"><value>思考</value></data>
@@ -587,6 +597,7 @@
   <data name="AttachToLumi" xml:space="preserve"><value>添加到 Lumi</value></data>
   <data name="PhoneAttachTooLarge" xml:space="preserve"><value>该文件过大，此手机无法发送。</value></data>
   <data name="AttachFileFailed" xml:space="preserve"><value>无法添加该文件作为附件。</value></data>
+  <data name="TakePhotoFailed" xml:space="preserve"><value>Lumi 无法从相机获取照片。</value></data>
   <data name="FileTooLargeKnownSize" xml:space="preserve"><value>{0} 过大，无法发送（{1} MB）。限制为 {2} MB。</value></data>
   <data name="FileTooLargeUnknownSize" xml:space="preserve"><value>{0} 过大，无法发送。限制为 {1} MB。</value></data>
   <data name="CopyAnswerFailed" xml:space="preserve"><value>无法复制回答。</value></data>

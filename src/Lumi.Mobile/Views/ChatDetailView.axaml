@@ -896,7 +896,11 @@
       The desktop's chips at thumb size: one row of glass pills resting on the composer, each the reply
       arrow and one line of what to say next. A tap sends it, as the desktop's chip does; holding it puts
       the words in the composer to finish first. The row runs to the screen's edges, so the next pill
-      peeks in and says the row scrolls. A pill is 36 dp drawn inside its 48 dp target.
+      peeks in and says the row scrolls. A pill grows with the row up to where the next one still peeks in:
+      288 dp on a 390 dp phone, a little more on a larger one and far more on a tablet, so a long suggestion
+      reads whole where there is room for it. With no scrollbar, that peek is the only sign of more, so wide pills
+      don't take it away: where they would push the next one out of view, the row (FollowUpPillsPanel) has the
+      widest give way, never below 288 dp. A pill is 36 dp drawn inside its 48 dp target.
     -->
     <Style Selector="ScrollViewer#FollowUpSuggestions Button.follow-up">
       <Setter Property="Background" Value="Transparent" />
@@ -904,7 +908,6 @@
       <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MaxWidth" Value="288" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
@@ -2185,7 +2188,7 @@
                              Data="{x:Static sc:StrataIcons.Clock}"
                              Foreground="{DynamicResource Brush.TextTertiary}" />
           <StackPanel Grid.Column="1" Spacing="2">
-            <TextBlock Text="{loc:Str JobWokeChat}"
+            <TextBlock Text="{Binding Caption}"
                        FontSize="{DynamicResource Font.SizeCaption}"
                        Foreground="{DynamicResource Brush.TextTertiary}" />
             <TextBlock Text="{Binding Details.JobName}"
@@ -2880,7 +2883,8 @@
                           ItemsSource="{Binding Chat.Suggestions}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="8" />
+                  <layout:FollowUpPillsPanel Orientation="Horizontal" Spacing="8"
+                                             RowWidth="{Binding $parent[ScrollViewer].Bounds.Width}" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
@@ -2962,6 +2966,10 @@
                                McpCopyErrorDetailsLabel="{loc:Str CopyDetails}"
                                AvailableProjects="{Binding Chat.AvailableProjects}"
                                AvailableFiles="{Binding Chat.AvailableFiles}"
+                               AvailableChats="{Binding Chat.AvailableChatReferences}"
+                               ChatItems="{Binding Chat.ChatReferenceItems}"
+                               ChatQueryChangedCommand="{Binding Chat.SearchChatReferencesCommand}"
+                               InlinesChatReferences="True"
                                AgentRemovedCommand="{Binding Chat.RemoveAgentCommand}"
                                ProjectRemovedCommand="{Binding Chat.RemoveProjectCommand}"
                                SkillRemovedCommand="{Binding Chat.RemoveSkillCommand}"
@@ -3737,8 +3745,9 @@
 
 
     <!--
-      The composer's +, as the desktop's + menu and its Skills and Connectors buttons: files and photos,
-      then what the chat carries. Each row says what is chosen now and opens its picker.
+      The composer's +, as the desktop's + menu and its Skills and Connectors buttons: files and photos, a
+      photo taken now where the phone has a camera, then what the chat carries. Each row says what is chosen
+      now and opens its picker. My Lumi's chat carries none of those, so its sheet only attaches.
     -->
     <sc:StrataBottomSheet x:Name="AddSheet"
                           Classes="safe-area"
@@ -3755,65 +3764,77 @@
               <TextBlock Grid.Column="1" Text="{loc:Str FilesAndPhotos}" VerticalAlignment="Center" />
             </Grid>
           </Button>
-          <Button x:Name="AddStrategyButton" Classes="sheet-item"
-                  IsVisible="{Binding Chat.SupportsRunOptions}"
-                  Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Strategy">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="row-tile strategy">
-                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Sliders}" />
+          <Button x:Name="AddCameraButton" Classes="sheet-item"
+                  IsVisible="{Binding Chat.CanTakePhoto}"
+                  Command="{Binding Chat.TakePhotoCommand}">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+              <Border Classes="row-tile">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Camera}" />
               </Border>
-              <TextBlock Grid.Column="1" Text="{loc:Str Strategy}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.StrategySummary}" />
-              <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+              <TextBlock Grid.Column="1" Text="{loc:Str TakePhoto}" VerticalAlignment="Center" />
             </Grid>
           </Button>
+          <StackPanel x:Name="AddSheetContextRows" IsVisible="{Binding !Chat.IsCompanion}">
+            <Button x:Name="AddStrategyButton" Classes="sheet-item"
+                    IsVisible="{Binding Chat.SupportsRunOptions}"
+                    Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Strategy">
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
+                <Border Classes="row-tile strategy">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Sliders}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{loc:Str Strategy}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.StrategySummary}" />
+                <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+              </Grid>
+            </Button>
 
-          <TextBlock Text="{loc:Str ForThisChat}" Classes="sheet-label" />
-          <Button x:Name="AddAgentButton" Classes="sheet-item"
-                  Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Agent">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="row-tile agent">
-                <PathIcon Data="{DynamicResource Mobile.Icon.Sparkle}" />
-              </Border>
-              <TextBlock Grid.Column="1" Text="{loc:Str Agent}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.AgentSummary}" />
-              <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
-            </Grid>
-          </Button>
-          <Button x:Name="AddProjectButton" Classes="sheet-item"
-                  IsEnabled="{Binding Chat.CanPickProject}"
-                  Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Project">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="row-tile project">
-                <PathIcon Data="{DynamicResource Mobile.Icon.Folder}" />
-              </Border>
-              <TextBlock Grid.Column="1" Text="{loc:Str Project}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ProjectSummary}" />
-              <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
-            </Grid>
-          </Button>
-          <Button x:Name="AddSkillsButton" Classes="sheet-item"
-                  Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Skills">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="row-tile skill">
-                <PathIcon Data="{DynamicResource Mobile.Icon.Bolt}" />
-              </Border>
-              <TextBlock Grid.Column="1" Text="{loc:Str Skills}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.SkillsSummary}" />
-              <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
-            </Grid>
-          </Button>
-          <Button x:Name="AddConnectorsButton" Classes="sheet-item"
-                  Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Connectors">
-            <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
-              <Border Classes="row-tile connector">
-                <PathIcon Data="{DynamicResource Mobile.Icon.Plug}" />
-              </Border>
-              <TextBlock Grid.Column="1" Text="{loc:Str Connectors}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ConnectorsSummary}" />
-              <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
-            </Grid>
-          </Button>
+            <TextBlock Text="{loc:Str ForThisChat}" Classes="sheet-label" />
+            <Button x:Name="AddAgentButton" Classes="sheet-item"
+                    Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Agent">
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
+                <Border Classes="row-tile agent">
+                  <PathIcon Data="{DynamicResource Mobile.Icon.Sparkle}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{loc:Str Agent}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.AgentSummary}" />
+                <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+              </Grid>
+            </Button>
+            <Button x:Name="AddProjectButton" Classes="sheet-item"
+                    IsEnabled="{Binding Chat.CanPickProject}"
+                    Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Project">
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
+                <Border Classes="row-tile project">
+                  <PathIcon Data="{DynamicResource Mobile.Icon.Folder}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{loc:Str Project}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ProjectSummary}" />
+                <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+              </Grid>
+            </Button>
+            <Button x:Name="AddSkillsButton" Classes="sheet-item"
+                    Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Skills">
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
+                <Border Classes="row-tile skill">
+                  <PathIcon Data="{DynamicResource Mobile.Icon.Bolt}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{loc:Str Skills}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.SkillsSummary}" />
+                <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+              </Grid>
+            </Button>
+            <Button x:Name="AddConnectorsButton" Classes="sheet-item"
+                    Command="{Binding Chat.OpenContextPickerCommand}" CommandParameter="Connectors">
+              <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
+                <Border Classes="row-tile connector">
+                  <PathIcon Data="{DynamicResource Mobile.Icon.Plug}" />
+                </Border>
+                <TextBlock Grid.Column="1" Text="{loc:Str Connectors}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ConnectorsSummary}" />
+                <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+              </Grid>
+            </Button>
+          </StackPanel>
         </StackPanel>
       </Border>
     </sc:StrataBottomSheet>

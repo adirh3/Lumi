@@ -73,6 +73,8 @@
                 <TextBlock Classes="mg-card-title" Text="{Binding Name}" />
                 <TextBlock Classes="job-schedule" Text="{Binding ScheduleLabel}" />
                 <TextBlock Classes="mg-card-text" Text="{Binding Summary}" IsVisible="{Binding HasSummary}" Margin="0,3,0,0" />
+                <TextBlock Classes="job-schedule" Text="{Binding ReportedStatus}" IsVisible="{Binding HasReportedStatus}"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" Margin="0,3,0,0" />
               </StackPanel>
             </DockPanel>
           </Border>
@@ -819,6 +821,13 @@
                 </Grid>
 
                 <TextBlock Classes="job-body" Text="{Binding SelectedLifecycleDescription}" />
+                <Border x:Name="JobsReportedStatus" Classes="job-fact" IsVisible="{Binding HasSelectedReport}">
+                  <StackPanel Spacing="7">
+                    <TextBlock Classes="mg-eyebrow" Text="{loc:Str Jobs_ReportedStatus}" />
+                    <TextBlock Classes="job-body" Text="{Binding SelectedReportedStatus}" IsVisible="{Binding HasSelectedReportedStatus}" />
+                    <TextBlock Classes="job-fact-meta" Text="{Binding SelectedReportTimes}" />
+                  </StackPanel>
+                </Border>
                 <Button x:Name="JobsOpenBrowserResultTargetButton" Classes="mg-button" HorizontalAlignment="Left"
                         IsVisible="{Binding CanOpenSavedBrowserTarget}" Command="{Binding OpenBrowserTargetCommand}"
                         CommandParameter="{Binding SelectedJob}">
@@ -1161,6 +1170,26 @@
                                 IsChecked="{Binding EditIsTemporary}" OnContent="" OffContent=""
                                 AutomationProperties.Name="{loc:Str Jobs_FieldTemporary}" />
                 </Grid>
+
+                <StackPanel x:Name="JobsNoChangeSettings" Spacing="8" IsVisible="{Binding CanChooseDelivery}">
+                  <StackPanel Spacing="1">
+                    <TextBlock Classes="job-option-title" Text="{loc:Str Jobs_FieldNoChange}" />
+                    <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_FieldNoChangeDescription}" />
+                  </StackPanel>
+                  <Border Classes="mg-segmented" HorizontalAlignment="Left">
+                    <WrapPanel ItemSpacing="2" LineSpacing="2">
+                      <Button x:Name="JobsNoChangeReply" Classes="mg-segment" Classes.selected="{Binding IsReplyOnNoChange}"
+                              Command="{Binding SetNoChangeBehaviorCommand}" CommandParameter="reply"
+                              Content="{loc:Str Jobs_NoChangeReply}" />
+                      <Button x:Name="JobsNoChangeStatusLine" Classes="mg-segment" Classes.selected="{Binding IsStatusLineOnNoChange}"
+                              Command="{Binding SetNoChangeBehaviorCommand}" CommandParameter="status_line"
+                              Content="{loc:Str Jobs_NoChangeStatusLine}" />
+                      <Button x:Name="JobsNoChangeSilent" Classes="mg-segment" Classes.selected="{Binding IsSilentOnNoChange}"
+                              Command="{Binding SetNoChangeBehaviorCommand}" CommandParameter="silent"
+                              Content="{loc:Str Jobs_NoChangeSilent}" />
+                    </WrapPanel>
+                  </Border>
+                </StackPanel>
 
                 <Border Classes="job-note">
                   <DockPanel>

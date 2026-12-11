@@ -9,7 +9,7 @@ namespace Lumi.Services;
 internal static class TranscriptMarkdown
 {
     private static readonly Regex BlockPattern = new(
-        @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>\s+|```|~~~)",
+        @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>(?=[^\r\n])|```|~~~)",
         RegexOptions.Compiled | RegexOptions.Multiline);
 
     private static readonly Regex InlinePattern = new(

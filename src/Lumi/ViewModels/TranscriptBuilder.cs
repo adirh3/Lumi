@@ -119,6 +119,14 @@ public partial class TranscriptBuilder
 
     public HashSet<string> ShownFileChips { get; } = new(FilePathComparer);
     private readonly HashSet<Guid> _processedMessageIds = [];
+    // Inside a quiet job run (see JobRunVisibility), from its wake to the next user message.
+    private bool _inQuietJobRun;
+
+    /// <summary>
+    /// The chat's job status rows by wake message id (<see cref="JobRunVisibility.Rows"/>), worked out
+    /// over the whole chat, since a later run can replace a row. Any other quiet run's wake shows nothing.
+    /// </summary>
+    internal Func<IReadOnlyDictionary<Guid, JobRunRow>>? JobRunRows { get; set; }
     private readonly HashSet<string> _shownSkillNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SkillReference> _invokedSkills = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _shownLinkedChatKeys = new(StringComparer.Ordinal);
@@ -565,6 +573,7 @@ public partial class TranscriptBuilder
         _announcedFileTurns.Clear();
         _fileChipTurn = new FileChipTurn(0, Guid.Empty);
         _processedMessageIds.Clear();
+        _inQuietJobRun = false;
         _shownApps.Clear();
         _shownSkillNames.Clear();
         _invokedSkills.Clear();
@@ -656,6 +665,17 @@ public partial class TranscriptBuilder
         if (!_processedMessageIds.Add(msgVm.Message.Id))
             return;
 
+        // A quiet job run folds away: its wake shows at most as the job's status row, and the turn
+        // after it not at all. My Lumi has no status rows, so there it hides entirely.
+        if (msgVm.Role == "user")
+            _inQuietJobRun = JobRunVisibility.IsQuiet(msgVm.Message.JobRun);
+        if (_inQuietJobRun)
+        {
+            if (msgVm.Role == "user" && !IsCompanionChat)
+                ProcessQuietJobRunWake(msgVm);
+            return;
+        }
+
         if (IsCompanionChat)
         {
             ProcessCompanionMessage(msgVm);
@@ -735,6 +755,10 @@ public partial class TranscriptBuilder
 
         if (toolName is "stop_powershell" or "write_powershell" or "read_powershell"
             or "task_complete" or "read_agent" or "list_agents")
+            return;
+
+        // A job run's report of its outcome is how the run shows, not a step of it.
+        if (toolName == "manage_jobs" && ChatViewModel.IsJobOutcomeReport(msgVm.Message.Content))
             return;
 
         if (toolName == "ask_input")
@@ -1773,6 +1797,23 @@ public partial class TranscriptBuilder
         AppendToCurrentTurn(_currentReasoning, TurnStableIdFor($"reasoning:{msgVm.Message.Id}"));
     }
 
+    private void ProcessQuietJobRunWake(ChatMessageViewModel msgVm)
+    {
+        _currentReasoning = null;
+        CloseCurrentToolGroup();
+        if (JobRunRows?.Invoke() is not { } rows || !rows.TryGetValue(msgVm.Message.Id, out var row))
+            return;
+
+        FlushPendingFileEdits();
+        FlushPendingPlanCard();
+        FlushPendingModelLabel();
+        FinalizeCurrentTurn();
+        AppendToCurrentTurn(
+            new JobWakeItem(msgVm, _dataStore.Data.Settings.ShowTimestamps, _openJobAction, _openChatAction, row),
+            TurnStableIdFor($"job-wake:{msgVm.Message.Id}"));
+        FinalizeCurrentTurn();
+    }
+
     private void ProcessChatMessage(ChatMessageViewModel msgVm, bool showTimestamps)
     {
         CloseCurrentToolGroup();
@@ -2020,6 +2061,10 @@ public partial class TranscriptBuilder
     /// <summary>Appends a model label at the end of the current turn (called at AssistantTurnEnd).</summary>
     public void AppendModelLabel(string? modelId)
     {
+        // A quiet run has no reply to label; its status row stands alone.
+        if (_inQuietJobRun)
+            return;
+
         var displayName = ChatViewModel.FormatModelDisplay(modelId);
         if (string.IsNullOrWhiteSpace(displayName) || IsCompanionChat)
             return;

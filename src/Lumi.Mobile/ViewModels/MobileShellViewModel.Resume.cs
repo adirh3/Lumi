@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using Lumi.Mobile.Services;
+using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -9,6 +10,7 @@ public sealed partial class MobileShellViewModel
     private IDisposable? _resumeSave;
     private MobileResumeState? _savedResume;
     private Dictionary<Guid, string>? _recoveryDrafts;
+    private Dictionary<Guid, RemoteChatReference[]>? _recoveryChatReferences;
     private MobileResumePosition? _resumePosition;
     private bool _restoringViewport;
     private int? _resumeTranscriptEnd;
@@ -23,6 +25,7 @@ public sealed partial class MobileShellViewModel
         var saved = IsPaired ? (_store as IMobileResumeStore)?.LoadResume(_settings.Token) : null;
         _savedResume = saved;
         _recoveryDrafts = saved?.RecoveryDrafts;
+        _recoveryChatReferences = saved?.DraftChatReferences is { } references ? new(references) : null;
         if (RecoverToChatList)
         {
             // Neither this checkpoint nor the desktop's active chat may select the failed transcript.
@@ -46,6 +49,7 @@ public sealed partial class MobileShellViewModel
             Chat.Reset(saved.ChatId, Strings.Get(saved.ChatId == Guid.Empty ? "NewChat" : "Chat"),
                 isLoading: saved.ChatId != Guid.Empty);
             Chat.PromptText = saved.Draft ?? "";
+            Chat.RestoreChatReferences(TakeRecoveryChatReferences(saved.ChatId));
             ChatList.SelectedChatId = saved.ChatId;
             SearchChatList.SelectedChatId = saved.ChatId;
             if (saved.ChatId != Guid.Empty && saved.Position is { EndMessageIndex: > 0, Offset: >= 0 } position
@@ -84,7 +88,7 @@ public sealed partial class MobileShellViewModel
             SaveResumeState();
     }
 
-    private string? TakeRecoveryDraft(Guid chatId)
+    private (string Prompt, RemoteChatReference[] References)? TakeRecoveryDraft(Guid chatId)
     {
         if (_recoveryDrafts is not { } drafts || !drafts.TryGetValue(chatId, out var draft))
             return null;
@@ -92,8 +96,11 @@ public sealed partial class MobileShellViewModel
         var remaining = new Dictionary<Guid, string>(drafts);
         remaining.Remove(chatId);
         _recoveryDrafts = remaining.Count == 0 ? null : remaining;
-        return draft;
+        return (draft, TakeRecoveryChatReferences(chatId));
     }
+
+    private RemoteChatReference[] TakeRecoveryChatReferences(Guid chatId) =>
+        _recoveryChatReferences?.Remove(chatId, out var references) == true ? references : [];
 
     internal void RememberTranscriptPosition(double offset, bool isPinnedToBottom)
     {
@@ -138,10 +145,14 @@ public sealed partial class MobileShellViewModel
         if (!_resumeStarted || !IsPaired || _store is not IMobileResumeStore store)
             return;
 
+        var references = _recoveryChatReferences is null ? [] : new Dictionary<Guid, RemoteChatReference[]>(_recoveryChatReferences);
+        var draftReferences = Chat.CaptureChatReferences();
+        if (draftReferences.Length > 0)
+            references[Chat.ChatId] = draftReferences;
         var state = new MobileResumeState(
             Page == MobilePage.Search ? MobilePage.Chat : Page, Library.Scope, SettingsSection,
             Page == MobilePage.Search || IsDrawerOpen, Chat.ChatId, Chat.PromptText, _resumePosition,
-            Chat.CaptureQueuedEdits(), _recoveryDrafts);
+            Chat.CaptureQueuedEdits(), _recoveryDrafts, references.Count > 0 ? references : null);
         if (state != _savedResume && store.SaveResume(_settings.Token, state))
             _savedResume = state;
     }

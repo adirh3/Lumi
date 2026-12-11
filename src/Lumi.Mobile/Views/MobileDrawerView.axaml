@@ -76,7 +76,7 @@
     </Panel>
     <Border x:Name="DrawerTopInset" Padding="{Binding CanvasHeaderInset}">
       <Border x:Name="DrawerHeaderSideInset" Padding="{Binding SafeAreaSides}">
-        <Grid x:Name="DrawerBrandHeader" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto,Auto"
+        <Grid x:Name="DrawerBrandHeader" RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto,Auto"
               RowSpacing="8"
               Margin="{DynamicResource Mobile.Navigation.HeaderMargin}">
           <!-- Home is Lumi's, titled as every place is, with the title bar's glass buttons beside it. -->
@@ -92,7 +92,7 @@
                   Margin="6,0,0,0"
                   IsVisible="{Binding ShowListNewChat}"
                   AutomationProperties.Name="{loc:Str StartNewChat}"
-                  Command="{Binding ChatList.NewChatCommand}">
+                  Command="{Binding NewListedChatCommand}">
             <sc:StrataLineIcon Classes="header-glyph accent" Data="{x:Static sc:StrataIcons.Pencil}" />
           </Button>
 
@@ -158,6 +158,15 @@
               </Grid>
             </Border>
           </Panel>
+          <Border x:Name="IncomingShareBanner" Grid.Row="3" Grid.ColumnSpan="3"
+                  Classes="floating-banner" Padding="14,10" IsVisible="{Binding HasPendingShare}">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{loc:Str ChooseShareConversation}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding PendingShareDescription}" Classes="supporting" TextWrapping="Wrap" />
+              <Button x:Name="CancelIncomingShare" Classes="touch" Content="{loc:Str Cancel}"
+                      HorizontalAlignment="Left" Command="{Binding CancelShareCommand}" />
+            </StackPanel>
+          </Border>
         </Grid>
       </Border>
     </Border>
@@ -209,7 +218,7 @@
                       Holding="OnChatRowHolding"
                       ContextRequested="OnChatRowContextRequested"
                       KeyDown="OnChatRowKeyDown"
-                      Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).ChatList.OpenChatCommand}"
+                      Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
                       CommandParameter="{Binding}">
                 <!-- The desktop's row: a dot while Lumi works (pulsing) or a reply waits, the title, and a
                      quiet pin. When a chat last moved is the date group's job, not the row's. -->

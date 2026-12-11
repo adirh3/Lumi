@@ -311,6 +311,111 @@ public sealed class ChatPauseTests
     }
 
     [Fact]
+    public async Task InterruptedBar_ShowsResumingLoadingState_UntilResumeCompletesOrCancels()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            await using var connection = new TestCopilot.SimulatedConnection();
+            var chat = new Chat
+            {
+                CopilotSessionId = "interrupted-session",
+                UnfinishedTurn = UnfinishedChatTurn.Interactive
+            };
+            var other = new Chat { Title = "Other chat" };
+            using var vm = new ChatViewModel(new DataStore(CreateData(chat, other)), TestCopilot.Shared)
+            {
+                CurrentChat = chat
+            };
+            var view = new ChatView { DataContext = vm };
+            var window = new Window { Width = 900, Height = 700, Content = view };
+            window.Show();
+            try
+            {
+                Dispatcher.UIThread.RunJobs();
+                var bar = view.FindControl<Border>("ChatPauseStatusPanel")!;
+                var title = view.FindControl<TextBlock>("ChatPauseStatusTitle")!;
+                var description = view.FindControl<TextBlock>("ChatPauseStatusDescription")!;
+                var line = view.FindControl<Border>("ChatPauseProgressLine")!;
+                var resumeButton = view.FindControl<Button>("ResumeChatButton")!;
+                var progressIndicator = view.FindControl<StrataTypingIndicator>("ResumeChatProgressIndicator")!;
+
+                Assert.True(bar.IsVisible);
+                Assert.Equal(Loc.Get("Chat_Interrupted"), title.Text);
+                Assert.True(resumeButton.IsVisible);
+                Assert.False(progressIndicator.IsVisible);
+                Assert.False(line.IsEffectivelyVisible);
+
+                connection.SetState(ConnectionState.Disconnected);
+                var gate = (SemaphoreSlim)typeof(CopilotService)
+                    .GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(TestCopilot.Shared)!;
+                await gate.WaitAsync();
+                Task resumeTask;
+                try
+                {
+                    resumeTask = vm.ResumeChatCommand.ExecuteAsync(null);
+                    Dispatcher.UIThread.RunJobs();
+
+                    Assert.False(resumeTask.IsCompleted);
+                    Assert.True(vm.IsResumePending);
+                    Assert.True(bar.IsVisible);
+                    Assert.Equal(Loc.Get("Chat_Resuming"), title.Text);
+                    Assert.Equal(Loc.Status_Connecting, description.Text);
+                    Assert.True(line.IsEffectivelyVisible);
+                    Assert.False(resumeButton.IsVisible);
+                    Assert.True(progressIndicator.IsVisible);
+
+                    // Live setup status updates flow straight into the bar description.
+                    typeof(ChatViewModel)
+                        .GetMethod("SetSessionSetupStatus", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(vm, [chat, Loc.Status_ConnectingMcp]);
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.Equal(Loc.Status_ConnectingMcp, description.Text);
+
+                    // Switching away and back keeps showing the in-flight resuming state.
+                    vm.CurrentChat = other;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.False(bar.IsVisible);
+                    Assert.False(vm.IsResumePending);
+
+                    vm.CurrentChat = chat;
+                    Dispatcher.UIThread.RunJobs();
+                    Assert.True(bar.IsVisible);
+                    Assert.True(vm.IsResumePending);
+                    Assert.Equal(Loc.Get("Chat_Resuming"), title.Text);
+                    Assert.Equal(Loc.Status_ConnectingMcp, description.Text);
+                    Assert.False(resumeButton.IsVisible);
+                    Assert.True(progressIndicator.IsVisible);
+
+                    // Canceling the reconnect clears the resuming state and restores the Resume button cleanly.
+                    Assert.True(vm.CancelExternalSendReservation(chat.Id));
+                    await resumeTask.WaitAsync(TimeSpan.FromSeconds(5));
+                    Dispatcher.UIThread.RunJobs();
+                }
+                finally
+                {
+                    connection.SetState(ConnectionState.Connected);
+                    gate.Release();
+                }
+
+                Assert.False(vm.IsResumePending);
+                Assert.True(bar.IsVisible);
+                Assert.Equal(Loc.Get("Chat_Interrupted"), title.Text);
+                Assert.Equal(Loc.Get("Chat_InterruptedDescription"), description.Text);
+                Assert.True(resumeButton.IsVisible);
+                Assert.False(progressIndicator.IsVisible);
+                Assert.False(line.IsEffectivelyVisible);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task EditBar_EscapeOnItsOwnControls_CancelsTheEdit()
     {
         using var ui = HeadlessTestSession.Start();
