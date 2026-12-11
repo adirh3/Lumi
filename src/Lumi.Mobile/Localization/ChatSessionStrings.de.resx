@@ -855,4 +855,39 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Ruhig, präzise, ohne Emoji</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>Aktuelle Arbeit stoppen</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Name, Gesicht und Art änderst du in Lumi auf deinem PC.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>Diktieren</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>Diktat beenden</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>Aufnahme verwerfen</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>Zum Abbrechen wischen</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>Ich höre zu…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>Startet…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>Wird transkribiert…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>Spracheingabe einrichten</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>Dein PC wandelt mit seinem eigenen Sprachmodell in Text um, was du sagst. Lumi lädt es einmalig auf den PC herunter ({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>Auf deinem PC in Text umgewandelt, nicht in der Cloud</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>Versteht 99 Sprachen</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>Auf den PC laden</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>Spracheingabe wird eingerichtet…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} von {1} MB auf deinen PC geladen</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>Du kannst das schließen. Der Download läuft auf deinem PC weiter.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>Download abbrechen</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>Spracheingabe ist bereit</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>Halte das Mikrofon gedrückt, um zu sprechen, und lass los, wenn du fertig bist. Oder tippe zum Starten und tippe erneut zum Beenden.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>Verstanden</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>Spracheingabe konnte nicht eingerichtet werden</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>Der Download auf deinen PC wurde unterbrochen. Prüfe die Internetverbindung des PCs und versuche es erneut. Es wurde nichts gespeichert.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>Mikrofon erlauben</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi braucht das Mikrofon, um dich zu hören. Erlaube es in den Einstellungen und tippe dann erneut auf das Mikrofon.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>Mikrofon erlaubt. Halte es gedrückt, um zu sprechen, oder tippe zum Starten und Beenden.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi konnte das Mikrofon nicht starten. Vielleicht verwendet es eine andere App.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi findet auf diesem Gerät kein Mikrofon.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>Dein PC ist nicht erreichbar. Versuche es gleich noch einmal.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>Spracheingabe ist auf diesem PC nicht verfügbar.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>Dein PC war zum Abschließen nicht erreichbar. Deine Aufnahme bleibt erhalten.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>Nicht verstanden. Versuche es erneut, etwas näher am Telefon.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi hat nur Stille gehört. Prüfe, ob das Mikrofon stummgeschaltet ist.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>Dein PC ist mit einem anderen Diktat beschäftigt. Versuche es gleich noch einmal.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>Spracheingabe gestoppt. Dein Entwurf ist sicher.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>Spracheingabe gestoppt: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>Schließen</value></data>
 </root>

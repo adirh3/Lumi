@@ -855,4 +855,39 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Спокойный, точный, без эмодзи</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>Остановить текущую работу</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Имя, облик и манеру можно изменить в Lumi на компьютере.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>Диктовка</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>Завершить диктовку</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>Удалить запись</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>Проведите для отмены</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>Слушаю…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>Запуск…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>Распознавание…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>Настройка голосового ввода</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>Ваш ПК превращает сказанное в текст с помощью собственной модели речи. Lumi загружает её на ПК один раз ({0} МБ).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>Распознаётся на вашем ПК, а не в облаке</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>Понимает 99 языков</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>Загрузить на ПК</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>Настройка голосового ввода…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>Загружено на ваш ПК: {0} из {1} МБ</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>Это можно закрыть. Загрузка продолжится на вашем ПК.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>Отменить загрузку</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>Голосовой ввод готов</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>Удерживайте микрофон, чтобы говорить, и отпустите, когда закончите. Или нажмите, чтобы начать, и нажмите ещё раз, чтобы закончить.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>Понятно</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>Не удалось настроить голосовой ввод</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>Загрузка на ваш ПК прервалась. Проверьте подключение ПК к интернету и попробуйте снова. Ничего не сохранено.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>Разрешите микрофон</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi нужен микрофон, чтобы слышать вас. Разрешите его в настройках, затем снова нажмите на микрофон.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>Микрофон разрешён. Удерживайте его, чтобы говорить, или нажмите, чтобы начать и остановить.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi не удалось включить микрофон. Возможно, его использует другое приложение.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi не находит микрофон на этом устройстве.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>Не удалось подключиться к вашему ПК. Попробуйте ещё раз чуть позже.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>Голосовой ввод недоступен на этом ПК.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>Не удалось подключиться к ПК, чтобы закончить. Ваша запись сохранена.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>Не удалось разобрать. Попробуйте снова, чуть ближе к телефону.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi слышит только тишину. Проверьте, не выключен ли микрофон.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>Ваш ПК занят другой диктовкой. Попробуйте ещё раз чуть позже.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>Голосовой ввод остановлен. Ваш черновик в безопасности.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>Голосовой ввод остановлен: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>Закрыть</value></data>
 </root>

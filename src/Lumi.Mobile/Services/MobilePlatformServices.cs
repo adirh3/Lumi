@@ -153,6 +153,56 @@ public interface IPhotoCapture
     Task<CapturedPhoto?> TakePhotoAsync();
 }
 
+/// <summary>Whether Lumi may record from the microphone, once the platform was asked.</summary>
+public enum MicrophoneAccess
+{
+    Allowed,
+
+    /// <summary>Allowed just now, in the platform's prompt: the user's attention was on the prompt, not on talking.</summary>
+    AllowedNow,
+
+    /// <summary>Refused; only the platform's settings can allow it now.</summary>
+    Denied
+}
+
+/// <summary>
+/// The microphone, for dictation the PC turns into text: 16 kHz mono 16-bit PCM (<see cref="Remote.Protocol.RemoteVoice"/>),
+/// what the PC's speech model hears. The Android app records with Android's speech source, the web app with the
+/// browser's microphone. Hosts without one leave the composer's microphone hidden.
+/// </summary>
+public interface IVoiceRecorder
+{
+    /// <summary>The device has a microphone Lumi can record from here.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Asks for the microphone where the platform asks first.</summary>
+    Task<MicrophoneAccess> RequestAccessAsync();
+
+    /// <summary>Lumi can open the platform's settings where the microphone is allowed.</summary>
+    bool CanOpenSettings => false;
+
+    void OpenSettings()
+    {
+    }
+
+    /// <summary>
+    /// Opens the microphone. Audio arrives on any thread, in pieces of a few dozen milliseconds (each valid only during
+    /// the call, so a recorder can reuse its buffer), until the recording is disposed; disposing it closes the
+    /// microphone once everything it heard has arrived. Throws when the microphone can't be opened:
+    /// <see cref="UnauthorizedAccessException"/> when the platform refuses it, <see cref="NoMicrophoneException"/>
+    /// when there's none to record from.
+    /// </summary>
+    Task<IAsyncDisposable> StartAsync(Action<ReadOnlyMemory<byte>> onAudio, CancellationToken cancellationToken);
+
+    /// <summary>A short tap felt in the hand as recording starts, or as a held recording is slid away.</summary>
+    void Tap()
+    {
+    }
+}
+
+/// <summary>The device has no microphone to record from, as a computer without one, or over Remote Desktop.</summary>
+public sealed class NoMicrophoneException(string message) : Exception(message);
+
 /// <summary>A kind of notification the user can turn off on its own in the platform's settings.</summary>
 public enum PhoneNotificationChannel
 {
@@ -432,6 +482,9 @@ public static class MobilePlatformServices
     /// </summary>
     public static IPhotoCapture PhotoCapture { get; set; } = new DefaultPhotoCapture();
 
+    /// <summary>The microphone, for dictation: the Android app's, or a browser's in the web app.</summary>
+    public static IVoiceRecorder VoiceRecorder { get; set; } = new DefaultVoiceRecorder();
+
     public static IPhoneNotificationPlatform Notifications { get; set; } = new DefaultPhoneNotificationPlatform();
 
     internal static INativeTextInputOverlayPresenter TextInputOverlayPresenter { get; set; } =
@@ -640,6 +693,16 @@ internal sealed class DefaultPhotoCapture : IPhotoCapture
     public bool IsAvailable => false;
 
     public Task<CapturedPhoto?> TakePhotoAsync() => Task.FromResult<CapturedPhoto?>(null);
+}
+
+internal sealed class DefaultVoiceRecorder : IVoiceRecorder
+{
+    public bool IsAvailable => false;
+
+    public Task<MicrophoneAccess> RequestAccessAsync() => Task.FromResult(MicrophoneAccess.Denied);
+
+    public Task<IAsyncDisposable> StartAsync(Action<ReadOnlyMemory<byte>> onAudio, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This device has no microphone Lumi can record from.");
 }
 
 internal sealed class DefaultPhoneNotificationPlatform : IPhoneNotificationPlatform

@@ -249,6 +249,10 @@ public sealed class RemoteCommandResult
     /// <summary>The saved agent after an agent configure, including a refusal during a desktop edit.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteAgentSelection? AgentSelection { get; set; }
+
+    /// <summary>The PC's speech model, for <see cref="RemoteProtocol.Actions.VoiceStatus"/> and its download.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteVoiceState? Voice { get; set; }
 }
 
 /// <summary>Where an uploaded file landed on the PC, so a message can point Lumi at it.</summary>

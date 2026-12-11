@@ -1725,6 +1725,34 @@ typeface can differ from the simulator's), for example on an emulator; add
 adb shell am start -n com.lumi.mobile/crc6470d511f2159c9bd9.MainActivity --ez lumi.design_preview true --es lumi.theme Dark
 ```
 
+### Dictation on your phone
+
+The Android app and the mobile web app have a microphone beside send, and your PC does the
+listening: the phone streams what you say to the PC while you speak, the PC turns it into text with
+the same on-device speech model as its own [voice input](#voice-input), and the words land at the
+end of your draft to check before you send. Nothing is installed on the phone.
+
+- **Hold or tap.** Hold the microphone to record and let go to finish, as in a messaging app; slide
+  toward **Slide to cancel** to throw the recording away. A quick tap keeps recording hands-free
+  until you tap the microphone or **✓**; **✕** discards. Leaving the chat (for another chat, the
+  chat list or another page) or switching away from Lumi finishes the recording, and its words still
+  land in the draft they were said for, never in another chat.
+- **The first time.** If the PC hasn't set voice typing up, the phone offers to download the speech
+  model to the PC, saying how large it is; nothing downloads until you agree. The phone shows the
+  progress, and the download carries on on the PC if you close it.
+- **Microphone access.** Android, or the browser, asks the first time; the next press records. If
+  access was refused, the phone says how to allow it again, and a device with no microphone says
+  so. The web app offers the microphone only on a secure address: Tailscale HTTPS, a Dev Tunnel, or
+  the PC itself.
+- **When the PC can't be reached.** What you said is kept, and **Try again** sends it again; if you
+  moved to another chat meanwhile, **Try again** waits in the chat you dictated in. A PC that
+  restarted meanwhile hears it again from the start.
+
+The desktop simulator takes `--voice-file <16 kHz mono 16-bit WAV>` to play a recording as if it
+were spoken; without it, the simulator records the PC's own microphone. A Remote Desktop session
+has one only when its client sends it along (Remote Desktop Connection: **Local Resources → Remote
+audio → Settings → Record from this computer**, then reconnect).
+
 ### Phone notifications
 
 The Android app and the mobile web app tell you about the same moments the desktop notifies

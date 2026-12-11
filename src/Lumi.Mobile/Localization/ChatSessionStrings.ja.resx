@@ -2183,4 +2183,39 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>落ち着いて正確、絵文字なし</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>今の作業を止める</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>名前、顔、話し方は PC の Lumi で変更できます。</value></data>
+  <data name="Dictate" xml:space="preserve"><value>音声入力</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>音声入力を完了</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>録音を破棄</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>スライドしてキャンセル</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>聞いています…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>開始中…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>文字起こし中…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>音声入力を設定</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>PC が独自の音声モデルで、話した内容を文字に変換します。Lumi はそのモデルを PC に一度だけダウンロードします（{0} MB）。</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>クラウドではなく、PC で文字に変換</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>99 言語に対応</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>PC にダウンロード</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>音声入力を設定中…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>PC に {0} / {1} MB ダウンロード済み</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>閉じても大丈夫です。ダウンロードは PC で続きます。</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>ダウンロードをキャンセル</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>音声入力の準備ができました</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>マイクを長押しして話し、終わったら指を離します。または、タップして開始し、もう一度タップして終了します。</value></data>
+  <data name="GotIt" xml:space="preserve"><value>OK</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>音声入力を設定できませんでした</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>PC へのダウンロードが止まりました。PC のインターネット接続を確認して、もう一度お試しください。何も保存されていません。</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>マイクを許可</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi が話を聞くにはマイクが必要です。設定で許可してから、もう一度マイクをタップしてください。</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>マイクを許可しました。長押しで話すか、タップで開始と終了ができます。</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>マイクを開始できませんでした。別のアプリが使用中の可能性があります。</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>このデバイスにマイクが見つかりません。</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>PC に接続できませんでした。少ししてからもう一度お試しください。</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>この PC では音声入力を利用できません。</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>PC に接続できず、完了できませんでした。録音は保持されています。</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>聞き取れませんでした。もう少しスマートフォンに近づいて、もう一度お試しください。</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>無音しか聞こえませんでした。マイクがミュートになっていないか確認してください。</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>PC は別の音声入力を処理中です。少ししてからもう一度お試しください。</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>音声入力が停止しました。下書きは安全です。</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>音声入力が停止しました: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>閉じる</value></data>
 </root>

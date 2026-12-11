@@ -262,6 +262,13 @@ public static class RemoteProtocol
         /// otherwise kill a phone near the upload ceiling.</para>
         /// </summary>
         public const string Upload = "/lumi/upload";
+
+        /// <summary>
+        /// Authenticated dictation: a raw body of the phone's audio as it records (<see cref="RemoteVoice"/>), in
+        /// numbered pieces of one dictation (<see cref="RemoteVoice.Query"/>). The PC transcribes on its own speech
+        /// model while the user speaks and answers the last piece with the words heard.
+        /// </summary>
+        public const string Voice = "/lumi/voice";
     }
 
     /// <summary>
@@ -344,6 +351,13 @@ public static class RemoteProtocol
         /// </summary>
         public const string SubChatsV1 = "sub-chats-v1";
 
+        /// <summary>
+        /// The PC turns the phone's voice into text: the phone streams what it records to <see cref="Routes.Voice"/>,
+        /// asks whether the speech model is ready (<see cref="Actions.VoiceStatus"/>) and has the PC download it
+        /// (<see cref="Actions.InstallVoice"/>).
+        /// </summary>
+        public const string VoiceInputV1 = "voice-input-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -365,7 +379,8 @@ public static class RemoteProtocol
             RunOptionsV1,
             ChatReferencesV1,
             CompanionChatV1,
-            SubChatsV1
+            SubChatsV1,
+            VoiceInputV1
         ];
     }
 
@@ -604,6 +619,18 @@ public static class RemoteProtocol
         /// again takes the reaction back. Lumi hears of a reaction to its own words with the next message.
         /// </summary>
         public const string ReactToMessage = "react_to_message";
+
+        /// <summary>Whether the PC's speech model is ready for dictation: <see cref="RemoteCommandResult.Voice"/>.</summary>
+        public const string VoiceStatus = "voice_status";
+
+        /// <summary>
+        /// Starts the speech model's one-time download on the PC, which carries on without the phone; asking again
+        /// while it runs changes nothing. Answers like <see cref="VoiceStatus"/>.
+        /// </summary>
+        public const string InstallVoice = "install_voice";
+
+        /// <summary>Stops a download <see cref="InstallVoice"/> started, leaving nothing half-saved.</summary>
+        public const string CancelVoiceInstall = "cancel_voice_install";
     }
 
     /// <summary>Discriminators for <see cref="RemoteNotification.Kind"/>.</summary>

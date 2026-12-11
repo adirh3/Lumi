@@ -2094,7 +2094,11 @@ public sealed partial class MobileShellViewModel :
         CloseLaunchpadSheets();
         // A preview belongs to the chat it was opened from; another page leaves it behind.
         if (value != MobilePage.Chat)
+        {
             Chat.CloseFilePreviewCommand.Execute(null);
+            // The page covers the composer: a recording finishes, and its words land in their draft.
+            Chat.FinishVoiceForLeaving();
+        }
         var previousPage = _lastObservedPage;
         _lastObservedPage = value;
         OnPropertyChanged(nameof(IsChatPage));
@@ -2131,6 +2135,9 @@ public sealed partial class MobileShellViewModel :
     {
         if (value && Page == MobilePage.Chat)
             _pageHistory.Clear();
+        // The chat list over the chat, rather than docked beside it, hides the composer as leaving the chat does.
+        if (value && !CanDockDrawer)
+            Chat.FinishVoiceForLeaving();
         OnPropertyChanged(nameof(IsNavigationOpen));
         OnPropertyChanged(nameof(NavigationToggleLabel));
         OnPropertyChanged(nameof(IsDrawerOverlay));
@@ -2521,6 +2528,8 @@ public sealed partial class MobileShellViewModel :
 
     public async Task NotifyApplicationDeactivatedAsync()
     {
+        // The microphone closes with the app, and what was said still lands in its draft.
+        Chat.FinishVoiceInBackground();
         SaveResumeState();
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         _isApplicationActive = false;

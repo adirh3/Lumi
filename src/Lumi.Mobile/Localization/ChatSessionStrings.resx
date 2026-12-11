@@ -855,4 +855,39 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Calm, precise, no emoji</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>Stop what it's doing</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Change its name, face and manner in Lumi on your PC.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>Dictate</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>Done dictating</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>Discard recording</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>Slide to cancel</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>Listening…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>Starting…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>Transcribing…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>Set up voice typing</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>Your PC turns what you say into text with its own speech model. Lumi downloads it to the PC once ({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>Turned into text on your PC, not in the cloud</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>Understands 99 languages</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>Download to PC</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>Setting up voice typing…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} of {1} MB downloaded to your PC</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>You can close this. The download carries on on your PC.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>Cancel download</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>Voice typing is ready</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>Hold the microphone to talk and let go when you're done. Or tap it to start, and tap again to finish.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>Got it</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>Couldn't set up voice typing</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>The download to your PC stopped. Check the PC's internet connection and try again. Nothing was saved.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>Allow the microphone</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi needs the microphone to hear you. Allow it in your settings, then tap the microphone again.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>Microphone allowed. Hold it to talk, or tap to start and stop.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi couldn't start the microphone. Another app may be using it.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi can't find a microphone on this device.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>Couldn't reach your PC. Try again in a moment.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>Voice typing isn't available on this PC.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>Couldn't reach your PC to finish. Your recording is kept.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>Didn't catch that. Try again a little closer to the phone.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi heard only silence. Check that the microphone isn't muted.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>Your PC is busy with another dictation. Try again in a moment.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>Voice typing stopped. Your draft is safe.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>Voice typing stopped: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>Dismiss</value></data>
 </root>

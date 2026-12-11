@@ -46,6 +46,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         MobilePlatformServices.HtmlPreviewFactory = (path, name) => new AndroidHtmlPreview(path, name);
         MobilePlatformServices.TextShare = new AndroidTextShareService(this);
         MobilePlatformServices.PhotoCapture = new AndroidPhotoCapture(this);
+        MobilePlatformServices.VoiceRecorder = new AndroidVoiceRecorder(this);
         MobilePlatformServices.Notifications = new Notifications.AndroidPhoneNotificationPlatform(this);
         // Strata/theme defaults read the culture when their types and XAML are first loaded.
 #if LUMI_MOBILE_SMOOTHNESS

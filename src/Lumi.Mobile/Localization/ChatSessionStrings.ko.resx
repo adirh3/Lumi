@@ -851,4 +851,39 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>차분하고 정확하게, 이모지 없이</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>하던 일 멈추기</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>이름, 얼굴, 말투는 PC의 Lumi에서 바꿀 수 있어요.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>받아쓰기</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>받아쓰기 완료</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>녹음 버리기</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>밀어서 취소</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>듣고 있어요…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>시작 중…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>글로 옮기는 중…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>음성 입력 설정</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>PC가 자체 음성 모델로 말씀하신 내용을 글로 바꿔요. Lumi가 이 모델을 PC에 한 번 다운로드해요({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>클라우드가 아닌 PC에서 글로 변환</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>99개 언어 지원</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>PC에 다운로드</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>음성 입력 설정 중…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>PC에 {0}/{1} MB 다운로드됨</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>닫아도 괜찮아요. 다운로드는 PC에서 계속돼요.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>다운로드 취소</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>음성 입력이 준비됐어요</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>마이크를 길게 누른 채 말하고, 다 말하면 손을 떼세요. 또는 탭해서 시작하고 다시 탭해서 끝내세요.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>확인</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>음성 입력을 설정하지 못했어요</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>PC로의 다운로드가 멈췄어요. PC의 인터넷 연결을 확인하고 다시 시도하세요. 저장된 것은 없어요.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>마이크 허용</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi가 말씀을 들으려면 마이크가 필요해요. 설정에서 허용한 다음 마이크를 다시 탭하세요.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>마이크가 허용됐어요. 길게 눌러 말하거나 탭해서 시작하고 멈추세요.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>마이크를 시작하지 못했어요. 다른 앱이 사용 중일 수 있어요.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>이 기기에서 마이크를 찾을 수 없어요.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>PC에 연결하지 못했어요. 잠시 후 다시 시도하세요.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>이 PC에서는 음성 입력을 사용할 수 없어요.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>마무리하려고 했지만 PC에 연결하지 못했어요. 녹음은 보관돼 있어요.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>알아듣지 못했어요. 휴대폰에 조금 더 가까이 대고 다시 해 보세요.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>조용한 소리만 들렸어요. 마이크가 음소거되지 않았는지 확인하세요.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>PC가 다른 받아쓰기를 처리하고 있어요. 잠시 후 다시 시도하세요.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>음성 입력이 멈췄어요. 작성 중인 내용은 안전해요.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>음성 입력이 멈췄어요: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>닫기</value></data>
 </root>

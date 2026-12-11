@@ -702,11 +702,12 @@ public partial class ChatDetailView : UserControl
     private void UpdateWelcomeInsets()
     {
         if (_shell?.IsWelcomeVisible == true
-            && this.FindControl<StrataChatComposer>("Composer") is { } composer
+            && this.FindControl<StackPanel>("ComposerStack") is { } composer
             && this.FindControl<Border>("WelcomeSideInset") is { Parent: Visual island } welcome
             && composer.TranslatePoint(default, island) is { } origin)
         {
-            // Measured within the chat's island, which the welcome shares with the bars.
+            // Measured within the chat's island, which the welcome shares with the bars. The composer's stack also
+            // holds what floats over it, such as a dictation's notice, which the setups then sit on.
             var header = this.FindControl<Border>("ChatHeaderSideInset");
             var headerBottom = header?.TranslatePoint(new Point(0, header.Bounds.Height), island)?.Y ?? 0;
             var top = Math.Max(0, headerBottom);

@@ -855,4 +855,39 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>רגוע, מדויק, בלי אימוג'י</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>עצירת מה שהוא עושה</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>את השם, הפנים והסגנון שלו משנים ב-Lumi במחשב.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>הכתבה</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>סיום הכתבה</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>מחיקת ההקלטה</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>החלקה לביטול</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>מקשיב…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>מתחיל…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>מתמלל…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>הגדרת הקלדה קולית</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>המחשב שלך הופך את מה שאתה אומר לטקסט עם מודל דיבור משלו. Lumi מוריד אותו למחשב פעם אחת ({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>התמלול נעשה במחשב שלך, לא בענן</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>מבין 99 שפות</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>הורדה למחשב</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>מגדיר הקלדה קולית…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} מתוך {1} MB ירדו למחשב שלך</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>אפשר לסגור. ההורדה ממשיכה במחשב שלך.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>ביטול ההורדה</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>ההקלדה הקולית מוכנה</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>החזק את המיקרופון כדי לדבר, ושחרר כשסיימת. או הקש כדי להתחיל, והקש שוב כדי לסיים.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>הבנתי</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>לא ניתן היה להגדיר הקלדה קולית</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>ההורדה למחשב נעצרה. בדוק את חיבור האינטרנט של המחשב ונסה שוב. שום דבר לא נשמר.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>אישור גישה למיקרופון</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi צריך את המיקרופון כדי לשמוע אותך. אשר אותו בהגדרות, ואז הקש שוב על המיקרופון.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>הגישה למיקרופון אושרה. החזק אותו כדי לדבר, או הקש כדי להתחיל ולסיים.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi לא הצליח להפעיל את המיקרופון. ייתכן שאפליקציה אחרת משתמשת בו.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi לא מוצא מיקרופון במכשיר הזה.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>אין חיבור למחשב שלך. נסה שוב בעוד רגע.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>הקלדה קולית לא זמינה במחשב הזה.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>אין חיבור למחשב כדי לסיים. ההקלטה שלך נשמרה.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>לא נקלט דיבור. נסה שוב, קצת יותר קרוב לטלפון.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi שמע רק שקט. בדוק שהמיקרופון לא מושתק.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>המחשב שלך עסוק בהכתבה אחרת. נסה שוב בעוד רגע.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>ההקלדה הקולית נעצרה. הטיוטה שלך שמורה.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>ההקלדה הקולית נעצרה: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>סגירה</value></data>
 </root>

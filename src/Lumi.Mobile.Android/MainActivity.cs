@@ -369,6 +369,13 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
             return;
         }
 
+        if (requestCode == AndroidVoiceRecorder.PermissionRequestCode
+            && MobilePlatformServices.VoiceRecorder is AndroidVoiceRecorder microphone)
+        {
+            microphone.OnPermissionResult(grantResults);
+            return;
+        }
+
         if (requestCode == LocalNetworkPermissionRequestCode
             && (grantResults.Length == 0 || grantResults[0] != Permission.Granted))
         {

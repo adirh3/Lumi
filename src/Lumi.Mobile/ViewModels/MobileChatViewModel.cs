@@ -389,7 +389,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsUploading
         || IsPickingAttachment
         || _uploadsInFlight > 0
-        || HasPendingSend;
+        || HasPendingSend
+        || IsDictating;
 
     internal bool HasUnsentWork =>
         PromptText.Length > 0
@@ -1461,7 +1462,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsContextSheetOpen ||
         IsEffortSheetOpen ||
         IsAddSheetOpen ||
-        IsContextPickerOpen;
+        IsContextPickerOpen ||
+        IsVoiceSheetOpen;
 
     /// <summary>
     /// Closes the visually topmost chat sheet. Plan, sources and activity come after the pickers:
@@ -1488,6 +1490,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (IsContextPickerOpen)
         {
             IsContextPickerOpen = false;
+            return true;
+        }
+
+        if (IsVoiceSheetOpen)
+        {
+            IsVoiceSheetOpen = false;
             return true;
         }
 
@@ -2346,6 +2354,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
         ResetMessageActions();
         ResetGitChanges();
         ReplaceFilePreview(null);
+        FinishVoiceForLeaving();
+        // A dictation's notice belongs to the draft it was said for; Try again is offered there again on return.
+        DismissVoiceNotice();
+        IsVoiceSheetOpen = false;
         var previousSurface = CurrentSurface;
         SaveDraft(previousSurface);
 
@@ -2459,6 +2471,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         RefreshEffortLevels();
         RefreshContextWindowTiers();
         RefreshBlankModelDefaults();
+        OfferUnsentDictation();
 
         if (ChatId != Guid.Empty && HasPendingConfiguration)
             _ = FlushPendingConfigurationAsync();
@@ -2466,6 +2479,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public void ResetHostState()
     {
+        ResetVoiceForHost();
         Interlocked.Increment(ref _hostGeneration);
         _pendingStopRequestIds.Clear();
         _runOptionsSendsInFlight.Clear();
@@ -3209,6 +3223,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _useByokOnly = settings.UseByokOnly;
         OnPropertyChanged(nameof(SupportsRunOptions));
         OnPropertyChanged(nameof(CanUseResearch));
+        OnPropertyChanged(nameof(CanDictate));
 
         // Handed models while nothing is selected, the composer selects the first one. That fills a
         // gap in the view and is not the user's choice: taken for one, it outranked the PC's preferred
@@ -3700,6 +3715,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         && !IsUploading
         && !IsTakingPhotoForCurrentDraft
         && !HasPendingSend
+        && !IsDictating
         && HasSendDraft;
 
     [RelayCommand(CanExecute = nameof(CanSend))]

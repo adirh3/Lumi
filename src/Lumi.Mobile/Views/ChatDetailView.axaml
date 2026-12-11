@@ -340,6 +340,20 @@
       <Setter Property="StrokeThickness" Value="2" />
     </Style>
 
+    <!-- The voice sheet: what setting voice typing up means, each fact with its line icon, and the download's bar. -->
+    <Style Selector="sc|StrataLineIcon.voice-fact">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="StrokeThickness" Value="1.9" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="ProgressBar.voice-download">
+      <Setter Property="Height" Value="6" />
+      <Setter Property="MinHeight" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+    </Style>
+
     <!-- Attachment chips: a file staged for the next message, with its own removal target. -->
     <Style Selector="#PendingAttachments Border.attachment-chip">
       <Setter Property="Background" Value="{DynamicResource Brush.SurfaceOverlay}" />
@@ -2781,7 +2795,7 @@
         <!-- The island carries the bottom clearance (the gesture bar, or the keyboard while it is open). -->
         <Border x:Name="ComposerInset">
           <Border x:Name="ComposerSideInset">
-          <StackPanel MaxWidth="{DynamicResource Chat.ReadingColumnWidth}">
+          <StackPanel x:Name="ComposerStack" MaxWidth="{DynamicResource Chat.ReadingColumnWidth}">
           <!-- What the PC sends once this reply finishes, as the desktop lists it above its composer. -->
           <Panel x:Name="QueuedMessagesHost" IsVisible="{Binding Chat.HasQueuedMessageItems}">
             <sc:StrataBackdropBlur Classes="floating-frost"
@@ -2884,6 +2898,35 @@
                      Foreground="{DynamicResource Brush.DangerDefault}"
                      AutomationProperties.LiveSetting="Polite"
                      IsVisible="{Binding Chat.ModelSwitchError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <!-- What happened to the last dictation, for a moment over the composer: Try again when the PC couldn't be
+               reached to finish it, which keeps what was heard. -->
+          <Panel x:Name="VoiceNoticeBar" Margin="0,0,0,6" IsVisible="{Binding Chat.HasVoiceNotice}">
+            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="18" />
+            <Border CornerRadius="18" BorderThickness="1" Padding="12,0,0,0"
+                    Background="{DynamicResource Brush.FloatingGlass}"
+                    BorderBrush="{DynamicResource Brush.FloatingGlassRim}">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" MinHeight="44">
+                <sc:StrataLineIcon Width="16" Height="16" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.AccentDefault}"
+                                   Data="{x:Static sc:StrataIcons.Mic}" />
+                <TextBlock x:Name="VoiceNoticeText" Grid.Column="1" Margin="0,6"
+                           Text="{Binding Chat.VoiceNotice}" TextWrapping="Wrap" VerticalAlignment="Center"
+                           MaxLines="3" TextTrimming="CharacterEllipsis"
+                           AutomationProperties.LiveSetting="Polite"
+                           FontSize="{DynamicResource Font.SizeMeta}" />
+                <Button x:Name="RetryVoiceButton" Grid.Column="2" Classes="quiet"
+                        MinHeight="{DynamicResource Touch.MinTarget}" MinWidth="{DynamicResource Touch.MinTarget}"
+                        IsVisible="{Binding Chat.CanRetryVoice}" Command="{Binding Chat.RetryVoiceCommand}"
+                        Content="{loc:Str TryAgain}" />
+                <Button x:Name="DismissVoiceNoticeButton" Grid.Column="3" Classes="quiet"
+                        Width="{DynamicResource Touch.MinTarget}" Height="{DynamicResource Touch.MinTarget}" Padding="0"
+                        AutomationProperties.Name="{loc:Str Dismiss}"
+                        Command="{Binding Chat.DismissVoiceNoticeCommand}">
+                  <sc:StrataLineIcon Width="14" Height="14" StrokeThickness="2" Data="{x:Static sc:StrataIcons.Cross}" />
+                </Button>
+              </Grid>
+            </Border>
+          </Panel>
           <!-- What to say next, on the composer where the thumb already is. The row reaches past the
                composer's 12 dp sides to the screen's edges, its first pill in line with the composer. -->
           <ScrollViewer x:Name="FollowUpSuggestions"
@@ -2939,7 +2982,17 @@
                                OffersStopInSendMenu="True"
                                CanAttach="True"
                                AttachCommand="{Binding Chat.PickAttachmentCommand}"
-                               CanVoice="False"
+                               CanVoice="{Binding Chat.CanDictate}"
+                               HoldToDictate="True"
+                               IsRecording="{Binding Chat.IsRecording}"
+                               VoiceCommand="{Binding Chat.ToggleVoiceCommand}"
+                               VoiceCancelCommand="{Binding Chat.DiscardVoiceCommand}"
+                               VoiceLevel="{Binding Chat.VoiceLevel}"
+                               VoiceStatus="{Binding Chat.VoiceStatus}"
+                               DictateLabel="{loc:Str Dictate}"
+                               StopDictatingLabel="{loc:Str StopDictating}"
+                               CancelDictationLabel="{loc:Str DiscardDictation}"
+                               VoiceHoldHint="{loc:Str SlideToCancel}"
                                IsMessaging="{Binding Chat.IsCompanion}"
                                Placeholder="{Binding Chat.ComposerPlaceholder}"
                                SendCommand="{Binding Chat.SendCommand}"
@@ -3968,6 +4021,84 @@
                        HorizontalAlignment="Right" />
           </Grid>
         </StackPanel>
+      </Border>
+    </sc:StrataBottomSheet>
+
+    <!--
+      Voice typing: the PC turns the phone's voice into text with its own speech model. The first time, the sheet offers
+      the model's one-time download to the PC and shows it through (it carries on on the PC if the sheet closes); it also
+      says when the phone keeps its microphone from Lumi.
+    -->
+    <sc:StrataBottomSheet x:Name="VoiceSheet"
+                          Classes="safe-area"
+                          IsOpen="{Binding Chat.IsVoiceSheetOpen, Mode=TwoWay}"
+                          Title="{Binding Chat.VoiceSheetTitle}">
+      <Border x:Name="VoiceSheetSideInset">
+        <Panel Margin="{DynamicResource Mobile.Sheet.ContentMargin}">
+          <StackPanel x:Name="VoiceSetUp" Spacing="16" IsVisible="{Binding Chat.IsVoiceSetUpOffered}">
+            <TextBlock Classes="sheet-body" Text="{Binding Chat.VoiceSetupText}" />
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <sc:StrataLineIcon Classes="voice-fact" Data="{x:Static sc:StrataIcons.Monitor}" />
+                <TextBlock Grid.Column="1" Classes="sheet-body" VerticalAlignment="Center"
+                           Text="{loc:Str VoiceSetupLocal}" />
+              </Grid>
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <sc:StrataLineIcon Classes="voice-fact" Data="{x:Static sc:StrataIcons.Globe}" />
+                <TextBlock Grid.Column="1" Classes="sheet-body" VerticalAlignment="Center"
+                           Text="{loc:Str VoiceSetupLanguages}" />
+              </Grid>
+            </StackPanel>
+            <UniformGrid Rows="1" ColumnSpacing="8">
+              <Button x:Name="VoiceNotNowButton" Classes="touch subtle" Content="{loc:Str NotNow}"
+                      Command="{Binding Chat.CloseVoiceSheetCommand}" />
+              <Button x:Name="VoiceDownloadButton" Classes="touch accent" Content="{loc:Str VoiceDownloadToPc}"
+                      Command="{Binding Chat.InstallVoiceModelCommand}" />
+            </UniformGrid>
+          </StackPanel>
+
+          <StackPanel x:Name="VoiceDownloading" Spacing="12" IsVisible="{Binding Chat.IsVoiceDownloading}">
+            <ProgressBar Classes="voice-download" Minimum="0" Maximum="100"
+                         Value="{Binding Chat.VoiceDownloadPercent}"
+                         AutomationProperties.Name="{Binding Chat.VoiceDownloadText}" />
+            <TextBlock Classes="sheet-body" Text="{Binding Chat.VoiceDownloadText}"
+                       AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{loc:Str VoiceDownloadContinues}" />
+            <UniformGrid Rows="1" ColumnSpacing="8" Margin="0,4,0,0">
+              <Button x:Name="VoiceCancelDownloadButton" Classes="touch subtle" Content="{loc:Str VoiceCancelDownload}"
+                      Command="{Binding Chat.CancelVoiceDownloadCommand}" />
+              <Button x:Name="VoiceDownloadCloseButton" Classes="touch accent" Content="{loc:Str Close}"
+                      Command="{Binding Chat.CloseVoiceSheetCommand}" />
+            </UniformGrid>
+          </StackPanel>
+
+          <StackPanel x:Name="VoiceReady" Spacing="16" IsVisible="{Binding Chat.IsVoiceReadyShown}">
+            <TextBlock Classes="sheet-body" Text="{loc:Str VoiceReadyBody}" />
+            <Button x:Name="VoiceGotItButton" Classes="touch accent" Content="{loc:Str GotIt}"
+                    Command="{Binding Chat.CloseVoiceSheetCommand}" />
+          </StackPanel>
+
+          <StackPanel x:Name="VoiceDownloadFailed" Spacing="16" IsVisible="{Binding Chat.IsVoiceDownloadFailed}">
+            <TextBlock Classes="sheet-body" Text="{loc:Str VoiceDownloadFailedBody}" />
+            <UniformGrid Rows="1" ColumnSpacing="8">
+              <Button x:Name="VoiceFailedNotNowButton" Classes="touch subtle" Content="{loc:Str NotNow}"
+                      Command="{Binding Chat.CloseVoiceSheetCommand}" />
+              <Button x:Name="VoiceRetryDownloadButton" Classes="touch accent" Content="{loc:Str TryAgain}"
+                      Command="{Binding Chat.InstallVoiceModelCommand}" />
+            </UniformGrid>
+          </StackPanel>
+
+          <StackPanel x:Name="VoiceMicrophoneBlocked" Spacing="16" IsVisible="{Binding Chat.IsMicrophoneBlocked}">
+            <TextBlock Classes="sheet-body" Text="{loc:Str VoiceMicrophoneBody}" />
+            <UniformGrid Rows="1" ColumnSpacing="8">
+              <Button x:Name="VoiceMicrophoneCloseButton" Classes="touch subtle" Content="{loc:Str Close}"
+                      Command="{Binding Chat.CloseVoiceSheetCommand}" />
+              <Button x:Name="VoiceMicrophoneSettingsButton" Classes="touch accent" Content="{loc:Str OpenSystemSettings}"
+                      IsVisible="{Binding Chat.CanOpenMicrophoneSettings}"
+                      Command="{Binding Chat.OpenMicrophoneSettingsCommand}" />
+            </UniformGrid>
+          </StackPanel>
+        </Panel>
       </Border>
     </sc:StrataBottomSheet>
 
