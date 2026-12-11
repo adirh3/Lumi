@@ -229,6 +229,16 @@ public sealed class BackgroundJobScriptTests
         Assert.Equal("café ✅", BackgroundJobService.DecodeScriptOutput(utf16, windows1252));
     }
 
+    [Fact]
+    public void DecodeScriptOutput_LeavesLinesThatArentUtf8AfterAUtf8ByteOrderMarkToTheStreamEncoding()
+    {
+        // The byte order mark comes from the script; a command it runs may still write a code page.
+        var windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
+        byte[] output = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("café ✅\r\n"), .. windows1252.GetBytes("crème")];
+
+        Assert.Equal("café ✅\r\ncrème", BackgroundJobService.DecodeScriptOutput(output, windows1252));
+    }
+
     [SkippableFact]
     public async Task NodeScript_KeepsItsUtf8OutputAndReadsNativeCommandsAsBefore()
     {
