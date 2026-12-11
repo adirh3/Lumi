@@ -1425,8 +1425,15 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             var changed = false;
             foreach (var savedModel in _store.Data.Settings.ByokModels.Where(model => model.EndpointId == endpoint.Id))
                 if (models.FirstOrDefault(model => model.Id == savedModel.ModelId) is { } discovered)
+                {
                     changed |= ApplyDiscoveredReasoning(savedModel, IsFoundry
                         ? ProviderConnectionService.WithFoundryReasoning(discovered, WireApi) : discovered);
+                    if (discovered.SupportsVision is { } vision && savedModel.SupportsVision != vision)
+                    {
+                        savedModel.SupportsVision = vision;
+                        changed = true;
+                    }
+                }
             if (changed)
             {
                 await _store.SaveAsync();
@@ -1666,9 +1673,14 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
                     {
                         EndpointId = endpoint.Id, ModelId = choice.Id,
                         DisplayName = choice.Name,
-                        DefaultContextWindowTokens = choice.Model.ContextTokens
+                        DefaultContextWindowTokens = choice.Model.ContextTokens,
+                        SupportsVision = choice.Model.SupportsVision
                     };
                     settings.ByokModels.Add(model);
+                }
+                else if (choice.Model.SupportsVision is not null)
+                {
+                    model.SupportsVision = choice.Model.SupportsVision;
                 }
                 ApplyDiscoveredReasoning(model, choice.Model);
                 model.IsEnabled = true;

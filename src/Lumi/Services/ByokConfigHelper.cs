@@ -377,7 +377,7 @@ public static class ByokConfigHelper
             var endpoint = validEndpoints.FirstOrDefault(e => e.Id == candidate.EndpointId);
             if (endpoint is null) continue;
             if (ValidateModel(candidate, endpoint) is not null) continue;
-            list.Add(WithFoundryModelDefaults(m, endpoint));
+            list.Add(WithProviderModelDefaults(m, endpoint));
         }
         return list;
     }
@@ -398,7 +398,7 @@ public static class ByokConfigHelper
             .Select(NormalizeModelCopy)
             .Where(model => !string.IsNullOrWhiteSpace(model.Id) && !model.Id.Contains('/')
                 && ValidateModel(model, endpoint) is null)
-            .Select(model => WithFoundryModelDefaults(model, endpoint))
+            .Select(model => WithProviderModelDefaults(model, endpoint))
             .DistinctBy(model => model.Id, StringComparer.Ordinal)
             .OrderBy(model => model.Id, StringComparer.Ordinal)
             .ToArray();
@@ -408,10 +408,10 @@ public static class ByokConfigHelper
         UserSettings settings, string endpointId, IReadOnlyList<ByokModel> registered)
         => !GetSessionEndpointModels(settings, endpointId).Select(Registration).SequenceEqual(registered.Select(Registration));
 
-    private static (string Id, string ModelId, string Name, int? Prompt, int? Output, int? Context, bool Reasoning)
+    private static (string Id, string ModelId, string Name, int? Prompt, int? Output, int? Context, bool Reasoning, bool? Vision)
         Registration(ByokModel model)
         => (model.Id, model.ModelId, model.DisplayName, model.MaxPromptTokens, model.MaxOutputTokens,
-            model.DefaultContextWindowTokens, model.SupportsReasoningEffort);
+            model.DefaultContextWindowTokens, model.SupportsReasoningEffort, model.SupportsVision);
 
     internal static string? ResolveSubagentModel(IReadOnlyList<ByokModel> endpointModels, string? requested)
     {
@@ -607,6 +607,7 @@ public static class ByokConfigHelper
             DisplayName = model.DisplayName,
             IsEnabled = model.IsEnabled,
             SupportsReasoningEffort = model.SupportsReasoningEffort,
+            SupportsVision = model.SupportsVision,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,
@@ -616,6 +617,18 @@ public static class ByokConfigHelper
             MaxPromptTokens = model.MaxPromptTokens,
             MaxRequestsPerMinute = model.MaxRequestsPerMinute,
         };
+
+    internal static ByokModel WithProviderModelDefaults(ByokModel model, ByokEndpoint? endpoint)
+    {
+        var effective = WithFoundryModelDefaults(model, endpoint);
+        // Saved ChatGPT plan models from before input_modalities discovery still accept images.
+        if (IsChatGptEndpoint(endpoint) && effective.SupportsVision is null)
+        {
+            effective = CloneModel(effective);
+            effective.SupportsVision = true;
+        }
+        return effective;
+    }
 
     internal static ByokModel WithFoundryModelDefaults(ByokModel model, ByokEndpoint? endpoint)
     {
@@ -668,8 +681,12 @@ public static class ByokConfigHelper
                 StringComparison.OrdinalIgnoreCase)
             ? normalized.LongContextWindowTokens
             : normalized.DefaultContextWindowTokens;
-        var supports = normalized.SupportsReasoningEffort
-            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideSupports { ReasoningEffort = true }
+        var supports = normalized.SupportsReasoningEffort || normalized.SupportsVision == true
+            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideSupports
+            {
+                ReasoningEffort = normalized.SupportsReasoningEffort ? true : null,
+                Vision = normalized.SupportsVision == true ? true : null
+            }
             : null;
         var limits = maxContextWindowTokens is > 0
             ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideLimits
@@ -894,7 +911,7 @@ public static class ByokConfigHelper
         if (ValidateModel(foundModel, foundEndpoint) is not null)
             return false;
 
-        model = WithFoundryModelDefaults(foundModel, foundEndpoint);
+        model = WithProviderModelDefaults(foundModel, foundEndpoint);
         endpoint = foundEndpoint;
         actualModelId = foundModel.ModelId;
         return true;
@@ -982,7 +999,7 @@ public static class ByokConfigHelper
             if (ValidateEndpoint(endpoint) is not null || ValidateModel(model, endpoint) is not null)
                 continue;
 
-            candidates.Add((WithFoundryModelDefaults(model, endpoint), BuildProviderConfig(endpoint, model, keyStore)));
+            candidates.Add((WithProviderModelDefaults(model, endpoint), BuildProviderConfig(endpoint, model, keyStore)));
         }
 
         if (candidates.Count != 1

@@ -1454,13 +1454,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     SupportedReasoningEfforts = supportedEfforts,
                     DefaultReasoningEffort = defaultEffort,
                 };
-                if (model.DefaultContextWindowTokens is > 0)
+                if (model.DefaultContextWindowTokens is > 0 || model.SupportsVision == true)
                     info.Capabilities = new Microsoft.Copilot.Rpc.ModelCapabilities
                     {
-                        Limits = new Microsoft.Copilot.Rpc.ModelCapabilitiesLimits
-                        {
-                            MaxContextWindowTokens = model.DefaultContextWindowTokens.Value
-                        }
+                        Supports = model.SupportsVision == true
+                            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesSupports { Vision = true }
+                            : null,
+                        Limits = model.DefaultContextWindowTokens is > 0
+                            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesLimits
+                            {
+                                MaxContextWindowTokens = model.DefaultContextWindowTokens.Value
+                            }
+                            : null
                     };
                 return info;
             })

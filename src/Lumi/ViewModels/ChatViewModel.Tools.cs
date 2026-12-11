@@ -777,7 +777,8 @@ public partial class ChatViewModel
                     modelRoute,
                     SessionConfigBuilder.CreateSetModelOptions(
                         modelRoute.SelectionToken, reasoningEffort, contextTier,
-                        ByokConfigHelper.BuildModelCapabilitiesOverride(modelRoute.ByokModel, contextTier)),
+                        ByokConfigHelper.BuildModelCapabilitiesOverride(modelRoute.ByokModel, contextTier),
+                        modelRoute.ByokModel),
                     selectionToken);
                 return true;
             }

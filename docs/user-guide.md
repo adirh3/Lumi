@@ -312,10 +312,11 @@ in the OS credential store (required for ChatGPT). Chats reach ChatGPT through a
 local bridge that adds a fresh access token, so tokens never reach the Copilot
 runtime or its session files. The bridge keeps requests within the plan route's
 contract (stateless and streamed, without unsupported parameters or hosted tools,
-and with tools in the "responses lite" form the newest models take), completes the
-final response from the streamed items, and explains plan errors such as a reached
-usage limit. An expired sign-in asks you to continue with ChatGPT again; **Disconnect**
-also revokes the sign-in at OpenAI.
+with session-affinity headers for prompt-cache reuse, and with tools in the
+"responses lite" form the newest models take), completes the final response from
+the streamed items, and explains plan errors such as a reached usage limit. An
+expired sign-in asks you to continue with ChatGPT again; **Disconnect** also
+revokes the sign-in at OpenAI.
 
 **Microsoft Foundry** supports a resource API key or keyless Microsoft Entra ID
 for chat models in onboarding and Settings. Paste the Foundry/Azure OpenAI

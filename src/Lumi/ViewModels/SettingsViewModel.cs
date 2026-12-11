@@ -1926,6 +1926,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             DisplayName = model.DisplayName,
             IsEnabled = model.IsEnabled,
             SupportsReasoningEffort = model.SupportsReasoningEffort,
+            SupportsVision = model.SupportsVision,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,
@@ -1943,6 +1944,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         target.DisplayName = source.DisplayName;
         target.IsEnabled = source.IsEnabled;
         target.SupportsReasoningEffort = source.SupportsReasoningEffort;
+        target.SupportsVision = source.SupportsVision;
         target.ReasoningEffortDisabled = source.ReasoningEffortDisabled;
         target.SupportedReasoningEfforts = source.SupportedReasoningEfforts.ToList();
         target.DefaultReasoningEffort = source.DefaultReasoningEffort;

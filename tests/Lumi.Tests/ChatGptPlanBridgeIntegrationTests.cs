@@ -28,12 +28,14 @@ public sealed class ChatGptPlanBridgeIntegrationTests
     [Theory]
     [InlineData("gpt-5.5", false)]
     [InlineData("gpt-6.1-sol", true)]
+    [InlineData("gpt-6.2-sol", true)]
     public async Task CopilotSession_CompletesAToolCallThroughTheBridge(string model, bool lite)
     {
         using var auth = new FakeChatGpt
         {
             ModelsJson = """
-                {"models":[{"slug":"gpt-6.1-sol","visibility":"list","use_responses_lite":true},
+                {"models":[{"slug":"gpt-6.2-sol","visibility":"list","use_responses_lite":true},
+                           {"slug":"gpt-6.1-sol","visibility":"list","use_responses_lite":true},
                            {"slug":"gpt-5.5","visibility":"list","use_responses_lite":false}]}
                 """
         };
@@ -59,20 +61,48 @@ public sealed class ChatGptPlanBridgeIntegrationTests
             called = true;
             return "LUMI_CONNECTION_OK";
         }, "lumi_connection_check", "Read-only connection check. Returns the verification word.");
+        var cacheReads = new ConcurrentQueue<long>();
+        long observedMaxPrompt = 0;
+        var modelCapabilities = model == "gpt-6.2-sol"
+            ? ByokConfigHelper.BuildModelCapabilitiesOverride(new ByokModel
+            {
+                ModelId = model, DefaultContextWindowTokens = 500_000, SupportsReasoningEffort = true, SupportsVision = true
+            }, null)
+            : null;
         var reply = await TestCopilot.Shared.UseLightweightSessionAsync(
             new LightweightSessionOptions
             {
                 Model = model, Provider = provider, Streaming = true, Tools = [tool],
+                ModelCapabilities = modelCapabilities,
                 SystemPrompt = "Call lumi_connection_check once, then respond with its exact returned word."
             },
-            (session, ct) => session.SendAndWaitAsync(
-                new MessageOptions { Prompt = "Verify the connection." }, TimeSpan.FromSeconds(90), ct),
+            async (session, ct) =>
+            {
+                if (model == "gpt-6.2-sol")
+                {
+                    var listed = await session.Rpc.Model.ListAsync(cancellationToken: ct);
+                    var entry = listed.List.First(m => m.TryGetProperty("id", out var id) && id.GetString() == $"lumi-byok/{model}");
+                    Assert.True(entry.GetProperty("capabilities").GetProperty("supports").GetProperty("vision").GetBoolean());
+                    Assert.Equal(500_000, entry.GetProperty("capabilities").GetProperty("limits").GetProperty("max_prompt_tokens").GetInt64());
+                }
+                using var usage = session.On<AssistantUsageEvent>(e =>
+                {
+                    cacheReads.Enqueue((long)(e.Data.CacheReadTokens ?? 0));
+                    if (e.Data.MaxPromptTokens is > 0) observedMaxPrompt = (long)e.Data.MaxPromptTokens;
+                });
+                return await session.SendAndWaitAsync(
+                    new MessageOptions { Prompt = "Verify the connection." }, TimeSpan.FromSeconds(90), ct);
+            },
             CancellationToken.None);
 
         Assert.True(called);
         Assert.Contains("LUMI_CONNECTION_OK", reply?.Data.Content);
+        if (model == "gpt-6.2-sol")
+            Assert.Equal(500_000, observedMaxPrompt);
         var requests = upstream.Requests.ToList();
         Assert.Equal(2, requests.Count);
+        var expectedKey = requests[0].Body["prompt_cache_key"]?.GetValue<string>();
+        Assert.False(string.IsNullOrEmpty(expectedKey));
         Assert.All(requests, request =>
         {
             Assert.Equal("Bearer access-seed", request.Authorization);
@@ -84,7 +114,13 @@ public sealed class ChatGptPlanBridgeIntegrationTests
             Assert.DoesNotContain("prompt_cache_breakpoint", request.Body.ToJsonString());
             Assert.Equal(lite, request.Body["tools"] is null);
             Assert.Equal(lite, request.Body["input"]![0]!["type"]?.GetValue<string>() == "additional_tools");
+            Assert.Equal(expectedKey, request.SessionId);
+            Assert.Equal(expectedKey, request.ThreadId);
+            Assert.Equal(expectedKey, request.ClientRequestId);
         });
+        Assert.Null(requests[0].TurnState);
+        Assert.Equal("ts-resp_1", requests[1].TurnState);
+        Assert.Equal([0L, 1800L], cacheReads);
         var call = Assert.Single(requests[1].Body["input"]!.AsArray(), item => item?["type"]?.GetValue<string>() == "function_call")!;
         Assert.Equal(lite ? "functions" : null, call["namespace"]?.GetValue<string>());
         Assert.Contains(requests[1].Body["input"]!.AsArray(),
@@ -171,12 +207,23 @@ public sealed class ChatGptPlanBridgeIntegrationTests
     {
         private int _count;
 
-        public ConcurrentQueue<(string? Authorization, JsonObject Body)> Requests { get; } = new();
+        public sealed record Captured(
+            string? Authorization, JsonObject Body,
+            string? SessionId, string? ThreadId, string? ClientRequestId, string? TurnState);
+
+        public ConcurrentQueue<Captured> Requests { get; } = new();
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            static string? Header(HttpRequestMessage req, string name)
+                => req.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
             var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!.AsObject();
-            Requests.Enqueue((request.Headers.Authorization?.ToString(), body));
+            Requests.Enqueue(new Captured(
+                request.Headers.Authorization?.ToString(), body,
+                Header(request, ChatGptPlanBridge.SessionIdHeader),
+                Header(request, ChatGptPlanBridge.ThreadIdHeader),
+                Header(request, ChatGptPlanBridge.ClientRequestIdHeader),
+                Header(request, ChatGptPlanBridge.TurnStateHeader)));
             var id = "resp_" + Interlocked.Increment(ref _count);
             var answered = body["input"]!.AsArray().Any(item => item?["type"]?.GetValue<string>() == "function_call_output");
             var item = answered
@@ -216,13 +263,22 @@ public sealed class ChatGptPlanBridgeIntegrationTests
                 ["response"] = new JsonObject
                 {
                     ["id"] = id, ["object"] = "response", ["status"] = "completed", ["output"] = new JsonArray(),
-                    ["usage"] = new JsonObject { ["input_tokens"] = 20, ["output_tokens"] = 5, ["total_tokens"] = 25 }
+                    ["usage"] = new JsonObject
+                    {
+                        ["input_tokens"] = 3000,
+                        ["input_tokens_details"] = new JsonObject { ["cached_tokens"] = answered ? 1800 : 0 },
+                        ["output_tokens"] = 5,
+                        ["total_tokens"] = 3005
+                    }
                 }
             });
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(events.ToString(), Encoding.UTF8, "text/event-stream")
             };
+            if (!answered)
+                response.Headers.Add(ChatGptPlanBridge.TurnStateHeader, "ts-" + id);
+            return response;
         }
     }
 }

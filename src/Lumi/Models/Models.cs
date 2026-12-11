@@ -821,6 +821,7 @@ public sealed class ByokModel : INotifyPropertyChanged
     private string _displayName = "";
     private bool _isEnabled = true;
     private bool _supportsReasoningEffort;
+    private bool? _supportsVision;
     private List<string> _supportedReasoningEfforts = [];
     private string? _defaultReasoningEffort;
     private int? _defaultContextWindowTokens;
@@ -865,6 +866,14 @@ public sealed class ByokModel : INotifyPropertyChanged
     {
         get => _supportsReasoningEffort;
         set { if (_supportsReasoningEffort != value) { _supportsReasoningEffort = value; OnPropertyChanged(nameof(SupportsReasoningEffort)); } }
+    }
+
+    /// <summary>Whether the model accepts image inputs when reported by the provider.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SupportsVision
+    {
+        get => _supportsVision;
+        set { if (!Nullable.Equals(_supportsVision, value)) { _supportsVision = value; OnPropertyChanged(nameof(SupportsVision)); } }
     }
 
     /// <summary>An explicit opt-out from reasoning controls on models with provider defaults.</summary>

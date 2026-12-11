@@ -186,6 +186,46 @@ public sealed class ChatGptEasyConnectTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task RefreshModels_PersistsDiscoveredVisionWithoutResaving()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var endpoint = ChatGptConnectionTests.ChatGptEndpoint("refresh-vision");
+            var existing = new ByokModel
+            {
+                Id = "m1", EndpointId = endpoint.Id, ModelId = "gpt-6.2-sol",
+                DisplayName = "GPT-6.2-Sol", DefaultContextWindowTokens = 500_000, SupportsVision = null
+            };
+            var data = new AppData { Settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [existing] } };
+            var keys = new FakeSecureKeyStore();
+            await keys.SetAsync(SecureKeyStoreFactory.EndpointKey(endpoint.Id), "refresh-0");
+            using var fake = new FakeChatGpt
+            {
+                ModelsJson = """
+                    {"models":[{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list",
+                      "context_window":500000,"input_modalities":["text"]}]}
+                    """
+            };
+            using var authHttp = new HttpClient(fake);
+            using var auth = new ChatGptAuthService(authHttp);
+            await using var bridge = new ChatGptPlanBridge(auth, new NoUpstream(), null, null);
+            bridge.Register(endpoint, keys);
+            var savedCount = 0;
+            using var vm = new EasyConnectViewModel(new DataStore(data), TestCopilot.Shared, keys,
+                () => savedCount++, openUrl: _ => { }, chatGpt: auth, bridge: bridge);
+
+            var card = Assert.Single(vm.Connections);
+            card.ManageCommand.Execute(null);
+            await vm.DiscoverCommand.ExecuteAsync(null);
+
+            Assert.Equal(false, existing.SupportsVision);
+            Assert.Equal(1, savedCount);
+        }, CancellationToken.None);
+    }
+
     private sealed class NoUpstream : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

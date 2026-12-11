@@ -2812,7 +2812,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         await session.SetModelAsync(
                             modelRoute.SessionModelId!,
                             SessionConfigBuilder.CreateSetModelOptions(
-                                modelRoute.SelectionToken, effort, contextTier, byokModelCapabilities),
+                                modelRoute.SelectionToken, effort, contextTier, byokModelCapabilities, modelRoute.ByokModel),
                             sessionCt);
                     }
                     catch (Exception ex) when (!CopilotModelCatalog.IsAutoTierSelection(modelRoute.SelectionToken))
