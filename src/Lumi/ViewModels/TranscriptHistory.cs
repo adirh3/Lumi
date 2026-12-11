@@ -300,6 +300,8 @@ internal sealed class TranscriptHistory
         _tailEarlierToolCalls = [];
         _forkOrigin = null;
         _tailStartSeq = 0;
+        _historyJobRuns = [];
+        _historyJobRunRows = [];
     }
 
     /// <summary>
@@ -366,6 +368,12 @@ internal sealed class TranscriptHistory
 
         var rolled = exchanges.SelectMany(static exchange => exchange.Messages).ToList();
         _facts = _facts.Extend(rolled);
+        // The rolled exchanges keep the status rows they were built with.
+        _historyJobRuns.AddRange(JobRunVisibility.Entries(rolled));
+        var historyIds = _historyJobRuns.Select(static entry => entry.Id).ToHashSet();
+        _historyJobRunRows = chat.IsCompanion
+            ? []
+            : JobRunRowsWith(tail).Keys.Where(historyIds.Contains).ToHashSet();
         _tailEarlierToolCalls = EarlierToolCallsOf(tail, rolled, _tailEarlierToolCalls);
         for (var e = 0; e < exchanges.Count; e++)
         {
@@ -389,7 +397,7 @@ internal sealed class TranscriptHistory
                 IsFirst = isFirst,
                 StartsWithUserMessage = StartsWithUsersOwnMessage(
                     messages[0].Role, messages[0].Author, messages[0].Content, messages[0].InteractionReceipt is not null),
-                FirstMessageStart = ChatStore.OutlineTextStart(messages[0].Content),
+                FirstMessageStart = ChatStore.OutlineTextStart(MessageCommentFormatter.TextStart(messages[0])),
                 FirstMessageAt = messages[0].Timestamp,
                 RailInputs = messages
                     .Select(TranscriptRailMarks.Describe)
@@ -1016,11 +1024,20 @@ internal sealed class TranscriptHistory
             .OrderBy(static input => input.Seq)
             .ToList();
         var nextInput = 0;
+        // A quiet job run is not an exchange of its own: it folds into the one before it, whose build
+        // skips it, unless it is its job's status row (JobRunVisibility).
+        _historyJobRuns = JobRunVisibility.Entries(outline).ToList();
+        var rows = _chat is { IsCompanion: false } chat ? JobRunRowsWith(chat.Messages) : [];
+        _historyJobRunRows = rows.Keys.Where(_historyJobRuns.Select(static entry => entry.Id).ToHashSet().Contains).ToHashSet();
+        var inQuietRun = JobRunVisibility.QuietMask(outline, static entry => entry.Role, static entry => entry.JobRun);
         var starts = new List<int>();
         for (var i = 0; i < outline.Count; i++)
         {
-            if (outline[i].Role == "user")
+            if (outline[i].Role == "user"
+                && (!inQuietRun[i] || starts.Count == 0 || _historyJobRunRows.Contains(outline[i].Id)))
+            {
                 starts.Add(i);
+            }
         }
 
         // Conversation before the first user message (rare) is an exchange of its own.
@@ -1033,8 +1050,13 @@ internal sealed class TranscriptHistory
             var last = s + 1 < starts.Count ? starts[s + 1] : outline.Count;
             var startSeq = s == 0 && outline[first].Role != "user" ? ChatStartSeq : outline[first].Seq;
             var endSeq = s + 1 < starts.Count ? outline[starts[s + 1]].Seq : tailStartSeq;
-            var entries = outline.Skip(first).Take(last - first).ToList();
-            var height = _chat?.IsCompanion == true
+            var entries = Enumerable.Range(first, last - first)
+                .Where(index => !inQuietRun[index])
+                .Select(index => outline[index])
+                .ToList();
+            var height = inQuietRun[first]
+                ? QuietJobRunHeight
+                : _chat?.IsCompanion == true
                 ? CompanionLayoutEstimate.Exchange(entries, s > 0 ? outline[starts[s - 1]].Timestamp : null)
                 : EstimateHeight(entries, startSeq == ChatStartSeq ? 1 : startSeq, endSeq);
             var key = $"history:{(startSeq == ChatStartSeq ? "start" : startSeq.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
@@ -1072,6 +1094,40 @@ internal sealed class TranscriptHistory
     private bool StartsWithUsersOwnMessage(string role, string? author, string? text, bool isReceipt)
         => TranscriptBuilder.ShowsAsUserMessage(role, author, text, isReceipt)
            && (_chat?.IsCompanion != true || CompanionText.IsUsersOwnMessage(author, text));
+
+    /// <summary>The height of a job's status line, or of a quiet run that shows nothing.</summary>
+    private const double QuietJobRunHeight = 72d;
+
+    // The stored history's user messages as the job-run rule reads them, and which of them its layout
+    // drew as status rows.
+    private List<JobRunEntry> _historyJobRuns = [];
+    private HashSet<Guid> _historyJobRunRows = [];
+
+    /// <summary>
+    /// The chat's job status rows (<see cref="JobRunVisibility.Rows"/>) over the stored history and then
+    /// <paramref name="tail"/>, the messages after it.
+    /// </summary>
+    public Dictionary<Guid, JobRunRow> JobRunRowsWith(IEnumerable<ChatMessage> tail)
+        => JobRunVisibility.Rows(_historyJobRuns.Concat(JobRunVisibility.Entries(tail)));
+
+    /// <summary>
+    /// True when <paramref name="rows"/> draws the stored history's status rows other than its layout
+    /// did — a later quiet run of the same job took one over — so the history must be laid out again.
+    /// </summary>
+    public bool HistoryRowsDifferFrom(IReadOnlyDictionary<Guid, JobRunRow> rows)
+    {
+        var count = 0;
+        foreach (var entry in _historyJobRuns)
+        {
+            if (!rows.ContainsKey(entry.Id))
+                continue;
+            if (!_historyJobRunRows.Contains(entry.Id))
+                return true;
+            count++;
+        }
+
+        return count != _historyJobRunRows.Count;
+    }
 
     /// <summary>
     /// A first guess at an exchange's height from its outline: the user's message, a "worked for" row

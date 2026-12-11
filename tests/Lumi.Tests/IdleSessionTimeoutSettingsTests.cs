@@ -125,6 +125,51 @@ public sealed class IdleSessionTimeoutSettingsTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData("en", "Programmatic tool calling")]
+    [InlineData("he", "הפעלת כלים באמצעות קוד")]
+    public async Task ProgrammaticToolCalling_IsLocalizedSearchableAndRevertible(string language, string label)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            Loc.Load(language);
+            var data = new AppData();
+            using var vm = CreateVm(data);
+            vm.SelectedPageIndex = 4;
+            using var view = new SettingsView { DataContext = vm };
+            var window = new Window { Content = view, Width = 1100, Height = 1000 };
+            window.Show();
+            try
+            {
+                vm.SearchQuery = "run_program";
+                Pump(window);
+                var setting = view.FindSettingsControl<StrataSetting>("ProgrammaticToolCallingSetting")!;
+                var toggle = view.FindSettingsControl<ToggleSwitch>("ProgrammaticToolCallingToggle")!;
+                Assert.True(setting.IsEffectivelyVisible);
+                Assert.Equal(label, setting.Header);
+                Assert.Equal(label, AutomationProperties.GetName(toggle));
+                Assert.False(toggle.IsChecked);
+
+                toggle.SetCurrentValue(ToggleSwitch.IsCheckedProperty, true);
+                Pump(window);
+                Assert.True(data.Settings.EnableProgrammaticToolCalling);
+                Assert.True(setting.IsModified);
+
+                setting.RaiseEvent(new RoutedEventArgs(StrataSetting.RevertedEvent, setting));
+                Pump(window);
+                Assert.False(toggle.IsChecked);
+                Assert.False(data.Settings.EnableProgrammaticToolCalling);
+                Assert.False(setting.IsModified);
+            }
+            finally
+            {
+                window.Close();
+                Loc.Load("en");
+            }
+        }, CancellationToken.None);
+    }
+
     private static void Pump(Window window)
     {
         Dispatcher.UIThread.RunJobs();

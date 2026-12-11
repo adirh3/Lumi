@@ -93,7 +93,9 @@ $isolatedClasses = @(
     "Lumi.Tests.WhatsNewScheduleTests",
     "Lumi.Tests.WhatsNewShellTests",
     # My Lumi tests run in their own host for the same reason.
-    "Lumi.Tests.MyLumiTests"
+    "Lumi.Tests.MyLumiTests",
+    # Comment tests run in their own host for the same reason.
+    "Lumi.Tests.MessageCommentTests"
 ) | Where-Object { $classes -contains $_ }
 $batchedClasses = @($classes | Where-Object { $_ -notin $isolatedClasses })
 $batchCount = [Math]::Ceiling($batchedClasses.Count / $BatchSize)

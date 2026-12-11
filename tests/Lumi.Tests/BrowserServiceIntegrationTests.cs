@@ -645,6 +645,876 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
+    [SkippableFact]
+    public async Task ScrollMovesThePanelInViewAndReportsWhatIsOnScreen()
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Exception? failure = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await session.RunAsync(async () =>
+        {
+            Window? window = null;
+            BrowserService? browser = null;
+            try
+            {
+                window = new Window { Title = "Lumi isolated scroll test", Width = 800, Height = 600 };
+                window.Show();
+                var live = browser = new BrowserService(Path.Combine(root, "profile"));
+                live.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
+                live.SetBounds(0, 0, 780, 560);
+                async Task Open(string html) => Assert.Contains("Navigation: completed.",
+                    await live.OpenAndSnapshotAsync("data:text/html;charset=utf-8," + Uri.EscapeDataString(html)));
+                Task<string> Read(string expression) => EvaluateString(live, expression);
+                static string From(string text, string marker)
+                {
+                    Assert.Contains(marker, text);
+                    return text[text.IndexOf(marker, StringComparison.Ordinal)..];
+                }
+
+                // Like many web apps, the page itself is locked and only the list panel scrolls. The item numbers are
+                // inline code set to scroll sideways, which does not clip them. As with Tailwind, whose reset makes every
+                // <svg> a block, the badge in the header is drawn in a nested <svg>.
+                var rows = string.Concat(Enumerable.Range(1, 60).Select(i =>
+                    $"<div class=row><button>Row {i}</button> Item <code>{i}</code></div>"));
+                await Open("<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+                    "header{height:60px}main{height:400px;overflow:auto}.row{height:50px}code{overflow-x:auto}svg{display:block}" +
+                    "</style></head><body><header><svg width=60 height=20><svg><text x=0 y=15>3 new</text></svg></svg>" +
+                    "<button>Top action</button> Inbox header</header><main id=list>" + rows + "</main>" +
+                    "<script>list.onclick = e => window.clicked = e.target.textContent</script></body></html>");
+
+                var down = await live.DoAsync("scroll", "down", "500");
+                output.WriteLine(down);
+                Assert.Contains("Scrolled down 500 px in the panel main#list; now showing 500-900 of 3000 px.", down);
+                Assert.Equal("500", await Read("String(Math.round(list.scrollTop))"));
+                Assert.Equal("0", await Read("String(Math.round(scrollY))"));
+                // The snapshot starts where the list now is: rows 1-10 are scrolled out above it.
+                var elements = From(down, "--- Elements ---");
+                Assert.Contains("text=\"Top action\"", elements);
+                Assert.Contains("text=\"Row 11\"",
+                    elements.Split('\n').First(line => line.Contains("text=\"Row ", StringComparison.Ordinal)));
+                var preview = From(down, "--- Text Preview (from the current scroll position) ---");
+                Assert.Contains("---\n3 new Top action Inbox header Row 11 Item 11 Row 12", preview);
+                Assert.DoesNotContain("Item 10", preview);
+
+                Assert.Contains("Scrolled down 2100 px in the panel main#list; now showing 2600-3000 of 3000 px. Reached the bottom.",
+                    await live.DoAsync("scroll", "down", "10000"));
+                var stuck = await live.DoAsync("scroll", "down");
+                Assert.Contains("Nothing scrolled: the panel main#list is already at the bottom (showing 2600-3000 of 3000 px).", stuck);
+                Assert.DoesNotContain("Error:", stuck);
+
+                // Back at the top, the snapshot is the same as before any scrolling.
+                var top = await live.DoAsync("scroll", "up", "10000");
+                Assert.Contains("Scrolled up 2600 px in the panel main#list; now showing 0-400 of 3000 px. Reached the top.", top);
+                Assert.Contains("--- Text Preview ---\n3 new Top action Inbox header Row 1 Item 1 Row 2", top);
+
+                var quiet = await live.DoAsync("scroll", "down quiet");
+                Assert.Contains("Scrolled down 500 px in the panel main#list", quiet);
+                Assert.Contains("no snapshot", quiet);
+                Assert.DoesNotContain("--- Elements ---", quiet);
+                var batch = await live.DoAsync("steps", value: """
+                    [{"action":"scroll","target":"down","value":"250"},{"action":"click","target":"Row 16"}]
+                    """);
+                Assert.Contains("Completed 2 of 2 steps", batch);
+                Assert.DoesNotContain("Error:", batch);
+                Assert.Equal("750", await Read("String(Math.round(list.scrollTop))"));
+                Assert.Equal("Row 16", await Read("window.clicked"));
+
+                // A chat list laid out bottom-up starts at its bottom, where scrollTop is 0 and goes negative upward.
+                var messages = string.Concat(Enumerable.Range(1, 40).Reverse().Select(i =>
+                    $"<p style=\"height:50px;margin:0;flex:none\">Message {i} <button>Reply {i}</button></p>"));
+                await Open("<!doctype html><html><body style=\"margin:0\"><div id=chat style=\"height:400px;" +
+                    "overflow:auto;display:flex;flex-direction:column-reverse\"><button style=\"position:fixed;right:10px;bottom:10px\">" +
+                    "Jump to newest</button>" + messages + "</div></body></html>");
+                Assert.Contains("Nothing scrolled: the panel div#chat is already at the bottom (showing 1600-2000 of 2000 px).",
+                    await live.DoAsync("scroll", "down"));
+                var older = await live.DoAsync("scroll", "up");
+                output.WriteLine(older);
+                Assert.Contains("Scrolled up 500 px in the panel div#chat; now showing 1100-1500 of 2000 px.", older);
+                Assert.Equal("-500", await Read("String(Math.round(chat.scrollTop))"));
+                // On screen are the button floating over the list and messages 23-30. The newer messages come first in the
+                // document but are below the view, so they follow.
+                var olderElements = From(older, "--- Elements ---").Split('\n');
+                Assert.Contains("text=\"Jump to newest\"", olderElements[1]);
+                Assert.Contains("text=\"Reply 30\"", olderElements[2]);
+                var olderPreview = From(older, "--- Text Preview (from the current scroll position) ---");
+                Assert.Contains("---\nJump to newest Message 30 Reply 30 Message 29 Reply 29 ", olderPreview);
+                Assert.Contains("Message 23 Reply 23 Message 40 Reply 40 ", olderPreview);
+                Assert.DoesNotContain("Message 22", olderPreview);
+
+                // An ordinary long page still scrolls the window.
+                await Open("<!doctype html><html><body style=\"margin:0\"><div style=\"height:3000px\">Long page</div></body></html>");
+                Assert.Contains("Scrolled down 500 px in the page; now showing 500-", await live.DoAsync("scroll", "down"));
+                Assert.Equal("500", await Read("String(Math.round(scrollY))"));
+
+                // A log or plain-text page can be one huge text node; its preview starts at the first line on screen.
+                await Open("<!doctype html><html><body style=\"margin:0\"><pre id=log style=\"margin:0;font:10px/12px monospace\"></pre>" +
+                    "<script>log.textContent = Array.from({length: 130000}, (_, i) => 'L' + i).join('\\n')</script></body></html>");
+                var log = await live.DoAsync("scroll", "down", "600000");
+                Assert.Contains("Scrolled down 600000 px in the page; now showing 600000-", log);
+                Assert.Contains("--- Text Preview (from the current scroll position) ---\nL50000 L50001 ", log);
+
+                // A wrapper only as tall as the screen ends above the view while its content goes on below it.
+                await Open("<!doctype html><html><head><style>html,body,#root{height:100%;margin:0}p{margin:0;height:20px}</style>" +
+                    "</head><body><div id=root>" + string.Concat(Enumerable.Range(1, 300).Select(i => $"<p>para-{i:000}</p>")) +
+                    "</div></body></html>");
+                var wrapped = await live.DoAsync("scroll", "down", "2000");
+                Assert.Contains("Scrolled down 2000 px in the page; now showing 2000-", wrapped);
+                Assert.Contains("--- Text Preview (from the current scroll position) ---\npara-101 para-102 ", wrapped);
+
+                // Engines that reject behavior 'instant' still move at once, even when the page asks for smooth scrolling.
+                await Open("<!doctype html><html style=\"scroll-behavior:smooth\"><body style=\"margin:0\">" +
+                    "<script>Element.prototype.scrollBy = () => { throw new TypeError('instant') }</script>" +
+                    "<div style=\"height:3000px\">Smooth page</div></body></html>");
+                Assert.Contains("Scrolled down 500 px in the page; now showing 500-", await live.DoAsync("scroll", "down"));
+                Assert.Equal("scroll-behavior:smooth", await Read("document.documentElement.getAttribute('style')"));
+
+                await Open("<!doctype html><html style=\"overflow:hidden\"><body><div style=\"height:3000px\">Locked</div></body></html>");
+                Assert.Contains("Nothing scrolled: the page has scrolling turned off and no visible panel can scroll.",
+                    await live.DoAsync("scroll", "down"));
+                Assert.Equal("0", await Read("String(Math.round(scrollY))"));
+
+                await Open("<!doctype html><html><body><p>Short page</p></body></html>");
+                var none = await live.DoAsync("scroll", "down");
+                Assert.Contains("Nothing scrolled: neither the page nor a visible panel is scrollable.", none);
+                Assert.DoesNotContain("Error:", none);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                if (browser is not null) await browser.DisposeAsync();
+                window?.Close();
+            }
+        }, timeout.Token);
+
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [SkippableFact]
+    public Task ScrollMovesTheVisiblePanelNotOneClippedOutOfView() => WithIsolatedBrowserAsync("Lumi isolated clipped panel test", async browser =>
+    {
+        // On this locked page a large panel is clipped away by a wrapper with no height, and a smaller list beside the
+        // center of the view is the only panel that can be seen.
+        var rows = string.Concat(Enumerable.Range(1, 40).Select(i => $"<div style=\"height:30px\"><button>Side {i}</button></div>"));
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+            "#wrap{height:0;overflow:hidden}#hidden{height:400px;overflow:auto}" +
+            "#side{position:absolute;left:0;top:0;width:150px;height:150px;overflow:auto}</style></head><body>" +
+            "<div id=wrap><main id=hidden><div style=\"height:3000px\">Clipped away</div></main></div>" +
+            "<aside id=side>" + rows + "</aside></body></html>");
+
+        var scrolled = await browser.DoAsync("scroll", "down", "500");
+        output.WriteLine(scrolled);
+        Assert.Contains("Scrolled down 500 px in the panel aside#side;", scrolled);
+        Assert.Equal("500", await EvaluateString(browser, "String(Math.round(side.scrollTop))"));
+        Assert.Equal("0", await EvaluateString(browser, "String(Math.round(hidden.scrollTop))"));
+
+        // With only the clipped panel left, nothing that can be seen scrolls, and the tool says so instead of moving it.
+        Assert.Equal("removed", await EvaluateString(browser, "side.remove(), 'removed'"));
+        var none = await browser.DoAsync("scroll", "down", "500");
+        output.WriteLine(none);
+        Assert.Contains("Nothing scrolled:", none);
+        Assert.Contains("visible panel", none);
+        Assert.Equal("0", await EvaluateString(browser, "String(Math.round(hidden.scrollTop))"));
+    });
+
+    [SkippableFact]
+    public Task ScrollMovesThePanelOnTopNotOneCoveredByAnOverlay() => WithIsolatedBrowserAsync("Lumi isolated overlay test", async browser =>
+    {
+        // A panel as large as the page lies under a veil; only the smaller drawer above the veil can be seen and reached.
+        var rows = string.Concat(Enumerable.Range(1, 40).Select(i => $"<div style=\"height:30px\"><button>Side {i}</button></div>"));
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+            "#big{position:absolute;inset:0;overflow:auto}#veil{position:fixed;inset:0;z-index:1;background:rgba(0,0,0,.4)}" +
+            "#side{position:absolute;right:0;top:0;width:150px;height:150px;overflow:auto;z-index:2;background:#fff}" +
+            "</style></head><body><main id=big><p>Behind the veil</p><div style=\"height:3000px\"></div></main>" +
+            "<div id=veil></div><aside id=side>" + rows + "</aside></body></html>");
+
+        var scrolled = await browser.DoAsync("scroll", "down", "500");
+        output.WriteLine(scrolled);
+        Assert.Contains("Scrolled down 500 px in the panel aside#side;", scrolled);
+        Assert.Equal("500", await EvaluateString(browser, "String(Math.round(side.scrollTop))"));
+        Assert.Equal("0", await EvaluateString(browser, "String(Math.round(big.scrollTop))"));
+    });
+
+    [SkippableFact]
+    public Task LookListsTheDrawerInFrontBeforeThePanelItCovers() => WithIsolatedBrowserAsync("Lumi isolated drawer test", async browser =>
+    {
+        // An opaque veil covers a panel as large as the page, which holds a few controls, then only text, then more small
+        // controls on screen than are checked for being covered, and the drawer in front of the veil scrolls: what the
+        // drawer shows comes before what the veil hides, in the elements and in the text.
+        const string head = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+            ".r{height:50px}#big{position:absolute;inset:0;overflow:auto}#veil{position:fixed;inset:0;background:#333}" +
+            "#drawer{position:fixed;right:0;top:0;bottom:0;width:320px;overflow:auto;background:#fff;z-index:2}" +
+            ".s{width:20px;height:20px;padding:0;margin:0;font-size:6px}</style></head><body>";
+        var drawer = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        foreach (var (perRow, size) in new[] { (4, ""), (0, ""), (25, " class=s") })
+        {
+            var covered = string.Concat(Enumerable.Range(1, 80).Select(i => $"<div class=r>Covered row {i}" + (perRow > 0 ? " " : "") +
+                string.Concat(Enumerable.Range(0, perRow).Select(k => $"<button{size}>{(char)('A' + k)}{i}</button>")) + "</div>"));
+            await OpenFixtureAsync(browser, head + "<main id=big>" + covered + "</main><div id=veil></div><aside id=drawer>" + drawer +
+                "</aside></body></html>");
+
+            var scrolled = await browser.DoAsync("scroll", "down", "500");
+            output.WriteLine(scrolled);
+            Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", scrolled);
+            Assert.Equal("0 500", await EvaluateString(browser, "Math.round(big.scrollTop) + ' ' + Math.round(drawer.scrollTop)"));
+            // However small the view, the drawer shows its rows 11 to 15, and their controls come first, in order.
+            var elements = Section(scrolled, "--- Elements ---").Split('\n');
+            var first = elements.Skip(1).TakeWhile(line => line.Contains("text=\"Open ", StringComparison.Ordinal)).ToList();
+            Assert.True(first.Count >= 5, string.Join('\n', elements));
+            Assert.Contains("text=\"Open 11\"", first[0]);
+            Assert.Contains("text=\"Open 15\"", first[4]);
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nDrawer item 11 Open 11 Drawer item 12 ", scrolled);
+        }
+
+        // A drawer of plain text held in what the veil covers comes first in the text too: in the panel, which the tool
+        // scrolls through the drawer, and in a page that scrolled itself, where the first control on screen is covered.
+        var text = "<aside id=drawer>" + string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i}</div>")) +
+            "</aside>";
+        await OpenFixtureAsync(browser, head + "<main id=big>" + string.Concat(Enumerable.Range(1, 80).Select(i =>
+            $"<div class=r>Covered row {i}</div>")) + text + "</main><div id=veil></div></body></html>");
+        var nested = await browser.DoAsync("scroll", "down", "500");
+        output.WriteLine(nested);
+        Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", nested);
+        Assert.Contains("--- Text Preview (from the current scroll position) ---\nDrawer item 11 Drawer item 12 ", nested);
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>body{margin:0}.r{height:50px}" +
+            "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
+            "#drawer{position:fixed;right:0;top:0;bottom:0;width:320px;overflow:auto;background:#fff;z-index:2}</style></head><body>" +
+            "<div id=wrap>" + string.Concat(Enumerable.Range(1, 200).Select(i =>
+                $"<div class=r>Covered row {i} <a href=\"#r{i}\">Link {i}</a></div>")) + text + "</div><div id=veil></div>" +
+            "<script>scrollTo(0, 500)</script></body></html>");
+        var look = await browser.LookAsync();
+        output.WriteLine(look);
+        Assert.Contains("--- Text Preview (from the current scroll position) ---\nDrawer item 1 Drawer item 2 ", look);
+    });
+
+    [SkippableFact]
+    public Task LookKeepsTheDrawerThatMovedWhenTheFirstControlIsInFront() => WithIsolatedBrowserAsync("Lumi isolated header and drawer test", async browser =>
+    {
+        // A header outside the veil holds the first controls on screen, so they are not covered, while the veil covers a
+        // panel of controls and the drawer in front of it moved: the tool scrolls a drawer held in a wrapper that spans the
+        // view and lets clicks through, or the page scrolled a drawer of its own, alone or after the panel behind it, even
+        // one of plain text. What the drawer shows comes right after the header, in the elements and in the text.
+        const string side = "right:0;top:40px;bottom:0;width:320px;overflow:auto;background:#fff";
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        var plain = $"<aside id=drawer style=\"position:fixed;{side};z-index:2\">" +
+            string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i}</div>")) + "</aside>";
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            ".t{height:20px;font-size:12px;white-space:nowrap}#big{position:absolute;inset:0;overflow:auto}" +
+            "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
+            "header{position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3}</style></head><body>" +
+            "<header><button>Home</button> <button>Menu</button></header><main id=big>" + string.Concat(Enumerable.Range(1, 120).Select(i =>
+                $"<div class=t>Background row {i} <button>A{i}</button><button>B{i}</button></div>")) + "</main><div id=veil></div>";
+        var wrapped = "<div style=\"position:fixed;inset:0;pointer-events:none;z-index:2\">" +
+            $"<aside id=drawer style=\"position:absolute;{side};pointer-events:auto\">{items}</aside></div>";
+        var alone = $"<aside id=drawer style=\"position:fixed;{side};z-index:2\">{items}</aside>";
+        foreach (var (drawer, script, state) in new[] { (wrapped, "", "0 500"), (alone, "drawer.scrollTop = 500", "0 500"),
+            (alone, "big.scrollTop = 300; drawer.scrollTop = 500", "300 500"), (plain, "big.scrollTop = 300; drawer.scrollTop = 500", "300 500") })
+        {
+            await OpenFixtureAsync(browser, page + drawer + "<script>" + script + "</script></body></html>");
+            var look = script.Length == 0 ? await browser.DoAsync("scroll", "down", "500") : await browser.LookAsync();
+            output.WriteLine(look);
+            if (script.Length == 0) Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", look);
+            Assert.Equal(state, await EvaluateString(browser, "Math.round(big.scrollTop) + ' ' + Math.round(drawer.scrollTop)"));
+            var elements = Section(look, "--- Elements ---").Split('\n');
+            Assert.True(elements.Length > 3, look);
+            Assert.Contains("text=\"Home\"", elements[1]);
+            Assert.Contains("text=\"Menu\"", elements[2]);
+            if (drawer != plain) Assert.Contains("text=\"Open 11\"", elements[3]);
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nHome Menu Drawer item 11 " +
+                (drawer == plain ? "" : "Open 11 ") + "Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookKeepsATextOnlyDrawerWhenThePageOrAPanelBehindItIsScrolled() => WithIsolatedBrowserAsync("Lumi isolated scrolled document test", async browser =>
+    {
+        // The page scrolled a drawer of plain text in front of a veil over its records, with the document at the top or
+        // scrolled too, so nothing on screen can be listed but the controls of a header in front of the veil. What the drawer
+        // shows comes first in the text either way, whether the drawer scrolls itself, a list under its heading, or itself
+        // inside a wrapper that spans the view, when a box of records behind the veil is scrolled too, when a grid behind the
+        // veil holds more cells than the boxes looked through for a panel, and when the drawer is placed in a body as tall as
+        // the view that the document scrolled past. A record partly behind a drawer that reaches the middle of the view can
+        // show only a few pixels at the foot of the view, where nothing is hit at its lower corners: it is still covered. With
+        // the document at the top, the box behind the veil is the first panel found scrolled, and the drawer still comes
+        // first. The records clip their text, so the page does not scroll sideways at any scale.
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i}</div>"));
+        var page = "<!doctype html><html><head><style>body{margin:0}.t{height:24px;white-space:nowrap;overflow:hidden}.r{height:42px}" +
+            "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
+            "header{position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3}" +
+            "aside{position:fixed;top:0;right:0;bottom:0;width:320px;background:#fff;z-index:2}</style></head><body>" +
+            string.Concat(Enumerable.Range(1, 300).Select(i =>
+                $"<div class=t>Covered record {i}: invoice settled for account {1000 + i}, region west, team billing</div>")) +
+            "<div id=veil></div>";
+        var drawer = $"<aside id=list style=\"overflow:auto\">{items}</aside>";
+        var boxed = string.Concat(Enumerable.Range(1, 40).Select(i => $"<div class=t>Boxed record {i}</div>")) + "</section>" + drawer;
+        var headed = "<aside style=\"display:flex;flex-direction:column\"><h2 style=\"margin:0\">Activity</h2>" +
+            $"<div id=list style=\"flex:1;overflow:auto\">{items}</div></aside>";
+        const string both = "scrollTo(0, 504); list.scrollTop = 420", past = "scrollTo(0, 1500); list.scrollTop = 420",
+            foot = "scrollTo(0, 500); list.scrollTop = 420";
+        foreach (var (body, script, text) in new[]
+        {
+            (drawer, "list.scrollTop = 420", "Drawer item 11"),
+            (drawer, both, "Drawer item 11"),
+            (headed, both, "Activity Drawer item 11"),
+            ($"<header><button>Home</button> <button>Menu</button></header><aside id=list style=\"top:40px;overflow:auto\">{items}</aside>",
+                both, "Home Menu Drawer item 11"),
+            ("<div style=\"position:fixed;inset:0;pointer-events:none;z-index:2\"><aside id=list style=\"position:absolute;" +
+                $"overflow:auto;pointer-events:auto\">{items}</aside></div>", both, "Drawer item 11"),
+            ("<section id=box style=\"position:absolute;top:520px;left:0;width:300px;height:200px;overflow:auto\">" + boxed,
+                both + "; box.scrollTop = 200", "Drawer item 11"),
+            ("<div style=\"position:fixed;inset:0;display:grid;grid-template-columns:repeat(20,1fr);grid-auto-rows:14px;" +
+                "font-size:9px\">" + string.Concat(Enumerable.Range(1, 2000).Select(i => $"<div>c{i}</div>")) + "</div>" + headed,
+                both, "Activity Drawer item 11"),
+            ("<style>html,body{height:100%}</style>" + drawer, past, "Drawer item 11"),
+            ($"<aside id=list style=\"width:60%;overflow:auto\">{items}</aside>", foot, "Drawer item 11"),
+            ("<section id=box style=\"position:absolute;top:0;left:0;width:300px;height:200px;overflow:auto\">" + boxed,
+                "box.scrollTop = 200; list.scrollTop = 420", "Drawer item 11"),
+        })
+        {
+            await OpenFixtureAsync(browser, page + body + "<script>" + script + "</script></body></html>");
+            var look = await browser.LookAsync();
+            output.WriteLine(look);
+            Assert.Equal(script.StartsWith(past, StringComparison.Ordinal) ? "1500 420" :
+                script.StartsWith(both, StringComparison.Ordinal) ? "504 420" : script == foot ? "500 420" : "0 420",
+                await EvaluateString(browser, "Math.round(scrollY) + ' ' + Math.round(list.scrollTop)"));
+            Assert.Contains($"--- Text Preview (from the current scroll position) ---\n{text} Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookPreviewReadsTheDrawerInFrontBeforeTextLeftUnchecked() => WithIsolatedBrowserAsync("Lumi isolated dense grid test", async browser =>
+    {
+        // A veil covers the cells of a dense grid but not the space above them, so the grid is not covered as a whole, and
+        // more cells are on screen than are checked for being covered. The drawer in front of the veil moved, by the tool or
+        // by the page, and its text comes first in the preview, before the cells left unchecked.
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            "#big{position:absolute;inset:0;overflow:auto}#veil{position:fixed;inset:80px 0 0;background:#333;z-index:1}" +
+            "#grid{display:grid;grid-template-columns:repeat(20,1fr);grid-auto-rows:14px;padding-top:80px;font-size:9px}" +
+            "#drawer{position:fixed;right:0;top:0;bottom:0;width:320px;overflow:auto;background:#fff;z-index:2}</style></head>" +
+            "<body><main id=big><div id=grid>" + string.Concat(Enumerable.Range(1, 2000).Select(i => $"<div>c{i}</div>")) +
+            "</div></main><div id=veil></div><aside id=drawer>" + string.Concat(Enumerable.Range(1, 60).Select(i =>
+                $"<div class=r>Drawer item {i} <button>Open {i}</button></div>")) + "</aside>";
+        foreach (var script in new[] { "", "drawer.scrollTop = 500" })
+        {
+            await OpenFixtureAsync(browser, page + "<script>" + script + "</script></body></html>");
+            var look = script.Length == 0 ? await browser.DoAsync("scroll", "down", "500") : await browser.LookAsync();
+            output.WriteLine(look);
+            if (script.Length == 0) Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", look);
+            Assert.Equal("0 500", await EvaluateString(browser, "Math.round(big.scrollTop) + ' ' + Math.round(drawer.scrollTop)"));
+            Assert.Contains("text=\"Open 11\"", Section(look, "--- Elements ---").Split('\n')[1]);
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nDrawer item 11 Open 11 Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookKeepsTheDrawerInFrontOfASparsePage() => WithIsolatedBrowserAsync("Lumi isolated sparse page test", async browser =>
+    {
+        // Only a few small tools at the top of the page lie under the veil, so beside the drawer the veil lies over nothing.
+        // Under a header in front of it, the veil is empty and the page scrolled the drawer; or the veil holds the drawer and
+        // a close button, the first tool on screen is covered, and the tool scrolls the drawer. What the drawer shows comes
+        // right after what is in front of the veil, in the elements and in the text.
+        const string side = "right:0;bottom:0;width:320px;overflow:auto;background:#fff";
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        var tools = "<div style=\"font-size:10px\">" + string.Concat(Enumerable.Range(1, 30).Select(i => $"<button>T{i}</button>")) +
+            "</div>";
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            "#veil{position:fixed;inset:0;background:#333;z-index:1}</style></head><body>";
+        foreach (var (body, script, front) in new[]
+        {
+            ("<header style=\"position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3\"><button>Home</button> " +
+                $"<button>Menu</button></header><div style=\"height:40px\"></div>{tools}<div id=veil></div>" +
+                $"<aside id=drawer style=\"position:fixed;top:40px;{side};z-index:2\">{items}</aside>",
+                "drawer.scrollTop = 500", "Home Menu"),
+            (tools + "<div id=veil><button style=\"position:absolute;left:8px;bottom:8px\">Close</button>" +
+                $"<aside id=drawer style=\"position:absolute;top:0;{side}\">{items}</aside></div>", "", "Close")
+        })
+        {
+            await OpenFixtureAsync(browser, page + body + "<script>" + script + "</script></body></html>");
+            var look = script.Length == 0 ? await browser.DoAsync("scroll", "down", "500") : await browser.LookAsync();
+            output.WriteLine(look);
+            if (script.Length == 0) Assert.Contains("Scrolled down 500 px in the panel aside#drawer;", look);
+            Assert.Equal("500", await EvaluateString(browser, "String(Math.round(drawer.scrollTop))"));
+            var elements = Section(look, "--- Elements ---").Split('\n');
+            var expected = front.Split(' ').Append("Open 11").ToArray();
+            Assert.True(elements.Length > expected.Length, look);
+            for (var i = 0; i < expected.Length; i++) Assert.Contains($"text=\"{expected[i]}\"", elements[i + 1]);
+            Assert.Contains($"--- Text Preview (from the current scroll position) ---\n{front} Drawer item 11 Open 11 Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookKeepsTheWholeDrawerInFrontWithAPositionedBodyOrInAShadowRoot() => WithIsolatedBrowserAsync("Lumi isolated drawer layer test", async browser =>
+    {
+        // The tool scrolls a drawer in front of a veil. A filter drawer over a grid of focusable cells holds a header and a
+        // footer around a body that scrolls and is positioned only to place what it holds: all of the drawer comes before the
+        // cells. A web component holds the veil and the drawer in its shadow root, under a header in front of them: what the
+        // drawer shows comes right after the header. Both show in the elements and in the text.
+        var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
+            ".t{height:20px;font-size:12px;white-space:nowrap}#big{position:absolute;inset:0;overflow:auto}</style></head><body>";
+        var filters = "<main id=big><div style=\"display:grid;grid-template-columns:repeat(20,1fr);grid-auto-rows:14px;font-size:9px\">" +
+            string.Concat(Enumerable.Range(1, 2000).Select(i => $"<div role=gridcell tabindex=-1>c{i}</div>")) + "</div></main>" +
+            "<div style=\"position:fixed;inset:0;background:#333;z-index:1\"></div><aside style=\"position:fixed;right:0;top:0;" +
+            "bottom:0;width:320px;display:flex;flex-direction:column;background:#fff;z-index:2\"><div><button>Close filters</button> " +
+            $"Filters</div><div id=dbody style=\"flex:1;overflow:auto;position:relative\">{items}</div><div><button>Apply filters" +
+            "</button><button>Reset filters</button></div></aside>";
+        var shadow = "<header style=\"position:fixed;top:0;left:0;right:0;height:40px;background:#eee;z-index:3\"><button>Home</button> " +
+            "<button>Menu</button></header><main id=big>" + string.Concat(Enumerable.Range(1, 120).Select(i =>
+                $"<div class=t>Background row {i} <button>A{i}</button><button>B{i}</button></div>")) + $"</main><x-drawer id=xd>{items}" +
+            "</x-drawer><script>customElements.define('x-drawer', class extends HTMLElement { constructor() { super(); " +
+            "this.attachShadow({mode:'open'}).innerHTML = '<style>:host{display:contents}.veil{position:fixed;inset:0;background:#333;" +
+            "z-index:1}aside{position:fixed;right:0;top:40px;bottom:0;width:420px;overflow:auto;background:#fff;z-index:2}</style>" +
+            "<div class=veil></div><aside id=panel><slot></slot></aside>'; } });</script>";
+        foreach (var (body, panel, scroller, text, front, footer) in new[]
+        {
+            (filters, "div#dbody", "dbody", "Close filters Filters", new[] { "Close filters", "Open 11" }, new[] { "Apply filters", "Reset filters" }),
+            (shadow, "aside#panel", "xd.shadowRoot.getElementById('panel')", "Home Menu", new[] { "Home", "Menu", "Open 11" }, new string[0])
+        })
+        {
+            await OpenFixtureAsync(browser, page + body + "</body></html>");
+            var look = await browser.DoAsync("scroll", "down", "500");
+            output.WriteLine(look);
+            Assert.Contains($"Scrolled down 500 px in the panel {panel};", look);
+            Assert.Equal("0 500", await EvaluateString(browser, $"Math.round(big.scrollTop) + ' ' + Math.round({scroller}.scrollTop)"));
+            var elements = Section(look, "--- Elements ---").Split('\n');
+            Assert.True(elements.Length > front.Length, look);
+            for (var i = 0; i < front.Length; i++) Assert.Contains($"text=\"{front[i]}\"", elements[i + 1]);
+            var drawer = elements.TakeWhile(e => !e.Contains(" gridcell ")).ToArray();
+            foreach (var control in footer) Assert.Contains(drawer, e => e.Contains($"text=\"{control}\""));
+            Assert.Contains($"--- Text Preview (from the current scroll position) ---\n{text} Drawer item 11 Open 11 Drawer item 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task LookListsRowsOnScreenBeforeControlsClippedAtTheSide() => WithIsolatedBrowserAsync("Lumi isolated clipped toolbar test", async browser =>
+    {
+        // The toolbar comes first in the document, but it shows only its first few tools and clips the rest at its right
+        // edge, so once the list below it scrolls, the rows on screen come before the tools that are cut off.
+        var tools = string.Concat(Enumerable.Range(1, 60).Select(i => $"<button>Tool {i}</button>"));
+        var rows = string.Concat(Enumerable.Range(1, 200).Select(i => $"<div class=row><button>Row {i}</button></div>"));
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+            "#tools{height:40px;width:300px;overflow:hidden;white-space:nowrap}#tools button{width:90px}" +
+            "#list{position:absolute;top:40px;bottom:0;left:0;right:0;overflow:auto}.row{height:50px}" +
+            "</style></head><body><nav id=tools>" + tools + "</nav><main id=list>" + rows + "</main></body></html>");
+
+        var scrolled = await browser.DoAsync("scroll", "down", "500");
+        output.WriteLine(scrolled);
+        Assert.Contains("Scrolled down 500 px in the panel main#list;", scrolled);
+        var elements = Section(scrolled, "--- Elements ---").Split('\n');
+        Assert.Contains(elements, line => line.Contains("text=\"Row 11\"", StringComparison.Ordinal));
+        Assert.Contains("text=\"Row 11\"", elements.First(line => line.Contains("text=\"Row ", StringComparison.Ordinal)));
+        Assert.Contains("text=\"Tool 1\"", elements[1]);
+        var firstRow = Array.FindIndex(elements, line => line.Contains("text=\"Row 11\"", StringComparison.Ordinal));
+        var clippedTool = Array.FindIndex(elements, line => line.Contains("text=\"Tool 10\"", StringComparison.Ordinal));
+        Assert.True(clippedTool < 0 || clippedTool > firstRow, string.Join('\n', elements));
+    });
+
+    [SkippableFact]
+    public Task LookStartsAtTheRowsOnScreenOfAPanelThePageScrolled() => WithIsolatedBrowserAsync("Lumi isolated sidebar test", async browser =>
+    {
+        // The page scrolled its sidebar, beside the center of the view, before the tool scrolled anything: a sidebar of
+        // links, then one of plain text, where nothing on screen that look can list shows the scroll.
+        foreach (var links in new[] { true, false })
+        {
+            var rows = string.Concat(Enumerable.Range(1, 100).Select(i =>
+                links ? $"<div class=row><a href=#s{i}>Side {i}</a></div>" : $"<div class=row>Side {i}</div>"));
+            await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+                "#side{position:absolute;left:0;top:0;bottom:0;width:120px;overflow:auto}.row{height:50px}" +
+                "#main{position:absolute;left:120px;right:0;top:0;bottom:0}</style></head><body><aside id=side>" + rows +
+                "</aside><main id=main><button>Compose</button> Main content</main><script>side.scrollTop = 500</script></body></html>");
+            Assert.Equal("500", await EvaluateString(browser, "String(Math.round(side.scrollTop))"));
+
+            var look = await browser.LookAsync();
+            output.WriteLine(look);
+            var elements = Section(look, "--- Elements ---").Split('\n');
+            Assert.Contains(links ? "text=\"Side 11\"" : "text=\"Compose\"", elements[1]);
+            Assert.Contains(elements, line => line.Contains("text=\"Compose\"", StringComparison.Ordinal));
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nSide 11 Side 12 ", look);
+        }
+    });
+
+    [SkippableFact]
+    public Task ScrolledPreviewKeepsInlineTextAsItReads() => WithIsolatedBrowserAsync("Lumi isolated inline text test", async browser =>
+    {
+        await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:1000px\">Intro</div>" +
+            "<p>Price: <span>$1</span>,299<sup>.99</sup></p><div>In stock<br>Ships <b>today</b></div><div>Free returns</div>" +
+            "<div style=\"height:2000px\">Footer</div></body></html>");
+
+        var scrolled = await browser.DoAsync("scroll", "down", "900");
+        output.WriteLine(scrolled);
+        Assert.Contains("Scrolled down 900 px in the page;", scrolled);
+        // Text split across inline markup reads as it renders, while the end of a block or a line break still separates it.
+        Assert.Contains("--- Text Preview (from the current scroll position) ---\n" +
+            "Price: $1,299.99 In stock Ships today Free returns Footer", scrolled);
+    });
+
+    [SkippableFact]
+    public Task ScrolledPreviewKeepsFixedNoticesOfASectionScrolledAway() => WithIsolatedBrowserAsync("Lumi isolated fixed notice test", async browser =>
+    {
+        await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><section style=\"height:1500px\">" +
+            "<h2 style=\"margin:0\">Section one</h2><div role=alert style=\"position:fixed;left:0;bottom:0\">Session ends soon " +
+            "<button>Extend</button></div><div role=status style=\"position:fixed;right:0;top:0\">Draft saved</div></section>" +
+            "<section style=\"height:1500px\"><h2 style=\"margin:0\">Section two</h2><p>Later text</p></section></body></html>");
+
+        var scrolled = await browser.DoAsync("scroll", "down", "1500");
+        output.WriteLine(scrolled);
+        Assert.Contains("Scrolled down 1500 px in the page;", scrolled);
+        Assert.Contains("text=\"Extend\"", Section(scrolled, "--- Elements ---"));
+        // The notices on screen are read even though the section that holds them scrolled away; its heading is not.
+        var preview = Section(scrolled, "--- Text Preview (from the current scroll position) ---");
+        Assert.Contains("---\nSession ends soon Extend Draft saved Section two Later text", preview);
+        Assert.DoesNotContain("Section one", preview);
+    });
+
+    [SkippableFact]
+    public Task ScrolledPreviewReadsTextPlacedIntoViewFromALongRunOfRows() => WithIsolatedBrowserAsync("Lumi isolated long run test", async browser =>
+    {
+        // Among hundreds or thousands of rows, a notice fixed to the window or a label that the list places comes into view
+        // while the rows around it in the document are far from the view. Text from far above is read first, and text from
+        // far below right after the last row on screen.
+        static string Rows(int from, int count) =>
+            string.Concat(Enumerable.Range(from, count).Select(i => $"<div class=r>Row {i}</div>"));
+        async Task<string> PreviewAsync(int before, string label, int scroll)
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><head><style>body{margin:0}.r{height:24px}#list{position:relative}" +
+                "</style></head><body><div id=list>" + Rows(1, before) + label + Rows(before + 1, 250) + "</div></body></html>");
+            var scrolled = await browser.DoAsync("scroll", "down", $"{scroll}");
+            output.WriteLine(scrolled);
+            Assert.Contains($"Scrolled down {scroll} px in the page;", scrolled);
+            return Section(scrolled, "--- Text Preview (from the current scroll position) ---");
+        }
+
+        Assert.Contains("---\nFixed in run Row 301 Row 302 ",
+            await PreviewAsync(150, "<div style=\"position:fixed;right:10px;top:10px\">Fixed in run</div>", 7200));
+        Assert.Contains("---\nPositioned label Row 301 Row 302 ",
+            await PreviewAsync(150, "<div style=\"position:absolute;left:150px;top:7300px\">Positioned label</div>", 7200));
+        var below = await PreviewAsync(1500, "<div style=\"position:absolute;left:150px;top:2500px\">Positioned label</div>", 2400);
+        var last = (2400 + int.Parse(await EvaluateString(browser, "String(document.documentElement.clientHeight)")) - 1) / 24 + 1;
+        Assert.Contains($" Row {last} Positioned label Row {last + 1} ", below);
+
+        // So it is in a panel of only text that the page scrolled itself, away from the center of the view.
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:24px}" +
+            "#side{position:absolute;left:0;top:0;width:300px;height:200px;overflow:auto}</style></head><body><div id=side>" +
+            Rows(1, 2499) + "<div style=\"position:fixed;left:20px;bottom:10px\">Fixed notice</div>" + Rows(2500, 501) +
+            "</div><main style=\"margin-left:300px\">Main text</main><script>side.scrollTop = 3000</script></body></html>");
+        var look = await browser.LookAsync();
+        output.WriteLine(look);
+        Assert.Contains("--- Text Preview (from the current scroll position) ---\nRow 126 Row 127 ", look);
+        Assert.Contains(" Row 134 Fixed notice Main text Row 135 ", look);
+    });
+
+    [SkippableFact]
+    public Task ScrollByZeroPixelsMovesNothing() => WithIsolatedBrowserAsync("Lumi isolated zero scroll test", async browser =>
+    {
+        await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:3000px\">Long page</div></body></html>");
+        Assert.Contains("Scrolled down 500 px in the page;", await browser.DoAsync("scroll", "down", "500"));
+
+        foreach (var direction in new[] { "down", "up" })
+        {
+            var still = await browser.DoAsync("scroll", direction, "0");
+            output.WriteLine(still);
+            Assert.Contains("Nothing scrolled: the requested distance was 0 px.", still);
+            Assert.DoesNotContain("Error:", still);
+            Assert.Equal("500", await EvaluateString(browser, "String(Math.round(scrollY))"));
+        }
+        Assert.Contains("Nothing scrolled: the requested distance was 0 px.", await browser.ScrollAsync("down", 0));
+        Assert.Equal("500", await EvaluateString(browser, "String(Math.round(scrollY))"));
+    });
+
+    [SkippableFact]
+    public Task ScrollLeavesAPanelBehindAModalAlone() => WithIsolatedBrowserAsync("Lumi isolated modal test", async browser =>
+    {
+        // The dialog and the backdrop are in the panel in the document, but they are fixed to the window, so like a mouse
+        // wheel over them, scrolling there does not reach the panel behind them.
+        var paragraphs = string.Concat(Enumerable.Range(1, 100).Select(i => $"<p>Para {i}</p>"));
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+            "#app{height:100%;overflow:auto}</style></head><body><div id=app>" + paragraphs +
+            "<dialog id=modal><p>Delete this file?</p><button>Delete</button></dialog></div>" +
+            "<script>modal.showModal()</script></body></html>");
+        var dialog = await browser.DoAsync("scroll", "down", "300");
+        output.WriteLine(dialog);
+        Assert.Contains("Nothing scrolled: neither the page nor a visible panel is scrollable.", dialog);
+        Assert.Equal("0", await EvaluateString(browser, "String(Math.round(app.scrollTop))"));
+
+        // A modal that scrolls is what moves.
+        Assert.Equal("long", await EvaluateString(browser, "modal.style.cssText = 'max-height:200px;overflow:auto', " +
+            "modal.insertAdjacentHTML('beforeend', '<p>Term</p>'.repeat(60)), 'long'"));
+        var inDialog = await browser.DoAsync("scroll", "down", "300");
+        output.WriteLine(inDialog);
+        Assert.Contains("Scrolled down 300 px in the panel dialog#modal;", inDialog);
+        Assert.Equal("300", await EvaluateString(browser, "String(Math.round(modal.scrollTop))"));
+        Assert.Equal("0", await EvaluateString(browser, "String(Math.round(app.scrollTop))"));
+
+        Assert.Equal("backdrop", await EvaluateString(browser, "modal.close(), app.insertAdjacentHTML('beforeend', " +
+            "'<div id=backdrop style=\"position:fixed;inset:0;background:rgba(0,0,0,.4)\"></div>'), 'backdrop'"));
+        var backdrop = await browser.DoAsync("scroll", "down", "300");
+        output.WriteLine(backdrop);
+        Assert.Contains("Nothing scrolled: neither the page nor a visible panel is scrollable.", backdrop);
+        Assert.Equal("0", await EvaluateString(browser, "String(Math.round(app.scrollTop))"));
+
+        Assert.Equal("removed", await EvaluateString(browser, "backdrop.remove(), 'removed'"));
+        Assert.Contains("Scrolled down 300 px in the panel div#app;", await browser.DoAsync("scroll", "down", "300"));
+        Assert.Equal("300", await EvaluateString(browser, "String(Math.round(app.scrollTop))"));
+    });
+
+    [SkippableFact]
+    public Task ScrollMovesTheBodyOfAModalOverAPageThatScrolls() => WithIsolatedBrowserAsync("Lumi isolated modal body test", async browser =>
+    {
+        // The page behind can scroll and is more than twice the size of the body of the modal, yet like a mouse wheel at the
+        // center, scrolling moves that body: in a <dialog> opened with showModal(), in a box on a fixed backdrop, in a
+        // popover, then in a dialog scrolled to its end, where the small list at the center still comes before the page.
+        var terms = string.Concat(Enumerable.Range(1, 30).Select(i => $"<p style=\"height:40px;margin:0\">Term {i}</p>"));
+        var body = "<div id=terms style=\"height:200px;overflow:auto\">" + terms + "</div><button>Accept</button>";
+        foreach (var modal in new[]
+        {
+            "<dialog id=modal style=\"width:400px\">" + body + "</dialog><script>modal.showModal()</script>",
+            "<div style=\"position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.4)\">" +
+                "<div style=\"width:400px;background:#fff\">" + body + "</div></div>",
+            "<div id=pop popover style=\"width:400px\">" + body + "</div><script>pop.showPopover()</script>",
+            "<dialog id=modal style=\"width:500px;height:400px;padding:0\"><div style=\"height:600px\">Header text</div>" +
+                "<div id=terms style=\"height:150px;overflow:auto\">" + terms + "</div><div style=\"height:100px\">Footer</div>" +
+                "</dialog><script>modal.showModal(); modal.scrollTop = modal.scrollHeight</script>",
+        })
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
+                "Page text <button>Behind</button></div>" + modal + "</body></html>");
+            var scrolled = await browser.DoAsync("scroll", "down", "300");
+            output.WriteLine(scrolled);
+            Assert.Contains("Scrolled down 300 px in the panel div#terms;", scrolled);
+            Assert.Equal("300 0", await EvaluateString(browser, "Math.round(terms.scrollTop) + ' ' + Math.round(scrollY)"));
+        }
+    });
+
+    [SkippableFact]
+    public Task ScrollMovesThePageWhenTheCenterIsOnTheBackdropOrBorderOfAModal() => WithIsolatedBrowserAsync("Lumi isolated modal backdrop test", async browser =>
+    {
+        // The center of the view is on the backdrop of a modal drawer at the left, or on its border, not inside it, so like a
+        // mouse wheel there, scrolling moves the page behind it, though the drawer can scroll too: a drawer 300 px wide, one
+        // exactly half the view wide, whose right edge is at the center and whose area is half the page's, one whose right
+        // border is at the center, then a sheet at the top whose bottom border is at the center, where the hit is a term the
+        // sheet clips under that border.
+        var terms = string.Concat(Enumerable.Range(1, 60).Select(i => $"<p style=\"height:40px;margin:0\">Term {i}</p>"));
+        foreach (var style in new[]
+        {
+            "width:300px",
+            "width:50vw;max-width:none;border:0;scrollbar-width:none",
+            "box-sizing:border-box;width:calc(50vw + 5px);max-width:none;border-width:0 10px 0 0",
+            "box-sizing:border-box;width:600px;max-width:none;height:calc(50vh + 5px);border-width:0 0 10px 0",
+        })
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
+                "Page text <button>Behind</button></div><dialog id=drawer style=\"margin:0;height:100vh;max-height:none;" +
+                "padding:0;" + style + "\">" + terms + "<button>Close</button></dialog>" +
+                "<script>drawer.showModal(); drawer.scrollTop = 0</script></body></html>");
+            var scrolled = await browser.DoAsync("scroll", "down", "300");
+            output.WriteLine(scrolled);
+            Assert.Contains("Scrolled down 300 px in the page;", scrolled);
+            Assert.Equal("0 300", await EvaluateString(browser, "Math.round(drawer.scrollTop) + ' ' + Math.round(scrollY)"));
+        }
+    });
+
+    [SkippableFact]
+    public Task ScrollStopsAtAPanelThatHoldsItsOverscroll() => WithIsolatedBrowserAsync("Lumi isolated overscroll test", async browser =>
+    {
+        // The list at the center of a modal dialog is at its end. Like a mouse wheel there, scrolling goes on to the page
+        // behind the dialog, unless the list's overscroll-behavior holds it there, and then nothing moves.
+        var terms = string.Concat(Enumerable.Range(1, 30).Select(i => $"<p style=\"height:40px;margin:0\">Term {i}</p>"));
+        const string held = "Nothing scrolled: the panel div#terms is already at the bottom (showing 1000-1200 of 1200 px). " +
+            "Its overscroll-behavior keeps the page behind it from scrolling, as it does for a mouse wheel there.";
+        foreach (var (overscroll, expected, state) in new[]
+        {
+            ("contain", held, "1000 0"),
+            ("none", held, "1000 0"),
+            ("auto", "Scrolled down 300 px in the page;", "1000 300"),
+        })
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><body style=\"margin:0\"><div style=\"height:5000px\">" +
+                "Page text <button>Behind</button></div><dialog id=modal style=\"width:400px\"><div id=terms style=\"height:200px;" +
+                "overflow:auto;overscroll-behavior:" + overscroll + "\">" + terms + "</div><button>Accept</button></dialog>" +
+                "<script>modal.showModal(); terms.scrollTop = 1e6</script></body></html>");
+            var scrolled = await browser.DoAsync("scroll", "down", "300");
+            output.WriteLine(scrolled);
+            Assert.Contains(expected, scrolled);
+            Assert.Equal(state, await EvaluateString(browser, "Math.round(terms.scrollTop) + ' ' + Math.round(scrollY)"));
+        }
+
+        // At its top, the list holds the page as it scrolls up.
+        Assert.Equal("1000", await EvaluateString(browser, "terms.style.overscrollBehavior = 'contain', terms.scrollTop = 0, " +
+            "scrollTo(0, 1000), String(Math.round(scrollY))"));
+        var up = await browser.DoAsync("scroll", "up", "300");
+        output.WriteLine(up);
+        Assert.Contains("Nothing scrolled: the panel div#terms is already at the top (showing 0-200 of 1200 px). " +
+            "Its overscroll-behavior keeps the page behind it from scrolling", up);
+        Assert.Equal("0 1000", await EvaluateString(browser, "Math.round(terms.scrollTop) + ' ' + Math.round(scrollY)"));
+
+        // On a locked page, a panel at the center that holds its overscroll keeps the larger panel around it still.
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+            "</style></head><body><main id=outer style=\"position:absolute;inset:0;overflow:auto\"><div style=\"height:40px\">" +
+            "Outer top</div><div id=inner style=\"width:300px;height:300px;margin:0 auto;overflow:auto;overscroll-behavior:contain\">" +
+            terms + "</div><div style=\"height:3000px\">Outer more <button>More</button></div></main>" +
+            "<script>inner.scrollTop = 1e6</script></body></html>");
+        var nested = await browser.DoAsync("scroll", "down", "300");
+        output.WriteLine(nested);
+        Assert.Contains("Nothing scrolled: the panel div#inner is already at the bottom (showing 900-1200 of 1200 px). Its " +
+            "overscroll-behavior keeps the panel main#outer behind it from scrolling, as it does for a mouse wheel there.", nested);
+        Assert.Equal("900 0", await EvaluateString(browser, "Math.round(inner.scrollTop) + ' ' + Math.round(outer.scrollTop)"));
+
+        // A shell that holds its overscroll still lets the sidebar inside it scroll, when the center of the view is on a
+        // map that cannot.
+        var side = string.Concat(Enumerable.Range(1, 60).Select(i =>
+            $"<div style=\"height:40px\">Side {i} <button>S{i}</button></div>"));
+        foreach (var shell in new[]
+        {
+            "html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}#app{display:flex;height:100%}",
+            "body{margin:0}#app{display:flex;height:100vh;overflow:hidden;overscroll-behavior:none}",
+        })
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><head><style>" + shell + "</style></head><body><div id=app>" +
+                "<div id=map style=\"flex:1\">Map canvas</div><aside id=side style=\"width:120px;overflow:auto\">" + side +
+                "</aside></div></body></html>");
+            var map = await browser.DoAsync("scroll", "down", "300");
+            output.WriteLine(map);
+            Assert.Contains("Scrolled down 300 px in the panel aside#side;", map);
+            Assert.Equal("300", await EvaluateString(browser, "String(Math.round(side.scrollTop))"));
+        }
+    });
+
+    [SkippableFact]
+    public Task ScrolledPreviewReadsEveryColumnOnScreen() => WithIsolatedBrowserAsync("Lumi isolated columns test", async browser =>
+    {
+        // The paragraphs are in a wrapper inside the two columns, so in the document the top of the second column comes
+        // long after the first column runs on below the view.
+        var paragraphs = string.Concat(Enumerable.Range(1, 1200).Select(i => $"<p>Para {i}</p>"));
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>body{margin:0}p{margin:0;line-height:20px}</style>" +
+            "</head><body><div style=\"columns:2\"><div>" + paragraphs + "</div></div></body></html>");
+
+        var scrolled = await browser.DoAsync("scroll", "down", "2000");
+        output.WriteLine(scrolled);
+        Assert.Contains("Scrolled down 2000 px in the page;", scrolled);
+        var preview = Section(scrolled, "--- Text Preview (from the current scroll position) ---");
+        Assert.Contains("---\nPara 101 Para 102 ", preview);
+        Assert.Contains(" Para 701 Para 702 ", preview);
+    });
+
+    [SkippableFact]
+    public Task ScrolledPreviewKeepsTheStickyHeaderOfATable() => WithIsolatedBrowserAsync("Lumi isolated sticky header test", async browser =>
+    {
+        // The header cells stick to the top of the view, or of the panel, while their row scrolls away with the table.
+        var rows = string.Concat(Enumerable.Range(1, 300).Select(i => $"<tr><td>Item {i}</td><td>{i}.00</td></tr>"));
+        var table = "<table><thead><tr><th>Name</th><th>Price</th></tr></thead><tbody>" + rows + "</tbody></table>";
+        const string style = "th{position:sticky;top:0;background:#fff}td,th{height:20px;padding:0}";
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>body{margin:0}" + style + "</style></head><body>" +
+            table + "</body></html>");
+        var page = await browser.DoAsync("scroll", "down", "2000");
+        output.WriteLine(page);
+        Assert.Contains("Scrolled down 2000 px in the page;", page);
+        Assert.Contains("--- Text Preview (from the current scroll position) ---\nName Price Item ", page);
+
+        await OpenFixtureAsync(browser, "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}" +
+            "header{height:60px}#panel{height:400px;overflow:auto}" + style + "</style></head><body><header>Orders</header>" +
+            "<main id=panel>" + table + "</main></body></html>");
+        var panel = await browser.DoAsync("scroll", "down", "2000");
+        output.WriteLine(panel);
+        Assert.Contains("Scrolled down 2000 px in the panel main#panel;", panel);
+        Assert.Contains("--- Text Preview (from the current scroll position) ---\nOrders Name Price Item ", panel);
+    });
+
+    [SkippableFact]
+    public Task ScrollMovesTheHostOfSlottedAbsoluteRows() => WithIsolatedBrowserAsync("Lumi isolated slotted rows test", async browser =>
+    {
+        // As in a virtual list component, the host scrolls and a box in its shadow root places the rows slotted into it.
+        // The rows' offsetParent is the body, which does not reveal the shadow tree, yet the host holds and scrolls them.
+        var rows = string.Concat(Enumerable.Range(0, 100).Select(i =>
+            $"<div class=row style=\"top:{i * 30}px\"><button>Row {i + 1}</button></div>"));
+        foreach (var locked in new[] { true, false })
+        {
+            await OpenFixtureAsync(browser, "<!doctype html><html><head><style>" +
+                (locked ? "html,body{height:100%;overflow:hidden}" : "") + "body{margin:0}header{height:120px}" +
+                "#host{display:block;height:360px;overflow-y:auto}.row{position:absolute;left:0;right:0;height:30px}" +
+                "</style></head><body><header>Header text</header><div id=host>" + rows + "</div>" +
+                (locked ? "" : "<div style=\"height:2000px\">After</div>") + "<script>host.attachShadow({mode:'open'})" +
+                ".innerHTML = '<div style=\"position:relative;height:3000px\"><slot></slot></div>'</script></body></html>");
+
+            // Like a mouse wheel over the rows, scrolling moves the host, and not the page around it.
+            var scrolled = await browser.DoAsync("scroll", "down", "300");
+            output.WriteLine(scrolled);
+            Assert.Contains("Scrolled down 300 px in the panel div#host;", scrolled);
+            Assert.Equal("300 0", await EvaluateString(browser, "Math.round(host.scrollTop) + ' ' + Math.round(scrollY)"));
+            // Rows 7 to 10 are still inside the window, but the host clips them away behind the header.
+            Assert.Contains("text=\"Row 11\"", Section(scrolled, "--- Elements ---").Split('\n')[1]);
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nHeader text Row 11 Row 12 ", scrolled);
+        }
+    });
+
+    // Runs a check in a real WebView2 on its own window and profile, sized like the scroll test above.
+    private async Task WithIsolatedBrowserAsync(string title, Func<BrowserService, Task> check)
+    {
+        Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            Skip.If(true, "WebView2 runtime is not installed.");
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "Lumi-browser-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Exception? failure = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+
+        await session.RunAsync(async () =>
+        {
+            Window? window = null;
+            BrowserService? browser = null;
+            try
+            {
+                window = new Window { Title = title, Width = 800, Height = 600 };
+                window.Show();
+                browser = new BrowserService(Path.Combine(root, "profile"));
+                browser.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
+                browser.SetBounds(0, 0, 780, 560);
+                await check(browser);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally
+            {
+                if (browser is not null) await browser.DisposeAsync();
+                window?.Close();
+            }
+        }, timeout.Token);
+
+        try { Directory.Delete(root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private async Task OpenFixtureAsync(BrowserService browser, string html)
+    {
+        Assert.Contains("Navigation: completed.",
+            await browser.OpenAndSnapshotAsync("data:text/html;charset=utf-8," + Uri.EscapeDataString(html)));
+        // The fixtures are laid out for this viewport; it is logged in case another scale changes it.
+        output.WriteLine("Viewport: " + await EvaluateString(browser, "innerWidth + 'x' + innerHeight + ' at ' + devicePixelRatio"));
+    }
+
+    private static string Section(string text, string marker)
+    {
+        Assert.Contains(marker, text);
+        return text[text.IndexOf(marker, StringComparison.Ordinal)..];
+    }
+
     private async Task VerifyHardwareWebView(BrowserService browser, string phase)
     {
         var webView = browser.WebView ?? throw new InvalidOperationException("No live WebView for the GPU check.");

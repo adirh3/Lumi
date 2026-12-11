@@ -15,7 +15,7 @@ The Copilot SDK archives below are unchanged and are not active dependencies.
 
 ## Archived Copilot SDK packages
 
-Lumi now references official `Microsoft.Copilot.SDK 2.0.1` from NuGet.org.
+Lumi now references the official `Microsoft.Copilot.SDK` package from NuGet.org.
 The packages below are retained only as historical provenance: they are not
 referenced or source-mapped by Lumi.
 This directory is retained as an archive, not an active package feed.

@@ -13,8 +13,8 @@ public sealed class ChatPauseControlsTests
 
     private static readonly string[] PauseStringKeys =
     [
-        "Chat_Pause", "Chat_Resume", "Chat_Paused", "Chat_Pausing",
-        "Chat_PauseDescription", "Chat_PausingDescription",
+        "Chat_Pause", "Chat_Resume", "Chat_Paused", "Chat_Pausing", "Chat_Resuming",
+        "Chat_PauseDescription", "Chat_PausingDescription", "Chat_ResumingDescription",
         "Chat_Interrupted", "Chat_InterruptedDescription",
         "Chat_PauseTooltip", "Chat_ResumeTooltip", "Chat_PausedPlaceholder", "Chat_PausedSendBlocked",
         "Chat_ActivitySummary", "Chat_AllChats", "Chat_Actions", "Chat_PauseFailed", "Chat_ResumeFailed",
@@ -63,7 +63,12 @@ public sealed class ChatPauseControlsTests
 
         var resume = Named(view, "ResumeChatButton");
         Assert.Equal("{Binding ResumeChatCommand}", Attribute(resume, "Command"));
+        Assert.Equal("{Binding !IsResumePending}", Attribute(resume, "IsVisible"));
         AssertAccessibleButton(resume, "{loc:Str Chat_Resume}");
+
+        var resuming = Named(view, "ResumeChatProgressIndicator");
+        Assert.Equal("{Binding IsResumePending}", Attribute(resuming, "IsVisible"));
+        Assert.Equal("{loc:Str Chat_Resuming}", Attribute(resuming, "AutomationProperties.Name"));
 
         var stop = Named(view, "StopPausedChatButton");
         Assert.Equal("{Binding IsPaused}", Attribute(stop, "IsVisible"));

@@ -1,4 +1,5 @@
 using Avalonia.Media;
+using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
@@ -190,6 +191,75 @@ public sealed class MobileDesktopParityTests
         Assert.Same(wake, opened);
         Assert.IsType<UserTurnItemViewModel>(TranscriptItemFactory.Create(
             new RemoteTranscriptItem { Kind = RemoteProtocol.ItemKinds.User, Author = "You", Text = content }));
+    }
+
+    [Fact]
+    public void QuietJobRunBecomesAStatusLineThatUpdatesInPlace()
+    {
+        const string content = "Background job triggered: BAMI watch\n\nJob instructions:\nCheck the request.\n\nTrigger context:\nScheduled run.";
+        var item = new RemoteTranscriptItem
+        {
+            Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
+            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = "Pending, 1 of 2 approvals."
+        };
+        using var line = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(item));
+        Assert.True(line.IsStatusLine);
+        Assert.Equal(ChatSessionStrings.Get("JobStatusLineCaption"), line.Caption);
+        Assert.Equal("Pending, 1 of 2 approvals.", line.Summary);
+
+        line.Update(new RemoteTranscriptItem
+        {
+            Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
+            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = ""
+        });
+        Assert.Equal(ChatSessionStrings.Get("JobStatusLineNoStatus"), line.Summary);
+
+        using var reply = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(
+            new RemoteTranscriptItem { Id = "wake2", Kind = RemoteProtocol.ItemKinds.User, Author = "Lumi Job - BAMI watch", Text = content }));
+        Assert.False(reply.IsStatusLine);
+        Assert.NotEqual(ChatSessionStrings.Get("JobStatusLineCaption"), reply.Caption);
+    }
+
+    [Fact]
+    public void QuietJobRunIsBusyButNotTyping_AndLeavesNoReplyToWaitFor()
+    {
+        var chatId = Guid.NewGuid();
+        var chat = new MobileChatViewModel(new RecordingSink());
+        chat.Reset(chatId, "BAMI watch");
+
+        // Busy, so Stop and queued sends still apply, but Lumi isn't typing.
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true, IsQuietJobRun = true });
+        Assert.True(chat.IsWorking);
+        Assert.False(chat.ShowsWorkingIndicator);
+        Assert.False(chat.ShowThinking);
+
+        // Decided quiet: no reply is on its way, so the phone stops working with the PC (whose idle frame no
+        // longer says the run was quiet).
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId });
+        Assert.False(chat.IsWorking);
+        Assert.False(chat.IsQuietJobRun);
+
+        // A run that notifies shows Lumi at work like any reply.
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+        Assert.True(chat.ShowsWorkingIndicator);
+    }
+
+    [Fact]
+    public async Task MessageSentDuringAQuietJobRunShowsLumiTypingItsReply()
+    {
+        var sink = new RecordingSink();
+        var chat = new MobileChatViewModel(sink);
+        var chatId = Guid.NewGuid();
+        chat.Reset(chatId, "BAMI watch");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true, IsQuietJobRun = true });
+
+        chat.PromptText = "Any news?";
+        var sending = chat.SendCommand.ExecuteAsync(null);
+        Assert.True(chat.ShowsWorkingIndicator);
+        Assert.True(chat.ShowThinking);
+
+        sink.Completion.SetResult(new RemoteCommandResult { Ok = true, ChatId = chatId });
+        await sending;
     }
 
     [Fact]

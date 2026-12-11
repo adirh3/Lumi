@@ -298,6 +298,10 @@ public partial class App : Application
                 new Setter(StrataChatMessage.MoreActionsLabelProperty, Loc.Chat_MoreMessageActions),
                 new Setter(StrataChatMessage.ReplyLabelProperty, Loc.Chat_Reply),
                 new Setter(StrataChatMessage.ReplySelectionLabelProperty, Loc.Chat_ReplyToSelection),
+                new Setter(StrataChatMessage.CommentLabelProperty, Loc.Chat_Comment),
+                new Setter(StrataChatMessage.CommentSelectionLabelProperty, Loc.Chat_CommentOnSelection),
+                new Setter(StrataChatMessage.CommentPlaceholderProperty, Loc.Chat_CommentPlaceholder),
+                new Setter(StrataChatMessage.CommentRemoveLabelProperty, Loc.Chat_CommentRemove),
                 new Setter(StrataChatMessage.ShareLabelProperty, Loc.Share_Button),
             }
         },

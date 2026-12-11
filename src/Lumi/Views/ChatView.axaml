@@ -2155,6 +2155,25 @@
     <Style Selector="Border#JobWakeCard.job-wake.chat-event Border.job-wake-tile > sc|StrataLineIcon">
       <Setter Property="Data" Value="{x:Static sc:StrataIcons.Chats}" />
     </Style>
+    <!-- A change-only job's status line: a quieter card that says where things stand, updated in place. -->
+    <Style Selector="Border#JobWakeCard.job-wake.status-line">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BoxShadow" Value="none" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.status-line Border.job-wake-tile">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="9" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.status-line Border.job-wake-tile > sc|StrataLineIcon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Data" Value="{x:Static sc:StrataIcons.CheckCircle}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.status-line TextBlock.job-wake-body">
+      <Setter Property="MaxLines" Value="2" />
+      <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
     <Style Selector="Border#JobWakeCard.job-wake.failed Border.job-wake-tile">
       <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
       <Setter Property="BorderBrush">
@@ -2776,6 +2795,14 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
+    <Style Selector="Border#ChatPauseStatusPanel sc|StrataLineIcon.resume-badge-glyph">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="StrokeThickness" Value="1.9" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
     <Style Selector="TextBlock#ChatPauseStatusTitle.pause-bar-title">
       <Setter Property="FontSize" Value="13" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -2827,6 +2854,32 @@
     </Style>
     <Style Selector="Border#ChatPauseStatusPanel.pause-bar:not(.motion-disabled) Button.pause-bar-resume:pointerover PathIcon.resume-glyph">
       <Setter Property="RenderTransform" Value="translateX(2px)" />
+    </Style>
+    <!-- Replaces Resume in place with the same pill height while reconnecting the session. -->
+    <Style Selector="Border#ChatPauseStatusPanel sc|StrataTypingIndicator#ResumeChatProgressIndicator">
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Surface"
+                  Height="30"
+                  CornerRadius="15"
+                  Padding="14,0"
+                  Background="{DynamicResource Brush.AccentSubtle}"
+                  VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Spacing="4"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+              <Border Name="PART_Dot1" Width="5" Height="5" CornerRadius="2.5"
+                      Background="{DynamicResource Brush.AccentDefault}" />
+              <Border Name="PART_Dot2" Width="5" Height="5" CornerRadius="2.5"
+                      Background="{DynamicResource Brush.AccentDefault}" />
+              <Border Name="PART_Dot3" Width="5" Height="5" CornerRadius="2.5"
+                      Background="{DynamicResource Brush.AccentDefault}" />
+            </StackPanel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
     </Style>
     <Style Selector="Border#ChatPauseProgressLine.pause-bar-line">
       <Setter Property="IsVisible" Value="False" />
@@ -3913,6 +3966,133 @@
       <Setter Property="Margin" Value="0,6,6,0" />
     </Style>
 
+    <!-- ── Comments ────────────────────────────────────────────────────
+         Notes on parts of an answer wait in a card above the composer and go with the next message. Each shows
+         its excerpt (which opens it in the conversation) and what was written (which changes it in place). -->
+    <Style Selector="Border#ComposerCommentsCard.composer-comments">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard sc|StrataLineIcon.composer-comments-icon">
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard TextBlock.composer-comments-title">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Button.composer-comments-clear">
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Border.composer-comment">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="#ComposerCommentsCard Border.composer-comment:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Border.composer-comment-bar">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="CornerRadius" Value="2" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Button.composer-comment-quote, #ComposerCommentsCard Button.composer-comment-text">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Button.composer-comment-quote /template/ Border#PART_Surface, #ComposerCommentsCard Button.composer-comment-text /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Button.composer-comment-quote:pointerover /template/ Border#PART_Surface, #ComposerCommentsCard Button.composer-comment-text:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard TextBlock.composer-comment-quote-text">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontStyle" Value="Italic" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Button.composer-comment-quote:pointerover TextBlock.composer-comment-quote-text">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard TextBlock.composer-comment-text-value">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="LineHeight" Value="18" />
+      <Setter Property="MaxLines" Value="3" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard TextBlock.composer-comment-text-placeholder">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard TextBox.composer-comment-editor">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MaxHeight" Value="120" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard StackPanel.composer-comment-actions">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="#ComposerCommentsCard Border.composer-comment:pointerover StackPanel.composer-comment-actions, #ComposerCommentsCard Border.composer-comment:focus-within StackPanel.composer-comment-actions">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Button.composer-comment-action">
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="CornerRadius" Value="7" />
+    </Style>
+    <Style Selector="#ComposerCommentsCard Button.composer-comment-action sc|StrataLineIcon">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
+    <!-- A sent message's comments, inside the user bubble like a reply's quote. -->
+    <Style Selector="#Transcript Button.reply-quote sc|StrataLineIcon.sent-comment-icon">
+      <Setter Property="Width" Value="11" />
+      <Setter Property="Height" Value="11" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+    </Style>
+
     <!-- Jump-to-message (reply source, Ctrl+Up/Down user message): the target briefly glows so the eye lands on it. -->
     <Style Selector="sc|StrataChatMessage.reply-flash:not(:user) /template/ Border#PART_Bubble">
       <Setter Property="Background" Value="#26818CF8" />
@@ -4046,6 +4226,7 @@
                 Classes.script="{Binding IsScript}"
                 Classes.chat-event="{Binding IsChatEvent}"
                 Classes.failed="{Binding IsFailed}"
+                Classes.status-line="{Binding IsStatusLine}"
                 Classes.expanded="{Binding IsExpanded}"
                 AutomationProperties.Name="JobWakeCard">
           <StackPanel>
@@ -4200,7 +4381,49 @@
                   </DataTemplate>
                 </ContentControl.DataTemplates>
               </ContentControl>
-              <lc:TranscriptTextContent Text="{Binding Content}" />
+              <!-- Comments this message was sent with: each excerpt and what was written about it. Clicking one
+                   shows its excerpt in the conversation. -->
+              <ItemsControl ItemsSource="{Binding DisplayComments}"
+                            IsVisible="{Binding HasComments}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:SentCommentItem">
+                    <Button Classes="subtle reply-quote"
+                            Command="{Binding OpenCommand}"
+                            ToolTip.Tip="{loc:Str Chat_ShowReplySource}"
+                            AutomationProperties.Name="{loc:Str Chat_ShowReplySource}">
+                      <Panel>
+                        <Border Classes="reply-quote-tint" />
+                        <Grid ColumnDefinitions="3,*">
+                          <Border Classes="reply-quote-bar" />
+                          <StackPanel Grid.Column="1" Spacing="2" Margin="8,5,10,6">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+                              <sc:StrataLineIcon Classes="sent-comment-icon" Data="{x:Static sc:StrataIcons.ChatMessage}" />
+                              <TextBlock Grid.Column="1"
+                                         Text="{Binding QuotePreview, StringFormat='“{0}”'}"
+                                         FontSize="12"
+                                         LineHeight="16"
+                                         MaxLines="2"
+                                         TextWrapping="Wrap"
+                                         TextTrimming="CharacterEllipsis"
+                                         Foreground="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+                            </Grid>
+                            <TextBlock Text="{Binding Text}"
+                                       IsVisible="{Binding HasText}"
+                                       FontSize="13"
+                                       LineHeight="18"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource Brush.ChatUserBubbleText}" />
+                          </StackPanel>
+                        </Grid>
+                      </Panel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <lc:TranscriptTextContent Text="{Binding Content}" IsVisible="{Binding HasContent}" />
               <ItemsControl ItemsSource="{Binding DisplayAttachments}"
                             IsVisible="{Binding HasAttachments}"
                             ItemTemplate="{StaticResource SharedFileAttachmentTemplate}">
@@ -4346,6 +4569,12 @@
                             ReplyLabel="{loc:Str Chat_Reply}"
                             ReplySelectionLabel="{loc:Str Chat_ReplyToSelection}"
                             IsReplySource="{Binding IsReplySource}"
+                            CanComment="{Binding CanComment}"
+                            CommentLabel="{loc:Str Chat_Comment}"
+                            CommentSelectionLabel="{loc:Str Chat_CommentOnSelection}"
+                            CommentPlaceholder="{loc:Str Chat_CommentPlaceholder}"
+                            CommentRemoveLabel="{loc:Str Chat_CommentRemove}"
+                            CommentHighlights="{Binding CommentHighlights}"
                             IsProgressUpdate="{Binding IsProgress}"
                             IsStreaming="{Binding IsStreaming}">
         <sc:StrataChatMessage.Content>
@@ -6693,7 +6922,7 @@
       <Border x:Name="ChatPauseStatusPanel"
               TextOptions.TextRenderingMode="Antialias"
               Classes="pause-bar"
-              Classes.pending="{Binding IsPausePending}"
+              Classes.pending="{Binding IsContinuationPending}"
               Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
               IsVisible="{Binding ShowContinuationStatus}"
               AutomationProperties.Name="{Binding PauseStatusTitle}"
@@ -6702,7 +6931,14 @@
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" Margin="10,9,9,9">
             <Panel VerticalAlignment="Center">
               <Border Classes="pause-badge-disc">
-                <PathIcon Classes="pause-badge-glyph" Data="{StaticResource Chat.Icon.Pause}" />
+                <Panel>
+                  <PathIcon Classes="pause-badge-glyph"
+                            IsVisible="{Binding !IsResumePending}"
+                            Data="{StaticResource Chat.Icon.Pause}" />
+                  <sc:StrataLineIcon Classes="resume-badge-glyph"
+                                     IsVisible="{Binding IsResumePending}"
+                                     Data="{x:Static sc:StrataIcons.Retry}" />
+                </Panel>
               </Border>
               <Border Classes="pause-badge-rim" />
             </Panel>
@@ -6724,6 +6960,7 @@
                       Focusable="True" />
               <Button x:Name="ResumeChatButton"
                       Classes="accent pause-bar-action pause-bar-resume"
+                      IsVisible="{Binding !IsResumePending}"
                       Command="{Binding ResumeChatCommand}"
                       ToolTip.Tip="{loc:Str Chat_ResumeTooltip}"
                       ToolTip.Placement="Top"
@@ -6736,6 +6973,11 @@
                   <TextBlock Text="{loc:Str Chat_Resume}" />
                 </StackPanel>
               </Button>
+              <sc:StrataTypingIndicator x:Name="ResumeChatProgressIndicator"
+                                        IsVisible="{Binding IsResumePending}"
+                                        IsActive="{Binding AreAnimationsEnabled}"
+                                        Label=""
+                                        AutomationProperties.Name="{loc:Str Chat_Resuming}" />
             </StackPanel>
           </Grid>
           <Border x:Name="ChatPauseProgressLine" Classes="pause-bar-line" />
@@ -6912,6 +7154,7 @@
                              SelectedVoiceLanguage="{Binding SelectedVoiceLanguage}"
                              VoiceCancelCommand="{Binding DiscardVoiceCommand}"
                              SendWithEnter="{Binding SendWithEnter}"
+                             CanSendWithoutPrompt="{Binding CanSendComments}"
                              SendCommand="{Binding SendMessageCommand}"
                              StopCommand="{Binding StopGenerationCommand}"
                              StopAndSendCommand="{Binding StopAndSendMessageCommand}"
@@ -6951,6 +7194,7 @@
                              AvailableProjects="{Binding AvailableProjectChips}"
                              AvailableChats="{Binding AvailableChatChips}"
                              ChatsRequestedCommand="{Binding RefreshChatReferencesCommand}"
+                             InlinesChatReferences="True"
                              SkillsManageCommand="{Binding ManageSkillsCommand}"
                              AvailableFiles="{Binding AvailableFileSuggestions}"
                              DraftOptions="{Binding ComposerRunOptions}"
@@ -7442,6 +7686,103 @@
                             Data="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
                 </Button>
               </Grid>
+            </Border>
+            <!-- Comments: notes on parts of Lumi's answers that go with the next message, which can be sent with
+                 nothing typed. An excerpt opens its place in the conversation; the note changes in place. -->
+            <Border x:Name="ComposerCommentsCard"
+                    Classes="composer-comments"
+                    IsVisible="{Binding HasPendingComments}"
+                    Margin="4,2,4,6"
+                    AutomationProperties.Name="{Binding PendingCommentsTitle}">
+              <StackPanel>
+                <Grid ColumnDefinitions="Auto,*,Auto" Margin="11,6,5,2">
+                  <sc:StrataLineIcon Classes="composer-comments-icon" Data="{x:Static sc:StrataIcons.ChatMessage}" />
+                  <TextBlock Grid.Column="1" Classes="composer-comments-title" Margin="7,0,8,0">
+                    <Run Text="{Binding PendingCommentsTitle}"
+                         FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.AccentDefault}" />
+                    <Run Text=" · " />
+                    <Run Text="{loc:Str Chat_CommentsHint}" />
+                  </TextBlock>
+                  <Button x:Name="ClearCommentsButton"
+                          Grid.Column="2"
+                          Classes="subtle composer-comments-clear"
+                          Content="{loc:Str Chat_CommentsClear}"
+                          Command="{Binding ClearCommentsCommand}" />
+                </Grid>
+                <ScrollViewer MaxHeight="220"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                  <ItemsControl x:Name="ComposerCommentList"
+                                ItemsSource="{Binding PendingComments}"
+                                Margin="5,0,5,5">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><StackPanel Spacing="2" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <!-- No tooltips here: a row can leave while the pointer rests on its × (see Avalonia list pitfalls). -->
+                      <DataTemplate DataType="vm:PendingCommentItem">
+                        <Border Classes="composer-comment">
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Border Classes="composer-comment-bar" Width="3" Margin="6,6,0,6" />
+                            <StackPanel Grid.Column="1" Spacing="2" Margin="9,6,4,7">
+                              <Button Classes="subtle composer-comment-quote"
+                                      Command="{Binding ShowSourceCommand}"
+                                      AutomationProperties.Name="{loc:Str Chat_ShowReplySource}">
+                                <TextBlock Classes="composer-comment-quote-text"
+                                           Text="{Binding QuotePreview, StringFormat='“{0}”'}" />
+                              </Button>
+                              <Button Classes="subtle composer-comment-text"
+                                      Command="{Binding EditCommand}"
+                                      IsVisible="{Binding !IsEditing}"
+                                      AutomationProperties.Name="{loc:Str Chat_CommentEdit}">
+                                <Panel>
+                                  <TextBlock Classes="composer-comment-text-value"
+                                             Text="{Binding Text}"
+                                             IsVisible="{Binding HasText}" />
+                                  <TextBlock Classes="composer-comment-text-placeholder"
+                                             Text="{loc:Str Chat_CommentPlaceholder}"
+                                             IsVisible="{Binding !HasText}" />
+                                </Panel>
+                              </Button>
+                              <ContentControl Content="{Binding EditingSelf}"
+                                              HorizontalContentAlignment="Stretch">
+                                <ContentControl.DataTemplates>
+                                  <DataTemplate DataType="vm:PendingCommentItem">
+                                    <TextBox Classes="composer-comment-editor"
+                                             Text="{Binding Draft}"
+                                             PlaceholderText="{loc:Str Chat_CommentPlaceholder}"
+                                             AutomationProperties.Name="{loc:Str Chat_CommentEdit}"
+                                             AcceptsReturn="True"
+                                             TextWrapping="Wrap" />
+                                  </DataTemplate>
+                                </ContentControl.DataTemplates>
+                              </ContentControl>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2"
+                                        Classes="composer-comment-actions"
+                                        Orientation="Horizontal"
+                                        VerticalAlignment="Top"
+                                        Margin="0,4,4,0">
+                              <Button Classes="subtle composer-comment-action"
+                                      Command="{Binding EditCommand}"
+                                      IsVisible="{Binding !IsEditing}"
+                                      AutomationProperties.Name="{loc:Str Chat_CommentEdit}">
+                                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
+                              </Button>
+                              <Button Classes="subtle composer-comment-action"
+                                      Command="{Binding RemoveCommand}"
+                                      AutomationProperties.Name="{loc:Str Chat_CommentRemoveTooltip}">
+                                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+                              </Button>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </StackPanel>
             </Border>
             <sc:StrataAttachmentList ShowAddButton="False"
                                      ItemsSource="{Binding PendingAttachmentItems}"

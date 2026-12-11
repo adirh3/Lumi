@@ -156,6 +156,7 @@ public sealed class RemoteCommand
     [JsonIgnore]
     public string? AuthenticatedDeviceId { get; set; }
     public Dictionary<string, string?> Arguments { get; set; } = new();
+    public RemoteChatReference[]? ChatReferences { get; set; }
 
     public RemoteCommand() { }
 
@@ -198,6 +199,9 @@ public sealed class RemoteCommand
         return this;
     }
 }
+
+/// <summary>A selected chat's stable ID and the visible text the composer inserted.</summary>
+public sealed record RemoteChatReference(Guid ChatId, string InlineText);
 
 /// <summary>Uniform response for every <c>/lumi/command</c> call.</summary>
 public sealed class RemoteCommandResult

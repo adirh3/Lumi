@@ -159,14 +159,17 @@ public partial class ChatViewModel
             tools.AddRange(BuildBrowserTools(chatId));
         if (OperatingSystem.IsWindows())
             tools.AddRange(BuildUIAutomationTools(chatId));
+        // A change-only job's run uses it to say whether it found anything new; without it, every run replies.
 
-        if (activeAgent is not { HasToolRestrictions: true })
-            return tools;
+        if (activeAgent is { HasToolRestrictions: true })
+        {
+            var allowedToolNames = new HashSet<string>(
+                ToolDisplayHelper.ToRuntimeToolNames(activeAgent.ToolNames),
+                StringComparer.Ordinal);
+            tools = tools.Where(tool => allowedToolNames.Contains(tool.Name)).ToList();
+        }
 
-        var allowedToolNames = new HashSet<string>(
-            ToolDisplayHelper.ToRuntimeToolNames(activeAgent.ToolNames),
-            StringComparer.Ordinal);
-        return tools.Where(tool => allowedToolNames.Contains(tool.Name)).ToList();
+        return tools;
     }
 
     internal McpSessionPlan BuildMcpPlan(
@@ -942,6 +945,25 @@ public partial class ChatViewModel
         ];
     }
 
+    internal const string ReportOutcomeAction = "report_outcome";
+
+    /// <summary>Whether a manage_jobs call (its JSON arguments) reports a job run's outcome.</summary>
+    internal static bool IsJobOutcomeReport(string? arguments)
+        => string.Equals(ToolDisplayHelper.ExtractJsonField(arguments, "action")?.Trim(), ReportOutcomeAction, StringComparison.OrdinalIgnoreCase);
+
+    private async Task<string> ReportJobRunOutcomeAsync(Guid chatId, bool? notify, string? status)
+    {
+        if (notify is not { } shouldNotify)
+            return "report_outcome needs notify: true or false.";
+
+        var rejection = await Dispatcher.UIThread.InvokeAsync(() => RecordJobRunOutcome(chatId, shouldNotify, status));
+        if (rejection is not null)
+            return rejection;
+        return shouldNotify
+            ? "Recorded: this run notifies the user. Reply with what they should know."
+            : "Recorded: nothing to notify. End your turn with a single short line; it won't be shown as a reply.";
+    }
+
     private AIFunction BuildAnnounceFileTool(Guid chatId)
     {
         return AIFunctionFactory.Create(
@@ -1247,9 +1269,9 @@ public partial class ChatViewModel
             AIFunctionFactory.Create(
                 async (
 #if WINDOWS
-                    [Description("Action: list, create, update, delete, pause, resume, run_now, or test. For a saved browser script job, test runs the real probe and reports its outcome without waking a chat, saving state, or changing the schedule. The JavaScript itself still executes.")] string action,
+                    [Description("Action: list, create, update, delete, pause, resume, run_now, test, or report_outcome. For a saved browser script job, test runs the real probe and reports its outcome without waking a chat, saving state, or changing the schedule. The JavaScript itself still executes. report_outcome is only for a job run whose message asks for it.")] string action,
 #else
-                    [Description("Action: list, create, update, delete, pause, resume, or run_now")] string action,
+                    [Description("Action: list, create, update, delete, pause, resume, run_now, or report_outcome. report_outcome is only for a job run whose message asks for it.")] string action,
 #endif
                     [Description("Background job ID or exact name for update/delete/pause/resume/run_now. Omit for create/list.")] string? identifier = null,
                     [Description("Job name for create, or the new name for update.")] string? name = null,
@@ -1287,10 +1309,15 @@ public partial class ChatViewModel
                     [Description("Whether the job should be enabled.")] bool? isEnabled = null,
                     [Description("Set true to queue the job immediately.")] bool? runNow = null,
                     [Description("Optional text query for list filtering.")] string? query = null,
+                    [Description("For time and chat_event jobs: what a run shows when it has nothing to notify the user about. reply (every run replies, the default), status_line (only runs that notify reply; the others update one status line for the job in place), or silent (only runs that notify reply; the others leave no trace). Each run reports whether it notifies. Choose it from what the user wants to hear about; if that isn't clear, ask before creating a monitoring job. Not for script jobs: their script already decides when to wake the chat.")] string? noChangeBehavior = null,
+                    [Description("For report_outcome: true when the user should hear about this run (the job's condition is met, or you could not check); false otherwise.")] bool? notify = null,
+                    [Description("For report_outcome: one short user-facing line on where things stand, e.g. 'Still pending: 1 of 2 approvals'. Shown on the Jobs page and as the job's status line, and given to the next run to compare against.")] string? status = null,
                     CancellationToken cancellationToken = default) =>
                 {
                     if (string.Equals(action.Trim(), "test", StringComparison.OrdinalIgnoreCase))
                         return await FeatureManager.TestBrowserJobAsync(identifier, GetBackgroundJobService?.Invoke(), cancellationToken);
+                    if (string.Equals(action.Trim(), ReportOutcomeAction, StringComparison.OrdinalIgnoreCase))
+                        return await ReportJobRunOutcomeAsync(chatId, notify, status);
                     var result = FeatureManager.ManageJobs(action, identifier, name, description, prompt, chatIdentifier,
                         triggerType, scheduleType, intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt,
                         scriptContent, scriptLanguage, isTemporary, isEnabled, runNow, query, defaultChatId: chatId,
@@ -1298,11 +1325,12 @@ public partial class ChatViewModel
 #if WINDOWS
                         , browserUrl: browserUrl, browserReadySelector: browserReadySelector, browserTimeoutSeconds: browserTimeoutSeconds
 #endif
+                        , noChangeBehavior: noChangeBehavior
                         );
                     return await ApplyFeatureChangeAsync(result, chatId);
                 },
                 "manage_jobs",
-                "List, create, update, delete, pause, resume, or run Lumi background jobs. Use when the user explicitly asks Lumi to monitor, remind, wait for a condition, follow up, or automate a recurring/temporary task in the background. Chat-event jobs wake a target chat directly when another chat emits selected lifecycle events, without polling. Script jobs are one-shot: they wake the linked chat when they exit unless the script explicitly requests a skip.",
+                "List, create, update, delete, pause, resume, or run Lumi background jobs, or report a job run's outcome. Use when the user explicitly asks Lumi to monitor, remind, wait for a condition, follow up, or automate a recurring/temporary task in the background. Chat-event jobs wake a target chat directly when another chat emits selected lifecycle events, without polling. Script jobs are one-shot: they wake the linked chat when they exit unless the script explicitly requests a skip. For a time or chat-event job that watches for a change, set noChangeBehavior so runs with nothing to tell the user don't add a reply each time.",
                 Lumi.Models.AppDataJsonContext.Default.Options),
 
             AIFunctionFactory.Create(

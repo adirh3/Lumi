@@ -268,25 +268,29 @@ public partial class ChatView : UserControl
         AddHandler(StrataChatMessage.CopyRequestedEvent, OnCopyMessageRequested);
         AddHandler(StrataChatMessage.ForkRequestedEvent, OnForkRequested);
         AddHandler(StrataChatMessage.ReplyRequestedEvent, OnReplyRequested);
+        AddHandler(StrataChatMessage.CommentRequestedEvent, OnCommentRequested);
         AddHandler(StrataChatMessage.ShareRequestedEvent, OnSharePromptRequested);
         AddHandler(StrataInteractiveBlock.RequestedEvent, OnInteractiveRequest);
         AddHandler(StrataActionReceipt.SourceRequestedEvent, OnInteractionSourceRequested);
         AddHandler(KeyDownEvent, OnLinkedChatKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, OnChatReadingKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnCommentEditorKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(LostFocusEvent, OnCommentEditorLostFocus);
         AddHandler(KeyDownEvent, OnTranscriptScrollKeyDown, RoutingStrategies.Bubble);
         AddHandler(KeyDownEvent, OnComposerReplyKeyDown, RoutingStrategies.Bubble);
         InitializeQueuedSends();
         SizeChanged += OnChatViewSizeChanged;
 
-        // The pending-reply card rises into the composer like the other composer chrome.
-        var replyCard = this.FindControl<Border>("ComposerReplyCard");
-        if (replyCard is not null)
+        // The pending-reply card rises into the composer like the other composer chrome, and so do comments.
+        foreach (var name in new[] { "ComposerReplyCard", "ComposerCommentsCard" })
         {
-            replyCard.PropertyChanged += (_, e) =>
+            if (this.FindControl<Border>(name) is not { } card)
+                continue;
+            card.PropertyChanged += (_, e) =>
             {
-                if (e.Property == IsVisibleProperty && replyCard.IsVisible
+                if (e.Property == IsVisibleProperty && card.IsVisible
                     && _subscribedVm?.AreAnimationsEnabled != false)
-                    SlideFadeEntrance.Play(replyCard, offsetY: 6);
+                    SlideFadeEntrance.Play(card, offsetY: 6);
             };
         }
 
@@ -409,6 +413,7 @@ public partial class ChatView : UserControl
             vm.ComposerFillInRequested += OnComposerFillInRequested;
             vm.WorkspaceJumpToTurnRequested += OnWorkspaceJumpToTurnRequested;
             vm.ReplySourceJumpRequested += OnReplySourceJumpRequested;
+            vm.CommentEditStarted += OnCommentEditStarted;
             vm.MessageJumpRequested += OnMessageJumpRequested;
             vm.SubagentRunShowRequested += OnSubagentRunShowRequested;
             SubscribeToMountedTurns(vm.MountedTranscriptTurns);
@@ -497,6 +502,7 @@ public partial class ChatView : UserControl
         _subscribedVm.ComposerFillInRequested -= OnComposerFillInRequested;
         _subscribedVm.WorkspaceJumpToTurnRequested -= OnWorkspaceJumpToTurnRequested;
         _subscribedVm.ReplySourceJumpRequested -= OnReplySourceJumpRequested;
+        _subscribedVm.CommentEditStarted -= OnCommentEditStarted;
         _subscribedVm.MessageJumpRequested -= OnMessageJumpRequested;
         _subscribedVm.SubagentRunShowRequested -= OnSubagentRunShowRequested;
         // Clear the realizing gate so a view detach mid-open can't leave the overlay stuck up on the VM:
@@ -2115,6 +2121,59 @@ public partial class ChatView : UserControl
             e.IsSelection ? e.Text : assistant.Content,
             e.IsSelection,
             assistant.Author);
+    }
+
+    // ── Comments (the selection pill's Comment, its editor at the text, and the composer's card) ───
+
+    private void OnCommentRequested(object? sender, StrataCommentRequestedEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Source is StrataChatMessage { DataContext: AssistantMessageItem assistant }
+            && DataContext is ChatViewModel vm)
+            vm.ApplyCommentRequest(assistant.MessageId, assistant.Author, e.Text, e.Comment, e.Highlight, e.IsRemoval);
+    }
+
+    /// <summary>Puts the caret in a comment the composer's card opened for editing.</summary>
+    private void OnCommentEditStarted(PendingCommentItem item)
+        => Dispatcher.UIThread.Post(() =>
+        {
+            var editor = this.FindControl<ItemsControl>("ComposerCommentList")?
+                .GetVisualDescendants()
+                .OfType<TextBox>()
+                .FirstOrDefault(box => ReferenceEquals(box.DataContext, item) && box.Classes.Contains("composer-comment-editor"));
+            if (editor is null)
+                return;
+            editor.Focus();
+            editor.CaretIndex = editor.Text?.Length ?? 0;
+        }, DispatcherPriority.Loaded);
+
+    /// <summary>In a comment being edited, Enter saves it and Esc leaves it as it was; Shift+Enter starts a new line.</summary>
+    private void OnCommentEditorKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is not TextBox { DataContext: PendingCommentItem item } box
+            || !box.Classes.Contains("composer-comment-editor"))
+            return;
+
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        {
+            e.Handled = true;
+            item.CancelEditCommand.Execute(null);
+            FocusComposer();
+        }
+        else if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            item.SaveCommand.Execute(null);
+            FocusComposer();
+        }
+    }
+
+    /// <summary>Clicking away from a comment being edited keeps what was written.</summary>
+    private void OnCommentEditorLostFocus(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is TextBox { DataContext: PendingCommentItem { IsEditing: true } item } box
+            && box.Classes.Contains("composer-comment-editor"))
+            item.SaveCommand.Execute(null);
     }
 
     /// <summary>Esc in the composer drops a pending reply (after autocomplete and edit mode had their turn).</summary>

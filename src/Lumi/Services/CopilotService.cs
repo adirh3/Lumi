@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
@@ -13,6 +14,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
+using Lumi.Localization;
 using Lumi.Models;
 using Microsoft.Extensions.AI;
 
@@ -74,7 +76,7 @@ public class CopilotService : IAsyncDisposable
         modifiers: null);
 
     private CopilotClient? _client;
-    private (CopilotClient Client, Microsoft.Copilot.Rpc.AuthInfoUser User)? _selectedStoredUser;
+    private (CopilotClient Client, Microsoft.Copilot.Rpc.AuthIdentity User)? _selectedStoredUser;
     /// <summary>Exposes the underlying CopilotClient for advanced usage (e.g. test harness).</summary>
     public CopilotClient? Client => _client;
     private readonly ModelCatalogCache _modelCatalog;
@@ -88,6 +90,7 @@ public class CopilotService : IAsyncDisposable
     private string? _suggestionSessionModelSignature;
     private DateTimeOffset _suggestionSessionLastUsedUtc;
     private readonly SemaphoreSlim _suggestionGate = new(1, 1);
+    private readonly ConditionalWeakTable<CopilotSession, ProgrammaticToolCallingConfig> _sessionProgrammaticToolCalling = new();
     internal ByokRateLimiter ByokRateLimiter { get; } = new();
 
     // Tracks in-flight session releases keyed by SERVER SESSION ID, shared across every
@@ -815,7 +818,38 @@ public class CopilotService : IAsyncDisposable
     {
         if (_client is null) throw new InvalidOperationException("Not connected");
         ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
-        return await _client.CreateSessionAsync(config, ct);
+        var toolCalling = ApplyProgrammaticToolCalling(config);
+        var session = await _client.CreateSessionAsync(config, ct);
+        _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);
+        return session;
+    }
+
+    private bool ProgrammaticToolCallingEnabled => _settingsProvider?.Invoke()?.EnableProgrammaticToolCalling == true;
+
+    private ProgrammaticToolCallingConfig ApplyProgrammaticToolCalling(SessionOptionsBase config)
+        => config.Tools.ProgrammaticToolCalling = new ProgrammaticToolCallingConfig
+        {
+            Enabled = ProgrammaticToolCallingEnabled
+        };
+
+    internal async Task ApplyProgrammaticToolCallingForTurnAsync(CopilotSession session, CancellationToken ct)
+    {
+        while (true)
+        {
+            var enabled = ProgrammaticToolCallingEnabled;
+            if (enabled == (_sessionProgrammaticToolCalling.TryGetValue(session, out var current) && current.Enabled == true))
+                return;
+
+            var result = await session.Rpc.Options.UpdateAsync(
+                tools: new Microsoft.Copilot.Rpc.SessionUpdateToolOptions
+                {
+                    ProgrammaticToolCalling = new() { Enabled = enabled }
+                },
+                cancellationToken: ct).ConfigureAwait(false);
+            if (!result.Success)
+                throw new InvalidOperationException(Loc.Get("ProgrammaticToolCalling_ApplyFailed"));
+            _sessionProgrammaticToolCalling.AddOrUpdate(session, new() { Enabled = enabled });
+        }
     }
 
     /// <summary>
@@ -941,6 +975,7 @@ public class CopilotService : IAsyncDisposable
         ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
         await ByokRateLimiter.AcquireSendSlotAsync(
             byokModel?.Id, byokModel?.MaxRequestsPerMinute, ct).ConfigureAwait(false);
+        ApplyProgrammaticToolCalling(config);
         return config;
     }
 
@@ -952,7 +987,8 @@ public class CopilotService : IAsyncDisposable
                 config.Inference.Providers?.FirstOrDefault(),
                 config.Inference.Models?.FirstOrDefault()),
             config.Inference.Capabilities?.Limits?.MaxContextWindowTokens,
-            config.Inference.Capabilities?.Supports?.ReasoningEffort);
+            config.Inference.Capabilities?.Supports?.ReasoningEffort,
+            config.Tools.ProgrammaticToolCalling?.Enabled == true);
 
     private static bool HasByokProvider(CreateSessionOptions config)
         => config.Inference.Providers?.Any(static provider => !string.IsNullOrWhiteSpace(provider.BaseUrl)) == true;
@@ -1095,7 +1131,10 @@ public class CopilotService : IAsyncDisposable
         // late destroy could reap the session we are about to hand back live.
         await AwaitPendingReleaseAsync(sessionId, ct).ConfigureAwait(false);
         ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
-        return await _client.ResumeSessionAsync(sessionId, config, ct);
+        var toolCalling = ApplyProgrammaticToolCalling(config);
+        var session = await _client.ResumeSessionAsync(sessionId, config, ct);
+        _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);
+        return session;
     }
 
     /// <summary>
@@ -1599,8 +1638,8 @@ public class CopilotService : IAsyncDisposable
         return true;
     }
 
-    internal static Microsoft.Copilot.Rpc.AuthInfoUser? GetSignOutIdentity(
-        GetAuthStatusResponse status, Microsoft.Copilot.Rpc.AuthInfoUser? selectedStoredUser)
+    internal static Microsoft.Copilot.Rpc.AuthIdentity? GetSignOutIdentity(
+        GetAuthStatusResponse status, Microsoft.Copilot.Rpc.AuthIdentity? selectedStoredUser)
     {
         if (status.IsAuthenticated != true)
             return null;
@@ -1611,7 +1650,7 @@ public class CopilotService : IAsyncDisposable
             || string.IsNullOrWhiteSpace(status.Host))
             return null;
 
-        return new Microsoft.Copilot.Rpc.AuthInfoUser { Host = status.Host, Login = status.Login };
+        return StoredUserIdentity(status.Host, status.Login);
     }
 
     internal static string? BundledRuntimePath => FindBundledCliPath();
@@ -1671,14 +1710,14 @@ public class CopilotService : IAsyncDisposable
         return path;
     }
 
-    private static Microsoft.Copilot.Rpc.AuthInfoUser? ConfigureAuthentication(CopilotClientOptions options)
+    private static Microsoft.Copilot.Rpc.AuthIdentity? ConfigureAuthentication(CopilotClientOptions options)
     {
         var explicitToken = TryGetGitHubTokenFromEnvironment();
         return ConfigureAuthenticationSelection(options, explicitToken,
             explicitToken is null ? TryReadStoredGitHubCredential() : null);
     }
 
-    internal static Microsoft.Copilot.Rpc.AuthInfoUser? ConfigureAuthenticationSelection(
+    internal static Microsoft.Copilot.Rpc.AuthIdentity? ConfigureAuthenticationSelection(
         CopilotClientOptions options,
         string? explicitToken,
         (string Token, string Host, string Login)? storedCredential)
@@ -1696,12 +1735,15 @@ public class CopilotService : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(token))
         {
             return selectedStoredCredential is { } stored
-                ? new Microsoft.Copilot.Rpc.AuthInfoUser { Host = stored.Host, Login = stored.Login }
+                ? StoredUserIdentity(stored.Host, stored.Login)
                 : null;
         }
 
         return null;
     }
+
+    private static Microsoft.Copilot.Rpc.AuthIdentity StoredUserIdentity(string host, string login)
+        => new() { Type = Microsoft.Copilot.Rpc.AuthInfoType.User, Host = host, Login = login };
 
     /// <summary>
     /// Detects <em>provably</em> transient, server-side failures that are safe to retry with the
@@ -2317,7 +2359,7 @@ public class CopilotService : IAsyncDisposable
         _suggestionSession = null;
         await DisposeAndDeleteSessionAsync(previous).ConfigureAwait(false);
         _suggestionSession = await CreateSessionAsync(config, ct).ConfigureAwait(false);
-        _suggestionSessionModelSignature = signature;
+        _suggestionSessionModelSignature = GetLightweightSessionModelSignature(config);
         _suggestionSessionLastUsedUtc = DateTimeOffset.UtcNow;
         return _suggestionSession;
     }

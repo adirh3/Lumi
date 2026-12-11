@@ -416,6 +416,9 @@
   <data name="Steered" xml:space="preserve"><value>Управление завершено</value></data>
   <data name="SteerFailed" xml:space="preserve"><value>Не удалось управлять</value></data>
   <data name="JobWakeSummary" xml:space="preserve"><value>Задача разбудила этот чат.</value></data>
+  <data name="JobStatusLineCaption" xml:space="preserve"><value>Проверено, ничего нового</value></data>
+  <data name="JobStatusLineNoStatus" xml:space="preserve"><value>Без изменений с последнего обновления.</value></data>
+  <data name="JobStatusLineChecking" xml:space="preserve"><value>Проверка…</value></data>
   <data name="SourceCountOne" xml:space="preserve"><value>1 источник</value></data>
   <data name="SourceCountMany" xml:space="preserve"><value>{0} источников</value></data>
   <data name="Thinking" xml:space="preserve"><value>Размышление</value></data>

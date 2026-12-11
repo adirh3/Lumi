@@ -2600,6 +2600,37 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task MobileQueueKeepsInlineChatReferencesWithoutTakingTheDesktopDraft() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var owner = rig.DetachedSurface;
+        MarkBusy(owner, rig.DetachedChat);
+        owner.IsBusy = true;
+        owner.PromptText = "desktop draft";
+        var selected = new RemoteChatReference(rig.MainChat.Id, "#[Original title]");
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+        RemoteCommand Queue(string prompt) => new RemoteCommand(RemoteProtocol.Actions.QueueMessage)
+        {
+            ChatReferences = [selected]
+        }.With("chatId", rig.DetachedChat.Id.ToString()).With("message", prompt);
+
+        var invalid = await router.ExecuteAsync(Queue("no longer referenced"), CancellationToken.None);
+        Assert.False(invalid.Ok);
+        Assert.Empty(owner.GetWaitingSends(rig.DetachedChat.Id));
+
+        var result = await router.ExecuteAsync(Queue($"Compare {selected.InlineText} to this"), CancellationToken.None);
+        Assert.True(result.Ok, result.Error);
+        var message = Assert.Single(owner.GetWaitingSends(rig.DetachedChat.Id));
+        var reference = Assert.Single(message.ReferencedChats!);
+        Assert.Equal(rig.MainChat.Id, reference.ChatId);
+        Assert.Equal(rig.MainChat.Title, reference.Title);
+        Assert.Equal(selected.InlineText, reference.InlineText);
+        Assert.Equal("desktop draft", owner.PromptText);
+
+        Assert.False(RemoteProjector.CanEditQueuedMessage(message));
+    });
+
+    [Fact]
     public Task MobileSendNowReclaimsOnlyTheRequestedPendingSteer() => RunAsync(async () =>
     {
         using var rig = await DetachedRig.CreateAsync();

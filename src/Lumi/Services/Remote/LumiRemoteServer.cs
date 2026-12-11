@@ -59,10 +59,11 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private readonly Func<IReadOnlySet<IPAddress>> _tailscaleAddressProvider;
     private readonly ConcurrentDictionary<Guid, RemoteEventClient> _streams = new();
     private readonly CancellationTokenSource _cts = new();
-    private string _instanceId = "";
+    private volatile string _instanceId = "";
     private readonly object _pairingGate = new();
     private readonly object _deviceAuthorizationGate = new();
     private readonly object _commandGate = new();
+    private readonly object _tailscaleAddressGate = new();
     private readonly SemaphoreSlim _uploadGate = new(1, 1);
     private readonly SemaphoreSlim _tunnelAccessGate = new(1, 1);
     private readonly Dictionary<string, (RemoteDevTunnelState Host, RemoteTunnelAccess Access, DateTimeOffset IssuedAt)> _deviceTunnelAccess = [];
@@ -81,10 +82,11 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private DateTimeOffset _pairingCodeExpiresAt;
     private int _pairingFailedAttempts;
     private volatile bool _securityStateReady;
-    private bool _disposed;
+    private volatile bool _isRunning;
+    private volatile bool _disposed;
 
     /// <summary>Where a chat's transcript is: its stored history before the live messages, if loaded.</summary>
-    private sealed record TranscriptSource(bool IsLoaded, int HistoryCount);
+    private sealed record TranscriptSource(bool IsLoaded, int HistoryCount, long TailStartSeq = long.MaxValue);
 
     private sealed record TranscriptCapture(
         Chat Chat,
@@ -159,7 +161,11 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     private void OnPhoneNotificationListenersChanged() => StateChanged?.Invoke();
 
-    public bool IsRunning { get; private set; }
+    public bool IsRunning
+    {
+        get => _isRunning;
+        private set => _isRunning = value;
+    }
     public string? StartError { get; private set; }
 
     public bool CanManageSecurityState => _ownsPersistentSecurityState;
@@ -198,10 +204,17 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     internal IReadOnlySet<IPAddress> VerifiedTailscaleAddresses => Volatile.Read(ref _tailscaleAddresses);
     internal RemoteTailscaleHttpsState TailscaleHttps => CanUseTailscaleHttps ? _tailscaleServe.State : new();
 
-    private bool CanUseTailscaleHttps =>
-        IsRunning && !_disposed && IsTailscaleAvailable
-        && _dataStore.Data.Settings is
+    private bool UsesTailscale =>
+        _dataStore.Data.Settings is
             { RemoteAccessEnabled: true, RemoteUseDevTunnel: false, RemoteAllowInsecureLan: false };
+
+    private bool CanUseTailscaleHttps => IsRunning && !_disposed && IsTailscaleAvailable && UsesTailscale;
+
+    private bool IsCurrentRun(string epoch) =>
+        IsRunning && !_disposed && _instanceId == epoch;
+
+    private bool IsCurrentTailscaleRun(string epoch) =>
+        IsCurrentRun(epoch) && UsesTailscale;
 
     internal Task CheckTailscaleHttpsAsync(bool enable = false) =>
         CanUseTailscaleHttps ? _tailscaleServe.CheckAsync(Port, enable) : Task.CompletedTask;
@@ -318,7 +331,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
 
         StartError = null;
-        _instanceId = Guid.NewGuid().ToString("N");
+        var instanceId = Guid.NewGuid().ToString("N");
+        lock (_tailscaleAddressGate)
+            _instanceId = instanceId;
         var configured = _dataStore.Data.Settings.RemoteAccessPort;
         var port = configured > 0 ? configured : RemoteProtocol.DefaultPort;
         EnsurePrivateDirectory(GetMobileUploadRoot());
@@ -351,15 +366,16 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             _dataStore,
             _main,
             () => _main.ChatVM.AvailableModels.ToList(),
-            _instanceId);
+            instanceId);
         RefreshDiscovery();
-        IsRunning = true;
-        AttachPhoneNotifications(_instanceId);
+        lock (_tailscaleAddressGate)
+            IsRunning = true;
+        AttachPhoneNotifications(instanceId);
         if (_dataStore.Data.Settings.RemoteUseDevTunnel)
             RestartDevTunnel();
         WatchNetworkChanges();
         StateChanged?.Invoke();
-        _ = InitializeRuntimeStateAsync();
+        _ = InitializeRuntimeStateAsync(instanceId);
     }
 
     /// <summary>
@@ -434,12 +450,17 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     public void Stop()
     {
         StartError = null;
-        if (!IsRunning)
+        bool wasRunning;
+        lock (_tailscaleAddressGate)
+        {
+            wasRunning = IsRunning;
+            IsRunning = false;
+        }
+        if (!wasRunning)
         {
             StateChanged?.Invoke();
             return;
         }
-        IsRunning = false;
         _devTunnel.Stop();
         _tailscaleServe.Stop();
         StopWatchingNetworkChanges();
@@ -498,22 +519,30 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         _ = RefreshNetworkPolicyAsync();
     }
 
-    private async Task InitializeRuntimeStateAsync()
+    private async Task InitializeRuntimeStateAsync(string epoch)
     {
         try
         {
+            var cancellationToken = _cts.Token;
             await Task.WhenAll(
-                    RefreshTailscaleAddressesAsync(_cts.Token),
+                    RefreshTailscaleAddressesAsync(cancellationToken, epoch),
                     Task.Run(
                         () => CleanupStaleMobileUploads(GetMobileUploadRoot(), DateTimeOffset.UtcNow),
-                        _cts.Token))
+                        cancellationToken))
                 .ConfigureAwait(false);
 
-            if (IsRunning && !_disposed)
+            if (!IsCurrentRun(epoch))
+                return;
+
+            if (_dataStore.Data.Settings.RemoteTailscaleHttpsEnabled)
+                _ = CheckTailscaleHttpsAsync(enable: true);
+            StateChanged?.Invoke();
+
+            // Tailscale can become ready after Lumi without another OS address-change event.
+            for (var seconds = 2; seconds <= 32 && IsCurrentTailscaleRun(epoch) && !IsTailscaleAvailable; seconds *= 2)
             {
-                if (_dataStore.Data.Settings.RemoteTailscaleHttpsEnabled)
-                    _ = CheckTailscaleHttpsAsync(enable: true);
-                StateChanged?.Invoke();
+                await Task.Delay(TimeSpan.FromSeconds(seconds), cancellationToken).ConfigureAwait(false);
+                await RefreshNetworkAddressesNowAsync(cancellationToken, startupRetryEpoch: epoch).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested)
@@ -550,20 +579,39 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
     }
 
-    internal async Task RefreshNetworkAddressesNowAsync(CancellationToken cancellationToken = default)
+    internal async Task RefreshNetworkAddressesNowAsync(
+        CancellationToken cancellationToken = default, string? startupRetryEpoch = null)
     {
         await _networkPolicyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var tailscaleChanged = await RefreshTailscaleAddressesAsync(cancellationToken).ConfigureAwait(false);
+            var epoch = startupRetryEpoch ?? _instanceId;
+            if (startupRetryEpoch is not null)
+            {
+                if (!IsCurrentTailscaleRun(epoch) || IsTailscaleAvailable)
+                    return;
+            }
+            else if (!IsCurrentRun(epoch))
+            {
+                return;
+            }
+
+            var tailscaleChanged = await RefreshTailscaleAddressesAsync(
+                    cancellationToken,
+                    epoch,
+                    requireTailscaleMode: startupRetryEpoch is not null)
+                .ConfigureAwait(false);
+            if (startupRetryEpoch is not null ? !IsCurrentTailscaleRun(epoch) : !IsCurrentRun(epoch))
+                return;
+
             var localChanged = RefreshSelectedLocalNetworkAddress();
-            if (IsRunning && !_disposed && _dataStore.Data.Settings.RemoteUseDevTunnel
+            if (IsCurrentRun(epoch) && _dataStore.Data.Settings.RemoteUseDevTunnel
                 && DevTunnelOrigin is not null)
             {
                 RestartDevTunnel();
                 return;
             }
-            if ((!tailscaleChanged && !localChanged) || !IsRunning || _disposed)
+            if ((!tailscaleChanged && !localChanged) || !IsCurrentRun(epoch))
                 return;
 
             if (tailscaleChanged)
@@ -2054,7 +2102,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new TranscriptCapture(
                 new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 liveMessages?.Select(CloneMessageForRemote).ToList(),
-                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
+                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 status,
                 settings.ShowReasoning,
                 settings.ShowToolCalls,
@@ -2102,6 +2150,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             .ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
 
+        // Quiet job runs show as their jobs' status rows, which the whole chat decides; the pages count
+        // them as they show, and a window that starts inside one shows nothing of it.
+        var jobRunRows = await _dataStore.ReadJobRunRowsAsync(
+                capture.Chat.Id,
+                capture.Source.IsLoaded ? capture.Source.TailStartSeq : long.MaxValue,
+                capture.LoadedMessages ?? [],
+                cancellationToken)
+            .ConfigureAwait(false);
+
         // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
         // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
         var window = capture.Chat.IsCompanion
@@ -2112,7 +2169,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     beforeMessageIndex,
                     maxMessages,
                     latestStatus: capture.Status,
-                    runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds)
+                    runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds,
+                    jobRunRows: jobRunRows)
                 : RemoteProjector.SelectTranscriptWindow(
                     messages,
                     beforeMessageIndex,
@@ -2121,15 +2179,24 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         // rows and folded work are read from, and the whole chat says which local images it showed.
         IReadOnlyList<ChatMessage> activitySource = messages;
         IReadOnlySet<string>? imagePaths = null;
+        // A window that opens on a hidden exchange opens on its wake: nothing before it needs reading.
+        var startsHidden = window.HiddenExchanges is [var firstHidden, ..]
+                           && firstHidden.Start == window.StartMessageIndex;
         if (messages is RemoteMessageSource paged)
         {
             activitySource = window.TotalMessageCount == 0
                 ? []
-                : paged.Slice(paged.FindTurnStart(window.StartMessageIndex), window.EndMessageIndex);
+                : paged.SliceExcept(
+                    startsHidden ? window.StartMessageIndex : paged.FindTurnStart(window.StartMessageIndex),
+                    window.EndMessageIndex,
+                    window.HiddenExchanges);
             imagePaths = await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
                 .ConfigureAwait(false);
         }
 
+        var startsInQuietJobRun = window.TotalMessageCount > 0
+            && !startsHidden
+            && RemoteProjector.StartsInQuietJobRun(messages, window.StartMessageIndex);
         var transcript = RemoteProjector.BuildTranscript(
             capture.Chat,
             window,
@@ -2142,7 +2209,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             capture.WorkingDirectory,
             activitySource,
             capture.RunningBackgroundToolCallIds,
-            imagePaths);
+            imagePaths,
+            jobRunRows,
+            startsInQuietJobRun);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
         if (scoped)
@@ -2251,7 +2320,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new ActivityCapture(
                 new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 GetLiveTranscript(chat, owner).Messages?.Select(CloneMessageForRemote).ToList(),
-                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount),
+                new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 workingDirectory,
                 runningBackgroundToolCallIds);
         });
@@ -2336,7 +2405,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new RemoteMessageSource(
                 (start, count) => _dataStore.ReadStoredMessagesByIndex(chatId, start, count),
                 source.HistoryCount,
-                live ?? []);
+                live ?? [],
+                (end, endSeq, max) => _dataStore.ReadStoredExchangeStartsBefore(chatId, end, endSeq, max));
         }
 
         if (live is not { Count: > 0 })
@@ -2345,7 +2415,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return new RemoteMessageSource(
                 (start, count) => _dataStore.ReadStoredMessagesByIndex(chatId, start, count),
                 stored,
-                []);
+                [],
+                (end, endSeq, max) => _dataStore.ReadStoredExchangeStartsBefore(chatId, end, endSeq, max));
         }
 
         // Rare: messages were added while the chat was not loaded (a job's prompt). They are newer
@@ -2637,6 +2708,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         {
             Append(key);
             Append(value);
+        }
+        if (command.ChatReferences is { Length: > 0 } references)
+        {
+            canonical.Append('|');
+            foreach (var reference in references)
+            {
+                Append(reference?.ChatId.ToString("D"));
+                Append(reference?.InlineText);
+            }
         }
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical.ToString())));
@@ -3602,15 +3682,24 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private static IPAddress NormalizeAddress(IPAddress address) =>
         address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
 
-    private async Task<bool> RefreshTailscaleAddressesAsync(CancellationToken cancellationToken)
+    private async Task<bool> RefreshTailscaleAddressesAsync(
+        CancellationToken cancellationToken,
+        string epoch,
+        bool requireTailscaleMode = false)
     {
         var addresses = await Task.Run(_tailscaleAddressProvider, cancellationToken).ConfigureAwait(false);
-        var previous = Volatile.Read(ref _tailscaleAddresses);
-        if (previous.SetEquals(addresses))
-            return false;
+        lock (_tailscaleAddressGate)
+        {
+            if (!(requireTailscaleMode ? IsCurrentTailscaleRun(epoch) : IsCurrentRun(epoch)))
+                return false;
 
-        Interlocked.Exchange(ref _tailscaleAddresses, addresses);
-        return true;
+            var previous = Volatile.Read(ref _tailscaleAddresses);
+            if (previous.SetEquals(addresses))
+                return false;
+
+            Interlocked.Exchange(ref _tailscaleAddresses, addresses);
+            return true;
+        }
     }
 
     private bool RefreshSelectedLocalNetworkAddress()
@@ -3784,6 +3873,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             QuestionAllowMultiSelect = message.QuestionAllowMultiSelect,
             InputKind = message.InputKind, InputDefinition = message.InputDefinition,
             InputAnswer = message.InputAnswer, InputCanceled = message.InputCanceled,
+            JobRun = message.JobRun,
             InteractionReceipt = message.InteractionReceipt?.Clone(),
             InteractionStates = message.InteractionStates is null
                 ? null : new Dictionary<string, string>(message.InteractionStates, StringComparer.Ordinal),
@@ -3817,7 +3907,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             // My Lumi's bubbles show these; the projection only reads them.
             Reaction = message.Reaction,
             EditedAt = message.EditedAt,
-            ReplyTo = message.ReplyTo
+            ReplyTo = message.ReplyTo,
+            Comments = message.Comments
         };
 
     private static T? Deserialize<T>(string body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)
@@ -3846,10 +3937,12 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
-            return;
-
-        _disposed = true;
+        lock (_tailscaleAddressGate)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+        }
         _cts.Cancel();
         Stop();
         _phoneNotifications.ListenersChanged -= OnPhoneNotificationListenersChanged;

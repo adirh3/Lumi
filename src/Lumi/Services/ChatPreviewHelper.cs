@@ -11,9 +11,13 @@ internal static class ChatPreviewHelper
     /// <param name="companion">The chat is My Lumi: its preview is the last bubble, never what stays out of them.</param>
     public static string? FromMessages(IReadOnlyList<ChatMessage> messages, bool companion = false)
     {
+        // A quiet job run (still checking, or without news) is not what the chat last said to anyone.
+        var quiet = JobRunVisibility.QuietMask(messages);
         for (var index = messages.Count - 1; index >= 0; index--)
         {
             var message = messages[index];
+            if (quiet[index])
+                continue;
             if (companion)
             {
                 // A bubble reads as plain words in a list row, as a messaging app previews it.

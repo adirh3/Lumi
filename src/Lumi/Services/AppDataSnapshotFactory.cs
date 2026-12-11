@@ -53,6 +53,7 @@ internal static class AppDataSnapshotFactory
                 ExpandReasoningWhileStreaming = settings.ExpandReasoningWhileStreaming,
                 AutoGenerateTitles = settings.AutoGenerateTitles,
                 IdleSessionTimeoutMinutes = settings.IdleSessionTimeoutMinutes,
+                EnableProgrammaticToolCalling = settings.EnableProgrammaticToolCalling,
                 SuggestFollowUps = settings.SuggestFollowUps,
                 PersonalSkillDirectories = [.. settings.PersonalSkillDirectories],
                 DefaultApprovalMode = settings.DefaultApprovalMode,
@@ -451,7 +452,11 @@ internal static class AppDataSnapshotFactory
             LastRunSummary = source.LastRunSummary,
             LastScriptOutput = source.LastScriptOutput,
             LastScriptExitCode = source.LastScriptExitCode,
-            RunCount = source.RunCount
+            RunCount = source.RunCount,
+            NoChangeBehavior = source.NoChangeBehavior,
+            LastReportedStatus = source.LastReportedStatus,
+            LastCheckedAt = source.LastCheckedAt,
+            LastNotifiedAt = source.LastNotifiedAt
         };
     }
 

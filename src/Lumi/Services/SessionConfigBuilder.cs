@@ -365,16 +365,28 @@ public sealed class LightweightSessionOptions
     /// <summary>
     /// True when Lumi must not approve a request on its own: stricter modes, an Always-ask rule or
     /// managed policy (which forbids host auto-approval), a request kind this SDK doesn't know, or a
-    /// request to leave the command sandbox.
+    /// request to leave the command sandbox. A job run reporting its outcome only tells Lumi how the run
+    /// shows, so it never waits for anyone but such a rule or policy.
     /// </summary>
     internal static bool NeedsPerson(ApprovalMode mode, PermissionRequest request)
-        => mode != ApprovalMode.FullAccess
-           || request.ManagedApprovalRequired == true
-           || request.GetType() == typeof(PermissionRequest)
-           || request is PermissionRequestShell { RequestSandboxBypass: true }
-           || request is PermissionRequestWrite { RequestSandboxBypass: true }
-           || request is PermissionRequestRead { RequestSandboxBypass: true }
-           || request is PermissionRequestUrl { RequestSandboxBypass: true };
+    {
+        if (request.ManagedApprovalRequired == true)
+            return true;
+        if (IsJobOutcomeReport(request))
+            return false;
+        return mode != ApprovalMode.FullAccess
+               || request.GetType() == typeof(PermissionRequest)
+               || request is PermissionRequestShell { RequestSandboxBypass: true }
+               || request is PermissionRequestWrite { RequestSandboxBypass: true }
+               || request is PermissionRequestRead { RequestSandboxBypass: true }
+               || request is PermissionRequestUrl { RequestSandboxBypass: true };
+    }
+
+    private static bool IsJobOutcomeReport(PermissionRequest request)
+        => request is PermissionRequestCustomTool { ToolName: "manage_jobs", Args: { ValueKind: System.Text.Json.JsonValueKind.Object } args }
+           && args.TryGetProperty("action", out var action)
+           && action.ValueKind == System.Text.Json.JsonValueKind.String
+           && string.Equals(action.GetString()?.Trim(), "report_outcome", StringComparison.OrdinalIgnoreCase);
 
     // Copilot can stop exposing deferred tools after an earlier lookup or a resume.
     // Preload Lumi-owned functions only; MCP tools keep their separate loading policy.
