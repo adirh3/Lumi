@@ -96,16 +96,11 @@ internal sealed partial class NativeBrowserTab
         RunOperationAsync(async () => (await WaitForDomElementAsync(selector, timeoutMs)).ToDisplayText());
 
     internal Task<string> ScrollAsync(string direction, int pixels) =>
-        RunOperationAsync(() => ScrollCoreAsync(direction, pixels));
+        RunOperationAsync(async () => (await ScrollCoreAsync(direction, pixels)).ToDisplayText());
 
-    private async Task<string> ScrollCoreAsync(string direction, int pixels)
-    {
-        await EnsureInitializedAsync();
-        var delta = direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? -pixels : pixels;
-        await BrowserService.OnUiThreadAsync(() =>
-            ExecuteScriptAsync($"window.scrollBy(0,{delta.ToString(System.Globalization.CultureInfo.InvariantCulture)})"));
-        return $"Scrolled {direction} by {pixels}px";
-    }
+    private Task<BrowserActionResult> ScrollCoreAsync(string direction, int pixels) =>
+        RunDomActionAsync("scroll", direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? "up" : "down",
+            pixels.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     internal Task<string> GoBackAsync() => RunOperationAsync(GoBackCoreAsync);
 
@@ -187,7 +182,7 @@ internal sealed partial class NativeBrowserTab
                 return output + (quiet ? "" : "\n\n" + await LookCoreAsync());
             if (quiet)
                 return output + " (quiet - no snapshot)";
-            if (requested is not ("click" or "type" or "press" or "select" or "back" or "clear" or "upload"))
+            if (requested is not ("click" or "type" or "press" or "select" or "back" or "clear" or "upload" or "scroll"))
                 return output;
             if (_lastNewWindowUrl is { } popup)
                 output += $"\n\nNew tab requested: {popup}. Observation below remains on the original tab.";
@@ -224,8 +219,7 @@ internal sealed partial class NativeBrowserTab
                 result = await WaitForDomElementAsync(target ?? "body", int.TryParse(value, out var ms) ? ms : 10000);
                 break;
             case "scroll":
-                result = BrowserActionResult.FromLegacy(await ScrollCoreAsync(target ?? "down",
-                    int.TryParse(value, out var pixels) ? pixels : 500));
+                result = await ScrollCoreAsync(target ?? "down", int.TryParse(value, out var pixels) ? pixels : 500);
                 break;
             case "back":
                 result = BrowserActionResult.FromLegacy(await GoBackCoreAsync());

@@ -123,7 +123,7 @@ public sealed partial class BrowserService
             if (_isNavigating && operation is "probe" or "ready" or "wait")
                 return Task.FromResult("""{"ok":false,"message":"The document is navigating.","pending":true}""");
             return view.ExecuteScriptAsync(script);
-        }, timeoutMs, mutates: operation is "click" or "type" or "clear" or "select" or "select_option" or "press" or "fill");
+        }, timeoutMs, mutates: operation is "click" or "type" or "clear" or "select" or "select_option" or "press" or "fill" or "scroll");
         return BrowserActionResult.FromScript(json);
     }
 
@@ -202,7 +202,7 @@ public sealed partial class BrowserService
                     result = await WaitForDomElementAsync(target ?? "body", int.TryParse(value, out var ms) ? ms : 10000);
                     break;
                 case "scroll":
-                    result = BrowserActionResult.FromLegacy(await ScrollCoreAsync(target ?? "down", int.TryParse(value, out var px) ? px : 500));
+                    result = await ScrollCoreAsync(target ?? "down", int.TryParse(value, out var px) ? px : 500);
                     break;
                 case "back":
                     result = BrowserActionResult.FromLegacy(await GoBackCoreAsync());

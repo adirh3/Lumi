@@ -994,21 +994,17 @@ public sealed partial class BrowserService : IAsyncDisposable
         return "Cannot go back — no previous page.";
     }
 
-    /// <summary>Scroll the page up or down.</summary>
+    /// <summary>Scroll the page, or the main scrolling panel in view, up or down.</summary>
     public async Task<string> ScrollAsync(string direction, int pixels = 500)
     {
         if (_tabOwner is null)
             return await CaptureActiveTab().ScrollAsync(direction, pixels);
-        return await RunOperationAsync(() => ScrollCoreAsync(direction, pixels));
+        return await RunOperationAsync(async () => (await ScrollCoreAsync(direction, pixels)).ToDisplayText());
     }
 
-    private async Task<string> ScrollCoreAsync(string direction, int pixels)
-    {
-        await EnsureInitializedAsync();
-        var dy = direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? -pixels : pixels;
-        await CallPageAsync(view => view.ExecuteScriptAsync($"window.scrollBy(0, {dy})"), mutates: true);
-        return $"Scrolled {direction} by {pixels}px";
-    }
+    private Task<BrowserActionResult> ScrollCoreAsync(string direction, int pixels) =>
+        RunDomActionAsync("scroll", direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? "up" : "down",
+            pixels.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     // ═══════════════════════════════════════════════════════════════
     // Composite Tool Methods — clean 4-tool surface for the LLM
@@ -1110,7 +1106,7 @@ public sealed partial class BrowserService : IAsyncDisposable
         }
 
         // Actions that change page state — auto-append a snapshot so the LLM sees the result.
-        var autoLook = !quiet && act is "click" or "type" or "press" or "select" or "back" or "clear" or "upload";
+        var autoLook = !quiet && act is "click" or "type" or "press" or "select" or "back" or "clear" or "upload" or "scroll";
 
         // Record time before the action so we can detect click-triggered downloads.
         var beforeAction = DateTime.UtcNow;
