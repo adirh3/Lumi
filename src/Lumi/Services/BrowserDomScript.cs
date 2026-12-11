@@ -585,8 +585,8 @@ internal static class BrowserDomScript
         };
         // The panels that moved are the one scrolled last, the one found scrolled, then any scrolled around a control on
         // screen, whether the tool or the page scrolled them, then, once the page is scrolled, any other on screen, such as a
-        // drawer of plain text. Past a budget of boxes, only those under the center are checked. The first control on screen
-        // outside a dialog is checked before any of them is in front.
+        // drawer of plain text. Past a budget of boxes, those around a control are checked only under the center, and any
+        // other as in panelOnScreen. The first control on screen outside a dialog is checked before any of them is in front.
         const inFront = onScreen => {
             for (const el of document.querySelectorAll('dialog[open],[aria-modal="true"]'))
                 if ((el.getAttribute('aria-modal') === 'true' || isModal(el)) && visible(el)) cover.front = el;
