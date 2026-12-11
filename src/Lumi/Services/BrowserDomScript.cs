@@ -584,9 +584,9 @@ internal static class BrowserDomScript
             });
         };
         // The panels that moved are the one scrolled last, the one found scrolled, then any scrolled around a control on
-        // screen, whether the tool or the page scrolled them, then, once the page is scrolled, any other on screen, such as a
-        // drawer of plain text. Past a budget of boxes, those around a control are checked only under the center, and any
-        // other as in panelOnScreen. The first control on screen outside a dialog is checked before any of them is in front.
+        // screen, whether the tool or the page scrolled them, then any other on screen, such as a drawer of plain text. Past
+        // a budget of boxes, those around a control are checked only under the center, and any other as in panelOnScreen.
+        // The first control on screen outside a dialog is checked before any of them is in front.
         const inFront = onScreen => {
             for (const el of document.querySelectorAll('dialog[open],[aria-modal="true"]'))
                 if ((el.getAttribute('aria-modal') === 'true' || isModal(el)) && visible(el)) cover.front = el;
@@ -620,9 +620,9 @@ internal static class BrowserDomScript
                     seen.add(node);
                     if (Math.abs(node.scrollTop) > 0.5 && front(node)) return true;
                 }
-            // With the page scrolled, scrolledNow did not look for a panel, so any panel on screen is looked for here, past
-            // those that are not in front.
-            if (Math.abs(scrollY) > 0.5 && panelOnScreen(el => Math.abs(el.scrollTop) > 0.5 && front(el))) return true;
+            // scrolledNow did not look for a panel with the page scrolled, and otherwise stopped at the first it found, which
+            // can be behind, so any other panel on screen is looked for here, past those that are not in front.
+            if (panelOnScreen(el => Math.abs(el.scrollTop) > 0.5 && front(el))) return true;
             return sure;
         };
         // On screen and shown, below or beside the view, scrolled out above it, and on screen but covered.

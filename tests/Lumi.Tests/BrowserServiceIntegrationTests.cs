@@ -904,10 +904,12 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     {
         // A header outside the veil holds the first controls on screen, so they are not covered, while the veil covers a
         // panel of controls and the drawer in front of it moved: the tool scrolls a drawer held in a wrapper that spans the
-        // view and lets clicks through, or the page scrolled a drawer of its own, alone or after the panel behind it. What
-        // the drawer shows comes right after the header, in the elements and in the text.
+        // view and lets clicks through, or the page scrolled a drawer of its own, alone or after the panel behind it, even
+        // one of plain text. What the drawer shows comes right after the header, in the elements and in the text.
         const string side = "right:0;top:40px;bottom:0;width:320px;overflow:auto;background:#fff";
         var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i} <button>Open {i}</button></div>"));
+        var plain = $"<aside id=drawer style=\"position:fixed;{side};z-index:2\">" +
+            string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i}</div>")) + "</aside>";
         var page = "<!doctype html><html><head><style>html,body{margin:0;height:100%;overflow:hidden}.r{height:50px}" +
             ".t{height:20px;font-size:12px;white-space:nowrap}#big{position:absolute;inset:0;overflow:auto}" +
             "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
@@ -918,7 +920,7 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             $"<aside id=drawer style=\"position:absolute;{side};pointer-events:auto\">{items}</aside></div>";
         var alone = $"<aside id=drawer style=\"position:fixed;{side};z-index:2\">{items}</aside>";
         foreach (var (drawer, script, state) in new[] { (wrapped, "", "0 500"), (alone, "drawer.scrollTop = 500", "0 500"),
-            (alone, "big.scrollTop = 300; drawer.scrollTop = 500", "300 500") })
+            (alone, "big.scrollTop = 300; drawer.scrollTop = 500", "300 500"), (plain, "big.scrollTop = 300; drawer.scrollTop = 500", "300 500") })
         {
             await OpenFixtureAsync(browser, page + drawer + "<script>" + script + "</script></body></html>");
             var look = script.Length == 0 ? await browser.DoAsync("scroll", "down", "500") : await browser.LookAsync();
@@ -929,13 +931,14 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
             Assert.True(elements.Length > 3, look);
             Assert.Contains("text=\"Home\"", elements[1]);
             Assert.Contains("text=\"Menu\"", elements[2]);
-            Assert.Contains("text=\"Open 11\"", elements[3]);
-            Assert.Contains("--- Text Preview (from the current scroll position) ---\nHome Menu Drawer item 11 Open 11 Drawer item 12 ", look);
+            if (drawer != plain) Assert.Contains("text=\"Open 11\"", elements[3]);
+            Assert.Contains("--- Text Preview (from the current scroll position) ---\nHome Menu Drawer item 11 " +
+                (drawer == plain ? "" : "Open 11 ") + "Drawer item 12 ", look);
         }
     });
 
     [SkippableFact]
-    public Task LookKeepsATextOnlyDrawerWhenTheDocumentIsScrolledToo() => WithIsolatedBrowserAsync("Lumi isolated scrolled document test", async browser =>
+    public Task LookKeepsATextOnlyDrawerWhenThePageOrAPanelBehindItIsScrolled() => WithIsolatedBrowserAsync("Lumi isolated scrolled document test", async browser =>
     {
         // The page scrolled a drawer of plain text in front of a veil over its records, with the document at the top or
         // scrolled too, so nothing on screen can be listed but the controls of a header in front of the veil. What the drawer
@@ -943,8 +946,9 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         // inside a wrapper that spans the view, when a box of records behind the veil is scrolled too, when a grid behind the
         // veil holds more cells than the boxes looked through for a panel, and when the drawer is placed in a body as tall as
         // the view that the document scrolled past. A record partly behind a drawer that reaches the middle of the view can
-        // show only a few pixels at the foot of the view, where nothing is hit at its lower corners: it is still covered. The
-        // records clip their text, so the page does not scroll sideways at any scale.
+        // show only a few pixels at the foot of the view, where nothing is hit at its lower corners: it is still covered. With
+        // the document at the top, the box behind the veil is the first panel found scrolled, and the drawer still comes
+        // first. The records clip their text, so the page does not scroll sideways at any scale.
         var items = string.Concat(Enumerable.Range(1, 60).Select(i => $"<div class=r>Drawer item {i}</div>"));
         var page = "<!doctype html><html><head><style>body{margin:0}.t{height:24px;white-space:nowrap;overflow:hidden}.r{height:42px}" +
             "#veil{position:fixed;inset:0;background:#333;z-index:1}" +
@@ -954,6 +958,7 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 $"<div class=t>Covered record {i}: invoice settled for account {1000 + i}, region west, team billing</div>")) +
             "<div id=veil></div>";
         var drawer = $"<aside id=list style=\"overflow:auto\">{items}</aside>";
+        var boxed = string.Concat(Enumerable.Range(1, 40).Select(i => $"<div class=t>Boxed record {i}</div>")) + "</section>" + drawer;
         var headed = "<aside style=\"display:flex;flex-direction:column\"><h2 style=\"margin:0\">Activity</h2>" +
             $"<div id=list style=\"flex:1;overflow:auto\">{items}</div></aside>";
         const string both = "scrollTo(0, 504); list.scrollTop = 420", past = "scrollTo(0, 1500); list.scrollTop = 420",
@@ -967,14 +972,15 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 both, "Home Menu Drawer item 11"),
             ("<div style=\"position:fixed;inset:0;pointer-events:none;z-index:2\"><aside id=list style=\"position:absolute;" +
                 $"overflow:auto;pointer-events:auto\">{items}</aside></div>", both, "Drawer item 11"),
-            ("<section id=box style=\"position:absolute;top:520px;left:0;width:300px;height:200px;overflow:auto\">" +
-                string.Concat(Enumerable.Range(1, 40).Select(i => $"<div class=t>Boxed record {i}</div>")) + "</section>" + drawer,
+            ("<section id=box style=\"position:absolute;top:520px;left:0;width:300px;height:200px;overflow:auto\">" + boxed,
                 both + "; box.scrollTop = 200", "Drawer item 11"),
             ("<div style=\"position:fixed;inset:0;display:grid;grid-template-columns:repeat(20,1fr);grid-auto-rows:14px;" +
                 "font-size:9px\">" + string.Concat(Enumerable.Range(1, 2000).Select(i => $"<div>c{i}</div>")) + "</div>" + headed,
                 both, "Activity Drawer item 11"),
             ("<style>html,body{height:100%}</style>" + drawer, past, "Drawer item 11"),
             ($"<aside id=list style=\"width:60%;overflow:auto\">{items}</aside>", foot, "Drawer item 11"),
+            ("<section id=box style=\"position:absolute;top:0;left:0;width:300px;height:200px;overflow:auto\">" + boxed,
+                "box.scrollTop = 200; list.scrollTop = 420", "Drawer item 11"),
         })
         {
             await OpenFixtureAsync(browser, page + body + "<script>" + script + "</script></body></html>");
