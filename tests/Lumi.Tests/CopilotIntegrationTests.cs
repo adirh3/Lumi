@@ -541,7 +541,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
                 await UpdateAsync(created);
                 Assert.True(await WritesAsync(created, Path.Combine(outside, "while-off.txt")));
                 chat.SandboxDisabled = false;
-                await UpdateAsync(created);
+                await UpdateAsync(created, reenable: true);
                 Assert.False(await WritesAsync(created, Path.Combine(outside, "on-again.txt")));
 
                 // A file tool past the sandbox waits for a person; letting the sandbox reach the folder runs it there.
@@ -583,14 +583,9 @@ public class CopilotIntegrationTests : IAsyncLifetime
             Assert.False(await WritesAsync(resumed, Path.Combine(outside, "after-resume.txt")));
             Assert.True(await WritesAsync(resumed, Path.Combine(projectDir, "after-resume.txt")));
 
-            async Task UpdateAsync(CopilotSession session)
-                => Assert.True((await session.Rpc.Options.UpdateAsync(
-                    permissions: new Microsoft.Copilot.Rpc.SessionUpdatePermissionOptions
-                    {
-                        Sandbox = Policy() ?? new Microsoft.Copilot.Rpc.SandboxConfig { Enabled = false },
-                        SandboxSource = SandboxPolicy.SourceOf(data.Settings, project, chat.SandboxDisabled)
-                    },
-                    cancellationToken: ct)).Success);
+            Task UpdateAsync(CopilotSession session, bool reenable = false)
+                => ChatViewModel.ApplyNativeSandboxPolicyAsync(session, Policy(),
+                    SandboxPolicy.SourceOf(data.Settings, project, chat.SandboxDisabled), reenable, ct);
         }
         finally
         {
@@ -715,8 +710,9 @@ public class CopilotIntegrationTests : IAsyncLifetime
             Assert.Empty((await client.Rpc.Account.GetAllUsersAsync(timeout.Token))!);
 
             var result = await client.Rpc.Account.LogoutAsync(
-                authInfo: new Microsoft.Copilot.Rpc.AuthInfoUser
+                authInfo: new Microsoft.Copilot.Rpc.AuthIdentity
                 {
+                    Type = Microsoft.Copilot.Rpc.AuthInfoType.User,
                     Host = "https://github.com",
                     Login = $"lumi-fixture-{Guid.NewGuid():N}"
                 },
@@ -2014,6 +2010,77 @@ public class CopilotIntegrationTests : IAsyncLifetime
         var session = await _service.CreateSessionAsync(config);
         Assert.NotEmpty(session.SessionId);
         await session.DisposeAsync();
+    }
+
+    [SkippableFact]
+    public async Task ProgrammaticToolCalling_OptInReachesCreateAndResumeWithoutAddingToolsToToolFreeHelpers()
+    {
+        SkipIfDisabled();
+        var settings = new UserSettings();
+        _service.SetSettingsProvider(() => settings);
+        var workDir = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "programmatic-tools")).FullName;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+
+        await using (var session = await _service.CreateSessionAsync(Build(), ct))
+        {
+            Assert.False(await OffersProgramTool(session));
+
+            settings.EnableProgrammaticToolCalling = true;
+            Assert.False(await OffersProgramTool(session));
+            await _service.ApplyProgrammaticToolCallingForTurnAsync(session, ct);
+            Assert.True(await OffersProgramTool(session));
+        }
+
+        string sessionId;
+        await using (var session = await _service.CreateSessionAsync(Build(), ct))
+        {
+            sessionId = session.SessionId;
+            Assert.True(await OffersProgramTool(session));
+            await session.Rpc.History.ImportConversationAsync(
+            [
+                new Microsoft.Copilot.Rpc.HistoryImportConversationEventUserMessage
+                {
+                    Data = new() { Content = "Resumable fixture." }
+                }
+            ], ct);
+        }
+
+        await using (var resumed = await Resume())
+            Assert.True(await OffersProgramTool(resumed));
+
+        var helper = await _service.BuildLightweightSessionConfigAsync(
+            new LightweightSessionOptions { SystemPrompt = "Do not use tools." }, ct);
+        Assert.True(helper.Tools.ProgrammaticToolCalling?.Enabled);
+        await using (var session = await _service.CreateSessionAsync(helper, ct))
+            Assert.False(await OffersProgramTool(session));
+
+        await using (var resumed = await Resume())
+        {
+            Assert.True(await OffersProgramTool(resumed));
+
+            settings.EnableProgrammaticToolCalling = false;
+            Assert.True(await OffersProgramTool(resumed));
+            await _service.ApplyProgrammaticToolCallingForTurnAsync(resumed, ct);
+            Assert.False(await OffersProgramTool(resumed));
+        }
+
+        await using (var resumed = await Resume())
+            Assert.False(await OffersProgramTool(resumed));
+
+        CreateSessionOptions Build() => SessionConfigBuilder.Build(
+            null, null, workDir, null, [], [], [], null, null, null, null, enableCapabilityDiscovery: false);
+
+        Task<CopilotSession> Resume() => _service.ResumeSessionAsync(sessionId, SessionConfigBuilder.BuildForResume(
+            null, null, workDir, null, [], [], [], null, null, null, null, enableCapabilityDiscovery: false), ct);
+
+        async Task<bool> OffersProgramTool(CopilotSession session)
+        {
+            await session.Rpc.Tools.InitializeAndValidateAsync(ct);
+            var metadata = await session.Rpc.Tools.GetCurrentMetadataAsync(ct);
+            Assert.NotNull(metadata.Tools);
+            return metadata.Tools.Any(static tool => tool.Name == "run_program");
+        }
     }
 
     [SkippableFact]

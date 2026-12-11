@@ -134,7 +134,7 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(IsAwaitingInput));
         if (IsAwaitingInput)
             _transcriptBuilder.HideTypingIndicator();
-        else if (IsBusy && !IsPaused)
+        else if (IsBusy && !IsPaused && !IsOpenChatJobRunQuiet())
             _transcriptBuilder.ShowTypingIndicator(StatusText);
     }
 }

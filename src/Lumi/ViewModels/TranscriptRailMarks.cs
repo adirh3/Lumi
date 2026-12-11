@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
 using Lumi.Services.Storage;
 using StrataTheme.Controls;
 
@@ -56,10 +57,12 @@ internal static class TranscriptRailMarks
         {
             if (item is UserMessageItem user)
             {
-                var files = string.IsNullOrWhiteSpace(user.Content)
+                // A message sent with comments alone reads as its first comment, as the outline reads it.
+                var text = string.IsNullOrEmpty(user.Content) ? MessageCommentFormatter.TextStart(user.Message) : user.Content;
+                var files = string.IsNullOrWhiteSpace(text)
                     ? string.Join(", ", user.Attachments.Select(static attachment => attachment.FileName))
                     : null;
-                return new UserMessageMark(Preview(user.Content, files), user.Message.Timestamp);
+                return new UserMessageMark(Preview(text, files), user.Message.Timestamp);
             }
 
             // In My Lumi, the user's message is its first bubble.

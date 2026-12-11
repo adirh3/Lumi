@@ -16,7 +16,7 @@ using ChatMessage = Lumi.Models.ChatMessage;
 namespace Lumi.ViewModels;
 
 /// <summary>
-/// Bringing other chats into a message. The composer's chat chips are draft state like the pending
+/// Bringing other chats into a message. A chip or inline reference is draft state like the pending
 /// reply: kept per chat, handed to the message the next send creates, restored when that message is
 /// edited. What the chats hold reaches the model with that message — their transcripts are read when it
 /// is sent — so it works whatever tools the chat's agent allows.
@@ -42,7 +42,7 @@ public partial class ChatViewModel
     /// <summary>Chats the composer offers to bring in (its Chats picker and # list), most recent first.</summary>
     public ObservableCollection<StrataComposerChip> AvailableChatChips { get; } = [];
 
-    /// <summary>Chats brought into the next message. The composer adds and removes these chips itself.</summary>
+    /// <summary>Chats brought into the next message, with or without a visible chip.</summary>
     public ObservableCollection<object> ReferencedChatChips { get; } = [];
 
     /// <summary>Raised to open the Skills page, from the composer's Skills picker.</summary>
@@ -97,11 +97,14 @@ public partial class ChatViewModel
         => Guid.TryParse(chip.Value, out var id) ? id : null;
 
     /// <summary>The composer's chats as references, without taking them.</summary>
-    private List<ChatReference>? PeekReferencedChats()
+    private List<ChatReference>? PeekReferencedChats(string? prompt = null)
     {
         var references = ReferencedChatChips
             .OfType<StrataComposerChip>()
-            .Select(chip => ChipChatId(chip) is { } id ? new ChatReference { ChatId = id, Title = chip.Name } : null)
+            .Where(chip => chip.IsInPrompt(prompt ?? PromptText))
+            .Select(chip => ChipChatId(chip) is { } id
+                ? new ChatReference { ChatId = id, Title = chip.Name, InlineText = chip.InlineText }
+                : null)
             .OfType<ChatReference>()
             .DistinctBy(static reference => reference.ChatId)
             .ToList();
@@ -112,16 +115,15 @@ public partial class ChatViewModel
     /// Hands the composer's chats to the message being created from it. They belong to exactly one
     /// message, so they are cleared here.
     /// </summary>
-    private List<ChatReference>? TakeReferencedChats()
+    private List<ChatReference>? TakeReferencedChats(string prompt)
     {
-        var references = PeekReferencedChats();
+        var references = PeekReferencedChats(prompt);
         ReferencedChatChips.Clear();
         return references;
     }
 
-    /// <summary>As <see cref="TakeReferencedChats()"/>, for a send aimed at <paramref name="chatId"/> only.</summary>
-    private List<ChatReference>? TakeReferencedChats(Guid chatId)
-        => CurrentChat?.Id == chatId ? TakeReferencedChats() : null;
+    private List<ChatReference>? TakeReferencedChats(Guid chatId, string prompt)
+        => CurrentChat?.Id == chatId ? TakeReferencedChats(prompt) : null;
 
     /// <summary>Shows <paramref name="references"/> as the composer's chats, as editing a message does.</summary>
     private void ReplaceReferencedChats(IEnumerable<ChatReference>? references)
@@ -136,9 +138,10 @@ public partial class ChatViewModel
             var projectName = chat?.ProjectId is { } projectId
                 ? _dataStore.Data.Projects.FirstOrDefault(project => project.Id == projectId)?.Name
                 : null;
-            ReferencedChatChips.Add(chat is not null
+            var chip = chat is not null
                 ? CreateChatReferenceChip(chat, projectName)
-                : new StrataComposerChip(reference.Title, "💬", Value: reference.ChatId.ToString()));
+                : new StrataComposerChip(reference.Title, "💬", Value: reference.ChatId.ToString());
+            ReferencedChatChips.Add(chip with { InlineText = reference.InlineText });
         }
     }
 

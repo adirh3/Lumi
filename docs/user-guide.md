@@ -23,6 +23,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 - **Reply actions** — A compact footer below each answer groups its model name with copy, Share prompt, reply, and a more-actions menu for formatted copying and branching. The quiet actions stay discoverable without moving the answer; hovering over its timestamp shows the full date, time, and UTC offset. Missing snippet models use the recorded model for that turn; genuinely missing historical metadata is marked "Model not recorded" rather than guessed from the current model picker
 - **Select and copy** — Drag across paragraphs, lists, tables, code and adjacent messages, with edge scrolling and Shift-click extension. Right-click keeps the selection highlighted. Ctrl+C (Cmd+C on macOS) supplies both readable text and rich formatting; the context menu has one **Copy as** group for Plain text, Markdown and Rich text, each copying the selection or the message when nothing is selected. The footer's copy button always copies its whole message, and **Select message** / Ctrl+A selects that message. On desktop and mobile, **Copy** at the top of a quoted draft copies just that draft as plain text, without the quote markers. Cards, comparisons, charts, confidence, sources and interactive blocks become ordinary headings, lists and tables with current values instead of raw widget JSON; Markdown keeps Mermaid fences, while rich copying includes the rendered diagram when available. File and skill context still travels when pasted into Lumi
 - **Reply to** — Ask about a specific part of an answer: select any words in Lumi's reply and tap the floating **Reply** pill (or hover a message and choose **Reply**). The quote rides along above your message, and clicking it jumps back to the highlighted source
+- **Comments** — Note several parts of an answer at once: select words in Lumi's reply and choose **Comment** beside **Reply**, then write your note right there (**Enter** saves, **Shift+Enter** starts a new line, **Esc** cancels). Commented words stay highlighted; click them to change or remove the note. Your comments gather above the message box as "2 comments · Sent with your next message", where you can change any of them in place, remove one, clear them all or click an excerpt to jump back to it. They all go with your next message, even when you type nothing else
 - **Glass composer** — The composer is a floating glass card over a pane of clear frost the width of the conversation: messages blur softly as they slide beneath it, and nothing else changes as you scroll. No tinted band switches on, nothing peeks out beside it, and Lumi's glow always shines through. Focusing it draws Lumi's Strata line under what you write. **+** holds everything a message can bring in: files and photos, your three most recent chats (or **All chats**), skills, agents, connectors and a project. **Skills** and **Connectors** stay one click away beside it. **+ → Agents** lists your agents; the one you choose answers and shows as a chip. The microphone beside send dictates, and the send button stops Lumi while it works. Chats you bring in are read when you send (their recent messages) and show as pills on your message that open the chat; type `#` for chats and files, `/` for skills or `@` for agents without leaving the keyboard
 - **Agents** — Create custom agent personas with their own system prompts, skills, and tools
 - **Skills** — Reusable capability definitions in markdown that teach the assistant new abilities
@@ -807,6 +808,13 @@ under the main session/SDK's policy, not this internal-helper setting. Memory ma
 the launchpad's choice of starters use deterministic local logic, not LLM calls; the starters a
 project's brief holds are written by the nightly daily-briefs review.
 
+### Programmatic tool calling
+
+**Settings → Chat → Sessions → Programmatic tool calling** is off by default. Turn it
+on to let Copilot chain tool calls in a short program (`run_program`) instead of going
+back to the model after every step. Tool availability, approvals, and sandbox rules
+still apply. Changes take effect on the next turn without interrupting ongoing work.
+
 ### Copilot telemetry and idle sessions
 
 Lumi disables the bundled Copilot CLI's optional client telemetry, including during sign-in, and
@@ -1055,7 +1063,9 @@ Click a command to show its newest output lines, or an agent to open its run on 
 Workspace's **Agents** page, the same view its row in the chat opens. The list updates
 in place while it is open, so an expanded command keeps streaming. While the session is
 still active, **Stop session** cancels the work Copilot tracks for that chat, including
-detached background commands.
+detached background commands. If Copilot can no longer stop a detached command (once Stop
+has interrupted a running reply), the reply still stops, and the command stays listed as running,
+through later replies, until it ends, with a note that Copilot can't stop it.
 
 For work that should outlast a reply, ask Lumi to create a background job. You can see its
 status and last result in **Jobs**. A script job can wait or poll for an event such as a
@@ -1103,6 +1113,30 @@ your pinned chats; tap its name there to see its card — its face, how it's doi
 it is doing. Editing one of your messages from the phone changes it in place, as on the PC. Its **+** attaches
 files straight away, or, on a phone that can take a photo (the Android app or a mobile browser), offers
 **Files and photos** and **Take photo**.
+
+### Jobs that report only changes
+
+A job that watches for something, such as an approval or a build, doesn't need to post a reply
+every time it runs. In the job's editor, **When a run finds nothing new** offers three choices:
+
+- **Post a reply** (default): every run replies, as for digests and reminders.
+- **Update one status line**: a run that finds nothing new leaves only a compact row with the
+  job's name, when it last checked, how many checks found nothing, and a one-line status. Later
+  quiet runs update that row in place instead of adding to the chat.
+- **Stay silent**: a run that finds nothing new leaves no trace in the chat.
+
+A run with news always replies normally. Each run reports whether you should hear about it (the
+job's condition is met, or it could not check) and gives a one-line status; the next run receives
+that status to compare against. While a run is still checking, its row reads **Checking…**. A run
+that fails, is stopped, or needs your approval or an answer always shows, whatever the setting.
+Quiet runs don't mark the chat unread, notify, or wake chat-event jobs that watch it. Several jobs
+in one chat can use different settings; each status-line job keeps its own row. The job's page on
+the Jobs tab shows its latest status, when it last checked and when it last had news.
+
+This setting is for time and chat-event jobs. A script job already decides when to wake its chat,
+so it has no such setting; use one when a simple check can tell whether something changed, and a
+time job when deciding takes judgment or Lumi's tools. When you ask Lumi to watch something, it
+picks the setting from your request or asks you once.
 
 ### Desktop motion
 
@@ -1153,7 +1187,7 @@ whole message to the phone, then has the PC take it out of the queue and returns
 current draft. Until the PC confirms it took the message out, its row keeps the copy: if the answer
 is lost, or the request doesn't reach the PC (say, the tunnel asks you to sign in again), tap **Edit**
 again, even after switching chats or signing in again in the web app. A message the PC has already sent
-stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply or chat
+stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply, comments or chat
 references added on the PC, or one with a strategy, which the phone's composer cannot take back
 whole. A message with a strategy has no **Steer now** either: it waits for the reply, as on the PC.
 **Steer now** also shows only while the chat is open on the PC, since the PC steers only the chat it
@@ -1166,10 +1200,13 @@ interrupts the current turn and sends that same message as a fresh turn. **Send 
 the queue controls require an updated Lumi desktop; older PCs keep the send actions they support.
 
 After a reply, Lumi's suggested replies from your PC sit as a row of pills on the composer; swipe
-sideways for more. Tap one to send it as it reads, just as clicking a suggestion does on the desktop,
-or long-press it to put its words in the composer and edit them first. Suggestions step aside while
-you write, attach files, read an older transcript window, answer a question, or Lumi is working. They
-follow the desktop's **AI Features → Follow-up suggestions** setting.
+sideways for more. On a tablet, an unfolded phone or a wide browser window, the pills widen to show
+more of each suggestion, but never so far that the next one stops peeking in; a long suggestion
+gives up a little width when it must. Tap one to send it as it reads, just as clicking a suggestion
+does on the desktop, or long-press it to put its words in the composer and edit them first.
+Suggestions step aside while you write, attach files, read an older transcript window, answer a
+question, or Lumi is working. They follow the desktop's **AI Features → Follow-up suggestions**
+setting.
 
 Long-press your message to open **Copy**, **Edit**, or **Select text**; long-press
 Lumi's message for **Copy** or **Select text**. As in other phone apps, the page dims
@@ -1387,7 +1424,10 @@ Safari on iPhone and iPad); desktop browsers keep **Files and photos** only. An 
 choice that closes its picker; skills and connectors switch on and off in place. The pickers list
 what the PC has (connectors that are on), and keep a skill or connector the chat already uses even
 when the PC no longer lists it, so it can be taken off. Every change reaches the PC as the
-desktop's menus do, and `@`, `/`, `$` and `#` still work while typing. **+** and send are
+desktop's menus do, and `@`, `/`, `$` and `#` still work while typing. Type `#` and choose a chat
+to reference it right where you're writing, on your phone or PC. A chat chip appears with the
+attachments. Delete the inline reference or remove the chip to leave that chat out of the message.
+**+** and send are
 two discs of one size at the composer's ends, in the desktop's line glyphs: send is quiet until
 there is something to send, Lumi's gradient once there is, and to stop while Lumi works the quiet
 disc a shade stronger, its square in the theme's own ink, with a breathing ring. The model sits beside send, as on the desktop, and opens its picker: the
@@ -1743,8 +1783,10 @@ only when a private tunnel actually needs attention.
 
 With **Tailscale → Web app**, scan the QR code or copy the link and pair right
 away. The default HTTP link travels inside Tailscale's encrypted connection;
-both devices need Tailscale. If Lumi finds a private HTTPS route already serving
-it, it uses that instead. Otherwise, the optional HTTPS section explains how to
+both devices need Tailscale. If Tailscale isn't ready when Lumi starts, Lumi
+retries detection in the background without changing existing pairings.
+If Lumi finds a private HTTPS route already serving it, it uses that instead.
+Otherwise, the optional HTTPS section explains how to
 enable browser caching and push notifications. If needed, a tailnet admin enables
 **HTTPS Certificates** once in Tailscale DNS settings before you choose **Use HTTPS**.
 Lumi then runs a private Serve session on a separate port, without changing your
@@ -2107,7 +2149,7 @@ fail explicitly; startup failures include the recent captured output.
 ## Tool approvals
 
 How much Lumi does on its own is one choice, enforced by GitHub Copilot's native permission
-controls (Microsoft.Copilot.SDK **2.0.1**, runtime **1.0.114**), never by asking the
+controls (Microsoft.Copilot.SDK **2.0.11**, runtime **1.0.124**), never by asking the
 model to check first. Lumi only chooses them and installs them again on every session create and
 resume, because the runtime keeps neither rules nor session approvals across a resume.
 

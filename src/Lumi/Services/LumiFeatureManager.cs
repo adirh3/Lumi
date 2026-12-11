@@ -181,7 +181,8 @@ public sealed class LumiFeatureManager
         string[]? chatEventTypes = null,
         string? browserUrl = null,
         string? browserReadySelector = null,
-        int? browserTimeoutSeconds = null)
+        int? browserTimeoutSeconds = null,
+        string? noChangeBehavior = null)
     {
         var normalizedAction = NormalizeOrNull(action)?.ToLowerInvariant() ?? "";
         var result = normalizedAction switch
@@ -190,11 +191,11 @@ public sealed class LumiFeatureManager
             "create" or "add" or "new" => CreateJob(name, description, prompt, chatIdentifier, triggerType, scheduleType,
                 intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt, scriptContent, scriptLanguage,
                 isTemporary, isEnabled, runNow, defaultChatId, sourceChatIdentifier, chatEventTypes,
-                browserUrl, browserReadySelector, browserTimeoutSeconds),
+                browserUrl, browserReadySelector, browserTimeoutSeconds, noChangeBehavior),
             "update" or "edit" or "rename" or "modify" => UpdateJob(identifier, name, description, prompt, chatIdentifier,
                 triggerType, scheduleType, intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt,
                 scriptContent, scriptLanguage, isTemporary, isEnabled, runNow, defaultChatId, sourceChatIdentifier,
-                chatEventTypes, browserUrl, browserReadySelector, browserTimeoutSeconds),
+                chatEventTypes, browserUrl, browserReadySelector, browserTimeoutSeconds, noChangeBehavior),
             "delete" or "remove" => DeleteJob(identifier),
             "pause" or "disable" => SetJobEnabled(identifier, enabled: false),
             "resume" or "enable" => SetJobEnabled(identifier, enabled: true),
@@ -267,7 +268,8 @@ public sealed class LumiFeatureManager
         string[]? chatEventTypes,
         string? browserUrl,
         string? browserReadySelector,
-        int? browserTimeoutSeconds)
+        int? browserTimeoutSeconds,
+        string? noChangeBehavior)
     {
         var normalizedName = NormalizeOrNull(name);
         var normalizedPrompt = NormalizeOrNull(prompt);
@@ -283,9 +285,21 @@ public sealed class LumiFeatureManager
         if (!chatLookup.Success)
             return Failure(chatLookup.Error!);
 
+        var normalizedNoChangeBehavior = BackgroundJobNoChangeBehaviors.Reply;
+        if (noChangeBehavior is not null
+            && !BackgroundJobNoChangeBehaviors.TryNormalize(noChangeBehavior, out normalizedNoChangeBehavior))
+        {
+            return Failure(Text(nameof(Loc.FeatureManager_JobNoChangeBehaviorInvalid), noChangeBehavior));
+        }
+
         var normalizedTriggerType = triggerType is null && !string.IsNullOrWhiteSpace(scriptContent)
             ? BackgroundJobTriggerTypes.Script
             : BackgroundJobSchedule.NormalizeTriggerType(triggerType);
+        if (normalizedNoChangeBehavior != BackgroundJobNoChangeBehaviors.Reply
+            && !BackgroundJobNoChangeBehaviors.SupportsQuietDelivery(normalizedTriggerType))
+        {
+            return Failure(Text(nameof(Loc.FeatureManager_JobNoChangeBehaviorScript)));
+        }
         Guid? sourceChatId = null;
         List<string> normalizedChatEventTypes = [];
         if (normalizedTriggerType == BackgroundJobTriggerTypes.ChatEvent)
@@ -336,6 +350,7 @@ public sealed class LumiFeatureManager
             SourceChatId = sourceChatId,
             ChatEventTypes = normalizedChatEventTypes,
             IsTemporary = normalizedTriggerType == BackgroundJobTriggerTypes.Script || isTemporary == true,
+            NoChangeBehavior = normalizedNoChangeBehavior,
             IsEnabled = isEnabled ?? true
         };
 
@@ -381,7 +396,8 @@ public sealed class LumiFeatureManager
         string[]? chatEventTypes,
         string? browserUrl,
         string? browserReadySelector,
-        int? browserTimeoutSeconds)
+        int? browserTimeoutSeconds,
+        string? noChangeBehavior)
     {
         var lookup = ResolveByIdOrLabel(
             _dataStore.SnapshotBackgroundJobs(),
@@ -398,8 +414,16 @@ public sealed class LumiFeatureManager
             && scriptContent is null && scriptLanguage is null
             && browserUrl is null && browserReadySelector is null && browserTimeoutSeconds is null
             && isTemporary is null && isEnabled is null && runNow is null
-            && sourceChatIdentifier is null && chatEventTypes is null)
+            && sourceChatIdentifier is null && chatEventTypes is null && noChangeBehavior is null)
             return Failure(Text(nameof(Loc.FeatureManager_JobNoChanges)));
+
+        string? normalizedNoChangeBehavior = null;
+        if (noChangeBehavior is not null)
+        {
+            if (!BackgroundJobNoChangeBehaviors.TryNormalize(noChangeBehavior, out var parsedNoChangeBehavior))
+                return Failure(Text(nameof(Loc.FeatureManager_JobNoChangeBehaviorInvalid), noChangeBehavior));
+            normalizedNoChangeBehavior = parsedNoChangeBehavior;
+        }
 
         var job = lookup.Item!;
         lock (job.SyncRoot)
@@ -510,6 +534,15 @@ public sealed class LumiFeatureManager
                 candidate.IsTemporary = false;
             if (isEnabled.HasValue)
                 candidate.IsEnabled = isEnabled.Value;
+            if (normalizedNoChangeBehavior is not null)
+                candidate.NoChangeBehavior = normalizedNoChangeBehavior;
+            if (!BackgroundJobNoChangeBehaviors.SupportsQuietDelivery(candidate.TriggerType))
+            {
+                // A script decides itself when to wake its chat; a job that becomes one drops quiet delivery.
+                if (normalizedNoChangeBehavior is not null && normalizedNoChangeBehavior != BackgroundJobNoChangeBehaviors.Reply)
+                    return Failure(Text(nameof(Loc.FeatureManager_JobNoChangeBehaviorScript)));
+                candidate.NoChangeBehavior = BackgroundJobNoChangeBehaviors.Reply;
+            }
 
             if (!TrySetRunAt(candidate, runAt, out var runAtError))
                 return Failure(runAtError!);
@@ -561,6 +594,7 @@ public sealed class LumiFeatureManager
             ChatEventTypes = [.. source.ChatEventTypes],
             IsEnabled = source.IsEnabled,
             IsTemporary = source.IsTemporary,
+            NoChangeBehavior = source.NoChangeBehavior,
             CreatedAt = source.CreatedAt,
             UpdatedAt = source.UpdatedAt,
             LastRunAt = source.LastRunAt,
@@ -591,6 +625,7 @@ public sealed class LumiFeatureManager
         target.ChatEventTypes = [.. candidate.ChatEventTypes];
         target.IsEnabled = candidate.IsEnabled;
         target.IsTemporary = candidate.IsTemporary;
+        target.NoChangeBehavior = candidate.NoChangeBehavior;
         target.NextRunAt = candidate.NextRunAt;
         target.UpdatedAt = candidate.UpdatedAt;
         target.MarkConfigurationChanged();
@@ -2029,6 +2064,12 @@ public sealed class LumiFeatureManager
                 : job.IsBrowserScriptTriggered
                     ? Text("FeatureManager_BrowserJobTarget", job.BrowserUrl, job.BrowserReadySelector, job.BrowserTimeoutSeconds)
                     : "";
+            if (job.HasQuietDelivery)
+            {
+                source += Text(nameof(Loc.FeatureManager_JobNoChangeBehavior), BackgroundJobNoChangeBehaviors.Normalize(job.NoChangeBehavior));
+                if (!string.IsNullOrWhiteSpace(job.LastReportedStatus))
+                    source += Text(nameof(Loc.FeatureManager_JobLastReportedStatus), Preview(job.LastReportedStatus));
+            }
             var line = Text(
                 "FeatureManager_JobSummary",
                 job.Id, job.Name, job.IsEnabled ? Text(nameof(Loc.FeatureManager_Enabled)) : Text(nameof(Loc.FeatureManager_Paused)),

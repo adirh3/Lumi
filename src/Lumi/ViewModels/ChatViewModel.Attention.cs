@@ -79,6 +79,8 @@ public partial class ChatViewModel
 
     private void NotifyQuestionAsked(ChatAttention attention)
     {
+        // A job run that needs the user is news.
+        NotifyJobRunNeedsUser(attention.ChatId);
         _chatEvents.PublishAttention(attention);
         if (!_dataStore.Data.Settings.NotificationsEnabled)
             return;

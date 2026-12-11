@@ -733,6 +733,34 @@ public sealed class ComposerContextTests
         Assert.Empty(chat.GetPendingSendReconciliations());
     }
 
+    [Fact]
+    public async Task InlineChatReference_TravelsWithItsOwnDraft_AndRetainsItsIdAcrossRetry()
+    {
+        var target = Guid.NewGuid();
+        var reference = new RemoteChatReference(Guid.NewGuid(), "#[Trip plan]");
+        var removed = new RemoteChatReference(Guid.NewGuid(), "#[Budget]");
+        var sink = new RecordingSink { NextSendResult = new() { IsOutcomeUnknown = true, Error = "Timeout" } };
+        var chat = new MobileChatViewModel(sink, action => action());
+        chat.Reset(target, "Current");
+        chat.PromptText = $"Compare {reference.InlineText} with this";
+        chat.RestoreChatReferences([reference, removed]);
+        chat.Reset(Guid.NewGuid(), "Other");
+        Assert.Empty(chat.ChatReferenceItems);
+        chat.Reset(target, "Current");
+
+        await chat.SendCommand.ExecuteAsync(null);
+        var first = Assert.Single(sink.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal(reference, Assert.Single(first.ChatReferences!));
+        Assert.Equal(reference, Assert.Single(chat.CaptureChatReferences()));
+
+        sink.NextSendResult = new() { Ok = true };
+        await chat.SendCommand.ExecuteAsync(null);
+        var retried = sink.Commands.Last(command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal(first.RequestId, retried.RequestId);
+        Assert.Equal(reference, Assert.Single(retried.ChatReferences!));
+        Assert.Empty(chat.ChatReferenceItems);
+    }
+
     private sealed class RecordingSink : IRemoteCommandSink
     {
         public bool SupportsRunOptions { get; set; }

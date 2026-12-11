@@ -150,8 +150,18 @@ public sealed partial class JobWakeItemViewModel : TranscriptItemViewModel
     [ObservableProperty] private RemoteJobWake _details = RemoteJobWake.Parse(
         null, "", Strings.Get("BackgroundJob"), Strings.Get("WakeSignalReceived"));
     [ObservableProperty] private string _timestampText = "";
+    [ObservableProperty] private string? _jobRunStatus;
+    [ObservableProperty] private bool _isChecking;
 
-    public string Summary => Details.WakeSignal.StartsWith('{') || Details.WakeSignal.StartsWith('[')
+    /// <summary>A job's status line: its latest quiet run, still checking or without news.</summary>
+    public bool IsStatusLine => JobRunStatus is not null;
+    public string Caption => Strings.Get(!IsStatusLine ? "JobWokeChat"
+        : IsChecking ? "JobStatusLineChecking"
+        : "JobStatusLineCaption");
+
+    public string Summary => IsStatusLine
+        ? JobRunStatus is { Length: > 0 } status ? status : IsChecking ? "" : Strings.Get("JobStatusLineNoStatus")
+        : Details.WakeSignal.StartsWith('{') || Details.WakeSignal.StartsWith('[')
         ? Strings.Get("JobWakeSummary")
         : Details.WakeSignal;
     public bool HasInstructions => Details.Instructions.Length > 0;
@@ -172,6 +182,10 @@ public sealed partial class JobWakeItemViewModel : TranscriptItemViewModel
         Details = RemoteJobWake.Parse(item.Author, item.Text ?? "",
             Strings.Get("BackgroundJob"), Strings.Get("WakeSignalReceived"));
         TimestampText = item.Timestamp?.ToLocalTime().ToString("t") ?? "";
+        JobRunStatus = item.JobRunStatus;
+        IsChecking = item.JobRunChecking == true;
+        OnPropertyChanged(nameof(IsStatusLine));
+        OnPropertyChanged(nameof(Caption));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(HasInstructions));
         OnPropertyChanged(nameof(HasOutput));

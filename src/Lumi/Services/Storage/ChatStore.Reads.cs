@@ -89,8 +89,9 @@ internal sealed partial class ChatStore
     /// <summary>
     /// The conversation outline: every user, assistant, system and error message's position, id,
     /// role, time and text length, read from an index without touching message bodies — except a
-    /// user message's author, the start of its text and whether it is a form's receipt (see
-    /// <see cref="ChatOutlineEntry"/>), read from the few user rows.
+    /// user message's author, the start of its text (or of its first comment, for one sent with
+    /// comments alone, as <see cref="MessageCommentFormatter.TextStart"/> writes it) and whether it is
+    /// a form's receipt (see <see cref="ChatOutlineEntry"/>), read from the few user rows.
     /// </summary>
     public Task<List<ChatOutlineEntry>> ReadOutlineAsync(Guid chatId, long beforeSeq = long.MaxValue)
         => ReadAsync(chatId, (connection, chatKey) =>
@@ -98,10 +99,20 @@ internal sealed partial class ChatStore
             using var command = CreateCommand(connection, null, $"""
                 SELECT seq, id, role, timestamp, text_length,
                     CASE WHEN role = 'user' THEN json_extract(body, '$.author') END,
-                    CASE WHEN role = 'user' THEN substr(json_extract(body, '$.content'), 1, {OutlineTextStartLength}) END,
+                    CASE WHEN role = 'user' THEN substr(COALESCE(
+                        NULLIF(json_extract(body, '$.content'), ''),
+                        char(8220) || json_extract(body, '$.comments[0].quote') || char(8221)
+                            || CASE WHEN json_extract(body, '$.comments[0].text') <> ''
+                                THEN ' ' || char(8212) || ' ' || json_extract(body, '$.comments[0].text') ELSE '' END,
+                        json_extract(body, '$.content')), 1, {OutlineTextStartLength}) END,
                     role = 'user' AND json_type(body, '$.interactionReceipt') IS NOT NULL,
                     CASE WHEN role = 'user' THEN json_extract(body, '$.interactionReceipt.title') END,
-                    CASE WHEN role = 'user' THEN substr(json_extract(body, '$.interactionReceipt.summary'), 1, {OutlineTextStartLength}) END
+                    CASE WHEN role = 'user' THEN substr(json_extract(body, '$.interactionReceipt.summary'), 1, {OutlineTextStartLength}) END,
+                    CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.jobId') END,
+                    CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.delivery') END,
+                    CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.outcome') END,
+                    CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.status') END,
+                    CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.checkedAt') END
                 FROM messages INDEXED BY messages_outline
                 WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND seq < $before
                 ORDER BY seq;
@@ -122,11 +133,66 @@ internal sealed partial class ChatStore
                     reader.IsDBNull(6) ? null : reader.GetString(6),
                     reader.GetBoolean(7),
                     reader.IsDBNull(8) ? null : reader.GetString(8),
-                    reader.IsDBNull(9) ? null : reader.GetString(9)));
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    ReadOutlineJobRun(reader, 10)));
             }
 
             return outline;
         }, new List<ChatOutlineEntry>());
+
+    /// <summary>
+    /// What the job-run visibility rule reads of the user messages before <paramref name="beforeSeq"/>
+    /// (see <see cref="JobRunVisibility.Rows"/>): their id, time and job run, oldest first.
+    /// </summary>
+    public Task<List<JobRunEntry>> ReadJobRunEntriesAsync(Guid chatId, long beforeSeq = long.MaxValue)
+        => ReadAsync(chatId, (connection, chatKey) =>
+        {
+            using var command = CreateCommand(connection, null, """
+                SELECT id, timestamp,
+                    json_extract(body, '$.jobRun.jobId'),
+                    json_extract(body, '$.jobRun.delivery'),
+                    json_extract(body, '$.jobRun.outcome'),
+                    json_extract(body, '$.jobRun.status'),
+                    json_extract(body, '$.jobRun.checkedAt')
+                FROM messages INDEXED BY messages_outline
+                WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'user' AND seq < $before
+                ORDER BY seq;
+                """);
+            command.Parameters.AddWithValue("$chat", chatKey);
+            command.Parameters.AddWithValue("$before", beforeSeq);
+            using var reader = command.ExecuteReader();
+            var entries = new List<JobRunEntry>();
+            while (reader.Read())
+            {
+                entries.Add(new JobRunEntry(
+                    ReadGuid(reader, 0),
+                    "user",
+                    ReadOutlineJobRun(reader, 2),
+                    DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)).ToLocalTime()));
+            }
+
+            return entries;
+        }, new List<JobRunEntry>());
+
+    // The job run a user message woke the chat for, from the outline's job-run columns.
+    private static JobRunRecord? ReadOutlineJobRun(SqliteDataReader reader, int first)
+    {
+        if (reader.IsDBNull(first) || !Guid.TryParse(reader.GetString(first), out var jobId))
+            return null;
+
+        return new JobRunRecord
+        {
+            JobId = jobId,
+            Delivery = reader.IsDBNull(first + 1) ? BackgroundJobNoChangeBehaviors.StatusLine : reader.GetString(first + 1),
+            Outcome = reader.IsDBNull(first + 2) ? JobRunOutcomes.Pending : reader.GetString(first + 2),
+            Status = reader.IsDBNull(first + 3) ? null : reader.GetString(first + 3),
+            CheckedAt = !reader.IsDBNull(first + 4)
+                        && DateTimeOffset.TryParse(reader.GetString(first + 4), System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.RoundtripKind, out var checkedAt)
+                ? checkedAt
+                : null,
+        };
+    }
 
     /// <summary>
     /// How much of a user message's text the outline reads: enough to tell how it starts, and for the
@@ -157,6 +223,92 @@ internal sealed partial class ChatStore
             : ReadMessages(connection,
                 "SELECT seq, body FROM messages WHERE chat_key = $chat ORDER BY seq LIMIT $count OFFSET $start;",
                 chatKey, ("$count", count), ("$start", Math.Max(0, startIndex))), new List<ChatMessage>());
+    }
+
+    /// <summary>
+    /// Up to <paramref name="max"/> exchange starts before the stored position <paramref name="end"/>, newest
+    /// first: each user message's absolute position (as <see cref="ReadByIndexNow"/> counts them), id, job run
+    /// and sequence. The read walks the indexes back from <paramref name="end"/> and stops at the last start
+    /// it returns, so the history before it is never touched, and only the returned user rows are read for
+    /// their job runs. <paramref name="endSeq"/>, the sequence at <paramref name="end"/> from an earlier
+    /// batch, continues from there; without it (0) the position is found as <see cref="ReadByIndexNow"/>
+    /// finds a page. Synchronous, like <see cref="ReadByIndexNow"/>.
+    /// </summary>
+    public ExchangeStartBatch ReadExchangeStartsBeforeNow(Guid chatId, int end, long endSeq, int max)
+    {
+        PrepareReadAsync(chatId).GetAwaiter().GetResult();
+        return ReadNow(chatId, (connection, chatKey) =>
+        {
+            if (end <= 0 || max <= 0)
+                return new ExchangeStartBatch([], 0);
+
+            using var transaction = connection.BeginTransaction(deferred: true);
+            var before = endSeq;
+            if (before <= 0)
+            {
+                using var anchor = CreateCommand(connection, transaction, """
+                    SELECT seq FROM messages INDEXED BY messages_by_seq
+                    WHERE chat_key = $chat ORDER BY seq LIMIT 1 OFFSET $offset;
+                    """);
+                anchor.Parameters.AddWithValue("$chat", chatKey);
+                anchor.Parameters.AddWithValue("$offset", end - 1);
+                if (anchor.ExecuteScalar() is not long last)
+                    return new ExchangeStartBatch([], 0);
+                before = last + 1;
+            }
+
+            // The user rows, newest first, from the outline index, read for their job runs.
+            var users = new List<(long Seq, Guid Id, JobRunRecord? Run)>();
+            using (var command = CreateCommand(connection, transaction, """
+                       SELECT seq, id,
+                           json_extract(body, '$.jobRun.jobId'),
+                           json_extract(body, '$.jobRun.delivery'),
+                           json_extract(body, '$.jobRun.outcome'),
+                           json_extract(body, '$.jobRun.status'),
+                           json_extract(body, '$.jobRun.checkedAt')
+                       FROM messages INDEXED BY messages_outline
+                       WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'user'
+                           AND seq < $before
+                       ORDER BY seq DESC LIMIT $max;
+                       """))
+            {
+                command.Parameters.AddWithValue("$chat", chatKey);
+                command.Parameters.AddWithValue("$before", before);
+                command.Parameters.AddWithValue("$max", max);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                    users.Add((reader.GetInt64(0), ReadGuid(reader, 1), ReadOutlineJobRun(reader, 2)));
+            }
+
+            var starts = new List<ExchangeStart>(users.Count);
+            if (users.Count == 0)
+                return new ExchangeStartBatch(starts, 0);
+
+            // Their positions, counted back from end over every row down to the oldest of them.
+            var rows = 0;
+            using (var command = CreateCommand(connection, transaction, """
+                       SELECT seq FROM messages INDEXED BY messages_by_seq
+                       WHERE chat_key = $chat AND seq < $before AND seq >= $oldest
+                       ORDER BY seq DESC;
+                       """))
+            {
+                command.Parameters.AddWithValue("$chat", chatKey);
+                command.Parameters.AddWithValue("$before", before);
+                command.Parameters.AddWithValue("$oldest", users[^1].Seq);
+                using var reader = command.ExecuteReader();
+                var next = 0;
+                while (next < users.Count && reader.Read())
+                {
+                    var position = end - 1 - rows++;
+                    if (reader.GetInt64(0) == users[next].Seq)
+                    {
+                        var user = users[next++];
+                        starts.Add(new ExchangeStart(position, user.Id, user.Run, user.Seq));
+                    }
+                }
+            }
+            return new ExchangeStartBatch(starts, rows);
+        }, new ExchangeStartBatch([], 0));
     }
 
     /// <summary>

@@ -36,7 +36,10 @@ public static class ChatReferenceFormatter
 
         foreach (var chat in chats)
         {
-            builder.Append("\n=== Chat: ").Append(Quote(chat.Reference.Title)).Append(" ===\n");
+            builder.Append("\n=== Chat: ").Append(Quote(chat.Reference.Title));
+            if (chat.Reference.InlineText is { } marker)
+                builder.Append(" (referenced as ").Append(marker).Append(')');
+            builder.Append(" ===\n");
             if (!string.IsNullOrWhiteSpace(chat.Transcript))
                 builder.Append(chat.Transcript.Trim()).Append('\n');
             else if (!chat.Exists)

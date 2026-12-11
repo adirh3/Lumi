@@ -563,6 +563,33 @@ internal sealed class RemoteCommandRouter
             : Fail(result.Error ?? Loc.Remote_MessageStartFailed, chat.Id);
     }
 
+    private bool TryResolveChatReferences(
+        RemoteChatReference[]? requested, Guid? targetChatId, string message, out List<ChatReference>? references)
+    {
+        references = null;
+        if (requested is not { Length: > 0 })
+            return true;
+
+        var ids = new HashSet<Guid>();
+        var markers = new HashSet<string>(StringComparer.Ordinal);
+        var resolved = new List<ChatReference>(requested.Length);
+        foreach (var reference in requested)
+        {
+            if (reference?.InlineText is not { Length: > 3 } marker
+                || !marker.StartsWith("#[", StringComparison.Ordinal) || marker[^1] != ']'
+                || !message.Contains(marker, StringComparison.Ordinal)
+                || !markers.Add(marker) || !ids.Add(reference.ChatId)
+                || reference.ChatId == targetChatId
+                || _dataStore.Data.Chats.Find(chat => chat.Id == reference.ChatId) is not { } chat)
+                return false;
+
+            resolved.Add(new ChatReference { ChatId = chat.Id, Title = chat.Title, InlineText = marker });
+        }
+
+        references = resolved;
+        return true;
+    }
+
     private async Task<RemoteCommandResult> SendMessageAsync(
         RemoteCommand command,
         CancellationToken cancellationToken,
@@ -602,6 +629,9 @@ internal sealed class RemoteCommandRouter
         if (queue && chat is not null && command.RequestId is { Length: > 0 } queueRequestId
             && HoldsQueuedRequest(chat, queueRequestId))
             return Success(Loc.Remote_MessageAlreadyAccepted, chat.Id);
+
+        if (!TryResolveChatReferences(command.ChatReferences, chat?.Id, message, out var chatReferences))
+            return Fail(Loc.Get("Remote_ArgumentInvalid", "chatReferences"), chat?.Id);
 
         var createdChat = false;
         if (chat is null)
@@ -659,7 +689,8 @@ internal sealed class RemoteCommandRouter
                         command.AuthenticatedDeviceId,
                         command.RequestId,
                         cancellationToken,
-                        runOptions)
+                        runOptions,
+                        chatReferences)
                     .ConfigureAwait(true);
                 return stopAndSendAccepted
                     ? Success(Loc.Remote_TurnStoppedMessageQueued, chat.Id)
@@ -677,7 +708,7 @@ internal sealed class RemoteCommandRouter
                 // Real steering injects into the live Copilot turn. Route through the surface that
                 // owns that runtime; a detached chat must never steer the main window's surface.
                 var accepted = await owner
-                    .SteerExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId)
+                    .SteerExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId, chatReferences)
                     .ConfigureAwait(true);
                 return accepted
                     ? Success(Loc.Remote_MessageSteered, chat.Id)
@@ -743,7 +774,7 @@ internal sealed class RemoteCommandRouter
                     && owner.GetResearchUnavailableReasonForChat(chat) is { } queueResearchReason)
                     return Fail(queueResearchReason, chat.Id);
 
-                return owner.QueueExternalMessage(chat, message, "Lumi Mobile", command.RequestId, runOptions)
+                return owner.QueueExternalMessage(chat, message, "Lumi Mobile", command.RequestId, runOptions, chatReferences)
                     ? Success(Loc.Steer_Queued, chat.Id)
                     : Fail(Loc.Remote_MessageStartFailed, chat.Id);
             }
@@ -827,7 +858,8 @@ internal sealed class RemoteCommandRouter
                         command.AuthenticatedDeviceId,
                         command.RequestId,
                         interactionReceipt,
-                        runOptions)
+                        runOptions,
+                        chatReferences)
                     .ConfigureAwait(true)
                 : await StartInjectedMessageAsync().ConfigureAwait(true);
 
@@ -933,9 +965,14 @@ internal sealed class RemoteCommandRouter
             return Success(Loc.Remote_ChatAlreadyStopped, chat.Id);
 
         var error = await owner.TryStopGenerationAsync().ConfigureAwait(true);
-        return error is null
-            ? Success(Loc.Remote_GenerationStopped, chat.Id)
-            : Fail(error, chat.Id);
+        if (error is not null)
+            return Fail(error, chat.Id);
+
+        var result = Success(Loc.Remote_GenerationStopped, chat.Id);
+        // The reply stopped, but a command Copilot can't stop still runs: the phone shows why.
+        if (owner.KeepsDetachedCommands(chat.Id))
+            result.Error = Loc.Chat_BackgroundCommandsKept;
+        return result;
     }
 
     private async Task<RemoteCommandResult> SendSteeredNowAsync(RemoteCommand command)

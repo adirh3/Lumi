@@ -71,6 +71,10 @@ public static partial class MessageReplyFormatter
     public static string BuildPreview(MessageReply? reply)
         => reply is null ? "" : BuildPreview(reply.Quote, reply.IsSelection, PreviewLength);
 
+    /// <summary>One line of selected text, at most <paramref name="maxLength"/> characters.</summary>
+    public static string BuildSelectionPreview(string? text, int maxLength)
+        => string.IsNullOrWhiteSpace(text) ? "" : BuildPreview(text, isSelection: true, maxLength);
+
     /// <summary>
     /// Frames <paramref name="prompt"/> as a reply for the model: a short lead-in saying what is being
     /// replied to, the quote as a Markdown block quote, then the user's own words.
