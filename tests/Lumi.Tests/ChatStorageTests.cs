@@ -2400,6 +2400,123 @@ public sealed class ChatStorageTests : IDisposable
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task ReadRetainedUserPrompts_DuringSyntheticTailRoll_ReturnsConsistentSnapshotWithoutThrowing()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var chat = CreateChat(dataStore, exchanges: 4, toolsPerExchange: 1);
+            await dataStore.SaveChatAsync(chat);
+            CloseStores();
+
+            var reopened = OpenDataStore(out var store);
+            var stored = Assert.Single(reopened.Data.Chats);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            await vm.LoadChatAsync(stored);
+
+            // Append two more persisted exchanges to the live tail so the live tail holds
+            // exchanges 3, 4, and 5 while stored history holds exchanges 0, 1, and 2.
+            var exchange4User = new ChatMessage { Role = "user", Content = "question 4" };
+            var exchange4Reply = new ChatMessage { Role = "assistant", Content = "answer 4" };
+            var exchange5User = new ChatMessage { Role = "user", Content = "question 5" };
+            var exchange5Reply = new ChatMessage { Role = "assistant", Content = "answer 5" };
+            stored.Messages.AddRange([exchange4User, exchange4Reply, exchange5User, exchange5Reply]);
+            await reopened.SaveChatAsync(stored);
+
+            var preRollIndex = stored.Messages.FindIndex(m => m.Id == exchange5User.Id);
+            var rollCount = stored.Messages.FindIndex(m => m.Id == exchange5User.Id);
+            Assert.True(rollCount > 0);
+            Assert.True(preRollIndex >= stored.Messages.Count - rollCount);
+
+            // Pause the SQLite read behind a writer gate so we can trigger a synthetic tail roll
+            // while ReadRetainedUserPromptsAsync is awaiting SQLite.
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = store.Writer.Enqueue(stored.Id, (_, _) => release.Task.Wait());
+            var readMethod = typeof(ChatViewModel).GetMethod(
+                "ReadRetainedUserPromptsAsync",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            List<string?>? prompts;
+            try
+            {
+                var readTask = (Task<List<string?>?>)readMethod.Invoke(vm, [stored, exchange5User, CancellationToken.None])!;
+                Assert.False(readTask.IsCompleted);
+
+                // Roll exchanges 3 and 4 into storage while the SQLite read is still pending,
+                // shrinking stored.Messages so preRollIndex is now out of range of stored.Messages.
+                Assert.True(reopened.TryRollTail(stored, rollCount));
+                Assert.True(preRollIndex >= stored.Messages.Count);
+
+                release.SetResult();
+                prompts = await readTask.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally
+            {
+                release.TrySetResult();
+                await held;
+            }
+
+            Assert.NotNull(prompts);
+            Assert.Equal(
+                ["question 0", "question 1", "question 2", "question 3", "question 4"],
+                prompts!);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingLiveTailMessage_WhenSyntheticTailRollMovesEditedMessageOutDuringPreflight_PreservesEditAndHistory()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var chat = CreateChat(dataStore, exchanges: 4, toolsPerExchange: 1);
+            await dataStore.SaveChatAsync(chat);
+            CloseStores();
+
+            var reopened = OpenDataStore(out var store);
+            var stored = Assert.Single(reopened.Data.Chats);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            await vm.LoadChatAsync(stored);
+
+            // Add another persisted exchange so the live tail holds exchange 3 (edited) and exchange 4.
+            var editedTarget = stored.Messages.First(static m => m.Role == "user");
+            var exchange4User = new ChatMessage { Role = "user", Content = "question 4" };
+            var exchange4Reply = new ChatMessage { Role = "assistant", Content = "answer 4" };
+            stored.Messages.AddRange([exchange4User, exchange4Reply]);
+            await reopened.SaveChatAsync(stored);
+
+            typeof(ChatViewModel).GetMethod("BeginComposerEdit", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(vm, [editedTarget]);
+            Assert.True(vm.IsEditingMessage);
+            vm.PromptText = "question 3, edited";
+
+            // Simulate a synthetic tail roll moving exchange 3 (the edited message) into stored history
+            // right before the cut check runs while the edit reservation is held.
+            var rollCount = stored.Messages.FindIndex(m => m.Id == exchange4User.Id);
+            Assert.True(rollCount > 0);
+            Assert.True(reopened.TryRollTail(stored, rollCount));
+
+            // Sending the edit whose live-tail index is now gone must not throw or corrupt history,
+            // and must preserve the edit in the composer.
+            var editedCopy = editedTarget.Clone();
+            editedCopy.StorageSeq = 0; // Simulates an un-reloaded live-tail reference whose index disappeared.
+            editedCopy.Content = "question 3, edited";
+            vm.PromptText = string.Empty;
+            typeof(ChatViewModel).GetField("_editingUserMessage", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, null);
+            vm.IsEditingMessage = false;
+
+            await vm.ResendFromMessageAsync(editedCopy, wasEdited: true);
+
+            Assert.Equal(5, reopened.CountUserMessages(stored));
+            Assert.Equal("question 3", (await store.ReadAllAsync(stored.Id)).Single(m => m.Id == editedTarget.Id).Content);
+            Assert.True(vm.IsEditingMessage || vm.PromptText == "question 3, edited");
+            Assert.Equal("question 3, edited", vm.PromptText);
+        }, CancellationToken.None);
+    }
+
     // A stored four-exchange chat, reopened with "question 1" (in its history) being edited in the
     // composer, which held the given draft before the edit began.
     private async Task<(DataStore DataStore, ChatStore Store, Chat Chat, ChatViewModel Vm, ChatMessage Older)> OpenToEditOlderQuestionAsync(string draft = "")

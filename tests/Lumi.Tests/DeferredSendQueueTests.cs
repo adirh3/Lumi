@@ -2725,7 +2725,7 @@ public sealed partial class DeferredSendQueueTests
             try
             {
                 await rpc.EventsRequests.WaitAsync(timeout.Token); // The resend is reading history for rewind.
-                Assert.Equal("Say hello twice.", Assert.Single(host.Chat.Messages).Content);
+                Assert.Equal("Say hello.", Assert.Single(host.Chat.Messages).Content);
                 Assert.True(host.ViewModel.IsPreparingEditedResend);
                 Assert.False(host.ViewModel.IsComposerBusy);
                 Assert.Null(host.ViewModel.TryReserveExternalSend(host.Chat.Id));
@@ -2753,6 +2753,7 @@ public sealed partial class DeferredSendQueueTests
             }
             await sending.WaitAsync(timeout.Token);
 
+            Assert.Equal("Say hello twice.", Assert.Single(host.Chat.Messages).Content);
             Assert.False(host.ViewModel.IsPreparingEditedResend);
             Assert.True(host.ViewModel.IsComposerBusy);
             Assert.Equal("Say hello twice.", Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
@@ -2870,6 +2871,508 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(RewindFilesStatus.Unavailable, result.Files!.Status);
             Assert.Empty(result.Files.Restored);
         });
+    }
+
+    [Fact]
+    public async Task WaitUntilReady_WaitsForSessionIdleWhenListRewindPointsIsBusy_AndRewindsOnce()
+    {
+        using var rpc = new AbortRpc { BusyListRewindPointsResponsesRemaining = 1 };
+        var waitTask = SessionRewind.WaitUntilReadyAsync(
+            rpc.Session,
+            timeout: TimeSpan.FromSeconds(5),
+            pollInterval: TimeSpan.FromSeconds(5),
+            CancellationToken.None);
+
+        await rpc.ListRewindPointsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(waitTask.IsCompleted);
+        Assert.Empty(rpc.RewindModes);
+
+        rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+
+        Assert.Equal(SessionRewindReadiness.Ready, await waitTask.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, rpc.ListRewindPointsCount);
+        Assert.Empty(rpc.RewindModes);
+    }
+
+    [Fact]
+    public async Task WaitUntilReady_DistinguishesLostConnectionAndUnsupportedRpc_NeitherIsReady()
+    {
+        using (var disconnectedRpc = new AbortRpc())
+        {
+            disconnectedRpc.Disconnect();
+            var lost = await SessionRewind.WaitUntilReadyAsync(
+                disconnectedRpc.Session,
+                timeout: TimeSpan.FromSeconds(5),
+                pollInterval: TimeSpan.FromMilliseconds(20),
+                CancellationToken.None);
+            Assert.Equal(SessionRewindReadiness.Failed, lost);
+        }
+
+        using (var unsupportedRpc = new AbortRpc { RejectListRewindPointsAsUnsupported = true })
+        {
+            var unsupported = await SessionRewind.WaitUntilReadyAsync(
+                unsupportedRpc.Session,
+                timeout: TimeSpan.FromSeconds(5),
+                pollInterval: TimeSpan.FromMilliseconds(20),
+                CancellationToken.None);
+            Assert.Equal(SessionRewindReadiness.Unsupported, unsupported);
+        }
+    }
+
+    [Fact]
+    public async Task EditingMessage_WhenReadinessProbeFailsOnLostRpcConnection_LeavesHistoryUntouchedAndKeepsEdit()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var second = new ChatMessage { Role = "user", Content = "Second question" };
+            host.Chat.Messages.AddRange([first, reply, second]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(second));
+            host.AttachSession(rpc);
+
+            host.BeginEdit(second);
+            host.ViewModel.PromptText = "Second question edited";
+            rpc.Disconnect();
+
+            await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+            Assert.Equal(Loc.Status_ConnectionLost, host.ViewModel.StatusText);
+            Assert.True(host.ViewModel.IsEditingMessage);
+            Assert.Equal("Second question edited", host.ViewModel.PromptText);
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+            Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Equal(0, rpc.DestroyCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingMessage_WhenUserSwitchesChatsDuringReadinessWait_PreservesUnsentEditInOriginatingChat()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var readinessGate = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc { ListRewindPointsReply = readinessGate };
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var second = new ChatMessage { Role = "user", Content = "Second question" };
+            host.Chat.Messages.AddRange([first, reply, second]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(second));
+            host.AttachSession(rpc);
+
+            var otherChat = new Chat { Title = "Other chat" };
+            host.DataStore.Data.Chats.Add(otherChat);
+
+            host.BeginEdit(second);
+            host.ViewModel.PromptText = "Second question edited";
+
+            var sending = host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            await rpc.ListRewindPointsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Navigate away while the readiness check is still pending.
+            await host.ViewModel.LoadChatAsync(otherChat);
+            Assert.Same(otherChat, host.ViewModel.CurrentChat);
+            Assert.Equal(string.Empty, host.ViewModel.PromptText);
+
+            // Finish the readiness check after the user is already in the other chat.
+            readinessGate.SetResult(new
+            {
+                fileChangeTrackingEnabled = true,
+                points = Array.Empty<object>(),
+                unavailableReason = (string?)null
+            });
+            await sending.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Originating chat's history and live session were never touched, and other chat's composer is untouched.
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Equal(0, rpc.DestroyCount);
+            Assert.Equal(string.Empty, host.ViewModel.PromptText);
+            Assert.False(host.ViewModel.IsEditingMessage);
+
+            // Returning to the originating chat restores the unsent edit in the composer.
+            await host.ViewModel.LoadChatAsync(host.Chat);
+            Assert.Same(host.Chat, host.ViewModel.CurrentChat);
+            Assert.True(host.ViewModel.IsEditingMessage);
+            Assert.Equal("Second question edited", host.ViewModel.PromptText);
+
+            // Cancelling the restored edit returns clean state without mutating history.
+            await host.ViewModel.CancelComposerEditCommand.ExecuteAsync(null);
+            Assert.False(host.ViewModel.IsEditingMessage);
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingMessage_WhenSessionStaysBusyPastReadinessTimeout_LeavesHistoryUntouchedAndKeepsEdit()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc { BusyListRewindPointsResponsesRemaining = 100 };
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var second = new ChatMessage { Role = "user", Content = "Second question" };
+            host.Chat.Messages.AddRange([first, reply, second]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(second));
+            host.AttachSession(rpc);
+            host.ViewModel.EditRewindReadinessTimeout = TimeSpan.FromMilliseconds(40);
+
+            host.BeginEdit(second);
+            host.ViewModel.PromptText = "Second question edited";
+            await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+            Assert.Equal(Loc.Get("Chat_EditSessionBusy"), host.ViewModel.StatusText);
+            Assert.True(host.ViewModel.IsEditingMessage);
+            Assert.Equal("Second question edited", host.ViewModel.PromptText);
+            // Local history and server history are completely untouched.
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+            Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Equal(0, rpc.DestroyCount);
+
+            // Cancelling the returned edit still restores clean state without mutating history.
+            await host.ViewModel.CancelComposerEditCommand.ExecuteAsync(null);
+            Assert.False(host.ViewModel.IsEditingMessage);
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingMessage_WhenEventReadFailsAfterReadiness_LeavesHistoryUntouchedAndPreservesEdit()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc { EventsReply = eventsReply };
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var second = new ChatMessage { Role = "user", Content = "Second question" };
+            host.Chat.Messages.AddRange([first, reply, second]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(second));
+            host.AttachSession(rpc);
+
+            host.BeginEdit(second);
+            await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(5)); // Edit bar's file preview read.
+            host.ViewModel.PromptText = "Second question edited";
+
+            var sending = host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            await rpc.ListRewindPointsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(5)); // Pre-cut event read for rewind target.
+
+            // Readiness succeeded, then the event read fails (e.g. RPC error or dropped connection).
+            eventsReply.SetException(new InvalidOperationException("RPC stream lost during event read"));
+            await sending.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(1, rpc.ListRewindPointsCount);
+            Assert.Equal(Loc.Status_ConnectionLost, host.ViewModel.StatusText);
+            Assert.True(host.ViewModel.IsEditingMessage);
+            Assert.Equal("Second question edited", host.ViewModel.PromptText);
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+            Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Equal(0, rpc.DestroyCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingMessage_WhenEventReadIsCanceledAfterReadiness_LeavesHistoryUntouchedAndPreservesEdit()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc { EventsReply = eventsReply };
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var second = new ChatMessage { Role = "user", Content = "Second question" };
+            host.Chat.Messages.AddRange([first, reply, second]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(second));
+            host.AttachSession(rpc);
+
+            // Case 1: RPC-side cancellation while sending a desktop edit (caller token not canceled).
+            host.BeginEdit(second);
+            await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(5));
+            host.ViewModel.PromptText = "Second question edited";
+
+            var sending = host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            await rpc.ListRewindPointsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(5));
+
+            eventsReply.SetCanceled();
+            await sending.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(Loc.Status_ConnectionLost, host.ViewModel.StatusText);
+            Assert.True(host.ViewModel.IsEditingMessage);
+            Assert.Equal("Second question edited", host.ViewModel.PromptText);
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Equal(0, rpc.DestroyCount);
+
+            // Case 2: Caller cancellation token canceled while pre-cut event read is pending (remote edit).
+            await host.ViewModel.CancelComposerEditCommand.ExecuteAsync(null);
+            var blockedReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var rpc2 = new AbortRpc { EventsReply = blockedReply };
+            host.AttachSession(rpc2);
+            using var cts = new CancellationTokenSource();
+
+            var remoteEditTask = host.ViewModel.StartExternalMessageEditAsync(
+                host.Chat, second.Id, "Second question canceled edit", "phone", "cancel-req", cts.Token);
+            await rpc2.ListRewindPointsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await rpc2.EventsRequests.WaitAsync(TimeSpan.FromSeconds(5));
+
+            cts.Cancel();
+            var remoteResult = await remoteEditTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.False(remoteResult.Accepted);
+            Assert.Equal(3, host.Chat.Messages.Count);
+            Assert.Equal("Second question", second.Content);
+            Assert.Empty(rpc2.RewindModes);
+            Assert.Equal(0, rpc2.SendCount);
+            Assert.Equal(0, rpc2.DestroyCount);
+            blockedReply.TrySetCanceled();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingMessage_WhenLiveTailRollsOutEditedMessageDuringPreflight_PreservesEditWithoutCutting()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc { EventsReply = eventsReply };
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var second = new ChatMessage { Role = "user", Content = "Second question" };
+            host.Chat.Messages.AddRange([first, reply, second]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(second));
+            host.AttachSession(rpc);
+
+            host.BeginEdit(first);
+            await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(5));
+            host.ViewModel.PromptText = "First question edited";
+
+            var sending = host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            await rpc.ListRewindPointsReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Simulate a tail roll removing the earlier live-tail exchange while preflight awaits.
+            host.Chat.Messages.RemoveRange(0, 2);
+            eventsReply.SetResult(new
+            {
+                events = new object[]
+                {
+                    new { id = Guid.NewGuid().ToString(), type = "user.message", timestamp = DateTimeOffset.UtcNow, data = new { content = "First question" } },
+                    new { id = Guid.NewGuid().ToString(), type = "assistant.message", timestamp = DateTimeOffset.UtcNow, data = new { messageId = "a0", content = "First answer" } },
+                    new { id = Guid.NewGuid().ToString(), type = "user.message", timestamp = DateTimeOffset.UtcNow, data = new { content = "Second question" } }
+                }
+            });
+            await sending.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Remaining tail untouched, nothing sent or rewound, and desktop edit is preserved.
+            Assert.Same(second, Assert.Single(host.Chat.Messages));
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Equal(0, rpc.DestroyCount);
+            Assert.True(host.ViewModel.IsEditingMessage);
+            Assert.Equal("First question edited", host.ViewModel.PromptText);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingMessage_WhenResendHitsSessionNotFoundAfterSwitchingChats_DoesNotInvalidateOrSendToSecondChat()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+
+            var firstSendGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var eventsReplyA = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            eventsReplyA.SetResult(new
+            {
+                events = new object[]
+                {
+                    new
+                    {
+                        id = Guid.NewGuid().ToString(),
+                        type = "user.message",
+                        timestamp = DateTimeOffset.UtcNow,
+                        data = new { content = "Chat A original" }
+                    }
+                }
+            });
+
+            using var host = DeferredSendHost.Create();
+            var originalA = new ChatMessage { Role = "user", Content = "Chat A original" };
+            host.Chat.Messages.Add(originalA);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(originalA));
+
+            using var rpcA = new AbortRpc { EventsReply = eventsReplyA, FirstSendReply = firstSendGate.Task };
+            host.AttachSession(rpcA);
+            var sessionProviderSignatures = (Dictionary<Guid, string?>)typeof(ChatViewModel)
+                .GetField("_sessionProviderSignatures", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            sessionProviderSignatures[host.Chat.Id] = ByokConfigHelper.BuildProviderSignature(null);
+
+            // Prepare a second chat (Chat B) with its own live cached session and an active request.
+            var chatB = new Chat { Title = "Chat B" };
+            host.DataStore.Data.Chats.Add(chatB);
+            using var rpcB = new AbortRpc();
+            chatB.CopilotSessionId = rpcB.Session.SessionId;
+            var sessionCache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
+                .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            sessionCache[chatB.Id] = rpcB.Session;
+            sessionProviderSignatures[chatB.Id] = ByokConfigHelper.BuildProviderSignature(null);
+
+            using var chatBCts = new CancellationTokenSource();
+            var ctsSources = (Dictionary<Guid, CancellationTokenSource>)typeof(ChatViewModel)
+                .GetField("_ctsSources", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            ctsSources[chatB.Id] = chatBCts;
+
+            var runtimeStates = (Dictionary<Guid, ChatRuntimeState>)typeof(ChatViewModel)
+                .GetField("_runtimeStates", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            var runtimeB = new ChatRuntimeState
+            {
+                Chat = chatB,
+                IsBusy = true,
+                TurnInProgress = true,
+                StatusText = "Chat B working"
+            };
+            runtimeStates[chatB.Id] = runtimeB;
+
+            // Start editing and resending Chat A; wait until SendPauseAwareAsync reaches rpcA.Send.
+            host.BeginEdit(originalA);
+            host.ViewModel.PromptText = "Chat A edited";
+            var resendTask = host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            await rpcA.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Switch to Chat B while Chat A's resend is in flight.
+            await host.ViewModel.LoadChatAsync(chatB);
+            Assert.Same(chatB, host.ViewModel.CurrentChat);
+            Assert.Same(rpcB.Session, sessionCache[chatB.Id]);
+            Assert.True(host.ViewModel.IsBusy);
+            Assert.Equal("Chat B working", host.ViewModel.StatusText);
+
+            // Point Chat A at a stale BYOK model so Chat A's recovery terminates locally and
+            // deterministically without hitting a remote endpoint, while Chat B remains valid.
+            host.Chat.LastModelUsed = "byok:deleted-model";
+            firstSendGate.SetException(new LocalRpcException("Session not found"));
+            await resendTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Chat B's session, active request, transcript, and displayed status must be completely untouched.
+            var activeSession = (CopilotSession?)typeof(ChatViewModel)
+                .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel);
+            Assert.Same(chatB, host.ViewModel.CurrentChat);
+            Assert.True(sessionCache.TryGetValue(chatB.Id, out var cachedB));
+            Assert.Same(rpcB.Session, cachedB);
+            Assert.Same(rpcB.Session, activeSession);
+            Assert.Equal(0, rpcB.DestroyCount);
+            Assert.Equal(0, rpcB.SendCount);
+            Assert.Same(chatBCts, ctsSources[chatB.Id]);
+            Assert.False(chatBCts.IsCancellationRequested);
+            Assert.True(host.ViewModel.IsBusy);
+            Assert.Equal("Chat B working", host.ViewModel.StatusText);
+            Assert.Empty(chatB.Messages);
+
+            // Recovery and error handling stayed bound to Chat A.
+            Assert.False(sessionCache.ContainsKey(host.Chat.Id));
+            Assert.Contains(host.Chat.Messages, message => message.Role == "error");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditingUnrecordedLastTurn_SendsInSameSessionWithoutRewindingOrRecreating()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            // Server recorded Turn 0 ("First question") and never recorded Turn 1 ("Stopped before send").
+            var turn0EventId = Guid.NewGuid().ToString();
+            var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            eventsReply.SetResult(new
+            {
+                events = new object[]
+                {
+                    new
+                    {
+                        id = turn0EventId,
+                        type = "user.message",
+                        timestamp = DateTimeOffset.UtcNow,
+                        data = new { content = "First question" }
+                    },
+                    new
+                    {
+                        id = Guid.NewGuid().ToString(),
+                        type = "assistant.message",
+                        timestamp = DateTimeOffset.UtcNow,
+                        data = new { messageId = "a0", content = "First answer" }
+                    }
+                }
+            });
+            using var rpc = new AbortRpc { EventsReply = eventsReply };
+
+            var first = new ChatMessage { Role = "user", Content = "First question" };
+            var reply = new ChatMessage { Role = "assistant", Content = "First answer" };
+            var unrecorded = new ChatMessage { Role = "user", Content = "Stopped before send" };
+            host.Chat.Messages.AddRange([first, reply, unrecorded]);
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(first));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(reply));
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(unrecorded));
+            host.AttachSession(rpc);
+            var originalSessionId = rpc.Session.SessionId;
+
+            host.BeginEdit(unrecorded);
+            host.ViewModel.PromptText = "Edited version of stopped turn";
+            await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+            // Same session kept, no rewind or destroy called, edited turn sent directly.
+            Assert.Equal(originalSessionId, host.Chat.CopilotSessionId);
+            Assert.Equal(0, rpc.DestroyCount);
+            Assert.Empty(rpc.RewindModes);
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Equal("Edited version of stopped turn", host.Chat.Messages[^1].Content);
+        }, CancellationToken.None);
     }
 
     /// <summary>Adds one of the person's own accounts with a model: its token, and the signature of a session on it.</summary>
@@ -5436,6 +5939,38 @@ public sealed partial class DeferredSendQueueTests
 
         /// <summary>The mode of every history rewind asked of the session, in order.</summary>
         public List<string> RewindModes { get; } = [];
+        public int ListRewindPointsCount { get; private set; }
+        public int BusyListRewindPointsResponsesRemaining { get; set; }
+        public bool RejectListRewindPointsAsUnsupported { get; set; }
+        public TaskCompletionSource<object>? ListRewindPointsReply { get; set; }
+        public TaskCompletionSource ListRewindPointsReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        [JsonRpcMethod("session.history.listRewindPoints", UseSingleObjectParameterDeserialization = true)]
+        public async Task<object> ListRewindPoints(object request)
+        {
+            ListRewindPointsCount++;
+            ListRewindPointsReceived.TrySetResult();
+            if (RejectListRewindPointsAsUnsupported)
+                throw new LocalRpcException("Method not found: session.history.listRewindPoints") { ErrorCode = -32601 };
+            if (ListRewindPointsReply is not null)
+                return await ListRewindPointsReply.Task;
+            if (BusyListRewindPointsResponsesRemaining > 0)
+            {
+                BusyListRewindPointsResponsesRemaining--;
+                return new
+                {
+                    fileChangeTrackingEnabled = true,
+                    points = Array.Empty<object>(),
+                    unavailableReason = "session-busy"
+                };
+            }
+            return new
+            {
+                fileChangeTrackingEnabled = true,
+                points = Array.Empty<object>(),
+                unavailableReason = (string?)null
+            };
+        }
 
         [JsonRpcMethod("session.history.rewind", UseSingleObjectParameterDeserialization = true)]
         public object Rewind(Dictionary<string, object> request)

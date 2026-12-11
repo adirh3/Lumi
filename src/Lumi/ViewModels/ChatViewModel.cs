@@ -991,6 +991,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private Guid? _suggestionDisplayChatId;
     /// <summary>Maps chat ID → unsent composer draft text. Guid.Empty is used for the "new chat" state.</summary>
     private readonly Dictionary<Guid, string> _chatDrafts = new();
+
+    /// <summary>
+    /// Unsent desktop edit preserved for a chat when the user navigated away or session readiness
+    /// could not be confirmed before cutting history, restored when the user returns to that chat.
+    /// </summary>
+    private sealed record PendingUnsentEdit(
+        ChatMessage Edited,
+        ComposerEditSnapshot? PreEditSnapshot,
+        string? OriginalModelPrompt,
+        string? StatusText);
+
+    private readonly Dictionary<Guid, PendingUnsentEdit> _pendingUnsentEdits = new();
     /// <summary>
     /// Maps chat ID → sends made while the chat was busy with no steerable turn. Each is shown in the
     /// transcript immediately with a "Queued…" pill, kept in FIFO order, and delivered once the chat
@@ -1027,6 +1039,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private ComposerEditSnapshot? _preEditComposerSnapshot;
     private ChatMessage? _editingUserMessage;
+    private string? _editingOriginalModelPrompt;
 
     /// <summary>Gets or lazily creates a per-chat BrowserService instance. Browser tool callbacks run
     /// off the UI thread while chat-switch/cleanup code touches this map on the UI thread, so the
@@ -2452,7 +2465,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         bool allowCreateFallback = true,
         bool holdForConnectorSignIn = false,
         bool preserveMcpSelection = false,
-        ChatMessage? startingMessage = null)
+        ChatMessage? startingMessage = null,
+        Action<Exception>? onResumeFailure = null)
     {
         var allSkills = _dataStore.Data.Skills;
         var activeSkills = ResolveSkillsByIds(chat.ActiveSkillIds);
@@ -2854,7 +2868,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Only a confirmed missing session can be replaced. A transient resume failure must preserve
         // the original ID and native history so a later Retry can resume it.
         if (!allowCreateFallback)
+        {
+            if (lastError is not null)
+                onResumeFailure?.Invoke(lastError);
             return false;
+        }
         if (lastError is null)
             return false;
         if (!ShouldCreateSessionFallbackAfterResumeFailure(lastError))
@@ -3067,6 +3085,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _isBulkLoadingMessages = true;
             try
             {
+                if (IsEditingMessage && CurrentChat?.Id != chat.Id)
+                    CancelComposerEditInternal(restoreComposer: true, focusComposer: false);
+
                 Messages.Clear();
                 foreach (var msg in GetDisplayMessagesForChat(chat))
                     Messages.Add(new ChatMessageViewModel(msg));
@@ -3081,7 +3102,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 if (previousChat is not null)
                 {
                     var previousRuntime = GetOrCreateRuntimeState(previousChat.Id);
-                    if (!previousRuntime.IsBusy && !previousRuntime.IsStreaming)
+                    if (!previousRuntime.IsBusy && !previousRuntime.IsStreaming && !IsExternalSendReserved(previousChat.Id))
                         QueueSaveChat(previousChat, saveIndex: false, releaseIfInactive: true);
                 }
 
@@ -3162,6 +3183,21 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 chat.LastModelUsed ?? _dataStore.Data.Settings.PreferredModel,
                 chat.LastReasoningEffortUsed ?? _dataStore.Data.Settings.ReasoningEffort,
                 chat.LastContextWindowTierUsed ?? _dataStore.Data.Settings.ContextWindowTier);
+
+            // Restore any desktop edit that was preserved when the user switched away while
+            // preflight was pending or readiness could not be established.
+            if (_pendingUnsentEdits.Remove(chat.Id, out var pendingEdit))
+            {
+                _chatDrafts.Remove(chat.Id);
+                _editingOriginalModelPrompt = pendingEdit.OriginalModelPrompt;
+                ReturnEditToComposer(pendingEdit.Edited);
+                if (ReferenceEquals(_editingUserMessage, pendingEdit.Edited))
+                    _preEditComposerSnapshot = pendingEdit.PreEditSnapshot;
+                else
+                    _editingOriginalModelPrompt = null;
+                if (pendingEdit.StatusText is not null)
+                    StatusText = pendingEdit.StatusText;
+            }
 
             // Git status can be slow in large repos/worktrees. Do not keep the chat
             // loading overlay up after the transcript is already interactive.
@@ -4433,6 +4469,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         CancelVoice();
         _preEditComposerSnapshot ??= CaptureComposerEditSnapshot();
+        var original = EnumerateShownMessages(CurrentChat).FirstOrDefault(candidate => candidate.Id == userMessage.Id) ?? userMessage;
+        _editingOriginalModelPrompt ??= ComposeModelPrompt(original.Content, original);
         _editingUserMessage = userMessage;
         _editingRunOptions = userMessage.RunOptions;
         IsEditingMessage = true;
@@ -4615,6 +4653,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         var snapshot = _preEditComposerSnapshot;
         _editingUserMessage = null;
+        _editingOriginalModelPrompt = null;
         _preEditComposerSnapshot = null;
         _editingRunOptions = ChatRunOptions.None;
         IsEditingMessage = false;
@@ -4673,7 +4712,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var prompt = PromptText?.Trim() ?? "";
         var selectedReasoningEffort = GetPersistedReasoningEffortPreference();
         var attachments = TakePendingAttachments() ?? [];
-        var edited = EditTargetFor(CurrentChat, userMessage);
+        var original = EnumerateShownMessages(CurrentChat).FirstOrDefault(m => m.Id == userMessage.Id) ?? userMessage;
+        var originalModelPrompt = _editingOriginalModelPrompt ?? ComposeModelPrompt(original.Content, original);
+        var edited = EditTargetFor(userMessage);
 
         edited.Content = prompt;
         edited.Attachments = attachments
@@ -4697,6 +4738,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var requiresSessionReconfiguration = ComposerSelectionDivergesFromSnapshot(preEditSnapshot);
 
         _editingUserMessage = null;
+        _editingOriginalModelPrompt = null;
         _preEditComposerSnapshot = null;
         _editingRunOptions = ChatRunOptions.None;
         IsEditingMessage = false;
@@ -4704,13 +4746,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         PromptText = string.Empty;
         PendingReply = null;
         _chatDrafts.Remove(CurrentChat.Id);
+        _pendingUnsentEdits.Remove(CurrentChat.Id);
 
         await ResendFromMessageAsync(
             edited,
             wasEdited: true,
             attachments,
             requiresSessionReconfiguration,
-            restoreFiles: restoreFiles);
+            restoreFiles: restoreFiles,
+            originalEditedPrompt: originalModelPrompt,
+            preEditSnapshot: preEditSnapshot);
 
         // An edit that came back unsent (ReturnEditToComposer) is still measured, and cancelled,
         // against the composer and session it started from.
@@ -4734,7 +4779,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     }
 
     private (List<Guid> SkillIds, List<string> ExternalSkillNames) ResolveSkillSelectionsFromReferences(
-        IEnumerable<SkillReference> skillReferences)
+        IEnumerable<SkillReference> skillReferences,
+        Chat? chat = null)
     {
         var skillIds = new List<Guid>();
         var externalSkillNames = new List<string>();
@@ -4759,7 +4805,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // put a stale chip in the composer and surface a misleading activation error. Only a
             // resolved snapshot can prove a name is dangling — while discovery is in flight every
             // discovered skill looks missing, so the reference is kept.
-            capabilities ??= GetCapabilities();
+            capabilities ??= chat is not null ? GetCapabilities(chat) : GetCapabilities();
             if (capabilities.FindSkill(skillRef.Name) is { } externalSkill)
             {
                 if (!externalSkill.Origin.IsLumi)
@@ -4865,10 +4911,28 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return SelectedModel;
 
         // A message of an older exchange is followed by the rest of its exchange, which is built.
-        var messages = chat.Messages.Contains(message)
-            ? chat.Messages
-            : _history.FindHydratedSegment(message.Id)?.Messages ?? chat.Messages;
-        var index = messages.IndexOf(message);
+        // Match by ID so a cloned edit target still resolves to its live-tail position.
+        var tailIndex = chat.Messages.FindIndex(candidate => candidate.Id == message.Id);
+        IReadOnlyList<ChatMessage> messages;
+        int index;
+        if (tailIndex >= 0)
+        {
+            messages = chat.Messages;
+            index = tailIndex;
+        }
+        else
+        {
+            messages = _history.FindHydratedSegment(message.Id)?.Messages ?? chat.Messages;
+            index = -1;
+            for (var i = 0; i < messages.Count; i++)
+            {
+                if (messages[i].Id == message.Id)
+                {
+                    index = i;
+                    break;
+                }
+            }
+        }
         if (index >= 0)
         {
             for (var i = index + 1; i < messages.Count; i++)
@@ -7558,6 +7622,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private static partial Regex VersionSegmentRegex();
 
     /// <summary>
+    /// How long an edit waits for a live session to finish settling after a stop before leaving
+    /// history untouched and returning the edit to the composer.
+    /// </summary>
+    internal TimeSpan EditRewindReadinessTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
     /// Removes the user message and its response, then resends.
     /// The message content may have been edited before calling this.
     /// </summary>
@@ -7573,10 +7643,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         string? remoteRequestId = null,
         Action? onAccepted = null,
         CancellationToken cancellationToken = default,
-        RewindFilesPreview? restoreFiles = null)
+        RewindFilesPreview? restoreFiles = null,
+        string? originalEditedPrompt = null,
+        ComposerEditSnapshot? preEditSnapshot = null)
     {
         if (CurrentChat is null) return;
         var targetChat = CurrentChat;
+        var isDesktopEdit = wasEdited && onAccepted is null;
         cancellationToken.ThrowIfCancellationRequested();
         if (IsPaused)
         {
@@ -7595,7 +7668,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
         if (BlockComposerResearchForModel(CurrentChat, userMessage.RunOptions, resendModel))
         {
-            if (wasEdited && onAccepted is null)
+            if (isDesktopEdit)
                 ReturnEditToComposer(userMessage);
             return;
         }
@@ -7626,16 +7699,27 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             }
         }
 
-        if (CurrentChat?.Id != targetChat.Id)
+        void PreserveEditBeforeCut(string? statusText)
+        {
+            editReservation?.Dispose();
+            if (isDesktopEdit)
+                PreserveUnsentEdit(targetChat, userMessage, preEditSnapshot, originalEditedPrompt, statusText);
+            else if (statusText is not null && IsDisplayingChat(targetChat.Id))
+                StatusText = statusText;
+        }
+
+        if (!IsDisplayingChat(targetChat.Id))
+        {
+            PreserveEditBeforeCut(statusText: null);
             return;
+        }
         cancellationToken.ThrowIfCancellationRequested();
-        var idx = CurrentChat.Messages.FindIndex(message => message.Id == userMessage.Id);
+        var idx = CurrentChat!.Messages.FindIndex(message => message.Id == userMessage.Id);
         // A message older than the live tail can be edited or sent again too; its stored history is cut.
         var editsStoredHistory = idx < 0 && IsStoredHistoryMessage(CurrentChat, userMessage);
         if (idx < 0 && !editsStoredHistory)
         {
-            if (onAccepted is not null)
-                StatusText = Loc.Get("Remote_MessageNotFound");
+            PreserveEditBeforeCut(onAccepted is not null ? Loc.Get("Remote_MessageNotFound") : null);
             return;
         }
 
@@ -7654,6 +7738,138 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             RejectCompetingSend();
             return;
         }
+
+        // Before cutting local or stored history for an edit, resolve the owning session handle,
+        // verify it is safe to rewind on that exact handle (non-mutating ListRewindPoints +
+        // SessionIdleEvent, bounded by timeout), and resolve the exact rewind target via
+        // session.GetEventsAsync. If readiness or the event read fails or is canceled, preserve
+        // the edit in the originating chat and leave local, SQLite, and server history untouched.
+        // A successful event read that returns Unresolved proceeds to the cut and uses the
+        // existing session-recreate fallback.
+        CopilotSession? checkedEditSession = null;
+        var resolvedEditSelection = EditRewindSelection.Unresolved;
+        if (wasEdited)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(targetChat.CopilotSessionId)
+                    && EditResumesSession(targetChat, resendModel, out _, out _, out _, out _))
+                {
+                    var (resolvedSession, allowFallbackWithoutSession) =
+                        await ResolveEditRewindSessionAsync(targetChat, cancellationToken);
+                    if (!IsDisplayingChat(targetChat.Id))
+                    {
+                        PreserveEditBeforeCut(
+                            resolvedSession is null && !allowFallbackWithoutSession ? Loc.Status_ConnectionLost : null);
+                        return;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (resolvedSession is null)
+                    {
+                        if (!allowFallbackWithoutSession)
+                        {
+                            PreserveEditBeforeCut(Loc.Status_ConnectionLost);
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        var readiness = await SessionRewind.WaitUntilReadyAsync(
+                            resolvedSession,
+                            EditRewindReadinessTimeout,
+                            cancellationToken);
+                        var failureStatus = readiness switch
+                        {
+                            SessionRewindReadiness.Ready => null,
+                            SessionRewindReadiness.Busy => Loc.Get("Chat_EditSessionBusy"),
+                            _ => Loc.Status_ConnectionLost
+                        };
+                        if (!IsDisplayingChat(targetChat.Id))
+                        {
+                            PreserveEditBeforeCut(failureStatus);
+                            return;
+                        }
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (readiness != SessionRewindReadiness.Ready)
+                        {
+                            PreserveEditBeforeCut(failureStatus);
+                            return;
+                        }
+
+                        checkedEditSession = resolvedSession;
+                    }
+                }
+
+                if (checkedEditSession is not null)
+                {
+                    var totalUserCountBeforeCut = _dataStore.CountUserMessages(CurrentChat);
+                    var retainedUserPrompts = await ReadRetainedUserPromptsAsync(
+                        CurrentChat, userMessage, cancellationToken);
+                    if (!IsDisplayingChat(targetChat.Id))
+                    {
+                        PreserveEditBeforeCut(statusText: null);
+                        return;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (retainedUserPrompts is null)
+                    {
+                        PreserveEditBeforeCut(Loc.Get("Chat_ResendSaveFailed"));
+                        return;
+                    }
+                    if (!(_sessionCache.TryGetValue(targetChat.Id, out var liveBeforeEvents)
+                          && ReferenceEquals(liveBeforeEvents, checkedEditSession)))
+                    {
+                        PreserveEditBeforeCut(Loc.Status_ConnectionLost);
+                        return;
+                    }
+
+                    var retainedUserCountBeforeCut = retainedUserPrompts.Count;
+                    var removedUserCountBeforeCut = Math.Max(1, totalUserCountBeforeCut - retainedUserCountBeforeCut);
+                    try
+                    {
+                        resolvedEditSelection = await FindSessionTurnSelectionAsync(
+                            checkedEditSession,
+                            retainedUserCountBeforeCut,
+                            removedUserCountBeforeCut,
+                            originalEditedPrompt,
+                            retainedUserPrompts,
+                            cancellationToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        Trace.TraceWarning("[Rewind] Could not read session events before editing: {0}", ex.Message);
+                        PreserveEditBeforeCut(Loc.Status_ConnectionLost);
+                        return;
+                    }
+
+                    if (!IsDisplayingChat(targetChat.Id))
+                    {
+                        PreserveEditBeforeCut(statusText: null);
+                        return;
+                    }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!(_sessionCache.TryGetValue(targetChat.Id, out var currentCached)
+                          && ReferenceEquals(currentCached, checkedEditSession)))
+                    {
+                        PreserveEditBeforeCut(Loc.Status_ConnectionLost);
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                PreserveEditBeforeCut(cancellationToken.IsCancellationRequested ? null : Loc.Status_ConnectionLost);
+                if (cancellationToken.IsCancellationRequested)
+                    throw;
+                return;
+            }
+        }
+
         // Regenerate and Edit come from the person in the chat, even after a job's turn.
         MarkTurnAttended(CurrentChat.Id);
 
@@ -7671,6 +7887,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // local chat-vs-message comparison would always match. When they diverge, the rewound session
         // must be resumed with updated configuration before the replacement turn is sent.
         var editRequiresSessionReconfiguration = wasEdited && requiresSessionReconfiguration;
+
+        if (!editsStoredHistory)
+        {
+            idx = CurrentChat.Messages.FindIndex(message => message.Id == userMessage.Id);
+            if (idx < 0)
+            {
+                PreserveEditBeforeCut(onAccepted is not null ? Loc.Get("Remote_MessageNotFound") : null);
+                return;
+            }
+        }
 
         ApplyMessageSelectionsToChat(CurrentChat, userMessage, selectedReasoningEffort);
 
@@ -7717,9 +7943,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // rebuild context safely if we need to recreate the backend session. Stored history
         // before the live tail is read only if a replacement session needs it replayed.
         var retainedContext = CurrentChat.Messages.ToList();
-        // The user turns kept before the edited one, stored or in the tail: the rewind truncates the
-        // session at the next one. Counted now, before the edit is added back as a new message.
-        var retainedUserCount = _dataStore.CountUserMessages(CurrentChat);
         // When the cut emptied the tail, the stored message right before it decides whether a
         // failed session must be rebuilt, as the tail's last message does otherwise.
         var recoveryContext = retainedContext.Count == 0 && lastStoredBeforeCut is not null
@@ -7792,36 +8015,46 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         onAccepted?.Invoke();
 
         // Resend
+        var resendChat = targetChat;
+        var chatId = resendChat.Id;
         if (!_copilotService.IsConnected)
         {
-            StatusText = Loc.Status_NotConnected;
+            if (CurrentChat?.Id == resendChat.Id)
+                StatusText = Loc.Status_NotConnected;
             try { await _copilotService.ConnectAsync(); }
             catch
             {
-                StatusText = Loc.Status_ConnectionFailedShort;
                 var connErrorMsg = new ChatMessage
                 {
                     Role = "error",
                     Author = Loc.Author_Lumi,
                     Content = Loc.Status_ConnectionFailedShort
                 };
-                CurrentChat.Messages.Add(connErrorMsg);
+                resendChat.Messages.Add(connErrorMsg);
                 PublishTerminalChatLifecycleEventOnce(
-                    CurrentChat,
+                    resendChat,
                     ChatLifecycleEventTypes.Error,
                     Loc.Status_ConnectionFailedShort);
-                var connVm = new ChatMessageViewModel(connErrorMsg);
-                Messages.Add(connVm);
-                ScrollToEndRequested?.Invoke();
+                if (CurrentChat?.Id == resendChat.Id)
+                {
+                    StatusText = Loc.Status_ConnectionFailedShort;
+                    Messages.Add(new ChatMessageViewModel(connErrorMsg));
+                    ScrollToEndRequested?.Invoke();
+                }
                 return;
             }
         }
 
         MessageOptions? resendOptions = null;
         string? resendPrompt = null;
+        CancellationTokenSource? cts = null;
+        var turnToken = CancellationToken.None;
         var promptAdditions = BuildSendPromptAdditions(
             consumePendingSkillInjections: false,
-            targetChat: CurrentChat);
+            targetChat: resendChat);
+        var pendingExternalSkillNames = CurrentChat?.Id == resendChat.Id
+            ? _pendingExternalSkillInjections.Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
         // Editing/regenerating rewinds (or recreates) the session past the original turn, which drops
         // that turn's skill load. Re-activate the selected file-based skills so the replacement turn
         // runs with the same skill context. Hoisted so the recovery path below reuses the directives.
@@ -7831,19 +8064,28 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         try
         {
             // Cancel any previous in-flight request for this chat
-            var chatId = CurrentChat.Id;
-            var resendChat = CurrentChat;
             var abortedPreviousTurn = ReleasePreviousTurnCancellation(chatId);
             if (abortedPreviousTurn)
                 await AbortCachedTurnAsync(resendChat);
 
-            if (CurrentChat?.Id != resendChat.Id)
-                return;
-
             var needsSessionSetup = NeedsSessionSetup(resendChat);
             ScheduleStoredSessionRecovery(resendChat, recoveryContext);
+            // If an edit is about to rewind a checked live session, fold any pending session
+            // reconfiguration into editRequiresSessionReconfiguration so ReconfigureSession runs
+            // AFTER rewinding checkedEditSession rather than evicting/destroying it beforehand.
+            if (wasEdited && checkedEditSession is not null && _pendingSessionReconfigurations.Remove(resendChat.Id))
+                editRequiresSessionReconfiguration = true;
             if (ConsumePendingSessionInvalidation(resendChat))
+            {
                 needsSessionSetup = true;
+                if (wasEdited
+                    && checkedEditSession is not null
+                    && !(_sessionCache.TryGetValue(resendChat.Id, out var liveSession)
+                         && ReferenceEquals(liveSession, checkedEditSession)))
+                {
+                    checkedEditSession = null;
+                }
+            }
 
             // For an edited turn, prefer rewinding the live session's server-side history to
             // just before that turn (SDK History.Truncate) and resending the edit as a normal
@@ -7855,14 +8097,23 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // fallback InvalidateCurrentSession() (which disposes any CTS still tracked in
             // _ctsSources) can never dispose this turn's CTS.
             var shouldReplayPrompt = wasEdited;
-            var previousSessionId = CurrentChat.CopilotSessionId;
+            var previousSessionId = resendChat.CopilotSessionId;
 
-            var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            // Capture the value-type token before registering cts in _ctsSources: Stop disposes
+            // cts immediately after canceling it, after which accessing cts.Token throws
+            // ObjectDisposedException while turnToken stays readable.
+            turnToken = cts.Token;
 
             var historyRewound = false;
             if (wasEdited)
             {
-                var rewind = await TryRewindEditedHistoryAsync(CurrentChat, retainedUserCount, restoreFiles, cts.Token);
+                var rewind = await TryRewindEditedHistoryAsync(
+                    resendChat,
+                    checkedEditSession,
+                    resolvedEditSelection,
+                    restoreFiles,
+                    turnToken);
                 historyRewound = rewind.HistoryRewound;
                 if (rewind.Files is { } files)
                     ShowFileRewind(newUserMsg, files);
@@ -7871,21 +8122,33 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     shouldReplayPrompt = false;
                     if (editRequiresSessionReconfiguration)
                     {
-                        ReconfigureSession(CurrentChat);
-                        _pendingSkillInjections.Clear();
+                        ReconfigureSession(resendChat);
+                        if (CurrentChat?.Id == resendChat.Id)
+                            _pendingSkillInjections.Clear();
                         needsSessionSetup = true;
+                    }
+                    else if (checkedEditSession is not null
+                             && _sessionCache.TryGetValue(resendChat.Id, out var liveChecked)
+                             && ReferenceEquals(liveChecked, checkedEditSession))
+                    {
+                        if (CurrentChat?.Id == resendChat.Id)
+                            _activeSession = checkedEditSession;
+                        needsSessionSetup = false;
                     }
                     else
                     {
-                        needsSessionSetup = false;
+                        needsSessionSetup = true;
                     }
                 }
                 else
                 {
                     // Rewind unavailable — recreate the session and replay the retained
                     // transcript as text so no pre-edit server context leaks into the reply.
-                    InvalidateCurrentSession();
-                    if (editRequiresSessionReconfiguration)
+                    if (CurrentChat?.Id == resendChat.Id)
+                        InvalidateCurrentSession();
+                    else
+                        DetachPersistedSession(resendChat);
+                    if (editRequiresSessionReconfiguration && CurrentChat?.Id == resendChat.Id)
                         _pendingSkillInjections.Clear();
                     needsSessionSetup = true;
                 }
@@ -7893,30 +8156,31 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
             _ctsSources[chatId] = cts;
             // Every turn carries the reader's widget states from the whole chat.
-            promptAdditions += await BuildInteractionContextAsync(resendChat, cts.Token);
+            promptAdditions += await BuildInteractionContextAsync(resendChat, turnToken);
 
             if (needsSessionSetup)
             {
                 var ok = await EnsureSessionAsync(
-                    CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
+                    resendChat, turnToken, preserveMcpSelection: userMessage.HasMcpSelection);
 
                 if (!ok)
                 {
-                    AppendResendSessionUnavailable(CurrentChat);
+                    RestoreDisplayedSessionFromCache();
+                    AppendResendSessionUnavailable(resendChat);
                     return;
                 }
 
                 var sessionWasReplaced = !string.Equals(
                     previousSessionId,
-                    CurrentChat.CopilotSessionId,
+                    resendChat.CopilotSessionId,
                     StringComparison.Ordinal);
                 if (sessionWasReplaced)
                 {
                     shouldReplayPrompt = ShouldReplayTranscriptAfterSessionReset(
                         chatWasCreatedThisTurn: false,
                         previousSessionId,
-                        CurrentChat.CopilotSessionId,
-                        CountRetainedMessages(CurrentChat, retainedContext));
+                        resendChat.CopilotSessionId,
+                        CountRetainedMessages(resendChat, retainedContext));
                     if (wasEdited)
                         historyRewound = false;
                 }
@@ -7924,46 +8188,59 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
             if (historyRewound)
             {
-                CancelPendingMidSessionModelSync();
-                var reconciled = await SwitchModelMidSessionAsync(
+                if (CurrentChat?.Id == resendChat.Id)
+                    CancelPendingMidSessionModelSync();
+                var reconciled = await SwitchChatModelMidSessionAsync(
+                    resendChat,
                     userMessage.Model,
                     selectedReasoningEffort,
-                    selectedContextWindowTier);
+                    selectedContextWindowTier,
+                    requireDisplayedChat: false);
+                turnToken.ThrowIfCancellationRequested();
                 if (!reconciled)
                 {
                     ClearPendingSessionInvalidation(chatId);
                     _ctsSources.Remove(chatId);
-                    InvalidateCurrentSession();
+                    if (CurrentChat?.Id == resendChat.Id)
+                        InvalidateCurrentSession();
+                    else
+                        DetachPersistedSession(resendChat);
+                    turnToken.ThrowIfCancellationRequested();
                     _ctsSources[chatId] = cts;
                     historyRewound = false;
                     shouldReplayPrompt = true;
 
                     var ok = await EnsureSessionAsync(
-                        CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
+                        resendChat, turnToken, preserveMcpSelection: userMessage.HasMcpSelection);
                     if (!ok)
                     {
-                        AppendResendSessionUnavailable(CurrentChat);
+                        RestoreDisplayedSessionFromCache();
+                        AppendResendSessionUnavailable(resendChat);
                         return;
                     }
                 }
             }
 
+            var resendSession = _sessionCache.TryGetValue(resendChat.Id, out var cachedResendSession)
+                ? cachedResendSession
+                : throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
             RestoreDisplayedSessionFromCache();
-            var runtime = GetOrCreateRuntimeState(CurrentChat.Id);
+            var runtime = GetOrCreateRuntimeState(resendChat.Id);
             MarkRuntimeActive(runtime, Loc.Status_Thinking);
-            ApplyDisplayedRuntimeState(runtime);
+            if (CurrentChat?.Id == resendChat.Id)
+                ApplyDisplayedRuntimeState(runtime);
             // The existing reply lifecycle owns the chat from here.
             resendReservation?.Dispose();
-            if (WorktreePath is { Length: > 0 } wtPath && attachments.Count > 0)
+            if (resendChat.WorktreePath is { Length: > 0 } wtPath && attachments.Count > 0)
             {
-                var projDir = GetProjectWorkingDirectory();
+                var projDir = GetProjectWorkingDirectory(resendChat);
                 // Mirror the normal send path: rebase against the effective worktree working
                 // directory (not the raw worktree root) so subdirectory-rooted projects resolve
                 // attachment paths correctly. Re-save afterwards so the persisted message carries
                 // the corrected paths (the earlier save ran before this rebase).
                 var effectiveWorktreeDir = GitService.ResolveWorktreeWorkingDirectory(wtPath, projDir);
                 RebaseAttachmentPaths(attachments, newUserMsg, projDir, effectiveWorktreeDir);
-                QueueSaveChat(CurrentChat, saveIndex: false);
+                QueueSaveChat(resendChat, saveIndex: false);
             }
 
             // After a successful rewind the edit is a normal fresh turn; only the fallback
@@ -7975,24 +8252,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // composer selection, which may have moved on. A plain regenerate keeps the session and its
             // history intact, so the original load still applies and only newly queued skills are sent.
             var sessionLostSkillLoads = historyRewound
-                || !string.Equals(previousSessionId, CurrentChat.CopilotSessionId, StringComparison.Ordinal);
+                || !string.Equals(previousSessionId, resendChat.CopilotSessionId, StringComparison.Ordinal);
             skillDirectives = sessionLostSkillLoads
                 ? await ActivateExternalSkillsAsync(
-                    _activeSession,
-                    CurrentChat,
-                    ResolveSkillSelectionsFromReferences(newUserMsg.ActiveSkills).ExternalSkillNames,
-                    cts.Token)
-                : await ActivateTurnExternalSkillsAsync(
-                    _activeSession,
-                    CurrentChat,
-                    sessionLostHistory: false,
-                    cts.Token);
+                    resendSession,
+                    resendChat,
+                    ResolveSkillSelectionsFromReferences(newUserMsg.ActiveSkills, resendChat).ExternalSkillNames,
+                    turnToken)
+                : await ActivateExternalSkillsAsync(
+                    resendSession,
+                    resendChat,
+                    pendingExternalSkillNames,
+                    turnToken);
 
             // The resent turn reads the chats it brings in again, as they are now.
-            modelPrompt += await BuildReferencedChatsContextAsync(newUserMsg, cts.Token);
+            modelPrompt += await BuildReferencedChatsContextAsync(newUserMsg, turnToken);
             resendPrompt = BuildResendPrompt(
                 (wasEdited && !historyRewound) || shouldReplayPrompt
-                    ? await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token)
+                    ? await WithStoredHistoryAsync(resendChat, retainedContext, turnToken)
                     : retainedContext,
                 modelPrompt,
                 wasEdited && !historyRewound,
@@ -8003,125 +8280,155 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (attachments.Count > 0)
                 resendOptions.Attachments = attachments;
 
-            localUserMessageCount = _dataStore.CountUserMessages(CurrentChat);
-            localAssistantMessageCount = CountCompletedAssistantMessages(CurrentChat);
-            var resendSession = _activeSession
-                ?? throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
+            localUserMessageCount = _dataStore.CountUserMessages(resendChat);
+            localAssistantMessageCount = CountCompletedAssistantMessages(resendChat);
             var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
                 resendSession,
                 localUserMessageCount,
-                cts.Token,
+                turnToken,
                 verifyWithLiveEvents: abortedPreviousTurn);
-            await AcquireByokRateSlotAsync(CurrentChat, cts.Token);
+            await AcquireByokRateSlotAsync(resendChat, turnToken);
             PreparePendingTurnTracking(
-                CurrentChat,
+                resendChat,
                 expectedSessionUserMessageCount,
                 localAssistantMessageCount);
-            await SendPauseAwareAsync(CurrentChat, resendSession, resendOptions, cts.Token,
+            await SendPauseAwareAsync(resendChat, resendSession, resendOptions, turnToken,
                 runOptions: newUserMsg.RunOptions);
-            ClearPendingExternalSkillInjections();
+            if (CurrentChat?.Id == resendChat.Id)
+                ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when (IsSessionNotFoundError(ex) && CurrentChat is not null)
+        catch (Exception ex) when (IsSessionNotFoundError(ex) && cts is not null)
         {
-            // Stale session cache — evict and resume
+            // Stale session cache — evict and resume, strictly bound to resendChat and its own CTS.
             try
             {
-                var cts = _ctsSources.GetValueOrDefault(CurrentChat.Id);
-                if (cts is null) return;
-                StatusText = Loc.Status_Reconnecting;
-                var previousSessionId = CurrentChat.CopilotSessionId;
-                InvalidateLocalSessionCache(CurrentChat);
-                var ok = await EnsureSessionAsync(
-                    CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
-                if (!ok)
+                if (!_ctsSources.TryGetValue(resendChat.Id, out var activeCts)
+                    || !ReferenceEquals(activeCts, cts)
+                    || turnToken.IsCancellationRequested)
                 {
-                    ClearPendingTurnTracking(CurrentChat.Id);
+                    RestoreDisplayedSessionFromCache();
+                    return;
+                }
+
+                GetOrCreateRuntimeState(resendChat.Id).StatusText = Loc.Status_Reconnecting;
+                if (CurrentChat?.Id == resendChat.Id)
+                    StatusText = Loc.Status_Reconnecting;
+                var previousSessionId = resendChat.CopilotSessionId;
+                InvalidateLocalSessionCache(resendChat);
+                var ok = await EnsureSessionAsync(
+                    resendChat, turnToken, preserveMcpSelection: userMessage.HasMcpSelection);
+                turnToken.ThrowIfCancellationRequested();
+                if (!ok || !_sessionCache.TryGetValue(resendChat.Id, out var recoveredSession))
+                {
+                    RestoreDisplayedSessionFromCache();
+                    ClearPendingTurnTracking(resendChat.Id);
                     HandleSendError(
                         new InvalidOperationException(Loc.Status_OriginalSessionUnavailable),
                         wasCancelledByUser: false,
-                        overrideMessage: Loc.Status_OriginalSessionUnavailable);
+                        overrideMessage: Loc.Status_OriginalSessionUnavailable,
+                        chat: resendChat);
                     return;
                 }
+
+                RestoreDisplayedSessionFromCache();
                 var sessionWasReplaced = !string.Equals(
-                    previousSessionId, CurrentChat.CopilotSessionId, StringComparison.Ordinal);
+                    previousSessionId, recoveredSession.SessionId, StringComparison.Ordinal);
                 if (sessionWasReplaced || resendOptions is null)
                 {
                     resendPrompt = BuildResendPrompt(
                         sessionWasReplaced
-                            ? await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token)
+                            ? await WithStoredHistoryAsync(resendChat, retainedContext, turnToken)
                             : retainedContext,
                         modelPrompt,
                         wasEdited: sessionWasReplaced && wasEdited,
                         shouldReplayPrompt: sessionWasReplaced && !wasEdited,
                         promptAdditions);
                     skillDirectives = await ActivateExternalSkillsAsync(
-                        _activeSession,
-                        CurrentChat,
-                        ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills).ExternalSkillNames,
-                        cts.Token);
+                        recoveredSession,
+                        resendChat,
+                        ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills, resendChat).ExternalSkillNames,
+                        turnToken);
                     resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
                     if (attachments.Count > 0)
                         resendOptions.Attachments = attachments;
                 }
                 else
                 {
-                    skillDirectives = await ActivateTurnExternalSkillsAsync(
-                        _activeSession, CurrentChat, sessionLostHistory: false, cts.Token);
+                    skillDirectives = await ActivateExternalSkillsAsync(
+                        recoveredSession, resendChat, pendingExternalSkillNames, turnToken);
                     resendOptions.Prompt = skillDirectives + resendPrompt;
                 }
 
                 var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                    _activeSession!,
+                    recoveredSession,
                     localUserMessageCount,
-                    cts.Token,
+                    turnToken,
                     verifyWithLiveEvents: true);
                 PreparePendingTurnTracking(
-                    CurrentChat,
+                    resendChat,
                     expectedSessionUserMessageCount,
                     localAssistantMessageCount);
-                await SendPauseAwareAsync(CurrentChat, _activeSession!, resendOptions, cts.Token,
+                await SendPauseAwareAsync(resendChat, recoveredSession, resendOptions, turnToken,
                     runOptions: newUserMsg.RunOptions);
-                ClearPendingExternalSkillInjections();
+                if (CurrentChat?.Id == resendChat.Id)
+                    ClearPendingExternalSkillInjections();
             }
             catch (Exception retryEx)
             {
-                if (CurrentChat is not null && resendOptions is not null && IsCopilotTransportError(retryEx))
+                RestoreDisplayedSessionFromCache();
+                var cancelledByUser = turnToken.IsCancellationRequested || WasCancelledByUser(resendChat.Id);
+                if (retryEx is OperationCanceledException && cancelledByUser)
                 {
-                    var recovery = await TryRecoverTransportSendAsync(CurrentChat, resendOptions,
-                        runOptions: newUserMsg.RunOptions);
-                    if (recovery.Recovered)
-                        return;
-
-                    ClearPendingTurnTracking(CurrentChat.Id);
-                    HandleSendError(retryEx, WasCancelledByUser(CurrentChat?.Id), recovery.FailureMessage);
+                    ClearPendingTurnTracking(resendChat.Id);
                     return;
                 }
 
-                ClearPendingTurnTracking(CurrentChat!.Id);
-                HandleSendError(retryEx, WasCancelledByUser(CurrentChat?.Id));
+                if (resendOptions is not null && IsCopilotTransportError(retryEx))
+                {
+                    var recovery = await TryRecoverTransportSendAsync(resendChat, resendOptions,
+                        runOptions: newUserMsg.RunOptions);
+                    RestoreDisplayedSessionFromCache();
+                    if (recovery.Recovered)
+                        return;
+
+                    ClearPendingTurnTracking(resendChat.Id);
+                    HandleSendError(retryEx, cancelledByUser, recovery.FailureMessage, chat: resendChat);
+                    return;
+                }
+
+                ClearPendingTurnTracking(resendChat.Id);
+                HandleSendError(retryEx, cancelledByUser, chat: resendChat);
             }
         }
-        catch (Exception ex) when (CurrentChat is not null && resendOptions is not null && IsCopilotTransportError(ex))
+        catch (Exception ex) when (resendOptions is not null && IsCopilotTransportError(ex))
         {
-            var recovery = await TryRecoverTransportSendAsync(CurrentChat, resendOptions,
+            var recovery = await TryRecoverTransportSendAsync(resendChat, resendOptions,
                 runOptions: newUserMsg.RunOptions);
+            RestoreDisplayedSessionFromCache();
             if (recovery.Recovered)
                 return;
 
-            ClearPendingTurnTracking(CurrentChat.Id);
-            HandleSendError(ex, WasCancelledByUser(CurrentChat?.Id), recovery.FailureMessage);
+            ClearPendingTurnTracking(resendChat.Id);
+            HandleSendError(
+                ex,
+                turnToken.IsCancellationRequested || WasCancelledByUser(resendChat.Id),
+                recovery.FailureMessage,
+                chat: resendChat);
         }
         catch (OperationCanceledException)
         {
             // Cancelled by StopGeneration — expected
-            if (CurrentChat is not null)
-                ClearPendingTurnTracking(CurrentChat.Id);
+            RestoreDisplayedSessionFromCache();
+            ClearPendingTurnTracking(resendChat.Id);
         }
         catch (Exception ex)
         {
-            if (CurrentChat is not null)
-                ClearPendingTurnTracking(CurrentChat.Id);
-            HandleSendError(ex, WasCancelledByUser(CurrentChat?.Id));
+            RestoreDisplayedSessionFromCache();
+            ClearPendingTurnTracking(resendChat.Id);
+            HandleSendError(
+                ex,
+                turnToken.IsCancellationRequested || WasCancelledByUser(resendChat.Id),
+                chat: resendChat);
         }
 
         void RejectCompetingSend()
@@ -8134,7 +8441,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private void AppendResendSessionUnavailable(Chat chat)
     {
-        StatusText = Loc.Status_SessionExpiredStartNew;
         var errorMsg = new ChatMessage
         {
             Role = "error",
@@ -8146,8 +8452,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             chat,
             ChatLifecycleEventTypes.Error,
             errorMsg.Content);
-        Messages.Add(new ChatMessageViewModel(errorMsg));
-        ScrollToEndRequested?.Invoke();
+        if (CurrentChat?.Id == chat.Id)
+        {
+            StatusText = Loc.Status_SessionExpiredStartNew;
+            Messages.Add(new ChatMessageViewModel(errorMsg));
+            ScrollToEndRequested?.Invoke();
+        }
     }
 
     /// <summary>
@@ -8165,9 +8475,104 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// <returns>Whether the history was rewound, so the caller may resend the edit as a normal turn
     /// (otherwise it falls back to recreating the session and replaying the transcript), and, when
     /// files were asked for, what happened to them.</returns>
+    private bool IsDisplayingChat(Guid chatId)
+        => CurrentChat?.Id == chatId && (!IsLoadingChat || _suggestionDisplayChatId == chatId);
+
+    private void PreserveUnsentEdit(
+        Chat targetChat,
+        ChatMessage edited,
+        ComposerEditSnapshot? preEditSnapshot,
+        string? originalModelPrompt,
+        string? statusText)
+    {
+        if (IsDisplayingChat(targetChat.Id))
+        {
+            if (statusText is not null)
+                StatusText = statusText;
+            _editingOriginalModelPrompt = originalModelPrompt;
+            ReturnEditToComposer(edited);
+            if (ReferenceEquals(_editingUserMessage, edited))
+                _preEditComposerSnapshot = preEditSnapshot;
+            else
+                _editingOriginalModelPrompt = null;
+            return;
+        }
+
+        _pendingUnsentEdits[targetChat.Id] = new PendingUnsentEdit(
+            edited, preEditSnapshot, originalModelPrompt, statusText);
+        _chatDrafts[targetChat.Id] = edited.Content;
+        if (statusText is not null)
+            GetOrCreateRuntimeState(targetChat.Id).StatusText = statusText;
+    }
+
+    /// <summary>
+    /// Resolves the owning session handle for an edit before local or stored history is modified,
+    /// so readiness is verified on the exact handle that will be rewound.
+    /// Returns <c>AllowFallbackWithoutSession = true</c> only when the persisted session is
+    /// confirmed missing on the server (so no rewindable session exists); transport or connection
+    /// failures return <c>AllowFallbackWithoutSession = false</c> so the edit is preserved and
+    /// history stays untouched.
+    /// </summary>
+    private async Task<(CopilotSession? Session, bool AllowFallbackWithoutSession)> ResolveEditRewindSessionAsync(
+        Chat chat,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+            return (null, true);
+
+        if (_sessionCache.TryGetValue(chat.Id, out var cachedSession)
+            && string.Equals(cachedSession.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
+        {
+            return (cachedSession, false);
+        }
+
+        var runtime = GetOrCreateRuntimeState(chat.Id);
+        var previousStatus = runtime.StatusText;
+        Exception? resumeFailure = null;
+
+        try
+        {
+            if (!_copilotService.IsConnected)
+                await _copilotService.ConnectAsync(cancellationToken);
+
+            var ready = await EnsureSessionAsync(
+                chat,
+                cancellationToken,
+                allowCreateFallback: false,
+                onResumeFailure: ex => resumeFailure = ex);
+            if (ready
+                && _sessionCache.TryGetValue(chat.Id, out var resumedSession)
+                && string.Equals(resumedSession.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
+            {
+                return (resumedSession, false);
+            }
+
+            return (null, ShouldCreateSessionFallbackAfterResumeFailure(resumeFailure));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (null, ShouldCreateSessionFallbackAfterResumeFailure(ex));
+        }
+        finally
+        {
+            RestoreDisplayedSessionFromCache();
+            if (!runtime.IsBusy)
+            {
+                runtime.StatusText = previousStatus;
+                if (CurrentChat?.Id == chat.Id)
+                    StatusText = previousStatus;
+            }
+        }
+    }
+
     private async Task<SessionRewindResult> TryRewindEditedHistoryAsync(
         Chat chat,
-        int retainedUserCount,
+        CopilotSession? checkedSession,
+        EditRewindSelection resolvedSelection,
         RewindFilesPreview? restoreFiles,
         CancellationToken ct)
     {
@@ -8175,33 +8580,36 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var notRewound = new SessionRewindResult(false,
             restoreFiles is null ? null : RewindFilesOutcome.NotRestored(RewindFilesStatus.Unavailable));
 
-        // No persisted session means there is nothing server-side to rewind.
-        if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+        // Use only the owning session handle and rewind target already verified before cutting history.
+        if (checkedSession is null
+            || string.IsNullOrWhiteSpace(chat.CopilotSessionId)
+            || !string.Equals(checkedSession.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
+        {
+            return notRewound;
+        }
+
+        if (resolvedSelection.Kind == EditRewindResolutionKind.AlreadyAtTarget)
+        {
+            // The edited final turn never reached Copilot, so the session is already positioned
+            // cleanly right before it and can send the edit directly without rewinding.
+            return new SessionRewindResult(
+                HistoryRewound: true,
+                Files: restoreFiles is null ? null : RewindFilesOutcome.NotRestored(RewindFilesStatus.Unavailable));
+        }
+
+        if (resolvedSelection.Kind != EditRewindResolutionKind.TruncateAtEvent || resolvedSelection.TargetEvent is not { } target)
             return notRewound;
 
         try
         {
-            var session = await GetOrResumeSessionAsync(chat, ct);
-            if (session is null)
-                return notRewound;
-
-            // The edited turn is the (retainedUserCount)-th genuine user turn (0-based).
-            // SelectEditTruncationTarget skips SDK/CLI-injected user messages (e.g. a
-            // system-sourced priming message) that have no local counterpart, so we rewind
-            // exactly the edited turn instead of an earlier one. A null result means the local
-            // and server user turns don't line up — fall back to the safe replay path.
-            var target = await FindSessionTurnAsync(session, retainedUserCount, ct);
-            if (target is null)
-                return notRewound;
-
             // Rewinding to the target user event drops it and everything after, leaving exactly
             // the retained history; the edit is then resent as a normal turn. The files go back only
             // as the edit bar previewed them: for this same turn of this same session.
-            return await SessionRewind.RewindAsync(session, target, restoreFiles, ct);
+            return await SessionRewind.RewindAsync(checkedSession, target.Id.ToString(), restoreFiles, ct);
         }
         catch (Exception ex)
         {
-            // Older CLI without the API, a transport failure or a session that can't be resumed —
+            // Older CLI without the API or a transport failure during the rewind RPC —
             // let the caller fall back to recreating the session and replaying the transcript.
             return notRewound with
             {

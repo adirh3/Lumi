@@ -71,6 +71,28 @@ internal readonly record struct ForkCutSelection(bool Resolved, SessionEvent? Ev
     public static ForkCutSelection ForkEverything { get; } = new(true, null);
 }
 
+internal enum EditRewindResolutionKind
+{
+    Unresolved,
+    TruncateAtEvent,
+    AlreadyAtTarget,
+}
+
+/// <summary>
+/// Result of mapping an edited user turn onto the live session's server event log.
+/// </summary>
+internal readonly record struct EditRewindSelection(
+    EditRewindResolutionKind Kind,
+    UserMessageEvent? TargetEvent)
+{
+    public static EditRewindSelection Unresolved { get; } = new(EditRewindResolutionKind.Unresolved, null);
+
+    public static EditRewindSelection AlreadyAtTarget { get; } = new(EditRewindResolutionKind.AlreadyAtTarget, null);
+
+    public static EditRewindSelection TruncateAt(UserMessageEvent target)
+        => new(EditRewindResolutionKind.TruncateAtEvent, target);
+}
+
 internal static class PendingTurnRecoveryAnalyzer
 {
     private const string CompactEventTypePrefix = "{\"type\":\"";
@@ -251,6 +273,182 @@ internal static class PendingTurnRecoveryAnalyzer
 
         return null;
     }
+
+    /// <summary>
+    /// Resolves how to rewind an unbroken Copilot session for an edited user turn:
+    /// (1) <see cref="EditRewindResolutionKind.TruncateAtEvent"/> when the session has an exact
+    ///     1:1 turn count (<c>serverCount == retainedUserCount + removedUserCount</c>), every
+    ///     retained user turn aligns in order with <paramref name="retainedUserPrompts"/>, and
+    ///     the candidate event at <paramref name="retainedUserCount"/> matches
+    ///     <paramref name="originalEditedPrompt"/>; or
+    /// (2) <see cref="EditRewindResolutionKind.AlreadyAtTarget"/> when editing the final user turn
+    ///     (<paramref name="removedUserCount"/> == 1) and we can prove every retained turn aligns
+    ///     with the server and the edited turn never reached Copilot (e.g., stopped before Copilot
+    ///     recorded <c>user.message</c>), so the edit can be sent directly in the same session
+    ///     without rewinding.
+    /// Sessions previously rebuilt from a text replay, or where retained-turn alignment cannot be
+    /// proven (for example, an earlier stopped/unrecorded turn followed by repeated prompts like
+    /// <c>continue</c>), return <see cref="EditRewindResolutionKind.Unresolved"/> so the caller
+    /// uses its existing fallback rather than cutting the wrong turn.
+    /// </summary>
+    public static EditRewindSelection SelectEditRewindTarget(
+        IReadOnlyList<SessionEvent> events,
+        int retainedUserCount,
+        int removedUserCount,
+        string? originalEditedPrompt,
+        IReadOnlyList<string?> retainedUserPrompts)
+    {
+        if (events is null
+            || retainedUserPrompts is null
+            || retainedUserCount < 0
+            || removedUserCount <= 0
+            || retainedUserPrompts.Count != retainedUserCount)
+        {
+            return EditRewindSelection.Unresolved;
+        }
+
+        var genuineUsers = new List<UserMessageEvent>();
+        foreach (var sessionEvent in events)
+        {
+            if (sessionEvent is UserMessageEvent userEvent
+                && string.IsNullOrEmpty(userEvent.Data?.Source))
+            {
+                genuineUsers.Add(userEvent);
+            }
+        }
+
+        var serverCount = genuineUsers.Count;
+        var startsWithReplay = serverCount > 0 && IsReplayPromptContent(genuineUsers[0].Data?.Content);
+        if (startsWithReplay)
+            return EditRewindSelection.Unresolved;
+
+        bool RetainedTurnsAlign()
+        {
+            if (serverCount < retainedUserCount)
+                return false;
+
+            for (var i = 0; i < retainedUserCount; i++)
+            {
+                var localPrompt = retainedUserPrompts[i];
+                if (string.IsNullOrWhiteSpace(localPrompt)
+                    || !MatchesServerUserMessage(genuineUsers[i], localPrompt))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // 1. Direct ordinal match on an unbroken session (covers both normal edits and
+        //    Stop-after-record edits). Requires exact total turn count, every retained turn
+        //    aligned in order, and the candidate turn matching the pre-edit prompt so an earlier
+        //    unrecorded turn plus repeated prompts (e.g. "continue") can never select the wrong turn.
+        if (serverCount == retainedUserCount + removedUserCount
+            && !string.IsNullOrWhiteSpace(originalEditedPrompt)
+            && RetainedTurnsAlign())
+        {
+            var candidate = genuineUsers[retainedUserCount];
+            if (MatchesServerUserMessage(candidate, originalEditedPrompt))
+                return EditRewindSelection.TruncateAt(candidate);
+        }
+
+        // 2. Stop-before-record on the final user turn: Copilot has every retained turn (0..N-1)
+        //    aligned in order and never recorded turn N. Refuse when the edited prompt matches
+        //    the last recorded server turn (e.g. duplicate send or repeated "continue").
+        if (removedUserCount == 1 && serverCount == retainedUserCount)
+        {
+            if (retainedUserCount == 0)
+                return EditRewindSelection.AlreadyAtTarget;
+
+            if (!RetainedTurnsAlign() || string.IsNullOrWhiteSpace(originalEditedPrompt))
+                return EditRewindSelection.Unresolved;
+
+            var lastServer = genuineUsers[serverCount - 1];
+            if (!MatchesServerUserMessage(lastServer, originalEditedPrompt))
+                return EditRewindSelection.AlreadyAtTarget;
+        }
+
+        return EditRewindSelection.Unresolved;
+    }
+
+    internal static bool IsReplayPromptContent(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return false;
+
+        var normalized = NormalizeForMatch(content);
+        if (StartsWithReplayHeader(normalized.AsSpan()))
+            return true;
+
+        // External skill directives may be prepended on earlier lines ahead of the replay header.
+        var searchFrom = 0;
+        while (searchFrom < normalized.Length)
+        {
+            var newlineIndex = normalized.IndexOf('\n', searchFrom);
+            if (newlineIndex < 0 || newlineIndex + 1 >= normalized.Length)
+                break;
+
+            var lineStart = newlineIndex + 1;
+            if (StartsWithReplayHeader(normalized.AsSpan(lineStart)))
+                return true;
+
+            searchFrom = lineStart;
+        }
+
+        return false;
+    }
+
+    private static bool StartsWithReplayHeader(ReadOnlySpan<char> text)
+        => text.StartsWith("The user edited an earlier message. Use ONLY", StringComparison.Ordinal)
+           || text.StartsWith("The previous backend chat session is unavailable. Continue using ONLY", StringComparison.Ordinal);
+
+    internal static bool MatchesServerUserMessage(UserMessageEvent serverEvent, string localPrompt)
+    {
+        var serverContent = NormalizeForMatch(serverEvent.Data?.Content);
+        var localContent = NormalizeForMatch(localPrompt);
+        if (serverContent.Length == 0 || localContent.Length == 0 || IsReplayPromptContent(serverContent))
+            return false;
+
+        return MatchesPromptSegment(serverContent, localContent);
+    }
+
+    private static bool MatchesPromptSegment(string serverSegment, string localPrompt)
+    {
+        if (serverSegment.StartsWith(localPrompt, StringComparison.Ordinal)
+            && (serverSegment.Length == localPrompt.Length || char.IsWhiteSpace(serverSegment[localPrompt.Length])))
+        {
+            return true;
+        }
+
+        // External skill directives may be prepended ahead of the user prompt on separate lines.
+        var searchFrom = 0;
+        while (searchFrom < serverSegment.Length)
+        {
+            var newlineIndex = serverSegment.IndexOf('\n', searchFrom);
+            if (newlineIndex < 0 || newlineIndex + 1 >= serverSegment.Length)
+                break;
+
+            var lineStart = newlineIndex + 1;
+            var remaining = serverSegment.AsSpan(lineStart);
+            if (remaining.StartsWith(localPrompt.AsSpan(), StringComparison.Ordinal)
+                && (remaining.Length == localPrompt.Length || char.IsWhiteSpace(remaining[localPrompt.Length])))
+            {
+                return true;
+            }
+
+            searchFrom = lineStart;
+        }
+
+        return false;
+    }
+
+    private static string NormalizeForMatch(string? text)
+        => string.IsNullOrWhiteSpace(text)
+            ? string.Empty
+            : text.Replace("\r\n", "\n", StringComparison.Ordinal)
+                  .Replace('\r', '\n')
+                  .Trim();
 
     /// <summary>
     /// Selects the server event a forked session should be cut at ("fork from here"), so the fork's

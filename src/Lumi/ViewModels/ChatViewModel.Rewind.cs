@@ -66,10 +66,20 @@ public partial class ChatViewModel
         {
             try
             {
-                var userMessagesBefore = await _dataStore.CountUserMessagesBeforeAsync(chat, message);
+                var totalUsers = _dataStore.CountUserMessages(chat);
+                var original = EnumerateShownMessages(chat).FirstOrDefault(candidate => candidate.Id == message.Id) ?? message;
+                var originalPrompt = _editingUserMessage?.Id == message.Id && _editingOriginalModelPrompt is not null
+                    ? _editingOriginalModelPrompt
+                    : ComposeModelPrompt(original.Content, original);
+                var retainedUserPrompts = await ReadRetainedUserPromptsAsync(chat, message, ct);
+                if (retainedUserPrompts is null)
+                    return;
+                var userMessagesBefore = retainedUserPrompts.Count;
+                var removedUserCount = Math.Max(1, totalUsers - userMessagesBefore);
                 var read = ReadFilesToPutBackAsync(
                     chat, sessionId, provider, providerModelId, wireModelId,
-                    providerModelCapabilities, userMessagesBefore, ct);
+                    providerModelCapabilities, userMessagesBefore, removedUserCount,
+                    originalPrompt, retainedUserPrompts, ct);
                 if (await Task.WhenAny(read, Task.Delay(EditRewindCheckingDelay, ct)) != read
                     && ReferenceEquals(_editRewindCts, cts))
                 {
@@ -124,6 +134,9 @@ public partial class ChatViewModel
         string? wireModelId,
         Microsoft.Copilot.Rpc.ModelCapabilitiesOverride? providerModelCapabilities,
         int userMessagesBefore,
+        int removedUserCount,
+        string? originalEditedPrompt,
+        IReadOnlyList<string?> retainedUserPrompts,
         CancellationToken ct)
     {
         // A release of the chat's session still in flight is waited out, as a resume would wait for it.
@@ -149,9 +162,13 @@ public partial class ChatViewModel
         return await read;
 
         async Task<RewindFilesPreview?> PreviewAsync(CopilotSession session, CancellationToken token)
-            => await FindSessionTurnAsync(session, userMessagesBefore, token) is { } turn
-                ? await SessionRewind.PreviewFilesAsync(session, turn, token)
+        {
+            var selection = await FindSessionTurnSelectionAsync(
+                session, userMessagesBefore, removedUserCount, originalEditedPrompt, retainedUserPrompts, token);
+            return selection.Kind == EditRewindResolutionKind.TruncateAtEvent && selection.TargetEvent is { } turn
+                ? await SessionRewind.PreviewFilesAsync(session, turn.Id.ToString(), token)
                 : null;
+        }
     }
 
     /// <summary>
@@ -215,15 +232,82 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// The session's <c>user.message</c> event that starts the turn of the chat's user message with
-    /// <paramref name="userMessagesBefore"/> user messages before it, or null when the chat and its
-    /// session don't line up (a session rebuilt from a replayed transcript, say).
+    /// Resolves how to rewind an unbroken session for the edited user turn: direct ordinal match when
+    /// Copilot recorded the turn and all retained turns align, or already-at-target when the edited
+    /// final turn never reached the server. Returns unresolved on previously-replayed or ambiguous
+    /// sessions so the caller uses its existing fallback.
     /// </summary>
-    private static async Task<string?> FindSessionTurnAsync(
-        CopilotSession session, int userMessagesBefore, CancellationToken ct)
+    private static async Task<EditRewindSelection> FindSessionTurnSelectionAsync(
+        CopilotSession session,
+        int userMessagesBefore,
+        int removedUserCount,
+        string? originalEditedPrompt,
+        IReadOnlyList<string?> retainedUserPrompts,
+        CancellationToken ct)
     {
         var events = await session.GetEventsAsync(ct);
-        return PendingTurnRecoveryAnalyzer.SelectEditTruncationTarget(events, userMessagesBefore)?.Id.ToString();
+        return PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            events,
+            userMessagesBefore,
+            removedUserCount,
+            originalEditedPrompt,
+            retainedUserPrompts);
+    }
+
+    private async Task<List<string?>?> ReadRetainedUserPromptsAsync(
+        Chat chat, ChatMessage editedMessage, CancellationToken ct)
+    {
+        // Snapshot the live-tail boundary and live-tail user prompts synchronously before
+        // awaiting SQLite so a concurrent tail roll cannot invalidate the index or shift the
+        // boundary between stored and live messages.
+        var window = _dataStore.GetTranscriptWindow(chat);
+        var index = chat.Messages.FindIndex(candidate => candidate.Id == editedMessage.Id);
+        if (index >= 0)
+        {
+            var liveTailUserPrompts = new List<string?>();
+            for (var i = 0; i < index; i++)
+            {
+                if (chat.Messages[i].Role == "user")
+                    liveTailUserPrompts.Add(ComposeModelPrompt(chat.Messages[i].Content, chat.Messages[i]));
+            }
+
+            if (!window.HasHistory)
+                return liveTailUserPrompts;
+
+            var stored = await ReadStoredUserPromptsBeforeAsync(chat, beforeSeq: window.TailStartSeq, ct);
+            if (stored is null)
+                return null;
+
+            stored.AddRange(liveTailUserPrompts);
+            return stored;
+        }
+
+        if (editedMessage.StorageSeq > 0)
+            return await ReadStoredUserPromptsBeforeAsync(chat, beforeSeq: editedMessage.StorageSeq, ct);
+
+        return null;
+    }
+
+    private async Task<List<string?>?> ReadStoredUserPromptsBeforeAsync(
+        Chat chat, long? beforeSeq, CancellationToken ct)
+    {
+        try
+        {
+            var storedUsers = await _dataStore.ReadStoredUserMessagesBeforeAsync(chat, beforeSeq, ct);
+            var prompts = new List<string?>(storedUsers.Count);
+            foreach (var message in storedUsers)
+                prompts.Add(ComposeModelPrompt(message.Content, message));
+            return prompts;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning("[Rewind] Could not read retained user prompts: {0}", ex.Message);
+            return null;
+        }
     }
 
     /// <summary>Shows what going back did to the files under <paramref name="message"/>, wherever it is shown.</summary>

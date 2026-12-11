@@ -75,10 +75,11 @@ public partial class ChatViewModel
     }
 
     // Older exchanges (only in storage, or built from it) come before the live tail; within each,
-    // messages keep their stored position or their place in the list.
+    // messages keep their stored position or their place in the list. Match by ID so a cloned edit
+    // target still resolves to its live-tail position.
     private static (int Part, long Position) TranscriptOrder(Chat chat, ChatMessage message)
     {
-        var index = chat.Messages.IndexOf(message);
+        var index = chat.Messages.FindIndex(candidate => candidate.Id == message.Id);
         return index >= 0 ? (1, index) : (0, message.StorageSeq);
     }
 

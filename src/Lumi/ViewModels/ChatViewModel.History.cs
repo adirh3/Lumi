@@ -54,16 +54,13 @@ public partial class ChatViewModel
            && message.StorageSeq < _dataStore.GetTranscriptWindow(chat).TailStartSeq;
 
     /// <summary>
-    /// What an edit of <paramref name="message"/> is made in. An older message is cut from storage
-    /// with everything after it and sent again as a new one, so its edit goes in a copy that keeps its
-    /// place: nothing saved before the cut rewrites the stored message, and a cut that fails leaves it
-    /// as it was.
+    /// What an edit of <paramref name="message"/> is made in. The edit goes in a copy that keeps its
+    /// identity and storage position so nothing mutates the visible or stored message until the edit
+    /// actually cuts history and sends; if readiness or a cut check fails, the original message stays
+    /// untouched.
     /// </summary>
-    private ChatMessage EditTargetFor(Chat chat, ChatMessage message)
+    private static ChatMessage EditTargetFor(ChatMessage message)
     {
-        if (!IsStoredHistoryMessage(chat, message))
-            return message;
-
         var copy = message.Clone();
         copy.StorageSeq = message.StorageSeq;
         return copy;
@@ -221,6 +218,7 @@ public partial class ChatViewModel
             return ExternalMessageStartResult.Success;
         }
 
+        var originalModelPrompt = ComposeModelPrompt(original.Content, original);
         var edited = original.Clone();
         edited.StorageSeq = original.StorageSeq;
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
@@ -240,7 +238,8 @@ public partial class ChatViewModel
                 await ResendFromMessageAsync(edited, wasEdited: true, attachmentsOverride: null,
                     remoteDeviceId: remoteDeviceId, remoteRequestId: remoteRequestId,
                     onAccepted: () => accepted.TrySetResult(ExternalMessageStartResult.Success),
-                    cancellationToken: cancellationToken).ConfigureAwait(true);
+                    cancellationToken: cancellationToken,
+                    originalEditedPrompt: originalModelPrompt).ConfigureAwait(true);
                 var error = CurrentChat?.Id == chat.Id ? StatusText : Loc.Remote_ChatSurfaceActivationFailed;
                 accepted.TrySetResult(ExternalMessageStartResult.Rejected(
                     string.IsNullOrWhiteSpace(error) ? Loc.Remote_MessageStartFailed : error));
@@ -356,6 +355,7 @@ public partial class ChatViewModel
             || !_dataStore.PersistsTranscripts
             || !_dataStore.Data.Settings.AutoSaveChats
             || IsBusy || IsStreaming || IsLoadingChat || IsEditingMessage
+            || IsExternalSendReserved(chat.Id)
             || _isBulkLoadingMessages || _transcriptBuilder.IsRebuildingTranscript
             || HasPendingAssistantWork(chat.Id) || _inProgressMessages.ContainsKey(chat.Id)
             || _history.Chat is { } shown && !ReferenceEquals(shown, chat)

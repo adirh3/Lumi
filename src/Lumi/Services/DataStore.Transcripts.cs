@@ -509,6 +509,25 @@ public partial class DataStore
         return messages.Count == 0 ? null : MapAttached(chat, messages)[0];
     }
 
+    /// <summary>Stored user messages before <paramref name="beforeSeq"/> (or before the live tail), oldest first.</summary>
+    internal async Task<List<ChatMessage>> ReadStoredUserMessagesBeforeAsync(
+        Chat chat,
+        long? beforeSeq = null,
+        CancellationToken cancellationToken = default)
+    {
+        var window = GetTranscriptWindow(chat);
+        if (_chatStore is null || (!beforeSeq.HasValue && !window.HasHistory))
+            return [];
+
+        var limitSeq = beforeSeq ?? window.TailStartSeq;
+        if (limitSeq <= 1)
+            return [];
+
+        var messages = await _chatStore.ReadUserMessagesBeforeAsync(chat.Id, limitSeq)
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+        return messages.Count == 0 ? [] : MapAttached(chat, messages);
+    }
+
     /// <summary>
     /// The chat's messages that are in memory, oldest first: older ones shown from storage (or edited
     /// there) and then the live tail.

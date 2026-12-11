@@ -557,6 +557,177 @@ public sealed class PendingTurnRecoveryAnalyzerTests
         Assert.Null(PendingTurnRecoveryAnalyzer.SelectEditTruncationTarget(events, -1));
     }
 
+    [Fact]
+    public void SelectEditRewindTarget_FindsRecordedStoppedTurn_ByDirectOrdinal()
+    {
+        // Stop AFTER Copilot recorded the message on an unbroken session: the edited turn is
+        // present at retainedUserCount and followed by AbortEvent + AssistantTurnEndEvent.
+        var turn0 = UserMessage("First turn");
+        var stoppedTurn = UserMessage("Second turn that was stopped\n\n--- User-edited interactive state ---\n{}");
+        var events = new SessionEvent[]
+        {
+            turn0, AssistantMessage("First reply"),
+            stoppedTurn,
+            new AbortEvent { Data = new AbortData { Reason = AbortReason.UserInitiated } },
+            new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "0" } }
+        };
+
+        var selection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            events,
+            retainedUserCount: 1,
+            removedUserCount: 1,
+            originalEditedPrompt: "Second turn that was stopped",
+            retainedUserPrompts: ["First turn"]);
+
+        Assert.Equal(EditRewindResolutionKind.TruncateAtEvent, selection.Kind);
+        Assert.Same(stoppedTurn, selection.TargetEvent);
+    }
+
+    [Fact]
+    public void SelectEditRewindTarget_ReturnsAlreadyAtTarget_WhenStoppedLastTurnNeverReachedServer()
+    {
+        // Stop BEFORE Copilot recorded the message: server has turns 0..1 (2 genuine turns) and
+        // local chat has 2 retained turns + 1 unrecorded last turn whose text differs from turn 1.
+        var turn0 = UserMessage("First turn");
+        var turn1 = UserMessage("Background job triggered: Nimva");
+        var events = new SessionEvent[]
+        {
+            turn0, AssistantMessage("First reply"),
+            turn1, AssistantMessage("Digest updated")
+        };
+
+        var selection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            events,
+            retainedUserCount: 2,
+            removedUserCount: 1,
+            originalEditedPrompt: "Message stopped before reaching server",
+            retainedUserPrompts: ["First turn", "Background job triggered: Nimva"]);
+
+        Assert.Equal(EditRewindResolutionKind.AlreadyAtTarget, selection.Kind);
+        Assert.Null(selection.TargetEvent);
+    }
+
+    [Fact]
+    public void SelectEditRewindTarget_ReturnsAlreadyAtTarget_WhenFirstTurnNeverReachedServer()
+    {
+        var selection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            Array.Empty<SessionEvent>(),
+            retainedUserCount: 0,
+            removedUserCount: 1,
+            originalEditedPrompt: "First message stopped before reaching server",
+            retainedUserPrompts: []);
+
+        Assert.Equal(EditRewindResolutionKind.AlreadyAtTarget, selection.Kind);
+        Assert.Null(selection.TargetEvent);
+    }
+
+    [Fact]
+    public void SelectEditRewindTarget_RefusesAlreadyAtTarget_WhenOriginalEditedPromptMatchesLastServerTurn()
+    {
+        // Repeated prompt or duplicate local bubble: if the last recorded server message matches
+        // the pre-edit text, we cannot prove the edited turn never arrived, so fall back instead
+        // of leaving a potentially-recorded turn in the session.
+        var turn0 = UserMessage("continue");
+        var events = new SessionEvent[] { turn0, AssistantMessage("done") };
+
+        var selection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            events,
+            retainedUserCount: 1,
+            removedUserCount: 1,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["continue"]);
+
+        Assert.Equal(EditRewindResolutionKind.Unresolved, selection.Kind);
+        Assert.Null(selection.TargetEvent);
+    }
+
+    [Fact]
+    public void SelectEditRewindTarget_ReturnsUnresolved_WhenEarlierUnrecordedTurnShiftsRepeatedPrompts()
+    {
+        // Reviewer's exact counterexample: Lumi has [stopped before Copilot recorded it, continue, continue],
+        // while Copilot recorded only the two "continue" turns. Editing the first "continue" must NOT
+        // select the second "continue" (which would leave the edited turn in backend context).
+        var firstContinue = UserMessage("continue");
+        var secondContinue = UserMessage("continue");
+        var serverEvents = new SessionEvent[]
+        {
+            firstContinue, AssistantMessage("Reply 1"),
+            secondContinue, AssistantMessage("Reply 2"),
+        };
+
+        var shifted = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            serverEvents,
+            retainedUserCount: 1,
+            removedUserCount: 2,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["stopped before Copilot recorded it"]);
+        Assert.Equal(EditRewindResolutionKind.Unresolved, shifted.Kind);
+        Assert.Null(shifted.TargetEvent);
+
+        // Even if the unrecorded turn ALSO had the text "continue", serverCount (2) != local total (3),
+        // so alignment cannot be proven and the selector must return Unresolved.
+        var identicalShifted = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            serverEvents,
+            retainedUserCount: 1,
+            removedUserCount: 2,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["continue"]);
+        Assert.Equal(EditRewindResolutionKind.Unresolved, identicalShifted.Kind);
+        Assert.Null(identicalShifted.TargetEvent);
+
+        // Even when the total count matches (3 == 3), a mismatched earlier retained turn proves
+        // retained turns do not line up and must return Unresolved.
+        var mismatchedRetained = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            new SessionEvent[]
+            {
+                UserMessage("different earlier turn"), AssistantMessage("Reply 0"),
+                firstContinue, AssistantMessage("Reply 1"),
+                secondContinue, AssistantMessage("Reply 2"),
+            },
+            retainedUserCount: 1,
+            removedUserCount: 2,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["original earlier turn"]);
+        Assert.Equal(EditRewindResolutionKind.Unresolved, mismatchedRetained.Kind);
+        Assert.Null(mismatchedRetained.TargetEvent);
+    }
+
+    [Fact]
+    public void SelectEditRewindTarget_ReturnsUnresolved_OnPreviouslyReplayedSession()
+    {
+        // Previously-replayed sessions (including skill-prefixed replay roots) do not guess turn
+        // identity from the tail; they return Unresolved and use the existing fallback.
+        var skillPrefixedReplay = UserMessage(
+            "Activate skill /nimva-work\n\n"
+            + "The user edited an earlier message. Use ONLY the corrected conversation context below.\n"
+            + "Ignore any previous conversation state not included here.\n\n"
+            + "Conversation so far:\nUser: old\n\nLatest user message (edited):\nTurn 5");
+        var postReplay = UserMessage("continue");
+        var events = new SessionEvent[]
+        {
+            skillPrefixedReplay, AssistantMessage("Reply 5"),
+            postReplay, AssistantMessage("Reply 6"),
+        };
+
+        Assert.True(PendingTurnRecoveryAnalyzer.IsReplayPromptContent(skillPrefixedReplay.Data!.Content));
+
+        var tailSelection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            events,
+            retainedUserCount: 6,
+            removedUserCount: 1,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["t0", "t1", "t2", "t3", "t4", "Turn 5"]);
+        var earlierSelection = PendingTurnRecoveryAnalyzer.SelectEditRewindTarget(
+            events,
+            retainedUserCount: 1,
+            removedUserCount: 6,
+            originalEditedPrompt: "continue",
+            retainedUserPrompts: ["old"]);
+
+        Assert.Equal(EditRewindResolutionKind.Unresolved, tailSelection.Kind);
+        Assert.Equal(EditRewindResolutionKind.Unresolved, earlierSelection.Kind);
+    }
+
     // ── Fork cut selection ────────────────────────────────────────────────
 
     [Fact]
