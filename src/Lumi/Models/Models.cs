@@ -2345,6 +2345,8 @@ public class UserSettings
     /// <summary>How long unused chat and suggestion sessions stay warm, in minutes.</summary>
     public int IdleSessionTimeoutMinutes { get; set; } = DefaultIdleSessionTimeoutMinutes;
 
+    public bool EnableProgrammaticToolCalling { get; set; }
+
     /// <summary>Suggest follow-up prompts after Lumi replies. Each suggestion uses the background model.</summary>
     public bool SuggestFollowUps { get; set; } = true;
 

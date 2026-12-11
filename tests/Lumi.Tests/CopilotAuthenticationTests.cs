@@ -28,14 +28,18 @@ public sealed class CopilotAuthenticationTests
             Login = "current-user"
         };
         var selected = hasStoredSelection
-            ? new Microsoft.Copilot.Rpc.AuthInfoUser { Host = "https://github.com", Login = "stored-user" }
+            ? new AuthIdentity { Type = AuthInfoType.User, Host = "https://github.com", Login = "stored-user" }
             : null;
 
         var target = CopilotService.GetSignOutIdentity(status, selected);
 
         Assert.Equal(expected, target is not null);
         if (target is not null)
+        {
+            Assert.Equal(AuthInfoType.User, target.Type);
+            Assert.Equal("https://github.com", target.Host);
             Assert.Equal(authType == "token" ? "stored-user" : "current-user", target.Login);
+        }
     }
 #pragma warning restore GHCP001
 

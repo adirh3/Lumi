@@ -4809,6 +4809,48 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
+    public async Task Steer_ThatBecomesANewTurn_AppliesTheCurrentProgrammaticToolSetting()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            var settings = host.DataStore.Data.Settings;
+            settings.EnableProgrammaticToolCalling = true;
+            TestCopilot.Shared.SetSettingsProvider(() => settings);
+            try
+            {
+                await TestCopilot.Shared.ApplyProgrammaticToolCallingForTurnAsync(rpc.Session, CancellationToken.None);
+                host.AttachSession(rpc, subscribe: true);
+                host.PrepareFreshTurn();
+                host.MarkRuntimeBusy();
+                host.Runtime.HasPendingBackgroundWork = true;
+                host.ViewModel.ChatUpdated += FinishReplyWhilePreparingSteer;
+
+                await host.SendCoreAsync("one more thing");
+
+                Assert.Equal(["programmatic:True", "programmatic:False", "send"], rpc.Operations);
+                Assert.Equal("immediate", rpc.LastSendMode);
+            }
+            finally
+            {
+                TestCopilot.Shared.SetSettingsProvider(null);
+            }
+
+            void FinishReplyWhilePreparingSteer()
+            {
+                host.ViewModel.ChatUpdated -= FinishReplyWhilePreparingSteer;
+                settings.EnableProgrammaticToolCalling = false;
+                rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(host.ViewModel.IsAssistantBusy(host.Chat.Id));
+                Assert.True(host.Runtime.HasPendingBackgroundWork);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task RemovingAQueuedMessage_DropsIt_AndAFailedReplyKeepsTheRestAsUndelivered()
     {
         using var host = DeferredSendHost.Create();
@@ -5481,6 +5523,15 @@ public sealed partial class DeferredSendQueueTests
             if (SendCount == 2)
                 SecondSendReceived.TrySetResult();
             return new SendResult { MessageId = Guid.NewGuid().ToString() };
+        }
+
+        [JsonRpcMethod("session.options.update", UseSingleObjectParameterDeserialization = true)]
+        public object UpdateOptions(Newtonsoft.Json.Linq.JObject request)
+        {
+            var enabled = request.SelectToken("tools.programmaticToolCalling.enabled");
+            Assert.NotNull(enabled);
+            Operations.Add($"programmatic:{(bool)enabled}");
+            return new { success = true };
         }
 
         [JsonRpcMethod("session.mode.set", UseSingleObjectParameterDeserialization = true)]

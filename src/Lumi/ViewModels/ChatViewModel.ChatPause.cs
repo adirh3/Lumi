@@ -62,7 +62,8 @@ public partial class ChatViewModel
                 prepared = await PrepareComposerRunAsync(chat, runtime, session, options, runOptions, cancellationToken);
                 if (chat.IsPaused)
                     await runtime.PauseGate.WaitAsync(cancellationToken);
-                if (selection != ReadTurnModelSelection(chat, useStoredModelOptions))
+                await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(session, cancellationToken);
+                if (chat.IsPaused || selection != ReadTurnModelSelection(chat, useStoredModelOptions))
                     continue;
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -303,6 +304,7 @@ public partial class ChatViewModel
             var selection = ReadTurnModelSelection(chat);
             await PrepareSessionModelForTurnAsync(
                 chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
+            await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(resumedSession, cancellation.Token);
             await resumedSession.Rpc.Queue.SetDrainPausedAsync(false, cancellation.Token);
             while (selection != ReadTurnModelSelection(chat))
             {

@@ -103,6 +103,20 @@ public class AppDataSnapshotFactoryTests
     }
 
     [Fact]
+    public void ProgrammaticToolCalling_DefaultsOffAndSurvivesSavingAnOptIn()
+    {
+        var legacy = JsonSerializer.Deserialize("{}", AppDataJsonContext.Default.UserSettings)!;
+        Assert.False(legacy.EnableProgrammaticToolCalling);
+
+        legacy.EnableProgrammaticToolCalling = true;
+        var snapshot = InvokeCreateIndexSnapshot(new AppData { Settings = legacy });
+        var restored = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(snapshot, AppDataJsonContext.Default.AppData), AppDataJsonContext.Default.AppData);
+
+        Assert.True(restored!.Settings.EnableProgrammaticToolCalling);
+    }
+
+    [Fact]
     public void McpToolTimeout_DefaultsToThreeMinutesForExistingSettings()
     {
         var settings = JsonSerializer.Deserialize("{}", AppDataJsonContext.Default.UserSettings);

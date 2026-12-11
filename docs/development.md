@@ -43,11 +43,18 @@ git submodule update --init --recursive
 ### Build & Run
 
 The Copilot SDK is an official NuGet dependency: `Microsoft.Copilot.SDK`
-`2.0.1`, restored from NuGet.org. Its native skill-provider API is experimental.
+`2.0.11`, restored from NuGet.org. Its native skill-provider API is experimental.
 Avalonia is also restored from NuGet.org;
 no vendored package feed is needed. No SDK submodule, source build, patch step,
 feed credentials, or Node.js installation
 is needed to build Lumi.
+
+Lumi embeds the full Copilot CLI at the version selected by the SDK (`1.0.124`),
+with verified archive and executable hashes for every supported RID. Some history
+cursors issued by this runtime cannot be read by older runtimes after a downgrade.
+Explicitly re-enabling a chat's sandbox clears the runtime's session opt-out;
+ordinary policy updates preserve the opt-out. The runtime still applies managed
+policy to the supplied settings.
 
 Lumi implements the upstream `ISkillProvider` contract for native, lazy in-memory
 skill loading. The native `skill` tool handles activation alongside file-based
@@ -81,8 +88,8 @@ does not by itself require loading the same skill again. New skills, explicit
 reloads, edits and instructions lost to compaction still use the native loader.
 
 installed plugin directories are supplied on both create and resume because chat
-sessions use Lumi's own Copilot configuration folder. The matching CLI `1.0.114`
-fixes plugin activation snapshot failures when an already-live session resumes
+sessions use Lumi's own Copilot configuration folder. CLI `1.0.114` fixed
+plugin activation snapshot failures when an already-live session resumes
 with those directories. Lumi uses the normal SDK resume call without stripping
 plugin configuration, resetting native history, or adding a custom recovery retry.
 
@@ -1128,7 +1135,7 @@ plugins means hundreds of MB downloaded and over a GB checked out to read one `m
 Runtime 1.0.111 reports no progress, ignores JSON-RPC
 cancellation for this request (the SDK sends `$/cancelRequest`, but git keeps running and a retry
 waits on the marketplace's lock), leaves git running when the runtime exits, and never removes a
-staging folder an interrupted clone left. 1.0.114, which Lumi pins since the SDK v2 migration, still
+staging folder an interrupted clone left. At the SDK v2 migration, runtime 1.0.114 still
 clones the whole repository, ignores cancellation and leaves git running when it exits. The upstream
 fix should fetch only the manifest (a sparse or partial clone, or the GitHub contents API, with plugin
 folders fetched on install), honor cancellation, report progress, stop its git children on exit and

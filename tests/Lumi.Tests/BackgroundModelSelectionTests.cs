@@ -249,5 +249,9 @@ public class BackgroundModelSelectionTests
             Limits = new() { MaxContextWindowTokens = 128_000 }
         });
         Assert.NotEqual(withProvider, CopilotService.GetLightweightSessionModelSignature(config));
+
+        var withCapabilities = CopilotService.GetLightweightSessionModelSignature(config);
+        config.Tools.ProgrammaticToolCalling = new ProgrammaticToolCallingConfig { Enabled = true };
+        Assert.NotEqual(withCapabilities, CopilotService.GetLightweightSessionModelSignature(config));
     }
 }
