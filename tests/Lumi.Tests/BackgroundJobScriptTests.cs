@@ -1,4 +1,8 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Reflection;
+using System.Text;
+using System.Text.Unicode;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -164,6 +168,111 @@ public sealed class BackgroundJobScriptTests
         }
     }
 
+    [Fact]
+    public void DecodeScriptOutput_ReadsUtf8LinesAndLeavesOtherLinesToTheStreamEncoding()
+    {
+        var windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
+        byte[] output =
+        [
+            .. Encoding.UTF8.GetBytes("terminée ✅ שלום\r\n"),
+            .. windows1252.GetBytes("café\r\n"),
+            .. Encoding.UTF8.GetBytes("done")
+        ];
+
+        Assert.Equal("terminée ✅ שלום\r\ncafé\r\ndone", BackgroundJobService.DecodeScriptOutput(output, windows1252));
+    }
+
+    [Theory]
+    [InlineData(932, "テスト結果: 成功しました")]
+    [InlineData(936, "测试结果：成功")]
+    [InlineData(949, "테스트 결과: 성공")]
+    [InlineData(437, "café crème")]
+    public void DecodeScriptOutput_KeepsLegacyOutputAsTheStreamEncodingReadsIt(int codePage, string line)
+    {
+        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(codePage)!;
+        var text = $"{line}\r\n{line}";
+        var bytes = encoding.GetBytes(text);
+
+        Assert.False(Utf8.IsValid(bytes));
+        Assert.Equal(text, BackgroundJobService.DecodeScriptOutput(bytes, encoding));
+    }
+
+    [Theory]
+    [InlineData(936, "状态: OK")]
+    [InlineData(936, "3 小时前")]
+    [InlineData(949, "API 키")]
+    public void DecodeScriptOutput_ReadsCjkConsoleLinesThatAreAlsoValidUtf8AsTheStreamEncoding(int codePage, string line)
+    {
+        var encoding = CodePagesEncodingProvider.Instance.GetEncoding(codePage)!;
+        byte[] output =
+        [
+            .. encoding.GetBytes($"{line}\r\n"),
+            .. Encoding.UTF8.GetBytes("测试 ✅ 완료\r\n"),
+            .. encoding.GetBytes(line)
+        ];
+
+        // The whole output is valid UTF-8, yet only its middle line was written in UTF-8.
+        Assert.True(Utf8.IsValid(output));
+        Assert.Equal(line, BackgroundJobService.DecodeScriptOutput(encoding.GetBytes(line), encoding));
+        Assert.Equal($"{line}\r\n测试 ✅ 완료\r\n{line}", BackgroundJobService.DecodeScriptOutput(output, encoding));
+    }
+
+    [Fact]
+    public void DecodeScriptOutput_FollowsAByteOrderMark()
+    {
+        var windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
+        byte[] utf8 = [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("café")];
+        byte[] utf16 = [.. Encoding.Unicode.Preamble, .. Encoding.Unicode.GetBytes("café ✅")];
+
+        Assert.Equal("café", BackgroundJobService.DecodeScriptOutput(utf8, windows1252));
+        Assert.Equal("café", BackgroundJobService.DecodeScriptOutput(utf8, CodePagesEncodingProvider.Instance.GetEncoding(936)!));
+        Assert.Equal("café ✅", BackgroundJobService.DecodeScriptOutput(utf16, windows1252));
+    }
+
+    [SkippableFact]
+    public async Task NodeScript_KeepsItsUtf8OutputAndReadsNativeCommandsAsBefore()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows() && IsInstalled("node"), "Needs Node.js on Windows.");
+
+        var (job, context) = await RunScriptJobAsync(BackgroundJobScriptLanguages.Node, """
+            process.stdout.write("terminée ✅ שלום\n");
+            process.stderr.write("erreur ⚠️ שגיאה\n");
+            const { spawnSync } = require("child_process");
+            spawnSync("cmd.exe", ["/d", "/c", "echo café"], { stdio: "inherit" });
+            spawnSync("cmd.exe", ["/d", "/c", "echo crème 1>&2"], { stdio: "inherit" });
+            """);
+
+        Assert.Equal(0, job.LastScriptExitCode);
+        Assert.Contains("terminée ✅ שלום", context);
+        Assert.Contains("erreur ⚠️ שגיאה", context);
+        // Console commands write the console's code page, which Lumi reads as it did before.
+        Assert.Contains((await RunNativeCommandAsync("echo café")).Stdout, context);
+        Assert.Contains((await RunNativeCommandAsync("echo crème 1>&2")).Stderr, context);
+    }
+
+    [SkippableFact]
+    public async Task WindowsPowerShellScript_SwitchedToUtf8_KeepsItsOutputAndItsNativeCommands()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "Windows PowerShell runs only on Windows.");
+
+        // The console commands a script starts inherit the code page it chooses. Their words are
+        // built when the script runs, since Windows PowerShell quotes a script's line when it
+        // reports what a console command wrote to stderr.
+        var (job, context) = await RunScriptJobAsync(BackgroundJobScriptLanguages.PowerShell, """
+            [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+            Write-Output "terminée ✅ שלום"
+            [Console]::Error.WriteLine("erreur ⚠️ שגיאה")
+            cmd.exe /d /c "echo caf$([char]0xE9)"
+            cmd.exe /d /c "echo cr$([char]0xE8)me 1>&2"
+            """);
+
+        Assert.Equal(0, job.LastScriptExitCode);
+        Assert.Contains("terminée ✅ שלום", context);
+        Assert.Contains("erreur ⚠️ שגיאה", context);
+        Assert.Contains("café", context);
+        Assert.Contains("crème", context);
+    }
+
     private static async Task InvokeRunScriptTriggerAsync(
         BackgroundJobService service,
         BackgroundJob job)
@@ -186,5 +295,82 @@ public sealed class BackgroundJobScriptTests
 
         var escapedPath = markerPath.Replace("'", "'\"'\"'", StringComparison.Ordinal);
         return $"sleep 2\nprintf completed > '{escapedPath}'";
+    }
+
+    private static async Task<(BackgroundJob Job, string Context)> RunScriptJobAsync(string language, string script)
+    {
+        var chat = new Chat { Title = "Synthetic watcher" };
+        var job = new BackgroundJob
+        {
+            ChatId = chat.Id,
+            Name = "Encoding watcher",
+            TriggerType = BackgroundJobTriggerTypes.Script,
+            ScriptLanguage = language,
+            ScriptContent = script
+        };
+        var store = new DataStore(new AppData { Chats = [chat], BackgroundJobs = [job] });
+        var context = "";
+        using var service = new BackgroundJobService(store, new ChatEventHub(), (_, wake, _) =>
+        {
+            context = wake;
+            return Task.CompletedTask;
+        });
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        service.JobsChanged += () =>
+        {
+            if (job.LastRunAt is not null && !job.IsRunning)
+                finished.TrySetResult();
+        };
+
+        await service.RunDueJobsNowAsync();
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        return (job, context);
+    }
+
+    // A console command on its own, read as Lumi read script output before it looked for UTF-8.
+    private static async Task<(string Stdout, string Stderr)> RunNativeCommandAsync(string command)
+    {
+        var psi = new ProcessStartInfo("cmd.exe")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        psi.ArgumentList.Add("/d");
+        psi.ArgumentList.Add("/c");
+        psi.ArgumentList.Add(command);
+
+        using var process = Process.Start(psi)
+            ?? throw new InvalidOperationException("cmd.exe did not start.");
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        return ((await stdout).Trim(), (await stderr).Trim());
+    }
+
+    private static bool IsInstalled(string command)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(command, "--version")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            });
+            if (process is null)
+                return false;
+            if (!process.WaitForExit(TimeSpan.FromSeconds(10)))
+            {
+                process.Kill(entireProcessTree: true);
+                return false;
+            }
+
+            return process.ExitCode == 0;
+        }
+        catch (Win32Exception)
+        {
+            return false;
+        }
     }
 }
