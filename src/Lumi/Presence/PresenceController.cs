@@ -91,6 +91,7 @@ public sealed class PresenceController : IDisposable
     internal const double WritingIntensity = 1.6;
     private bool _composerFocused;
     private bool _focusCheckQueued;
+    private MyLumiAvatarColor? _companionTint;
 
     public PresenceController(Grid host, bool isEnabled = true)
     {
@@ -128,6 +129,7 @@ public sealed class PresenceController : IDisposable
         // Focus moves are routed through the host, which holds the composer.
         _host.AddHandler(InputElement.GotFocusEvent, OnHostFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
         _host.AddHandler(InputElement.LostFocusEvent, OnHostFocusChanged, RoutingStrategies.Bubble, handledEventsToo: true);
+        MyLumiProfile.Current.PropertyChanged += OnCompanionProfilePropertyChanged;
     }
 
     /// <summary>The glow visual the controller owns (exposed for diagnostics/automation only).</summary>
@@ -171,6 +173,7 @@ public sealed class PresenceController : IDisposable
 
         _vm = vm;
         _lastObservedChat = vm.CurrentChat;
+        SyncCompanionTint(_lastObservedChat);
         vm.PropertyChanged += OnVmPropertyChanged;
         vm.QuestionAsked += OnQuestionAsked;
         vm.WorkspaceContentChanged += OnWorkspaceContentChanged;
@@ -278,6 +281,7 @@ public sealed class PresenceController : IDisposable
             previousState == ResolvePresenceState(vm);
         if (!handoffSameState)
             _presence.CancelHandoff();
+        SyncCompanionTint(current);
         if (current is { Messages.Count: > 0 })
         {
             // Existing chat: a load rebuild follows and replaces the workspace collections,
@@ -335,11 +339,13 @@ public sealed class PresenceController : IDisposable
         _focusTimer?.Stop();
         CancelSameStateHandoff();
         CancelDeferredArm();
+        SyncCompanionTint(null);
     }
 
     public void Dispose()
     {
         Detach();
+        MyLumiProfile.Current.PropertyChanged -= OnCompanionProfilePropertyChanged;
         _presence.SizeChanged -= OnPresenceSizeChanged;
         _host.RemoveHandler(InputElement.GotFocusEvent, OnHostFocusChanged);
         _host.RemoveHandler(InputElement.LostFocusEvent, OnHostFocusChanged);
@@ -635,7 +641,10 @@ public sealed class PresenceController : IDisposable
         // Any state we render here supersedes a pending welcome -> existing deferral (this is also the
         // path the deferred arm itself takes once the load drains), so clear it and proceed.
         CancelDeferredArm();
-        _presence.State = ResolvePresenceState(vm);
+        var state = ResolvePresenceState(vm);
+        if (state != PresenceState.Attention)
+            SyncCompanionTint(vm.CurrentChat);
+        _presence.State = state;
         ApplyWritingGlow();
         // A soft luminance haloes the Lumi mark on the welcome screen ("new chat"); it clears the
         // instant a real canvas takes over.
@@ -693,6 +702,37 @@ public sealed class PresenceController : IDisposable
         var intensity = (writing ? WritingIntensity : RestingIntensity) * (_vm?.PresenceBrightness ?? 1.0);
         if (Math.Abs(_presence.Intensity - intensity) > 0.001)
             _presence.Intensity = intensity;
+    }
+
+    private void OnCompanionProfilePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // Strata's accent observer would replace the amber beacon while a question is pending.
+        if (e.PropertyName == nameof(MyLumiProfile.AvatarColor) && !_attentionPending)
+            SyncCompanionTint(_lastObservedChat);
+    }
+
+    private void SyncCompanionTint(Chat? chat)
+    {
+        var tint = chat?.IsCompanion == true ? MyLumiProfile.Current.AvatarColor : null;
+        if (ReferenceEquals(tint, _companionTint))
+            return;
+
+        _companionTint = tint;
+        var resources = _presence.Resources;
+        if (tint is null)
+        {
+            resources.Remove("Color.AccentDefault");
+            resources.Remove("Color.AccentViolet");
+            resources.Remove("Color.AccentRose");
+            return;
+        }
+
+        resources["Color.AccentDefault"] = tint.From;
+        resources["Color.AccentViolet"] = tint.To;
+        resources["Color.AccentRose"] = Avalonia.Media.Color.FromRgb(
+            (byte)((tint.From.R + tint.To.R) / 2),
+            (byte)((tint.From.G + tint.To.G) / 2),
+            (byte)((tint.From.B + tint.To.B) / 2));
     }
 
     private PresenceState ResolvePresenceState(ChatViewModel vm)
