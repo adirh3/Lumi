@@ -107,6 +107,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>채팅 삭제</value></data>
   <data name="ChatName" xml:space="preserve"><value>채팅 이름</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>휴대폰과 컴퓨터에서 이 대화를 삭제해요. 되돌릴 수 없어요.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>새 하위 채팅</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>최상위로 이동</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>{0}의 하위 채팅</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>하위 채팅 표시</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>하위 채팅 숨기기</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>휴대폰과 컴퓨터에서 이 대화와 하위 채팅을 삭제해요. 되돌릴 수 없어요.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>휴대폰과 컴퓨터에서 이 대화와 하위 채팅 {0}개를 삭제해요. 되돌릴 수 없어요.</value></data>
   <data name="PinChat" xml:space="preserve"><value>채팅 고정</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>채팅 고정 해제</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>이 채팅을 삭제할까요?</value></data>

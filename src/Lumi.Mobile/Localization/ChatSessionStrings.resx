@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>Delete chat</value></data>
   <data name="ChatName" xml:space="preserve"><value>Chat name</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>This conversation will be deleted from your phone and computer. This can't be undone.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>New sub-chat</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>Move to top level</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>Sub-chat of {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>Show sub-chats</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>Hide sub-chats</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>This conversation and its sub-chat will be deleted from your phone and computer. This can&apos;t be undone.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>This conversation and its {0} sub-chats will be deleted from your phone and computer. This can&apos;t be undone.</value></data>
   <data name="PinChat" xml:space="preserve"><value>Pin chat</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>Unpin chat</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>Delete this chat?</value></data>

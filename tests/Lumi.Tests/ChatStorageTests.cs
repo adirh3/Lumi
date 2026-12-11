@@ -314,6 +314,34 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task Cleanup_KeepsAnEmptyParentItsSubChatHolds_AndFreesSubChatsWhoseParentIsGone()
+    {
+        var dataStore = OpenDataStore(out _);
+        var parent = new Chat { Title = "Empty parent" };
+        var lonely = new Chat { Title = "Never used" };
+        dataStore.Data.Chats.Add(parent);
+        dataStore.Data.Chats.Add(lonely);
+        await dataStore.SaveChatAsync(parent);
+        await dataStore.SaveChatAsync(lonely);
+        var subChat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 0);
+        subChat.ParentChatId = parent.Id;
+        await dataStore.SaveChatAsync(subChat);
+        var orphan = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 0);
+        orphan.ParentChatId = Guid.NewGuid();
+        await dataStore.SaveChatAsync(orphan);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        reopened.CleanOrphanedChats();
+
+        Assert.Equal(
+            new[] { parent.Id, subChat.Id, orphan.Id }.Order(),
+            reopened.Data.Chats.Select(static chat => chat.Id).Order());
+        Assert.Equal(parent.Id, reopened.Data.Chats.Single(chat => chat.Id == subChat.Id).ParentChatId);
+        Assert.Null(reopened.Data.Chats.Single(chat => chat.Id == orphan.Id).ParentChatId);
+    }
+
+    [Fact]
     [Trait("Category", "CoreQA")]
     public async Task Save_WritesOnlyChangedMessagesAndRemovesDroppedOnes()
     {

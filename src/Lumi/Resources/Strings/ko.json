@@ -3725,6 +3725,9 @@
   "Remote_FileNameRequired": "파일 이름이 필요해요.",
   "Remote_FileNameTooLarge": "파일 이름이 너무 커요.",
   "Remote_FirstTurnDeleteBlocked": "첫 턴을 시작 중이라 아직 삭제할 수 없어요.",
+  "Remote_SubChatsDeleteBlocked": "하위 채팅이 있는 채팅이에요. 하위 채팅 삭제도 확인할 수 있는 컴퓨터에서 삭제하세요.",
+  "Remote_SubChatPinBlocked": "하위 채팅은 상위 채팅 아래에 있어서 고정할 수 없어요.",
+  "Remote_SubChatsChangedDeleteBlocked": "이 채팅의 하위 채팅이 방금 바뀌었어요. 확인한 다음 다시 시도하세요.",
   "Remote_GenerationStopped": "생성이 중지됐어요.",
   "Remote_GitChatWorktreeScope": "{0} · 채팅 워크트리",
   "Remote_GitDiffTruncated": "모바일에서 차이가 잘렸어요. 전체 파일은 데스크톱에서 확인하세요.",
@@ -4353,5 +4356,17 @@
   "SettingsGroup_Updates": "업데이트",
   "Setting_IncludePrereleases": "사전 출시 업데이트",
   "SettingDesc_IncludePrereleases": "업데이트 확인 시 GitHub의 베타 및 기타 사전 출시 버전도 포함합니다. 이미 다운로드한 업데이트는 그대로 설치됩니다.",
-  "Update_PrereleaseBadge": "사전 출시"
+  "Update_PrereleaseBadge": "사전 출시",
+  "Sidebar_NewSubChat": "새 하위 채팅",
+  "Menu_NewSubChat": "새 하위 채팅",
+  "Menu_MoveToTopLevel": "최상위로 이동",
+  "SubChatOf": "{0}의 하위 채팅",
+  "Chat_ShowSubChats": "하위 채팅 표시",
+  "Chat_HideSubChats": "하위 채팅 숨기기",
+  "Dialog_DeleteSubChatsTitle": "채팅 및 하위 채팅 삭제",
+  "Dialog_DeleteSubChatsMessageSingle": "\"{0}\" 및 하위 채팅을 영구적으로 삭제합니다.",
+  "Dialog_DeleteSubChatsMessagePlural": "\"{0}\" 및 하위 채팅 {1}개를 영구적으로 삭제합니다.",
+  "Dialog_DeleteAll": "모두 삭제",
+  "Dialog_DeleteWorktreeWithSubChatsSingle": "이 채팅과 하위 채팅이 삭제됩니다. Git 워크트리와 브랜치도 함께 제거할까요?",
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "이 채팅과 하위 채팅 {0}개가 삭제됩니다. Git 워크트리와 브랜치도 함께 제거할까요?"
 }

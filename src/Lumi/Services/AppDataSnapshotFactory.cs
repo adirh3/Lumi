@@ -504,6 +504,7 @@ internal static class AppDataSnapshotFactory
             ForkedFromChatId = source.ForkedFromChatId,
             ForkedFromTitle = source.ForkedFromTitle,
             ForkedFromMessage = source.ForkedFromMessage,
+            ParentChatId = source.ParentChatId,
             IsPinned = source.IsPinned,
             IsPaused = source.IsPaused,
             UnfinishedTurn = source.UnfinishedTurn,

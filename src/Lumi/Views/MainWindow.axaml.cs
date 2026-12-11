@@ -141,6 +141,11 @@ public partial class MainWindow : DpiAwareWindow
     private Guid? _lastChatListClickChatId;
     private DateTimeOffset _lastChatListClickAt;
     private Point _lastChatListClickPosition;
+    // The open parent a click just folded or unfolded, so a double-click can put it back.
+    private Chat? _chatListClickToggledChat;
+    private static readonly TimeSpan SubChatRevealDuration = TimeSpan.FromMilliseconds(240);
+    private static readonly TimeSpan SubChatRevealStagger = TimeSpan.FromMilliseconds(35);
+    private const double SubChatRevealRise = -6;
     private sealed record ProjectFilterCandidate(Project Project, int ChatCount, DateTimeOffset? LastActivity, double SearchScore);
 
     private MainViewModel? _wiredVm;
@@ -1019,6 +1024,7 @@ public partial class MainWindow : DpiAwareWindow
         SelectedNavIndex: 0,
         RenamingChat: null,
         IsWorktreeDeleteDialogOpen: false,
+        IsSubChatDeleteDialogOpen: false,
         ChatTagsVM.IsDialogOpen: false,
         ShareVM.IsOpen: false,
         ImportVM.IsOpen: false,
@@ -1191,6 +1197,7 @@ public partial class MainWindow : DpiAwareWindow
                 Dispatcher.UIThread.Post(() => AnimateSidebarTitle(chatId, newTitle));
             };
             vm.ChatSelectionSyncRequested += _ => QueueChatListSync(vm);
+            vm.SubChatsExpanded += RevealSubChats;
 
             // Wire search overlay result selection
             vm.SearchOverlayVM.ResultSelected += result => OnSearchResultSelected(vm, result);
@@ -2032,6 +2039,22 @@ public partial class MainWindow : DpiAwareWindow
     private List<ListBoxItem> GetChatListRows()
         => ChatListWalkRoot.GetVisualDescendants().OfType<ListBoxItem>().Where(IsChatListItem).ToList();
 
+    /// <summary>The sub-chats a parent just unfolded slide down into place from under it.</summary>
+    private void RevealSubChats(Chat parent)
+    {
+        if (_chatListScroller is null || !ManagementMotion.IsEnabledFor(this))
+            return;
+
+        // Lay the new rows out now, so they start their entrance hidden instead of showing for a frame first.
+        _chatListScroller.UpdateLayout();
+        var index = 0;
+        foreach (var row in GetChatListRows())
+        {
+            if (row.DataContext is Chat { ParentChatId: { } parentId } && parentId == parent.Id)
+                SlideFadeEntrance.PlayComposited(row, SubChatRevealRise, SubChatRevealDuration, SubChatRevealStagger * index++);
+        }
+    }
+
     private static bool FocusChatListRow(ListBoxItem row)
     {
         // Directional focus would make Avalonia select (and open) the row.
@@ -2044,7 +2067,7 @@ public partial class MainWindow : DpiAwareWindow
     private void OnChatListKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || e.KeyModifiers != KeyModifiers.None
-            || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Enter)
+            || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Enter or Key.Left or Key.Right)
             || DataContext is not MainViewModel { IsSidebarCollapsed: false } vm)
             return;
 
@@ -2075,6 +2098,19 @@ public partial class MainWindow : DpiAwareWindow
             }
             else
                 vm.OpenChatCommand.Execute(chat);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key is Key.Left or Key.Right && row.DataContext is Chat treeChat)
+        {
+            // As in a tree: → unfolds a parent's sub-chats and ← folds them, or from a sub-chat goes to its parent.
+            var unfold = (e.Key == Key.Right) != (row.FlowDirection == FlowDirection.RightToLeft);
+            if (treeChat.HasSubChats)
+                vm.SetSubChatsExpanded(treeChat, unfold);
+            else if (!unfold && treeChat.ParentChatId is { } parentId
+                     && GetChatListRows().Find(candidate => candidate.DataContext is Chat parent && parent.Id == parentId) is { } parentRow)
+                FocusChatListRow(parentRow);
             e.Handled = true;
             return;
         }
@@ -2131,11 +2167,28 @@ public partial class MainWindow : DpiAwareWindow
         if (!IsLeftPointerPress(point.Properties))
             return;
 
+        // The sub-chats pill folds and unfolds on its own.
+        if (source.FindAncestorOfType<Button>(includeSelf: true)?.Name == "SubChatsToggleButton")
+            return;
+
         if (item.DataContext is not Chat chat || DataContext is not MainViewModel vm)
             return;
 
         if (!IsChatListDoubleClick(chat, point.Position, e))
+        {
+            // A click on the open parent folds or unfolds its sub-chats.
+            _chatListClickToggledChat = vm.TryToggleOpenParent(chat) ? chat : null;
             return;
+        }
+
+        // A double-click whose first press folded or unfolded the open parent is that parent's, even when the
+        // fold moved another row under the pointer: its family goes back as it was, and it opens.
+        if (_chatListClickToggledChat is { } toggled)
+        {
+            vm.TryToggleOpenParent(toggled);
+            chat = toggled;
+        }
+        _chatListClickToggledChat = null;
 
         if (vm.OpenChatInNewWindowCommand.CanExecute(chat))
             vm.OpenChatInNewWindowCommand.Execute(chat);

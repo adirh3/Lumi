@@ -1008,6 +1008,40 @@ restart. If a reply is interrupted and can be resumed, the queue stays above the
 a running reply sends the next queued message without resuming that reply. If a failed reply
 cannot be resumed, the queued messages enter the transcript marked **Not delivered**.
 
+### Sub-chats
+
+A sub-chat is a side conversation that belongs to another chat: a focused subtask, a question that
+would derail the main thread, or work to run beside it. Right-click a chat in the sidebar (or open
+its title menu) and choose **New sub-chat**. It starts in the parent's project, checkout, agent and
+model, with the parent attached to your draft, so its first message brings the parent's recent
+conversation along and Lumi knows what the sub-chat is for. A first message sent from your phone, a
+job or another chat brings the parent the same way. **Sub-chat of …** at the top of its transcript
+opens the parent. Sub-chats are one level deep: **New sub-chat** on a sub-chat adds one beside it,
+under the same parent. Lumi can start one too, when a task splits into focused pieces
+(`manage_chats` `create` with `subChat: true`).
+
+In the sidebar, sub-chats sit under their parent, newest first, and the family moves up the list
+together. The pill beside the parent counts them: click it, or click the open parent again, to fold
+them away (**←** and **→** fold and unfold too). A folded pill shows the most urgent state among the
+chats it hides and takes the accent while the chat you're in is one of them. Search lists each
+matching chat on its own.
+
+A family stays together. Sub-chats follow their parent's pin and project: a sub-chat can't be pinned,
+its menus don't offer **Move to Project**, and moving a parent takes its sub-chats along. Choosing
+another project on a sub-chat's composer takes it out of the family. **Move to top level** turns a
+sub-chat into an ordinary chat. Deleting a parent asks first, says how many sub-chats go with it, and
+deletes them too; deleting a sub-chat keeps its parent. Forking any chat makes a top-level chat.
+
+On your phone, the chat list nests sub-chats the same way, with the same pill to fold them, search
+names each sub-chat's parent, and a sub-chat's header names its parent under the title. Press and
+hold a chat, or open its details from the header, for **New sub-chat** (your computer creates it at
+once and the phone opens it) and, on a sub-chat, **Move to top level**; its details also link to the
+parent. Deleting a parent from the phone says how many sub-chats go with it, and your computer
+deletes them only if there are still that many; if the number changed, the phone says how many
+there are now, and deletes them when you confirm again. Sub-chats on a phone need an updated
+Lumi desktop; an older phone lists them as ordinary chats and can't delete a chat that has
+sub-chats.
+
 ### Coordinate other chats
 
 When you ask Lumi to work with another chat, it uses `manage_chats`. The tool finds the chat by ID

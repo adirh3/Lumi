@@ -334,7 +334,10 @@ internal sealed class RemoteEventHub : IDisposable
         IsRunning = chat.IsRunning,
         IsSessionActive = chat.IsSessionActive,
         HasUnreadMessages = chat.HasUnreadMessages,
-        LastModelUsed = chat.LastModelUsed
+        LastModelUsed = chat.LastModelUsed,
+        ParentChatId = chat.ParentChatId,
+        ParentChatTitle = chat.ParentChatTitle,
+        SubChatCount = chat.SubChatCount
     };
 
     private static bool HaveSameRows(
@@ -894,7 +897,8 @@ internal sealed class RemoteEventHub : IDisposable
         chat.AgentId,
         chat.IsPinned,
         chat.HasUnreadMessages,
-        chat.LastModelUsed);
+        chat.LastModelUsed,
+        chat.ParentChatId);
 
     private void MarkStatusDirty(Guid? chatId)
     {
@@ -1193,7 +1197,8 @@ internal sealed class RemoteEventHub : IDisposable
         Guid? AgentId,
         bool IsPinned,
         bool HasUnreadMessages,
-        string? LastModelUsed);
+        string? LastModelUsed,
+        Guid? ParentChatId);
 
     public void Dispose()
     {

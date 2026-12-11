@@ -3725,6 +3725,9 @@
   "Remote_FileNameRequired": "必须提供文件名。",
   "Remote_FileNameTooLarge": "文件名过长。",
   "Remote_FirstTurnDeleteBlocked": "该聊天正在开始首轮对话，暂时无法删除。",
+  "Remote_SubChatsDeleteBlocked": "该聊天包含子对话。请在电脑上删除它，以便同时确认删除子对话。",
+  "Remote_SubChatPinBlocked": "子对话随其上级聊天显示，因此无法置顶。",
+  "Remote_SubChatsChangedDeleteBlocked": "该聊天的子对话刚刚发生了变化。请检查后重试。",
   "Remote_GenerationStopped": "生成已停止。",
   "Remote_GitChatWorktreeScope": "{0} · 聊天工作树",
   "Remote_GitDiffTruncated": "移动端差异已截断。请打开桌面端查看完整文件。",
@@ -4353,5 +4356,17 @@
   "SettingsGroup_Updates": "更新",
   "Setting_IncludePrereleases": "预发布更新",
   "SettingDesc_IncludePrereleases": "检查更新时包含 GitHub 上的测试版和其他预发布版本。已下载的更新仍会安装。",
-  "Update_PrereleaseBadge": "预发布"
+  "Update_PrereleaseBadge": "预发布",
+  "Sidebar_NewSubChat": "新建子对话",
+  "Menu_NewSubChat": "新建子对话",
+  "Menu_MoveToTopLevel": "移至顶层",
+  "SubChatOf": "{0} 的子对话",
+  "Chat_ShowSubChats": "显示子对话",
+  "Chat_HideSubChats": "隐藏子对话",
+  "Dialog_DeleteSubChatsTitle": "删除对话及子对话",
+  "Dialog_DeleteSubChatsMessageSingle": "这将永久删除“{0}”及其子对话。",
+  "Dialog_DeleteSubChatsMessagePlural": "这将永久删除“{0}”及其 {1} 个子对话。",
+  "Dialog_DeleteAll": "全部删除",
+  "Dialog_DeleteWorktreeWithSubChatsSingle": "此对话及其子对话将被删除。是否同时移除 Git worktree 及其分支？",
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "此对话及其 {0} 个子对话将被删除。是否同时移除 Git worktree 及其分支？"
 }

@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>Chat löschen</value></data>
   <data name="ChatName" xml:space="preserve"><value>Chatname</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>Dieses Gespräch wird von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>Neuer Unter-Chat</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>Auf oberste Ebene verschieben</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>Unter-Chat von {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>Unter-Chats einblenden</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>Unter-Chats ausblenden</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Dieses Gespräch und sein Unter-Chat werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Dieses Gespräch und seine {0} Unter-Chats werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="PinChat" xml:space="preserve"><value>Chat anheften</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>Chat lösen</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>Diesen Chat löschen?</value></data>

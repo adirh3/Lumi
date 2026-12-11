@@ -221,6 +221,15 @@ public sealed class RemoteCommandResult
     public bool IsOutcomeUnknown { get; set; }
     /// <summary>Set when the command created or targeted a chat.</summary>
     public Guid? ChatId { get; set; }
+    /// <summary>Every chat a delete removed: the chat, and a parent's sub-chats with it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Guid>? RemovedChatIds { get; set; }
+    /// <summary>
+    /// A delete refused because the chat's sub-chats aren't the ones the phone counted: how many it has now,
+    /// so the phone's confirmation can say so, and take them, even while its list is out of date.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SubChatCount { get; set; }
     /// <summary>The resulting state of a read acknowledgement, including when it leaves a chat unread.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? HasUnreadMessages { get; set; }

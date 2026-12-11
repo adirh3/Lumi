@@ -66,6 +66,8 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.DeleteChat => await DeleteChatAsync(command),
             RemoteProtocol.Actions.RenameChat => await RenameChatAsync(command),
             RemoteProtocol.Actions.PinChat => await PinChatAsync(command),
+            RemoteProtocol.Actions.CreateSubChat => await CreateSubChatAsync(command),
+            RemoteProtocol.Actions.PromoteSubChat => await PromoteSubChatAsync(command),
             RemoteProtocol.Actions.SendMessage => await SendMessageAsync(command, cancellationToken),
             RemoteProtocol.Actions.QueueMessage => await SendMessageAsync(command, cancellationToken, queue: true),
             RemoteProtocol.Actions.SendSteeredNow => await SendSteeredNowAsync(command),
@@ -251,12 +253,29 @@ internal sealed class RemoteCommandRouter
             return Fail(Loc.Get("Remote_ArgumentRequired", "chatId"));
         if (ResolveExplicitChat(command) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
-        if (_main.IsChatFirstTurnReserved(chat.Id))
+        if (_main.IsDeleteFamilyReserved(chat))
             return Fail(Loc.Remote_FirstTurnDeleteBlocked, chat.Id);
+        // A parent is deleted with its sub-chats only when the phone's confirmation counted as many as there are now.
+        // A phone from before sub-chats sends no count, so it deletes only a chat without sub-chats; a count that
+        // changed (to none included) is refused with the current one, which the phone's confirmation then shows.
+        var subChats = _dataStore.GetSubChats(chat.Id);
+        var confirmedCount = command.GetInt("subChatCount");
+        if (confirmedCount is { } counted ? counted != subChats.Count : subChats.Count > 0)
+        {
+            var refused = Fail(
+                confirmedCount is null ? Loc.Remote_SubChatsDeleteBlocked : Loc.Remote_SubChatsChangedDeleteBlocked,
+                chat.Id);
+            refused.SubChatCount = subChats.Count;
+            return refused;
+        }
 
-        return await _main.DeleteChatKeepingWorktreeAsync(chat).ConfigureAwait(true)
-            ? Success(Loc.Remote_ChatDeleted, chat.Id)
-            : Fail(Loc.Remote_ChatDeleteFailed, chat.Id);
+        if (!await _main.DeleteChatKeepingWorktreeAsync(chat).ConfigureAwait(true))
+            return Fail(Loc.Remote_ChatDeleteFailed, chat.Id);
+
+        // The phone lets go of exactly these, whatever its list believed of the family.
+        var deleted = Success(Loc.Remote_ChatDeleted, chat.Id);
+        deleted.RemovedChatIds = [chat.Id, .. subChats.Select(subChat => subChat.Id)];
+        return deleted;
     }
 
     private async Task<RemoteCommandResult> RenameChatAsync(RemoteCommand command)
@@ -315,11 +334,41 @@ internal sealed class RemoteCommandRouter
         if (ResolveExplicitChat(command) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
 
-        chat.IsPinned = command.GetBool("pinned") ?? !chat.IsPinned;
+        var pinned = command.GetBool("pinned") ?? !chat.IsPinned;
+        // A sub-chat stays under its parent, as on the PC. A phone from before sub-chats offers Pin on every row.
+        if (pinned && chat.IsSubChat)
+            return Fail(Loc.Remote_SubChatPinBlocked, chat.Id);
+
+        chat.IsPinned = pinned;
         _dataStore.MarkChatChanged(chat);
         await _dataStore.SaveAsync().ConfigureAwait(true);
         _main.RefreshChatList();
         return Success(chat.IsPinned ? Loc.Remote_ChatPinned : Loc.Remote_ChatUnpinned, chat.Id);
+    }
+
+    /// <summary>Starts a sub-chat in the chat's family without opening it on the PC. The phone opens it.</summary>
+    private async Task<RemoteCommandResult> CreateSubChatAsync(RemoteCommand command)
+    {
+        if (!command.Arguments.ContainsKey("chatId"))
+            return Fail(Loc.Get("Remote_ArgumentRequired", "chatId"));
+        if (ResolveExplicitChat(command) is not { } chat)
+            return Fail(Loc.Remote_ChatNotFound);
+
+        // My Lumi has no sub-chats (its rows don't offer one), and a chat whose family is being deleted starts none.
+        return await _main.AddSubChatAsync(chat).ConfigureAwait(true) is { } subChat
+            ? Success(Loc.Remote_ChatCreated, subChat.Id)
+            : Fail(Loc.Get("Remote_ArgumentInvalid", "chatId"), chat.Id);
+    }
+
+    private async Task<RemoteCommandResult> PromoteSubChatAsync(RemoteCommand command)
+    {
+        if (!command.Arguments.ContainsKey("chatId"))
+            return Fail(Loc.Get("Remote_ArgumentRequired", "chatId"));
+        if (ResolveExplicitChat(command) is not { } chat)
+            return Fail(Loc.Remote_ChatNotFound);
+
+        await _main.MoveSubChatToTopLevelAsync(chat).ConfigureAwait(true);
+        return new RemoteCommandResult { Ok = true, ChatId = chat.Id };
     }
 
     /// <summary>
@@ -1323,6 +1372,7 @@ internal sealed class RemoteCommandRouter
                 chat.ProjectId = projectSelection.ProjectId;
                 _dataStore.MarkChatChanged(chat);
                 chatVm.OnCurrentChatProjectChangedExternally();
+                _main.KeepChatFamilyTogether(chat);
             }
             applied.Add(Loc.Library_Field_Project);
         }

@@ -3725,6 +3725,9 @@
   "Remote_FileNameRequired": "Un nom de fichier est obligatoire.",
   "Remote_FileNameTooLarge": "Le nom du fichier est trop long.",
   "Remote_FirstTurnDeleteBlocked": "Cette conversation démarre son premier tour et ne peut pas encore être supprimée.",
+  "Remote_SubChatsDeleteBlocked": "Cette conversation a des sous-chats. Supprimez-la sur votre ordinateur, où vous pourrez aussi confirmer leur suppression.",
+  "Remote_SubChatPinBlocked": "Les sous-chats restent avec leur conversation parente, ils ne peuvent donc pas être épinglés.",
+  "Remote_SubChatsChangedDeleteBlocked": "Les sous-chats de cette conversation viennent de changer. Vérifiez-les, puis réessayez.",
   "Remote_GenerationStopped": "Génération arrêtée.",
   "Remote_GitChatWorktreeScope": "{0} · Worktree de conversation",
   "Remote_GitDiffTruncated": "Différences tronquées sur mobile. Ouvrez la version bureau pour tout voir.",
@@ -4353,5 +4356,17 @@
   "SettingsGroup_Updates": "Mises à jour",
   "Setting_IncludePrereleases": "Mises à jour en préversion",
   "SettingDesc_IncludePrereleases": "Inclure les versions bêta et autres préversions de GitHub dans la recherche de mises à jour. Les mises à jour déjà téléchargées seront tout de même installées.",
-  "Update_PrereleaseBadge": "Préversion"
+  "Update_PrereleaseBadge": "Préversion",
+  "Sidebar_NewSubChat": "Nouveau sous-chat",
+  "Menu_NewSubChat": "Nouveau sous-chat",
+  "Menu_MoveToTopLevel": "Déplacer au niveau supérieur",
+  "SubChatOf": "Sous-chat de {0}",
+  "Chat_ShowSubChats": "Afficher les sous-chats",
+  "Chat_HideSubChats": "Masquer les sous-chats",
+  "Dialog_DeleteSubChatsTitle": "Supprimer le chat et ses sous-chats",
+  "Dialog_DeleteSubChatsMessageSingle": "Cela supprimera définitivement « {0} » et son sous-chat.",
+  "Dialog_DeleteSubChatsMessagePlural": "Cela supprimera définitivement « {0} » et ses {1} sous-chats.",
+  "Dialog_DeleteAll": "Tout supprimer",
+  "Dialog_DeleteWorktreeWithSubChatsSingle": "Ce chat et son sous-chat seront supprimés. Souhaitez-vous également supprimer le worktree Git et sa branche ?",
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "Ce chat et ses {0} sous-chats seront supprimés. Souhaitez-vous également supprimer le worktree Git et sa branche ?"
 }

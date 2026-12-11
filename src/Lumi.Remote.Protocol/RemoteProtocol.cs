@@ -335,6 +335,15 @@ public static class RemoteProtocol
         /// </summary>
         public const string CompanionChatV1 = "companion-chat-v1";
 
+        /// <summary>
+        /// Chats nest one level as on the PC: a sub-chat names its parent (<see cref="RemoteChat.ParentChatId"/>), a
+        /// parent counts its sub-chats (<see cref="RemoteChat.SubChatCount"/>), and each family comes in one page. The
+        /// phone starts sub-chats (<see cref="Actions.CreateSubChat"/>), moves one to the top level
+        /// (<see cref="Actions.PromoteSubChat"/>), and deletes a parent with the sub-chats its confirmation counted
+        /// (<see cref="Actions.DeleteChat"/> with <c>subChatCount</c>).
+        /// </summary>
+        public const string SubChatsV1 = "sub-chats-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -355,7 +364,8 @@ public static class RemoteProtocol
             ScopedPayloadsV1,
             RunOptionsV1,
             ChatReferencesV1,
-            CompanionChatV1
+            CompanionChatV1,
+            SubChatsV1
         ];
     }
 
@@ -496,6 +506,13 @@ public static class RemoteProtocol
         public const string DeleteChat = "delete_chat";
         public const string RenameChat = "rename_chat";
         public const string PinChat = "pin_chat";
+        /// <summary>
+        /// Starts a sub-chat under <c>chatId</c>'s family (a sub-chat's parent when <c>chatId</c> is one) without opening it
+        /// on the PC. It takes the parent's project, agent, model and checkout; its result's <c>ChatId</c> is the sub-chat.
+        /// </summary>
+        public const string CreateSubChat = "create_sub_chat";
+        /// <summary>Moves the sub-chat <c>chatId</c> out of its family to the top level, as Move to Top Level does.</summary>
+        public const string PromoteSubChat = "promote_sub_chat";
         public const string SendMessage = "send_message";
         public const string QueueMessage = "queue_message";
         public const string SendSteeredNow = "send_steered_now";

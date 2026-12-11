@@ -343,6 +343,12 @@ internal sealed class TranscriptHistory
     }
 
     /// <summary>
+    /// The chat's origin changed (a sub-chat moved to the top level): its first exchange shows the new one
+    /// when it is built next.
+    /// </summary>
+    public void SetForkOrigin(ForkOrigin? forkOrigin) => _forkOrigin = forkOrigin;
+
+    /// <summary>
     /// Takes exchanges that left the chat's live tail (see <see cref="DataStore.TryRollTail"/>) into
     /// the history as they are shown: each becomes an exchange whose turns are already built, which
     /// the history releases like any other once the reader leaves it. Nothing on screen changes. The

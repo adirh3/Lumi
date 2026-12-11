@@ -3780,6 +3780,9 @@
   "Remote_FileNameRequired": "נדרש שם קובץ.",
   "Remote_FileNameTooLarge": "שם הקובץ ארוך מדי.",
   "Remote_FirstTurnDeleteBlocked": "התגובה הראשונה בשיחה מתחילה כעת, ולא ניתן למחוק את השיחה עדיין.",
+  "Remote_SubChatsDeleteBlocked": "לשיחה הזו יש תתי-צ׳אטים. יש למחוק אותה במחשב, שם אפשר לאשר גם את מחיקתם.",
+  "Remote_SubChatPinBlocked": "תתי-צ׳אטים נשארים עם השיחה שמעליהם, ולכן אי אפשר להצמיד אותם.",
+  "Remote_SubChatsChangedDeleteBlocked": "תתי-הצ׳אטים של השיחה הזו השתנו הרגע. כדאי לבדוק אותם ולנסות שוב.",
   "Remote_GenerationStopped": "יצירת התגובה הופסקה.",
   "Remote_GitChatWorktreeScope": "{0} · עץ העבודה של השיחה",
   "Remote_GitDiffTruncated": "תצוגת ההבדלים קוצרה בטלפון. לצפייה בקובץ המלא יש לפתוח את האפליקציה במחשב.",
@@ -4409,5 +4412,18 @@
   "SettingsGroup_Updates": "עדכונים",
   "Setting_IncludePrereleases": "עדכוני קדם-גרסה",
   "SettingDesc_IncludePrereleases": "כולל גרסאות בטא וגרסאות מוקדמות מ-GitHub בבדיקת עדכונים. עדכונים שכבר הורדת עדיין יותקנו.",
-  "Update_PrereleaseBadge": "קדם-גרסה"
+  "Update_PrereleaseBadge": "קדם-גרסה",
+
+  "Sidebar_NewSubChat": "תת-צ׳אט חדש",
+  "Menu_NewSubChat": "תת-צ׳אט חדש",
+  "Menu_MoveToTopLevel": "העבר לרמה העליונה",
+  "SubChatOf": "תת-צ׳אט של {0}",
+  "Chat_ShowSubChats": "הצג תתי-צ׳אטים",
+  "Chat_HideSubChats": "הסתר תתי-צ׳אטים",
+  "Dialog_DeleteSubChatsTitle": "מחיקת צ׳אט ותתי-צ׳אטים",
+  "Dialog_DeleteSubChatsMessageSingle": "פעולה זו תמחק לצמיתות את \"{0}\" ואת תת-הצ׳אט שלו.",
+  "Dialog_DeleteSubChatsMessagePlural": "פעולה זו תמחק לצמיתות את \"{0}\" ואת {1} תתי-הצ׳אטים שלו.",
+  "Dialog_DeleteAll": "מחק הכל",
+  "Dialog_DeleteWorktreeWithSubChatsSingle": "הצ׳אט הזה ותת-הצ׳אט שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?",
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "הצ׳אט הזה ו-{0} תתי-הצ׳אטים שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?"
 }

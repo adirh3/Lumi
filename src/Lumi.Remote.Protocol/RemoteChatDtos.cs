@@ -35,6 +35,18 @@ public sealed class RemoteChat
     /// <summary>Who My Lumi is, for its row and its header. Only on <see cref="IsCompanion"/> chats.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteCompanionProfile? Companion { get; set; }
+
+    /// <summary>The chat this one is a sub-chat of: the list nests it there, and the chat names it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ParentChatId { get; set; }
+
+    /// <summary>The title of <see cref="ParentChatId"/>, so a sub-chat can name its parent wherever it shows alone.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ParentChatTitle { get; set; }
+
+    /// <summary>How many sub-chats the chat has. Deleting it deletes them too.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int SubChatCount { get; set; }
 }
 
 /// <summary>My Lumi's name and face as the user set them.</summary>

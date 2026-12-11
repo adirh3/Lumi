@@ -3779,6 +3779,9 @@
   "Remote_FileNameRequired": "A file name is required.",
   "Remote_FileNameTooLarge": "The file name is too large.",
   "Remote_FirstTurnDeleteBlocked": "That chat is starting its first turn and cannot be deleted yet.",
+  "Remote_SubChatsDeleteBlocked": "That chat has sub-chats. Delete it on your computer, where you can confirm deleting them too.",
+  "Remote_SubChatPinBlocked": "Sub-chats stay with their parent chat, so they can't be pinned.",
+  "Remote_SubChatsChangedDeleteBlocked": "This chat's sub-chats just changed. Check them, then try again.",
   "Remote_GenerationStopped": "Generation stopped.",
   "Remote_GitChatWorktreeScope": "{0} · Chat worktree",
   "Remote_GitDiffTruncated": "Diff truncated on mobile. Open desktop for the full file.",
@@ -4408,5 +4411,18 @@
   "SettingsGroup_Updates": "Updates",
   "Setting_IncludePrereleases": "Pre-release updates",
   "SettingDesc_IncludePrereleases": "Include betas and other pre-releases from GitHub when checking for updates. Updates you've already downloaded still install.",
-  "Update_PrereleaseBadge": "Pre-release"
+  "Update_PrereleaseBadge": "Pre-release",
+
+  "Sidebar_NewSubChat": "New Sub-Chat",
+  "Menu_NewSubChat": "New Sub-Chat",
+  "Menu_MoveToTopLevel": "Move to Top Level",
+  "SubChatOf": "Sub-chat of {0}",
+  "Chat_ShowSubChats": "Show sub-chats",
+  "Chat_HideSubChats": "Hide sub-chats",
+  "Dialog_DeleteSubChatsTitle": "Delete chat and sub-chats",
+  "Dialog_DeleteSubChatsMessageSingle": "This will permanently delete \"{0}\" and its sub-chat.",
+  "Dialog_DeleteSubChatsMessagePlural": "This will permanently delete \"{0}\" and its {1} sub-chats.",
+  "Dialog_DeleteAll": "Delete all",
+  "Dialog_DeleteWorktreeWithSubChatsSingle": "This chat and its sub-chat will be deleted. Would you also like to remove the git worktree and its branch?",
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "This chat and its {0} sub-chats will be deleted. Would you also like to remove the git worktree and its branch?"
 }

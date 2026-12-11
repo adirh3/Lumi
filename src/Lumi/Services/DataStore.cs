@@ -410,6 +410,14 @@ public partial class DataStore : IChatContentSearch
         }
     }
 
+    /// <summary>The chat with <paramref name="chatId"/>, or null when there is none (or no id).</summary>
+    public Chat? FindChat(Guid? chatId)
+        => chatId is { } id ? _data.Chats.FirstOrDefault(chat => chat.Id == id) : null;
+
+    /// <summary>The sub-chats nested under <paramref name="parentChatId"/>.</summary>
+    public List<Chat> GetSubChats(Guid parentChatId)
+        => _data.Chats.Where(chat => chat.ParentChatId == parentChatId).ToList();
+
     public void MarkBackgroundJobsChanged()
     {
         var version = Interlocked.Increment(ref _nextBackgroundJobsChangeVersion);

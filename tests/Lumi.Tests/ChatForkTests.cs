@@ -623,31 +623,39 @@ public class MainViewModelForkTests
     {
         using var session = HeadlessTestSession.Start();
 
-        var source = new Chat { Title = "Original", WorktreePath = @"E:\Git\Lumi-wt-demo" };
+        var worktree = Directory.CreateTempSubdirectory("Lumi-wt-demo-").FullName;
+        var source = new Chat { Title = "Original", WorktreePath = worktree };
         var ds = CreateDataStore(source);
         Chat? fork = null;
-        bool sourceShared = false, forkShared = false, sharedAfterForkRemoved = true;
+        bool offeredForSource = true, offeredForFork = true, offeredAfterForkRemoved = false;
 
-        await session.Dispatch(async () =>
+        try
         {
-            var vm = new MainViewModel(ds, TestCopilot.Shared, new UpdateService());
-            fork = await vm.ForkChatAsync(source);
+            await session.Dispatch(async () =>
+            {
+                var vm = new MainViewModel(ds, TestCopilot.Shared, new UpdateService());
+                fork = await vm.ForkChatAsync(source);
 
-            sourceShared = vm.IsWorktreeSharedWithOtherChats(source);
-            forkShared = fork is not null && vm.IsWorktreeSharedWithOtherChats(fork);
+                offeredForSource = vm.NeedsWorktreeDeleteConfirmation(source);
+                offeredForFork = fork is not null && vm.NeedsWorktreeDeleteConfirmation(fork);
 
-            if (fork is not null)
-                ds.Data.Chats.Remove(fork);
-            sharedAfterForkRemoved = vm.IsWorktreeSharedWithOtherChats(source);
-        }, CancellationToken.None);
+                if (fork is not null)
+                    ds.Data.Chats.Remove(fork);
+                offeredAfterForkRemoved = vm.NeedsWorktreeDeleteConfirmation(source);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Directory.Delete(worktree, recursive: true);
+        }
 
         Assert.NotNull(fork);
         Assert.Equal(source.WorktreePath, fork!.WorktreePath);
 
         // Deleting either branch must not offer to remove the shared worktree directory.
-        Assert.True(sourceShared);
-        Assert.True(forkShared);
-        Assert.False(sharedAfterForkRemoved);
+        Assert.False(offeredForSource);
+        Assert.False(offeredForFork);
+        Assert.True(offeredAfterForkRemoved);
     }
 }
 

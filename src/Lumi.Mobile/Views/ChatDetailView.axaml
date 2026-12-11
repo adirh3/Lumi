@@ -2569,6 +2569,18 @@
                              IsVisible="{Binding Chat.IsCompanion}"
                              FontSize="{DynamicResource Font.SizeCaption}"
                              Foreground="{DynamicResource Brush.TextSecondary}" />
+                  <!-- A sub-chat names its parent under its title; its details open the parent. -->
+                  <Grid x:Name="HeaderSubChatParent" ColumnDefinitions="Auto,*"
+                        IsVisible="{Binding IsOpenChatSubChat}">
+                    <PathIcon Width="11" Height="11" Margin="0,0,5,0"
+                              VerticalAlignment="Center"
+                              Foreground="{DynamicResource Brush.TextSecondary}"
+                              Data="{DynamicResource Mobile.Icon.SubChat}" />
+                    <TextBlock x:Name="HeaderSubChatParentText" Grid.Column="1" Text="{Binding OpenChatParentTitle}"
+                               FontSize="{DynamicResource Font.SizeCaption}"
+                               Foreground="{DynamicResource Brush.TextSecondary}"
+                               TextTrimming="CharacterEllipsis" />
+                  </Grid>
                   <Grid x:Name="NewChatWorktreeIndicator" ColumnDefinitions="Auto,*"
                         IsVisible="{Binding Chat.ShowNewChatWorktree}">
                     <sc:StrataLineIcon Width="13" Height="13" Margin="0,0,5,0"
@@ -3345,7 +3357,7 @@
           </Panel>
           <TextBlock x:Name="WelcomeUpdateNote"
                      Text="{loc:Str SetupsRequireUpdate}"
-                     IsVisible="{Binding !HasDesktopNewChat}" Classes="muted"
+                     IsVisible="{Binding ShowsSetupsUpdateNote}" Classes="muted"
                      TextAlignment="Center" TextWrapping="Wrap" Margin="24,0,24,12" />
         </StackPanel>
       </Grid>

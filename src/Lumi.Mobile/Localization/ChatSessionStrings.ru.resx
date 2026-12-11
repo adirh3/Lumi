@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>Удалить чат</value></data>
   <data name="ChatName" xml:space="preserve"><value>Название чата</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>Эта беседа будет удалена с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>Новый подчат</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>Переместить на верхний уровень</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>Подчат для {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>Показать подчаты</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>Скрыть подчаты</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Эта беседа и её подчат будут удалены с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Эта беседа и её подчаты ({0}) будут удалены с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
   <data name="PinChat" xml:space="preserve"><value>Закрепить чат</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>Открепить чат</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>Удалить этот чат?</value></data>

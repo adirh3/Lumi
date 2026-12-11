@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>מחיקת השיחה</value></data>
   <data name="ChatName" xml:space="preserve"><value>שם השיחה</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>השיחה הזו תימחק מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>תת-צ׳אט חדש</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>העברה לרמה העליונה</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>תת-צ׳אט של {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>הצגת תתי-צ׳אטים</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>הסתרת תתי-צ׳אטים</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>השיחה הזו ותת-הצ׳אט שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>השיחה הזו ו-{0} תתי-הצ׳אטים שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
   <data name="PinChat" xml:space="preserve"><value>הצמדת השיחה</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>ביטול הצמדת השיחה</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>למחוק את השיחה הזו?</value></data>

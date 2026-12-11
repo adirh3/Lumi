@@ -3725,6 +3725,9 @@
   "Remote_FileNameRequired": "ファイル名は必須です。",
   "Remote_FileNameTooLarge": "ファイル名が長すぎます。",
   "Remote_FirstTurnDeleteBlocked": "最初のターンを開始中のため、まだ削除できません。",
+  "Remote_SubChatsDeleteBlocked": "このチャットにはサブチャットがあります。サブチャットの削除も確認できるコンピューターで削除してください。",
+  "Remote_SubChatPinBlocked": "サブチャットは親チャットの下に表示されるため、ピン留めできません。",
+  "Remote_SubChatsChangedDeleteBlocked": "このチャットのサブチャットが変更されました。確認してから、もう一度お試しください。",
   "Remote_GenerationStopped": "生成を停止しました。",
   "Remote_GitChatWorktreeScope": "{0} · チャットのワークツリー",
   "Remote_GitDiffTruncated": "モバイルでは差分を省略しています。全体はデスクトップで確認してください。",
@@ -4353,5 +4356,17 @@
   "SettingsGroup_Updates": "アップデート",
   "Setting_IncludePrereleases": "プレリリース更新",
   "SettingDesc_IncludePrereleases": "更新の確認時に、GitHub のベータ版などのプレリリースも対象に含めます。ダウンロード済みの更新は引き続きインストールされます。",
-  "Update_PrereleaseBadge": "プレリリース"
+  "Update_PrereleaseBadge": "プレリリース",
+  "Sidebar_NewSubChat": "新しいサブチャット",
+  "Menu_NewSubChat": "新しいサブチャット",
+  "Menu_MoveToTopLevel": "トップレベルに移動",
+  "SubChatOf": "{0} のサブチャット",
+  "Chat_ShowSubChats": "サブチャットを表示",
+  "Chat_HideSubChats": "サブチャットを非表示",
+  "Dialog_DeleteSubChatsTitle": "チャットとサブチャットを削除",
+  "Dialog_DeleteSubChatsMessageSingle": "「{0}」とそのサブチャットを完全に削除します。",
+  "Dialog_DeleteSubChatsMessagePlural": "「{0}」とその {1} 件のサブチャットを完全に削除します。",
+  "Dialog_DeleteAll": "すべて削除",
+  "Dialog_DeleteWorktreeWithSubChatsSingle": "このチャットとそのサブチャットが削除されます。Git worktree とブランチも削除しますか？",
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "このチャットとその {0} 件のサブチャットが削除されます。Git worktree とブランチも削除しますか？"
 }

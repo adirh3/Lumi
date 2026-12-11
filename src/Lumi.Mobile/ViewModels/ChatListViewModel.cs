@@ -59,6 +59,34 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     /// <summary>The row is My Lumi: its face leads it, and it stays first.</summary>
     [ObservableProperty] private bool _isCompanion;
     [ObservableProperty] private CompanionFace? _companionFace;
+    /// <summary>The chat this one is a sub-chat of, as the PC nests it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSubChat))]
+    private Guid? _parentChatId;
+    [ObservableProperty] private string? _parentChatTitle;
+    /// <summary>How many sub-chats the PC holds under this chat. Deleting it deletes them too.</summary>
+    [ObservableProperty] private int _subChatCount;
+
+    // Where the list lays the row out, set as it nests sub-chats under their parents (ChatListViewModel).
+    /// <summary>The row sits under its parent, on the branch drawn in its indent.</summary>
+    [ObservableProperty] private bool _isNested;
+    /// <summary>The last sub-chat under its parent: the branch ends at it.</summary>
+    [ObservableProperty] private bool _isLastSubChat;
+    /// <summary>How many sub-chats the list nests under the row. Its pill counts them, and folds them away.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNestedSubChats))]
+    private int _nestedSubChatCount;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SubChatsToggleName))]
+    private bool _areSubChatsFolded;
+    /// <summary>Folded, the pill wears the dot its most urgent sub-chat's row would show.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FoldedShowsState))]
+    [NotifyPropertyChangedFor(nameof(FoldedNeedsYou))]
+    [NotifyPropertyChangedFor(nameof(FoldedPulses))]
+    private ChatRowSignal _foldedSignal;
+    /// <summary>Folded, one of its sub-chats is the open chat: the pill is tinted, to say where it went.</summary>
+    [ObservableProperty] private bool _holdsSelectedSubChat;
 
     public Guid Id { get; private set; }
 
@@ -68,11 +96,33 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     public bool HasBackgroundActivity => IsSessionActive && !IsRunning;
 
+    public bool IsSubChat => ParentChatId is not null;
+
+    public bool HasNestedSubChats => NestedSubChatCount > 0;
+
+    public string SubChatsToggleName => Strings.Get(AreSubChatsFolded ? "ShowSubChats" : "HideSubChats");
+
+    public bool FoldedShowsState => FoldedSignal != ChatRowSignal.None;
+    public bool FoldedNeedsYou => FoldedSignal >= ChatRowSignal.ReplyNeedsYou;
+    public bool FoldedPulses => FoldedSignal is ChatRowSignal.Working or ChatRowSignal.NeedsYouNow;
+
     // The row's one dot, in the desktop's order (Chat.ListState): waiting on the user now (orange,
     // pulsing), working (blue, pulsing), a reply that asks for input (orange), unread (blue).
-    public bool ShowsStateDot => IsAwaitingInput || IsRunning || HasUnreadMessages;
-    public bool StateDotNeedsYou => IsAwaitingInput || !IsRunning && HasUnreadMessages && ReplyAwaitsInput;
-    public bool StateDotPulses => IsAwaitingInput || IsRunning;
+    private ChatRowSignal Signal => SignalOf(IsAwaitingInput, IsRunning, HasUnreadMessages, ReplyAwaitsInput);
+    public bool ShowsStateDot => Signal != ChatRowSignal.None;
+    public bool StateDotNeedsYou => Signal >= ChatRowSignal.ReplyNeedsYou;
+    public bool StateDotPulses => Signal is ChatRowSignal.Working or ChatRowSignal.NeedsYouNow;
+
+    /// <summary>What a chat's dot says, ranked from quiet to most urgent as the desktop ranks it.</summary>
+    internal static ChatRowSignal SignalOf(bool isAwaitingInput, bool isRunning, bool hasUnread, bool replyAwaitsInput) =>
+        isAwaitingInput ? ChatRowSignal.NeedsYouNow
+        : !isRunning && hasUnread && replyAwaitsInput ? ChatRowSignal.ReplyNeedsYou
+        : isRunning ? ChatRowSignal.Working
+        : hasUnread ? ChatRowSignal.Unread
+        : ChatRowSignal.None;
+
+    internal static ChatRowSignal SignalOf(RemoteChat chat) =>
+        SignalOf(chat.IsAwaitingInput, chat.IsRunning, chat.HasUnreadMessages, chat.ReplyAwaitsInput);
 
     /// <summary>The background ring shows only once nothing louder is.</summary>
     public bool ShowsBackgroundActivity => HasBackgroundActivity && !HasUnreadMessages && !IsAwaitingInput;
@@ -110,11 +160,26 @@ public sealed partial class ChatListItemViewModel : ObservableObject
         LastModelUsed = chat.LastModelUsed;
         IsCompanion = chat.IsCompanion;
         CompanionFace = chat.IsCompanion ? CompanionFace.From(chat.Companion) : null;
+        ParentChatId = chat.ParentChatId;
+        ParentChatTitle = chat.ParentChatTitle;
+        SubChatCount = chat.SubChatCount;
         if (hadProject != HasProject)
             OnPropertyChanged(nameof(HasProject));
         if (hadAgent != HasAgent)
             OnPropertyChanged(nameof(HasAgent));
     }
+}
+
+/// <summary>What a chat row's dot says, from quiet to most urgent (the desktop's <c>Chat.ListState</c>).</summary>
+public enum ChatRowSignal
+{
+    None,
+    Unread,
+    Working,
+    /// <summary>The latest reply asks for input the user hasn't given.</summary>
+    ReplyNeedsYou,
+    /// <summary>The session waits on the user now: a question, form or approval.</summary>
+    NeedsYouNow
 }
 
 public sealed partial class ChatGroupViewModel : ObservableObject
@@ -155,6 +220,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     private int _visibleChatCount;
     private string _pinnedGroupLabel = Strings.Get("Pinned");
     private string _todayGroupLabel = Strings.Get("Today");
+    // Parents whose sub-chats the user folded away on this phone, as each of the PC's windows folds its own.
+    private readonly HashSet<Guid> _foldedParents = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSearchQuery))]
@@ -473,6 +540,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             chat.HasUnreadMessages = hasUnreadMessages;
         if (_realizedChats.TryGetValue(chatId, out var realized))
             realized.HasUnreadMessages = hasUnreadMessages;
+        RefreshFoldedParentOf(chatId);
     }
 
     /// <summary>The visible row for a chat, if this list currently shows it.</summary>
@@ -489,6 +557,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             chat.IsRunning = isRunning;
         if (_realizedChats.TryGetValue(chatId, out var realized))
             realized.IsRunning = isRunning;
+        RefreshFoldedParentOf(chatId);
     }
 
     /// <summary>A pin made from the open chat, held until the PC's list arrives with it.</summary>
@@ -498,6 +567,19 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             chat.IsPinned = isPinned;
         if (_realizedChats.TryGetValue(chatId, out var realized))
             realized.IsPinned = isPinned;
+    }
+
+    /// <summary>A sub-chat moved to the top level from the phone, held until the PC's list arrives with it.</summary>
+    public void SetTopLevel(Guid chatId)
+    {
+        if (FindLoadedChat(chatId) is not { ParentChatId: { } parentId } chat)
+            return;
+
+        chat.ParentChatId = null;
+        chat.ParentChatTitle = null;
+        if (FindLoadedChat(parentId) is { SubChatCount: > 0 } parent)
+            parent.SubChatCount--;
+        Rebuild();
     }
 
     public void SetSessionActive(Guid chatId, bool isSessionActive)
@@ -521,23 +603,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             realized.IsAwaitingInput = isAwaitingInput;
             realized.ReplyAwaitsInput = replyAwaitsInput;
         }
+        RefreshFoldedParentOf(chatId);
     }
 
     public void PromoteChat(RemoteChat incoming, bool isNewChat = false)
     {
-        RemoteChat? existing = null;
-        foreach (var group in _source)
-        {
-            var index = group.Chats.FindIndex(chat => chat.Id == incoming.Id);
-            if (index < 0)
-                continue;
-            existing = group.Chats[index];
-            existing = group.Chats[index];
-            group.Chats.RemoveAt(index);
-            break;
-        }
-        _source.RemoveAll(group => group.Chats.Count == 0);
-
+        var existing = TakeLoadedChat(incoming.Id);
         var promoted = new RemoteChat
         {
             Id = incoming.Id,
@@ -560,11 +631,57 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             HasUnreadMessages = existing?.HasUnreadMessages ?? incoming.HasUnreadMessages,
             LastModelUsed = incoming.LastModelUsed ?? existing?.LastModelUsed,
             IsCompanion = incoming.IsCompanion || existing?.IsCompanion == true,
-            Companion = incoming.Companion ?? existing?.Companion
+            Companion = incoming.Companion ?? existing?.Companion,
+            ParentChatId = incoming.ParentChatId ?? existing?.ParentChatId,
+            ParentChatTitle = incoming.ParentChatTitle ?? existing?.ParentChatTitle,
+            SubChatCount = existing?.SubChatCount ?? incoming.SubChatCount
         };
+        // A sub-chat at work brings its family up, as the PC lists it: right under its parent, in the parent's group
+        // (Pinned for a pinned parent), and a new one counts in its parent at once.
+        var parent = promoted.ParentChatId is { } parentId ? TakeLoadedChat(parentId) : null;
+        InsertAtTop(promoted, groupedBy: parent);
+        if (parent is not null)
+        {
+            if (existing is null && isNewChat)
+                parent.SubChatCount++;
+            InsertAtTop(parent);
+        }
 
+        if (existing is null && isNewChat)
+        {
+            _totalChatCount++;
+            _loadedChatCount++;
+        }
+        _visibleLimit = Math.Max(
+            _visibleLimit,
+            _source.Sum(group => group.Chats.Count));
+        Rebuild();
+    }
+
+    /// <summary>Takes a chat's row out of the loaded list, if it is there.</summary>
+    private RemoteChat? TakeLoadedChat(Guid chatId)
+    {
+        var group = _source.FirstOrDefault(candidate => candidate.Chats.Exists(chat => chat.Id == chatId));
+        if (group is null)
+            return null;
+
+        var index = group.Chats.FindIndex(chat => chat.Id == chatId);
+        var taken = group.Chats[index];
+        group.Chats.RemoveAt(index);
+        if (group.Chats.Count == 0)
+            _source.Remove(group);
+        return taken;
+    }
+
+    /// <summary>
+    /// Puts a row first in Pinned or Today, where the PC lists the chat that last moved. A sub-chat goes where
+    /// its family is listed (<paramref name="groupedBy"/>, its parent).
+    /// </summary>
+    private void InsertAtTop(RemoteChat chat, RemoteChat? groupedBy = null)
+    {
         // As the PC lists them: My Lumi is pinned whatever its own pin says, and stays the first pinned chat.
-        var pinned = promoted.IsPinned || promoted.IsCompanion;
+        var lead = groupedBy ?? chat;
+        var pinned = lead.IsPinned || lead.IsCompanion;
         var targetLabel = pinned
             ? _pinnedGroupLabel
             : _todayGroupLabel;
@@ -580,17 +697,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
                     StringComparison.Ordinal));
             _source.Insert(targetIndex < 0 ? _source.Count : targetIndex, target);
         }
-        target.Chats.Insert(!promoted.IsCompanion && target.Chats is [{ IsCompanion: true }, ..] ? 1 : 0, promoted);
-
-        if (existing is null && isNewChat)
-        {
-            _totalChatCount++;
-            _loadedChatCount++;
-        }
-        _visibleLimit = Math.Max(
-            _visibleLimit,
-            _source.Sum(group => group.Chats.Count));
-        Rebuild();
+        target.Chats.Insert(!chat.IsCompanion && target.Chats is [{ IsCompanion: true }, ..] ? 1 : 0, chat);
     }
 
     private void InferGroupLabels()
@@ -616,6 +723,15 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
         if (_realizedChats.TryGetValue(newValue, out var newChat))
             newChat.IsSelected = true;
+
+        // An opened sub-chat shows under its parent, as on the PC, so a folded family unfolds.
+        if (FindLoadedChat(newValue)?.ParentChatId is { } parentId && _foldedParents.Remove(parentId))
+        {
+            Rebuild();
+            return;
+        }
+
+        RefreshFoldedParentOf(oldValue);
     }
 
     private void ResetPageAndRebuild()
@@ -631,6 +747,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         var remainingVisibleSlots = _visibleLimit;
         var matchingChatCount = _serverPaged ? _totalChatCount : 0;
         var visibleChatCount = 0;
+        var subChats = GatherSubChats(query);
 
         // The production source is already a server-filtered page. Tests and offline fixtures can
         // still provide a complete local source, so applying the same predicate here also gives
@@ -646,12 +763,23 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
                 if (!_serverPaged)
                     matchingChatCount++;
-                if (remainingVisibleSlots == 0)
+                // A sub-chat shows under its parent, and a folded parent keeps its sub-chats out of sight.
+                if (chat.ParentChatId is { } parentId && subChats.ContainsKey(parentId))
                     continue;
 
-                (visibleChats ??= []).Add(chat);
-                remainingVisibleSlots--;
-                visibleChatCount++;
+                IEnumerable<RemoteChat> rows = subChats.TryGetValue(chat.Id, out var children)
+                                               && !_foldedParents.Contains(chat.Id)
+                    ? children.Prepend(chat)
+                    : [chat];
+                foreach (var row in rows)
+                {
+                    if (remainingVisibleSlots == 0)
+                        break;
+
+                    (visibleChats ??= []).Add(row);
+                    remainingVisibleSlots--;
+                    visibleChatCount++;
+                }
             }
 
             if (visibleChats is not null)
@@ -693,6 +821,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
                 }
 
                 chat.IsSelected = sourceChat.Id == SelectedChatId;
+                LayOutFamily(chat, sourceChat, subChats);
 
                 if (j < target.Count && ReferenceEquals(target[j], chat))
                     continue;
@@ -720,7 +849,11 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowRefreshingBar));
         OnPropertyChanged(nameof(ShowEmptyState));
         OnPropertyChanged(nameof(ResultsLabel));
+        Rebuilt?.Invoke();
     }
+
+    /// <summary>Raised whenever the loaded rows were laid out again, so what the shell shows of them can follow.</summary>
+    public event Action? Rebuilt;
 
     private bool MatchesFilter(RemoteChat chat, string query)
     {
@@ -735,6 +868,80 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
                chat.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                (chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                (chat.ProjectName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    /// <summary>Folds a parent's sub-chats away, or brings them back, as its pill does on the PC.</summary>
+    [RelayCommand]
+    private void ToggleSubChats(ChatListItemViewModel? parent)
+    {
+        if (parent is null)
+            return;
+
+        if (!_foldedParents.Remove(parent.Id))
+            _foldedParents.Add(parent.Id);
+        Rebuild();
+    }
+
+    /// <summary>
+    /// The sub-chats this list nests, by parent: those whose parent it shows too. The PC sends each family together,
+    /// newest first, but a push puts a new chat at the top of its group, so they are gathered wherever they arrived,
+    /// in the order the list holds them: a live update changes a row where it is, never the order under the user's
+    /// finger. Search results stand alone, as the PC's search lists them.
+    /// </summary>
+    private Dictionary<Guid, List<RemoteChat>> GatherSubChats(string query)
+    {
+        var subChats = new Dictionary<Guid, List<RemoteChat>>();
+        if (query.Length > 0)
+            return subChats;
+
+        var shown = _source.SelectMany(group => group.Chats).Where(chat => MatchesFilter(chat, query)).ToList();
+        var shownIds = shown.Select(chat => chat.Id).ToHashSet();
+        foreach (var chat in shown)
+        {
+            if (chat.ParentChatId is not { } parentId || !shownIds.Contains(parentId))
+                continue;
+            if (!subChats.TryGetValue(parentId, out var siblings))
+                subChats[parentId] = siblings = [];
+            siblings.Add(chat);
+        }
+
+        return subChats;
+    }
+
+    /// <summary>Places a row in its family: under its parent on the branch, or heading the sub-chats its pill folds.</summary>
+    private void LayOutFamily(
+        ChatListItemViewModel row,
+        RemoteChat chat,
+        Dictionary<Guid, List<RemoteChat>> subChats)
+    {
+        var siblings = chat.ParentChatId is { } parentId ? subChats.GetValueOrDefault(parentId) : null;
+        row.IsNested = siblings is not null;
+        row.IsLastSubChat = siblings is not null && ReferenceEquals(siblings[^1], chat);
+        var children = subChats.GetValueOrDefault(chat.Id);
+        row.NestedSubChatCount = children?.Count ?? 0;
+        row.AreSubChatsFolded = children is not null && _foldedParents.Contains(chat.Id);
+        ShowFoldedState(row, children);
+    }
+
+    /// <summary>A folded parent's pill shows what its hidden sub-chats would: their most urgent dot, and the open chat.</summary>
+    private void ShowFoldedState(ChatListItemViewModel parent, IReadOnlyList<RemoteChat>? children)
+    {
+        IReadOnlyList<RemoteChat> hidden = parent.AreSubChatsFolded && children is not null ? children : [];
+        parent.FoldedSignal = hidden.Count == 0
+            ? ChatRowSignal.None
+            : hidden.Max(child => ChatListItemViewModel.SignalOf(child));
+        parent.HoldsSelectedSubChat = hidden.Any(child => child.Id == SelectedChatId);
+    }
+
+    /// <summary>A sub-chat folded out of sight changed: its parent's pill shows it.</summary>
+    private void RefreshFoldedParentOf(Guid chatId)
+    {
+        if (FindLoadedChat(chatId)?.ParentChatId is { } parentId
+            && _foldedParents.Contains(parentId)
+            && _realizedChats.TryGetValue(parentId, out var parent))
+        {
+            ShowFoldedState(parent, GatherSubChats(SearchText.Trim()).GetValueOrDefault(parentId));
+        }
     }
 
     [RelayCommand]

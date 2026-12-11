@@ -261,6 +261,27 @@
   <data name="DeleteChatWarning" xml:space="preserve">
     <value>ستُحذف هذه المحادثة من هاتفك وحاسوبك. لا يمكن التراجع عن هذا.</value>
   </data>
+  <data name="NewSubChat" xml:space="preserve">
+    <value>محادثة فرعية جديدة</value>
+  </data>
+  <data name="MoveToTopLevel" xml:space="preserve">
+    <value>نقل إلى المستوى الأعلى</value>
+  </data>
+  <data name="SubChatOf" xml:space="preserve">
+    <value>محادثة فرعية من {0}</value>
+  </data>
+  <data name="ShowSubChats" xml:space="preserve">
+    <value>إظهار المحادثات الفرعية</value>
+  </data>
+  <data name="HideSubChats" xml:space="preserve">
+    <value>إخفاء المحادثات الفرعية</value>
+  </data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve">
+    <value>ستُحذف هذه المحادثة ومحادثتها الفرعية من هاتفك وحاسوبك. لا يمكن التراجع عن هذا.</value>
+  </data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve">
+    <value>ستُحذف هذه المحادثة و{0} من محادثاتها الفرعية من هاتفك وحاسوبك. لا يمكن التراجع عن هذا.</value>
+  </data>
   <data name="PinChat" xml:space="preserve">
     <value>تثبيت المحادثة</value>
   </data>

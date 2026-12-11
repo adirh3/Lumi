@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>删除聊天</value></data>
   <data name="ChatName" xml:space="preserve"><value>聊天名称</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>此对话将从手机和计算机中删除。此操作无法撤销。</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>新建子对话</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>移至顶层</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>{0} 的子对话</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>显示子对话</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>隐藏子对话</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>此对话及其子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>此对话及其 {0} 个子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="PinChat" xml:space="preserve"><value>置顶聊天</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>取消置顶聊天</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>删除此聊天？</value></data>

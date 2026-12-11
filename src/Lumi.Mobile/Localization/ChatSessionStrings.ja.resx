@@ -261,6 +261,27 @@
   <data name="DeleteChatWarning" xml:space="preserve">
     <value>この会話をスマートフォンと端末から削除します。元に戻せません。</value>
   </data>
+  <data name="NewSubChat" xml:space="preserve">
+    <value>新しいサブチャット</value>
+  </data>
+  <data name="MoveToTopLevel" xml:space="preserve">
+    <value>トップレベルに移動</value>
+  </data>
+  <data name="SubChatOf" xml:space="preserve">
+    <value>{0} のサブチャット</value>
+  </data>
+  <data name="ShowSubChats" xml:space="preserve">
+    <value>サブチャットを表示</value>
+  </data>
+  <data name="HideSubChats" xml:space="preserve">
+    <value>サブチャットを非表示</value>
+  </data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve">
+    <value>この会話とそのサブチャットをスマートフォンと端末から削除します。元に戻せません。</value>
+  </data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve">
+    <value>この会話とその {0} 件のサブチャットをスマートフォンと端末から削除します。元に戻せません。</value>
+  </data>
   <data name="PinChat" xml:space="preserve">
     <value>チャットをピン留め</value>
   </data>

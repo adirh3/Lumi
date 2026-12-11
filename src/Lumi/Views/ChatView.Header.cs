@@ -108,15 +108,26 @@ public partial class ChatView
                     Bind(item, detached?.StartRenameChatCommand ?? main.StartRenameChatCommand);
                     break;
                 case "ChatTitlePinItem":
+                    item.IsVisible = !chat.IsSubChat;
                     item.Command = main.ToggleChatPinCommand;
                     ChatMenuBuilder.UpdatePinItem(item, chat, FindIconGeometry);
+                    break;
+                case "ChatTitleNewSubChatItem":
+                    item.IsVisible = !chat.IsCompanion;
+                    Bind(item, detached?.CreateSubChatCommand ?? main.CreateSubChatCommand);
+                    break;
+                case "ChatTitlePromoteSubChatItem":
+                    item.IsVisible = chat.IsSubChat;
+                    Bind(item, main.PromoteSubChatCommand);
                     break;
                 case "ChatTitleDuplicateItem":
                     Bind(item, detached?.DuplicateChatCommand ?? main.DuplicateChatCommand);
                     item.InputGesture = detached is null ? new KeyGesture(Key.D, commandModifier | KeyModifiers.Shift) : null;
                     break;
                 case "ChatTitleMoveItem":
-                    ChatMenuBuilder.PopulateMoveToProjectMenu(item, main, chat, FindIconGeometry);
+                    item.IsVisible = !chat.IsSubChat;
+                    if (!chat.IsSubChat)
+                        ChatMenuBuilder.PopulateMoveToProjectMenu(item, main, chat, FindIconGeometry);
                     break;
                 case "ChatTitleTagItem":
                     ChatMenuBuilder.PopulateTagMenu(item, main, chat, FindIconGeometry, detached?.ManageTagsCommand);

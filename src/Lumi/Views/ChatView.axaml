@@ -6227,6 +6227,16 @@
                               <PathIcon Width="15" Height="15" />
                             </MenuItem.Icon>
                           </MenuItem>
+                          <MenuItem x:Name="ChatTitleNewSubChatItem" Header="{loc:Str Menu_NewSubChat}">
+                            <MenuItem.Icon>
+                              <PathIcon Data="{DynamicResource Icon.SubChat}" Width="15" Height="15" />
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem x:Name="ChatTitlePromoteSubChatItem" Header="{loc:Str Menu_MoveToTopLevel}">
+                            <MenuItem.Icon>
+                              <PathIcon Data="{DynamicResource Icon.MoveUpLeft}" Width="15" Height="15" />
+                            </MenuItem.Icon>
+                          </MenuItem>
                           <MenuItem x:Name="ChatTitleDuplicateItem" Header="{loc:Str Menu_Fork}">
                             <MenuItem.Icon>
                               <PathIcon Data="{x:Static sc:StrataChatMessage.ForkIconGeometry}" Width="15" Height="15" />

@@ -294,7 +294,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             // One line, as the desktop's rows: the title alone at a thumb's height. The date groups say
             // when a chat last moved, so the row carries no time.
             var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext is ChatListItemViewModel);
+                .Single(button => button.Classes.Contains("drawer-conversation"));
             Assert.Contains("selected", row.Classes);
             Assert.InRange(row.Bounds.Height, 48, 52);
             var title = row.GetVisualDescendants().OfType<TextBlock>()
@@ -1894,7 +1894,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var title = Required<TextBlock>(view, "HeaderTitleText");
             var project = Required<TextBlock>(view, "HeaderProjectText");
             var mark = Required<Border>(view, "HeaderMark");
-            Assert.Equal("HeaderControlsIcon", Assert.Single(controls.GetVisualDescendants().OfType<PathIcon>()).Name);
+            Assert.Equal("HeaderControlsIcon", Assert.Single(
+                controls.GetVisualDescendants().OfType<PathIcon>(), icon => icon.IsEffectivelyVisible).Name);
             Assert.Equal(shell.Chat.Title, title.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, title.TextTrimming);
             Assert.False(project.IsVisible, "a chat outside a project names none");
@@ -4203,7 +4204,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetName(button)?.StartsWith("Actions for ") == true);
             var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext is ChatListItemViewModel);
+                .Single(button => button.Classes.Contains("drawer-conversation"));
             Assert.True(row.Bounds.Width >= drawer.Bounds.Width - 26);
             Assert.True(InputElement.GetIsHoldingEnabled(row));
             var center = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;

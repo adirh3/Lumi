@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>Excluir conversa</value></data>
   <data name="ChatName" xml:space="preserve"><value>Nome da conversa</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>Esta conversa será excluída do celular e do computador. Não é possível desfazer.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>Novo subchat</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>Mover para o nível superior</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>Subchat de {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>Mostrar subchats</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>Ocultar subchats</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Esta conversa e o subchat dela serão excluídos do celular e do computador. Não é possível desfazer.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Esta conversa e os {0} subchats dela serão excluídos do celular e do computador. Não é possível desfazer.</value></data>
   <data name="PinChat" xml:space="preserve"><value>Fixar conversa</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>Desafixar conversa</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>Excluir esta conversa?</value></data>

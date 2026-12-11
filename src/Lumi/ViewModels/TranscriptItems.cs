@@ -326,11 +326,12 @@ public sealed record RunOptionChipItem(string Label, string IconKey)
 }
 
 /// <summary>
-/// A duplicated or forked chat's link back to the chat it came from, rendered as the leading
-/// breadcrumb chip in the transcript. <paramref name="FromMessage"/> distinguishes a branch taken
-/// from one message ("forked from") from a whole-chat copy ("duplicated from").
+/// A duplicated, forked, or sub-chat's link back to the chat it came from, rendered as the leading
+/// breadcrumb chip in the transcript. <paramref name="IsSubChat"/> marks a sub-chat nested under
+/// its parent; otherwise <paramref name="FromMessage"/> distinguishes a branch taken from one
+/// message ("forked from") from a whole-chat copy ("duplicated from").
 /// </summary>
-public readonly record struct ForkOrigin(Guid ChatId, string? Title, bool FromMessage);
+public readonly record struct ForkOrigin(Guid ChatId, string? Title, bool FromMessage, bool IsSubChat = false);
 
 /// <summary>
 /// A turn-level item that renders a single linked-chat chip inline, at the point

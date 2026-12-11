@@ -306,6 +306,112 @@
     <Style Selector="Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.unread">
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
+
+    <!-- ── Sub-chats ──
+         Sub-chats sit in a lane indented under their parent, so their washes and the selection marker start
+         past the branch drawn in the indent; the branch lights up into the open sub-chat. Their rows don't
+         nudge on hover, which keeps each branch joined to its siblings'. A parent carries a pill with how many
+         sub-chats it has: it, a click on the open parent's own row, or ←/→ on the row folds them away or
+         brings them back. Folded, the pill wears their most urgent state as one dot, and is tinted while one
+         of them is the open chat. -->
+    <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True]">
+      <Setter Property="Margin" Value="22,1,0,1" />
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True]:pointerover /template/ Border#LayoutRoot">
+      <Setter Property="RenderTransform" Value="translateX(0px)" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.sub-chat">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem:pointerover TextBlock.chat-row-title.sub-chat, Border#SidebarBorder ListBox.chat-list ListBoxItem:selected TextBlock.chat-row-title.sub-chat, Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.sub-chat.unread">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Border.subchat-elbow">
+      <Setter Property="BorderThickness" Value="1.5,0,0,1.5" />
+      <Setter Property="CornerRadius" Value="0,0,0,6" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <sa:PremultipliedBrushTransition Property="BorderBrush" Duration="0:0:0.15" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem:pointerover Border.subchat-elbow">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem:selected Border.subchat-elbow">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Border.subchat-trunk">
+      <Setter Property="Width" Value="1.5" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Background" Value="{DynamicResource Brush.BorderStrong}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill">
+      <Setter Property="Height" Value="20" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="6,0,7,0" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="ToolTip.Tip" Value="{loc:Str Chat_ShowSubChats}" />
+      <Setter Property="AutomationProperties.Name" Value="{loc:Str Chat_ShowSubChats}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill.expanded">
+      <Setter Property="ToolTip.Tip" Value="{loc:Str Chat_HideSubChats}" />
+      <Setter Property="AutomationProperties.Name" Value="{loc:Str Chat_HideSubChats}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill /template/ Border#PART_Surface, Border#SidebarBorder ListBox.chat-list Button.subchat-pill:pointerover /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill:pointerover /template/ Border#PART_Aurora">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill.holds-active:not(.expanded)">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill.holds-active:not(.expanded):pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill PathIcon.subchat-pill-chevron">
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Button.subchat-pill.expanded PathIcon.subchat-pill-chevron">
+      <Setter Property="RenderTransform" Value="rotate(90deg)" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Border.subchat-pill-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Border.subchat-pill-dot.needs-you">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list Border.subchat-pill-dot.pulse">
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
     <Style Selector="Border#SidebarBorder ListBox.chat-list Border.chat-row-chip">
       <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
@@ -2159,6 +2265,11 @@
                                      SelectedItem="{x:Null}"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                              <ListBox.Styles>
+                                <Style Selector="ListBoxItem" x:DataType="models:Chat">
+                                  <Setter Property="views:ChatListRow.IsSubChat" Value="{Binding IsSubChat}" />
+                                </Style>
+                              </ListBox.Styles>
                               <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="models:Chat">
                                   <Panel Background="Transparent" DataContextChanged="OnChatRowDataContextChanged">
@@ -2188,6 +2299,7 @@
                                          </MenuItem>
                                          <MenuItem x:Name="TogglePinChatMenuItem"
                                                    Header="{loc:Str Menu_Pin}"
+                                                   IsVisible="{Binding !IsSubChat}"
                                                    Command="{Binding $parent[Window].DataContext.ToggleChatPinCommand}"
                                                    CommandParameter="{Binding}">
                                            <MenuItem.Icon>
@@ -2219,6 +2331,23 @@
                                             <PathIcon Data="{StaticResource Icon.Rename}" Width="14" Height="14" />
                                           </MenuItem.Icon>
                                         </MenuItem>
+                                        <MenuItem x:Name="NewSubChatMenuItem"
+                                                  Header="{loc:Str Menu_NewSubChat}"
+                                                  Command="{Binding $parent[Window].DataContext.CreateSubChatCommand}"
+                                                  CommandParameter="{Binding}">
+                                          <MenuItem.Icon>
+                                            <PathIcon Data="{StaticResource Icon.SubChat}" Width="14" Height="14" />
+                                          </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem x:Name="PromoteSubChatMenuItem"
+                                                  Header="{loc:Str Menu_MoveToTopLevel}"
+                                                  IsVisible="{Binding IsSubChat}"
+                                                  Command="{Binding $parent[Window].DataContext.PromoteSubChatCommand}"
+                                                  CommandParameter="{Binding}">
+                                          <MenuItem.Icon>
+                                            <PathIcon Data="{StaticResource Icon.MoveUpLeft}" Width="14" Height="14" />
+                                          </MenuItem.Icon>
+                                        </MenuItem>
                                         <MenuItem Header="{loc:Str Menu_Fork}"
                                                   Command="{Binding $parent[Window].DataContext.DuplicateChatCommand}"
                                                   CommandParameter="{Binding}">
@@ -2240,7 +2369,9 @@
                                           </MenuItem.Icon>
                                           <MenuItem IsVisible="False" IsEnabled="False" />
                                         </MenuItem>
-                                        <MenuItem x:Name="MoveToProjectMenu" Header="{loc:Str Menu_MoveToProject}">
+                                        <MenuItem x:Name="MoveToProjectMenu"
+                                                  Header="{loc:Str Menu_MoveToProject}"
+                                                  IsVisible="{Binding !IsSubChat}">
                                            <MenuItem.Icon>
                                              <PathIcon Data="{StaticResource Icon.Folder}" Width="14" Height="14" />
                                            </MenuItem.Icon>
@@ -2256,6 +2387,19 @@
                                         </MenuItem>
                                       </ContextMenu>
                                     </Panel.ContextMenu>
+                                    <!-- A sub-chat's branch, drawn in the indent left of its row: down from the row
+                                         above, then round into this one; it runs on to the next sibling unless this is
+                                         the last. Rows meet across the gap between them, so the trunk reads as one line. -->
+                                    <Grid x:Name="SubChatBranch"
+                                          HorizontalAlignment="Left"
+                                          Width="10"
+                                          Margin="-19,-7,0,-7"
+                                          RowDefinitions="*,*"
+                                          IsHitTestVisible="False"
+                                          IsVisible="{Binding IsSubChat}">
+                                      <Border Grid.Row="0" Classes="subchat-elbow" />
+                                      <Border Grid.Row="1" Classes="subchat-trunk" IsVisible="{Binding !IsLastSubChat}" />
+                                    </Grid>
                                     <DockPanel>
                                       <!-- Where the chat lives, then how it is labelled, as quiet chips on the switcher's
                                            solid control surface so they stay readable over whatever shows through the
@@ -2357,9 +2501,37 @@
                                                 VerticalAlignment="Center"
                                                 IsVisible="{Binding IsPinned}"
                                                 ToolTip.Tip="{loc:Str Chat_PinnedTooltip}" />
+                                      <Button x:Name="SubChatsToggleButton"
+                                              DockPanel.Dock="Right"
+                                              Classes="subchat-pill"
+                                              Classes.expanded="{Binding IsSubChatsExpanded}"
+                                              Classes.holds-active="{Binding HoldsActiveSubChat}"
+                                              IsVisible="{Binding HasSubChats}"
+                                              Command="{Binding $parent[Window].DataContext.ToggleSubChatsExpandedCommand}"
+                                              CommandParameter="{Binding}"
+                                              ToolTip.Placement="Right"
+                                              ToolTip.HorizontalOffset="8">
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                          <Panel Width="10" Height="10" VerticalAlignment="Center">
+                                            <PathIcon Data="{StaticResource Icon.SubChat}"
+                                                      Width="10" Height="10"
+                                                      IsVisible="{Binding !CollapsedSubChatShowsState}" />
+                                            <Border Classes="subchat-pill-dot"
+                                                    Classes.needs-you="{Binding CollapsedSubChatShowsNeedsYou}"
+                                                    Classes.pulse="{Binding CollapsedSubChatPulses}"
+                                                    IsVisible="{Binding CollapsedSubChatShowsState}" />
+                                          </Panel>
+                                          <TextBlock Text="{Binding SubChatCount}" VerticalAlignment="Center" />
+                                          <PathIcon Classes="subchat-pill-chevron"
+                                                    Data="{StaticResource Icon.ChevronRight}"
+                                                    Width="8" Height="8"
+                                                    VerticalAlignment="Center" />
+                                        </StackPanel>
+                                      </Button>
                                       <TextBlock x:Name="ChatTitleText"
                                                  Classes="chat-row-title"
                                                  Classes.unread="{Binding HasUnreadMessages}"
+                                                 Classes.sub-chat="{Binding IsSubChat}"
                                                  Text="{Binding Title}"
                                                  TextTrimming="CharacterEllipsis"
                                                  VerticalAlignment="Center" />
@@ -4103,7 +4275,7 @@
               Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_DeleteWorktreeTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
-          <TextBlock Text="{loc:Str Dialog_DeleteWorktreeMessage}" TextWrapping="Wrap"
+          <TextBlock Text="{Binding WorktreeDeleteMessage}" TextWrapping="Wrap"
                      Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
           <StackPanel Spacing="8">
             <Button Classes="accent motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -4115,6 +4287,29 @@
             <Button Classes="subtle motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     Content="{loc:Str Common_Cancel}" Padding="14,8" MinHeight="0"
                     Command="{Binding CancelDeleteWorktreeDialogCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Panel>
+
+    <!-- ═══ Sub-Chats Delete Confirmation Dialog ═══ -->
+    <Panel x:Name="SubChatDeleteDialog" IsVisible="{Binding IsSubChatDeleteDialogOpen}">
+      <Border Background="#40000000" />
+      <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{loc:Str Dialog_DeleteSubChatsTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding SubChatDeleteMessage}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
+          <StackPanel Spacing="8">
+            <Button x:Name="ConfirmDeleteSubChatsButton"
+                    Classes="accent motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{loc:Str Dialog_DeleteAll}" Padding="14,8" MinHeight="0"
+                    Command="{Binding ConfirmDeleteSubChatsCommand}" />
+            <Button x:Name="CancelDeleteSubChatsButton"
+                    Classes="subtle motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{loc:Str Common_Cancel}" Padding="14,8" MinHeight="0"
+                    Command="{Binding CancelDeleteSubChatsDialogCommand}" />
           </StackPanel>
         </StackPanel>
       </Border>

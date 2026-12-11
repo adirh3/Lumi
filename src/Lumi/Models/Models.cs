@@ -1142,6 +1142,12 @@ public class Chat : INotifyPropertyChanged
     private bool _showProjectBadge;
     private string? _projectBadgeText;
     private string? _projectBadgeColor;
+    private Guid? _parentChatId;
+    private bool _isLastSubChat;
+    private int _subChatCount;
+    private bool _isSubChatsFolded;
+    private bool _holdsActiveSubChat;
+    private ChatListState _collapsedSubChatState;
     private List<string> _activeExternalSkillNames = [];
     private List<string> _followUpSuggestions = [];
     private List<ApprovalRule> _approvalRules = [];
@@ -1357,6 +1363,26 @@ public class Chat : INotifyPropertyChanged
     /// </summary>
     public bool ForkedFromMessage { get; set; }
 
+    /// <summary>
+    /// The parent chat this sub-chat belongs to, or null for a top-level chat. Nesting is capped
+    /// at one level deep (a sub-chat's parent is always top-level).
+    /// </summary>
+    public Guid? ParentChatId
+    {
+        get => _parentChatId;
+        set
+        {
+            if (_parentChatId == value) return;
+            _parentChatId = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentChatId)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSubChat)));
+        }
+    }
+
+    /// <summary>Runtime-only: true when this chat is nested as a sub-chat under another chat.</summary>
+    [JsonIgnore]
+    public bool IsSubChat => _parentChatId.HasValue;
+
     /// <summary>Whether this chat should stay at the top of its project chat list.</summary>
     public bool IsPinned
     {
@@ -1566,6 +1592,110 @@ public class Chat : INotifyPropertyChanged
     {
         get => _projectBadgeColor;
         set { if (_projectBadgeColor == value) return; _projectBadgeColor = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeColor))); }
+    }
+
+    /// <summary>Runtime-only: true when this sub-chat is the last visible child under its parent in the sidebar.</summary>
+    [JsonIgnore]
+    public bool IsLastSubChat
+    {
+        get => _isLastSubChat;
+        set { if (_isLastSubChat == value) return; _isLastSubChat = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsLastSubChat))); }
+    }
+
+    /// <summary>Runtime-only: number of sub-chats grouped beneath this parent chat in the current sidebar view.</summary>
+    [JsonIgnore]
+    public int SubChatCount
+    {
+        get => _subChatCount;
+        set
+        {
+            if (_subChatCount == value) return;
+            var hadSubChats = _subChatCount > 0;
+            _subChatCount = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubChatCount)));
+            if (hadSubChats != (_subChatCount > 0))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSubChats)));
+                RaiseCollapsedSubChatStateChanged();
+            }
+        }
+    }
+
+    /// <summary>Runtime-only: true when this parent chat has one or more sub-chats.</summary>
+    [JsonIgnore]
+    public bool HasSubChats => _subChatCount > 0;
+
+    /// <summary>
+    /// Runtime-only: the user folded this parent's sub-chats away in the sidebar. Every window reads this one
+    /// flag, so folding a family in one window folds it in all of them.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsSubChatsFolded
+    {
+        get => _isSubChatsFolded;
+        set
+        {
+            if (_isSubChatsFolded == value) return;
+            _isSubChatsFolded = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSubChatsFolded)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSubChatsExpanded)));
+            RaiseCollapsedSubChatStateChanged();
+        }
+    }
+
+    /// <summary>Runtime-only: this parent's sub-chats show under it in the sidebar.</summary>
+    [JsonIgnore]
+    public bool IsSubChatsExpanded => !_isSubChatsFolded;
+
+    /// <summary>
+    /// Runtime-only: the state a folded parent's pill shows for its sub-chats, the most urgent one that waits
+    /// on the user, works or is unread; Idle when none does.
+    /// </summary>
+    [JsonIgnore]
+    public ChatListState CollapsedSubChatState
+    {
+        get => _collapsedSubChatState;
+        set
+        {
+            if (_collapsedSubChatState == value) return;
+            _collapsedSubChatState = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
+            RaiseCollapsedSubChatStateChanged();
+        }
+    }
+
+    /// <summary>Runtime-only: the chat open in the main window is one of this parent's sub-chats.</summary>
+    [JsonIgnore]
+    public bool HoldsActiveSubChat
+    {
+        get => _holdsActiveSubChat;
+        set { if (_holdsActiveSubChat == value) return; _holdsActiveSubChat = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoldsActiveSubChat))); }
+    }
+
+    /// <summary>
+    /// Runtime-only: folded away, this parent's sub-chats have a state its pill shows as one dot, in the
+    /// sidebar's colours: orange when one waits on the user, blue when one works or is unread.
+    /// </summary>
+    [JsonIgnore]
+    public bool CollapsedSubChatShowsState => HasSubChats && !IsSubChatsExpanded
+        && CollapsedSubChatState != ChatListState.Idle;
+
+    [JsonIgnore]
+    public bool CollapsedSubChatShowsNeedsYou => CollapsedSubChatShowsState
+        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;
+
+    /// <summary>Runtime-only: the folded state is live (blocked on the user, or working), so its dot blinks.</summary>
+    [JsonIgnore]
+    public bool CollapsedSubChatPulses => CollapsedSubChatShowsState
+        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.Working;
+
+    private void RaiseCollapsedSubChatStateChanged()
+    {
+        if (PropertyChanged is not { } handler)
+            return;
+        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsState)));
+        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsNeedsYou)));
+        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatPulses)));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

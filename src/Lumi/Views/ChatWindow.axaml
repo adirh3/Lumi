@@ -71,7 +71,7 @@
               Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
         <StackPanel Spacing="14">
           <TextBlock Text="{loc:Str Dialog_DeleteWorktreeTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
-          <TextBlock Text="{loc:Str Dialog_DeleteWorktreeMessage}" TextWrapping="Wrap"
+          <TextBlock Text="{Binding WorktreeDeleteMessage}" TextWrapping="Wrap"
                      Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
           <StackPanel Spacing="8">
             <Button Classes="accent motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -83,6 +83,26 @@
             <Button Classes="subtle motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     Content="{loc:Str Common_Cancel}" Padding="14,8" MinHeight="0"
                     Command="{Binding CancelDeleteWorktreeDialogCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Panel>
+
+    <Panel x:Name="SubChatDeleteOverlay" IsVisible="{Binding IsSubChatDeleteDialogOpen}">
+      <Border Background="#40000000" />
+      <Border HorizontalAlignment="Center" VerticalAlignment="Center"
+              Classes="strata-dialog" Padding="24,20" MinWidth="320" MaxWidth="420">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{loc:Str Dialog_DeleteSubChatsTitle}" FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding SubChatDeleteMessage}" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
+          <StackPanel Spacing="8">
+            <Button Classes="accent motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{loc:Str Dialog_DeleteAll}" Padding="14,8" MinHeight="0"
+                    Command="{Binding ConfirmDeleteSubChatsCommand}" />
+            <Button Classes="subtle motion-action" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Content="{loc:Str Common_Cancel}" Padding="14,8" MinHeight="0"
+                    Command="{Binding CancelDeleteSubChatsDialogCommand}" />
           </StackPanel>
         </StackPanel>
       </Border>

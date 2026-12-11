@@ -1844,7 +1844,8 @@ public partial class ChatViewModel
                 [Description("For answer: copy the id of the live question from status for the same chat.")] string? questionId = null,
                 [Description("For answer: the answer text, or the exact label for a single choice. Free text must be allowed by the question.")] string? answer = null,
                 [Description("For answer: exact option labels from status. Send multiple labels only for a multi-select question.")] string[]? choices = null,
-                [Description("For edit: remove the chat from its project. Do not combine with project.")] bool clearProject = false) =>
+                [Description("For edit: remove the chat from its project. Do not combine with project.")] bool clearProject = false,
+                [Description("For 'create': when true, create this chat as a sub-chat nested under the current chat, in its project, inheriting its agent, model and worktree unless overridden, and referencing the parent chat's context on the initial message. Use for focused subtasks belonging to this conversation; omit for an independent top-level chat.")] bool subChat = false) =>
             {
                 var svc = OrchestrationService;
                 if (svc is null)
@@ -1886,7 +1887,8 @@ public partial class ChatViewModel
                     answer: answer,
                     choices: choices,
                     clearProject: clearProject,
-                    onTurnStarted: followRun);
+                    onTurnStarted: followRun,
+                    subChat: subChat);
 
                 if (linkedId is Guid lid)
                     StampLinkedChat(chatId, "manage_chats", lid, linkedTitle);

@@ -2999,7 +2999,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 return;
 
             // Lay out the older exchanges as placeholders; each is read and built when scrolled to.
-            await _history.LoadAsync(chat, GetForkOrigin(chat), loadToken);
+            await _history.LoadAsync(chat, GetChatOrigin(chat), loadToken);
             if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
                 return;
 
@@ -4026,7 +4026,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             Author = author,
             RemoteRequestId = remoteRequestId,
             InteractionReceipt = interactionReceipt,
-            ReferencedChats = referencedChats,
+            ReferencedChats = WithParentOnFirstMessage(targetChat, referencedChats),
             HasExternalModelSelection = hasModelOverride || hasEffortOverride,
             Model = hasModelOverride || hasEffortOverride ? modelRoute.SelectionToken : null,
             ReasoningEffort = hasModelOverride || hasEffortOverride
@@ -5458,6 +5458,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 QueueRefreshCodingProjectState();
                 QueueGeneratedChatTitle(targetChat, prompt);
             }
+            else
+            {
+                TryPrepareFirstExternalMessageTitle(targetChat, prompt);
+            }
 
             var needsReplayPrompt = false;
             var sessionLostSkillLoads = false;
@@ -6816,7 +6820,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         var normalizedTitle = title.Trim();
         return string.Equals(normalizedTitle, ModelDefaultChatTitle, StringComparison.Ordinal)
-               || string.Equals(normalizedTitle, Loc.Sidebar_NewChat, StringComparison.Ordinal);
+               || string.Equals(normalizedTitle, Loc.Sidebar_NewChat, StringComparison.Ordinal)
+               || string.Equals(normalizedTitle, Loc.Sidebar_NewSubChat, StringComparison.Ordinal);
     }
 
     private void QueueGeneratedChatTitle(Chat chat, string firstUserMessage)

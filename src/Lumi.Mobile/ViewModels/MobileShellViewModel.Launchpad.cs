@@ -434,7 +434,14 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Greeting))]
     [NotifyPropertyChangedFor(nameof(GreetingParts))]
+    [NotifyPropertyChangedFor(nameof(ShowsSetupsUpdateNote))]
     private bool _hasDesktopNewChat;
+
+    /// <summary>
+    /// A new chat says its setups need a newer PC when the PC sent none. A chat that already exists, as a sub-chat
+    /// just started is, never asks the PC for them, so it says nothing.
+    /// </summary>
+    public bool ShowsSetupsUpdateNote => !HasDesktopNewChat && !Chat.HasChat;
 
     /// <summary>The line under the greeting: the project brief's opening sentence, or the invitation.</summary>
     [ObservableProperty] private string _newChatBrief = "";
