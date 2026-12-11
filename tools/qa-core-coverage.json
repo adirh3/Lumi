@@ -57,6 +57,7 @@
     "Lumi.Tests.AppDataSnapshotFactoryTests.MergeChatIndexChanges_RemovesDeletedChats",
     "Lumi.Tests.AppDataSnapshotFactoryTests.PersonalSkillDirectories_DefaultForExistingProfilesButPreserveAnEmptyList",
     "Lumi.Tests.AppDataSnapshotFactoryTests.PersonalSkillDirectories_SurviveSnapshotsWithoutSharingTheMutableList",
+    "Lumi.Tests.AppDataSnapshotFactoryTests.ProgrammaticToolCalling_DefaultsOffAndSurvivesSavingAnOptIn",
     "Lumi.Tests.AppDataSnapshotFactoryTests.ProjectCodingSettings_AreSerializedAndPreservedInSnapshots",
     "Lumi.Tests.AppDataSnapshotFactoryTests.RemoteSecuritySnapshotReplacesEveryOwnerControlledField",
     "Lumi.Tests.BackgroundJobChatEventTests.DispatchChatEventAsync_MatchingEventWakesTargetChatWithoutScheduling",
