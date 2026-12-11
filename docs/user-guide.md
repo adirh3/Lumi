@@ -1072,6 +1072,21 @@ or `LUMI_SKIP:` on either stream take precedence over JSON; ordinary stderr diag
 On Windows, the `powershell` interpreter is Windows PowerShell 5.1 (`powershell.exe`),
 not PowerShell 7 (`pwsh`).
 
+Lumi decodes what a script writes on Windows as best it can, line by line: a line that is valid
+UTF-8 is read as UTF-8, and any other line in the code page of Windows' language for
+non-Unicode programs. Bytes valid in both can't always be told apart. When that language is
+Chinese, Japanese or Korean, many characters of its code page are also valid UTF-8, so a line
+counts as UTF-8 only when it holds a character that takes three or four bytes in UTF-8, such as
+text in that language, `€` or an emoji. A UTF-8 line whose non-ASCII characters all take two
+bytes, such as accented Latin, Hebrew, Cyrillic, Greek or Arabic letters, is then read in the
+code page (with simplified Chinese, `café` comes out as `caf茅`), unless the stream it went to
+(stdout or stderr) starts with a UTF-8 byte order mark. Conversely, the rare code-page line
+that also counts as UTF-8 is read as UTF-8.
+
+Each line is read in a single encoding, so a line that mixes encodings comes out partly
+garbled, such as one the script starts in UTF-8 and a console command it runs finishes in
+another encoding. End the line before running such a command.
+
 ### My Lumi
 
 My Lumi is a Lumi of your own that you text like a friend, in one conversation. It is off until you meet it:
