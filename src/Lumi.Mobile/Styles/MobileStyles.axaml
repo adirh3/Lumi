@@ -111,19 +111,27 @@
   <!-- A diagram's and a chart's toolbar keep the desktop's quiet ink on a phone: a finger never raises its glass,
        only full screen does, where the pills are about the desktop's height, 40dp. Each button keeps its 48dp touch
        target, reaching 4dp past its pill (the pill's margin keeps that inside the block), and its lit and pressed
-       surface stays inside the pill. -->
+       surface stays inside the pill. A table's tools, under it, are the same row. -->
   <Style Selector="sc|StrataMermaid /template/ Border.mermaid-pill,
                    sc|StrataChart /template/ Border.chart-pill">
     <Setter Property="Margin" Value="0,2,0,4" />
   </Style>
+  <Style Selector=":is(sc|StrataMarkdown) :is(Border).strata-md-table-tools,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-tools">
+    <Setter Property="Margin" Value="0,8,0,4" />
+  </Style>
   <Style Selector="sc|StrataMermaid /template/ StackPanel.mermaid-row,
-                   sc|StrataChart /template/ StackPanel.chart-row">
+                   sc|StrataChart /template/ StackPanel.chart-row,
+                   :is(sc|StrataMarkdown) StackPanel.strata-md-table-tool-row,
+                   Grid#MarkdownTableViewer StackPanel.strata-md-table-tool-row">
     <Setter Property="Margin" Value="3,1" />
   </Style>
   <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool,
                    sc|StrataMermaid /template/ Button.mermaid-segment,
                    sc|StrataChart /template/ Button.chart-tool,
-                   sc|StrataChart /template/ Button.chart-segment">
+                   sc|StrataChart /template/ Button.chart-segment,
+                   :is(sc|StrataMarkdown) Button.strata-md-table-tool,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool">
     <Setter Property="MinWidth" Value="48" />
     <Setter Property="MinHeight" Value="48" />
     <Setter Property="Margin" Value="0,-5" />
@@ -131,11 +139,15 @@
   <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool /template/ Border#PART_Surface,
                    sc|StrataMermaid /template/ Button.mermaid-segment /template/ Border,
                    sc|StrataChart /template/ Button.chart-tool /template/ Border#PART_Surface,
-                   sc|StrataChart /template/ Button.chart-segment /template/ Border">
+                   sc|StrataChart /template/ Button.chart-segment /template/ Border,
+                   :is(sc|StrataMarkdown) Button.strata-md-table-tool /template/ Border#PART_Surface,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool /template/ Border#PART_Surface">
     <Setter Property="Margin" Value="0,7" />
   </Style>
   <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool sc|StrataLineIcon,
-                   sc|StrataChart /template/ Button.chart-tool sc|StrataLineIcon">
+                   sc|StrataChart /template/ Button.chart-tool sc|StrataLineIcon,
+                   :is(sc|StrataMarkdown) Button.strata-md-table-tool sc|StrataLineIcon,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool sc|StrataLineIcon">
     <Setter Property="Width" Value="18" />
     <Setter Property="Height" Value="18" />
   </Style>

@@ -1658,6 +1658,12 @@ double-tap a diagram, or use **Fit** in full screen, to reset its view. Viewer a
 48-DIP touch targets and stay clear of the system bars, and native text editors step aside
 while a viewer is open.
 
+Tables in an answer are sized to what their columns hold: short values such as numbers and dates
+keep a narrow column, and words wrap rather than break. A table that fits your screen shows whole;
+a wider one scrolls sideways as a whole, with a soft shadow at each edge where more waits, while a
+swipe up or down always scrolls the conversation. Under each table, its tools copy it or open it
+full screen, where it scrolls both ways under its header row, in landscape too.
+
 Tapping a file Lumi made opens it in a preview pane of its own, as the desktop's Workspace
 previews it. Images fit the pane and zoom with a pinch or a double-tap; Markdown reads as
 formatted text; in the web app and native Android app, HTML renders as an interactive page in a

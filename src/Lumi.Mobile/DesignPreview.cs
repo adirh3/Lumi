@@ -404,7 +404,8 @@ public static class DesignPreview
     /// <summary>
     /// A conversation that shows every kind of item the phone's transcript draws: an attachment, finished
     /// work folded behind its summary with the files it changed, a multi-part answer, sources and the
-    /// files Lumi made, an answered question, an answer of native blocks, and work still under way.
+    /// files Lumi made, an answered question, an answer of native blocks, a table wider than a phone, and work
+    /// still under way.
     /// </summary>
     private static List<RemoteTranscriptTurn> TranscriptTurns(DateTimeOffset now, string viewerImage) =>
     [
@@ -541,6 +542,27 @@ public static class DesignPreview
                         + "**Next**\n\n- [x] Rerun the Fold layout tests\n- [x] Clear cached insets on resume\n- [ ] Check the tablet layout\n- [ ] Ship the test APK\n\n"
                         + "| Run | Device | Passed | Failed | Duration |\n|---|---|---:|---:|---:|\n"
                         + "| Mon | Pixel 8 Pro | 684 | 15 | 6m 12s |\n| Wed | Galaxy Z Fold 7 | 652 | 47 | 7m 40s |\n| Fri | Galaxy Z Fold 7 | 699 | 0 | 6m 05s |"
+                }
+            ]
+        },
+        // A table wider than a phone: short columns, a column of sentences, and a first column that names each row.
+        new()
+        {
+            Id = "turn-table",
+            FinalAnswerId = "answer-table",
+            Items =
+            [
+                new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-5), Text = "Which devices should the beta cover?" },
+                new()
+                {
+                    Id = "answer-table", Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-4),
+                    IsProgress = false,
+                    Text = "The Fold 7 covers the most layouts, so it leads; the tablets catch the side sheets.\n\n"
+                        + "| Device | Screen | Postures | Android | Last run | Notes |\n|---|---|---|---|---|---|\n"
+                        + "| Pixel 8 Pro | 6.7\" | Phone | 16 | Passed | Baseline for phone layouts and gesture navigation. |\n"
+                        + "| Galaxy Z Fold 7 | 8.0\" / 6.5\" | Cover, unfolded, tabletop | 16 | 47 failures | The cover screen kept a stale keyboard gap after resume. |\n"
+                        + "| Galaxy Tab S10 | 11\" | Tablet, split screen | 15 | Passed | Three panes in landscape; check the side sheets. |\n"
+                        + "| Pixel Tablet | 10.95\" | Tablet, dock | 15 | Not run | Needs the hub mode check before the beta. |"
                 }
             ]
         },
