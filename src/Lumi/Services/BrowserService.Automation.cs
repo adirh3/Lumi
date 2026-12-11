@@ -12,8 +12,15 @@ public sealed partial class BrowserService
     private readonly BrowserOperationGate _operationGate = new();
     private readonly CancellationTokenSource _tabClosed = new();
     private const int WebViewReplyTimeoutMs = 10000;
+    // A read-only poll that starts just before its loop's deadline still gets this long to reply, so a page that
+    // is briefly busy isn't reported as unresponsive. The loop can end up to this long after its deadline, but
+    // readiness reported after the deadline is only observed: it never starts an action or completes a `wait`
+    // action. Choosing a dropdown option clicks it, so that poll keeps its exact deadline.
+    private const int MinPollReplyMs = 250;
 
     private static int RemainingMs(long deadline) => (int)Math.Max(0, deadline - Environment.TickCount64);
+
+    private static int PollReplyMs(long deadline) => Math.Max(RemainingMs(deadline), MinPollReplyMs);
 
     private async Task<string> CallPageAsync(Func<CoreWebView2, Task<string>> send,
         int timeoutMs = WebViewReplyTimeoutMs, bool mutates = false)
@@ -74,14 +81,15 @@ public sealed partial class BrowserService
             {
                 if (operation is "click" or "type" or "clear" or "select")
                 {
+                    const int targetTimeoutMs = 2500;
                     var targetTimer = Stopwatch.StartNew();
-                    var targetDeadline = Environment.TickCount64 + 2500;
+                    var targetDeadline = Environment.TickCount64 + targetTimeoutMs;
                     while (true)
                     {
                         var targetState = await ExecuteDomScriptAsync("probe", target, operation,
-                            timeoutMs: RemainingMs(targetDeadline));
-                        if (targetState.Succeeded) break;
-                        if (!targetState.Pending)
+                            timeoutMs: PollReplyMs(targetDeadline));
+                        if (targetState.Succeeded && targetTimer.ElapsedMilliseconds < targetTimeoutMs) break;
+                        if (!targetState.Succeeded && !targetState.Pending)
                             return targetState with { TargetWaitMs = targetTimer.ElapsedMilliseconds };
                         await Task.Delay(Math.Min(100, RemainingMs(targetDeadline)));
                         if (Environment.TickCount64 >= targetDeadline)
@@ -91,7 +99,7 @@ public sealed partial class BrowserService
                     targetWaitMs = targetTimer.ElapsedMilliseconds;
                 }
                 var result = await ExecuteDomScriptAsync(operation, target, value, limit, preferDialog,
-                    probeDeadline is { } end ? RemainingMs(end) : WebViewReplyTimeoutMs);
+                    probeDeadline is { } end ? PollReplyMs(end) : WebViewReplyTimeoutMs);
                 if (operation != "select" || !result.Pending)
                     return result with { TargetWaitMs = targetWaitMs };
 
@@ -130,11 +138,14 @@ public sealed partial class BrowserService
     private async Task<BrowserActionResult> WaitForDomElementAsync(string target, int timeoutMs)
     {
         var started = Environment.TickCount64;
+        var timer = Stopwatch.StartNew();
         var waitMs = Math.Clamp(timeoutMs, 0, 30000);
-        var deadline = started + (waitMs == 0 ? 500 : waitMs);
+        var limitMs = waitMs == 0 ? 500 : waitMs;
+        var deadline = started + limitMs;
         do
         {
             var result = await RunDomActionAsync("wait", target, probeDeadline: deadline);
+            if (result.Succeeded && timer.ElapsedMilliseconds >= limitMs) break;
             if (!result.Pending)
                 return result with { TargetWaitMs = Environment.TickCount64 - started };
             if (waitMs == 0) break;
