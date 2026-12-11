@@ -1146,6 +1146,7 @@ public class Chat : INotifyPropertyChanged
     private string? _copilotSessionId;
     private UnfinishedChatTurn _unfinishedTurn;
     private bool _hasUnreadMessages;
+    private bool _isManuallyUnread;
     private bool _replyAwaitsInput;
     private bool _isPinned;
     private bool _showProjectBadge;
@@ -1558,13 +1559,28 @@ public class Chat : INotifyPropertyChanged
     public bool HasUnreadMessages
     {
         get => _hasUnreadMessages;
-        set => SetUnreadState(value, value ? MobileUnreadMark : null);
+        set
+        {
+            if (!value)
+                _isManuallyUnread = false;
+            SetUnreadState(value, value ? MobileUnreadMark : null);
+        }
     }
 
     [JsonIgnore]
     internal Guid? MobileUnreadMark { get; private set; }
 
-    internal void MarkUnreadFromMobile() => SetUnreadState(true, Guid.NewGuid());
+    internal void MarkUnread(bool fromMobile)
+    {
+        _isManuallyUnread = true;
+        SetUnreadState(true, fromMobile ? Guid.NewGuid() : MobileUnreadMark);
+    }
+
+    internal void AcknowledgeUnreadReply()
+    {
+        if (_hasUnreadMessages && !_isManuallyUnread)
+            HasUnreadMessages = false;
+    }
 
     private void SetUnreadState(bool unread, Guid? mobileUnreadMark)
     {

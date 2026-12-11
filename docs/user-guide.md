@@ -875,7 +875,10 @@ chat or choosing **Mark all as read** also clears the mark. Like automatic unrea
 indicators, these marks last for the current app session.
 
 A reply that finishes while you're away stays unread on both devices, even if
-you left that chat open on the PC. Receiving a phone notification doesn't mark it read.
+you left that chat open on the PC. When its transcript is visible, clicking, typing
+or scrolling in that window marks the reply read, even if your first action is to
+switch chats. This doesn't clear a chat you deliberately marked unread. Receiving
+a phone notification doesn't mark the reply read.
 
 On the Android app or mobile web app, press and hold a chat in the list or tap
 the title of an open chat to find the same actions. The mark updates the PC's

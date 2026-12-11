@@ -370,6 +370,7 @@ public partial class MainWindow : DpiAwareWindow
             WireCapabilityDropTarget(_sidebarPanels[index]);
         }
 
+        ObserveTranscriptInput(() => CanNavigateChatsWithKeyboard && _chatView?.IsEffectivelyVisible == true);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         WireNavHoverEvents();

@@ -284,10 +284,10 @@ public partial class MainViewModel
             return;
 
         SubscribeChatRunningState();
-        if (fromMobile && isUnread)
-            chat.MarkUnreadFromMobile();
+        if (isUnread)
+            chat.MarkUnread(fromMobile);
         else
-            chat.HasUnreadMessages = isUnread;
+            chat.HasUnreadMessages = false;
     }
 
     [RelayCommand]
