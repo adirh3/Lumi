@@ -22,6 +22,61 @@ namespace Lumi.Mobile.Tests;
 public sealed class MobileLocalizationTests
 {
     [Theory]
+    [InlineData("en", "Say hello", "How Nova talks", FlowDirection.LeftToRight)]
+    [InlineData("he", "תגידו שלום", "איך Nova מדבר", FlowDirection.RightToLeft)]
+    public async Task MyLumiSetupTranslatesTheChromeButKeepsTheSavedName(
+        string language, string hello, string manners, FlowDirection direction)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var cultures = new CultureScope();
+            var store = new MemorySettingsStore();
+            store.Settings.Language = language;
+            await using var shell = new MobileShellViewModel(store: store, post: action =>
+            {
+                if (Dispatcher.UIThread.CheckAccess())
+                    action();
+                else
+                    Dispatcher.UIThread.Post(action);
+            });
+            var settings = new RemoteSettings { MyLumi = new RemoteMyLumiSettings { Profile = new RemoteCompanionProfile { Name = "Nova" } } };
+            shell.ApplyMyLumiCatalog(settings);
+            Assert.False(shell.ShowMyLumiInvite); // An old host keeps the existing read-only contact.
+            await using var desktop = new FakeLumiDesktop { Snapshot = new RemoteSnapshot { IsConnected = true, Settings = settings } };
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.CompanionSetupV1);
+            desktop.Start();
+            shell.Connect.ManualAddress = desktop.BaseUrl;
+            await shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
+            shell.Connect.PairingCode = "123456";
+            await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
+            for (var i = 0; i < 250 && !shell.CanEditMyLumi; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(10);
+            }
+            Assert.True(shell.CanEditMyLumi);
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 360, Height = 780, Content = view };
+            try
+            {
+                window.Show();
+                shell.OpenMyLumiSetupCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                var setup = view.GetVisualDescendants().OfType<MobileMyLumiSetupView>().Single();
+                Assert.Equal(hello, setup.GetVisualDescendants().OfType<Button>().Single(item => item.Name == "MyLumiSetupSave").Content);
+                Assert.Contains(setup.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == manners);
+                Assert.Equal(direction, setup.FlowDirection);
+                Assert.Equal("Nova", setup.GetVisualDescendants().OfType<TextBox>().Single(item => item.Name == "MyLumiNameBox").Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
     [InlineData("en", "Choose a conversation", FlowDirection.LeftToRight)]
     [InlineData("he", "בחירת שיחה", FlowDirection.RightToLeft)]
     public async Task IncomingShareShowsALocalizedChooserAndStagesTheOriginalTextOnlyAfterPicking(

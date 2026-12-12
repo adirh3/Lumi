@@ -592,17 +592,26 @@ internal sealed class RemoteEventHub : IDisposable
         if (e.PropertyName is nameof(SettingsViewModel.PreferredModel)
             or nameof(SettingsViewModel.ReasoningEffort)
             or nameof(SettingsViewModel.ResponseDetail)
-            or nameof(SettingsViewModel.SuggestFollowUps))
+            or nameof(SettingsViewModel.SuggestFollowUps)
+            or nameof(SettingsViewModel.MyLumiModel))
             _snapshotDirty = true;
     }
 
     private void OnMyLumiChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MyLumiViewModel.IsEnabled))
+        if (e.PropertyName is nameof(MyLumiViewModel.IsEnabled) or nameof(MyLumiViewModel.Chat))
             MarkChatsDirty();
+        if (e.PropertyName is nameof(MyLumiViewModel.IsEnabled) or nameof(MyLumiViewModel.IsInviteDismissed)
+            or nameof(MyLumiViewModel.Chat))
+            _snapshotDirty = true;
     }
 
-    private void OnMyLumiProfileChanged(object? sender, PropertyChangedEventArgs e) => MarkChatsDirty();
+    private void OnMyLumiProfileChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        MarkChatsDirty();
+        MarkTranscriptDirty(_main.MyLumi.Chat?.Id);
+        _snapshotDirty = true;
+    }
 
     private void OnChatActivityOrReadStateChanged(Guid chatId)
     {

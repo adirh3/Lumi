@@ -140,6 +140,9 @@ public sealed class RemoteSettings
     /// a PC that cannot push to browsers.
     /// </summary>
     public string? WebPushKey { get; set; }
+
+    /// <summary>The companion's editable setup. Null on PCs without <see cref="RemoteProtocol.Capabilities.CompanionSetupV1"/>.</summary>
+    public RemoteMyLumiSettings? MyLumi { get; set; }
 }
 
 public sealed class RemoteNewChatExperience

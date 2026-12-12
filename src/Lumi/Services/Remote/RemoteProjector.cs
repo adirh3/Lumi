@@ -253,6 +253,21 @@ internal static class RemoteProjector
         };
     }
 
+    internal static RemoteMyLumiSettings BuildMyLumiSettings(DataStore store)
+    {
+        var settings = store.Data.Settings.MyLumi;
+        var chatId = store.FindChat(settings.ChatId) is { IsCompanion: true } chat ? chat.Id : (Guid?)null;
+        return new RemoteMyLumiSettings
+        {
+            IsEnabled = settings.Enabled && chatId.HasValue,
+            IsInviteDismissed = settings.InviteDismissed,
+            ChatId = chatId,
+            Model = settings.Model,
+            Profile = BuildCompanionProfile(),
+            Photo = MyLumiProfile.Current.RemoteThumbnail,
+        };
+    }
+
     internal static int GetEffectiveMessageCount(Chat chat) =>
         Math.Max(chat.MessageCount, chat.Messages.Count);
 
@@ -850,6 +865,7 @@ internal static class RemoteProjector
             PhoneNotificationsEnabled = settings.PhoneNotificationsEnabled,
             PhoneNotificationAwayMinutes = settings.PhoneNotificationAwayMinutes,
             WebPushKey = WebPush.PublicKeyOf(settings.RemoteWebPushKey),
+            MyLumi = BuildMyLumiSettings(dataStore),
             ModelDefaults = chatVm is null
                 ? []
                 : models.Select(model =>

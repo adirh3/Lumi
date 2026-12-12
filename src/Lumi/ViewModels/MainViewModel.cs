@@ -891,6 +891,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private Task<ChatViewModel> AcquireChatSurfaceAsync(Chat chat)
         => _chatSessionStore.AcquireChatAsync(chat, PrepareChatSurface);
 
+    internal async Task GreetMyLumiFromPhoneAsync(Chat chat)
+    {
+        var surface = await AcquireChatSurfaceAsync(chat);
+        try { await MyLumi.GreetAsync(surface, chat); }
+        finally { _chatSessionStore.Release(surface); }
+    }
+
     private void AttachChatViewModel(ChatViewModel chatVm)
     {
         // Only the chat this window shows offers its setup suggestion: a detached chat window has none,

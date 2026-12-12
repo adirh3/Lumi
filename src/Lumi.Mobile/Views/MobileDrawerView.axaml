@@ -143,8 +143,13 @@
           </Button>
 
           <ContentControl Grid.Row="2" Grid.ColumnSpan="3" HorizontalContentAlignment="Stretch"
-                          IsVisible="{Binding ChatList.CompanionChat, Converter={x:Static ObjectConverters.IsNotNull}}"
                           Content="{Binding ChatList.CompanionChat}">
+            <ContentControl.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="ShowMyLumiConversation" />
+                <Binding Path="ChatList.CompanionChat" Converter="{x:Static ObjectConverters.IsNotNull}" />
+              </MultiBinding>
+            </ContentControl.IsVisible>
             <ContentControl.ContentTemplate>
               <DataTemplate x:DataType="vm:ChatListItemViewModel">
                 <Button x:Name="DrawerMyLumi"
@@ -162,7 +167,8 @@
                       <sc:StrataAvatar Width="44" Height="44" Background="{Binding CompanionFace.Background}"
                                        Glyph="{Binding CompanionFace.Glyph}" IsVisible="{Binding CompanionFace.UsesGlyph}"
                                        Presence="{Binding CompanionPresence}" />
-                      <sc:StrataAvatar Width="44" Height="44" Source="{x:Static views:LumiAppIcon.Image}"
+                      <sc:StrataAvatar Width="44" Height="44"
+                                       Source="{Binding $parent[views:MobileDrawerView].((vm:MobileShellViewModel)DataContext).MyLumiMarkOrPhoto}"
                                        IsVisible="{Binding CompanionFace.UsesMark}" Presence="{Binding CompanionPresence}" />
                     </Panel>
                     <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="2" VerticalAlignment="Center">
@@ -186,6 +192,35 @@
               </DataTemplate>
             </ContentControl.ContentTemplate>
           </ContentControl>
+
+          <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Spacing="6" IsVisible="{Binding ShowMyLumiInvite}">
+            <Border CornerRadius="20" Background="{DynamicResource Brush.NavigationSelected}"
+                    BorderBrush="{DynamicResource Brush.BorderStrong}" BorderThickness="1">
+              <Grid ColumnDefinitions="*,Auto">
+                <Button x:Name="DrawerMeetMyLumi" Classes="subtle touch" Padding="12,10"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        IsEnabled="{Binding CanEditMyLumi}" Command="{Binding OpenMyLumiSetupCommand}"
+                        AutomationProperties.Name="{loc:Str CompanionMeet}">
+                  <Grid ColumnDefinitions="44,*" ColumnSpacing="11">
+                    <sc:StrataAvatar Width="44" Height="44" Source="{Binding MyLumiMarkOrPhoto}"
+                                     VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{loc:Str CompanionMeet}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{loc:Str CompanionInviteBody}" Classes="supporting" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                </Button>
+                <Button x:Name="DrawerDismissMyLumiInvite" Grid.Column="1" Classes="subtle touch"
+                        Width="{DynamicResource Touch.MinTarget}" Padding="0"
+                        VerticalAlignment="Center" IsEnabled="{Binding CanEditMyLumi}"
+                        Command="{Binding DismissMyLumiInviteCommand}" AutomationProperties.Name="{loc:Str CompanionNotNow}">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="13" Height="13" />
+                </Button>
+              </Grid>
+            </Border>
+            <TextBlock Text="{Binding MyLumiError}" Classes="supporting" TextWrapping="Wrap"
+                       IsVisible="{Binding MyLumiError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
 
           <!-- Home must say when the PC can't be reached, as the chat's own status strip does;
                beside a docked list the chat's strip already says it. It floats in the header, so it

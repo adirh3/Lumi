@@ -2244,4 +2244,31 @@
   <data name="CommentsHint" xml:space="preserve"><value>ستُرسل مع رسالتك التالية</value></data>
   <data name="CommentsClear" xml:space="preserve"><value>مسح الكل</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>أضف رسالة، أو أرسل تعليقاتك…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Lumi الخاص بي</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>تعرّف على Lumi الخاص بك</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>Lumi خاص بك يمكنك مراسلته ببساطة</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>ليس الآن</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>تعديل Lumi الخاص بي</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>اختر اسمي ووجهي وطريقة كلامي. يمكنك تغيير أي شيء لاحقًا.</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>قل مرحبًا</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>الوجه</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>شعار Lumi</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>اختيار صورة</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>إيقاف</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>تتوقف متابعاته مؤقتًا، وتبقى محادثتكما بانتظار إعادة تشغيله</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>يمكنه استخدام كل ما يستطيعه Lumi — المحادثات والمشاريع والوسوم والذكريات — ويظل يطلب الإذن قبل أي شيء تتطلبه إعدادات الموافقة لديك.</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>مرحبًا! أنا {0} 😊 راسلني بأي شيء، وسأتولى متابعة الباقي.</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>أهلًا، {0} جاهز للمهمة 🫡 ما مغامرة اليوم؟</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>مرحبًا، أنا {0}. أرسل لي ما تحتاجه.</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>مرحبًا، أنا {0}. أنا جاهز متى كنت جاهزًا.</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>بنفسجي</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>أزرق سماوي</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>نعناعي</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>غروب</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>وردي</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>أخضر ليموني</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>تعذّر استخدام هذه الصورة. جرّب صورة أصغر أو ملف JPEG أو PNG.</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>لا توجد نماذج مطابقة</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>كيف يتحدث {0}</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>النموذج الذي يتحدث به {0}. النموذج السريع يبقي المحادثة سلسة.</value></data>
 </root>

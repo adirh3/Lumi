@@ -468,6 +468,7 @@ public sealed partial class MobileShellViewModel
             || !Client.SupportsPhoneNotifications
             || !_isApplicationActive
             || IsModalSheetPresented
+            || IsMyLumiSetupOpen
             || IsNotificationsPromptOpen)
         {
             return;

@@ -517,6 +517,23 @@
             <TextBlock x:Name="SettingsPreferencesLabel" Classes="section-label" Text="{loc:Str Preferences}" />
             <Border x:Name="SettingsPagesCard" Classes="group-card">
               <StackPanel>
+                <Panel IsVisible="{Binding CanSetUpMyLumi}">
+                  <Button x:Name="SettingsMyLumiRow" Classes="list-row"
+                          AutomationProperties.Name="{loc:Str CompanionTitle}"
+                          IsEnabled="{Binding CanEditMyLumi}" Command="{Binding OpenMyLumiSetupCommand}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                      <Border Classes="row-tile">
+                        <PathIcon Data="{DynamicResource Mobile.Icon.Sparkle}" Foreground="{DynamicResource Brush.AccentDefault}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{loc:Str CompanionTitle}" Classes="row-title" />
+                        <TextBlock Text="{Binding MyLumiSettingsSummary}" Classes="row-meta" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <PathIcon Grid.Column="2" Classes="row-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+                    </Grid>
+                  </Button>
+                  <Border Classes="row-divider inset" VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                </Panel>
                 <Button x:Name="SettingsAppearanceRow" Classes="list-row"
                         Classes.selected="{Binding IsAppearanceSectionVisible}"
                         AutomationProperties.Name="{loc:Str Appearance}"

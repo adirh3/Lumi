@@ -404,8 +404,7 @@
         </Border>
       </sc:StrataBottomSheet>
 
-      <!-- My Lumi's card, as a messaging app shows who you're talking to: its face, its name, how it's doing and
-           how it talks. Its name, face and manner are set up on the PC; while it works, it can be stopped here. -->
+      <!-- My Lumi's little contact card, where the PC can't be asked to change it: an older PC, or none in reach. -->
       <sc:StrataBottomSheet x:Name="CompanionCardSheet"
                             Classes="safe-area"
                             IsOpen="{Binding Chat.IsCompanionCardOpen, Mode=TwoWay}">
@@ -439,7 +438,7 @@
                                        Presence="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
                                        IsVisible="{Binding UsesGlyph}" />
                       <sc:StrataAvatar Width="96" Height="96"
-                                       Source="{x:Static views:LumiAppIcon.Image}"
+                                       Source="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).MyLumiMarkOrPhoto}"
                                        Presence="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
                                        IsVisible="{Binding UsesMark}" />
                     </Panel>
@@ -465,13 +464,23 @@
                 </StackPanel>
               </Grid>
             </Border>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="22,12,22,0">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="22,12,22,0"
+                  IsVisible="{Binding !CanSetUpMyLumi}">
               <sc:StrataLineIcon Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,0,0"
                                  Foreground="{DynamicResource Brush.TextTertiary}"
                                  Data="{x:Static sc:StrataIcons.Monitor}" />
               <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardSetOnPc}" Classes="muted"
                          FontSize="{DynamicResource Font.SizeCaption}" TextWrapping="Wrap" />
             </Grid>
+
+            <Button x:Name="CompanionCardEditButton" Classes="sheet-item" Margin="8,12,8,0"
+                    IsVisible="{Binding CanSetUpMyLumi}" IsEnabled="{Binding CanEditMyLumi}"
+                    Command="{Binding OpenMyLumiSetupCommand}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <sc:StrataLineIcon Classes="sheet-leading" Data="{x:Static sc:StrataIcons.Pencil}" />
+                <TextBlock Grid.Column="1" Text="{loc:Str CompanionEdit}" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
 
             <ContentControl x:Name="CompanionCardCopilotUsage" Margin="16,12,16,0"
                             IsVisible="{Binding Chat.ShowsCopilotUsage}" Content="{Binding Chat}"
@@ -695,6 +704,20 @@
             </ScrollViewer>
           </DockPanel>
         </Border>
+      </sc:StrataBottomSheet>
+    </Panel>
+
+    <!-- My Lumi's sheet rises over the content pane from wherever it opens: its chat's header, the drawer's
+         invite or Settings. It stays mounted, so a closing sheet finishes its motion. -->
+    <Panel x:Name="MyLumiSheetOverlay"
+           Width="{Binding #ConversationFrame.Bounds.Width}"
+           Height="{Binding UsableContentHeight}"
+           HorizontalAlignment="Right" VerticalAlignment="Top">
+      <sc:StrataBottomSheet x:Name="MyLumiSheet"
+                            Classes="safe-area"
+                            IsOpen="{Binding IsMyLumiSetupOpen, Mode=TwoWay}"
+                            AutomationProperties.Name="{Binding MyLumiSetupTitle}">
+        <views:MobileMyLumiSetupView x:Name="MyLumiSetup" />
       </sc:StrataBottomSheet>
     </Panel>
 

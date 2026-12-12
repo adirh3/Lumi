@@ -116,7 +116,7 @@ public static class DesignPreview
         var open = Chat("Fix keyboard gap on resume", lumi, "Fixed — clears cached insets", TimeSpan.FromMinutes(24));
         var companion = Chat("Mika", null, "I found a new anime for your list ✨", TimeSpan.FromMinutes(8), unread: true);
         companion.IsCompanion = true;
-        companion.Companion = new() { Name = "Mika", Glyph = "🪐", ColorId = "violet" };
+        companion.Companion = new() { Name = "Mika", Glyph = "🌙", ColorId = "violet" };
         shell.ChatList.Apply(
         [
             new RemoteChatGroup { Label = "Pinned", Chats = [companion, Chat("Daily plan", null, "3 meetings, gym at 19:00", TimeSpan.FromHours(9), pinned: true)] },
@@ -166,13 +166,16 @@ public static class DesignPreview
         shell.Client.UsePreviewCapabilities(
             RemoteProtocol.Capabilities.ModelPinsV1,
             RemoteProtocol.Capabilities.MessageEditingV1,
+            RemoteProtocol.Capabilities.CompanionSetupV1,
             RemoteProtocol.Capabilities.RunOptionsV1,
             RemoteProtocol.Capabilities.RepliesCommentsV1);
         shell.Chat.RefreshReplyCapabilities();
-        shell.Chat.ApplyCatalogs(new RemoteSettings
+        var chatSettings = new RemoteSettings
         {
             PreferredModel = "gpt-6.1-sol",
+            MyLumi = new RemoteMyLumiSettings { IsEnabled = true, ChatId = companion.Id, Profile = companion.Companion },
             AvailableModels = ["auto", "claude-opus-5.5", "claude-sonnet-5.5", "gpt-6.1-sol", "gpt-6-luna", "gemini-3.8-flash", "byok:chatgpt-sol"],
+            DefaultModelChoices = ["auto", "claude-opus-5.5", "claude-sonnet-5.5", "gpt-6.1-sol", "gpt-6-luna", "gemini-3.8-flash", "byok:chatgpt-sol"],
             ModelDisplayNames =
             [
                 "auto=Auto", "claude-opus-5.5=Claude Opus 5.5", "claude-sonnet-5.5=Claude Sonnet 5.5",
@@ -192,7 +195,9 @@ public static class DesignPreview
                 new() { Model = "gpt-6-luna", DisplayName = "GPT-6 Luna", ProviderName = "GitHub Copilot", Cost = "0.33×", ContextSize = "400K" },
                 new() { Model = "gemini-3.8-flash", DisplayName = "Gemini 3.8 Flash", ProviderName = "GitHub Copilot", Cost = "0.33×", ContextSize = "1M", Status = "Needs enabling" }
             ]
-        });
+        };
+        shell.Chat.ApplyCatalogs(chatSettings);
+        shell.ApplyMyLumiCatalog(chatSettings);
         // A new chat as a paired PC with the launchpad describes it: its greeting, For you and the line under the
         // greeting per project, a tab per kind of task, the starters (two the user kept, then the places Lumi learned,
         // more than a phone's row holds), the new starter sheet's places, and what waits on the user.
@@ -384,6 +389,18 @@ public static class DesignPreview
             + $"![Lumi artwork](<{viewerImage}>)\n\n![Lumi artwork again](<{viewerImage}>)";
         shell.ShowLaunchHome();
 
+        // Mika has no PC to load from either: once its chat opens, it shows a conversation as a PC would send it.
+        shell.Chat.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(MobileChatViewModel.ChatId) || shell.Chat.ChatId != companion.Id)
+                return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (shell.Chat.ChatId == companion.Id && shell.Chat.Turns.Count == 0)
+                    shell.Chat.ApplyTranscript(CompanionTranscript(companion, now));
+            }, DispatcherPriority.Background);
+        };
+
         // The fixture has no PC behind it, so the refreshes the app starts fail; a preview of the
         // design should not carry those offline notices.
         DispatcherTimer.Run(() =>
@@ -394,6 +411,34 @@ public static class DesignPreview
             shell.Library.ViewStatus = null;
             return true;
         }, TimeSpan.FromMilliseconds(200));
+    }
+
+    private static RemoteTranscript CompanionTranscript(RemoteChat companion, DateTimeOffset now)
+    {
+        RemoteTranscriptTurn Turn(string id, string kind, string text, TimeSpan ago, string? reaction = null) => new()
+        {
+            Id = id,
+            Items =
+            [
+                new RemoteTranscriptItem
+                {
+                    Id = id, MessageId = id, Kind = kind, Text = text, Reaction = reaction, Timestamp = now - ago,
+                    IsProgress = kind == RemoteProtocol.ItemKinds.Assistant ? false : null
+                }
+            ]
+        };
+        return new RemoteTranscript
+        {
+            ChatId = companion.Id, Title = companion.Title, Revision = 1, IsCompanion = true,
+            Companion = companion.Companion, Status = new RemoteChatStatus { ChatId = companion.Id },
+            Turns =
+            [
+                Turn("u0", RemoteProtocol.ItemKinds.User, "Anything good to watch tonight?", TimeSpan.FromMinutes(14)),
+                Turn("a0", RemoteProtocol.ItemKinds.Assistant, "Frieren's new arc just dropped 🍿 It's rated 9.1, right in your 8+ zone.", TimeSpan.FromMinutes(13)),
+                Turn("u1", RemoteProtocol.ItemKinds.User, "Perfect, Noy will love it", TimeSpan.FromMinutes(10), reaction: "❤️"),
+                Turn("a1", RemoteProtocol.ItemKinds.Assistant, "I found a new anime for your list ✨ Want me to remind you at 9?", TimeSpan.FromMinutes(8))
+            ]
+        };
     }
 
     private static string CreateViewerImage()

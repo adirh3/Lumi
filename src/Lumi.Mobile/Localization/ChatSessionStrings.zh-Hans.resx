@@ -918,4 +918,31 @@
   <data name="CommentsHint" xml:space="preserve"><value>将随下一条消息发送</value></data>
   <data name="CommentsClear" xml:space="preserve"><value>全部清除</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>添加消息，或直接发送你的评论…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>我的 Lumi</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>认识我的 Lumi</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>一个专属于你、随时可以发消息的 Lumi</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>以后再说</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>编辑我的 Lumi</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>为我选个名字、一张脸和说话方式。之后随时都能改。</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>打个招呼</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>头像</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi 标志</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>选择照片</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>它的后续提醒会暂停，你们的对话会保留到你再次开启它</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>它能使用 Lumi 的全部能力（聊天、项目、标签和记忆），凡是你的审批设置要求确认的操作，它仍会先征求你的同意。</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>嗨！我是 {0} 😊 有事随时发给我，剩下的交给我。</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>哟，{0} 前来报到 🫡 今天搞点什么？</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>你好，我是 {0}。需要什么直接发我。</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>你好，我是 {0}。随时为你效劳。</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>紫罗兰</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>天蓝</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>薄荷绿</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>日落</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>玫瑰粉</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>青柠绿</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>无法使用这张照片。请尝试较小的图片、JPEG 或 PNG。</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>没有匹配的模型</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>{0}的说话方式</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>{0}聊天时使用的模型。速度快的模型能让聊天更流畅。</value></data>
 </root>

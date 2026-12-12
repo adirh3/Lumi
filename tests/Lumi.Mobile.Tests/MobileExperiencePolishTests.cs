@@ -357,12 +357,229 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
             Tap(window, shortcut);
             Assert.Equal(companion.Id, shell.Chat.ChatId);
+            // It is My Lumi from the first frame, before any transcript: its face heads the chat, and its header
+            // opens My Lumi's card (no PC here can change it), never another chat's details.
+            Assert.True(shell.Chat.IsCompanion);
+            Assert.Equal("Mika", shell.Chat.CompanionFace?.Name);
+            shell.OpenHeaderDetailsCommand.Execute(null);
+            Assert.True(shell.Chat.IsCompanionCardOpen);
+            Assert.False(shell.Chat.IsRunSettingsSheetOpen);
         }, setup: shell =>
         {
             shell.Projects.Add(new ProjectPickViewModel { Id = Guid.NewGuid(), Name = "Travel" });
             shell.ChatList.Apply([new RemoteChatGroup { Label = "Pinned", Chats = [companion] }]);
         });
     }
+
+    [Fact]
+    public Task AMyLumiChatRestoredAtLaunchBecomesMyLumiOnceItsRowOrThePcSaysSo()
+    {
+        var companion = new RemoteChat { Id = Guid.NewGuid(), Title = "Mika", IsCompanion = true };
+        return RunUiAsync(360, async (shell, view, window) =>
+        {
+            // As at launch: the last chat is back before anything has said it is My Lumi.
+            shell.Chat.Reset(companion.Id, "Chat", isLoading: true);
+            Assert.False(shell.Chat.IsCompanion);
+            shell.IsNavigationOpen = true;
+            await Task.Delay(260);
+            Pump(window);
+            Tap(window, Required<Button>(view, "DrawerMyLumi"));
+            Assert.True(shell.Chat.IsCompanion);
+            Assert.Equal("Mika", shell.Chat.Title);
+
+            shell.Chat.Reset(companion.Id, "Chat", isLoading: true);
+            shell.ApplyMyLumiSettings(new RemoteMyLumiSettings
+            {
+                IsEnabled = true, ChatId = companion.Id, Profile = new RemoteCompanionProfile { Name = "Nova" }
+            });
+            Assert.True(shell.Chat.IsCompanion);
+            Assert.Equal("Nova", shell.Chat.Title);
+        }, setup: shell => shell.ChatList.Apply([new RemoteChatGroup { Label = "Pinned", Chats = [companion] }]));
+    }
+
+    [Fact]
+    public Task ThePhoneMeetsMyLumiThenItsHeaderOpensItsSheetWhereTheModelChanges() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            var id = Guid.NewGuid();
+            var saved = new RemoteMyLumiSettings { Profile = new RemoteCompanionProfile { Name = "Lumi" } };
+            await using var desktop = new FakeLumiDesktop
+            {
+                Snapshot = new RemoteSnapshot
+                {
+                    IsConnected = true,
+                    Settings = new RemoteSettings
+                    {
+                        MyLumi = saved,
+                        PreferredModel = "gpt-6-luna",
+                        DefaultModelChoices = ["gpt-6-luna", "claude-opus-5.5"],
+                        AvailableModels = ["gpt-6-luna", "claude-opus-5.5"]
+                    }
+                },
+                Transcript = new RemoteTranscript
+                {
+                    ChatId = id, Title = "Nova", IsCompanion = true,
+                    Companion = new RemoteCompanionProfile { Name = "Nova" },
+                    Status = new RemoteChatStatus { ChatId = id }
+                },
+                CommandResultFactory = command =>
+                {
+                    if (command?.Action != RemoteProtocol.Actions.ConfigureMyLumi)
+                        return new RemoteCommandResult { Ok = true, ChatId = id };
+                    saved = new RemoteMyLumiSettings
+                    {
+                        ChatId = id, IsEnabled = command.Get("operation") != RemoteProtocol.MyLumiOperations.TurnOff,
+                        Model = command.Arguments.ContainsKey("model") ? command.Get("model") is { Length: > 0 } model ? model : null : saved.Model,
+                        Profile = new RemoteCompanionProfile { Name = command.Get("name") ?? saved.Profile.Name },
+                        Photo = command.Get("photo") is { } photo ? Convert.FromBase64String(photo) : saved.Photo
+                    };
+                    return new RemoteCommandResult { Ok = true, ChatId = id, MyLumi = saved };
+                }
+            };
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.CompanionSetupV1);
+            desktop.Start();
+            await PairAsync(shell, desktop);
+            await Settle(() => shell.IsLive && shell.ShowMyLumiInvite && shell.CanEditMyLumi);
+            await Task.Delay(260);
+            Pump(window);
+
+            // Meeting it: the sheet rises over the list, says what it is for, and ends in hello.
+            var invite = Required<Button>(view, "DrawerMeetMyLumi");
+            Assert.True(Required<Button>(view, "DrawerProjectButton")
+                .TranslatePoint(default, invite)!.Value.Y < 0);
+            Tap(window, invite);
+            await SheetShown();
+            Assert.Equal(ChatSessionStrings.Get("CompanionSayHello"), Required<Button>(view, "MyLumiSetupSave").Content);
+            Assert.False(Required<Button>(view, "MyLumiModelButton").IsEffectivelyVisible);
+            Assert.True(FaceButton(face => face.IsPhoto).Bounds.Height >= 48);
+            var name = Required<TextBox>(view, "MyLumiNameBox");
+            name.Text = "Nova";
+            Pump(window);
+            Assert.Contains("Nova", Required<TextBlock>(view, "MyLumiSetupSample").Text);
+            using var picture = new SkiaSharp.SKBitmap(320, 240);
+            picture.Erase(SkiaSharp.SKColors.CornflowerBlue);
+            using var png = picture.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            await shell.PickMyLumiPhotoAsync(() => Task.FromResult<Stream?>(png.AsStream()));
+            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Pump(window);
+            Assert.Contains("selected", FaceButton(face => face.IsPhoto).Classes);
+            PumpFrame(window);
+            Tap(window, Required<Button>(view, "MyLumiSetupSave"));
+            await Settle(() => !shell.IsMyLumiSetupOpen && shell.Chat.ChatId == id && shell.Chat.IsCompanion);
+            Assert.False(shell.ShowMyLumiInvite);
+            Assert.Equal("Nova", shell.ChatList.CompanionChat?.Title);
+            var meet = Assert.Single(desktop.ReceivedCommands, command =>
+                command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            Assert.Equal("meet", meet.Get("operation"));
+            Assert.Equal("Nova", meet.Get("name"));
+            Assert.InRange(Convert.FromBase64String(meet.Get("photo")!).Length, 1, RemoteMyLumiSettings.PhotoBytesLimit);
+            Assert.IsType<Avalonia.Media.Imaging.Bitmap>(shell.MyLumiMarkOrPhoto);
+
+            // Its header opens its sheet over the chat, with the model it talks on right under its name.
+            shell.Chat.PromptText = "Keep my draft";
+            await Settle(() => !shell.IsDrawerPresented && !shell.IsModalSheetPresented);
+            PumpFrame(window);
+            Tap(window, Required<Button>(view, "HeaderDetailsButton"));
+            await SheetShown();
+            Assert.True(shell.MyLumiDraft?.IsEditing);
+            Assert.False(shell.Chat.IsCompanionCardOpen);
+            Assert.False(shell.Chat.IsRunSettingsSheetOpen);
+            Assert.True(Required<ChatDetailView>(view, "ChatSurface").IsEffectivelyVisible);
+            Assert.False(Required<Button>(view, "MyLumiSetupSave").IsEffectivelyVisible);
+            var modelPill = Required<Button>(view, "MyLumiModelButton");
+            Assert.True(modelPill.IsEffectivelyVisible);
+            Assert.True(modelPill.Bounds.Height >= 48);
+            Assert.StartsWith(ChatSessionStrings.Get("ChatDefaultsModel") + " · ", Required<TextBlock>(view, "MyLumiModelSummary").Text);
+
+            Tap(window, modelPill);
+            PumpFrame(window);
+            Assert.True(shell.MyLumiDraft?.ShowsModels);
+            var opus = Required<ItemsControl>(view, "MyLumiModels").GetVisualDescendants().OfType<Button>()
+                .Single(button => button.DataContext is MyLumiChoice { Id: "claude-opus-5.5" });
+            Tap(window, opus);
+            PumpFrame(window);
+            Assert.False(shell.MyLumiDraft?.ShowsModels);
+            Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
+            Tap(window, Required<Button>(view, "MyLumiSetupSave"));
+            await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
+            var edit = desktop.ReceivedCommands.Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            Assert.Equal("edit", edit.Get("operation"));
+            Assert.Equal("claude-opus-5.5", edit.Get("model"));
+            Assert.False(edit.Arguments.ContainsKey("name"));
+            Assert.False(edit.Arguments.ContainsKey("photo"));
+            Assert.Equal(id, shell.Chat.ChatId);
+            Assert.Equal("Keep my draft", shell.Chat.PromptText);
+
+            // Back closes it, leaving the chat as it was.
+            await Settle(() => !shell.IsModalSheetPresented);
+            PumpFrame(window);
+            Tap(window, Required<Button>(view, "HeaderDetailsButton"));
+            await Settle(() => shell.IsMyLumiSetupOpen);
+            shell.GoBackCommand.Execute(null);
+            Assert.False(shell.IsMyLumiSetupOpen);
+            Assert.Equal(id, shell.Chat.ChatId);
+            Assert.Equal("Keep my draft", shell.Chat.PromptText);
+
+            // Settings opens the same sheet over Settings, with what was saved.
+            shell.SelectPlace(MobilePlace.Settings);
+            await Task.Delay(260);
+            PumpFrame(window);
+            Tap(window, Required<Button>(view, "SettingsMyLumiRow"));
+            await SheetShown();
+            Assert.True(shell.MyLumiDraft?.IsEditing);
+            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Assert.Equal("Nova", Required<TextBox>(view, "MyLumiNameBox").Text);
+            Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
+            window.Width = 380;
+            Pump(window);
+            var drawer = Required<StrataNavigationDrawer>(view, "NavDrawer");
+            Assert.False(drawer.IsDragEnabled);
+            shell.GoBackCommand.Execute(null);
+            Pump(window);
+            Assert.False(shell.IsMyLumiSetupOpen);
+            Assert.True(drawer.IsDragEnabled);
+            Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
+            Assert.Equal(2, desktop.ReceivedCommands.Count(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi));
+
+            // Turning it off from Settings leaves the user in Settings, where it can be met again.
+            await Settle(() => !shell.IsModalSheetPresented);
+            PumpFrame(window);
+            Tap(window, Required<Button>(view, "SettingsMyLumiRow"));
+            await SheetShown();
+            var turnOff = Required<Button>(view, "MyLumiTurnOff");
+            turnOff.BringIntoView();
+            PumpFrame(window);
+            Tap(window, turnOff);
+            await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
+            Assert.Equal(RemoteProtocol.MyLumiOperations.TurnOff, desktop.ReceivedCommands
+                .Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi).Get("operation"));
+            Assert.Equal(MobilePage.Settings, shell.Page);
+            Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
+            Assert.True(shell.ShowMyLumiInvite);
+
+            Button FaceButton(Func<MyLumiChoice, bool> match) =>
+                Required<ItemsControl>(view, "MyLumiFaces").GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.DataContext is MyLumiChoice face && match(face));
+
+            // The sheet has risen and a frame shows it, so a finger lands where it is drawn.
+            async Task SheetShown()
+            {
+                await Settle(() => Required<StrataBottomSheet>(view, "MyLumiSheet").IsPresented);
+                await Task.Delay(260);
+                PumpFrame(window);
+            }
+
+            async Task Settle(Func<bool> ready)
+            {
+                for (var i = 0; i < 250 && !ready(); i++)
+                {
+                    Pump(window);
+                    await Task.Delay(10);
+                }
+                Pump(window);
+                Assert.True(ready());
+            }
+        });
 
     [Fact]
     public Task ProjectPickerKeepsLargeCatalogsVirtualizedAndAvoidsTheBookHinge() =>
@@ -1196,7 +1413,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(25, sheets.Length);
+            Assert.Equal(26, sheets.Length);
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
@@ -1208,7 +1425,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadSetupSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadNeedsYouSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "CompanionCardSheet");
-            Assert.Contains(sheets, sheet => sheet.Name == "ChatDefaultSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "MyLumiSheet");
             foreach (var sheet in sheets)
             {
                 shell.Page = sheet.GetVisualAncestors().OfType<LibraryView>().Any() ? MobilePage.Library

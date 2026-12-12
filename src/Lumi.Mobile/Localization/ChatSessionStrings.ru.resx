@@ -918,4 +918,31 @@
   <data name="CommentsHint" xml:space="preserve"><value>Отправятся со следующим сообщением</value></data>
   <data name="CommentsClear" xml:space="preserve"><value>Очистить все</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>Добавьте сообщение или отправьте комментарии…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Мой Lumi</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>Знакомьтесь: мой Lumi</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>Собственный Lumi, которому можно просто написать</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>Не сейчас</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>Изменить моего Lumi</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>Выберите мне имя, лицо и манеру речи. Всё это можно изменить позже.</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>Поздороваться</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>Облик</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>Знак Lumi</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>Выбрать фото</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>Выключить</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>Его напоминания приостановятся, а переписка дождётся, когда вы снова его включите</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>Он умеет всё, что умеет Lumi, — чаты, проекты, теги и воспоминания — и по-прежнему спрашивает перед всем, что требуют ваши настройки подтверждения.</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>Привет! Я {0} 😊 Пишите что угодно, а остальное я возьму на себя.</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>Йо, {0} прибыл на службу 🫡 Во что ввяжемся сегодня?</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>Привет, я {0}. Пишите, что нужно.</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>Здравствуйте, я {0}. Готов, когда будете готовы вы.</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>Фиолетовый</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>Небесно-голубой</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>Мятный</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>Закат</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>Розовый</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>Лаймовый</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>Не удалось использовать фото. Попробуйте изображение меньшего размера, JPEG или PNG.</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>Нет подходящих моделей</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>Как говорит {0}</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>Модель, на которой говорит {0}. Быстрая модель делает переписку живее.</value></data>
 </root>

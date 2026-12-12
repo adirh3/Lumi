@@ -192,6 +192,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         _capabilities.Contains(RemoteProtocol.Capabilities.RunOptionsV1);
     public bool SupportsChatDefaults =>
         _capabilities.Contains(RemoteProtocol.Capabilities.ChatDefaultsV1);
+    internal bool SupportsMyLumiSetup =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.CompanionSetupV1);
     public bool SupportsChatReferences =>
         _capabilities.Contains(RemoteProtocol.Capabilities.ChatReferencesV1);
     public bool SupportsSubChats =>

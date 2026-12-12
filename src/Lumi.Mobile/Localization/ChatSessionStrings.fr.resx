@@ -918,4 +918,31 @@
   <data name="CommentsHint" xml:space="preserve"><value>Envoyés avec votre prochain message</value></data>
   <data name="CommentsClear" xml:space="preserve"><value>Tout effacer</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>Ajoutez un message ou envoyez vos commentaires…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Mon Lumi</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>Rencontrez Mon Lumi</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>Un Lumi à vous, à qui écrire tout simplement</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>Pas maintenant</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>Modifier Mon Lumi</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>Choisissez mon nom, mon visage et ma façon de parler. Vous pourrez tout changer plus tard.</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>Dire bonjour</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>Visage</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>Emblème de Lumi</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>Choisir une photo</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>Désactiver</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>Ses suivis sont mis en pause et votre conversation attend que vous le réactiviez</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>Il peut utiliser tout ce que Lumi sait faire — conversations, projets, étiquettes et souvenirs — et demande toujours avant tout ce que vos réglages d&apos;approbation exigent.</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>Coucou ! Je suis {0} 😊 Écrivez-moi n&apos;importe quoi, je m&apos;occupe du reste.</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>Yo, {0} au rapport 🫡 On se lance dans quoi aujourd&apos;hui ?</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>Salut, je suis {0}. Envoyez-moi ce qu&apos;il vous faut.</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>Bonjour, je suis {0}. Je suis prêt quand vous l&apos;êtes.</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>Violet</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>Bleu ciel</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>Menthe</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>Coucher de soleil</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>Rose</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>Citron vert</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>Impossible d’utiliser cette photo. Essayez une image plus petite, un JPEG ou un PNG.</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>Aucun modèle correspondant</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>Comment {0} parle</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>Le modèle avec lequel {0} parle. Un modèle rapide garde la conversation fluide.</value></data>
 </root>

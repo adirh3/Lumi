@@ -50,13 +50,8 @@ public sealed partial class MobileChatViewModel
 
     public string CompanionMannerDescription => Strings.Get(CompanionMannerKey + "Desc");
 
-    private string CompanionMannerKey => CompanionFace?.Manner switch
-    {
-        "playful" => "CompanionMannerPlayful",
-        "crisp" => "CompanionMannerCrisp",
-        "professional" => "CompanionMannerProfessional",
-        _ => "CompanionMannerWarm",
-    };
+    private string CompanionMannerKey =>
+        "CompanionManner" + global::Lumi.Mobile.ViewModels.CompanionFace.MannerResourceSuffix(CompanionFace?.Manner);
 
     /// <summary>The card's Stop: what My Lumi is doing stops, and the card steps aside so the chat shows it.</summary>
     [RelayCommand]
@@ -114,7 +109,25 @@ public sealed partial class MobileChatViewModel
     {
         if (transcript.IsCompanion)
             CompanionFace = CompanionFace.From(transcript.Companion);
-        if (transcript.IsCompanion == IsCompanion)
+        SetCompanionMode(transcript.IsCompanion);
+    }
+
+    /// <summary>
+    /// My Lumi opened from its row: its face and name head the chat, and its composer and rows are laid out as My
+    /// Lumi's from the first frame. Its transcript then only confirms it.
+    /// </summary>
+    internal void ShowAsCompanion(RemoteCompanionProfile profile)
+    {
+        if (!HasChat)
+            return;
+        SetCompanionMode(true);
+        CompanionFace = CompanionFace.From(profile);
+        Title = CompanionFace.Name;
+    }
+
+    private void SetCompanionMode(bool isCompanion)
+    {
+        if (isCompanion == IsCompanion)
             return;
 
         foreach (var turn in Turns)
@@ -122,7 +135,7 @@ public sealed partial class MobileChatViewModel
         Turns.Clear();
         _companionPictures?.Dispose();
         _companionPictures = null;
-        IsCompanion = transcript.IsCompanion;
+        IsCompanion = isCompanion;
         if (IsCompanion)
         {
             var pictures = new CompanionPictures(DownloadCompanionPictureAsync);

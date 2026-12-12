@@ -918,4 +918,31 @@
   <data name="CommentsHint" xml:space="preserve"><value>Werden mit deiner nächsten Nachricht gesendet</value></data>
   <data name="CommentsClear" xml:space="preserve"><value>Alle entfernen</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>Nachricht hinzufügen oder Kommentare senden…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Mein Lumi</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>Lerne deinen Lumi kennen</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>Ein eigener Lumi, dem du einfach schreiben kannst</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>Nicht jetzt</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>Meinen Lumi bearbeiten</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>Such mir einen Namen, ein Gesicht und eine Art zu reden aus. Du kannst alles später ändern.</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>Hallo sagen</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>Gesicht</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi-Zeichen</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>Foto auswählen</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>Ausschalten</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>Seine Erinnerungen pausieren, und euer Gespräch wartet, bis du ihn wieder einschaltest</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>Er kann alles, was Lumi kann – Chats, Projekte, Tags und Erinnerungen – und fragt trotzdem vor allem, was deine Freigabeeinstellungen verlangen.</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>Hey! Ich bin {0} 😊 Schreib mir einfach, um den Rest kümmere ich mich.</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>Yo, {0} meldet sich zum Dienst 🫡 Was stellen wir heute an?</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>Hi, ich bin {0}. Schick mir, was du brauchst.</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>Hallo, ich bin {0}. Ich bin bereit, wann immer du es bist.</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>Violett</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>Himmelblau</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>Minze</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>Sonnenuntergang</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>Rosé</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>Limette</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>Dieses Foto konnte nicht verwendet werden. Versuche ein kleineres Bild, JPEG oder PNG.</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>Keine passenden Modelle</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>Wie {0} spricht</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>Das Modell, mit dem {0} spricht. Ein schnelles hält den Chat flott.</value></data>
 </root>

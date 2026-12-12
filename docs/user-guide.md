@@ -1213,6 +1213,13 @@ When My Lumi is on, its avatar, name, and latest message sit just below the proj
 above chat history. It stays there whichever project you choose. Tap it to open your
 conversation.
 
+With an updated desktop, tap **Meet My Lumi** there or open **Settings → My Lumi** to set it
+up from your phone. Choose its name, face (Lumi's mark, an emoji and color, or a photo), and
+manner, then tap **Say hello**. Afterward, tap its name at the top of its chat (or open
+**Settings → My Lumi**) to change its face, name, manner, or the model it talks on; the model sits
+right under its name. Tap **Save** when you're done. You can also turn it off there without
+deleting its conversation. Your choices are shared with the PC and other paired devices.
+
 In the mobile app or web app, **Settings → Send with Enter** lets Enter send a message on
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
 choice is independent of the desktop's send-key setting.

@@ -2838,7 +2838,7 @@
                   Classes.no-mark="{Binding !HasChatHeaderMark}"
                   AutomationProperties.Name="{Binding ChatDetailsTitle, StringFormat={loc:Str ChatDetailsNamed}}"
                   AutomationProperties.HelpText="{loc:Str ChatDetailsHelp}"
-                  Command="{Binding Chat.OpenChatDetailsCommand}">
+                  Command="{Binding OpenHeaderDetailsCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto">
                 <Border x:Name="HeaderMark" Classes="chat-mark" Margin="0,0,10,0"
                         IsVisible="{Binding HasChatHeaderMark}"
@@ -2859,7 +2859,7 @@
                                          Presence="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
                                          IsVisible="{Binding UsesGlyph}" />
                         <sc:StrataAvatar Width="34" Height="34"
-                                         Source="{x:Static views:LumiAppIcon.Image}"
+                                         Source="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).MyLumiMarkOrPhoto}"
                                          Presence="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
                                          IsVisible="{Binding UsesMark}" />
                       </Panel>

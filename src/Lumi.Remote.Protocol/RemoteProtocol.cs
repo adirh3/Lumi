@@ -344,6 +344,9 @@ public static class RemoteProtocol
         /// </summary>
         public const string CompanionChatV1 = "companion-chat-v1";
 
+        /// <summary>Meet, edit and turn off My Lumi from a paired device, using the PC's saved profile.</summary>
+        public const string CompanionSetupV1 = "companion-setup-v1";
+
         /// <summary>
         /// Chats nest one level as on the PC: a sub-chat names its parent (<see cref="RemoteChat.ParentChatId"/>), a
         /// parent counts its sub-chats (<see cref="RemoteChat.SubChatCount"/>), and each family comes in one page. The
@@ -390,6 +393,7 @@ public static class RemoteProtocol
             RunOptionsV1,
             ChatReferencesV1,
             CompanionChatV1,
+            CompanionSetupV1,
             SubChatsV1,
             VoiceInputV1,
             ChatDefaultsV1,
@@ -403,6 +407,14 @@ public static class RemoteProtocol
         public const string Quality = "quality";
         public const string ResponseDetail = "responseDetail";
         public const string SuggestFollowUps = "suggestFollowUps";
+    }
+
+    public static class MyLumiOperations
+    {
+        public const string Meet = "meet";
+        public const string Edit = "edit";
+        public const string TurnOff = "turn_off";
+        public const string DismissInvite = "dismiss_invite";
     }
 
     /// <summary>
@@ -641,6 +653,7 @@ public static class RemoteProtocol
         /// again takes the reaction back. Lumi hears of a reaction to its own words with the next message.
         /// </summary>
         public const string ReactToMessage = "react_to_message";
+        public const string ConfigureMyLumi = "configure_my_lumi";
 
         /// <summary>Whether the PC's speech model is ready for dictation: <see cref="RemoteCommandResult.Voice"/>.</summary>
         public const string VoiceStatus = "voice_status";

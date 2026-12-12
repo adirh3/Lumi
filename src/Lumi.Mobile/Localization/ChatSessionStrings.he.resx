@@ -918,4 +918,31 @@
   <data name="CommentsHint" xml:space="preserve"><value>יישלחו עם ההודעה הבאה שלך</value></data>
   <data name="CommentsClear" xml:space="preserve"><value>נקה הכול</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>הוסף הודעה, או שלח את ההערות…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Lumi שלי</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>הכירו את Lumi שלי</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>Lumi משלך שאפשר פשוט לשלוח לו הודעה</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>לא עכשיו</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>עריכת Lumi שלי</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>בחרו לי שם, פנים ואת הדרך שבה אני מדבר. אפשר לשנות הכול גם אחר כך.</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>תגידו שלום</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>פנים</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>הסמל של Lumi</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>בחירת תמונה</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>כיבוי</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>המעקבים שלו מושהים, והשיחה שלכם מחכה עד שתפעיל אותו שוב</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>הוא יכול להשתמש בכל מה ש-Lumi יכול — צ&apos;אטים, פרויקטים, תגיות וזיכרונות — ועדיין מבקש אישור לכל מה שהגדרות האישור שלך דורשות.</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>היי! אני {0} 😊 שלחו לי כל דבר, ואני אדאג לכל השאר.</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>יו, {0} מתייצב לתפקיד 🫡 במה מסתבכים היום?</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>היי, אני {0}. שלחו לי מה שצריך.</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>שלום, אני {0}. אני מוכן כשתהיו מוכנים.</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>סגול</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>תכלת</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>מנטה</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>שקיעה</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>ורוד</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>ירוק ליים</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>לא ניתן להשתמש בתמונה הזו. כדאי לנסות תמונה קטנה יותר, JPEG או PNG.</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>לא נמצאו מודלים תואמים</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>איך {0} מדבר</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>המודל ש-{0} מדבר בו. מודל מהיר שומר על שיחה זורמת.</value></data>
 </root>

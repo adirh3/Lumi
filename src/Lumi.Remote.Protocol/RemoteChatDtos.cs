@@ -53,7 +53,7 @@ public sealed class RemoteChat
 public sealed class RemoteCompanionProfile
 {
     public string Name { get; set; } = "";
-    /// <summary>An emoji face; null for Lumi's own mark (a photo also shows as the mark on the phone).</summary>
+    /// <summary>An emoji face; null for Lumi's own mark or a photo.</summary>
     public string? Glyph { get; set; }
     /// <summary>The colour a face sits on, one of <see cref="Colors"/>.</summary>
     public string? ColorId { get; set; }
@@ -70,6 +70,26 @@ public sealed class RemoteCompanionProfile
         new("rose", "#F472B6", "#A855F7"),
         new("lime", "#A3E635", "#14B8A6"),
     ];
+
+    public static IReadOnlyList<string> Glyphs { get; } =
+        ["🦊", "🐙", "🦉", "🐱", "🐼", "🦄", "🌙", "🌟", "🌸", "🤖", "☕", "🎧"];
+}
+
+/// <summary>Saved companion setup, independent of whether its chat is in the current project or open.</summary>
+public sealed class RemoteMyLumiSettings
+{
+    public const int NameLimit = 24;
+    public const int PhotoPixels = 160;
+    public const int PhotoBytesLimit = 32 * 1024;
+
+    public bool IsEnabled { get; set; }
+    public bool IsInviteDismissed { get; set; }
+    public Guid? ChatId { get; set; }
+    public string? Model { get; set; }
+    public RemoteCompanionProfile Profile { get; set; } = new();
+
+    /// <summary>A bounded WebP thumbnail, not an original file or path. Only travels with settings.</summary>
+    public byte[]? Photo { get; set; }
 }
 
 /// <summary>One of My Lumi's face colours: a gradient from <see cref="From"/> to <see cref="To"/> (hex).</summary>

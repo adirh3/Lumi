@@ -299,6 +299,9 @@ public sealed class RemoteCommandResult
     /// <summary>The PC's speech model, for <see cref="RemoteProtocol.Actions.VoiceStatus"/> and its download.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteVoiceState? Voice { get; set; }
+
+    /// <summary>The saved companion setup after <see cref="RemoteProtocol.Actions.ConfigureMyLumi"/>.</summary>
+    public RemoteMyLumiSettings? MyLumi { get; set; }
 }
 
 /// <summary>Where an uploaded file landed on the PC, so a message can point Lumi at it.</summary>

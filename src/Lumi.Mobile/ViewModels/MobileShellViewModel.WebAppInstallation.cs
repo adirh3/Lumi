@@ -60,6 +60,7 @@ public sealed partial class MobileShellViewModel
             && !_settings.WebAppInstallPromptAnswered
             && IsPaired && IsConnected && _isApplicationActive
             && !IsModalSheetPresented && !IsNotificationsPromptOpen
+            && !IsMyLumiSetupOpen
             && !IsWebAppInstallPromptOpen && !IsWebAppUpdateConfirmationOpen
             && !IsProjectPickerOpen && !IsChatActionsOpen && !IsDisconnectConfirmationOpen
             && !Chat.HasOpenSheet && !Library.HasOpenSurface)

@@ -7,6 +7,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.MyLumi;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
 using Xunit;
@@ -192,6 +193,207 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.False(edited.Ok);
         Assert.Same(earlier, Assert.Single(chat.Messages));
         Assert.Equal("earlier", earlier.Content);
+    });
+
+    [Fact]
+    public Task ThePhoneMeetsEditsAndReenablesTheSameMyLumiWithoutMovingTheDesktop() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        // No account on this isolated PC. The greeting cannot start a real Copilot request.
+        settings.UseBYOKOnly = true;
+        var desktopChat = new Chat { Title = "Desktop work", Messages = [new() { Role = "user", Content = "Working" }] };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [desktopChat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        await main.OpenChatByIdAsync(desktopChat.Id);
+        main.ChatVM.PromptText = "Keep this";
+        var router = new RemoteCommandRouter(store, main);
+        try
+        {
+            Assert.False(RemoteProjector.BuildMyLumiSettings(store).IsEnabled);
+            var dismissed = await Send("dismiss_invite");
+            Assert.True(dismissed.MyLumi?.IsInviteDismissed);
+            var met = await Send("meet", command => command.With("name", " Nova ")
+                .With("manner", "playful").With("glyph", "🦊").With("color", "sunset"));
+            Assert.True(met.Ok, met.Error);
+            var companion = Assert.Single(store.Data.Chats.Where(chat => chat.IsCompanion));
+            Assert.Equal(companion.Id, met.ChatId);
+            Assert.Null(companion.ProjectId);
+            Assert.Equal("Nova", companion.Title);
+            Assert.Same(desktopChat, main.ChatVM.CurrentChat);
+            Assert.Equal("Keep this", main.ChatVM.PromptText);
+
+            var repeated = await Send("meet", command => command.With("name", "Not a second profile"));
+            Assert.Equal(companion.Id, repeated.ChatId);
+            Assert.Equal("Nova", repeated.MyLumi?.Profile.Name);
+
+            main.SettingsVM.UpdateAvailableModels(["gpt-6-luna"]);
+            var renamed = await Send("edit", command => command.With("name", "Pixel")
+                .With("manner", "crisp").With("model", "gpt-6-luna"));
+            Assert.True(renamed.Ok, renamed.Error);
+            Assert.Equal("Pixel", companion.Title);
+            Assert.Equal("gpt-6-luna", main.SettingsVM.MyLumiModel);
+            Assert.Equal("gpt-6-luna", companion.LastModelUsed);
+            Assert.Equal("crisp", RemoteProjector.BuildMyLumiSettings(store).Profile.Personality);
+
+            var job = new BackgroundJob { ChatId = companion.Id, IsEnabled = true };
+            store.Data.BackgroundJobs.Add(job);
+            main.MyLumi.EditProfileCommand.Execute(null);
+            main.MyLumi.Draft.Name = "Stale desktop draft";
+            var off = await Send("turn_off");
+            Assert.False(off.MyLumi?.IsEnabled);
+            Assert.False(job.IsEnabled);
+            Assert.False(main.MyLumi.IsSetupOpen);
+            await main.MyLumi.ConfirmSetupCommand.ExecuteAsync(null);
+            Assert.False(settings.MyLumi.Enabled);
+            Assert.False(job.IsEnabled);
+            Assert.False((await Send("edit", command => command.With("name", "Stale draft"))).Ok);
+
+            var back = await Send("meet");
+            Assert.True(back.MyLumi?.IsEnabled);
+            Assert.True(job.IsEnabled);
+            Assert.Equal(companion.Id, back.ChatId);
+            Assert.Equal("Pixel", back.MyLumi?.Profile.Name);
+            Assert.Same(companion, Assert.Single(store.Data.Chats.Where(chat => chat.IsCompanion)));
+            Assert.Same(desktopChat, main.ChatVM.CurrentChat);
+
+            await main.OpenChatByIdAsync(companion.Id);
+            Assert.Equal("gpt-6-luna", main.ChatVM.SelectedModel);
+            Assert.Empty(settings.PreferredModel);
+            var defaultModel = await Send("edit", command => command.With("model", ""));
+            Assert.True(defaultModel.Ok, defaultModel.Error);
+            Assert.Null(defaultModel.MyLumi?.Model);
+            Assert.Null(companion.LastModelUsed);
+            Assert.Null(main.ChatVM.ResolveSelectedModelForChat(companion));
+        }
+        finally
+        {
+            MyLumiProfile.Current.Load(new MyLumiSettings());
+        }
+
+        Task<RemoteCommandResult> Send(string operation, Func<RemoteCommand, RemoteCommand>? draft = null)
+        {
+            var command = new RemoteCommand(RemoteProtocol.Actions.ConfigureMyLumi).With("operation", operation);
+            return router.ExecuteAsync(draft?.Invoke(command) ?? command, CancellationToken.None);
+        }
+    });
+
+    [Fact]
+    public Task ClearingChatsDoesNotAdvertiseADeletedMyLumiAndTheSavedProfileCanMeetAgain() => RunAsync(async () =>
+    {
+        var chat = new Chat { Title = "Pixel", IsCompanion = true };
+        var settings = TestSettings();
+        settings.UseBYOKOnly = true; // The replacement chat cannot start a real Copilot request.
+        settings.MyLumi = new MyLumiSettings { Enabled = true, ChatId = chat.Id, Name = "Pixel" };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var router = new RemoteCommandRouter(store, main);
+        try
+        {
+            main.SettingsVM.RequestDangerActionCommand.Execute(SettingsViewModel.DangerClearChats);
+            main.SettingsVM.ConfirmDangerActionCommand.Execute(null);
+            Assert.Empty(store.Data.Chats);
+
+            var snapshot = RemoteProjector.BuildSnapshot(store, main, [], includeChatList: false,
+                includeLibrary: false, scoped: true);
+            var setup = Assert.IsType<RemoteMyLumiSettings>(snapshot.Settings.MyLumi);
+            Assert.Null(setup.ChatId);
+            Assert.False(setup.IsEnabled);
+            Assert.False(setup.IsInviteDismissed);
+            Assert.Equal("Pixel", setup.Profile.Name);
+            Assert.False((await Send("edit")).Ok);
+            Assert.Empty(store.Data.Chats);
+
+            var met = await Send("meet");
+            Assert.True(met.Ok, met.Error);
+            var replacement = Assert.Single(store.Data.Chats);
+            Assert.NotEqual(chat.Id, replacement.Id);
+            Assert.True(replacement.IsCompanion);
+            Assert.Equal(replacement.Id, met.ChatId);
+            Assert.Equal("Pixel", replacement.Title);
+        }
+        finally
+        {
+            MyLumiProfile.Current.Load(new MyLumiSettings());
+        }
+
+        Task<RemoteCommandResult> Send(string operation) => router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.ConfigureMyLumi).With("operation", operation),
+            CancellationToken.None);
+    });
+
+    [Fact]
+    public Task MyLumiPhotoFromThePhoneIsBoundedAndResolvesNoPathFromTheRequest() => RunAsync(async () =>
+    {
+        var chat = new Chat { Title = "Pixel", IsCompanion = true };
+        var settings = TestSettings();
+        settings.MyLumi = new MyLumiSettings { Enabled = true, ChatId = chat.Id, Name = "Pixel" };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var router = new RemoteCommandRouter(store, main);
+        using var pixels = new SkiaSharp.SKBitmap(320, 240);
+        pixels.Erase(SkiaSharp.SKColors.CornflowerBlue);
+        using var png = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        using var source = png.AsStream();
+        var thumbnail = Assert.IsType<byte[]>(MyLumiPhoto.CreateThumbnail(source));
+        using var preview = new MemoryStream(thumbnail, writable: false);
+        Assert.True(MyLumiPhoto.IsThumbnail(preview));
+        preview.Position = 0;
+        Assert.NotNull(MyLumiPhoto.CreateThumbnail(preview, fromWire: true));
+        string? savedPath = null;
+        try
+        {
+            using var oversized = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 82);
+            var rejected = await SendAsync(Edit().With("name", "Do not save")
+                .With("photo", Convert.ToBase64String(oversized.ToArray())));
+            Assert.False(rejected.Ok);
+            Assert.Equal("Pixel", chat.Title);
+            Assert.Null(settings.MyLumi.AvatarImagePath);
+
+            var accepted = await SendAsync(Edit().With("photo", Convert.ToBase64String(thumbnail)));
+            Assert.True(accepted.Ok, accepted.Error);
+            savedPath = settings.MyLumi.AvatarImagePath;
+            Assert.True(File.Exists(savedPath));
+            var wire = RemoteProjector.BuildMyLumiSettings(store);
+            var encoded = Assert.IsType<byte[]>(wire.Photo);
+            Assert.InRange(encoded.Length, 1, RemoteMyLumiSettings.PhotoBytesLimit);
+            using var decoded = SkiaSharp.SKBitmap.Decode(encoded);
+            Assert.Equal(RemoteMyLumiSettings.PhotoPixels, decoded.Width);
+            Assert.Equal(decoded.Width, decoded.Height);
+            var json = System.Text.Json.JsonSerializer.Serialize(wire, RemoteJsonContext.Default.RemoteMyLumiSettings);
+            Assert.DoesNotContain("my-lumi-avatar", json);
+
+            main.MyLumi.EditProfileCommand.Execute(null);
+            main.MyLumi.Draft.Name = "Nova";
+            var replaced = await SendAsync(Edit().With("glyph", "🦊"));
+            Assert.Equal("🦊", replaced.MyLumi?.Profile.Glyph);
+            Assert.Null(replaced.MyLumi?.Photo);
+            Assert.True(File.Exists(savedPath)); // The open editor still previews it.
+            await main.MyLumi.ConfirmSetupCommand.ExecuteAsync(null);
+            Assert.Equal("Nova", chat.Title);
+            Assert.Equal("🦊", settings.MyLumi.AvatarGlyph);
+            Assert.Null(RemoteProjector.BuildMyLumiSettings(store).Photo);
+            Assert.False(File.Exists(savedPath));
+
+            main.MyLumi.EditProfileCommand.Execute(null);
+            main.MyLumi.ChooseGlyphCommand.Execute(main.MyLumi.Glyphs.Single(glyph => glyph.Id == "🐱"));
+            Assert.True((await SendAsync(Edit().With("name", "Mika").With("manner", "playful"))).Ok);
+            await main.MyLumi.ConfirmSetupCommand.ExecuteAsync(null);
+            Assert.Equal("Mika", chat.Title);
+            Assert.Equal("playful", settings.MyLumi.Personality);
+            Assert.Equal("🐱", settings.MyLumi.AvatarGlyph);
+        }
+        finally
+        {
+            MyLumiProfile.Current.Load(new MyLumiSettings());
+            if (savedPath is not null && File.Exists(savedPath))
+                File.Delete(savedPath);
+        }
+
+        RemoteCommand Edit() => new RemoteCommand(RemoteProtocol.Actions.ConfigureMyLumi).With("operation", "edit");
+        Task<RemoteCommandResult> SendAsync(RemoteCommand command) => router.ExecuteAsync(command, CancellationToken.None);
     });
 
     [Fact]

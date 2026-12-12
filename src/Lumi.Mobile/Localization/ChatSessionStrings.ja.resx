@@ -2244,4 +2244,31 @@
   <data name="CommentsHint" xml:space="preserve"><value>次のメッセージと一緒に送信されます</value></data>
   <data name="CommentsClear" xml:space="preserve"><value>すべてクリア</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>メッセージを追加するか、コメントを送信…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>マイ Lumi</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>マイ Lumi に会おう</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>気軽にメッセージできる、あなただけの Lumi</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>今はしない</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>マイ Lumi を編集</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>名前と顔、話し方を選んでね。あとからいつでも変えられます。</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>あいさつする</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>顔</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi のマーク</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>写真を選ぶ</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>オフにする</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>フォローアップは一時停止し、会話はまたオンにするまで残ります</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>Lumi にできることはすべて使えます（チャット、プロジェクト、タグ、メモリなど）。承認設定で必要な操作は、これまでどおり確認を求めます。</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>やあ！{0}だよ 😊 なんでも送ってね、あとは任せて。</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>やっほー、{0}参上 🫡 今日は何する？</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>{0}です。必要なことを送ってください。</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>こんにちは、{0}です。準備ができたらいつでもどうぞ。</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>バイオレット</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>スカイブルー</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>ミント</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>サンセット</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>ローズ</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>ライム</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>この写真は使用できませんでした。小さい画像、JPEG、または PNG を試してください。</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>一致するモデルがありません</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>{0}の話し方</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>{0}が話すときに使うモデルです。速いモデルほどチャットが軽快になります。</value></data>
 </root>
