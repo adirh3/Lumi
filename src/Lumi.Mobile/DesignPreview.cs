@@ -166,7 +166,9 @@ public static class DesignPreview
         shell.Client.UsePreviewCapabilities(
             RemoteProtocol.Capabilities.ModelPinsV1,
             RemoteProtocol.Capabilities.MessageEditingV1,
-            RemoteProtocol.Capabilities.RunOptionsV1);
+            RemoteProtocol.Capabilities.RunOptionsV1,
+            RemoteProtocol.Capabilities.RepliesCommentsV1);
+        shell.Chat.RefreshReplyCapabilities();
         shell.Chat.ApplyCatalogs(new RemoteSettings
         {
             PreferredModel = "gpt-6.1-sol",
@@ -411,193 +413,201 @@ public static class DesignPreview
     /// files Lumi made, an answered question, an answer of native blocks, a table wider than a phone, and work
     /// still under way.
     /// </summary>
-    private static List<RemoteTranscriptTurn> TranscriptTurns(DateTimeOffset now, string viewerImage, Guid attachmentMessageId) =>
-    [
-        new()
-        {
-            Id = "turn-1",
-            FinalAnswerId = "answer-1",
-            WorkDurationMs = 134_000,
-            Items =
-            [
-                new()
-                {
-                    Id = attachmentMessageId.ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-26),
-                    Text = "The composer jumps to the top when I come back from the file picker with the keyboard open. Fix it and run the mobile tests.",
-                    Attachments =
-                    [
-                        new() { FileName = "fold-resume-before.png", Extension = ".png", MessageId = attachmentMessageId, AttachmentIndex = 0 },
-                        new() { FileName = "fold-resume-notes.md", Extension = ".md", MessageId = attachmentMessageId, AttachmentIndex = 1 }
-                    ]
-                },
-                new()
-                {
-                    Id = "activity-1", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-1",
-                    Status = "Completed", ActionCount = 6, DurationMs = 74_000, Label = "2 files changed", Icon = "mixed",
-                    FileChangeCount = 2,
-                    FileChanges =
-                    [
-                        new() { Path = "src/Lumi.Mobile/Views/MobileShellView.axaml.cs", FileName = "MobileShellView.axaml.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 },
-                        new() { Path = "tests/Lumi.Mobile.Tests/ComposerInsetTests.cs", FileName = "ComposerInsetTests.cs", Operation = "Created", LinesAdded = 42 }
-                    ]
-                },
-                new()
-                {
-                    Id = "progress-1", Kind = RemoteProtocol.ItemKinds.Assistant, Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-25),
-                    Text = "Fixed: Android kept the keyboard's last inset while Lumi was in the background. Now checking it.",
-                    IsProgress = true
-                },
-                new()
-                {
-                    Id = "activity-2", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-2",
-                    Status = "Completed", ActionCount = 4, DurationMs = 60_000, Label = "Activity", Icon = "mixed"
-                },
-                new()
-                {
-                    Id = "answer-1", Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-24),
-                    IsProgress = false,
-                    Text = "**Fixed — stale keyboard insets on resume.**\n\nAndroid kept the keyboard's last height while Lumi was in the background, so the composer came back lifted by a keyboard that was no longer there.\n\n- Clear cached input-pane geometry on deactivate\n- Read fresh IME insets on resume, already in DIPs\n\nAll 699 mobile tests pass.",
-                    Sources =
-                    [
-                        new() { Title = "WindowInsets and the soft keyboard", Url = "https://developer.android.com/develop/ui/views/layout/sw-keyboard" },
-                        new() { Title = "Input on mobile", Url = "https://docs.avaloniaui.net/docs/concepts/input" },
-                        new() { Title = "The activity lifecycle", Url = "https://developer.android.com/guide/components/activities/activity-lifecycle" }
-                    ]
-                },
-                new()
-                {
-                    Id = "file-1", Kind = RemoteProtocol.ItemKinds.File, Timestamp = now.AddMinutes(-24),
-                    Attachments =
-                    [
-                        new() { FileName = "fold-resume-after.png", Extension = ".png", MessageId = Guid.NewGuid() },
-                        new() { FileName = "keyboard-gap-report.md", Extension = ".md", MessageId = Guid.NewGuid() },
-                        new() { FileName = "ComposerInsetTests.cs", Extension = ".cs", MessageId = Guid.NewGuid() }
-                    ]
-                }
-            ]
-        },
-        new()
-        {
-            Id = "turn-2",
-            FinalAnswerId = "answer-2",
-            WorkDurationMs = 21_000,
-            Items =
-            [
-                new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-12), Text = "Also check the unfolded screen at large display size." },
-                new()
-                {
-                    Id = "progress-2", Kind = RemoteProtocol.ItemKinds.Assistant,
-                    Text = "Checking the unfolded layout at large display size.", IsProgress = true
-                },
-                new()
-                {
-                    Id = "activity-3", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-3",
-                    Status = "Completed", ActionCount = 3, DurationMs = 21_000, Label = "Activity", Icon = "mixed"
-                },
-                new()
-                {
-                    Id = "question-1", Kind = RemoteProtocol.ItemKinds.Question, Timestamp = now.AddMinutes(-11),
-                    Question = new()
+    private static List<RemoteTranscriptTurn> TranscriptTurns(DateTimeOffset now, string viewerImage, Guid attachmentMessageId)
+    {
+        // Answers carry ids as a PC's do, so they can be replied to and commented on.
+        var answer1 = Guid.NewGuid().ToString("N");
+        var answer2 = Guid.NewGuid().ToString("N");
+        var answerBlocks = Guid.NewGuid().ToString("N");
+        var answerTable = Guid.NewGuid().ToString("N");
+        return
+        [
+            new()
+            {
+                Id = "turn-1",
+                FinalAnswerId = answer1,
+                WorkDurationMs = 134_000,
+                Items =
+                [
+                    new()
                     {
-                        QuestionId = "question-1", Text = "The unfolded layout passes. Run the Android device tests too?",
-                        Options = ["Yes, on my Fold", "Not now"], IsAnswered = true, Answer = "Yes, on my Fold"
-                    }
-                },
-                new()
-                {
-                    Id = "answer-2-intro", Kind = RemoteProtocol.ItemKinds.Assistant, IsProgress = false,
-                    Text = "The unfolded screen keeps the composer in place too."
-                },
-                new()
-                {
-                    Id = "answer-2", Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "claude-opus-5.5", Timestamp = now.AddMinutes(-10),
-                    Text = $"The layout checks pass at large display size, with no stale keyboard gap.\n\n"
-                        + "> Hi team,\n>\n> The updated preview is ready for review. Thanks for taking a look!\n\n"
-                        + $"![Phone preview]({viewerImage})\n\n![Fold preview]({viewerImage})",
-                    IsProgress = false
-                },
-                new()
-                {
-                    Id = "file-2", Kind = RemoteProtocol.ItemKinds.File, Timestamp = now.AddMinutes(-10),
-                    Attachments =
-                    [
-                        new() { FileName = "phone-preview.png", Extension = ".png", MessageId = Guid.NewGuid() },
-                        new() { FileName = "fold-preview.png", Extension = ".png", MessageId = Guid.NewGuid() },
-                        new() { FileName = "fold-layout-report.pdf", Extension = ".pdf", MessageId = Guid.NewGuid() },
-                        new() { FileName = "fold-layout-metrics.csv", Extension = ".csv", MessageId = Guid.NewGuid() },
-                        new() { FileName = "interactive-report.html", Extension = ".html", MessageId = Guid.NewGuid() },
-                        new() { FileName = "Lumi-1.0-release-notes.docx", Extension = ".docx", MessageId = Guid.NewGuid() }
-                    ]
-                }
-            ]
-        },
-        // An answer made of the blocks a phone draws natively: a chart, a diagram, a checklist and a table.
-        new()
-        {
-            Id = "turn-blocks",
-            FinalAnswerId = "answer-blocks",
-            Items =
-            [
-                new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-8), Text = "How did this week's test runs go?" },
-                new()
-                {
-                    Id = "answer-blocks", Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-7),
-                    IsProgress = false,
-                    Text = "**Steady week** — only Wednesday's Fold run had failures, all from the stale keyboard gap.\n\n"
-                        + "```chart\n{\"type\":\"bar\",\"labels\":[\"Mon\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"],\"series\":[{\"name\":\"Passed\",\"values\":[684,691,652,699,699]},{\"name\":\"Failed\",\"values\":[15,8,47,0,0]}]}\n```\n\n"
-                        + "Each build goes through the same gate before it reaches your Fold:\n\n"
-                        + "```mermaid\nflowchart LR\n    Build[Build APK] --> Tests{Tests pass?}\n    Tests -->|Yes| Fold[Install on Fold]\n    Tests -->|No| Fix[Fix and rerun]\n    Fix --> Build\n```\n\n"
-                        + "**Next**\n\n- [x] Rerun the Fold layout tests\n- [x] Clear cached insets on resume\n- [ ] Check the tablet layout\n- [ ] Ship the test APK\n\n"
-                        + "| Run | Device | Passed | Failed | Duration |\n|---|---|---:|---:|---:|\n"
-                        + "| Mon | Pixel 8 Pro | 684 | 15 | 6m 12s |\n| Wed | Galaxy Z Fold 7 | 652 | 47 | 7m 40s |\n| Fri | Galaxy Z Fold 7 | 699 | 0 | 6m 05s |"
-                }
-            ]
-        },
-        // A table wider than a phone: short columns, a column of sentences, and a first column that names each row.
-        new()
-        {
-            Id = "turn-table",
-            FinalAnswerId = "answer-table",
-            Items =
-            [
-                new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-5), Text = "Which devices should the beta cover?" },
-                new()
-                {
-                    Id = "answer-table", Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-4),
-                    IsProgress = false,
-                    Text = "The Fold 7 covers the most layouts, so it leads; the tablets catch the side sheets.\n\n"
-                        + "| Device | Screen | Postures | Android | Last run | Notes |\n|---|---|---|---|---|---|\n"
-                        + "| Pixel 8 Pro | 6.7\" | Phone | 16 | Passed | Baseline for phone layouts and gesture navigation. |\n"
-                        + "| Galaxy Z Fold 7 | 8.0\" / 6.5\" | Cover, unfolded, tabletop | 16 | 47 failures | The cover screen kept a stale keyboard gap after resume. |\n"
-                        + "| Galaxy Tab S10 | 11\" | Tablet, split screen | 15 | Passed | Three panes in landscape; check the side sheets. |\n"
-                        + "| Pixel Tablet | 10.95\" | Tablet, dock | 15 | Not run | Needs the hub mode check before the beta. |"
-                }
-            ]
-        },
-        new()
-        {
-            Id = "turn-3",
-            Items =
-            [
-                new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-1), Text = "Run them on my Fold now." },
-                new()
-                {
-                    Id = "activity-4", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-4",
-                    Status = "InProgress", ActionCount = 2, DurationMs = 9_000, Label = "Running Android device tests...", Icon = "terminal"
-                },
-                // A question still waiting for its answer: the options and the reply field a thumb answers.
-                new()
-                {
-                    Id = "question-2", Kind = RemoteProtocol.ItemKinds.Question, Timestamp = now,
-                    Question = new()
+                        Id = attachmentMessageId.ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-26),
+                        Text = "The composer jumps to the top when I come back from the file picker with the keyboard open. Fix it and run the mobile tests.",
+                        Attachments =
+                        [
+                            new() { FileName = "fold-resume-before.png", Extension = ".png", MessageId = attachmentMessageId, AttachmentIndex = 0 },
+                            new() { FileName = "fold-resume-notes.md", Extension = ".md", MessageId = attachmentMessageId, AttachmentIndex = 1 }
+                        ]
+                    },
+                    new()
                     {
-                        QuestionId = "question-2", Text = "The test build is ready. Where should I install it?",
-                        Options = ["On my Fold", "On the emulator first"]
+                        Id = "activity-1", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-1",
+                        Status = "Completed", ActionCount = 6, DurationMs = 74_000, Label = "2 files changed", Icon = "mixed",
+                        FileChangeCount = 2,
+                        FileChanges =
+                        [
+                            new() { Path = "src/Lumi.Mobile/Views/MobileShellView.axaml.cs", FileName = "MobileShellView.axaml.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 },
+                            new() { Path = "tests/Lumi.Mobile.Tests/ComposerInsetTests.cs", FileName = "ComposerInsetTests.cs", Operation = "Created", LinesAdded = 42 }
+                        ]
+                    },
+                    new()
+                    {
+                        Id = "progress-1", Kind = RemoteProtocol.ItemKinds.Assistant, Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-25),
+                        Text = "Fixed: Android kept the keyboard's last inset while Lumi was in the background. Now checking it.",
+                        IsProgress = true
+                    },
+                    new()
+                    {
+                        Id = "activity-2", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-2",
+                        Status = "Completed", ActionCount = 4, DurationMs = 60_000, Label = "Activity", Icon = "mixed"
+                    },
+                    new()
+                    {
+                        Id = answer1, Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-24),
+                        IsProgress = false,
+                        Text = "**Fixed — stale keyboard insets on resume.**\n\nAndroid kept the keyboard's last height while Lumi was in the background, so the composer came back lifted by a keyboard that was no longer there.\n\n- Clear cached input-pane geometry on deactivate\n- Read fresh IME insets on resume, already in DIPs\n\nAll 699 mobile tests pass.",
+                        Sources =
+                        [
+                            new() { Title = "WindowInsets and the soft keyboard", Url = "https://developer.android.com/develop/ui/views/layout/sw-keyboard" },
+                            new() { Title = "Input on mobile", Url = "https://docs.avaloniaui.net/docs/concepts/input" },
+                            new() { Title = "The activity lifecycle", Url = "https://developer.android.com/guide/components/activities/activity-lifecycle" }
+                        ]
+                    },
+                    new()
+                    {
+                        Id = "file-1", Kind = RemoteProtocol.ItemKinds.File, Timestamp = now.AddMinutes(-24),
+                        Attachments =
+                        [
+                            new() { FileName = "fold-resume-after.png", Extension = ".png", MessageId = Guid.NewGuid() },
+                            new() { FileName = "keyboard-gap-report.md", Extension = ".md", MessageId = Guid.NewGuid() },
+                            new() { FileName = "ComposerInsetTests.cs", Extension = ".cs", MessageId = Guid.NewGuid() }
+                        ]
                     }
-                }
-            ]
-        }
-    ];
+                ]
+            },
+            new()
+            {
+                Id = "turn-2",
+                FinalAnswerId = answer2,
+                WorkDurationMs = 21_000,
+                Items =
+                [
+                    new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-12), Text = "Also check the unfolded screen at large display size." },
+                    new()
+                    {
+                        Id = "progress-2", Kind = RemoteProtocol.ItemKinds.Assistant,
+                        Text = "Checking the unfolded layout at large display size.", IsProgress = true
+                    },
+                    new()
+                    {
+                        Id = "activity-3", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-3",
+                        Status = "Completed", ActionCount = 3, DurationMs = 21_000, Label = "Activity", Icon = "mixed"
+                    },
+                    new()
+                    {
+                        Id = "question-1", Kind = RemoteProtocol.ItemKinds.Question, Timestamp = now.AddMinutes(-11),
+                        Question = new()
+                        {
+                            QuestionId = "question-1", Text = "The unfolded layout passes. Run the Android device tests too?",
+                            Options = ["Yes, on my Fold", "Not now"], IsAnswered = true, Answer = "Yes, on my Fold"
+                        }
+                    },
+                    new()
+                    {
+                        Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.Assistant, IsProgress = false,
+                        Text = "The unfolded screen keeps the composer in place too."
+                    },
+                    new()
+                    {
+                        Id = answer2, Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "claude-opus-5.5", Timestamp = now.AddMinutes(-10),
+                        Text = $"The layout checks pass at large display size, with no stale keyboard gap.\n\n"
+                            + "> Hi team,\n>\n> The updated preview is ready for review. Thanks for taking a look!\n\n"
+                            + $"![Phone preview]({viewerImage})\n\n![Fold preview]({viewerImage})",
+                        IsProgress = false
+                    },
+                    new()
+                    {
+                        Id = "file-2", Kind = RemoteProtocol.ItemKinds.File, Timestamp = now.AddMinutes(-10),
+                        Attachments =
+                        [
+                            new() { FileName = "phone-preview.png", Extension = ".png", MessageId = Guid.NewGuid() },
+                            new() { FileName = "fold-preview.png", Extension = ".png", MessageId = Guid.NewGuid() },
+                            new() { FileName = "fold-layout-report.pdf", Extension = ".pdf", MessageId = Guid.NewGuid() },
+                            new() { FileName = "fold-layout-metrics.csv", Extension = ".csv", MessageId = Guid.NewGuid() },
+                            new() { FileName = "interactive-report.html", Extension = ".html", MessageId = Guid.NewGuid() },
+                            new() { FileName = "Lumi-1.0-release-notes.docx", Extension = ".docx", MessageId = Guid.NewGuid() }
+                        ]
+                    }
+                ]
+            },
+            // An answer made of the blocks a phone draws natively: a chart, a diagram, a checklist and a table.
+            new()
+            {
+                Id = "turn-blocks",
+                FinalAnswerId = answerBlocks,
+                Items =
+                [
+                    new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-8), Text = "How did this week's test runs go?" },
+                    new()
+                    {
+                        Id = answerBlocks, Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-7),
+                        IsProgress = false,
+                        Text = "**Steady week** — only Wednesday's Fold run had failures, all from the stale keyboard gap.\n\n"
+                            + "```chart\n{\"type\":\"bar\",\"labels\":[\"Mon\",\"Tue\",\"Wed\",\"Thu\",\"Fri\"],\"series\":[{\"name\":\"Passed\",\"values\":[684,691,652,699,699]},{\"name\":\"Failed\",\"values\":[15,8,47,0,0]}]}\n```\n\n"
+                            + "Each build goes through the same gate before it reaches your Fold:\n\n"
+                            + "```mermaid\nflowchart LR\n    Build[Build APK] --> Tests{Tests pass?}\n    Tests -->|Yes| Fold[Install on Fold]\n    Tests -->|No| Fix[Fix and rerun]\n    Fix --> Build\n```\n\n"
+                            + "**Next**\n\n- [x] Rerun the Fold layout tests\n- [x] Clear cached insets on resume\n- [ ] Check the tablet layout\n- [ ] Ship the test APK\n\n"
+                            + "| Run | Device | Passed | Failed | Duration |\n|---|---|---:|---:|---:|\n"
+                            + "| Mon | Pixel 8 Pro | 684 | 15 | 6m 12s |\n| Wed | Galaxy Z Fold 7 | 652 | 47 | 7m 40s |\n| Fri | Galaxy Z Fold 7 | 699 | 0 | 6m 05s |"
+                    }
+                ]
+            },
+            // A table wider than a phone: short columns, a column of sentences, and a first column that names each row.
+            new()
+            {
+                Id = "turn-table",
+                FinalAnswerId = answerTable,
+                Items =
+                [
+                    new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-5), Text = "Which devices should the beta cover?" },
+                    new()
+                    {
+                        Id = answerTable, Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-4),
+                        IsProgress = false,
+                        Text = "The Fold 7 covers the most layouts, so it leads; the tablets catch the side sheets.\n\n"
+                            + "| Device | Screen | Postures | Android | Last run | Notes |\n|---|---|---|---|---|---|\n"
+                            + "| Pixel 8 Pro | 6.7\" | Phone | 16 | Passed | Baseline for phone layouts and gesture navigation. |\n"
+                            + "| Galaxy Z Fold 7 | 8.0\" / 6.5\" | Cover, unfolded, tabletop | 16 | 47 failures | The cover screen kept a stale keyboard gap after resume. |\n"
+                            + "| Galaxy Tab S10 | 11\" | Tablet, split screen | 15 | Passed | Three panes in landscape; check the side sheets. |\n"
+                            + "| Pixel Tablet | 10.95\" | Tablet, dock | 15 | Not run | Needs the hub mode check before the beta. |"
+                    }
+                ]
+            },
+            new()
+            {
+                Id = "turn-3",
+                Items =
+                [
+                    new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-1), Text = "Run them on my Fold now." },
+                    new()
+                    {
+                        Id = "activity-4", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-4",
+                        Status = "InProgress", ActionCount = 2, DurationMs = 9_000, Label = "Running Android device tests...", Icon = "terminal"
+                    },
+                    // A question still waiting for its answer: the options and the reply field a thumb answers.
+                    new()
+                    {
+                        Id = "question-2", Kind = RemoteProtocol.ItemKinds.Question, Timestamp = now,
+                        Question = new()
+                        {
+                            QuestionId = "question-2", Text = "The test build is ready. Where should I install it?",
+                            Options = ["On my Fold", "On the emulator first"]
+                        }
+                    }
+                ]
+            }
+        ];
+    }
 
     private static RemoteActivityDetails ActivityDetails(Guid chatId, string activityId)
     {

@@ -83,6 +83,19 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
     public ObservableCollection<RemoteAttachment> Attachments { get; } = [];
     public ObservableCollection<RunOptionBadge> RunOptions { get; } = [];
 
+    /// <summary>The comments the message went with: each excerpt and what was written about it.</summary>
+    public ObservableCollection<SentCommentViewModel> Comments { get; } = [];
+
+    /// <summary>Who wrote the answer this message replies to, and its words, as the quote shows them.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasQuote))]
+    private string? _quoteText;
+
+    [ObservableProperty] private string? _quoteAuthor;
+
+    public bool HasQuote => !string.IsNullOrEmpty(QuoteText);
+    public bool HasComments => Comments.Count > 0;
+
     public bool HasAttachments => Attachments.Count > 0;
     public bool HasRunOptions => RunOptions.Count > 0;
 
@@ -106,11 +119,18 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
     public override void Update(RemoteTranscriptItem item)
     {
         var content = RemoteUserMessageContent.Parse(item.Text, item.Author);
-        Text = content.Text;
+        // Sent with comments alone, the text only lists them for phones that don't show them.
+        Text = item.HasOnlyComments && item.Comments is { Count: > 0 } ? "" : content.Text;
         Author = string.IsNullOrWhiteSpace(item.Author) ? Strings.Get("You") : item.Author!;
         Timestamp = item.Timestamp;
         SteerState = item.SteerState;
         CanSendNow = item.CanSendNow;
+        QuoteAuthor = item.QuoteAuthor;
+        QuoteText = item.QuoteText;
+
+        Comments.Clear();
+        foreach (var comment in item.Comments ?? [])
+            Comments.Add(new SentCommentViewModel(comment));
 
         Attachments.Clear();
         foreach (var attachment in (item.Attachments ?? []).Concat(content.Attachments.Where(file =>
@@ -126,6 +146,7 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
 
         OnPropertyChanged(nameof(HasAttachments));
         OnPropertyChanged(nameof(HasRunOptions));
+        OnPropertyChanged(nameof(HasComments));
     }
 
     partial void OnSteerStateChanged(string? value)
@@ -135,6 +156,14 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
     }
 
     partial void OnTimestampChanged(DateTimeOffset? value) => OnPropertyChanged(nameof(TimestampText));
+}
+
+/// <summary>A comment a user message was sent with: its excerpt on one line and what the user wrote.</summary>
+public sealed class SentCommentViewModel(RemoteMessageComment comment)
+{
+    public string Excerpt { get; } = QuotePreview.Build(comment.Quote, isSelection: true, QuotePreview.CommentLength);
+    public string Text { get; } = comment.Text;
+    public bool HasText => Text.Length > 0;
 }
 
 /// <summary>A message's time as the desktop transcript writes it.</summary>
@@ -251,6 +280,26 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
     [ObservableProperty] private string? _model;
     [ObservableProperty] private DateTimeOffset? _timestamp;
 
+    /// <summary>Who wrote the answer, as the transcript names them (Lumi, or an agent).</summary>
+    public string? Author { get; private set; }
+
+    /// <summary>The words of this answer the next message comments on, marked over the text.</summary>
+    [ObservableProperty] private IReadOnlyList<StrataTheme.Controls.StrataCommentHighlight>? _commentHighlights;
+
+    /// <summary>The mark lit brighter: the comment the sheet is writing or changing.</summary>
+    [ObservableProperty] private StrataTheme.Controls.StrataCommentHighlight? _activeCommentHighlight;
+
+    internal void ShowComments(
+        IReadOnlyList<StrataTheme.Controls.StrataCommentHighlight>? highlights,
+        StrataTheme.Controls.StrataCommentHighlight? active)
+    {
+        // Marks are matched again only when what they mark changes.
+        if (highlights is null ? CommentHighlights is not null
+                : CommentHighlights is null || !highlights.SequenceEqual(CommentHighlights))
+            CommentHighlights = highlights;
+        ActiveCommentHighlight = active;
+    }
+
     /// <summary>The settled reply that closes its turn; only it carries Copy and Share.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowAnswerActions))]
@@ -357,6 +406,7 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
         }
         IsStreaming = item.IsStreaming;
         Model = item.Model;
+        Author = item.Author;
         Timestamp = item.Timestamp;
         // The chat may learn its models' names after the answer arrived.
         OnPropertyChanged(nameof(FooterText));

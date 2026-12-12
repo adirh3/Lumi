@@ -101,48 +101,6 @@ body {
   -webkit-text-fill-color: #9797a4;
 }
 
-.lumi-selection-dialog {
-  width: min(88vw, 680px);
-  max-height: 82dvh;
-  margin: auto;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-  border-radius: 20px;
-  background: Canvas;
-  color: CanvasText;
-}
-
-.lumi-selection-dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
-}
-
-.lumi-selection-dialog textarea {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 52dvh;
-  resize: none;
-  padding: 12px;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: inherit;
-  font: 16px/1.5 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-.lumi-selection-dialog button {
-  display: block;
-  min-width: 88px;
-  min-height: 44px;
-  margin: 10px 0 0 auto;
-  border: 0;
-  border-radius: 999px;
-  background: #6750e8;
-  color: white;
-  font: 600 16px system-ui, sans-serif;
-}
-
 .safe-area-probe {
   position: fixed;
   top: 0;

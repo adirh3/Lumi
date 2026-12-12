@@ -1196,11 +1196,13 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(24, sheets.Length);
+            Assert.Equal(25, sheets.Length);
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
-            Assert.Contains(sheets, sheet => sheet.Name == "MessageSelectionSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "CommentSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "CommentsSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "ChatDefaultSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "NotificationsPromptSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "WebAppInstallSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadSetupSheet");

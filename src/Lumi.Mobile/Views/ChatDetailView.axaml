@@ -421,6 +421,247 @@
     </Style>
 
     <!--
+      ══ Replies and comments ══
+      A quote is the desktop's: a 3 dp accent rule beside the words, on a faint accent tint. The composer shows the
+      reply and the comments the next message carries; the user's bubble shows what it went with.
+    -->
+    <Style Selector="Border#ComposerReplyBar.composer-quote, Border#CommentSheetExcerpt.comment-sheet-excerpt,
+                     Button#ComposerCommentsBar Border.composer-quote">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar Border.composer-quote-bar, Border#CommentSheetExcerpt Border.composer-quote-bar,
+                     Button#ComposerCommentsBar Border.composer-quote-bar">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar.composer-quote">
+      <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar sc|StrataLineIcon.composer-quote-icon,
+                     Button#ComposerCommentsBar sc|StrataLineIcon.composer-quote-icon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar TextBlock.composer-quote-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar TextBlock.composer-quote-text">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <!-- × and the list's remove: a quiet glyph in a full 48 dp target. -->
+    <Style Selector="Border#ComposerReplyBar Button.composer-quote-close,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row-remove">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar Button.composer-quote-close /template/ Border#PART_Surface,
+                     Border#ComposerReplyBar Button.composer-quote-close:pointerover /template/ Border#PART_Surface,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row-remove /template/ Border#PART_Surface,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row-remove:pointerover /template/ Border#PART_Surface,
+                     Button#ComposerCommentsBar /template/ Border#PART_Surface,
+                     Button#ComposerCommentsBar:pointerover /template/ Border#PART_Surface,
+                     Button#ComposerCommentsBar:pressed /template/ Border#PART_Surface,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row /template/ Border#PART_Surface,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BoxShadow" Value="none" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar Button.composer-quote-close:pressed /template/ Border#PART_Surface,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row-remove:pressed /template/ Border#PART_Surface,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row:pressed /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+      <Setter Property="BoxShadow" Value="none" />
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar Button.composer-quote-close /template/ Border#PART_Aurora,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row-remove /template/ Border#PART_Aurora,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row /template/ Border#PART_Aurora,
+                     Button#ComposerCommentsBar /template/ Border#PART_Aurora">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Border#ComposerReplyBar Button.composer-quote-close sc|StrataLineIcon,
+                     sc|StrataBottomSheet#CommentsSheet Button.comment-row-remove sc|StrataLineIcon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="Button#ComposerCommentsBar.composer-comments">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,0,6" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button#ComposerCommentsBar Border.composer-quote > Grid">
+      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+    </Style>
+    <Style Selector="Button#ComposerCommentsBar:pressed Border.composer-quote">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+    </Style>
+    <Style Selector="Button#ComposerCommentsBar TextBlock.composer-comments-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Button#ComposerCommentsBar sc|StrataLineIcon.composer-comments-chevron">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="Margin" Value="8,0,12,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
+    <!-- The comment sheet: the words, what the user writes, then its actions. A short viewport keeps the editor. -->
+    <Style Selector="sc|StrataBottomSheet#CommentSheet Grid#CommentPanel">
+      <Setter Property="Margin" Value="{DynamicResource Mobile.Sheet.ContentMargin}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet TextBox#CommentTextBox">
+      <Setter Property="MinHeight" Value="96" />
+      <Setter Property="Margin" Value="0,12,0,0" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet DockPanel#CommentSheetActions">
+      <Setter Property="Margin" Value="0,12,0,0" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet.compact /template/ Border#PART_Handle">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet.compact /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet.compact Grid#CommentPanel">
+      <Setter Property="Margin" Value="16,0,16,4" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet.compact Border#CommentSheetExcerpt">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet.compact TextBox#CommentTextBox">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Padding" Value="12,4" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet.compact DockPanel#CommentSheetActions">
+      <Setter Property="Margin" Value="0,4,0,0" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet TextBlock.comment-sheet-excerpt-text">
+      <Setter Property="Margin" Value="10,8,12,9" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentSheet Button#RemoveCommentButton">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+
+    <!-- The comments list: each row opens its comment; its number is the order Lumi reads them in. -->
+    <Style Selector="sc|StrataBottomSheet#CommentsSheet StackPanel#CommentsSheetPanel">
+      <Setter Property="Margin" Value="{DynamicResource Mobile.Sheet.ContentMargin}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentsSheet Button.comment-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="8,10" />
+      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentsSheet Border.comment-row-number">
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentsSheet Border.comment-row-number > TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentsSheet TextBlock.comment-row-excerpt">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="MaxLines" Value="2" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentsSheet TextBlock.comment-row-text">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#CommentsSheet TextBlock.comment-row-placeholder">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="FontStyle" Value="Italic" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
+    <!-- The user's bubble: what it replied to, and the comments it went with. -->
+    <Style Selector="sc|StrataChatMessage.mobile-message Border.sent-quote">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="ClipToBounds" Value="True" />
+    </Style>
+    <Style Selector="sc|StrataChatMessage.mobile-message Border.sent-quote-bar">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="sc|StrataChatMessage.mobile-message sc|StrataLineIcon.sent-quote-icon">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="sc|StrataChatMessage.mobile-message TextBlock.sent-quote-author">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="sc|StrataChatMessage.mobile-message TextBlock.sent-quote-text">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="sc|StrataChatMessage.mobile-message TextBlock.sent-comment-text">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <!-- My Lumi's outgoing bubbles select in the bubble's own colours, as the user's bubble does. -->
+    <Style Selector="sc|StrataChatBubble:outgoing SelectableTextBlock#CompanionOutgoingText">
+      <Setter Property="SelectionBrush" Value="{DynamicResource Brush.ChatUserBubbleSelection}" />
+      <Setter Property="SelectionForegroundBrush" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+    </Style>
+
+    <!--
       A message's menu: the dim around the pressed message, and a compact card of actions in the popup
       glass of the sheets. Rows keep the 48 dp target and one 24 dp icon column, so every glyph lines up.
     -->
@@ -1427,7 +1668,8 @@
     <Style Selector="StackPanel#AnswerActions.answer-actions TextBlock.answer-footer">
       <Setter Property="Margin" Value="6.5,0,0,0" />
     </Style>
-    <Style Selector="StackPanel#AnswerActions.answer-actions.can-share TextBlock.answer-footer">
+    <Style Selector="StackPanel#AnswerActions.answer-actions.can-share TextBlock.answer-footer,
+                     StackPanel#AnswerActions.answer-actions.can-reply TextBlock.answer-footer">
       <Setter Property="Margin" Value="-11.5,0,0,0" />
     </Style>
     <Style Selector="StackPanel#AnswerActions Button.answer-action /template/ Border#PART_Surface,
@@ -2019,11 +2261,46 @@
                               Author="{Binding ExternalSender}"
                               Timestamp="{Binding TimestampText}"
                               RevealActionsOnClick="True"
-                              behaviors:NativeTextSelection.IsEnabled="True"
-                              behaviors:NativeTextSelection.Text="{Binding Text}"
-                              behaviors:NativeTextSelection.Command="{Binding OpenActionsCommand}">
+                              behaviors:MessageLongPress.IsEnabled="True"
+                              behaviors:MessageLongPress.Command="{Binding OpenActionsCommand}">
           <sc:StrataChatMessage.Content>
             <StackPanel Spacing="8">
+              <!-- What this message replies to, then the comments it went with, as the desktop's bubble shows them. -->
+              <Border x:Name="UserReplyQuote" Classes="sent-quote" IsVisible="{Binding HasQuote}">
+                <Grid ColumnDefinitions="3,*">
+                  <Border Classes="sent-quote-bar" />
+                  <StackPanel Grid.Column="1" Spacing="1" Margin="9,6,10,7">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <sc:StrataLineIcon Classes="sent-quote-icon" Data="{x:Static sc:StrataIcons.Reply}" />
+                      <TextBlock Classes="sent-quote-author" Text="{Binding QuoteAuthor}" />
+                    </StackPanel>
+                    <TextBlock Classes="sent-quote-text" Text="{Binding QuoteText}" MaxLines="2" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <ItemsControl x:Name="UserComments" ItemsSource="{Binding Comments}" IsVisible="{Binding HasComments}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SentCommentViewModel">
+                    <Border Classes="sent-quote">
+                      <Grid ColumnDefinitions="3,*">
+                        <Border Classes="sent-quote-bar" />
+                        <StackPanel Grid.Column="1" Spacing="2" Margin="9,6,10,7">
+                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+                            <sc:StrataLineIcon Classes="sent-quote-icon" VerticalAlignment="Top" Margin="0,2,0,0"
+                                               Data="{x:Static sc:StrataIcons.ChatMessage}" />
+                            <TextBlock Grid.Column="1" Classes="sent-quote-text"
+                                       Text="{Binding Excerpt, StringFormat='“{0}”'}" MaxLines="2" />
+                          </Grid>
+                          <TextBlock Classes="sent-comment-text" Text="{Binding Text}" IsVisible="{Binding HasText}" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
               <!-- Spaced as the desktop's bubbles are (Segoe UI's own line height, 1.33 of the text's size). -->
               <SelectableTextBlock x:Name="UserMessageText" Text="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
                                    IsVisible="{Binding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -2098,9 +2375,8 @@
                              QuoteAuthor="{Binding QuoteAuthor}"
                              QuoteText="{Binding QuoteText}"
                              MaxWidthRatio="0.84"
-                             behaviors:NativeTextSelection.IsEnabled="True"
-                             behaviors:NativeTextSelection.Text="{Binding Text}"
-                             behaviors:NativeTextSelection.Command="{Binding OpenActionsCommand}">
+                             behaviors:MessageLongPress.IsEnabled="True"
+                             behaviors:MessageLongPress.Command="{Binding OpenActionsCommand}">
           <StackPanel Spacing="6">
             <Button x:Name="CompanionBubblePicture" Classes="companion-picture"
                     IsVisible="{Binding HasPicture}"
@@ -2128,7 +2404,7 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBlock x:Name="CompanionOutgoingText"
+            <SelectableTextBlock x:Name="CompanionOutgoingText"
                        Text="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
                        IsVisible="{Binding IsOutgoing}"
                        TextWrapping="Wrap"
@@ -2236,8 +2512,11 @@
     <DataTemplate DataType="vm:AssistantItemViewModel">
       <views:AnswerViewportPanel Margin="0,6,0,4" Spacing="6">
         <!-- IsInline drops StrataMarkdown's card surface. An answer is the page, not a document
-             pinned to it, and a card border here would just be a bubble by another name. -->
-        <sc:StrataMarkdown Markdown="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
+             pinned to it, and a card border here would just be a bubble by another name.
+             A long press (or a double tap) selects words in place, with handles and a bar of actions; the words
+             the next message comments on stay marked, and a tap on them opens their comment. -->
+        <sc:StrataMarkdown x:Name="AnswerMarkdown"
+                           Markdown="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
                            InteractionStates="{Binding InteractionStates}"
                            InteractionLanguage="{Binding InteractionLanguage}"
                            InteractionTouchMode="True"
@@ -2246,9 +2525,10 @@
                            CanSubmitInteractions="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanSubmitInteractions}"
                            IsInline="True"
                            RetainContentOnDetach="True"
-                           behaviors:NativeTextSelection.IsEnabled="True"
-                           behaviors:NativeTextSelection.Text="{Binding SelectionText}"
-                           behaviors:NativeTextSelection.Command="{Binding OpenActionsCommand}" />
+                           sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
+                           CommentHighlights="{Binding CommentHighlights}"
+                           ActiveCommentHighlight="{Binding ActiveCommentHighlight}"
+                           CommentHighlightTapped="OnAnswerCommentTapped" />
 
         <!-- The files this turn made, as the desktop's file chips: tap one to open it. -->
         <ItemsControl x:Name="AnswerFiles" ItemsSource="{Binding Files}" IsVisible="{Binding HasFiles}"
@@ -2288,6 +2568,7 @@
              into the gutter so its glyph lines up with the text. -->
         <StackPanel x:Name="AnswerActions" Orientation="Horizontal"
                     Classes="answer-actions" Classes.can-share="{Binding CanShare}"
+                    Classes.can-reply="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanReplyToAnswers}"
                     Margin="-23.5,-4,0,-10" IsVisible="{Binding ShowAnswerActions}">
           <Button x:Name="CopyAnswerButton" Classes="answer-action leading"
                   AutomationProperties.Name="{loc:Str CopyAnswer}"
@@ -2302,6 +2583,21 @@
               <Viewbox x:Name="CopiedGlyph" Classes="copied-glyph">
                 <Canvas Width="16" Height="16">
                   <Path Classes="answer-glyph" Data="{DynamicResource Icon.MessageCopied}" />
+                </Canvas>
+              </Viewbox>
+            </Panel>
+          </Button>
+          <!-- Reply quotes the whole answer in the next message, as the desktop's Reply does. -->
+          <Button x:Name="ReplyAnswerButton" Classes="answer-action trailing"
+                  AutomationProperties.Name="{loc:Str ReplyToAnswer}"
+                  IsVisible="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanReplyToAnswers}"
+                  Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.ReplyToMessageCommand}"
+                  CommandParameter="{Binding}">
+            <Panel Classes="answer-glyph-host">
+              <Border Classes="answer-halo" />
+              <Viewbox>
+                <Canvas Width="16" Height="16">
+                  <Path Classes="answer-glyph" Data="{DynamicResource Icon.MessageReply}" />
                 </Canvas>
               </Viewbox>
             </Panel>
@@ -2976,7 +3272,6 @@
                                PreferAutoCompleteAbove="True"
                                IsBusy="{Binding Chat.IsWorking}"
                                SendWithEnter="{Binding SendWithEnter}"
-                               CanSendWithoutPrompt="{Binding Chat.HasAttachments}"
                                AdvancesFillInOnSend="True"
                                SteerWhileBusy="{Binding Chat.CanSteerWhileBusy}"
                                OffersStopInSendMenu="True"
@@ -3041,6 +3336,13 @@
                                McpRemovedCommand="{Binding Chat.RemoveMcpCommand}"
                                FileQueryChangedCommand="{Binding Chat.SearchFilesCommand}"
                                FileSelectedCommand="{Binding Chat.SelectFileCommand}">
+          <!-- A file, or comments, are a message on their own. -->
+          <sc:StrataChatComposer.CanSendWithoutPrompt>
+            <MultiBinding Converter="{x:Static BoolConverters.Or}">
+              <Binding Path="Chat.HasAttachments" />
+              <Binding Path="Chat.HasPendingComments" />
+            </MultiBinding>
+          </sc:StrataChatComposer.CanSendWithoutPrompt>
           <!-- One model affordance, as on the desktop: model, effort and context are one picker, not
                three permanent toolbar controls competing with the prompt. -->
           <sc:StrataChatComposer.LeadingContent>
@@ -3069,6 +3371,46 @@
           <!-- What the message carries, then files already uploaded to the PC for it. -->
           <sc:StrataChatComposer.AttachmentContent>
             <StackPanel>
+            <!-- The answer the next message replies to; × lets it go. -->
+            <Border x:Name="ComposerReplyBar" Classes="composer-quote" IsVisible="{Binding Chat.HasPendingReply}">
+              <Grid ColumnDefinitions="3,*,Auto">
+                <Border Classes="composer-quote-bar" />
+                <StackPanel Grid.Column="1" Spacing="1" Margin="10,7,4,8" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <sc:StrataLineIcon Classes="composer-quote-icon" Data="{x:Static sc:StrataIcons.Reply}" />
+                    <TextBlock Classes="composer-quote-title" Text="{Binding Chat.PendingReplyTitle}" />
+                  </StackPanel>
+                  <TextBlock Classes="composer-quote-text" Text="{Binding Chat.PendingReplyPreview}" MaxLines="2" />
+                </StackPanel>
+                <Button x:Name="CancelReplyButton" Grid.Column="2" Classes="composer-quote-close"
+                        AutomationProperties.Name="{loc:Str CancelReply}"
+                        Command="{Binding Chat.CancelReplyCommand}">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+                </Button>
+              </Grid>
+            </Border>
+            <!-- Comments on parts of answers go with the next message, even with nothing typed. A tap lists them. -->
+            <Button x:Name="ComposerCommentsBar" Classes="composer-comments"
+                    IsVisible="{Binding Chat.HasPendingComments}"
+                    AutomationProperties.Name="{Binding Chat.PendingCommentsTitle}"
+                    AutomationProperties.HelpText="{loc:Str CommentsHint}"
+                    Command="{Binding Chat.OpenCommentsCommand}">
+              <Border Classes="composer-quote">
+                <Grid ColumnDefinitions="3,Auto,*,Auto">
+                  <Border Classes="composer-quote-bar" />
+                  <sc:StrataLineIcon Grid.Column="1" Classes="composer-quote-icon" Margin="10,0,7,0"
+                                     Data="{x:Static sc:StrataIcons.ChatMessage}" />
+                  <TextBlock Grid.Column="2" Classes="composer-comments-title" VerticalAlignment="Center">
+                    <Run Text="{Binding Chat.PendingCommentsTitle}" FontWeight="SemiBold"
+                         Foreground="{DynamicResource Brush.AccentDefault}" />
+                    <Run Text=" · " />
+                    <Run Text="{loc:Str CommentsHint}" />
+                  </TextBlock>
+                  <sc:StrataLineIcon Grid.Column="3" Classes="composer-comments-chevron"
+                                     Data="{x:Static sc:StrataIcons.ChevronRight}" />
+                </Grid>
+              </Border>
+            </Button>
             <!-- The chat's project, agent and skills, as the desktop's composer shows them; connectors stay
                  behind + as the desktop keeps them behind its Connectors button. A chip opens its picker. -->
             <ScrollViewer x:Name="ComposerContextScroll" Classes="composer-context"
@@ -3785,8 +4127,7 @@
                     <Border Classes="sheet-card">
                       <SelectableTextBlock Text="{Binding Details.Instructions, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
                                            FontSize="{DynamicResource Font.SizeMeta}" LineHeight="{DynamicResource Font.LineHeightMeta}" TextWrapping="Wrap"
-                                           behaviors:NativeTextSelection.IsEnabled="True"
-                                           behaviors:NativeTextSelection.Text="{Binding Details.Instructions, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" />
+                                           sc:StrataTextSelection.IsLongPressSelectionEnabled="True" />
                     </Border>
                   </StackPanel>
                   <StackPanel Spacing="8" IsVisible="{Binding HasOutput}">
@@ -3795,8 +4136,7 @@
                       <SelectableTextBlock Text="{Binding Details.OutputText, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
                                            FontFamily="{DynamicResource Font.FamilyMono}"
                                            FontSize="13.5" LineHeight="20" TextWrapping="Wrap"
-                                           behaviors:NativeTextSelection.IsEnabled="True"
-                                           behaviors:NativeTextSelection.Text="{Binding Details.OutputText, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" />
+                                           sc:StrataTextSelection.IsLongPressSelectionEnabled="True" />
                     </Border>
                   </StackPanel>
                 </StackPanel>
@@ -4412,31 +4752,96 @@
       </Border>
     </sc:StrataBottomSheet>
 
-    <sc:StrataBottomSheet x:Name="MessageSelectionSheet" Classes="safe-area"
+    <!-- A comment on words of an answer: the words, then what the user writes about them. Dismissing the sheet keeps
+         what was written; Cancel lets it go. -->
+    <sc:StrataBottomSheet x:Name="CommentSheet" Classes="safe-area"
+                          Classes.compact="{Binding IsMessageEditCompact}"
                           IsVisible="{Binding $self.IsPresented}"
-                          IsOpen="{Binding Chat.IsMessageSelectionOpen, Mode=TwoWay}"
-                          SheetMargin="{Binding SafeAreaSheetMargin}" Title="{loc:Str SelectText}">
+                          IsOpen="{Binding Chat.IsCommentEditorOpen, Mode=TwoWay}"
+                          SheetMargin="{Binding MessageEditSheetMargin}"
+                          Title="{Binding Chat.CommentSheetTitle}">
       <Border Padding="{Binding SafeAreaSides}">
-        <StackPanel Margin="{DynamicResource Mobile.Sheet.ContentMargin}" Spacing="16">
-          <TextBox x:Name="MessageSelectionTextBox" Classes="mobile"
-                   Text="{Binding Chat.MessageSelectionText, Mode=OneWay}"
-                   AutomationProperties.Name="{loc:Str MessageText}"
-                   IsReadOnly="True" IsUndoEnabled="False"
-                   ClearSelectionOnLostFocus="False"
-                   behaviors:NativeTextInputOverlay.IsEnabled="False"
-                   AcceptsReturn="True" TextWrapping="Wrap"
-                   MinHeight="140" MaxHeight="320"
-                   ScrollViewer.VerticalScrollBarVisibility="Auto" />
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-            <Button x:Name="CopyMessageSelectionButton" Classes="touch subtle"
-                    Content="{loc:Str CopySelection}" Click="OnCopyMessageSelectionClick" />
-            <Button x:Name="CloseMessageSelectionButton" Grid.Column="1" Classes="touch accent"
-                    Content="{loc:Str Done}" Command="{Binding Chat.CloseMessageSelectionCommand}" />
-          </Grid>
-          <TextBlock Text="{Binding Chat.MessageActionError}" TextWrapping="Wrap"
-                     IsVisible="{Binding Chat.MessageActionError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                     FontSize="{DynamicResource Font.SizeMeta}"
-                     Foreground="{DynamicResource Brush.DangerDefault}" />
+        <Grid x:Name="CommentPanel" RowDefinitions="Auto,*,Auto"
+              DataContext="{Binding Chat.CommentEditor}" x:DataType="vm:CommentEditorViewModel">
+          <Border x:Name="CommentSheetExcerpt" Classes="comment-sheet-excerpt">
+            <Grid ColumnDefinitions="3,*">
+              <Border Classes="composer-quote-bar" />
+              <ScrollViewer Grid.Column="1" MaxHeight="96" HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                <TextBlock Classes="comment-sheet-excerpt-text" Text="{Binding Excerpt}" />
+              </ScrollViewer>
+            </Grid>
+          </Border>
+          <TextBox x:Name="CommentTextBox" Grid.Row="1" Classes="mobile native-input-text"
+                   Text="{Binding Text, Mode=TwoWay}"
+                   PlaceholderText="{loc:Str CommentPlaceholder}"
+                   AutomationProperties.Name="{Binding Title}"
+                   AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
+                   MaxHeight="220" />
+          <DockPanel x:Name="CommentSheetActions" Grid.Row="2">
+            <Button x:Name="RemoveCommentButton" DockPanel.Dock="Left" Classes="touch subtle"
+                    IsVisible="{Binding !IsNew}"
+                    Content="{loc:Str CommentRemove}"
+                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.RemoveEditedCommentCommand}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+              <Button x:Name="CancelCommentButton" Classes="touch subtle"
+                      Content="{loc:Str Cancel}"
+                      Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CancelCommentCommand}" />
+              <Button x:Name="SaveCommentButton" Classes="touch accent"
+                      Content="{Binding SaveLabel}"
+                      Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.SaveCommentCommand}" />
+            </StackPanel>
+          </DockPanel>
+        </Grid>
+      </Border>
+    </sc:StrataBottomSheet>
+
+    <!-- The comments the next message carries: a tap changes one, × removes it. -->
+    <sc:StrataBottomSheet x:Name="CommentsSheet" Classes="safe-area"
+                          IsVisible="{Binding $self.IsPresented}"
+                          IsOpen="{Binding Chat.IsCommentsSheetOpen, Mode=TwoWay}"
+                          SheetMargin="{Binding SafeAreaSheetMargin}"
+                          Title="{Binding Chat.PendingCommentsTitle}"
+                          Description="{loc:Str CommentsHint}">
+      <Border Padding="{Binding SafeAreaSides}">
+        <StackPanel x:Name="CommentsSheetPanel" Spacing="8">
+          <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <ItemsControl x:Name="CommentsList" ItemsSource="{Binding Chat.PendingComments}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:PendingCommentViewModel">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Button Classes="comment-row" behaviors:TouchScrollClickGuard.IsEnabled="True"
+                            AutomationProperties.Name="{loc:Str EditComment}"
+                            Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.EditCommentCommand}"
+                            CommandParameter="{Binding}">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                        <Border Classes="comment-row-number">
+                          <TextBlock Text="{Binding Number}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="2">
+                          <TextBlock Classes="comment-row-excerpt" Text="{Binding Excerpt, StringFormat='“{0}”'}" />
+                          <TextBlock Classes="comment-row-text" Text="{Binding Text}" IsVisible="{Binding HasText}" />
+                          <TextBlock Classes="comment-row-placeholder" Text="{loc:Str CommentPlaceholder}"
+                                     IsVisible="{Binding !HasText}" />
+                        </StackPanel>
+                      </Grid>
+                    </Button>
+                    <Button Grid.Column="1" Classes="comment-row-remove" behaviors:TouchScrollClickGuard.IsEnabled="True"
+                            AutomationProperties.Name="{loc:Str CommentRemoveNamed}"
+                            Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.RemoveCommentCommand}"
+                            CommandParameter="{Binding}">
+                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+                    </Button>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <Button x:Name="ClearCommentsButton" Classes="touch subtle" HorizontalAlignment="Left"
+                  Content="{loc:Str CommentsClear}" Command="{Binding Chat.ClearCommentsCommand}" />
         </StackPanel>
       </Border>
     </sc:StrataBottomSheet>
@@ -4481,6 +4886,15 @@
                 <Grid ColumnDefinitions="24,*" ColumnSpacing="14">
                   <sc:StrataLineIcon Data="{DynamicResource Mobile.Icon.Copy}" />
                   <TextBlock Grid.Column="1" Text="{loc:Str Copy}" />
+                </Grid>
+              </Button>
+              <Button x:Name="ReplyMessageButton" Classes="message-menu-item"
+                      IsVisible="{Binding Chat.CanReplyToSelectedMessage}"
+                      Command="{Binding Chat.ReplyToMessageCommand}"
+                      CommandParameter="{Binding Chat.SelectedMessage}">
+                <Grid ColumnDefinitions="24,*" ColumnSpacing="14">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Reply}" />
+                  <TextBlock Grid.Column="1" Text="{loc:Str Reply}" />
                 </Grid>
               </Button>
               <Button x:Name="EditMessageButton" Classes="message-menu-item"

@@ -589,6 +589,7 @@ public sealed partial class MobileShellViewModel :
     public bool SupportsMessageEditing => Client.SupportsMessageEditing;
     public bool SupportsRunOptions => Client.SupportsRunOptions;
     public bool SupportsChatReferences => Client.SupportsChatReferences;
+    public bool SupportsRepliesAndComments => Client.SupportsRepliesAndComments;
 
     public ILumiDiscoveryClient Discovery { get; }
 
@@ -4146,6 +4147,7 @@ public sealed partial class MobileShellViewModel :
         PostForConnection(generation, () =>
         {
             Chat.RefreshInteractiveCapabilities();
+            Chat.RefreshReplyCapabilities();
             NotifyChatCapabilities();
             ConnectionMessage = message;
             IsGatewaySignInRequired = state == RemoteLinkState.GatewaySignInRequired;

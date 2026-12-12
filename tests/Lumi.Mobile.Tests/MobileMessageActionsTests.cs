@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -136,37 +137,11 @@ public sealed class MobileMessageActionsTests
     }
 
     [Fact]
-    public void NativeLongPressPresentsTheArmedActionOnceInsteadOfImmediatelySelectingText()
-    {
-        var presenter = new RecordingSelectionPresenter();
-        var previous = MobilePlatformServices.TextSelectionPresenter;
-        MobilePlatformServices.TextSelectionPresenter = presenter;
-        try
-        {
-            var opened = 0;
-            MobilePlatformServices.ArmTextSelectionGesture("user text", () => opened++);
-            MobilePlatformServices.PresentTextSelectionGesture();
-            MobilePlatformServices.PresentTextSelectionGesture();
-            Assert.Equal(1, opened);
-            Assert.Null(presenter.Text);
-            MobilePlatformServices.ClearTextSelectionGesture();
-            MobilePlatformServices.ArmTextSelectionGesture("ordinary detail");
-            MobilePlatformServices.PresentTextSelectionGesture();
-            Assert.Equal("ordinary detail", presenter.Text);
-        }
-        finally
-        {
-            MobilePlatformServices.ClearTextSelectionGesture();
-            MobilePlatformServices.TextSelectionPresenter = previous;
-        }
-    }
-
-    [Fact]
     public Task HoldingTheBubblePaddingOpensReachableUserActionsAndCopyCopiesTheWholeMessage() =>
         RunUiAsync(412, async (shell, view, window) =>
         {
             var bubble = Named<StrataChatMessage>(view, "UserMessageBubble");
-            Assert.True(NativeTextSelection.GetIsEnabled(bubble));
+            Assert.True(MessageLongPress.GetIsEnabled(bubble));
             var point = bubble.TranslatePoint(new Point(6, bubble.Bounds.Height - 6), window)!.Value;
             var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
             Assert.True(ReferenceEquals(hit, bubble) || hit.GetVisualAncestors().Contains(bubble));
@@ -225,57 +200,304 @@ public sealed class MobileMessageActionsTests
         });
 
     [Fact]
-    public Task AssistantActionsHaveNoEditAndExplicitSelectionCanCopyOnlyPartOfTheAnswer() =>
-        RunUiAsync(412, async (shell, view, window) =>
+    public Task LongPressingAnAnswerSelectsAWordInPlace_AndItsBarRepliesWithIt() =>
+        RunUiAsync(412, async (shell, view, window, server) =>
         {
-            var markdown = view.GetVisualDescendants().OfType<StrataMarkdown>()
-                .Single(control => control.DataContext is AssistantItemViewModel);
-            Hold(markdown);
+            await PairClientAsync(shell, server);
+            await LongPressAsync(window, AnswerWord(view, window, "message"));
+            Assert.Equal("message", StrataTextSelection.GetTouchSelectionText());
+            Assert.False(shell.Chat.IsMessageActionsOpen);
+            // The words stay where they are, with Copy, then the PC's Reply and Comment, then Select all.
+            Assert.Equal(["Copy", "Reply", "Comment", "Select All"], BarLabels());
+
+            Tap(window, BarButton("Reply"));
             await SettleAsync(window);
-            Assert.True(shell.Chat.IsMessageActionsOpen);
-            Assert.False(Named<Button>(view, "EditMessageButton").IsEffectivelyVisible);
-            Tap(window, Named<Button>(view, "SelectMessageTextButton"));
-            await SettleAsync(window);
-            Assert.True(shell.Chat.IsMessageSelectionOpen);
-            Assert.False(shell.CanDragDrawer);
-            var text = Named<TextBox>(view, "MessageSelectionTextBox");
-            Assert.True(text.IsReadOnly);
-            Assert.False(text.ClearSelectionOnLostFocus);
-            Assert.False(NativeTextInputOverlay.GetIsEnabled(text));
-            Assert.True(text.IsFocused);
-            text.SelectionStart = 0;
-            text.SelectionEnd = "Assistant".Length;
-            Tap(window, Named<Button>(view, "CopyMessageSelectionButton"));
-            await SettleAsync(window);
-            Assert.Equal("Assistant", await window.Clipboard!.TryGetTextAsync());
-            Tap(window, Named<Button>(view, "CloseMessageSelectionButton"));
-            await SettleAsync(window);
-            Assert.False(shell.Chat.HasOpenSheet);
+            Assert.False(StrataTextSelection.HasTouchSelection());
+            var reply = shell.Chat.PendingReply!;
+            Assert.Equal((AnswerId, "message", true), (reply.MessageId, reply.Quote, reply.IsSelection));
+            Assert.True(Named<Border>(view, "ComposerReplyBar").IsEffectivelyVisible);
+            Assert.Equal("Replying to Lumi", shell.Chat.PendingReplyTitle);
+            Assert.Equal(ChatSessionStrings.Get("ReplyPlaceholder"), shell.Chat.ComposerPlaceholder);
+
+            shell.Chat.PromptText = "Why this word?";
+            await shell.Chat.SendCommand.ExecuteAsync(null);
+            var sent = await SentMessageAsync(server);
+            Assert.Equal("Why this word?", sent.Get("message"));
+            Assert.Equal((AnswerId, "message", true), (sent.ReplyTo!.MessageId, sent.ReplyTo.Quote, sent.ReplyTo.IsSelection));
+            Assert.Null(sent.Comments);
+            Assert.False(shell.Chat.HasPendingReply);
+            // The message shows what it replied to at once.
+            var echo = shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<UserTurnItemViewModel>().Last();
+            Assert.Equal(("Lumi", "message"), (echo.QuoteAuthor, echo.QuoteText));
         });
 
     [Fact]
-    public async Task SelectTextUsesTheNativePresenterWhenTheHostProvidesOne()
+    public Task CommentingOnWordsMarksThem_AndTheirMessageGoesWithNothingTyped() =>
+        RunUiAsync(412, async (shell, view, window, server) =>
+        {
+            await PairClientAsync(shell, server);
+            await LongPressAsync(window, AnswerWord(view, window, "text"));
+            Tap(window, BarButton("Comment"));
+            await SettleAsync(window);
+            Assert.True(shell.Chat.IsCommentEditorOpen);
+            var box = Named<TextBox>(view, "CommentTextBox");
+            Assert.True(box.IsFocused);
+            Assert.Equal("text", shell.Chat.CommentEditor!.Excerpt);
+            var answer = Assert.Single(shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>());
+            // The words being commented on stay marked while the sheet is open.
+            Assert.Equal("text", Assert.Single(answer.CommentHighlights!).Quote);
+
+            box.Text = "Which text?";
+            Tap(window, Named<Button>(view, "SaveCommentButton"));
+            await SettleAsync(window);
+            Assert.False(shell.Chat.IsCommentEditorOpen);
+            var comment = Assert.Single(shell.Chat.PendingComments);
+            Assert.Equal(("text", "Which text?"), (comment.Comment.Quote, comment.Text));
+            Assert.True(Named<Button>(view, "ComposerCommentsBar").IsEffectivelyVisible);
+            var mark = Assert.Single(answer.CommentHighlights!);
+            Assert.Same(comment, mark.Tag);
+
+            // A tap on the marked words opens their comment again.
+            var markdown = Named<StrataMarkdown>(view, "AnswerMarkdown");
+            markdown.RaiseEvent(new StrataCommentHighlightEventArgs(StrataMarkdown.CommentHighlightTappedEvent, mark));
+            await SettleAsync(window);
+            Assert.True(shell.Chat.IsCommentEditorOpen);
+            Assert.Same(comment, shell.Chat.CommentEditor!.Existing);
+            Tap(window, Named<Button>(view, "CancelCommentButton"));
+            await SettleAsync(window);
+
+            Assert.True(shell.Chat.SendCommand.CanExecute(null));
+            await shell.Chat.SendCommand.ExecuteAsync(null);
+            var sent = await SentMessageAsync(server);
+            Assert.Equal("", sent.Get("message"));
+            var carried = Assert.Single(sent.Comments!);
+            Assert.Equal((AnswerId, "text", "Which text?"), (carried.MessageId, carried.Quote, carried.Text));
+            Assert.Empty(shell.Chat.PendingComments);
+            Assert.Null(answer.CommentHighlights);
+            var echo = shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<UserTurnItemViewModel>().Last();
+            Assert.Equal("", echo.Text);
+            Assert.Equal("Which text?", Assert.Single(echo.Comments).Text);
+        });
+
+    [Fact]
+    public Task SelectTextSelectsTheBubbleInPlace_WhoseBarCopiesIt() =>
+        RunUiAsync(412, async (shell, view, window) =>
+        {
+            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            await SettleAsync(window);
+            Tap(window, Named<Button>(view, "SelectMessageTextButton"));
+            await SettleAsync(window);
+            Assert.False(shell.Chat.IsMessageActionsOpen);
+            Assert.Equal("Original user message", StrataTextSelection.GetTouchSelectionText());
+            // The user's own words aren't replied to or commented on, and all of them are already selected.
+            Assert.Equal(["Copy"], BarLabels());
+
+            Tap(window, BarButton("Copy"));
+            await SettleAsync(window);
+            Assert.Equal("Original user message", await window.Clipboard!.TryGetTextAsync());
+        });
+
+    [Fact]
+    public Task APcWithoutRepliesOffersOnlyCopy() =>
+        RunUiAsync(412, async (shell, view, window, _) =>
+        {
+            Assert.False(Named<Button>(view, "ReplyAnswerButton").IsEffectivelyVisible);
+            await LongPressAsync(window, AnswerWord(view, window, "message"));
+            Assert.Equal(["Copy", "Select All"], BarLabels());
+        }, replies: false);
+
+    [Fact]
+    public async Task RepliesAndCommentsStayWithTheirChatsDraft_AndComeBackWhenASendFails()
     {
-        var previous = MobilePlatformServices.TextSelectionPresenter;
-        var presenter = new RecordingSelectionPresenter();
-        MobilePlatformServices.TextSelectionPresenter = presenter;
-        try
-        {
-            await RunUiAsync(412, async (shell, view, window) =>
+        var sink = new EditSink();
+        var chat = CreateChat(sink);
+        var first = chat.ChatId;
+        var answer = Assert.Single(chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>());
+        chat.ReplyToMessageCommand.Execute(answer);
+        Assert.Equal((AnswerId, "Assistant message text.", false), (chat.PendingReply!.MessageId, chat.PendingReply.Quote, chat.PendingReply.IsSelection));
+        chat.CommentOnSelectionCommand.Execute(new StrataTextSelectionRequest("message", new Border { DataContext = answer }));
+        chat.CommentEditor!.Text = "Why?";
+        chat.SaveCommentCommand.Execute(null);
+
+        chat.Reset(Guid.NewGuid(), "Another chat");
+        Assert.False(chat.HasPendingReply);
+        Assert.Empty(chat.PendingComments);
+        chat.Reset(first, "Message actions");
+        chat.ApplyTranscript(Transcript(first));
+        Assert.Equal("Assistant message text.", chat.PendingReply!.Quote);
+        Assert.Equal("Why?", Assert.Single(chat.PendingComments).Text);
+        Assert.Single(Assert.Single(chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>()).CommentHighlights!);
+
+        chat.PromptText = "Tell me more";
+        var send = chat.SendCommand.ExecuteAsync(null);
+        Assert.False(chat.HasPendingReply);
+        Assert.Empty(chat.PendingComments);
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "The PC said no." });
+        await send;
+        // Turned down, the message comes back whole: its words, its reply and its comment.
+        Assert.Equal("Tell me more", chat.PromptText);
+        Assert.Equal("Assistant message text.", chat.PendingReply!.Quote);
+        Assert.Equal("Why?", Assert.Single(chat.PendingComments).Text);
+    }
+
+    [Fact]
+    public async Task ASendThePcTookAfterAll_LeavesOnlyTheRepliesAndCommentsMadeSince()
+    {
+        var sink = new EditSink();
+        var chat = CreateChat(sink);
+        var answer = Assert.Single(chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>());
+        chat.ReplyToMessageCommand.Execute(answer);
+        AddComment(chat, answer, "message", "Why?");
+
+        var send = chat.SendCommand.ExecuteAsync(null);
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "Connection interrupted", IsOutcomeUnknown = true });
+        await send;
+        // Its answer was lost: the reply and comment come back, and a comment is added after them.
+        Assert.True(chat.HasPendingReply);
+        AddComment(chat, answer, "text", "And this?");
+        Assert.Equal(["Why?", "And this?"], chat.PendingComments.Select(comment => comment.Text));
+
+        // The PC had taken it: what it carried leaves the draft, so it can't go twice; what came since stays.
+        var request = Assert.Single(chat.GetPendingSendReconciliations());
+        Assert.True(chat.TryReconcilePendingSend(request, AcceptedSend(chat.ChatId, request.RequestId)));
+        Assert.False(chat.HasPendingReply);
+        Assert.Equal("And this?", Assert.Single(chat.PendingComments).Text);
+    }
+
+    [Fact]
+    public async Task ASendGivenBackWhileACommentIsOpen_KeepsWhatItsSheetSays()
+    {
+        var sink = new EditSink();
+        var chat = CreateChat(sink);
+        var answer = Assert.Single(chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>());
+        AddComment(chat, answer, "message", "Why?");
+        var send = chat.SendCommand.ExecuteAsync(null);
+
+        // While the message is on its way, a new comment is written, then opened again to change it.
+        AddComment(chat, answer, "text", "And this?");
+        chat.EditCommentCommand.Execute(Assert.Single(chat.PendingComments));
+        chat.CommentEditor!.Text = "And this, too?";
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "The PC said no." });
+        await send;
+        Assert.Equal(["message", "text"], chat.PendingComments.Select(comment => comment.Comment.Quote));
+        var mark = Assert.Single(answer.CommentHighlights!, highlight => highlight.Quote == "text");
+        Assert.Equal(mark, answer.ActiveCommentHighlight);
+
+        // The comments came back as the draft holds them, and the open sheet's change still lands on its comment.
+        chat.SaveCommentCommand.Execute(null);
+        Assert.Equal(["Why?", "And this, too?"], chat.PendingComments.Select(comment => comment.Text));
+    }
+
+    private static void AddComment(MobileChatViewModel chat, AssistantItemViewModel answer, string words, string text)
+    {
+        chat.CommentOnSelectionCommand.Execute(new StrataTextSelectionRequest(words, new Border { DataContext = answer }));
+        chat.CommentEditor!.Text = text;
+        chat.SaveCommentCommand.Execute(null);
+    }
+
+    /// <summary>A transcript in which the PC holds the message a send asked for.</summary>
+    private static RemoteTranscript AcceptedSend(Guid chatId, string requestId) => new()
+    {
+        ChatId = chatId, Revision = 2, TotalRawMessageCount = 3,
+        Turns =
+        [
+            new RemoteTranscriptTurn
             {
-                Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
-                await SettleAsync(window);
-                Tap(window, Named<Button>(view, "SelectMessageTextButton"));
-                Assert.Equal("Original user message", presenter.Text);
-                Assert.False(shell.Chat.IsMessageSelectionOpen);
-                Assert.False(shell.Chat.IsMessageActionsOpen);
-            });
-        }
-        finally
+                Id = "sent",
+                Items = [new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, RequestId = requestId }]
+            }
+        ],
+        Status = new RemoteChatStatus { ChatId = chatId }
+    };
+
+    [Fact]
+    public Task AnAnswerThatFinishesStreaming_CanBeRepliedToAtOnce() =>
+        RunUiAsync(412, async (shell, view, window) =>
         {
-            MobilePlatformServices.TextSelectionPresenter = previous;
+            var chatId = Guid.NewGuid();
+            var userId = Guid.NewGuid().ToString("N");
+            RemoteTranscript Answer(bool streaming, long revision) => new()
+            {
+                ChatId = chatId, Revision = revision,
+                Turns =
+                [
+                    new RemoteTranscriptTurn
+                    {
+                        Id = "turn", FinalAnswerId = AnswerId.ToString("N"),
+                        Items =
+                        [
+                            new() { Id = userId, Kind = RemoteProtocol.ItemKinds.User, Text = "Original user message" },
+                            new()
+                            {
+                                Id = AnswerId.ToString("N"), Kind = RemoteProtocol.ItemKinds.Assistant,
+                                Text = "Assistant message text.", IsStreaming = streaming
+                            }
+                        ]
+                    }
+                ]
+            };
+
+            // The answer's actions are built while Lumi still writes it, then it finishes in place.
+            shell.Chat.Reset(chatId, "Streaming");
+            shell.Chat.ApplyTranscript(Answer(streaming: true, revision: 1));
+            await SettleAsync(window);
+            shell.Chat.ApplyTranscript(Answer(streaming: false, revision: 2));
+            await SettleAsync(window);
+
+            var reply = Named<Button>(view, "ReplyAnswerButton");
+            Assert.True(reply.IsEffectivelyEnabled);
+            Tap(window, reply);
+            Assert.Equal(AnswerId, shell.Chat.PendingReply!.MessageId);
+        });
+
+    private static Point AnswerWord(Control view, Window window, string word)
+    {
+        var block = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(candidate =>
+            StrataTextSelection.GetSelectableText(candidate).Contains("Assistant message text", StringComparison.Ordinal));
+        var start = StrataTextSelection.GetSelectableText(block).IndexOf(word, StringComparison.Ordinal);
+        var center = block.TextLayout.HitTestTextRange(start, word.Length).First().Center
+                     + new Vector(block.Padding.Left, block.Padding.Top);
+        return block.TranslatePoint(center, window)!.Value;
+    }
+
+    /// <summary>A finger rests on <paramref name="point"/> past the long-press time, then lifts.</summary>
+    private static async Task LongPressAsync(Window window, Point point)
+    {
+        var touch = window.TouchBegin(point);
+        await Task.Delay(850);
+        Pump(window);
+        window.TouchEnd(touch, point);
+        await SettleAsync(window);
+    }
+
+    /// <summary>The PC takes commands only from a phone it paired with.</summary>
+    private static async Task PairClientAsync(MobileShellViewModel shell, FakeLumiDesktop server)
+    {
+        var pairing = await shell.Client.PairAsync(server.BaseUrl, server.PairingCode!, CancellationToken.None);
+        Assert.True(pairing.Ok, pairing.Error);
+        shell.Client.Configure(server.BaseUrl, pairing.Token);
+    }
+
+    private static async Task<RemoteCommand> SentMessageAsync(FakeLumiDesktop server)
+    {
+        // The bubble shows before the network call, so the PC hears the message a moment later.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (true)
+        {
+            lock (server.ReceivedCommands)
+            {
+                if (server.ReceivedCommands.LastOrDefault(command => command.Action == RemoteProtocol.Actions.SendMessage) is { } sent)
+                    return sent;
+            }
+            Assert.True(DateTime.UtcNow < deadline, "The message never reached the PC.");
+            await Task.Delay(25);
         }
     }
+    private static string[] BarLabels() =>
+        [.. StrataTextSelection.GetTouchSelectionLayer()!.BarButtons.Select(button => AutomationProperties.GetName(button) ?? "")];
+
+    private static Button BarButton(string label) =>
+        StrataTextSelection.GetTouchSelectionLayer()!.BarButtons.Single(button => AutomationProperties.GetName(button) == label);
 
     [Theory]
     [InlineData(320, "en", false)]
@@ -355,6 +577,38 @@ public sealed class MobileMessageActionsTests
             Tap(window, Named<Button>(view, "CancelMessageEditButton"));
             Assert.False(shell.Chat.IsMessageEditorOpen);
         }, language, userText: LongMessage, height: height);
+
+    [Theory]
+    [InlineData(852, 393, "en", 145, false)]
+    [InlineData(852, 393, "he", 145, true)]
+    public Task TheCommentEditorFitsAboveTheKeyboard_ClearOfItsActions(
+        double width, double height, string language, double keyboardTop, bool hostResizesViewport) =>
+        RunUiAsync(width, async (shell, view, window) =>
+        {
+            var answer = shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>().Single();
+            shell.Chat.CommentOnSelectionCommand.Execute(new StrataTextSelectionRequest("text", new Border { DataContext = answer }));
+            await SettleAsync(window);
+            Assert.True(shell.Chat.IsCommentEditorOpen);
+
+            if (hostResizesViewport)
+                window.Height = keyboardTop;
+            view.ApplyPlatformInsets(new Thickness(0, 36, 0, 20), hostResizesViewport ? 0 : height - keyboardTop);
+            await SettleAsync(window);
+
+            var editor = Named<TextBox>(view, "CommentTextBox");
+            var placement = NativeTextInputOverlay.GetVisiblePlacement(editor, window);
+            Assert.NotNull(placement);
+            Assert.Equal(placement.Value.Bounds, placement.Value.ClipBounds);
+            // An empty comment needs a line, and its box grows as the comment does.
+            Assert.True(placement.Value.Bounds.Top >= 0 && placement.Value.Bounds.Height >= 30,
+                $"Editor bounds: {placement.Value.Bounds}");
+            var save = Named<Button>(view, "SaveCommentButton");
+            var saveBounds = ScreenRect(save, window);
+            Assert.True(saveBounds.Bottom <= keyboardTop && saveBounds.Height >= 48, $"Save bounds: {saveBounds}");
+            Assert.True(saveBounds.Top >= placement.Value.Bounds.Bottom,
+                $"Save bounds: {saveBounds}; editor bounds: {placement.Value.Bounds}");
+            AssertButtonHit(window, save);
+        }, language, height: height);
 
     [Theory]
     [InlineData(412, "en")]
@@ -624,6 +878,9 @@ public sealed class MobileMessageActionsTests
         return chat;
     }
 
+    /// <summary>The answer's message, which a reply or comment names.</summary>
+    private static readonly Guid AnswerId = new("7b0c1f52-35d1-4a4e-9a51-2f6c58f0a3d1");
+
     private static RemoteTranscript Transcript(Guid id, string userText = "Original user message") => new()
     {
         ChatId = id, Revision = 1,
@@ -631,19 +888,25 @@ public sealed class MobileMessageActionsTests
         [
             new RemoteTranscriptTurn
             {
-                Id = "turn", FinalAnswerId = "answer",
+                Id = "turn", FinalAnswerId = AnswerId.ToString("N"),
                 Items =
                 [
                     new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Text = userText },
-                    new() { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Assistant message text." }
+                    new() { Id = AnswerId.ToString("N"), Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Assistant message text." }
                 ]
             }
         ]
     };
 
-    private static async Task RunUiAsync(double width, Func<MobileShellViewModel, MobileShellView, Window, Task> test,
+    private static Task RunUiAsync(double width, Func<MobileShellViewModel, MobileShellView, Window, Task> test,
         string language = "en", bool light = false, bool rendered = false, string userText = "Original user message",
-        double height = 800)
+        double height = 800) =>
+        RunUiAsync(width, (shell, view, window, _) => test(shell, view, window), language, light, rendered, userText, height);
+
+    private static async Task RunUiAsync(double width,
+        Func<MobileShellViewModel, MobileShellView, Window, FakeLumiDesktop, Task> test,
+        string language = "en", bool light = false, bool rendered = false, string userText = "Original user message",
+        double height = 800, bool replies = true)
     {
         // A rendered session draws with Skia, so geometry (such as the dim around a lit message) is real.
         using var session = HeadlessMobileSession.Start(rendered ? typeof(MobileMotionRenderApp) : null);
@@ -654,6 +917,8 @@ public sealed class MobileMessageActionsTests
             ChatSessionStrings.Load(language);
             await using var server = new FakeLumiDesktop();
             server.Capabilities.Add(RemoteProtocol.Capabilities.MessageEditingV1);
+            if (replies)
+                server.Capabilities.Add(RemoteProtocol.Capabilities.RepliesCommentsV1);
             server.Start();
             await using var shell = new MobileShellViewModel(store: session.NewStore(), post: action =>
             {
@@ -661,6 +926,7 @@ public sealed class MobileMessageActionsTests
                 else Dispatcher.UIThread.Post(action);
             });
             await shell.Client.HelloAsync(server.BaseUrl, CancellationToken.None);
+            shell.Chat.RefreshReplyCapabilities();
             shell.IsPaired = shell.IsConnected = shell.IsHostReady = true;
             shell.Chat.Reset(Guid.NewGuid(), "Message actions");
             shell.Chat.ApplyTranscript(Transcript(shell.Chat.ChatId, userText));
@@ -675,7 +941,7 @@ public sealed class MobileMessageActionsTests
             {
                 window.Show();
                 await SettleAsync(window);
-                await test(shell, view, window);
+                await test(shell, view, window, server);
             }
             catch (Exception ex)
             {
@@ -683,6 +949,7 @@ public sealed class MobileMessageActionsTests
             }
             finally
             {
+                StrataTextSelection.ClearTouchSelection();
                 window.Close();
                 ChatSessionStrings.Load(previousLanguage);
             }
@@ -737,16 +1004,10 @@ public sealed class MobileMessageActionsTests
         return point;
     }
 
-    private sealed class RecordingSelectionPresenter : ITextSelectionPresenter
-    {
-        public string? Text { get; private set; }
-        public void Show(string text) => Text = text;
-        public void Dismiss() => Text = null;
-    }
-
     private sealed class EditSink : IRemoteCommandSink
     {
         public bool SupportsMessageEditing { get; init; } = true;
+        public bool SupportsRepliesAndComments { get; init; } = true;
         public List<RemoteCommand> Commands { get; } = [];
         public TaskCompletionSource<RemoteCommandResult> Completion { get; set; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);

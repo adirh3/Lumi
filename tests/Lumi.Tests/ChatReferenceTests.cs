@@ -275,11 +275,11 @@ public sealed class ChatReferenceTests
         var trip = host.AddChat("Trip plan", DateTimeOffset.Now);
         host.Reference(trip);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null);
         Assert.Null(host.Chat.Messages.Single().ReferencedChats);
         Assert.Single(host.ViewModel.ReferencedChatChips);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None, null, null, null);
         var reference = Assert.Single(host.Chat.Messages.Last().ReferencedChats!);
         Assert.Equal(trip.Id, reference.ChatId);
         Assert.Equal("Trip plan", reference.Title);
@@ -297,7 +297,7 @@ public sealed class ChatReferenceTests
         host.ViewModel.ReferencedChatChips.Add(new StrataComposerChip(budget.Title, Value: budget.Id.ToString()) { InlineText = "#[Budget]" });
 
         var queued = Assert.IsType<ChatMessage>(host.Invoke("QueueBusySendPrompt",
-            host.Chat.Id, $"Summarize {marker} please", null, null, null, ChatRunOptions.None, null));
+            host.Chat.Id, $"Summarize {marker} please", null, null, null, ChatRunOptions.None, null, null, null));
 
         var reference = Assert.Single(queued.ReferencedChats!);
         Assert.Equal(trip.Id, reference.ChatId);

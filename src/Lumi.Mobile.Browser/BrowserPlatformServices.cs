@@ -182,13 +182,6 @@ internal sealed class BrowserProducedFileOpener : IProducedFileOpener
     }
 }
 
-internal sealed class BrowserTextSelectionPresenter : ITextSelectionPresenter
-{
-    public void Show(string text) => BrowserInterop.ShowTextSelection(text);
-
-    public void Dismiss() => BrowserInterop.DismissTextSelection();
-}
-
 internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputOverlayPresenter
 {
     private readonly Dictionary<int, Session> _sessions = [];
@@ -698,12 +691,6 @@ internal static partial class BrowserInterop
 
     [JSImport("setPickWithCamera", "./browserHost.js")]
     internal static partial void SetPickWithCamera(bool value);
-
-    [JSImport("showTextSelection", "./browserHost.js")]
-    internal static partial void ShowTextSelection(string text);
-
-    [JSImport("dismissTextSelection", "./browserHost.js")]
-    internal static partial void DismissTextSelection();
 
     [JSImport("showNativeTextInput", "./browserHost.js")]
     internal static partial void ShowNativeTextInput(

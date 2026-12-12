@@ -215,20 +215,48 @@ public sealed class MessageCommentTests
     [Fact]
     public void Phone_ShowsACommentsOnlyMessageAsItsComments_AndLeavesItsQueuedEditToTheDesktop()
     {
+        var answer = Guid.NewGuid();
         var message = new ChatMessage
         {
             Role = "user",
             Content = "",
-            Comments = [new MessageComment { Quote = "the edges", Text = "Test them" }]
+            Comments = [new MessageComment { MessageId = answer, Quote = "the edges", Text = "Test them" }]
         };
 
         var transcript = RemoteProjector.BuildTranscript(new Chat(), [message], new RemoteChatStatus(), true, true, revision: 1);
 
-        Assert.Equal("\u201Cthe edges\u201D \u2014 Test them", Assert.Single(Assert.Single(transcript.Turns).Items).Text);
+        // A phone that lists comments shows them; one from before reads the text listing them.
+        var row = Assert.Single(Assert.Single(transcript.Turns).Items);
+        Assert.Equal("\u201Cthe edges\u201D \u2014 Test them", row.Text);
+        Assert.True(row.HasOnlyComments);
+        var comment = Assert.Single(row.Comments!);
+        Assert.Equal((answer, "the edges", "Test them"), (comment.MessageId, comment.Quote, comment.Text));
         // Queued behind a reply, it reads as what it carries, as on the desktop, and only the desktop edits it.
         var queued = Assert.Single(RemoteProjector.BuildQueuedMessages([message], canSteer: true)!);
         Assert.Equal("1 comment", queued.Text);
         Assert.False(queued.CanEdit);
+    }
+
+    [Fact]
+    public void Phone_ShowsWhatAMessageRepliedTo_InEveryChat()
+    {
+        var message = new ChatMessage
+        {
+            Role = "user",
+            Content = "Why?",
+            ReplyTo = new MessageReply { MessageId = Guid.NewGuid(), Quote = "## Keep it **small**", Author = "Coding Lumi" },
+            Comments = [new MessageComment { Quote = "the edges" }]
+        };
+
+        var row = Assert.Single(Assert.Single(
+            RemoteProjector.BuildTranscript(new Chat(), [message], new RemoteChatStatus(), true, true, revision: 1).Turns).Items);
+
+        Assert.Equal("Why?", row.Text);
+        Assert.Equal("Coding Lumi", row.QuoteAuthor);
+        // A whole answer's quote shows as its words, as the desktop shows it.
+        Assert.Equal("Keep it small", row.QuoteText);
+        Assert.False(row.HasOnlyComments);
+        Assert.Equal("the edges", Assert.Single(row.Comments!).Quote);
     }
 
     [Fact]
@@ -315,12 +343,12 @@ public sealed class MessageCommentTests
         using var host = CommentHost.Create();
         host.ViewModel.AddComment(Guid.NewGuid(), "quoted", "note", "Lumi");
 
-        Assert.Null(host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, "Lumi Mobile", null, ChatRunOptions.None, null));
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null);
+        Assert.Null(host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null));
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null);
         Assert.Null(host.Chat.Messages.Single().Comments);
         Assert.Single(host.ViewModel.PendingComments);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, null, null, ChatRunOptions.None, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, null, null, ChatRunOptions.None, null, null, null);
         var sent = host.Chat.Messages.Last();
         Assert.Equal("", sent.Content);
         Assert.Equal("note", Assert.Single(sent.Comments!).Text);

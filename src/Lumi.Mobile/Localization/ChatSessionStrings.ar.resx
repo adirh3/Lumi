@@ -32,8 +32,6 @@
   <data name="MessageEditPending" xml:space="preserve"><value>انتظر وصول هذه الرسالة إلى جهاز الكمبيوتر قبل تعديلها.</value></data>
   <data name="MessageEditFailed" xml:space="preserve"><value>تعذّر تعديل الرسالة. تغييراتك ما زالت هنا.</value></data>
   <data name="CopyMessageFailed" xml:space="preserve"><value>تعذّر نسخ الرسالة.</value></data>
-  <data name="CopySelection" xml:space="preserve"><value>نسخ التحديد</value></data>
-  <data name="NoTextSelected" xml:space="preserve"><value>حدّد النص الذي تريد نسخه.</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>جاهز · نشاط في الخلفية</value>
   </data>
@@ -1804,9 +1802,6 @@
   <data name="WebContextLost" xml:space="preserve">
     <value>توقف متصفحك عن عرض Lumi. أعد التحميل للاتصال مجددًا.</value>
   </data>
-  <data name="MessageText" xml:space="preserve">
-    <value>نص الرسالة</value>
-  </data>
   <data name="TextInput" xml:space="preserve">
     <value>إدخال نص</value>
   </data>
@@ -2232,4 +2227,21 @@
   <data name="ChatDefaultsConcise" xml:space="preserve"><value>موجز</value></data>
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>مفصّل</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>غير متاح</value></data>
+  <data name="Reply" xml:space="preserve"><value>رد</value></data>
+  <data name="ReplyToAnswer" xml:space="preserve"><value>الرد على هذه الإجابة</value></data>
+  <data name="ReplyingTo" xml:space="preserve"><value>الرد على {0}</value></data>
+  <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
+  <data name="CancelReply" xml:space="preserve"><value>إلغاء الرد</value></data>
+  <data name="ReplyPlaceholder" xml:space="preserve"><value>اسأل عن هذا…</value></data>
+  <data name="CommentAction" xml:space="preserve"><value>تعليق</value></data>
+  <data name="CommentSheetTitle" xml:space="preserve"><value>تعليق</value></data>
+  <data name="EditComment" xml:space="preserve"><value>تعديل التعليق</value></data>
+  <data name="CommentPlaceholder" xml:space="preserve"><value>أضف تعليقًا…</value></data>
+  <data name="CommentRemove" xml:space="preserve"><value>إزالة</value></data>
+  <data name="CommentRemoveNamed" xml:space="preserve"><value>إزالة التعليق</value></data>
+  <data name="CommentsOne" xml:space="preserve"><value>تعليق واحد</value></data>
+  <data name="CommentsMany" xml:space="preserve"><value>{0} تعليقات</value></data>
+  <data name="CommentsHint" xml:space="preserve"><value>ستُرسل مع رسالتك التالية</value></data>
+  <data name="CommentsClear" xml:space="preserve"><value>مسح الكل</value></data>
+  <data name="CommentsPlaceholder" xml:space="preserve"><value>أضف رسالة، أو أرسل تعليقاتك…</value></data>
 </root>

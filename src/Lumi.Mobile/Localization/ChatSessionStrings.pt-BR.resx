@@ -28,8 +28,6 @@
   <data name="MessageEditPending" xml:space="preserve"><value>Espere esta mensagem chegar ao computador antes de editá-la.</value></data>
   <data name="MessageEditFailed" xml:space="preserve"><value>Não foi possível editar a mensagem. Suas alterações continuam aqui.</value></data>
   <data name="CopyMessageFailed" xml:space="preserve"><value>Não foi possível copiar a mensagem.</value></data>
-  <data name="CopySelection" xml:space="preserve"><value>Copiar seleção</value></data>
-  <data name="NoTextSelected" xml:space="preserve"><value>Selecione o texto que deseja copiar.</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>Pronto · Atividade em segundo plano</value>
   </data>
@@ -634,7 +632,6 @@
   <data name="WebStartFailed" xml:space="preserve"><value>O Lumi não conseguiu iniciar: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>Seu navegador parou de exibir o Lumi. Recarregue para reconectar.</value></data>
   <data name="WebRuntimeStopped" xml:space="preserve"><value>O Lumi parou inesperadamente. Volte às suas conversas sem reabrir esta tela ou recarregue para tentar novamente.</value></data>
-  <data name="MessageText" xml:space="preserve"><value>Texto da mensagem</value></data>
   <data name="TextInput" xml:space="preserve"><value>Entrada de texto</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>Atualizando o aplicativo web...</value></data>
   <data name="WebUpdateInstallFailed" xml:space="preserve"><value>Não foi possível instalar a atualização do aplicativo web.</value></data>
@@ -904,4 +901,21 @@
   <data name="ChatDefaultsConcise" xml:space="preserve"><value>Breve</value></data>
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Detalhada</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Indisponível</value></data>
+  <data name="Reply" xml:space="preserve"><value>Responder</value></data>
+  <data name="ReplyToAnswer" xml:space="preserve"><value>Responder a esta resposta</value></data>
+  <data name="ReplyingTo" xml:space="preserve"><value>Respondendo a {0}</value></data>
+  <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
+  <data name="CancelReply" xml:space="preserve"><value>Cancelar resposta</value></data>
+  <data name="ReplyPlaceholder" xml:space="preserve"><value>Pergunte sobre isto…</value></data>
+  <data name="CommentAction" xml:space="preserve"><value>Comentar</value></data>
+  <data name="CommentSheetTitle" xml:space="preserve"><value>Comentário</value></data>
+  <data name="EditComment" xml:space="preserve"><value>Editar comentário</value></data>
+  <data name="CommentPlaceholder" xml:space="preserve"><value>Adicione um comentário…</value></data>
+  <data name="CommentRemove" xml:space="preserve"><value>Remover</value></data>
+  <data name="CommentRemoveNamed" xml:space="preserve"><value>Remover comentário</value></data>
+  <data name="CommentsOne" xml:space="preserve"><value>1 comentário</value></data>
+  <data name="CommentsMany" xml:space="preserve"><value>{0} comentários</value></data>
+  <data name="CommentsHint" xml:space="preserve"><value>Serão enviados com sua próxima mensagem</value></data>
+  <data name="CommentsClear" xml:space="preserve"><value>Limpar tudo</value></data>
+  <data name="CommentsPlaceholder" xml:space="preserve"><value>Adicione uma mensagem ou envie seus comentários…</value></data>
 </root>

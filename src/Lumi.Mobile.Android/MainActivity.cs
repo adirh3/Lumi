@@ -75,8 +75,8 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     private WindowInfoTrackerCallbackAdapter? _windowInfoTracker;
     private IExecutor? _windowLayoutExecutor;
     private AndroidNativeComposerEditorFactory? _nativeComposerEditorFactory;
-    private AndroidTextSelectionPresenter? _textSelectionPresenter;
-    private GestureDetector? _textSelectionGestureDetector;
+    private GestureDetector? _messageLongPressDetector;
+    private Action? _longPressFeedback;
     private bool _windowLayoutListenerRegistered;
 #if LUMI_MOBILE_SMOOTHNESS
     private Lumi.Mobile.Smoothness.SmoothnessSocketHost? _smoothnessHost;
@@ -169,12 +169,10 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         }
 #endif
 
-        _textSelectionPresenter = new AndroidTextSelectionPresenter(this);
-        MobilePlatformServices.TextSelectionPresenter = _textSelectionPresenter;
-        _textSelectionGestureDetector = new GestureDetector(
-            this,
-            new TextSelectionGestureListener(
-                () => Window?.DecorView?.PerformHapticFeedback(FeedbackConstants.LongPress)));
+        // A long press that does something (a message's menu, a selection of words) answers with the platform's tick.
+        _longPressFeedback = () => Window?.DecorView?.PerformHapticFeedback(FeedbackConstants.LongPress);
+        MobilePlatformServices.LongPressFeedback = _longPressFeedback;
+        _messageLongPressDetector = new GestureDetector(this, new MessageLongPressListener(_longPressFeedback));
         AndroidImeAutocorrect.Install(this);
 
         if (OperatingSystem.IsAndroidVersionAtLeast(37)
@@ -449,16 +447,13 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         {
             camera.OnCameraClosed(Result.Canceled);
         }
-        MobilePlatformServices.ClearTextSelectionGesture();
-        _textSelectionGestureDetector?.Dispose();
-        _textSelectionGestureDetector = null;
+        MobilePlatformServices.ClearMessageLongPress();
+        _messageLongPressDetector?.Dispose();
+        _messageLongPressDetector = null;
+        if (_longPressFeedback is not null && ReferenceEquals(MobilePlatformServices.LongPressFeedback, _longPressFeedback))
+            MobilePlatformServices.LongPressFeedback = null;
+        _longPressFeedback = null;
         DisposeWindowLayoutTracking();
-        if (_textSelectionPresenter is { } presenter)
-        {
-            MobilePlatformServices.ResetTextSelectionPresenter(presenter);
-            presenter.Dismiss();
-            _textSelectionPresenter = null;
-        }
         var composerEditorFactory = _nativeComposerEditorFactory;
         _nativeComposerEditorFactory = null;
         try
@@ -483,12 +478,12 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         }
 #endif
         if (motionEvent?.ActionMasked == MotionEventActions.Down)
-            MobilePlatformServices.ClearTextSelectionGesture();
+            MobilePlatformServices.ClearMessageLongPress();
         var handled = base.DispatchTouchEvent(motionEvent);
         if (motionEvent is not null)
-            _textSelectionGestureDetector?.OnTouchEvent(motionEvent);
+            _messageLongPressDetector?.OnTouchEvent(motionEvent);
         if (motionEvent?.ActionMasked is MotionEventActions.Up or MotionEventActions.Cancel)
-            MobilePlatformServices.ClearTextSelectionGesture();
+            MobilePlatformServices.ClearMessageLongPress();
         if (motionEvent?.ActionMasked == MotionEventActions.Up)
             AndroidImeAutocorrect.Refresh(this);
         return handled;
@@ -527,20 +522,20 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     }
 
     // Packaged builds need a public registered Java peer; a private nested listener is trimmed away.
-    [global::Android.Runtime.Register("com/lumi/mobile/TextSelectionGestureListener")]
-    public sealed class TextSelectionGestureListener
+    [global::Android.Runtime.Register("com/lumi/mobile/MessageLongPressListener")]
+    public sealed class MessageLongPressListener
         : GestureDetector.SimpleOnGestureListener
     {
         private readonly Action _presented;
 
-        public TextSelectionGestureListener(Action presented) => _presented = presented;
+        public MessageLongPressListener(Action presented) => _presented = presented;
 
         public override bool OnDown(MotionEvent e) => true;
 
         public override void OnLongPress(MotionEvent e)
         {
             // A message's menu answers the press with the same tick as the platform's own menus.
-            if (MobilePlatformServices.PresentTextSelectionGesture())
+            if (MobilePlatformServices.PresentMessageLongPress())
                 _presented();
         }
     }

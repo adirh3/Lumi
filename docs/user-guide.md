@@ -1132,7 +1132,7 @@ friend texts; it sends a second only when it has a second thing to say. After a 
 the time sits over the next message, and your newest message says how far it got — Sending…, Delivered, then
 Seen once My Lumi has taken it. Hover one of its bubbles and its quick reactions rise over the bubble's corner, one
 click away; beside any bubble its time and actions appear, to reply to that message, edit one of yours or copy it
-(on the phone, long-press to react or copy). It hears of your reactions with your next message and of an edit
+(on the phone, long-press to react, reply or copy). It hears of your reactions with your next message and of an edit
 right away. It reacts too, and doesn't answer what needs no answer. While it works it can tell you so
 ("checking 👀") and you can keep writing, as in any chat. For bigger work, My Lumi keeps its message to you short
 but briefs the chat doing the work with the goal, relevant decisions and limits. You can open that chat from its
@@ -1252,18 +1252,30 @@ Suggestions step aside while you write, attach files, read an older transcript w
 question, or Lumi is working. They follow the desktop's **AI Features → Follow-up suggestions**
 setting.
 
-Long-press your message to open **Copy**, **Edit**, or **Select text**; long-press
-Lumi's message for **Copy** or **Select text**. As in other phone apps, the page dims
-around the pressed message and a compact menu floats beside it; touch anywhere else
-or press Back to close it. **Edit** opens an editor sheet and keeps your current
-composer draft and attachments untouched: change the message, then choose **Save and
-resend** to replace it and the messages after it, or **Cancel** to leave the
-conversation unchanged. The editor scrolls long messages within the space above the
-keyboard, keeping both actions in view. Editing needs an updated desktop host and is
-unavailable for text truncated on the phone.
-**Select text** opens Android's native selection handles and copy toolbar; the
-desktop simulator has a read-only selection sheet. Ordinary touch scrolling never
-starts text selection.
+Press and hold a word in Lumi's answer (or double-tap it) to select it right where it is, as
+in other phone apps; keep your finger down and slide to grow the selection word by word, even
+across paragraphs, then drag either handle to adjust it. A bar floats beside the words with
+**Copy**, **Reply**, **Comment** and **Select all**; it steps aside while you scroll and comes
+back once the page settles, and a tap anywhere else or Back lets go of the words. **Reply**
+quotes the words above the composer ("Replying to Lumi"), and your next message answers them;
+**Reply** under an answer quotes the whole answer, and the quote's ✕ cancels it. **Comment**
+opens a sheet to write a note on the words, which stay marked in the answer; tap marked words
+to change or remove their comment. Comments gather in a bar above the composer that opens the
+list of them, and your next message takes them all, even with nothing typed, just as comments
+do on the desktop. Your messages show what they replied to and the comments they carried.
+Replies and comments need an updated desktop host; with an older one the bar offers **Copy**
+and **Select all**. In the desktop simulator a right-click does what a long press does.
+
+Long-press your message to open **Copy**, **Edit**, or **Select text**. As in other
+phone apps, the page dims around the pressed message and a compact menu floats beside
+it; touch anywhere else or press Back to close it. **Edit** opens an editor sheet and
+keeps your current composer draft and attachments untouched: change the message, then
+choose **Save and resend** to replace it and the messages after it, or **Cancel** to
+leave the conversation unchanged. The editor scrolls long messages within the space
+above the keyboard, keeping both actions in view. Editing needs an updated desktop host
+and is unavailable for text truncated on the phone. **Select text** selects the whole
+message in place, with the same handles and bar. Ordinary touch scrolling never starts
+text selection.
 
 Lumi's native Android app is distributed as an official APK on
 [GitHub Releases](https://github.com/adirh3/Lumi/releases/latest), not through Google Play
@@ -1683,7 +1695,8 @@ chat's preview pane. The PC must still have the file; Lumi clears phone uploads 
 days. Images fit the pane and zoom with a pinch or a double-tap; Markdown reads as formatted
 text; in the web app and native Android app, HTML renders as an interactive page in a
 sandbox isolated from Lumi and its pairing credentials; code is highlighted (very long files as
-plain text); text wraps;
+plain text); text wraps; and a long press selects text in Markdown, code and text files as in
+Lumi's answers, where **Select all** then **Copy** takes the whole file;
 CSV and TSV files are read by the desktop's own rules and become a table whose header stays in place while numbers
 line up on the right; and on Android a
 PDF shows its pages, each drawn only while it is near the screen. In the web app, audio and video

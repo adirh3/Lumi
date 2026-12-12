@@ -2719,6 +2719,81 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task MobileMessagesCarryTheirOwnReplyAndComments_NotTheDesktopComposers() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var owner = rig.DetachedSurface;
+        MarkBusy(owner, rig.DetachedChat);
+        owner.IsBusy = true;
+        var answer = Guid.NewGuid();
+        var desktopReply = new MessageReply { MessageId = answer, Quote = "desktop quote", IsSelection = true };
+        owner.PendingReply = desktopReply;
+        owner.AddComment(answer, "desktop words", "desktop note", null);
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+        RemoteCommand Queue(string requestId, string? prompt, RemoteMessageReply? reply, params RemoteMessageComment[] comments)
+        {
+            var command = new RemoteCommand(RemoteProtocol.Actions.QueueMessage)
+            {
+                RequestId = requestId,
+                ReplyTo = reply,
+                Comments = comments.Length > 0 ? comments : null
+            }.With("chatId", rig.DetachedChat.Id.ToString());
+            return prompt is null ? command : command.With("message", prompt);
+        }
+
+        // A reply or comment that quotes nothing, or names no answer, is turned down; so are words with nothing to say.
+        foreach (var invalid in new[]
+                 {
+                     Queue("blank-quote", "hi", new RemoteMessageReply { MessageId = answer, Quote = " \u2005 " }),
+                     Queue("no-answer", "hi", null, new RemoteMessageComment { Quote = "words" }),
+                     Queue("too-many", "hi", null, Enumerable.Range(0, RemoteProtocol.MobileCommentCountLimit + 1)
+                         .Select(index => new RemoteMessageComment { MessageId = answer, Quote = $"part {index}" }).ToArray()),
+                     Queue("nothing", null, null)
+                 })
+        {
+            Assert.False((await router.ExecuteAsync(invalid, CancellationToken.None)).Ok);
+        }
+        Assert.Empty(owner.GetWaitingSends(rig.DetachedChat.Id));
+
+        var replied = await router.ExecuteAsync(Queue("reply", "Why this?", new RemoteMessageReply
+        {
+            MessageId = answer, Quote = "  phone words\r\n", IsSelection = true, Author = "Coding Lumi"
+        }), CancellationToken.None);
+        Assert.True(replied.Ok, replied.Error);
+        // Comments go without words, as from the desktop's composer.
+        var commented = await router.ExecuteAsync(Queue("comments", null, null,
+            new RemoteMessageComment { MessageId = answer, Quote = "phone part", Text = " Expand " }), CancellationToken.None);
+        Assert.True(commented.Ok, commented.Error);
+
+        var waiting = owner.GetWaitingSends(rig.DetachedChat.Id);
+        Assert.Equal(2, waiting.Count);
+        var reply = waiting[0].ReplyTo!;
+        Assert.Equal((answer, "phone words", true, "Coding Lumi"), (reply.MessageId, reply.Quote, reply.IsSelection, reply.Author));
+        Assert.Null(waiting[0].Comments);
+        Assert.Equal("", waiting[1].Content);
+        var comment = Assert.Single(waiting[1].Comments!);
+        Assert.Equal((answer, "phone part", "Expand"), (comment.MessageId, comment.Quote, comment.Text));
+        Assert.Null(waiting[1].ReplyTo);
+
+        // The desktop's own draft keeps its reply and comment for its own next message.
+        Assert.Same(desktopReply, owner.PendingReply);
+        Assert.Equal("desktop note", Assert.Single(owner.PendingComments).Text);
+
+        // A steer that has to wait for the live turn carries them too.
+        var steered = await router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SendMessage)
+            {
+                RequestId = "steer",
+                Comments = [new RemoteMessageComment { MessageId = answer, Quote = "steered part", Text = "Shorter" }]
+            }.With("chatId", rig.DetachedChat.Id.ToString()).With("steer", "true"),
+            CancellationToken.None);
+        Assert.True(steered.Ok, steered.Error);
+        var steer = rig.DetachedChat.Messages.Last(message => message.RemoteRequestId == "steer");
+        Assert.Equal("steered part", Assert.Single(steer.Comments!).Quote);
+        Assert.Same(desktopReply, owner.PendingReply);
+    });
+
+    [Fact]
     public Task MobileSendNowReclaimsOnlyTheRequestedPendingSteer() => RunAsync(async () =>
     {
         using var rig = await DetachedRig.CreateAsync();

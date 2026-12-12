@@ -426,21 +426,6 @@ test('a late layout or blur cannot overwrite text still crossing to the managed 
     assert.equal(browserHost.hasPendingNativeInput(), false);
 });
 
-test('recovery dismisses the selection modal and prevents it reopening over Reload', () => {
-    browserHost.showTextSelection('Selected message');
-    const selection = topLayer.at(-1);
-    assert.equal(selection.open, true);
-    sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
-    browserHost.configureBrowserRecovery();
-    loseContext();
-    assert.equal(selection.open, false);
-    assert.ok(!bodyChildren.includes(selection));
-    assert.deepEqual(topLayer, [recovery]);
-    browserHost.showTextSelection('Late selection callback');
-    assert.deepEqual(topLayer, [recovery]);
-    assert.equal(document.activeElement, reloadButton);
-});
-
 test('Escape cannot dismiss recovery and repeated failures do not reopen its modal', t => {
     sessionMap.set('lumi.pwa.graphics-recovery.v1', JSON.stringify({ at: Date.now(), count: 1 }));
     browserHost.configureBrowserRecovery();

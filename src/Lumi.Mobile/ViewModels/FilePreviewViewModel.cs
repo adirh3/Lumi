@@ -150,20 +150,9 @@ public sealed partial class FilePreviewViewModel : ObservableObject
     public bool ShowText => CanShowContent && Kind == FilePreviewKind.Text && !string.IsNullOrEmpty(Text);
 
     /// <summary>
-    /// The text, for the viewer that shows it and only once it does: a viewer builds whatever text it is
-    /// given, hidden or not, so the others get none and nothing is built while the pane still moves.
-    /// </summary>
-    public string? MarkdownText => ShowMarkdown ? Text : null;
-
-    /// <inheritdoc cref="MarkdownText"/>
-    public string? CodeText => ShowCode ? Text : null;
-
-    /// <inheritdoc cref="MarkdownText"/>
-    public string? PlainText => ShowText ? Text : null;
-
-    /// <summary>
-    /// The text in sections, so the pane builds only the part on screen, a section at a time. Like the
-    /// text, only the viewer that shows the file gets them, once it does.
+    /// The text in sections, so the pane builds only the part on screen, a section at a time. Only the viewer that
+    /// shows the file gets them, and only once it does: a viewer builds whatever it is given, hidden or not, so the
+    /// others get none and nothing is built while the pane still moves.
     /// </summary>
     public IReadOnlyList<FilePreviewSection>? MarkdownSections => ShowMarkdown ? Sections : null;
 
@@ -214,7 +203,6 @@ public sealed partial class FilePreviewViewModel : ObservableObject
         nameof(ShowText), nameof(ShowCsv), nameof(ShowPdf), nameof(ShowHtml), nameof(ShowMedia), nameof(ShowUnsupported),
         nameof(ShowEmpty),
         nameof(ShowContentActions), nameof(ShowLimitNotice), nameof(LimitNoticeText), nameof(Subtitle),
-        nameof(MarkdownText), nameof(CodeText), nameof(PlainText),
         nameof(MarkdownSections), nameof(CodeSections), nameof(TextSections)
     ];
 

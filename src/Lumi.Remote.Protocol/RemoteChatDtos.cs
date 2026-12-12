@@ -442,11 +442,23 @@ public sealed class RemoteTranscriptItem
     /// <summary>My Lumi: Lumi has taken this message of the user's (it worked, replied or reacted after it).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsSeen { get; set; }
-    /// <summary>My Lumi: the message this one answers, as its quote shows it.</summary>
+    /// <summary>
+    /// The answer a user message replies to, as its quote shows it: in every chat with
+    /// <see cref="RemoteProtocol.Capabilities.RepliesCommentsV1"/>, in My Lumi's before it.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteAuthor { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteText { get; set; }
+    /// <summary>The comments a user message carries, each excerpt on one line.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteMessageComment>? Comments { get; set; }
+    /// <summary>
+    /// A user message sent with comments alone: <see cref="Text"/> only lists them, for phones that don't show
+    /// <see cref="Comments"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasOnlyComments { get; set; }
     /// <summary>
     /// For a job wake shown as its job's single status line: the latest status a run that found
     /// nothing new reported. Null for any other row, and from hosts that predate status lines.

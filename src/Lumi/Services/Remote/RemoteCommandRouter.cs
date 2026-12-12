@@ -678,14 +678,59 @@ internal sealed class RemoteCommandRouter
         return true;
     }
 
+    /// <summary>
+    /// The reply and comments a phone's message carries, normalized as the desktop's composer makes them. False, with
+    /// the argument at fault, when one names no answer or quotes nothing, or the message carries more comments than a
+    /// phone sends.
+    /// </summary>
+    private static bool TryResolveQuotes(
+        RemoteCommand command, out MessageReply? replyTo, out List<MessageComment>? comments, out string invalidArgument)
+    {
+        replyTo = null;
+        comments = null;
+        invalidArgument = "replyTo";
+        if (command.ReplyTo is { } reply)
+        {
+            replyTo = reply.MessageId == Guid.Empty
+                ? null
+                : MessageReplyFormatter.Create(reply.MessageId, reply.Quote, reply.IsSelection, BoundAuthor(reply.Author));
+            if (replyTo is null)
+                return false;
+        }
+
+        invalidArgument = "comments";
+        if (command.Comments is not { Length: > 0 } requested)
+            return true;
+        if (requested.Length > RemoteProtocol.MobileCommentCountLimit)
+            return false;
+
+        comments = new List<MessageComment>(requested.Length);
+        foreach (var comment in requested)
+        {
+            if (comment is null || comment.MessageId == Guid.Empty
+                || MessageCommentFormatter.Create(comment.MessageId, comment.Quote, comment.Text, BoundAuthor(comment.Author))
+                    is not { } created)
+                return false;
+            comments.Add(created);
+        }
+
+        return true;
+
+        static string? BoundAuthor(string? author) =>
+            author is { Length: > RemoteProtocol.MobileStatusValueLimit } ? author[..RemoteProtocol.MobileStatusValueLimit] : author;
+    }
+
     private async Task<RemoteCommandResult> SendMessageAsync(
         RemoteCommand command,
         CancellationToken cancellationToken,
         InteractionReceipt? interactionReceipt = null,
         bool queue = false)
     {
-        var message = command.Get("message");
-        if (string.IsNullOrWhiteSpace(message))
+        if (!TryResolveQuotes(command, out var replyTo, out var comments, out var invalidQuote))
+            return Fail(Loc.Get("Remote_ArgumentInvalid", invalidQuote));
+        // Comments can go without words, as they can from the desktop's composer.
+        var message = command.Get("message") ?? "";
+        if (string.IsNullOrWhiteSpace(message) && comments is null)
             return Fail(Loc.Get("Remote_ArgumentRequired", "message"));
         if (queue && !command.Arguments.ContainsKey("chatId"))
             return Fail(Loc.Get("Remote_ArgumentRequired", "chatId"));
@@ -778,7 +823,9 @@ internal sealed class RemoteCommandRouter
                         command.RequestId,
                         cancellationToken,
                         runOptions,
-                        chatReferences)
+                        chatReferences,
+                        replyTo,
+                        comments)
                     .ConfigureAwait(true);
                 return stopAndSendAccepted
                     ? Success(Loc.Remote_TurnStoppedMessageQueued, chat.Id)
@@ -796,7 +843,7 @@ internal sealed class RemoteCommandRouter
                 // Real steering injects into the live Copilot turn. Route through the surface that
                 // owns that runtime; a detached chat must never steer the main window's surface.
                 var accepted = await owner
-                    .SteerExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId, chatReferences)
+                    .SteerExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId, chatReferences, replyTo, comments)
                     .ConfigureAwait(true);
                 return accepted
                     ? Success(Loc.Remote_MessageSteered, chat.Id)
@@ -862,7 +909,8 @@ internal sealed class RemoteCommandRouter
                     && owner.GetResearchUnavailableReasonForChat(chat) is { } queueResearchReason)
                     return Fail(queueResearchReason, chat.Id);
 
-                return owner.QueueExternalMessage(chat, message, "Lumi Mobile", command.RequestId, runOptions, chatReferences)
+                return owner.QueueExternalMessage(
+                        chat, message, "Lumi Mobile", command.RequestId, runOptions, chatReferences, replyTo, comments)
                     ? Success(Loc.Steer_Queued, chat.Id)
                     : Fail(Loc.Remote_MessageStartFailed, chat.Id);
             }
@@ -947,7 +995,9 @@ internal sealed class RemoteCommandRouter
                         command.RequestId,
                         interactionReceipt,
                         runOptions,
-                        chatReferences)
+                        chatReferences,
+                        replyTo,
+                        comments)
                     .ConfigureAwait(true)
                 : await StartInjectedMessageAsync().ConfigureAwait(true);
 

@@ -232,6 +232,13 @@ public partial class ChatViewModel
     /// <summary>True when the composer of <paramref name="chatId"/> holds comments a send would take.</summary>
     private bool HasPendingCommentsFor(Guid chatId) => CurrentChat?.Id == chatId && PendingComments.Count > 0;
 
+    /// <summary>
+    /// Whether a send with no words still says something: a composer send takes the composer's comments, a send from
+    /// elsewhere (an <paramref name="authorOverride"/>) only the <paramref name="comments"/> it brings.
+    /// </summary>
+    private bool CarriesComments(Guid chatId, string? authorOverride, List<MessageComment>? comments)
+        => authorOverride is null ? HasPendingCommentsFor(chatId) : comments is { Count: > 0 };
+
     private void ReplacePendingComments(IEnumerable<MessageComment>? comments)
     {
         PendingComments.Clear();

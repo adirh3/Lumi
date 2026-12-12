@@ -158,6 +158,18 @@ public sealed class RemoteCommand
     public Dictionary<string, string?> Arguments { get; set; } = new();
     public RemoteChatReference[]? ChatReferences { get; set; }
 
+    /// <summary>
+    /// The answer this message replies to, or the words of it the user selected
+    /// (<see cref="RemoteProtocol.Capabilities.RepliesCommentsV1"/>).
+    /// </summary>
+    public RemoteMessageReply? ReplyTo { get; set; }
+
+    /// <summary>
+    /// Comments on parts of earlier answers that go with this message, in the order the model reads them. A message
+    /// that carries comments may have no words of its own.
+    /// </summary>
+    public RemoteMessageComment[]? Comments { get; set; }
+
     public RemoteCommand() { }
 
     public RemoteCommand(string action)
@@ -202,6 +214,40 @@ public sealed class RemoteCommand
 
 /// <summary>A selected chat's stable ID and the visible text the composer inserted.</summary>
 public sealed record RemoteChatReference(Guid ChatId, string InlineText);
+
+/// <summary>
+/// The answer a message replies to: the words of it the user selected (<see cref="IsSelection"/>), or the opening of
+/// the whole answer.
+/// </summary>
+public sealed class RemoteMessageReply
+{
+    /// <summary>The answer's message.</summary>
+    public Guid MessageId { get; set; }
+
+    public string Quote { get; set; } = "";
+
+    /// <summary>True when <see cref="Quote"/> is words the user selected rather than the whole answer (raw markdown).</summary>
+    public bool IsSelection { get; set; }
+
+    /// <summary>Who wrote the answer, as the transcript names them (Lumi, or an agent); null for Lumi.</summary>
+    public string? Author { get; set; }
+}
+
+/// <summary>A comment on words of an answer: the words, and what the user wrote about them.</summary>
+public sealed class RemoteMessageComment
+{
+    /// <summary>The answer's message.</summary>
+    public Guid MessageId { get; set; }
+
+    /// <summary>The words the comment is about.</summary>
+    public string Quote { get; set; } = "";
+
+    /// <summary>What the user wrote; empty when the comment only points at the words.</summary>
+    public string Text { get; set; } = "";
+
+    /// <summary>Who wrote the answer; null for Lumi.</summary>
+    public string? Author { get; set; }
+}
 
 /// <summary>Uniform response for every <c>/lumi/command</c> call.</summary>
 public sealed class RemoteCommandResult

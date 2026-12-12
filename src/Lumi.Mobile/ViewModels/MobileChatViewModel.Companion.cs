@@ -27,6 +27,7 @@ public sealed partial class MobileChatViewModel
                 return;
             OnPropertyChanged(nameof(ComposerPlaceholder));
             OnPropertyChanged(nameof(CompanionStatusText));
+            OnPropertyChanged(nameof(CanReplyToAnswers));
         }
     }
 
@@ -83,6 +84,8 @@ public sealed partial class MobileChatViewModel
 
     public string ComposerPlaceholder => _voicePhase == VoicePhase.Transcribing ? Strings.Get("VoiceTranscribing")
         : IsRecording ? Strings.Get("VoiceListening")
+        : HasPendingReply ? Strings.Get("ReplyPlaceholder")
+        : HasPendingComments ? Strings.Get("CommentsPlaceholder")
         : IsCompanion && CompanionFace is { } face
         ? Strings.Get("MessageNamed", face.Name)
         : Strings.Get("MessageLumi");

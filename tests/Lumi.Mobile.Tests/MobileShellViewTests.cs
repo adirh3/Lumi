@@ -1968,7 +1968,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task TranscriptSelectionUsesNativeActionsWithoutPersistentCopyButtons()
+    public async Task AnswersSelectInPlace_AndBubblesOpenTheirMenu_WithoutPersistentCopyButtons()
     {
         await Run((shell, window) =>
         {
@@ -2013,44 +2013,48 @@ public sealed class MobileShellViewTests
             var selectableBlocks = chatSurface.GetVisualDescendants()
                 .OfType<SelectableTextBlock>()
                 .ToArray();
+            // The user's bubble opens its menu on a long press, whose Select text then selects it in place.
             var userText = Assert.Single(
                 selectableBlocks,
                 block => block.Text == "Selectable user text");
             var userBubble = userText.FindAncestorOfType<StrataChatMessage>()!;
-            Assert.True(NativeTextSelection.GetIsEnabled(userBubble));
-            Assert.Equal("Selectable user text", NativeTextSelection.GetText(userBubble));
+            Assert.True(MessageLongPress.GetIsEnabled(userBubble));
             Assert.True(userBubble.GetValue(InputElement.IsHoldingEnabledProperty));
-            Assert.NotNull(NativeTextSelection.GetCommand(userBubble));
+            Assert.NotNull(MessageLongPress.GetCommand(userBubble));
             Assert.True(userText.FontSize >= 14);
-            Assert.Contains(
+
+            // An answer selects its words in place: a long press picks a word, with Reply and Comment after Copy.
+            var assistantText = Assert.Single(
                 selectableBlocks,
-                block => block.Text == "Selectable assistant text");
+                block => StrataTextSelection.GetSelectableText(block) == "Selectable assistant text");
             var assistantMarkdown = Assert.Single(
                 chatSurface.GetVisualDescendants().OfType<StrataMarkdown>());
-            Assert.True(NativeTextSelection.GetIsEnabled(assistantMarkdown));
-            Assert.Equal("Selectable assistant text", NativeTextSelection.GetText(assistantMarkdown));
-            Assert.True(assistantMarkdown.GetValue(InputElement.IsHoldingEnabledProperty));
-            Assert.NotNull(NativeTextSelection.GetCommand(assistantMarkdown));
+            Assert.False(MessageLongPress.GetIsEnabled(assistantMarkdown));
+            Assert.True(StrataTextSelection.GetIsLongPressSelectionEnabled(assistantText));
+            Assert.False(assistantText.GetValue(InputElement.IsHoldingEnabledProperty));
+            var actions = StrataTextSelection.GetTouchActions(assistantText)!;
+            Assert.Equal([shell.Chat.ReplyToSelectionCommand, shell.Chat.CommentOnSelectionCommand],
+                actions.Select(action => action.Command));
         });
     }
 
     [Fact]
-    public void NativeSelectionGestureTargetIsConsumedOnce()
+    public void AMessageLongPressOpensItsActionsOnce()
     {
-        MobilePlatformServices.ArmTextSelectionGesture("answer text");
-        Assert.True(MobilePlatformServices.IsTextSelectionGestureActive());
+        var opened = 0;
+        MobilePlatformServices.ArmMessageLongPress(() => opened++);
+        Assert.True(MobilePlatformServices.IsMessageLongPressActive());
 
-        Assert.Equal(
-            "answer text",
-            MobilePlatformServices.TakeTextSelectionGesture());
-        Assert.True(MobilePlatformServices.IsTextSelectionGestureActive());
-        Assert.Null(MobilePlatformServices.TakeTextSelectionGesture());
+        Assert.True(MobilePlatformServices.PresentMessageLongPress());
+        Assert.False(MobilePlatformServices.PresentMessageLongPress());
+        Assert.Equal(1, opened);
+        Assert.True(MobilePlatformServices.IsMessageLongPressActive());
 
-        MobilePlatformServices.ArmTextSelectionGesture("discarded");
-        Assert.True(MobilePlatformServices.IsTextSelectionGestureActive());
-        MobilePlatformServices.ClearTextSelectionGesture();
-        Assert.False(MobilePlatformServices.IsTextSelectionGestureActive());
-        Assert.Null(MobilePlatformServices.TakeTextSelectionGesture());
+        MobilePlatformServices.ArmMessageLongPress(() => opened++);
+        MobilePlatformServices.ClearMessageLongPress();
+        Assert.False(MobilePlatformServices.IsMessageLongPressActive());
+        Assert.False(MobilePlatformServices.PresentMessageLongPress());
+        Assert.Equal(1, opened);
     }
 
     /// <summary>

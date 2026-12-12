@@ -28,8 +28,6 @@
   <data name="MessageEditPending" xml:space="preserve"><value>메시지가 컴퓨터에 도착할 때까지 기다린 다음 편집하세요.</value></data>
   <data name="MessageEditFailed" xml:space="preserve"><value>메시지를 편집하지 못했어요. 변경 내용은 여기에 남아 있어요.</value></data>
   <data name="CopyMessageFailed" xml:space="preserve"><value>메시지를 복사하지 못했어요.</value></data>
-  <data name="CopySelection" xml:space="preserve"><value>선택 영역 복사</value></data>
-  <data name="NoTextSelected" xml:space="preserve"><value>복사할 텍스트를 선택하세요.</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve"><value>준비됨 · 백그라운드 활동</value></data>
   <data name="StopSession" xml:space="preserve"><value>세션 중지</value></data>
   <data name="Retry" xml:space="preserve"><value>다시 시도</value></data>
@@ -630,7 +628,6 @@
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi를 시작하지 못했어요: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>브라우저가 Lumi 표시를 멈췄어요. 다시 불러와 연결하세요.</value></data>
   <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi가 예기치 않게 멈췄어요. 이 화면을 다시 열지 않고 채팅 목록으로 돌아가거나, 다시 불러와 시도하세요.</value></data>
-  <data name="MessageText" xml:space="preserve"><value>메시지 텍스트</value></data>
   <data name="TextInput" xml:space="preserve"><value>텍스트 입력</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>웹 앱 새로고침 중...</value></data>
   <data name="WebUpdateInstallFailed" xml:space="preserve"><value>웹 앱 업데이트를 설치하지 못했어요.</value></data>
@@ -900,4 +897,21 @@
   <data name="ChatDefaultsConcise" xml:space="preserve"><value>간결하게</value></data>
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>자세히</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>사용할 수 없음</value></data>
+  <data name="Reply" xml:space="preserve"><value>답장</value></data>
+  <data name="ReplyToAnswer" xml:space="preserve"><value>이 답변에 답장</value></data>
+  <data name="ReplyingTo" xml:space="preserve"><value>{0}에 답장 중</value></data>
+  <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
+  <data name="CancelReply" xml:space="preserve"><value>답장 취소</value></data>
+  <data name="ReplyPlaceholder" xml:space="preserve"><value>이 내용에 대해 질문하기…</value></data>
+  <data name="CommentAction" xml:space="preserve"><value>댓글</value></data>
+  <data name="CommentSheetTitle" xml:space="preserve"><value>댓글</value></data>
+  <data name="EditComment" xml:space="preserve"><value>댓글 수정</value></data>
+  <data name="CommentPlaceholder" xml:space="preserve"><value>댓글 추가…</value></data>
+  <data name="CommentRemove" xml:space="preserve"><value>삭제</value></data>
+  <data name="CommentRemoveNamed" xml:space="preserve"><value>댓글 삭제</value></data>
+  <data name="CommentsOne" xml:space="preserve"><value>댓글 1개</value></data>
+  <data name="CommentsMany" xml:space="preserve"><value>댓글 {0}개</value></data>
+  <data name="CommentsHint" xml:space="preserve"><value>다음 메시지와 함께 전송됩니다</value></data>
+  <data name="CommentsClear" xml:space="preserve"><value>모두 지우기</value></data>
+  <data name="CommentsPlaceholder" xml:space="preserve"><value>메시지를 추가하거나 댓글을 보내세요…</value></data>
 </root>

@@ -107,6 +107,8 @@ public static class RemoteProtocol
     public const int MobileActivityToolInputLimit = 4 * 1024;
     public const int MobileActivityToolOutputLimit = 12 * 1024;
     public const int MobileStatusCollectionCountLimit = 32;
+    /// <summary>Most comments one message carries.</summary>
+    public const int MobileCommentCountLimit = 32;
     public const int ChatPageSize = 120;
     public const int MaxChatPageSize = 240;
     public const int MobileLibraryPreviewLimit = 512;
@@ -359,6 +361,14 @@ public static class RemoteProtocol
         public const string VoiceInputV1 = "voice-input-v1";
         public const string ChatDefaultsV1 = "chat-defaults-v1";
 
+        /// <summary>
+        /// The phone replies to an answer, or to words of it (<see cref="RemoteCommand.ReplyTo"/>), and comments on parts
+        /// of answers (<see cref="RemoteCommand.Comments"/>, which a message can carry with no words of its own); the PC
+        /// frames them for the model as its own composer does. A user message shows what it quoted
+        /// (<see cref="RemoteTranscriptItem.QuoteText"/>, <see cref="RemoteTranscriptItem.Comments"/>).
+        /// </summary>
+        public const string RepliesCommentsV1 = "replies-comments-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -382,7 +392,8 @@ public static class RemoteProtocol
             CompanionChatV1,
             SubChatsV1,
             VoiceInputV1,
-            ChatDefaultsV1
+            ChatDefaultsV1,
+            RepliesCommentsV1
         ];
     }
 

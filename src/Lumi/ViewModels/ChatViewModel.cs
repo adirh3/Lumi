@@ -3843,7 +3843,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 string? remoteRequestId = null,
                 InteractionReceipt? interactionReceipt = null,
                 ChatRunOptions runOptions = ChatRunOptions.None,
-                List<ChatReference>? referencedChats = null)
+                List<ChatReference>? referencedChats = null,
+                MessageReply? replyTo = null,
+                List<MessageComment>? comments = null)
             {
             var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
@@ -3870,7 +3872,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         remoteRequestId: remoteRequestId,
                         interactionReceipt: interactionReceipt,
                         runOptions: runOptions,
-                        referencedChats: referencedChats).ConfigureAwait(true);
+                        referencedChats: referencedChats,
+                        replyTo: replyTo,
+                        comments: comments).ConfigureAwait(true);
 
                     // A completed no-op path is still an accepted request.
                     accepted.TrySetResult(ExternalMessageStartResult.Success);
@@ -3901,7 +3905,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             ChatRunOptions runOptions = ChatRunOptions.None,
             Action? onTurnStarted = null,
             JobRunRequest? jobRun = null,
-            List<ChatReference>? referencedChats = null)
+            List<ChatReference>? referencedChats = null,
+            MessageReply? replyTo = null,
+            List<MessageComment>? comments = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
@@ -4027,6 +4033,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             RemoteRequestId = remoteRequestId,
             InteractionReceipt = interactionReceipt,
             ReferencedChats = WithParentOnFirstMessage(targetChat, referencedChats),
+            ReplyTo = replyTo,
+            Comments = comments is { Count: > 0 } ? comments : null,
             HasExternalModelSelection = hasModelOverride || hasEffortOverride,
             Model = hasModelOverride || hasEffortOverride ? modelRoute.SelectionToken : null,
             ReasoningEffort = hasModelOverride || hasEffortOverride
@@ -4130,7 +4138,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             consumePendingSkillInjections: false,
             targetChat);
         var skillDirectives = string.Empty;
-        var modelPrompt = prompt;
+        var modelPrompt = ComposeModelPrompt(prompt, userMsg);
         var localUserMessageCount = 0;
         var localAssistantMessageCount = 0;
 

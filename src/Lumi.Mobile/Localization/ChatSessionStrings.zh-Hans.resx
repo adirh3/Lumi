@@ -28,8 +28,6 @@
   <data name="MessageEditPending" xml:space="preserve"><value>请等此消息发送到电脑后再编辑。</value></data>
   <data name="MessageEditFailed" xml:space="preserve"><value>无法编辑消息。你的更改仍保留在这里。</value></data>
   <data name="CopyMessageFailed" xml:space="preserve"><value>无法复制消息。</value></data>
-  <data name="CopySelection" xml:space="preserve"><value>复制所选文本</value></data>
-  <data name="NoTextSelected" xml:space="preserve"><value>请选择要复制的文本。</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>已就绪 · 有后台活动</value>
   </data>
@@ -634,7 +632,6 @@
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi 无法启动：{0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>浏览器已停止显示 Lumi。重新加载以恢复连接。</value></data>
   <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi 意外停止了。你可以返回聊天列表而不重新打开此界面，也可以重新加载以重试。</value></data>
-  <data name="MessageText" xml:space="preserve"><value>消息文本</value></data>
   <data name="TextInput" xml:space="preserve"><value>文本输入</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>正在刷新网页应用...</value></data>
   <data name="WebUpdateInstallFailed" xml:space="preserve"><value>无法安装网页应用更新。</value></data>
@@ -904,4 +901,21 @@
   <data name="ChatDefaultsConcise" xml:space="preserve"><value>简洁</value></data>
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>详细</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>不可用</value></data>
+  <data name="Reply" xml:space="preserve"><value>回复</value></data>
+  <data name="ReplyToAnswer" xml:space="preserve"><value>回复此回答</value></data>
+  <data name="ReplyingTo" xml:space="preserve"><value>正在回复 {0}</value></data>
+  <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
+  <data name="CancelReply" xml:space="preserve"><value>取消回复</value></data>
+  <data name="ReplyPlaceholder" xml:space="preserve"><value>询问这部分内容…</value></data>
+  <data name="CommentAction" xml:space="preserve"><value>评论</value></data>
+  <data name="CommentSheetTitle" xml:space="preserve"><value>评论</value></data>
+  <data name="EditComment" xml:space="preserve"><value>编辑评论</value></data>
+  <data name="CommentPlaceholder" xml:space="preserve"><value>添加评论…</value></data>
+  <data name="CommentRemove" xml:space="preserve"><value>移除</value></data>
+  <data name="CommentRemoveNamed" xml:space="preserve"><value>移除评论</value></data>
+  <data name="CommentsOne" xml:space="preserve"><value>1 条评论</value></data>
+  <data name="CommentsMany" xml:space="preserve"><value>{0} 条评论</value></data>
+  <data name="CommentsHint" xml:space="preserve"><value>将随下一条消息发送</value></data>
+  <data name="CommentsClear" xml:space="preserve"><value>全部清除</value></data>
+  <data name="CommentsPlaceholder" xml:space="preserve"><value>添加消息，或直接发送你的评论…</value></data>
 </root>

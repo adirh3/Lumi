@@ -9,27 +9,26 @@ using StrataTheme.Controls;
 
 namespace Lumi.Mobile.Behaviors;
 
-public sealed class NativeTextSelection
+/// <summary>
+/// A long press on a message opens its actions (the phone's message menu). On Android the platform's own long-press
+/// detector decides when, as the system's gestures do; elsewhere Avalonia's hold does.
+/// </summary>
+public sealed class MessageLongPress
 {
-    public static readonly AttachedProperty<string?> TextProperty =
-        AvaloniaProperty.RegisterAttached<NativeTextSelection, StyledElement, string?>("Text");
-
     public static readonly AttachedProperty<ICommand?> CommandProperty =
-        AvaloniaProperty.RegisterAttached<NativeTextSelection, StyledElement, ICommand?>("Command");
+        AvaloniaProperty.RegisterAttached<MessageLongPress, StyledElement, ICommand?>("Command");
 
     public static readonly AttachedProperty<object?> CommandParameterProperty =
-        AvaloniaProperty.RegisterAttached<NativeTextSelection, StyledElement, object?>("CommandParameter");
+        AvaloniaProperty.RegisterAttached<MessageLongPress, StyledElement, object?>("CommandParameter");
 
     public static readonly AttachedProperty<bool> IsEnabledProperty =
-        AvaloniaProperty.RegisterAttached<NativeTextSelection, StyledElement, bool>(
-            "IsEnabled",
-            false);
+        AvaloniaProperty.RegisterAttached<MessageLongPress, StyledElement, bool>("IsEnabled", false);
 
     /// <summary>Where the press that opened the actions landed, in the control's coordinates.</summary>
     public static readonly AttachedProperty<Point?> PressPositionProperty =
-        AvaloniaProperty.RegisterAttached<NativeTextSelection, StyledElement, Point?>("PressPosition");
+        AvaloniaProperty.RegisterAttached<MessageLongPress, StyledElement, Point?>("PressPosition");
 
-    static NativeTextSelection()
+    static MessageLongPress()
     {
         IsEnabledProperty.Changed.AddClassHandler<Control>(static (control, change) =>
         {
@@ -40,19 +39,13 @@ public sealed class NativeTextSelection
         });
     }
 
-    private NativeTextSelection()
+    private MessageLongPress()
     {
     }
 
-    public static bool GetIsEnabled(StyledElement element) =>
-        element.GetValue(IsEnabledProperty);
+    public static bool GetIsEnabled(StyledElement element) => element.GetValue(IsEnabledProperty);
 
-    public static void SetIsEnabled(StyledElement element, bool value) =>
-        element.SetValue(IsEnabledProperty, value);
-
-    public static string? GetText(StyledElement element) => element.GetValue(TextProperty);
-
-    public static void SetText(StyledElement element, string? value) => element.SetValue(TextProperty, value);
+    public static void SetIsEnabled(StyledElement element, bool value) => element.SetValue(IsEnabledProperty, value);
 
     public static ICommand? GetCommand(StyledElement element) => element.GetValue(CommandProperty);
 
@@ -94,7 +87,7 @@ public sealed class NativeTextSelection
         control.ClearValue(PressPositionProperty);
         if (OperatingSystem.IsAndroid())
         {
-            MobilePlatformServices.ClearTextSelectionGesture();
+            MobilePlatformServices.ClearMessageLongPress();
         }
         else
         {
@@ -118,7 +111,7 @@ public sealed class NativeTextSelection
         }
 
         var context = control.DataContext;
-        MobilePlatformServices.ArmTextSelectionGesture(GetText(control) ?? "", () =>
+        MobilePlatformServices.ArmMessageLongPress(() =>
         {
             if (control.IsAttachedToVisualTree() && ReferenceEquals(control.DataContext, context))
                 Present(control);
@@ -144,7 +137,7 @@ public sealed class NativeTextSelection
     private static void OnContextRequested(object? sender, ContextRequestedEventArgs e)
     {
         if (OperatingSystem.IsAndroid()
-            && MobilePlatformServices.IsTextSelectionGestureActive())
+            && MobilePlatformServices.IsMessageLongPressActive())
         {
             e.Handled = true;
             return;
@@ -160,19 +153,13 @@ public sealed class NativeTextSelection
         }
     }
 
-    private static bool CanPresent(Control control) => GetCommand(control) is { } command
-        ? command.CanExecute(GetCommandParameter(control))
-        : !string.IsNullOrWhiteSpace(GetText(control));
+    private static bool CanPresent(Control control) =>
+        GetCommand(control) is { } command && command.CanExecute(GetCommandParameter(control));
 
     private static void Present(Control control)
     {
-        if (GetCommand(control) is { } command)
-        {
-            if (command.CanExecute(GetCommandParameter(control)))
-                command.Execute(GetCommandParameter(control));
-        }
-        else if (GetText(control) is { Length: > 0 } text)
-            MobilePlatformServices.TextSelectionPresenter.Show(text);
+        if (GetCommand(control) is { } command && command.CanExecute(GetCommandParameter(control)))
+            command.Execute(GetCommandParameter(control));
     }
 
     private static bool IsInteractiveTarget(Control owner, object? source) =>
