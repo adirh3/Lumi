@@ -53,6 +53,22 @@
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
+    <Style Selector="Button#DrawerMyLumi">
+      <Setter Property="MinHeight" Value="70" />
+      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="{DynamicResource Brush.NavigationSelected}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Button#DrawerMyLumi.selected, Button#DrawerMyLumi:pressed">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Button#DrawerMyLumi.unread TextBlock#DrawerMyLumiPreview">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
   </UserControl.Styles>
 
   <!--
@@ -76,7 +92,7 @@
     </Panel>
     <Border x:Name="DrawerTopInset" Padding="{Binding CanvasHeaderInset}">
       <Border x:Name="DrawerHeaderSideInset" Padding="{Binding SafeAreaSides}">
-        <Grid x:Name="DrawerBrandHeader" RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto,Auto"
+        <Grid x:Name="DrawerBrandHeader" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,Auto,Auto"
               RowSpacing="8"
               Margin="{DynamicResource Mobile.Navigation.HeaderMargin}">
           <!-- Home is Lumi's, titled as every place is, with the title bar's glass buttons beside it. -->
@@ -126,10 +142,55 @@
             </Grid>
           </Button>
 
+          <ContentControl Grid.Row="2" Grid.ColumnSpan="3" HorizontalContentAlignment="Stretch"
+                          IsVisible="{Binding ChatList.CompanionChat, Converter={x:Static ObjectConverters.IsNotNull}}"
+                          Content="{Binding ChatList.CompanionChat}">
+            <ContentControl.ContentTemplate>
+              <DataTemplate x:DataType="vm:ChatListItemViewModel">
+                <Button x:Name="DrawerMyLumi"
+                        Classes.selected="{Binding IsSelected}" Classes.unread="{Binding HasUnreadMessages}"
+                        AutomationProperties.Name="{Binding AccessibilityName}"
+                        AutomationProperties.HelpText="{Binding CompanionPreview}"
+                        input:InputElement.IsHoldingEnabled="True"
+                        input:InputElement.IsHoldWithMouseEnabled="True"
+                        Holding="OnChatRowHolding" ContextRequested="OnChatRowContextRequested"
+                        KeyDown="OnChatRowKeyDown"
+                        Command="{Binding $parent[views:MobileDrawerView].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
+                        CommandParameter="{Binding}">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11">
+                    <Panel Width="46" Height="46" VerticalAlignment="Center" IsHitTestVisible="False">
+                      <sc:StrataAvatar Width="44" Height="44" Background="{Binding CompanionFace.Background}"
+                                       Glyph="{Binding CompanionFace.Glyph}" IsVisible="{Binding CompanionFace.UsesGlyph}"
+                                       Presence="{Binding CompanionPresence}" />
+                      <sc:StrataAvatar Width="44" Height="44" Source="{x:Static views:LumiAppIcon.Image}"
+                                       IsVisible="{Binding CompanionFace.UsesMark}" Presence="{Binding CompanionPresence}" />
+                    </Panel>
+                    <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding CompanionFace.Name}" FontWeight="SemiBold"
+                                 FontSize="{DynamicResource Font.SizeBody}"
+                                 Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock x:Name="DrawerMyLumiPreview" Grid.Row="1" Text="{Binding CompanionPreview}"
+                                 FontSize="{DynamicResource Font.SizeMeta}"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <StackPanel Grid.Column="2" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Right">
+                      <TextBlock Text="{Binding CompanionTime}" FontSize="{DynamicResource Font.SizeMeta}"
+                                 Foreground="{DynamicResource Brush.TextSecondary}"
+                                 IsVisible="{Binding CompanionTime, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      <Border Classes="chat-row-dot" Margin="0" HorizontalAlignment="Right"
+                              Classes.needs-you="{Binding StateDotNeedsYou}" IsVisible="{Binding ShowsStateDot}"
+                              sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
+                    </StackPanel>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
+
           <!-- Home must say when the PC can't be reached, as the chat's own status strip does;
                beside a docked list the chat's strip already says it. It floats in the header, so it
                is glass. -->
-          <Panel x:Name="DrawerConnectionBannerHost" Grid.Row="2" Grid.ColumnSpan="3">
+          <Panel x:Name="DrawerConnectionBannerHost" Grid.Row="3" Grid.ColumnSpan="3">
             <Panel.IsVisible>
               <MultiBinding Converter="{x:Static BoolConverters.And}">
                 <Binding Path="ShowConnectionBanner" />
@@ -158,7 +219,7 @@
               </Grid>
             </Border>
           </Panel>
-          <Border x:Name="IncomingShareBanner" Grid.Row="3" Grid.ColumnSpan="3"
+          <Border x:Name="IncomingShareBanner" Grid.Row="4" Grid.ColumnSpan="3"
                   Classes="floating-banner" Padding="14,10" IsVisible="{Binding HasPendingShare}">
             <StackPanel Spacing="6">
               <TextBlock Text="{loc:Str ChooseShareConversation}" FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -241,22 +302,6 @@
                             Classes.needs-you="{Binding StateDotNeedsYou}"
                             IsVisible="{Binding ShowsStateDot}"
                             sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
-                    <!-- My Lumi leads with its face; its state dot stays on its leading edge. -->
-                    <ContentControl x:Name="ChatRowCompanionFace" Width="26" Height="26" Margin="0,0,10,0"
-                                    VerticalAlignment="Center" IsHitTestVisible="False"
-                                    IsVisible="{Binding IsCompanion}"
-                                    Content="{Binding CompanionFace}">
-                      <ContentControl.ContentTemplate>
-                        <DataTemplate x:DataType="vm:CompanionFace">
-                          <Panel>
-                            <sc:StrataAvatar Width="26" Height="26" Background="{Binding Background}"
-                                             Glyph="{Binding Glyph}" IsVisible="{Binding UsesGlyph}" />
-                            <sc:StrataAvatar Width="26" Height="26" Source="{x:Static views:LumiAppIcon.Image}"
-                                             IsVisible="{Binding UsesMark}" />
-                          </Panel>
-                        </DataTemplate>
-                      </ContentControl.ContentTemplate>
-                    </ContentControl>
                     <TextBlock x:Name="ChatRowTitle" Grid.Column="1" Text="{Binding Title}" Classes="conversation-title"
                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <StackPanel x:Name="ChatRowState" Grid.Column="2" Orientation="Horizontal" Spacing="8"

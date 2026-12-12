@@ -19,7 +19,7 @@ public sealed partial class MobileShellViewModel
     public bool CanPromoteActionChat => SupportsSubChats && ActionChat is { IsSubChat: true };
 
     /// <summary>A sub-chat stays under its parent, so it is never pinned.</summary>
-    public bool CanPinActionChat => ActionChat is { IsSubChat: false };
+    public bool CanPinActionChat => ActionChat is { IsSubChat: false, IsCompanion: false };
 
     [RelayCommand(CanExecute = nameof(CanManageActionChat))]
     private async Task StartSubChatFromActionChatAsync()

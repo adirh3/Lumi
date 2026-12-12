@@ -320,6 +320,51 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             new ProjectPickViewModel { Id = Guid.NewGuid(), Name = "Lumi" }));
 
     [Fact]
+    public Task MyLumiStaysBelowTheProjectPickerAndOpensOnTap()
+    {
+        var companion = new RemoteChat
+        {
+            Id = Guid.NewGuid(), Title = "Mika", IsCompanion = true,
+            Preview = "I found a new anime for your list."
+        };
+        return RunUiAsync(360, async (shell, view, window) =>
+        {
+            shell.IsNavigationOpen = true;
+            await Task.Delay(260);
+            Pump(window);
+
+            var shortcut = Required<Button>(view, "DrawerMyLumi");
+            var picker = Required<Button>(view, "DrawerProjectButton");
+            Assert.True(shortcut.Bounds.Height >= 48);
+            Assert.True(picker.TranslatePoint(new Point(0, picker.Bounds.Height), shortcut)!.Value.Y < 0);
+            Tap(window, picker);
+            await Task.Delay(260);
+            Pump(window);
+            var project = Required<ItemsControl>(view, "ProjectPickerList").GetVisualDescendants().OfType<Button>()
+                .Single(button => button.DataContext == shell.Projects[0]);
+            Tap(window, project);
+            await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
+            Pump(window);
+
+            Assert.Equal(shell.Projects[0].Id, shell.ChatList.ProjectFilterId);
+            Assert.True(shortcut.IsEffectivelyVisible);
+            Hold(window, shortcut);
+            Pump(window);
+            Assert.True(shell.IsChatActionsOpen);
+            Assert.False(Required<Button>(view, "SheetRenameButton").IsEffectivelyVisible);
+            shell.CloseChatActionsCommand.Execute(null);
+            await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
+            Pump(window);
+            Tap(window, shortcut);
+            Assert.Equal(companion.Id, shell.Chat.ChatId);
+        }, setup: shell =>
+        {
+            shell.Projects.Add(new ProjectPickViewModel { Id = Guid.NewGuid(), Name = "Travel" });
+            shell.ChatList.Apply([new RemoteChatGroup { Label = "Pinned", Chats = [companion] }]);
+        });
+    }
+
+    [Fact]
     public Task ProjectPickerKeepsLargeCatalogsVirtualizedAndAvoidsTheBookHinge() =>
         RunUiAsync(884, async (shell, view, window) =>
         {

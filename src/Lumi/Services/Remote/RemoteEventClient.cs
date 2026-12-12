@@ -44,6 +44,7 @@ internal sealed class RemoteEventClient : IDisposable
     private readonly SemaphoreSlim _signal = new(0);
     private RemoteChatPageFrames? _pendingChatPage;
     private Dictionary<Guid, ulong>? _deliveredChatRows;
+    private Guid? _deliveredCompanionId;
     private bool _replaceChatPage;
     private string? _catalogVersion;
     private string? _launchpadVersion;
@@ -629,12 +630,15 @@ internal sealed class RemoteEventClient : IDisposable
         {
             _replaceChatPage = false;
             _deliveredChatRows = new Dictionary<Guid, ulong>(frames.RowHashes);
+            _deliveredCompanionId = frames.CompanionId;
             return frames.WithReplaceFirstPage();
         }
 
-        if (_deliveredChatRows is null)
+        // Turning My Lumi off hides its shortcut, but does not delete its chat or its draft.
+        if (_deliveredChatRows is null || _deliveredCompanionId != frames.CompanionId)
         {
             _deliveredChatRows = new Dictionary<Guid, ulong>(frames.RowHashes);
+            _deliveredCompanionId = frames.CompanionId;
             return frames.Full;
         }
 
@@ -719,7 +723,8 @@ internal readonly record struct ChatListActivity(
 internal sealed record RemoteChatPageFrames(
     RemoteChatPage Page,
     IReadOnlyDictionary<Guid, ulong> RowHashes,
-    byte[] Full)
+    byte[] Full,
+    Guid? CompanionId)
 {
     public byte[] WithReplaceFirstPage()
     {

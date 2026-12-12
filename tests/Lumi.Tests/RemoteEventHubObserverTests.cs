@@ -16,6 +16,75 @@ namespace Lumi.Tests;
 public sealed class RemoteEventHubObserverTests
 {
     [Fact]
+    public async Task TurningMyLumiOffPublishesItsAbsenceWithoutDeletingItOrChangingProjectPaging()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var companion = new Chat { Title = "Mika", IsCompanion = true };
+            var project = new Project { Name = "Travel" };
+            var trip = new Chat { Title = "Travel plans", ProjectId = project.Id };
+            var data = new AppData { Chats = [companion, trip], Projects = [project] };
+            data.Settings.MyLumi.Enabled = true;
+            data.Settings.MyLumi.ChatId = companion.Id;
+            var store = new DataStore(data);
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = trip;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var client = hub.AddClient(stream, "companion-fixture", subscription: new RemoteEventSubscription
+            {
+                IsForeground = true, ScopedPayloads = true, ChatRowPatches = true
+            });
+            using var cancellation = new CancellationTokenSource();
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                // Prime the existing all-chats feed, just as a phone opening the drawer in a project does.
+                await hub.UpdateSubscriptionAsync(client.DeviceId, new RemoteEventSubscription
+                {
+                    Generation = 1, IsForeground = true, ScopedPayloads = true, ChatRowPatches = true,
+                    IncludeChatList = true, LoadUnfilteredChatList = true
+                });
+                WriteBarrierAndWait(hub, stream);
+                var page = ReadPage(stream.Text);
+                Assert.Contains(page.Groups.SelectMany(group => group.Chats), chat => chat.Id == companion.Id);
+                var baseline = stream.Text.Length;
+
+                var projectPage = RemoteProjector.BuildChatPage(store, main, 0, 1, null, project.Id);
+                Assert.Equal(1, projectPage.TotalCount);
+                Assert.False(projectPage.HasMore);
+                Assert.Equal(trip.Id, Assert.Single(projectPage.Groups.SelectMany(group => group.Chats)).Id);
+
+                await main.MyLumi.TurnOffCommand.ExecuteAsync(null);
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var hidden = ReadPage(stream.Text[baseline..]);
+                Assert.False(hidden.IsPatch);
+                Assert.Empty(hidden.RemovedChatIds);
+                Assert.Equal(trip.Id, Assert.Single(hidden.Groups.SelectMany(group => group.Chats)).Id);
+                Assert.Contains(companion, store.Data.Chats);
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+        }, CancellationToken.None);
+
+        static RemoteChatPage ReadPage(string wire)
+        {
+            var frame = Assert.Single(wire.Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+                .Where(eventFrame => eventFrame.StartsWith($"event: {RemoteProtocol.Events.Chats}\n", StringComparison.Ordinal)));
+            return JsonSerializer.Deserialize(
+                frame.Split('\n').Single(line => line.StartsWith("data: ", StringComparison.Ordinal))[6..],
+                RemoteJsonContext.Default.RemoteChatPage)!;
+        }
+    }
+
+    [Fact]
     public async Task QueueChangesReachThePhoneWithoutTouchingTheTranscript()
     {
         using var session = HeadlessTestSession.Start();

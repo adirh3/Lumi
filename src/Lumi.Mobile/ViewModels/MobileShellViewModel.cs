@@ -352,7 +352,7 @@ public sealed partial class MobileShellViewModel :
         Theme = Enum.TryParse<ThemePreference>(_settings.Theme, ignoreCase: true, out var theme) ? theme : ThemePreference.System;
         LoadAppearance();
 
-        ChatList = new ChatListViewModel(this);
+        ChatList = new ChatListViewModel(this, showCompanionShortcut: true);
         SearchChatList = new ChatListViewModel(this);
         Chat = new MobileChatViewModel(this, _post);
         Library = new LibraryViewModel(this);
@@ -623,6 +623,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(CanStartSubChatFromActionChat))]
     [NotifyPropertyChangedFor(nameof(CanPromoteActionChat))]
     [NotifyPropertyChangedFor(nameof(CanPinActionChat))]
+    [NotifyPropertyChangedFor(nameof(ShowsRenameActionChat))]
     [NotifyCanExecuteChangedFor(nameof(PinActionChatCommand))]
     [NotifyCanExecuteChangedFor(nameof(SetActionChatReadStateCommand))]
     [NotifyCanExecuteChangedFor(nameof(DeleteActionChatCommand))]
@@ -682,6 +683,10 @@ public sealed partial class MobileShellViewModel :
     public bool ShowChatActionList => !IsRenamingChat && !IsConfirmingChatDelete;
 
     public bool CanManageActionChat => ActionChat is not null && !IsChatActionBusy;
+
+    public bool ShowsRenameActionChat => ActionChat is { IsCompanion: false };
+
+    private bool CanRenameActionChat => ShowsRenameActionChat && !IsChatActionBusy;
 
     private bool CanSaveChatName => CanManageActionChat && IsRenamingChat
         && !string.IsNullOrWhiteSpace(ChatNameDraft);
@@ -782,9 +787,12 @@ public sealed partial class MobileShellViewModel :
             ShowHome();
     }
 
-    [RelayCommand(CanExecute = nameof(CanManageActionChat))]
+    [RelayCommand(CanExecute = nameof(CanRenameActionChat))]
     private void RenameActionChat()
     {
+        if (!CanRenameActionChat)
+            return;
+
         IsDrawerOpen = false;
         ChatActionError = null;
         ChatNameDraft = ActionChatTitle;
@@ -2845,7 +2853,8 @@ public sealed partial class MobileShellViewModel :
         CompactStatus = true,
         ChatRowPatches = true,
         ScopedPayloads = Client.SupportsScopedPayloads,
-        LoadUnfilteredChatList = LoadsUnfilteredListFromStream,
+        // Even in a project, opening the drawer primes My Lumi from the all-chats feed.
+        LoadUnfilteredChatList = Client.SupportsScopedPayloads && IsDrawerVisible,
         IncludeLaunchpad = Page == MobilePage.Chat && !Chat.HasChat && !IsDrawerOverlay,
         IsChatCovered = IsTranscriptCovered,
         TranscriptInterest = !Client.SupportsScopedPayloads
@@ -3229,7 +3238,10 @@ public sealed partial class MobileShellViewModel :
                 if (string.IsNullOrWhiteSpace(ChatList.SearchText) && ChatList.ProjectFilterId is null)
                     ChatList.Apply(chats);
                 else
+                {
+                    ChatList.ApplyCompanionPage(chats);
                     _ = ChatList.RefreshFromServerAsync();
+                }
             }
             if (Page == MobilePage.Search && chatsChanged)
                 _ = SearchChatList.RefreshFromServerAsync();

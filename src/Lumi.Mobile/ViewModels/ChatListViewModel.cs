@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Localization;
 using Lumi.Remote.Protocol;
+using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -12,7 +14,9 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     private string _title = "";
-    [ObservableProperty] private string? _preview;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompanionPreview))]
+    private string? _preview;
     [ObservableProperty] private Guid? _projectId;
     [ObservableProperty] private string? _projectName;
     [ObservableProperty] private Guid? _agentId;
@@ -26,11 +30,14 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
     [NotifyPropertyChangedFor(nameof(StateDotPulses))]
     [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
+    [NotifyPropertyChangedFor(nameof(CompanionPresence))]
+    [NotifyPropertyChangedFor(nameof(CompanionPreview))]
     private bool _isRunning;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
+    [NotifyPropertyChangedFor(nameof(CompanionPresence))]
     private bool _isSessionActive;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
@@ -46,6 +53,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
     [NotifyPropertyChangedFor(nameof(StateDotPulses))]
     [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
+    [NotifyPropertyChangedFor(nameof(CompanionPreview))]
     private bool _isAwaitingInput;
     /// <summary>The latest reply ends with a form or a pick the user hasn't answered.</summary>
     [ObservableProperty]
@@ -53,12 +61,18 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
     private bool _replyAwaitsInput;
     [ObservableProperty] private bool _isSelected;
-    [ObservableProperty] private int _messageCount;
-    [ObservableProperty] private DateTimeOffset _updatedAt;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompanionTime))]
+    private int _messageCount;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompanionTime))]
+    private DateTimeOffset _updatedAt;
     [ObservableProperty] private string? _lastModelUsed;
-    /// <summary>The row is My Lumi: its face leads it, and it stays first.</summary>
+    /// <summary>The conversation belongs to My Lumi, not a project.</summary>
     [ObservableProperty] private bool _isCompanion;
-    [ObservableProperty] private CompanionFace? _companionFace;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CompanionPreview))]
+    private CompanionFace? _companionFace;
     /// <summary>The chat this one is a sub-chat of, as the PC nests it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSubChat))]
@@ -95,6 +109,28 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     public bool HasAgent => !string.IsNullOrWhiteSpace(AgentName);
 
     public bool HasBackgroundActivity => IsSessionActive && !IsRunning;
+
+    public StrataAvatarPresence CompanionPresence =>
+        IsRunning || IsSessionActive ? StrataAvatarPresence.Busy : StrataAvatarPresence.Online;
+
+    public string CompanionPreview => IsRunning && !IsAwaitingInput ? Strings.Get("CompanionWorking")
+        : !string.IsNullOrWhiteSpace(Preview) ? Preview
+        : Strings.Get("MessageNamed", CompanionFace?.Name ?? Title);
+
+    public string? CompanionTime
+    {
+        get
+        {
+            if (MessageCount == 0)
+                return null;
+
+            var local = UpdatedAt.ToLocalTime();
+            var today = DateTime.Today;
+            return local.Date == today ? local.ToString("t", CultureInfo.CurrentCulture)
+                : local.Date == today.AddDays(-1) ? Strings.Get("CompanionYesterday")
+                : local.ToString("MMM d", CultureInfo.CurrentCulture);
+        }
+    }
 
     public bool IsSubChat => ParentChatId is not null;
 
@@ -159,7 +195,9 @@ public sealed partial class ChatListItemViewModel : ObservableObject
         UpdatedAt = chat.UpdatedAt;
         LastModelUsed = chat.LastModelUsed;
         IsCompanion = chat.IsCompanion;
-        CompanionFace = chat.IsCompanion ? CompanionFace.From(chat.Companion) : null;
+        CompanionFace = chat.IsCompanion
+            ? CompanionFace.From(chat.Companion ?? new RemoteCompanionProfile { Name = chat.Title })
+            : null;
         ParentChatId = chat.ParentChatId;
         ParentChatTitle = chat.ParentChatTitle;
         SubChatCount = chat.SubChatCount;
@@ -201,6 +239,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     internal const int ChatPageSize = 120;
 
     private readonly IRemoteChatPageSink? _pageSink;
+    private readonly bool _showCompanionShortcut;
+    private RemoteChat? _companionSummary;
     private readonly Dictionary<Guid, ChatListItemViewModel> _realizedChats = [];
     // Pushes applied while a first-page read is in flight. The read was served earlier, so they
     // are replayed over it; a pushed row is never resent until it changes again.
@@ -251,11 +291,15 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     partial void OnProjectFilterIdChanged(Guid? value) => QueueServerReload(debounce: false);
 
-    public ChatListViewModel(IRemoteCommandSink sink)
+    public ChatListViewModel(IRemoteCommandSink sink, bool showCompanionShortcut = false)
     {
         _pageSink = sink as IRemoteChatPageSink;
+        _showCompanionShortcut = showCompanionShortcut;
         Rows = new ChatListRows(Groups);
     }
+
+    [ObservableProperty]
+    private ChatListItemViewModel? _companionChat;
 
     public ObservableCollection<ChatGroupViewModel> Groups { get; } = [];
 
@@ -320,6 +364,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         var hadChats = TotalChats > 0;
         var previousIds = _source.SelectMany(group => group.Chats).Select(chat => chat.Id).ToHashSet();
         _source = groups.ToList();
+        if (_showCompanionShortcut)
+            SetCompanion(_source.SelectMany(group => group.Chats).FirstOrDefault(chat => chat.IsCompanion));
         var currentIds = _source.SelectMany(group => group.Chats).Select(chat => chat.Id).ToHashSet();
         var totalChats = _source.Sum(group => group.Chats.Count);
 
@@ -341,6 +387,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public void Apply(RemoteChatPage page, bool reset = true)
     {
+        ApplyCompanionPage(page);
         LoadErrorText = null;
         _serverPaged = true;
         _pinnedGroupLabel = page.PinnedGroupLabel;
@@ -424,7 +471,41 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         if (replace && ProjectFilterId is null && string.IsNullOrWhiteSpace(SearchText))
             Apply(page);
         else
+        {
+            ApplyCompanionPage(page);
             MergeLive(page);
+        }
+    }
+
+    // The shortcut follows the all-chats feed, not the project page or its paging cursor.
+    internal void ApplyCompanionPage(RemoteChatPage page)
+    {
+        if (!_showCompanionShortcut || page.Offset != 0 || page.ProjectId is not null || page.Query is not null)
+            return;
+
+        var companion = page.Groups.SelectMany(group => group.Chats).FirstOrDefault(chat => chat.IsCompanion);
+        if (companion is not null || !page.IsPatch ||
+            _companionSummary is { } previous && page.RemovedChatIds.Contains(previous.Id))
+        {
+            SetCompanion(companion);
+        }
+    }
+
+    private void SetCompanion(RemoteChat? summary)
+    {
+        _companionSummary = summary;
+        if (summary is null)
+        {
+            CompanionChat = null;
+        }
+        else if (CompanionChat is { } row && row.Id == summary.Id)
+        {
+            row.Update(summary);
+        }
+        else
+        {
+            CompanionChat = new ChatListItemViewModel(summary) { IsSelected = summary.Id == SelectedChatId };
+        }
     }
 
     /// <summary>
@@ -443,6 +524,10 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         var query = SearchText.Trim();
         var filtered = query.Length > 0 || ProjectFilterId is not null;
         var rowLeft = false;
+
+        if (_showCompanionShortcut && !page.IsPatch && CompanionChat is null &&
+            _source.SelectMany(group => group.Chats).FirstOrDefault(chat => chat.IsCompanion) is { } hidden)
+            TakeLoadedChat(hidden.Id);
 
         if (page.RemovedChatIds.Count > 0)
         {
@@ -466,6 +551,9 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         {
             foreach (var incoming in incomingGroup.Chats)
             {
+                if (incoming.IsCompanion && ProjectFilterId is not null)
+                    continue;
+
                 var current = groupOf.GetValueOrDefault(incoming.Id);
                 var index = current?.Chats.FindIndex(chat => chat.Id == incoming.Id) ?? -1;
                 if (current is null || index < 0)
@@ -536,26 +624,27 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public void SetUnread(Guid chatId, bool hasUnreadMessages)
     {
-        foreach (var chat in _source.SelectMany(group => group.Chats).Where(chat => chat.Id == chatId))
+        if (FindLoadedChat(chatId) is { } chat)
             chat.HasUnreadMessages = hasUnreadMessages;
-        if (_realizedChats.TryGetValue(chatId, out var realized))
+        if (FindChat(chatId) is { } realized)
             realized.HasUnreadMessages = hasUnreadMessages;
         RefreshFoldedParentOf(chatId);
     }
 
     /// <summary>The visible row for a chat, if this list currently shows it.</summary>
     public ChatListItemViewModel? FindChat(Guid chatId) =>
-        _realizedChats.TryGetValue(chatId, out var realized) ? realized : null;
+        CompanionChat is { } companion && companion.Id == chatId ? companion : _realizedChats.GetValueOrDefault(chatId);
 
     /// <summary>The loaded summary for a chat, whether or not its row is realized.</summary>
     public RemoteChat? FindLoadedChat(Guid chatId) =>
-        _source.SelectMany(group => group.Chats).FirstOrDefault(chat => chat.Id == chatId);
+        _companionSummary is { } companion && companion.Id == chatId ? companion
+            : _source.SelectMany(group => group.Chats).FirstOrDefault(chat => chat.Id == chatId);
 
     public void SetRunning(Guid chatId, bool isRunning)
     {
-        foreach (var chat in _source.SelectMany(group => group.Chats).Where(chat => chat.Id == chatId))
+        if (FindLoadedChat(chatId) is { } chat)
             chat.IsRunning = isRunning;
-        if (_realizedChats.TryGetValue(chatId, out var realized))
+        if (FindChat(chatId) is { } realized)
             realized.IsRunning = isRunning;
         RefreshFoldedParentOf(chatId);
     }
@@ -563,9 +652,9 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     /// <summary>A pin made from the open chat, held until the PC's list arrives with it.</summary>
     public void SetPinned(Guid chatId, bool isPinned)
     {
-        foreach (var chat in _source.SelectMany(group => group.Chats).Where(chat => chat.Id == chatId))
+        if (FindLoadedChat(chatId) is { } chat)
             chat.IsPinned = isPinned;
-        if (_realizedChats.TryGetValue(chatId, out var realized))
+        if (FindChat(chatId) is { } realized)
             realized.IsPinned = isPinned;
     }
 
@@ -584,21 +673,21 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public void SetSessionActive(Guid chatId, bool isSessionActive)
     {
-        foreach (var chat in _source.SelectMany(group => group.Chats).Where(chat => chat.Id == chatId))
+        if (FindLoadedChat(chatId) is { } chat)
             chat.IsSessionActive = isSessionActive;
-        if (_realizedChats.TryGetValue(chatId, out var realized))
+        if (FindChat(chatId) is { } realized)
             realized.IsSessionActive = isSessionActive;
     }
 
     /// <summary>What the chat waits on the user for, as the PC's list and status say.</summary>
     public void SetAwaitingUser(Guid chatId, bool isAwaitingInput, bool replyAwaitsInput)
     {
-        foreach (var chat in _source.SelectMany(group => group.Chats).Where(chat => chat.Id == chatId))
+        if (FindLoadedChat(chatId) is { } chat)
         {
             chat.IsAwaitingInput = isAwaitingInput;
             chat.ReplyAwaitsInput = replyAwaitsInput;
         }
-        if (_realizedChats.TryGetValue(chatId, out var realized))
+        if (FindChat(chatId) is { } realized)
         {
             realized.IsAwaitingInput = isAwaitingInput;
             realized.ReplyAwaitsInput = replyAwaitsInput;
@@ -608,7 +697,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public void PromoteChat(RemoteChat incoming, bool isNewChat = false)
     {
-        var existing = TakeLoadedChat(incoming.Id);
+        var existing = TakeLoadedChat(incoming.Id) ??
+            (_companionSummary?.Id == incoming.Id ? _companionSummary : null);
         var promoted = new RemoteChat
         {
             Id = incoming.Id,
@@ -636,6 +726,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             ParentChatTitle = incoming.ParentChatTitle ?? existing?.ParentChatTitle,
             SubChatCount = existing?.SubChatCount ?? incoming.SubChatCount
         };
+        if (_showCompanionShortcut && promoted.IsCompanion)
+        {
+            SetCompanion(promoted);
+            if (ProjectFilterId is not null)
+                return;
+        }
         // A sub-chat at work brings its family up, as the PC lists it: right under its parent, in the parent's group
         // (Pinned for a pinned parent), and a new one counts in its parent at once.
         var parent = promoted.ParentChatId is { } parentId ? TakeLoadedChat(parentId) : null;
@@ -718,10 +814,10 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedChatIdChanged(Guid oldValue, Guid newValue)
     {
-        if (_realizedChats.TryGetValue(oldValue, out var oldChat))
+        if (FindChat(oldValue) is { } oldChat)
             oldChat.IsSelected = false;
 
-        if (_realizedChats.TryGetValue(newValue, out var newChat))
+        if (FindChat(newValue) is { } newChat)
             newChat.IsSelected = true;
 
         // An opened sub-chat shows under its parent, as on the PC, so a folded family unfolds.
@@ -758,6 +854,13 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
             foreach (var chat in group.Chats)
             {
+                if (_showCompanionShortcut && chat.IsCompanion)
+                {
+                    if (_serverPaged)
+                        matchingChatCount--;
+                    continue;
+                }
+
                 if (!MatchesFilter(chat, query))
                     continue;
 
@@ -811,14 +914,9 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             {
                 var sourceChat = chats[j];
                 if (_realizedChats.TryGetValue(sourceChat.Id, out var chat))
-                {
                     chat.Update(sourceChat);
-                }
                 else
-                {
-                    chat = new ChatListItemViewModel(sourceChat);
-                    _realizedChats.Add(sourceChat.Id, chat);
-                }
+                    _realizedChats.Add(sourceChat.Id, chat = new ChatListItemViewModel(sourceChat));
 
                 chat.IsSelected = sourceChat.Id == SelectedChatId;
                 LayOutFamily(chat, sourceChat, subChats);
@@ -839,7 +937,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         while (Groups.Count > projected.Count)
             Groups.RemoveAt(Groups.Count - 1);
 
-        _matchingChatCount = matchingChatCount;
+        _matchingChatCount = Math.Max(0, matchingChatCount);
         _visibleChatCount = visibleChatCount;
         OnPropertyChanged(nameof(MatchingChatCount));
         OnPropertyChanged(nameof(VisibleChatCount));

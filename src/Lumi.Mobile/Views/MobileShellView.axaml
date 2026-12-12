@@ -783,6 +783,7 @@
           </Button>
 
           <Button x:Name="SheetRenameButton" Classes="sheet-item"
+                  IsVisible="{Binding ShowsRenameActionChat}"
                   Command="{Binding RenameActionChatCommand}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
               <PathIcon Classes="sheet-leading"

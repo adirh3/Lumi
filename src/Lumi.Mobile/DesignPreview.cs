@@ -113,9 +113,12 @@ public static class DesignPreview
             HasUnreadMessages = unread, IsPinned = pinned, MessageCount = 12, LastModelUsed = "gpt-6.1-sol"
         };
         var open = Chat("Fix keyboard gap on resume", lumi, "Fixed — clears cached insets", TimeSpan.FromMinutes(24));
+        var companion = Chat("Mika", null, "I found a new anime for your list ✨", TimeSpan.FromMinutes(8), unread: true);
+        companion.IsCompanion = true;
+        companion.Companion = new() { Name = "Mika", Glyph = "🪐", ColorId = "violet" };
         shell.ChatList.Apply(
         [
-            new RemoteChatGroup { Label = "Pinned", Chats = [Chat("Daily plan", null, "3 meetings, gym at 19:00", TimeSpan.FromHours(9), pinned: true)] },
+            new RemoteChatGroup { Label = "Pinned", Chats = [companion, Chat("Daily plan", null, "3 meetings, gym at 19:00", TimeSpan.FromHours(9), pinned: true)] },
             new RemoteChatGroup
             {
                 Label = "Today",

@@ -1209,6 +1209,10 @@ you've seen).
 
 ### Mobile conversations
 
+When My Lumi is on, its avatar, name, and latest message sit just below the project picker,
+above chat history. It stays there whichever project you choose. Tap it to open your
+conversation.
+
 In the mobile app or web app, **Settings → Send with Enter** lets Enter send a message on
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
 choice is independent of the desktop's send-key setting.

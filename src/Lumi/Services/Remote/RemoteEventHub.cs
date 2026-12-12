@@ -304,10 +304,13 @@ internal sealed class RemoteEventHub : IDisposable
     internal static RemoteChatPageFrames BuildChatPageFrames(RemoteChatPage page, RemoteEventFrame fullFrame)
     {
         var rows = new Dictionary<Guid, ulong>();
+        Guid? companionId = null;
         foreach (var group in page.Groups)
         {
             foreach (var chat in group.Chats)
             {
+                if (chat.IsCompanion)
+                    companionId = chat.Id;
                 var hash = new RemoteContentHash();
                 hash.Add(group.Label);
                 hash.Add(JsonSerializer.SerializeToUtf8Bytes(
@@ -317,7 +320,7 @@ internal sealed class RemoteEventHub : IDisposable
             }
         }
 
-        return new RemoteChatPageFrames(page, rows, Encoding.UTF8.GetBytes(fullFrame.ToWire()));
+        return new RemoteChatPageFrames(page, rows, Encoding.UTF8.GetBytes(fullFrame.ToWire()), companionId);
     }
 
     /// <summary>A running row without the fields every agent step moves. Copies every other field.</summary>
@@ -335,6 +338,8 @@ internal sealed class RemoteEventHub : IDisposable
         IsSessionActive = chat.IsSessionActive,
         HasUnreadMessages = chat.HasUnreadMessages,
         LastModelUsed = chat.LastModelUsed,
+        IsCompanion = chat.IsCompanion,
+        Companion = chat.Companion,
         ParentChatId = chat.ParentChatId,
         ParentChatTitle = chat.ParentChatTitle,
         SubChatCount = chat.SubChatCount
@@ -412,6 +417,8 @@ internal sealed class RemoteEventHub : IDisposable
         _main.PropertyChanged += OnMainPropertyChanged;
         _main.SettingsVM.PropertyChanged += OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged += OnChatGroupsChanged;
+        _main.MyLumi.PropertyChanged += OnMyLumiChanged;
+        _main.MyLumi.Profile.PropertyChanged += OnMyLumiProfileChanged;
         _main.ChatDeleted += OnChatDeleted;
         _main.ChatActivityOrReadStateChanged += OnChatActivityOrReadStateChanged;
         _main.ChatEvents.SuggestionsSettled += OnSuggestionsSettled;
@@ -433,6 +440,8 @@ internal sealed class RemoteEventHub : IDisposable
         _main.PropertyChanged -= OnMainPropertyChanged;
         _main.SettingsVM.PropertyChanged -= OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged -= OnChatGroupsChanged;
+        _main.MyLumi.PropertyChanged -= OnMyLumiChanged;
+        _main.MyLumi.Profile.PropertyChanged -= OnMyLumiProfileChanged;
         _main.ChatDeleted -= OnChatDeleted;
         _main.ChatActivityOrReadStateChanged -= OnChatActivityOrReadStateChanged;
         _main.ChatEvents.SuggestionsSettled -= OnSuggestionsSettled;
@@ -586,6 +595,14 @@ internal sealed class RemoteEventHub : IDisposable
             or nameof(SettingsViewModel.SuggestFollowUps))
             _snapshotDirty = true;
     }
+
+    private void OnMyLumiChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MyLumiViewModel.IsEnabled))
+            MarkChatsDirty();
+    }
+
+    private void OnMyLumiProfileChanged(object? sender, PropertyChangedEventArgs e) => MarkChatsDirty();
 
     private void OnChatActivityOrReadStateChanged(Guid chatId)
     {
