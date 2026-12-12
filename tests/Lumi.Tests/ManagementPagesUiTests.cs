@@ -593,7 +593,21 @@ public sealed class ManagementPagesUiTests
                 vm.ProjectsVM.ProjectCards.Single().NewChatCommand.Execute(null);
 
                 Assert.Equal(0, vm.SelectedNavIndex);
+                Assert.Null(vm.SelectedProjectFilter);
+                Assert.Equal(project.Id, vm.ChatVM.GetLaunchpadDraftSetup()?.ProjectId);
+
+                vm.SelectProjectFilterCommand.Execute(project);
+                var worktree = Path.Combine(skillsDirectory, "chosen-worktree");
+                vm.ChatVM.IsWorktreeMode = true;
+                vm.ChatVM.WorktreePath = worktree;
+                vm.ChatVM.PromptText = "Unsent draft";
+                vm.SelectedNavIndex = 2;
+                vm.ProjectsVM.ProjectCards.Single().NewChatCommand.Execute(null);
+
                 Assert.Equal(project.Id, vm.SelectedProjectFilter);
+                Assert.Equal("Unsent draft", vm.ChatVM.PromptText);
+                Assert.True(vm.ChatVM.IsWorktreeMode);
+                Assert.Equal(worktree, vm.ChatVM.WorktreePath);
             }, CancellationToken.None);
         }
         finally

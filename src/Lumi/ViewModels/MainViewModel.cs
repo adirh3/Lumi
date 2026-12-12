@@ -1204,13 +1204,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RefreshFeatureManagementUi(preserveJobsEditor: true);
     }
 
+    private bool IsOutsideProjectFilter(Guid? projectId) =>
+        SelectedProjectFilter is { } filter && filter != projectId;
+
     private void OnComposerProjectFilterRequested(Guid? projectId)
     {
-        if (projectId == SelectedProjectFilter)
+        if (!IsOutsideProjectFilter(projectId))
+        {
+            if (SelectedProjectFilter is null && ChatVM.CurrentChat is not null)
+                RefreshLoadedChatList();
             return;
-
-        if (SelectedProjectFilter is null && (ChatVM.CurrentChat is not { } chat || !ChatHasContent(chat)))
-            return;
+        }
 
         if (!projectId.HasValue)
         {
@@ -1738,11 +1742,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AgentsVM.OpenById(agentId);
     }
 
-    /// <summary>"New chat" on a project: the chat list narrows to the project and the draft joins it.</summary>
+    /// <summary>"New chat" on a project: the draft joins it without narrowing All projects.</summary>
     private void StartChatInProject(Project project)
     {
-        SelectProjectFilter(project);
         NewChat();
+        SetStarterProject(project.Id);
+    }
+
+    private void SetStarterProject(Guid projectId)
+    {
+        if (IsOutsideProjectFilter(projectId))
+            SelectedProjectFilter = projectId;
+        else if (ChatVM.GetCurrentProject()?.Id != projectId)
+            SetDraftChatProjectContext(projectId);
     }
 
     private void RefreshFeatureManagementUi(bool refreshJobs = true, bool preserveJobsEditor = false)
@@ -3321,9 +3333,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void StartFirstChat(string prompt, Guid? projectId)
     {
         OpenNewChat(restoreDraftProject: false);
-        // With the new chat still empty, choosing the project only moves it there.
         if (projectId is { } id && _dataStore.Data.Projects.Any(project => project.Id == id))
-            SelectedProjectFilter = id;
+            SetStarterProject(id);
         if (ChatVM.SelectSuggestionCommand.CanExecute(prompt))
             ChatVM.SelectSuggestionCommand.Execute(prompt);
     }

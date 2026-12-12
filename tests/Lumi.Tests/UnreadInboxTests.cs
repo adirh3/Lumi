@@ -490,8 +490,10 @@ public sealed class UnreadInboxTests
         Assert.Equal("", MainViewModel.BuildUnreadSummary(0, 0));
     }
 
-    [Fact]
-    public async Task OpeningAnUnreadChatFromAnotherProjectMovesTheFilterToThatChat()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningAnUnreadChatMovesOnlyAnActiveProjectFilter(bool startFiltered)
     {
         await RunAsync(async () =>
         {
@@ -501,15 +503,15 @@ public sealed class UnreadInboxTests
             var homeChat = new Chat { Title = "Home reply", ProjectId = home.Id, HasUnreadMessages = true };
             using var vm = CreateViewModel([work, home], workChat, homeChat);
 
-            vm.SelectProjectFilterCommand.Execute(work);
-            Assert.Equal(work.Id, vm.SelectedProjectFilter);
+            if (startFiltered)
+                vm.SelectProjectFilterCommand.Execute(work);
 
             var entry = vm.UnreadChats.Single(candidate => candidate.Chat.Id == homeChat.Id);
             await vm.OpenUnreadChatCommand.ExecuteAsync(entry);
 
             // The chat is opened AND revealed — switching the filter must not auto-open some other
             // chat from the destination project instead.
-            Assert.Equal(home.Id, vm.SelectedProjectFilter);
+            Assert.Equal(startFiltered ? home.Id : null, vm.SelectedProjectFilter);
             Assert.Equal(homeChat.Id, vm.ChatVM.CurrentChat?.Id);
             Assert.False(homeChat.HasUnreadMessages);
             Assert.False(vm.IsUnreadPanelOpen);
@@ -522,6 +524,7 @@ public sealed class UnreadInboxTests
         await RunAsync(async () =>
         {
             var home = new Project { Name = "Home" };
+            var work = new Project { Name = "Work" };
             // Newer than the unread chat, so the project filter's "open most recent" path picks this.
             var recent = new Chat
             {
@@ -541,9 +544,10 @@ public sealed class UnreadInboxTests
             // The displayed chat must hold LOADED messages, not just a persisted MessageCount:
             // OnSelectedProjectFilterChanged treats an empty in-memory Messages list as a draft and
             // returns early, which would skip the auto-open branch this guard exists to suppress.
-            var elsewhere = new Chat { Title = "Elsewhere", MessageCount = 1 };
+            var elsewhere = new Chat { Title = "Elsewhere", ProjectId = work.Id, MessageCount = 1 };
             elsewhere.Messages.Add(new ChatMessage { Role = "user", Content = "hello" });
-            using var vm = CreateViewModel([home], recent, stale, elsewhere);
+            using var vm = CreateViewModel([home, work], recent, stale, elsewhere);
+            vm.SelectProjectFilterCommand.Execute(work);
 
             Assert.True(await vm.OpenChatByIdAsync(elsewhere.Id));
             Assert.NotEmpty(vm.ChatVM.CurrentChat!.Messages);

@@ -225,8 +225,10 @@ public sealed class MoveChatProjectSyncTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task ComposerProjectChoice_InAStartedChat_MovesTheChatThere()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ComposerProjectChoice_InAStartedChat_MovesTheChatThere(bool startFiltered)
     {
         using var session = HeadlessTestSession.Start();
 
@@ -243,17 +245,20 @@ public sealed class MoveChatProjectSyncTests
                 Messages = [new ChatMessage { Role = "user", Content = "Hello" }]
             };
             var viewModel = CreateViewModel([work, personal], chat);
+            if (startFiltered)
+                viewModel.SelectProjectFilterCommand.Execute(personal);
             viewModel.ChatVM.CurrentChat = chat;
 
             // Choosing another project on the composer ($ or the + menu) moves this chat there, and its next
-            // turn resumes the same session with that project's context. The sidebar follows; the chat stays open.
+            // turn resumes the same session with that project's context. The chat stays open.
             viewModel.ChatVM.SelectedProjectName = work.Name;
 
             Assert.Same(chat, viewModel.ChatVM.CurrentChat);
             Assert.Equal(work.Id, chat.ProjectId);
             Assert.Equal("Work", viewModel.ChatVM.ProjectBadgeText);
             Assert.Equal("session-started", chat.CopilotSessionId);
-            Assert.Equal(work.Id, viewModel.SelectedProjectFilter);
+            Assert.Equal(startFiltered ? work.Id : null, viewModel.SelectedProjectFilter);
+            Assert.Equal(startFiltered ? null : work.Name, chat.ProjectBadgeText);
 
             // While a send is reserved for the chat it stays where it is, and so does the sidebar.
             var reservation = viewModel.ChatVM.TryReserveExternalSend(chat.Id);
@@ -263,7 +268,7 @@ public sealed class MoveChatProjectSyncTests
             Assert.Same(chat, viewModel.ChatVM.CurrentChat);
             Assert.Equal(work.Id, chat.ProjectId);
             Assert.Equal("Work", viewModel.ChatVM.SelectedProjectName);
-            Assert.Equal(work.Id, viewModel.SelectedProjectFilter);
+            Assert.Equal(startFiltered ? work.Id : null, viewModel.SelectedProjectFilter);
             reservation.Dispose();
 
             // The chip's × takes the chat out of projects, again without leaving it.
@@ -272,6 +277,7 @@ public sealed class MoveChatProjectSyncTests
             Assert.Same(chat, viewModel.ChatVM.CurrentChat);
             Assert.Null(chat.ProjectId);
             Assert.Null(viewModel.SelectedProjectFilter);
+            Assert.Null(chat.ProjectBadgeText);
 
             viewModel.Dispose();
         }, CancellationToken.None);

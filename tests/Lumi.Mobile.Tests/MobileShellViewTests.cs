@@ -1333,14 +1333,17 @@ public sealed class MobileShellViewTests
         });
     }
 
-    [Fact]
-    public async Task OpeningAProjectChat_DoesNotChangeTheProjectFilter()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningAProjectChat_DoesNotChangeTheProjectFilter(bool openViaLink)
     {
         await Run((shell, window) =>
         {
             Pair(shell);
             Layout(window, shell, 412, 892);
             var chatId = Guid.NewGuid();
+            var projectId = Guid.NewGuid();
             shell.ChatList.Apply(
             [
                 new RemoteChatGroup
@@ -1352,6 +1355,7 @@ public sealed class MobileShellViewTests
                         {
                             Id = chatId,
                             Title = "Apollo chat",
+                            ProjectId = projectId,
                             ProjectName = "Apollo",
                             LastModelUsed = "claude-opus-5"
                         }
@@ -1359,16 +1363,21 @@ public sealed class MobileShellViewTests
                 }
             ]);
 
-            shell.ChatList.OpenChatCommand.Execute(
-                shell.ChatList.Groups.SelectMany(group => group.Chats).Single());
+            if (openViaLink)
+                new MobileChatLinkHandler(shell).Open(new LumiChatLink(chatId).ToString(), new StrataMarkdown());
+            else
+                shell.ChatList.OpenChatCommand.Execute(
+                    shell.ChatList.Groups.SelectMany(group => group.Chats).Single());
             shell.Chat.ApplyStatus(new RemoteChatStatus
             {
                 ChatId = chatId,
+                ProjectId = projectId,
                 ProjectName = "Apollo",
                 Model = "claude-opus-5"
             });
 
-            Assert.Null(shell.ActiveProject);
+            Assert.Equal(chatId, shell.Chat.ChatId);
+            Assert.Null(shell.ActiveProjectId);
             Assert.Null(shell.ChatList.ProjectFilterId);
             Assert.Equal("claude-opus-5", shell.Chat.Model);
         });

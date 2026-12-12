@@ -1502,7 +1502,7 @@ public partial class ChatViewModel
         }
 
         // A started chat moves to the project, as Move to Project does: its next turn resumes the same
-        // session with the project's instructions and folder. The sidebar follows it there, unless a send
+        // session with the project's instructions and folder. A filtered sidebar follows it, unless a send
         // reserved for the chat kept it where it was.
         SetProjectId(project.Id);
         if (CurrentChat is null || CurrentChat.ProjectId == project.Id)
