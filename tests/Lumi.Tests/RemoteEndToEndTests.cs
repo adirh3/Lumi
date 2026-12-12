@@ -2281,7 +2281,7 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
-    public async Task PhoneCanDownloadOnlyTheImageAtTheStoredUserAttachmentIndex()
+    public async Task PhoneCanDownloadFilesAtStoredUserAttachmentIndices()
     {
         var imagePath = Path.Combine(Path.GetTempPath(), $"lumi-user-image-{Guid.NewGuid():N}.png");
         var otherPath = Path.ChangeExtension(imagePath, ".txt");
@@ -2291,7 +2291,8 @@ public sealed class RemoteEndToEndTests
         File.WriteAllBytes(imagePath, bytes);
         File.WriteAllText(otherPath, "not an image");
         File.WriteAllText(invalidImage, "not an image despite the extension");
-        string? download = null;
+        string? imageDownload = null;
+        string? textDownload = null;
         try
         {
             await RunAsync(async rig =>
@@ -2305,16 +2306,18 @@ public sealed class RemoteEndToEndTests
                     await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None));
                 var attachments = Assert.Single(transcript.Turns.SelectMany(turn => turn.Items),
                     item => item.Kind == RemoteProtocol.ItemKinds.User).Attachments!;
-                Assert.Null(attachments[0].MessageId);
-                Assert.Equal(user.Id, attachments[1].MessageId);
-                Assert.Equal(1, attachments[1].AttachmentIndex);
+                Assert.Equal((user.Id, 0), (attachments[0].MessageId, attachments[0].AttachmentIndex));
+                Assert.Equal((user.Id, 1), (attachments[1].MessageId, attachments[1].AttachmentIndex));
 
-                download = await rig.Client.DownloadProducedFileAsync(
-                    chat.Id, user.Id, Path.GetFileName(imagePath), CancellationToken.None, attachmentIndex: 1);
-                Assert.NotNull(download);
-                Assert.Equal(bytes, await File.ReadAllBytesAsync(download));
-                Assert.Null(await rig.Client.DownloadProducedFileAsync(
-                    chat.Id, user.Id, "unavailable.png", CancellationToken.None, attachmentIndex: 0));
+                textDownload = await rig.Client.DownloadProducedFileAsync(
+                    chat.Id, user.Id, attachments[0].FileName, CancellationToken.None, attachmentIndex: 0);
+                Assert.NotNull(textDownload);
+                Assert.Equal("not an image", await File.ReadAllTextAsync(textDownload));
+
+                imageDownload = await rig.Client.DownloadProducedFileAsync(
+                    chat.Id, user.Id, attachments[1].FileName, CancellationToken.None, attachmentIndex: 1);
+                Assert.NotNull(imageDownload);
+                Assert.Equal(bytes, await File.ReadAllBytesAsync(imageDownload));
                 Assert.Null(await rig.Client.DownloadProducedFileAsync(
                     chat.Id, user.Id, "unavailable.png", CancellationToken.None, attachmentIndex: 2));
                 Assert.Null(await rig.Client.DownloadProducedFileAsync(
@@ -2332,13 +2335,78 @@ public sealed class RemoteEndToEndTests
         }
         finally
         {
-            if (download is not null)
-                File.Delete(download);
+            if (imageDownload is not null)
+                File.Delete(imageDownload);
+            if (textDownload is not null)
+                File.Delete(textDownload);
             File.Delete(imagePath);
             File.Delete(otherPath);
             File.Delete(invalidImage);
         }
     }
+
+    [Fact]
+    public Task PhoneCanReopenAnUploadButNotAnUnrelatedPathInMessageText() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        var chat = Assert.Single(rig.DataStore.Data.Chats);
+        var originalName = new string('\u9805', 80) + ".txt";
+        var uploaded = await rig.Client.UploadAsync(
+            originalName, Encoding.UTF8.GetBytes("Packing list"), CancellationToken.None);
+        Assert.True(uploaded.Ok, uploaded.Error);
+        Assert.NotNull(uploaded.Path);
+        var unrelated = Path.Combine(TestProfile.Root, $"{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(unrelated, "Not attached");
+        string? download = null;
+        try
+        {
+            var user = Assert.Single(chat.Messages);
+            user.Content = RemoteUserMessageContent.BuildPrompt("My itinerary",
+            [
+                new RemoteAttachment { FileName = "Not attached.txt", Path = unrelated },
+                new RemoteAttachment { FileName = uploaded.FileName!, Path = uploaded.Path },
+                new RemoteAttachment { FileName = "Photo.png", Path = uploaded.Path }
+            ]);
+
+            var transcript = Assert.IsType<RemoteTranscript>(
+                await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None));
+            var item = Assert.Single(transcript.Turns.SelectMany(turn => turn.Items),
+                item => item.Kind == RemoteProtocol.ItemKinds.User);
+            Assert.Equal("My itinerary", item.Text);
+            Assert.Collection(item.Attachments!,
+                untrusted => Assert.Null(untrusted.MessageId),
+                file =>
+                {
+                    Assert.Equal(originalName, file.FileName);
+                    Assert.Equal(user.Id, file.MessageId);
+                    Assert.Equal(1, file.AttachmentIndex);
+                },
+                image => Assert.Equal("Photo.png", image.FileName));
+
+            Assert.Null(await rig.Client.DownloadProducedFileAsync(
+                chat.Id, user.Id, "Not attached.txt", CancellationToken.None, attachmentIndex: 0));
+            Assert.Null(await rig.Client.DownloadProducedFileAsync(
+                chat.Id, user.Id, "Photo.png", CancellationToken.None, attachmentIndex: 2));
+            var preview = await rig.Shell.DownloadPreviewFileAsync(chat.Id, item.Attachments![1], CancellationToken.None);
+            download = preview.Path;
+            Assert.True(download is not null, preview.Error);
+            Assert.Equal(".txt", Path.GetExtension(download));
+            Assert.InRange(Encoding.UTF8.GetByteCount(Path.GetFileName(download)), 1, 255);
+            Assert.Equal("Packing list", await File.ReadAllTextAsync(download));
+        }
+        finally
+        {
+            if (download is not null)
+                File.Delete(download);
+            File.Delete(unrelated);
+            File.Delete(uploaded.Path);
+        }
+    }, data => data.Chats.Add(new Chat
+    {
+        Title = "Mobile upload",
+        MessageCount = 1,
+        Messages = [new ChatMessage { Role = "user", Author = "Lumi Mobile" }]
+    }));
 
     [Fact]
     public async Task ViewedInlineImageDownloadsThroughTheAuthenticatedEndpointWithoutAnnouncement()

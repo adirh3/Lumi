@@ -23,6 +23,7 @@ public static class DesignPreview
         {
             var files = item switch
             {
+                UserTurnItemViewModel user => user.Attachments,
                 AssistantItemViewModel answer => answer.Files,
                 FileItemViewModel attachmentRow => attachmentRow.Files,
                 _ => null
@@ -365,7 +366,7 @@ public static class DesignPreview
                 SkillNames = ["Fold layout check"],
                 McpNames = ["Avalonia MCP", "DotSight", "avalonia-mcp", "memory", "lumi-mcp", "workiq"]
             },
-            Turns = TranscriptTurns(now, viewerImage)
+            Turns = TranscriptTurns(now, viewerImage, Guid.NewGuid())
         });
         // The preview has no PC to load each stretch of work's steps from, so it carries them.
         foreach (var activity in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<ActivitySummaryItemViewModel>())
@@ -373,7 +374,7 @@ public static class DesignPreview
         shell.ChatList.SelectedChatId = open.Id;
         shell.Chat.ProjectValue = lumi.Id.ToString();
         shell.Chat.ProjectName = lumi.Name;
-        // The files Lumi made in this chat open in the preview from local fixtures, as a PC would send them.
+        // Files in this chat open in the preview from local fixtures, as a PC would send them.
         shell.DesignPreviewFiles = DesignPreviewFiles.DownloadAsync;
         shell.Chat.PlanContent = "## Fix the keyboard gap\n\n- [x] Reproduce on the Fold cover screen\n- [x] Clear cached insets on deactivate\n- [x] Read fresh IME insets on resume\n- [ ] Verify on the unfolded screen";
         shell.Chat.PlanContent += "\n\n## Touch viewers\n\nOpen either visual full screen to try pinch-to-zoom, panning and Back.\n\n"
@@ -410,7 +411,7 @@ public static class DesignPreview
     /// files Lumi made, an answered question, an answer of native blocks, a table wider than a phone, and work
     /// still under way.
     /// </summary>
-    private static List<RemoteTranscriptTurn> TranscriptTurns(DateTimeOffset now, string viewerImage) =>
+    private static List<RemoteTranscriptTurn> TranscriptTurns(DateTimeOffset now, string viewerImage, Guid attachmentMessageId) =>
     [
         new()
         {
@@ -421,9 +422,13 @@ public static class DesignPreview
             [
                 new()
                 {
-                    Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-26),
+                    Id = attachmentMessageId.ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-26),
                     Text = "The composer jumps to the top when I come back from the file picker with the keyboard open. Fix it and run the mobile tests.",
-                    Attachments = [new() { FileName = "fold-resume-before.png", Extension = ".png" }]
+                    Attachments =
+                    [
+                        new() { FileName = "fold-resume-before.png", Extension = ".png", MessageId = attachmentMessageId, AttachmentIndex = 0 },
+                        new() { FileName = "fold-resume-notes.md", Extension = ".md", MessageId = attachmentMessageId, AttachmentIndex = 1 }
+                    ]
                 },
                 new()
                 {

@@ -1678,9 +1678,10 @@ a wider one scrolls sideways as a whole, with a soft shadow at each edge where m
 swipe up or down always scrolls the conversation. Under each table, its tools copy it or open it
 full screen, where it scrolls both ways under its header row, in landscape too.
 
-Tapping a file Lumi made opens it in a preview pane of its own, as the desktop's Workspace
-previews it. Images fit the pane and zoom with a pinch or a double-tap; Markdown reads as
-formatted text; in the web app and native Android app, HTML renders as an interactive page in a
+On your phone, tap an attachment in a sent message or a file Lumi shared to open it in the
+chat's preview pane. The PC must still have the file; Lumi clears phone uploads after seven
+days. Images fit the pane and zoom with a pinch or a double-tap; Markdown reads as formatted
+text; in the web app and native Android app, HTML renders as an interactive page in a
 sandbox isolated from Lumi and its pairing credentials; code is highlighted (very long files as
 plain text); text wraps;
 CSV and TSV files are read by the desktop's own rules and become a table whose header stays in place while numbers

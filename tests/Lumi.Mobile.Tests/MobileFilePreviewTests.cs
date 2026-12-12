@@ -605,6 +605,45 @@ public sealed class MobileFilePreviewTests
 
 #if DEBUG
     [Fact]
+    public Task TappingAFileOnASentUserMessageOpensItsPreview() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            using var files = new TempFiles();
+            var attachment = Attachment("itinerary.txt");
+            attachment.AttachmentIndex = 0;
+            shell.DesignPreviewFiles = (messageId, name, _) =>
+            {
+                Assert.Equal(attachment.MessageId, messageId);
+                return Task.FromResult<string?>(files.Write(name, Encoding.UTF8.GetBytes("Packing list")));
+            };
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "sent",
+                    Items = [new RemoteTranscriptItem
+                    {
+                        Id = attachment.MessageId!.Value.ToString("N"),
+                        Kind = RemoteProtocol.ItemKinds.User,
+                        Text = "Attached the itinerary.",
+                        Attachments = [attachment]
+                    }]
+                }]
+            });
+            await SettleAsync(window);
+
+            var chip = view.GetVisualDescendants().OfType<StrataFileAttachment>()
+                .Single(file => file.FileName == "itinerary.txt");
+            var center = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), window)!.Value;
+            var tap = window.TouchBegin(center);
+            window.TouchEnd(tap, center);
+
+            await SettleAsync(window, () => shell.Chat.FilePreview is { FileName: "itinerary.txt", ShowText: true });
+            Assert.Equal("Packing list", shell.Chat.FilePreview!.Text);
+        });
+
+    [Fact]
     public Task TappingAnAttachmentAndSwipingItsPreviewUsesTheSameMessageGallery() =>
         RunShellAsync(412, 892, async (shell, view, window, logs) =>
         {

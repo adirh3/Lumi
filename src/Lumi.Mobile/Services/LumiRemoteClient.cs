@@ -908,7 +908,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Downloads an announced file or an image attached to the user message at the given index.
+    /// Downloads an announced file or a file attached to the user message at the given index.
     /// A host with a download store keeps it there unless
     /// <paramref name="preferLocalFile"/> asks for a file in this app's temporary folder, which a preview
     /// reads from.
@@ -964,7 +964,14 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             var folder = Path.Combine(Path.GetTempPath(), "LumiMobile", "downloads");
             Directory.CreateDirectory(folder);
             var safeName = SafeDownloadFileName(fileName);
-            var target = Path.Combine(folder, $"{Guid.NewGuid():N}-{safeName}");
+            var suffix = $"-{safeName}";
+            if (preferLocalFile)
+            {
+                // The preview keeps the display name separately; the cache name must fit Android's byte limit.
+                var extension = Path.GetExtension(safeName);
+                suffix = extension.Length <= 16 ? extension : "";
+            }
+            var target = Path.Combine(folder, $"{Guid.NewGuid():N}{suffix}");
 
             await using var source = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
             if (_downloadStore is not null && !preferLocalFile)

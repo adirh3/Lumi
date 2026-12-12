@@ -2710,8 +2710,7 @@ internal static class RemoteProjector
     private static RemoteTranscriptItem BuildUserItem(ChatMessage message)
     {
         var content = RemoteUserMessageContent.Parse(message.Content, message.Author);
-        var attachments = (BuildAttachments(message) ?? [])
-            .Concat(content.Attachments.Where(file => !message.Attachments.Contains(file.Path))).ToList();
+        var attachments = BuildAttachments(message, content.Attachments);
         // A message sent with comments alone shows them, rather than an empty bubble.
         var text = string.IsNullOrWhiteSpace(content.Text) && message.Comments is { Count: > 0 } comments
             ? MessageCommentFormatter.DescribeForDisplay(comments)
@@ -2736,7 +2735,7 @@ internal static class RemoteProjector
                 : message.SteerDelivery.ToString(),
             CanSendNow = message.SteerDelivery == MessageSteerState.Steering
                          || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
-            Attachments = attachments.Count == 0 ? null : attachments,
+            Attachments = attachments,
             RunOptions = FormatRunOptionsOrNull(message.RunOptions)
         };
     }
@@ -3428,27 +3427,28 @@ internal static class RemoteProjector
         return bounded;
     }
 
-    private static List<RemoteAttachment>? BuildAttachments(ChatMessage message)
+    private static List<RemoteAttachment>? BuildAttachments(ChatMessage message, IReadOnlyList<RemoteAttachment> mobileFiles)
     {
-        var paths = message.Attachments;
-        if (paths.Count == 0)
+        var entries = RemoteAttachmentFiles.Enumerate(message, mobileFiles).ToList();
+        if (entries.Count == 0)
             return null;
 
-        var hasOmitted = paths.Count > RemoteProtocol.MobileAttachmentCountLimit;
+        var hasOmitted = entries.Count > RemoteProtocol.MobileAttachmentCountLimit;
         var retainedCount = hasOmitted
             ? RemoteProtocol.MobileAttachmentCountLimit - 1
-            : paths.Count;
+            : entries.Count;
         var bounded = new List<RemoteAttachment>(
             retainedCount + (hasOmitted ? 1 : 0));
 
         for (var index = 0; index < retainedCount; index++)
         {
-            var path = paths[index] ?? "";
-            var canPreview = RemoteMarkdownImageFiles.TryResolveLocalPath(path, out _);
+            var entry = entries[index];
+            var path = entry.Path;
+            var canPreview = entry.TryResolve(out _);
             bounded.Add(new RemoteAttachment
             {
                 Path = BoundRequired(path, RemoteProtocol.MobilePathLimit),
-                FileName = SafeFileName(path),
+                FileName = entry.DisplayName ?? SafeFileName(path),
                 Extension = SafeExtension(path),
                 MessageId = canPreview ? message.Id : null,
                 AttachmentIndex = canPreview ? index : null
@@ -3456,7 +3456,7 @@ internal static class RemoteProjector
         }
 
         if (hasOmitted)
-            bounded.Add(OmittedAttachment(paths.Count - retainedCount));
+            bounded.Add(OmittedAttachment(entries.Count - retainedCount));
 
         return bounded;
     }

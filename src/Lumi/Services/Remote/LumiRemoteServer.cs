@@ -111,7 +111,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         string WorkingDirectory,
         IReadOnlySet<string> RunningBackgroundToolCallIds);
 
-    private sealed record FileMessageCapture(Chat? Chat, string? Path);
+    private sealed record FileMessageCapture(Chat? Chat, RemoteAttachmentFiles.Entry? File);
     private sealed record MarkdownImageCapture(
         Chat? Chat,
         string? Content,
@@ -1415,7 +1415,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     .Select(item => item.Message)
                     .FirstOrDefault(message => message.Id == messageId)
                 : chat.Messages.FirstOrDefault(message => message.Id == messageId);
-            return new FileMessageCapture(chat, ResolveFilePath(message, attachmentIndex));
+            return new FileMessageCapture(chat, ResolveFileEntry(message, attachmentIndex));
         });
 
         if (capture.Chat is null)
@@ -1424,15 +1424,17 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
-        var path = capture.Path;
-        if (path is null
+        var entry = capture.File;
+        if (entry is null
             && await _dataStore.FindStoredMessageAsync(chatId, messageId, cancellationToken).ConfigureAwait(false)
                 is { Message: var stored })
         {
-            path = ResolveFilePath(stored, attachmentIndex);
+            entry = ResolveFileEntry(stored, attachmentIndex);
         }
 
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        var path = entry?.Path;
+        var isMobileUpload = entry is { IsMobileUpload: true };
+        if (string.IsNullOrWhiteSpace(path) || (!isMobileUpload && !File.Exists(path)))
         {
             await WriteErrorAsync(context, 404, Loc.Remote_ProducedFileUnavailable, cancellationToken)
                 .ConfigureAwait(false);
@@ -1440,7 +1442,17 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
 
         var file = new FileInfo(path);
-        var maxBytes = attachmentIndex.HasValue ? RemoteProtocol.MaxMarkdownImageBytes : RemoteProtocol.MaxDownloadBytes;
+        if (isMobileUpload && (!RemoteAttachmentFiles.IsRegularUpload(file) || !file.Exists))
+        {
+            await WriteErrorAsync(context, 404, Loc.Remote_ProducedFileUnavailable, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var isImageAttachment = attachmentIndex.HasValue
+            && (RemoteMarkdownImageFiles.HasImageExtension(path)
+                || entry?.DisplayName is { } displayName && RemoteMarkdownImageFiles.HasImageExtension(displayName));
+        var maxBytes = isImageAttachment ? RemoteProtocol.MaxMarkdownImageBytes : RemoteProtocol.MaxDownloadBytes;
         if (file.Length > maxBytes)
         {
             await WriteErrorAsync(context, 413, Loc.Remote_ProducedFileTooLarge, cancellationToken)
@@ -1461,7 +1473,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
-        if (attachmentIndex.HasValue)
+        if (isImageAttachment)
         {
             using var codec = SkiaSharp.SKCodec.Create(new SkiaSharp.SKManagedStream(stream, disposeManagedStream: false));
             if (codec?.EncodedFormat is not (SkiaSharp.SKEncodedImageFormat.Png or SkiaSharp.SKEncodedImageFormat.Jpeg
@@ -1477,17 +1489,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         await context.WriteFileAsync(stream, stream.Length, file.Name, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string? ResolveFilePath(ChatMessage? message, int? attachmentIndex)
+    private static RemoteAttachmentFiles.Entry? ResolveFileEntry(ChatMessage? message, int? attachmentIndex)
     {
         if (attachmentIndex is not { } index)
             return message is not null && string.Equals(message.ToolName, "announce_file", StringComparison.OrdinalIgnoreCase)
-                ? RemoteProjector.ExtractJsonField(message.Content, "filePath")
+                && RemoteProjector.ExtractJsonField(message.Content, "filePath") is { } announced
+                ? new RemoteAttachmentFiles.Entry(announced)
                 : null;
 
-        return message is { Role: "user" } && index < message.Attachments.Count
-            && RemoteMarkdownImageFiles.TryResolveLocalPath(message.Attachments[index], out var path)
-                ? path
-                : null;
+        if (message is not { Role: "user" })
+            return null;
+
+        var (_, mobileFiles) = RemoteUserMessageContent.Parse(message.Content, message.Author);
+        var entry = RemoteAttachmentFiles.Enumerate(message, mobileFiles).Skip(index).FirstOrDefault();
+        return entry.Path is not null && entry.TryResolve(out var path) ? entry with { Path = path } : null;
     }
 
     private async Task HandlePromptCompletionAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -3411,7 +3426,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
     }
 
-    private static string GetMobileUploadRoot() =>
+    internal static string GetMobileUploadRoot() =>
         DataStore.UsesIsolatedProfile
         ? Path.Combine(DataStore.AppDirectory, "mobile-uploads")
         : Path.Combine(

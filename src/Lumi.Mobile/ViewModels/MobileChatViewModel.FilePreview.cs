@@ -10,7 +10,7 @@ namespace Lumi.Mobile.ViewModels;
 public sealed partial class MobileChatViewModel
 {
     /// <summary>
-    /// The file Lumi made that is open in the preview pane: beside the chat when there is room, over it
+    /// The file that is open in the preview pane: beside the chat when there is room, over it
     /// otherwise. It belongs to this chat and closes with it.
     /// </summary>
     [ObservableProperty]

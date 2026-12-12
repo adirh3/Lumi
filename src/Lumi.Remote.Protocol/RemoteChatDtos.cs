@@ -328,7 +328,7 @@ public sealed class RemoteAttachment
     public string? Extension { get; set; }
     /// <summary>The stored source message for a downloadable file; otherwise null.</summary>
     public Guid? MessageId { get; set; }
-    /// <summary>Position of an image in a user message's attachments. Null for announced files.</summary>
+    /// <summary>Position of a file in a user message's attachments. Null for announced files.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AttachmentIndex { get; set; }
 }
