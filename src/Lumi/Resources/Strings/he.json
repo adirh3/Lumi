@@ -3747,6 +3747,7 @@
   "Remote_AnswerNoLongerInChat": "התשובה הזאת כבר אינה בשיחה.",
   "Remote_AnswerSubmitted": "התשובה נשלחה.",
   "Remote_ArgumentInvalid": "הערך של {0} אינו תקין.",
+  "Remote_DefaultModelChanged": "מודל ברירת המחדל השתנה במחשב שלך. יש לבחור שוב את רמת החשיבה.",
   "Remote_ArgumentRequired": "נדרש ערך עבור {0}.",
   "Remote_ArgumentTooLong": "הערך של {0} ארוך מדי.",
   "Remote_AttachmentFallbackName": "קובץ מצורף",

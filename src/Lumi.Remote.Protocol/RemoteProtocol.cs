@@ -357,6 +357,7 @@ public static class RemoteProtocol
         /// (<see cref="Actions.InstallVoice"/>).
         /// </summary>
         public const string VoiceInputV1 = "voice-input-v1";
+        public const string ChatDefaultsV1 = "chat-defaults-v1";
 
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
@@ -380,8 +381,17 @@ public static class RemoteProtocol
             ChatReferencesV1,
             CompanionChatV1,
             SubChatsV1,
-            VoiceInputV1
+            VoiceInputV1,
+            ChatDefaultsV1
         ];
+    }
+
+    public static class ChatDefaults
+    {
+        public const string Model = "model";
+        public const string Quality = "quality";
+        public const string ResponseDetail = "responseDetail";
+        public const string SuggestFollowUps = "suggestFollowUps";
     }
 
     /// <summary>
@@ -568,6 +578,7 @@ public static class RemoteProtocol
         /// desktop's app-wide favorites, listed first in every picker on the PC and the phone.
         /// </summary>
         public const string PinModel = "pin_model";
+        public const string SetChatDefault = "set_chat_default";
 
         /// <summary>
         /// Sends a test notification to the requesting phone at once, whether or not the user is at the

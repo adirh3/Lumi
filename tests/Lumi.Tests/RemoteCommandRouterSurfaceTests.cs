@@ -16,6 +16,94 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class RemoteCommandRouterSurfaceTests
 {
+    [Fact]
+    public Task PhoneChatDefaultsUseDesktopSettingsWithoutChangingAnExistingChat() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        settings.PreferredModel = "gpt-6-luna";
+        var chat = new Chat { LastModelUsed = "gpt-6-luna", Messages = [new() { Role = "user", Content = "Existing" }] };
+        var retired = new Chat { LastModelUsed = "retired-historical-model" };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat, retired] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var models = CopilotModelCatalog.BuildModels(CopilotModelCatalogTests.NativeCatalog());
+        var ids = models.Select(model => model.Id).ToArray();
+        main.ChatVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateAvailableModels([.. ids]);
+        main.ChatVM.ApplyAvailableModels(ids, settings.PreferredModel);
+        await main.OpenChatByIdAsync(retired.Id);
+        var router = new RemoteCommandRouter(store, main);
+        Task<RemoteCommandResult> Set(string field, string value, string? model = null) =>
+            router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.SetChatDefault)
+                .With("setting", field).With("value", value).With("model", model), CancellationToken.None);
+
+        Assert.Contains("retired-historical-model", main.ChatVM.AvailableModels);
+        var snapshot = RemoteProjector.BuildSnapshot(store, main, [.. main.ChatVM.AvailableModels],
+            includeChatList: false, includeLibrary: false, scoped: true);
+        Assert.DoesNotContain("retired-historical-model", snapshot.Settings.DefaultModelChoices);
+        Assert.False((await Set("model", "retired-historical-model")).Ok);
+        Assert.False((await Set("responseDetail", "99")).Ok);
+        Assert.False((await Set("suggestFollowUps", "not-a-bool")).Ok);
+        Assert.Equal("gpt-6-luna", settings.PreferredModel);
+        Assert.Equal(ResponseDetailLevel.Balanced, settings.ResponseDetail);
+        Assert.True(settings.SuggestFollowUps);
+
+        var subChat = Assert.IsType<Chat>(await main.AddSubChatAsync(chat));
+        Assert.Empty(subChat.Messages);
+        await main.OpenChatByIdAsync(subChat.Id);
+        Assert.True((await Set("model", "auto:balance")).Ok);
+        Assert.False((await Set("quality", "Max", "gpt-6-luna")).Ok);
+        Assert.False((await Set("quality", "Unsupported", "auto:balance")).Ok);
+        Assert.True((await Set("quality", "Max", "auto:balance")).Ok);
+        Assert.True((await Set("responseDetail", "Concise")).Ok);
+        Assert.True((await Set("suggestFollowUps", "false")).Ok);
+
+        var projected = RemoteProjector.BuildSettings(store, ids, main.ChatVM, includeNewChat: false);
+        Assert.Equal("auto:hydrafusion-max", projected.PreferredModel);
+        Assert.Equal("Concise", projected.ResponseDetail);
+        Assert.False(projected.SuggestFollowUps);
+        Assert.Same(subChat, main.ChatVM.CurrentChat);
+        Assert.Equal("gpt-6-luna", main.ChatVM.SelectedModel);
+        Assert.Equal("gpt-6-luna", subChat.LastModelUsed);
+
+        var created = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.CreateChat)
+            .With("open", "false"), CancellationToken.None);
+        Assert.True(created.Ok, created.Error);
+        Assert.Equal("auto:hydrafusion-max", store.Data.Chats.Single(item => item.Id == created.ChatId).LastModelUsed);
+    });
+
+    [Fact]
+    public Task PhoneCanSetTheDefaultEffortToTheAccountModelsOwnDefault() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        settings.PreferredModel = "gpt-6-luna";
+        settings.ReasoningEffort = "high";
+        var store = new DataStore(new AppData { Settings = settings });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        const string model = "byok:effort-fixture";
+        List<ModelInfo> models =
+        [
+            new() { Id = model, SupportedReasoningEfforts = ["low", "high"], DefaultReasoningEffort = "low" }
+        ];
+        main.ChatVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateAvailableModels([model]);
+        main.SettingsVM.PreferredModel = model;
+        Assert.Equal("Low", main.SettingsVM.SelectedQuality);
+        Assert.Equal("high", settings.ReasoningEffort);
+
+        var result = await new RemoteCommandRouter(store, main).ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SetChatDefault)
+                .With("setting", "quality").With("model", model).With("value", "Low"), CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal("low", settings.ReasoningEffort);
+        var projected = RemoteProjector.BuildSettings(store, [model], main.ChatVM, includeNewChat: false);
+        Assert.Equal("Low", Assert.Single(projected.ModelDefaults).Quality);
+    });
+
     [Theory]
     [InlineData(null)]
     [InlineData("not-a-guid")]

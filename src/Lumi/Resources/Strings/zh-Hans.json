@@ -3692,6 +3692,7 @@
   "Remote_AnswerNoLongerInChat": "该回答已不在此聊天中。",
   "Remote_AnswerSubmitted": "回答已提交。",
   "Remote_ArgumentInvalid": "{0} 无效。",
+  "Remote_DefaultModelChanged": "电脑上的默认模型已更改。请重新选择推理强度。",
   "Remote_ArgumentRequired": "必须填写 {0}。",
   "Remote_ArgumentTooLong": "{0} 过长。",
   "Remote_AttachmentFallbackName": "附件",

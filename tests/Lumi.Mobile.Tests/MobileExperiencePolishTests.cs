@@ -1151,7 +1151,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(23, sheets.Length);
+            Assert.Equal(24, sheets.Length);
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
@@ -1161,6 +1161,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadSetupSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadNeedsYouSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "CompanionCardSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "ChatDefaultSheet");
             foreach (var sheet in sheets)
             {
                 shell.Page = sheet.GetVisualAncestors().OfType<LibraryView>().Any() ? MobilePage.Library

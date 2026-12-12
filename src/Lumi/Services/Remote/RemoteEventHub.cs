@@ -410,6 +410,7 @@ internal sealed class RemoteEventHub : IDisposable
             return;
 
         _main.PropertyChanged += OnMainPropertyChanged;
+        _main.SettingsVM.PropertyChanged += OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged += OnChatGroupsChanged;
         _main.ChatDeleted += OnChatDeleted;
         _main.ChatActivityOrReadStateChanged += OnChatActivityOrReadStateChanged;
@@ -430,6 +431,7 @@ internal sealed class RemoteEventHub : IDisposable
     private void Detach()
     {
         _main.PropertyChanged -= OnMainPropertyChanged;
+        _main.SettingsVM.PropertyChanged -= OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged -= OnChatGroupsChanged;
         _main.ChatDeleted -= OnChatDeleted;
         _main.ChatActivityOrReadStateChanged -= OnChatActivityOrReadStateChanged;
@@ -575,6 +577,15 @@ internal sealed class RemoteEventHub : IDisposable
     }
 
     private void OnChatGroupsChanged(object? sender, NotifyCollectionChangedEventArgs e) => MarkChatsDirty();
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SettingsViewModel.PreferredModel)
+            or nameof(SettingsViewModel.ReasoningEffort)
+            or nameof(SettingsViewModel.ResponseDetail)
+            or nameof(SettingsViewModel.SuggestFollowUps))
+            _snapshotDirty = true;
+    }
 
     private void OnChatActivityOrReadStateChanged(Guid chatId)
     {

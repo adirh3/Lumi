@@ -524,6 +524,26 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         return Task.CompletedTask;
     });
 
+    [Theory]
+    [InlineData("effort")]
+    [InlineData("context")]
+    public void ADefaultModelChangeKeepsTheModelOfAnExplicitBlankDraftChoice(string choice)
+    {
+        var chat = OpenSheet(new PinSink(), Catalog());
+        if (choice == "effort")
+            chat.PickQualityCommand.Execute("high");
+        else
+            chat.PickContextTierCommand.Execute("Long");
+
+        var changed = Catalog();
+        changed.PreferredModel = "claude-sonnet-5";
+        chat.ApplyCatalogs(changed);
+
+        Assert.Equal("gpt-6.1-sol", chat.Model);
+        Assert.Equal(choice == "effort" ? "high" : "Long",
+            choice == "effort" ? chat.Quality : chat.ContextWindowTier);
+    }
+
     [Fact]
     public Task LargeCatalogVirtualizesAcrossProvidersAndItsLastModelRemainsTouchReachable() =>
         RunUiAsync(async (shell, window) =>

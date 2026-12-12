@@ -3746,6 +3746,7 @@
   "Remote_AnswerNoLongerInChat": "That answer is no longer in this chat.",
   "Remote_AnswerSubmitted": "Answer submitted.",
   "Remote_ArgumentInvalid": "{0} is invalid.",
+  "Remote_DefaultModelChanged": "The default model changed on your computer. Choose its effort again.",
   "Remote_ArgumentRequired": "{0} is required.",
   "Remote_ArgumentTooLong": "{0} is too long.",
   "Remote_AttachmentFallbackName": "attachment",

@@ -890,4 +890,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>A digitação por voz parou. Seu rascunho está seguro.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>A digitação por voz parou: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>Dispensar</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>Padrões de conversa</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>Modelo de IA padrão</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Esforço do modelo</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Essas preferências também valem no seu computador.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Novas conversas</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>Respostas</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Tamanho das respostas</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>Sugestões para continuar</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>Reconecte-se ao computador para fazer alterações.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>Salvando no computador…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>Não foi possível salvar a configuração. Tente novamente.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>Breve</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Detalhada</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Indisponível</value></data>
 </root>

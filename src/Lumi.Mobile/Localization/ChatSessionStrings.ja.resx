@@ -2218,4 +2218,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>音声入力が停止しました。下書きは安全です。</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>音声入力が停止しました: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>閉じる</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>チャットの既定設定</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>既定のAIモデル</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>モデルの処理レベル</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>この設定はパソコンにも適用されます。</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>新しいチャット</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>返信</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>返信の長さ</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>フォローアップの提案</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>変更するにはパソコンに再接続してください。</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>パソコンに保存中…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>設定を保存できませんでした。もう一度お試しください。</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>簡潔</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>詳細</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>利用できません</value></data>
 </root>

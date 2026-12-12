@@ -890,4 +890,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>La dictée vocale s’est arrêtée. Votre brouillon est en sécurité.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>La dictée vocale s’est arrêtée : {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>Fermer</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>Préférences de conversation</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>Modèle d’IA par défaut</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Effort du modèle</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Ces préférences s’appliquent aussi sur ton ordinateur.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Nouvelles conversations</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>Réponses</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Longueur des réponses</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>Suggestions pour continuer</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>Reconnecte-toi à ton ordinateur pour apporter des modifications.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>Enregistrement sur ton ordinateur…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>Impossible d’enregistrer ce réglage. Réessaie.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>Concise</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Détaillée</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Indisponible</value></data>
 </root>

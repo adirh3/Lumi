@@ -698,8 +698,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public ObservableCollection<string> Suggestions { get; } = [];
 
+    private bool _showFollowUpSuggestions = true;
     public bool ShowFollowUpSuggestions =>
-        HasChat && Suggestions.Count > 0 && !IsWorking && !IsLoading && IsLatestWindow && !IsAwaitingInput
+        _showFollowUpSuggestions && HasChat && Suggestions.Count > 0 && !IsWorking && !IsLoading && IsLatestWindow && !IsAwaitingInput
         && PromptText.Length == 0 && !HasAttachments && !IsUploading
         && !HasPendingSend;
 
@@ -1190,8 +1191,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             ?? _modelRows.Values.FirstOrDefault(row => row.SelectionAliases.Contains(model, StringComparer.Ordinal));
 
     /// <summary>The models the picker lists, in its order: Copilot Fusion once for its tiers, as the PC lists them.</summary>
-    internal IReadOnlyList<string> PickerModels()
-        => OrderPinnedFirst(AvailableModels.Where(model => FindModelRow(model) is not { } row || row.Model == model).ToArray()).ToList();
+    internal IReadOnlyList<string> PickerModels(IReadOnlyList<string>? catalog = null)
+        => OrderPinnedFirst((catalog ?? AvailableModels).Where(model => FindModelRow(model) is not { } row || row.Model == model).ToArray()).ToList();
 
     /// <summary>A picker row's name, as the model sheet shows it.</summary>
     internal string PickerModelName(string model)
@@ -1941,6 +1942,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         // silently dropping it — that is what made the model and agent pickers dead on a new chat.
         if (ChatId == Guid.Empty)
         {
+            if (key is ("quality" or "contextWindowTier") && Model is { Length: > 0 } model)
+                _pendingConfiguration.SetScalar("model", model);
             _pendingConfiguration.SetScalar(key, value);
             OnPropertyChanged(nameof(HasUnsentWork));
             return;
@@ -2488,6 +2491,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _surfaceMappings.Clear();
         _pendingConfiguration.RemoveScalar("runOptions");
         _preferredModel = null;
+        _showFollowUpSuggestions = true;
         _modelDefaults.Clear();
         _modelEfforts.Clear();
         _modelContextTiers.Clear();
@@ -3220,6 +3224,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public void ApplyCatalogs(RemoteSettings settings)
     {
         _preferredModel = settings.PreferredModel;
+        var showSuggestions = settings.SuggestFollowUps != false;
+        if (_showFollowUpSuggestions != showSuggestions)
+        {
+            _showFollowUpSuggestions = showSuggestions;
+            OnPropertyChanged(nameof(ShowFollowUpSuggestions));
+        }
         _useByokOnly = settings.UseByokOnly;
         OnPropertyChanged(nameof(SupportsRunOptions));
         OnPropertyChanged(nameof(CanUseResearch));

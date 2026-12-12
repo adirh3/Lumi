@@ -890,4 +890,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>ההקלדה הקולית נעצרה. הטיוטה שלך שמורה.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>ההקלדה הקולית נעצרה: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>סגירה</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>ברירות מחדל לשיחות</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>מודל AI כברירת מחדל</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>רמת המאמץ של המודל</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>ההעדפות האלה משותפות גם למחשב שלך.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>שיחות חדשות</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>תשובות</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>אורך התשובות</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>הצעות להמשך השיחה</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>יש להתחבר מחדש למחשב כדי לבצע שינויים.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>שומר במחשב שלך…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>לא ניתן לשמור את ההגדרה. כדאי לנסות שוב.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>קצרות</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>מפורטות</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>לא זמין</value></data>
 </root>

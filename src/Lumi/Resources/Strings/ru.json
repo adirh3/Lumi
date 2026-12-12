@@ -3692,6 +3692,7 @@
   "Remote_AnswerNoLongerInChat": "Этот ответ больше не находится в этом чате.",
   "Remote_AnswerSubmitted": "Ответ отправлен.",
   "Remote_ArgumentInvalid": "{0} недействителен.",
+  "Remote_DefaultModelChanged": "Модель по умолчанию изменилась на компьютере. Выберите уровень рассуждения заново.",
   "Remote_ArgumentRequired": "{0} обязателен.",
   "Remote_ArgumentTooLong": "{0} слишком длинный.",
   "Remote_AttachmentFallbackName": "вложение",

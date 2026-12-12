@@ -3692,6 +3692,7 @@
   "Remote_AnswerNoLongerInChat": "이 채팅에 더 이상 해당 답변이 없어요.",
   "Remote_AnswerSubmitted": "답변을 제출했어요.",
   "Remote_ArgumentInvalid": "{0}이(가) 올바르지 않아요.",
+  "Remote_DefaultModelChanged": "컴퓨터에서 기본 모델이 변경되었어요. 추론 수준을 다시 선택하세요.",
   "Remote_ArgumentRequired": "{0}이(가) 필요해요.",
   "Remote_ArgumentTooLong": "{0}이(가) 너무 길어요.",
   "Remote_AttachmentFallbackName": "첨부 파일",

@@ -1400,9 +1400,18 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedQualityChanged(string? value)
     {
-        if (_suppressSelectedQualitySync)
-            return;
+        if (!_suppressSelectedQualitySync)
+            ApplySelectedQuality(value);
+    }
 
+    internal void SelectDefaultQuality(string quality)
+    {
+        SetSelectedQualityValue(quality);
+        ApplySelectedQuality(quality);
+    }
+
+    private void ApplySelectedQuality(string? value)
+    {
         if (CopilotModelCatalog.GetAutoTierQualityLevels(PreferredModel, _modelOptionMetadata.Keys) is not null)
         {
             if (CopilotModelCatalog.ResolveAutoTierQuality(PreferredModel, value, _modelOptionMetadata.Keys) is { } selection)

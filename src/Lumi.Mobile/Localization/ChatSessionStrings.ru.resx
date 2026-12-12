@@ -890,4 +890,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>Голосовой ввод остановлен. Ваш черновик в безопасности.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>Голосовой ввод остановлен: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>Закрыть</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>Настройки чатов по умолчанию</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>Модель ИИ по умолчанию</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Уровень усилий модели</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Эти настройки действуют и на компьютере.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Новые чаты</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>Ответы</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Длина ответа</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>Подсказки для продолжения</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>Подключитесь к компьютеру, чтобы изменить настройки.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>Сохранение на компьютере…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>Не удалось сохранить настройку. Попробуйте ещё раз.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>Кратко</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Подробно</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Недоступно</value></data>
 </root>

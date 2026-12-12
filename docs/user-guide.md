@@ -1427,6 +1427,12 @@ let it drift and breathe while Lumi works, which costs battery. **Restore defaul
 the look back; the language stays. **Connection** opens on the PC and whether it answers, **About**
 on Lumi itself and its version.
 
+Open **Settings → Chat defaults** on the phone or web app to choose a default AI model and
+its **Model effort** (when supported), set the preferred response length, or turn follow-up
+suggestions on or off. These settings are shared with the connected PC. The model and effort
+defaults apply to new chats; existing chats keep their model. You can still pick a different
+model for an individual chat in its composer.
+
 A conversation on the phone wears the desktop's transcript glass at touch size. Lumi's work
 shows as line-icon glass chips, with the desktop's icon for each tool, that say what it is doing
 and then how long it took, how many actions it ran and the lines it added and removed; a turn's

@@ -3692,6 +3692,7 @@
   "Remote_AnswerNoLongerInChat": "その回答はこのチャットにありません。",
   "Remote_AnswerSubmitted": "回答を送信しました。",
   "Remote_ArgumentInvalid": "{0} が無効です。",
+  "Remote_DefaultModelChanged": "パソコンで既定のモデルが変更されました。推論レベルを選び直してください。",
   "Remote_ArgumentRequired": "{0} は必須です。",
   "Remote_ArgumentTooLong": "{0} が長すぎます。",
   "Remote_AttachmentFallbackName": "添付ファイル",

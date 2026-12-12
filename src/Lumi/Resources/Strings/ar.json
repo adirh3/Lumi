@@ -3692,6 +3692,7 @@
   "Remote_AnswerNoLongerInChat": "لم تعد هذه الإجابة في المحادثة.",
   "Remote_AnswerSubmitted": "أُرسلت الإجابة.",
   "Remote_ArgumentInvalid": "{0} غير صالح.",
+  "Remote_DefaultModelChanged": "تغيّر النموذج الافتراضي على جهاز الكمبيوتر. اختر مستوى الاستدلال مجددًا.",
   "Remote_ArgumentRequired": "{0} مطلوب.",
   "Remote_ArgumentTooLong": "{0} طويل جدًا.",
   "Remote_AttachmentFallbackName": "مرفق",

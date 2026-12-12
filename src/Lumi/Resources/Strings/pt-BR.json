@@ -3692,6 +3692,7 @@
   "Remote_AnswerNoLongerInChat": "Essa resposta não está mais nesta conversa.",
   "Remote_AnswerSubmitted": "Resposta enviada.",
   "Remote_ArgumentInvalid": "{0} é inválido.",
+  "Remote_DefaultModelChanged": "O modelo padrão mudou no seu computador. Escolha novamente o nível de raciocínio.",
   "Remote_ArgumentRequired": "{0} é obrigatório.",
   "Remote_ArgumentTooLong": "{0} é longo demais.",
   "Remote_AttachmentFallbackName": "anexo",

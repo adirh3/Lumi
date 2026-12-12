@@ -890,4 +890,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>El dictado se detuvo. Tu borrador está a salvo.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>El dictado se detuvo: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>Descartar</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>Ajustes de chat</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>Modelo de IA predeterminado</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Esfuerzo del modelo</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Estas preferencias también se aplican en tu ordenador.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Chats nuevos</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>Respuestas</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Longitud de las respuestas</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>Sugerencias para continuar</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>Vuelve a conectar con tu ordenador para hacer cambios.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>Guardando en tu ordenador…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>No se pudo guardar el ajuste. Inténtalo de nuevo.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>Breve</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Detallada</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>No disponible</value></data>
 </root>

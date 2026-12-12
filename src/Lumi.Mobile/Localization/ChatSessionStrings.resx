@@ -890,4 +890,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>Voice typing stopped. Your draft is safe.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>Voice typing stopped: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>Chat defaults</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>Default AI model</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Model effort</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>These preferences are shared with your PC.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>New chats</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>Replies</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Response length</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>Follow-up suggestions</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>Reconnect to your PC to make changes.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>Saving to your PC…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>Couldn’t save this setting. Try again.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>Concise</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Detailed</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Not available</value></data>
 </root>

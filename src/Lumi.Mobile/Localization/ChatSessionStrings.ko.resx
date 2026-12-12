@@ -886,4 +886,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>음성 입력이 멈췄어요. 작성 중인 내용은 안전해요.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>음성 입력이 멈췄어요: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>닫기</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>채팅 기본 설정</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>기본 AI 모델</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>모델 처리 수준</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>이 설정은 컴퓨터에도 적용돼요.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>새 채팅</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>답변</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>답변 길이</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>후속 질문 제안</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>변경하려면 컴퓨터에 다시 연결하세요.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>컴퓨터에 저장 중…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>설정을 저장하지 못했어요. 다시 시도하세요.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>간결하게</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>자세히</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>사용할 수 없음</value></data>
 </root>

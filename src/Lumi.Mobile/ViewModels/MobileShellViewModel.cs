@@ -51,7 +51,8 @@ public enum SettingsSection
     Appearance,
     Connection,
     Notifications,
-    About
+    About,
+    ChatDefaults
 }
 
 public enum WebAppUpdateState
@@ -211,6 +212,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(ShowConnectionBanner))]
     [NotifyPropertyChangedFor(nameof(ConnectionBannerText))]
     [NotifyPropertyChangedFor(nameof(ConnectionStateLabel))]
+    [NotifyPropertyChangedFor(nameof(CanEditChatDefaults))]
     private bool _isConnected;
 
     /// <summary>
@@ -1058,6 +1060,7 @@ public sealed partial class MobileShellViewModel :
                 && !IsChatActionsOpen
                 && !IsRenamingChat
                 && !IsDisconnectConfirmationOpen
+                && !IsChatDefaultSheetOpen
                 && !IsWebAppUpdateConfirmationOpen));
 
     internal bool PrepareWebAppRestart()
@@ -1583,6 +1586,7 @@ public sealed partial class MobileShellViewModel :
         !IsProjectPickerOpen &&
         !IsLaunchpadSurfaceOpen &&
         !IsDisconnectConfirmationOpen &&
+        !IsChatDefaultSheetOpen &&
         (Page != MobilePage.Chat || (!Chat.HasOpenSheet && !Chat.HasSidePanelOpen && !Chat.IsFilePreviewOpen)) &&
         (Page != MobilePage.Library || !Library.HasOpenSurface);
 
@@ -1719,7 +1723,8 @@ public sealed partial class MobileShellViewModel :
     [RelayCommand]
     private void OpenSettingsSection(string? section)
     {
-        if (Enum.TryParse<SettingsSection>(section, ignoreCase: true, out var parsed))
+        if (Enum.TryParse<SettingsSection>(section, ignoreCase: true, out var parsed)
+            && (parsed != SettingsSection.ChatDefaults || HasChatDefaults))
             SettingsSection = parsed;
     }
 
@@ -1738,17 +1743,22 @@ public sealed partial class MobileShellViewModel :
 
     public bool IsNotificationsSectionVisible => VisibleSettingsSection == SettingsSection.Notifications;
 
+    public bool IsChatDefaultsSectionVisible => VisibleSettingsSection == SettingsSection.ChatDefaults;
+
     public string SettingsDetailTitle => VisibleSettingsSection switch
     {
         SettingsSection.Appearance => Strings.Get("Appearance"),
         SettingsSection.Connection => Strings.Get("Connection"),
         SettingsSection.Notifications => Strings.Get("Notifications"),
         SettingsSection.About => Strings.Get("About"),
+        SettingsSection.ChatDefaults => Strings.Get("ChatDefaults"),
         _ => Strings.Get("Settings")
     };
 
     partial void OnSettingsSectionChanged(SettingsSection value)
     {
+        IsChatDefaultSheetOpen = false;
+        ChatDefaultError = "";
         NotifySettingsSectionChanged();
         QueueResumeSave();
     }
@@ -1761,6 +1771,7 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(IsConnectionSectionVisible));
         OnPropertyChanged(nameof(IsNotificationsSectionVisible));
         OnPropertyChanged(nameof(IsAboutSectionVisible));
+        OnPropertyChanged(nameof(IsChatDefaultsSectionVisible));
         OnPropertyChanged(nameof(SettingsDetailTitle));
         if (IsNotificationsSectionVisible)
             RefreshNotificationState();
@@ -2014,6 +2025,12 @@ public sealed partial class MobileShellViewModel :
             return;
         }
 
+        if (IsChatDefaultSheetOpen)
+        {
+            IsChatDefaultSheetOpen = false;
+            return;
+        }
+
         if (IsChatActionsOpen)
         {
             if (IsRenamingChat || IsConfirmingChatDelete)
@@ -2076,6 +2093,7 @@ public sealed partial class MobileShellViewModel :
         (!IsPaired && Connect.IsCodeStep) ||
         IsWebAppUpdateConfirmationOpen ||
         IsDisconnectConfirmationOpen ||
+        IsChatDefaultSheetOpen ||
         IsChatActionsOpen ||
         IsProjectPickerOpen ||
         IsLaunchpadSurfaceOpen ||
@@ -2090,6 +2108,7 @@ public sealed partial class MobileShellViewModel :
         IsWebAppInstallPromptOpen = false;
         IsWebAppUpdateConfirmationOpen = false;
         IsDisconnectConfirmationOpen = false;
+        IsChatDefaultSheetOpen = false;
         IsProjectPickerOpen = false;
         CloseLaunchpadSheets();
         // A preview belongs to the chat it was opened from; another page leaves it behind.
@@ -2897,6 +2916,7 @@ public sealed partial class MobileShellViewModel :
         _readWatermarks.Clear();
         _pageHistory.Clear();
         ClearSnapshotSections();
+        ApplyChatDefaults(null);
         Client.Stats.Reset();
         // A new PC starts a fresh retry streak instead of inheriting the previous PC's give-up.
         _connection.RetryNow();
@@ -3219,6 +3239,7 @@ public sealed partial class MobileShellViewModel :
         if (settingsChanged)
         {
             Chat.ApplyCatalogs(settings);
+            ApplyChatDefaults(Client.SupportsChatDefaults ? settings : null);
             if (!Client.SupportsScopedPayloads || settings.NewChat is not null)
                 ApplyNewChatExperience(settings.NewChat);
         }

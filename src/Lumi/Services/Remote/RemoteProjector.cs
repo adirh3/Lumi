@@ -64,6 +64,7 @@ internal static class RemoteProjector
     {
         var activeChat = main.ChatVM.CurrentChat;
         var settings = BuildSettings(dataStore, models, main.ChatVM, includeNewChat: !scoped);
+        settings.DefaultModelChoices = [.. main.SettingsVM.AvailableModels];
         return new RemoteSnapshot
         {
             Capabilities = [.. RemoteProtocol.Capabilities.Server],
@@ -836,6 +837,8 @@ internal static class RemoteProjector
             ShowToolCalls = settings.ShowToolCalls,
             ShowReasoning = settings.ShowReasoning,
             ShowTimestamps = settings.ShowTimestamps,
+            ResponseDetail = settings.ResponseDetail.ToString(),
+            SuggestFollowUps = settings.SuggestFollowUps,
             UseByokOnly = settings.UseBYOKOnly,
             AvailableModels = models.ToList(),
             ModelDisplayNames = models

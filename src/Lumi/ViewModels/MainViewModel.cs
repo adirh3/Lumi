@@ -631,7 +631,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                       || args.PropertyName == nameof(SettingsViewModel.ContextWindowTier))
                      && !_isSyncingDefaultModelSelectionFromChat
                      && !string.IsNullOrWhiteSpace(SettingsVM.PreferredModel)
-                     && (ChatVM.CurrentChat is null || ChatVM.CurrentChat.Messages.Count == 0))
+                     && ChatVM.CurrentChat is null)
                 ChatVM.RestoreDefaultModelSelection();
             else if (args.PropertyName == nameof(SettingsViewModel.SendWithEnter))
                 _chatSessionStore.ApplyToSurfaces(surface => surface.SendWithEnter = SettingsVM.SendWithEnter);

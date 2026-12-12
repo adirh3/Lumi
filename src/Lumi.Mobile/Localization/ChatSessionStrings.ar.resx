@@ -2218,4 +2218,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>توقفت الكتابة الصوتية. مسودتك محفوظة.</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>توقفت الكتابة الصوتية: {0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>إغلاق</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>إعدادات المحادثة الافتراضية</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>نموذج الذكاء الاصطناعي الافتراضي</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>مستوى جهد النموذج</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>تُشارك هذه التفضيلات مع جهاز الكمبيوتر.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>المحادثات الجديدة</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>الردود</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>طول الرد</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>اقتراحات المتابعة</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>أعد الاتصال بالكمبيوتر لإجراء تغييرات.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>جارٍ الحفظ على الكمبيوتر…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>تعذّر حفظ الإعداد. حاول مجددًا.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>موجز</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>مفصّل</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>غير متاح</value></data>
 </root>

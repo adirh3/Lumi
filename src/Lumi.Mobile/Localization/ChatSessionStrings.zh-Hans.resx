@@ -890,4 +890,18 @@
   <data name="VoiceFailed" xml:space="preserve"><value>语音输入已停止。你的草稿是安全的。</value></data>
   <data name="VoiceFailedWith" xml:space="preserve"><value>语音输入已停止：{0}</value></data>
   <data name="Dismiss" xml:space="preserve"><value>关闭</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>聊天默认设置</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>默认 AI 模型</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>模型处理强度</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>这些偏好设置也会应用到你的电脑。</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>新聊天</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>回复</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>回复长度</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>后续提问建议</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>请重新连接电脑以更改设置。</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>正在保存到电脑…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>无法保存设置，请重试。</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>简洁</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>详细</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>不可用</value></data>
 </root>

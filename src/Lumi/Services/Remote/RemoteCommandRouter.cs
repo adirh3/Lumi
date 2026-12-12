@@ -82,6 +82,7 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.SwitchModelNow => await SwitchModelNowAsync(command),
             RemoteProtocol.Actions.ConfigureFeature => await ConfigureFeatureAsync(command),
             RemoteProtocol.Actions.PinModel => await PinModelAsync(command),
+            RemoteProtocol.Actions.SetChatDefault => await SetChatDefaultAsync(command),
             RemoteProtocol.Actions.KeepSetup => await KeepSetupAsync(command),
             RemoteProtocol.Actions.HideSetup => await HideSetupAsync(command),
             RemoteProtocol.Actions.RetuneSetup => await RetuneSetupAsync(command),
@@ -96,6 +97,44 @@ internal sealed class RemoteCommandRouter
 
     private static RemoteCommandResult Success(string message, Guid? chatId = null) =>
         new() { Ok = true, Message = message, ChatId = chatId };
+
+    private async Task<RemoteCommandResult> SetChatDefaultAsync(RemoteCommand command)
+    {
+        var settings = _main.SettingsVM;
+        var value = command.Get("value");
+        switch (command.Get("setting"))
+        {
+            case RemoteProtocol.ChatDefaults.Model:
+                if (value is null || !settings.AvailableModels.Contains(value, StringComparer.Ordinal))
+                    return Fail(Loc.Remote_ModelUnavailable);
+                settings.PreferredModel = value;
+                break;
+            case RemoteProtocol.ChatDefaults.Quality:
+                if (command.Get("model") != settings.PreferredModel)
+                    return Fail(Loc.Get("Remote_DefaultModelChanged"));
+                var quality = settings.QualityLevels?.FirstOrDefault(level =>
+                    string.Equals(level, value, StringComparison.OrdinalIgnoreCase));
+                if (quality is null)
+                    return Fail(Loc.Get("Remote_ArgumentInvalid", "quality"));
+                settings.SelectDefaultQuality(quality);
+                break;
+            case RemoteProtocol.ChatDefaults.ResponseDetail:
+                if (!Enum.TryParse<ResponseDetailLevel>(value, out var detail) || !Enum.IsDefined(detail) || value != detail.ToString())
+                    return Fail(Loc.Get("Remote_ArgumentInvalid", "responseDetail"));
+                settings.ResponseDetail = detail;
+                break;
+            case RemoteProtocol.ChatDefaults.SuggestFollowUps:
+                if (command.GetBool("value") is not { } enabled)
+                    return Fail(Loc.Get("Remote_ArgumentInvalid", "suggestFollowUps"));
+                settings.SuggestFollowUps = enabled;
+                break;
+            default:
+                return Fail(Loc.Get("Remote_ArgumentInvalid", "setting"));
+        }
+
+        await _dataStore.SaveAsync().ConfigureAwait(true);
+        return new RemoteCommandResult { Ok = true };
+    }
 
     private Chat? ResolveChat(RemoteCommand command)
     {
