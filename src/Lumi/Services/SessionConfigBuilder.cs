@@ -349,7 +349,7 @@ public sealed class LightweightSessionOptions
             ContextTier = CreateContextTier(contextTier),
             ModelCapabilities = WithEffectivePromptTokens(capabilities, byokModel),
             AutoTier = CopilotModelCatalog.GetAutoTier(selection),
-            ResetAutoTier = string.Equals(selection, "auto", StringComparison.Ordinal)
+            ResetAutoTier = CopilotAccountSelection.ModelOf(selection) == "auto"
         };
 #pragma warning restore GHCP001
     }
@@ -625,7 +625,7 @@ public sealed class LightweightSessionOptions
         => new()
         {
             Capi = provider is null
-                ? CopilotModelCatalog.CreateCapiOptions(model)
+                ? CopilotAccountSelection.IsQualified(model) ? null : CopilotModelCatalog.CreateCapiOptions(model)
                 : new Microsoft.Copilot.CapiSessionOptions { Enabled = false },
             TelemetryEnabled = false
         };
@@ -633,7 +633,7 @@ public sealed class LightweightSessionOptions
     private static string? SessionModelId(string? model, ProviderConfig? provider, string? providerModelId)
     {
         if (provider is null)
-            return CopilotModelCatalog.GetWireModelId(model);
+            return CopilotAccountSelection.IsQualified(model) ? model : CopilotModelCatalog.GetWireModelId(model);
 
         return $"{ByokConfigHelper.SessionProviderName}/{GetProviderModelId(provider, model, providerModelId)}";
     }

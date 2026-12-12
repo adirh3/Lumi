@@ -12,34 +12,41 @@ internal static class CopilotModelCatalog
     internal const string AutoTierPrefix = "auto:";
 
     internal static bool IsAutoTierSelection(string? selection)
-        => selection?.StartsWith(AutoTierPrefix, StringComparison.Ordinal) == true;
+        => CopilotAccountSelection.ModelOf(selection)?.StartsWith(AutoTierPrefix, StringComparison.Ordinal) == true;
 
     internal static bool IsAutoSelection(string? selection)
-        => selection == "auto" || IsAutoTierSelection(selection);
+        => CopilotAccountSelection.ModelOf(selection) == "auto" || IsAutoTierSelection(selection);
 
     internal static string[] GetAutoTierSelections(IEnumerable<string> models)
         => models.Where(IsAutoTierSelection).Distinct(StringComparer.Ordinal).ToArray();
 
+    private static string[] GetAutoTierSelections(string? selection, IEnumerable<string> models)
+    {
+        var account = CopilotAccountSelection.AccountOf(selection);
+        return GetAutoTierSelections(models.Where(model => CopilotAccountSelection.AccountOf(model) == account));
+    }
+
     // The family row's representative, not the provider's runtime default.
     internal static string? DefaultAutoTierSelection(IReadOnlyList<string> selections)
-        => selections.Contains("auto:balance", StringComparer.Ordinal) ? "auto:balance" : selections.FirstOrDefault();
+        => selections.FirstOrDefault(id => CopilotAccountSelection.ModelOf(id) == "auto:balance")
+            ?? selections.FirstOrDefault();
 
     internal static string? FormatAutoTierLevel(string? selection)
-        => selection switch
+        => CopilotAccountSelection.ModelOf(selection) switch
         {
             "auto:balance" => Loc.Get("Quality_Standard"),
             "auto:hydrafusion" => Loc.Quality_High,
             "auto:hydrafusion-max" => Loc.Quality_Max,
-            _ when IsAutoTierSelection(selection) => selection![AutoTierPrefix.Length..],
+            { } id when IsAutoTierSelection(id) => id[AutoTierPrefix.Length..],
             _ => null
         };
 
     internal static string[]? GetAutoTierQualityLevels(
         string? selection, IEnumerable<string> models, bool includeDefaultAuto = true)
     {
-        if (!IsAutoTierSelection(selection) && !(includeDefaultAuto && selection == "auto"))
+        if (!IsAutoTierSelection(selection) && !(includeDefaultAuto && CopilotAccountSelection.ModelOf(selection) == "auto"))
             return null;
-        var choices = GetAutoTierSelections(models);
+        var choices = GetAutoTierSelections(selection, models);
         return choices.Length == 0 ? null : choices.Select(id => FormatAutoTierLevel(id)!).ToArray();
     }
 
@@ -49,7 +56,7 @@ internal static class CopilotModelCatalog
     {
         if (GetAutoTierQualityLevels(selection, models, includeDefaultAuto) is null)
             return null;
-        return FormatAutoTierLevel(selection == "auto"
+        return FormatAutoTierLevel(CopilotAccountSelection.ModelOf(selection) == "auto"
             ? string.IsNullOrWhiteSpace(defaultAutoTier) ? null : AutoTierPrefix + defaultAutoTier
             : selection);
     }
@@ -66,29 +73,76 @@ internal static class CopilotModelCatalog
             "max" => "auto:hydrafusion-max",
             _ => null
         };
-        return GetAutoTierSelections(models).FirstOrDefault(id =>
-            id == canonical || string.Equals(FormatAutoTierLevel(id), quality, StringComparison.OrdinalIgnoreCase));
+        return GetAutoTierSelections(selection, models).FirstOrDefault(id =>
+            CopilotAccountSelection.ModelOf(id) == canonical
+            || string.Equals(FormatAutoTierLevel(id), quality, StringComparison.OrdinalIgnoreCase));
     }
 
     internal static AutoTier? GetAutoTier(string? selection)
-        => IsAutoTierSelection(selection)
-            ? new AutoTier(selection![AutoTierPrefix.Length..])
-            : null;
+        => CopilotAccountSelection.ModelOf(selection) is { } id && IsAutoTierSelection(id)
+            ? new AutoTier(id[AutoTierPrefix.Length..]) : null;
 
     internal static string? GetWireModelId(string? selection, ProviderConfig? provider = null)
-        => provider is null && IsAutoTierSelection(selection) ? "auto" : selection;
+        => provider is null
+            ? IsAutoTierSelection(selection) ? "auto" : CopilotAccountSelection.ModelOf(selection)
+            : selection;
 
     internal static string? GetSessionModelSelection(string? model, AutoTier? autoTier)
-        => IsAutoSelection(model) && autoTier is { } tier
-            ? AutoTierPrefix + tier.Value
-            : model?.StartsWith(ByokConfigHelper.SessionProviderName + "/", StringComparison.Ordinal) == true
-                ? ByokConfigHelper.TokenPrefix + model[(ByokConfigHelper.SessionProviderName.Length + 1)..]
-                : model;
+    {
+        if (IsAutoSelection(model) && autoTier is { } tier)
+        {
+            var selection = AutoTierPrefix + tier.Value;
+            return CopilotAccountSelection.AccountOf(model) is { } account
+                ? CopilotAccountSelection.For(account, selection)
+                : selection;
+        }
+        return model?.StartsWith(ByokConfigHelper.SessionProviderName + "/", StringComparison.Ordinal) == true
+            ? ByokConfigHelper.TokenPrefix + model[(ByokConfigHelper.SessionProviderName.Length + 1)..]
+            : model;
+    }
 
     internal static CapiSessionOptions? CreateCapiOptions(string? selection, ProviderConfig? provider = null)
         => provider is null && GetAutoTier(selection) is { } tier
             ? new CapiSessionOptions { AutoTier = tier }
             : null;
+
+    internal static ModelCatalogSnapshot WithAccounts(ModelCatalogSnapshot primary,
+        IReadOnlyList<CopilotAccountInfo> accounts, string? defaultAccountId,
+        IEnumerable<(string AccountId, ModelCatalogSnapshot Catalog)> sources)
+    {
+        var models = primary.Models.ToList();
+        var longContext = new HashSet<string>(primary.ContextWindows.LongContextModelIds, StringComparer.OrdinalIgnoreCase);
+        var limits = new Dictionary<string, ModelContextWindowLimits>(primary.ContextWindows.Limits, StringComparer.OrdinalIgnoreCase);
+        foreach (var (account, catalog) in sources)
+        {
+            foreach (var model in catalog.Models)
+            {
+                var id = CopilotAccountSelection.For(account, model.Id);
+                models.Add(new ModelInfo
+                {
+                    Id = id,
+                    Name = model.Name,
+                    Capabilities = model.Capabilities,
+                    Billing = model.Billing,
+                    Policy = model.Policy,
+                    SupportedReasoningEfforts = model.SupportedReasoningEfforts,
+                    DefaultReasoningEffort = model.DefaultReasoningEffort
+                });
+                if (catalog.ContextWindows.LongContextModelIds.Contains(model.Id))
+                    longContext.Add(id);
+                if (catalog.ContextWindows.Limits.TryGetValue(model.Id, out var modelLimits))
+                    limits[id] = modelLimits;
+            }
+        }
+
+        return primary with
+        {
+            Models = models,
+            ContextWindows = new(longContext, limits),
+            Accounts = accounts,
+            DefaultAccountId = defaultAccountId
+        };
+    }
 
 #pragma warning disable GHCP001 // Read the native account-bound catalog, including its advertised Auto tiers.
     internal static ModelCatalogSnapshot BuildSnapshot(Microsoft.Copilot.Rpc.ModelList catalog)
@@ -166,12 +220,13 @@ internal static class CopilotModelCatalog
         if (!IsAutoTierSelection(selection))
             return null;
 
-        return selection![AutoTierPrefix.Length..] switch
+        var tier = CopilotAccountSelection.ModelOf(selection)![AutoTierPrefix.Length..];
+        return tier switch
         {
             "balance" => Loc.Get("ModelPicker_FusionStandard"),
             "hydrafusion" => Loc.Get("ModelPicker_FusionHigh"),
             "hydrafusion-max" => Loc.Get("ModelPicker_FusionMax"),
-            _ => advertisedName ?? string.Format(Loc.Get("ModelPicker_AutoTier"), selection[AutoTierPrefix.Length..])
+            _ => advertisedName ?? string.Format(Loc.Get("ModelPicker_AutoTier"), tier)
         };
     }
 }

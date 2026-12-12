@@ -152,11 +152,12 @@ The bundled bridge is built from `tools\EmbeddedApps` with `npm ci` and
 ### AI accounts
 
 Open **Settings > AI & Models > AI accounts**, or use **Choose the AI behind Lumi**
-during onboarding. **GitHub Copilot** is always listed first and remains
-Lumi's default when you are signed in. Other accounts are added alongside it:
-their models appear in every model menu, but they only become the default when you
-turn on **Use for new chats** or choose **Use as default**. Without a GitHub
-sign-in, the first connected account becomes the default so Lumi can work.
+during onboarding. **GitHub Copilot** is listed first. To connect another account,
+choose **Add an account** and select GitHub Copilot or ChatGPT again. Each login is
+listed separately. Add as many supported accounts as you need without signing out
+of the ones already connected. Adding a GitHub account leaves the original account
+and its allowance in place. **Use as default** sets the account for new chats.
+Without a GitHub sign-in, the first connected account becomes the default so Lumi can work.
 
 On desktop, the GitHub Copilot account shows the amount used out of the reported
 allowance and when it resets (midnight UTC on the first of the month), with a link
@@ -169,9 +170,9 @@ full the context window is. The row says when usage is partial or wasn't reporte
 and is hidden for chats that have only used your own accounts. Other AI accounts
 and Lumi's separate background helpers aren't included.
 
-Every account you add is a bring-your-own-key (BYOK) endpoint with its models, so
-there is one place for them. **Endpoints & models**, at the bottom of the AI accounts
-card, edits those same accounts by hand for what the guided setup doesn't ask: a base
+Accounts other than GitHub Copilot are stored as endpoints with their models.
+**Endpoints & models**, at the bottom of the AI accounts card, edits those same
+endpoints by hand for what the guided setup doesn't ask: a base
 URL, wire API, a key from an environment variable, or per-model limits. **Use only your
 own accounts**, beside it, keeps every chat off GitHub Copilot.
 
@@ -180,10 +181,14 @@ another enabled model on that same endpoint by name or deployment ID. The chat
 keeps its selected model; delegation doesn't switch accounts. Changes to the
 endpoint's model list apply before the chat's next turn.
 
-Desktop model pickers group models under GitHub Copilot or the connected account
-name. Model names no longer repeat the account or append a BYOK suffix; model IDs
-and saved selections are unchanged. Pinned models stay at the top; a pinned model
-from a connected account shows that account's name after its own.
+The model picker shows just **GitHub Copilot** or **ChatGPT** when you have one
+account with that provider. If you add another, the headings identify each account,
+even when both offer the same model. Pick from the account you want to use in that
+chat. A change to another GitHub Copilot account takes effect on the next turn
+without starting a new chat.
+If the selected GitHub account becomes unavailable, Lumi stops before sending and
+asks you to sign in or pick another. Pinned models stay at the top and show their
+account's name.
 
 The picker opens with search focused: type any combination of model name, ID or
 provider (for example, `opus claude` or `gpt 5.4`). Each model takes one line, with

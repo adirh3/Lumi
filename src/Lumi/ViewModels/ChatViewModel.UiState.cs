@@ -379,7 +379,9 @@ public partial class ChatViewModel
         IReadOnlySet<string>? longContextModelIds = null,
         IReadOnlyDictionary<string, ModelContextWindowLimits>? contextWindowLimits = null,
         bool merge = false,
-        string? defaultAutoTier = null)
+        string? defaultAutoTier = null,
+        IReadOnlyList<CopilotAccountInfo>? accounts = null,
+        string? defaultAccountId = null)
     {
         // Populate fresh instances and swap them in, rather than clearing and refilling the live
         // ones. A catalog refresh now lands while the user is interacting, so another surface may be
@@ -413,7 +415,7 @@ public partial class ChatViewModel
                 .ToDictionary(static kvp => kvp.Key, static kvp => kvp.Value, StringComparer.OrdinalIgnoreCase)
             : new Dictionary<string, ModelOptionMetadata>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (id, metadata) in ModelOptionCatalog.BuildMetadata(models))
+        foreach (var (id, metadata) in ModelOptionCatalog.BuildMetadata(models, accounts, defaultAccountId))
             optionMetadata[id] = metadata;
 
         ModelSelectionHelper.ApplyModelCapabilities(
@@ -468,17 +470,20 @@ public partial class ChatViewModel
     public void ApplyAvailableModels(IReadOnlyList<string> modelIds, string? fallbackModel, bool resetSelection = false)
     {
         var selected = SelectedModel;
+        var isAccountSelection = CopilotAccountSelection.IsQualified(selected)
+            || (_dataStore.Data.Settings.CopilotPrimaryAccount is not null
+                && !string.IsNullOrWhiteSpace(selected) && !ByokConfigHelper.IsByokModel(selected));
         var keepsSelection = !string.IsNullOrWhiteSpace(selected)
             && modelIds.Contains(selected, StringComparer.Ordinal);
 
-        ModelSelectionHelper.SyncAvailableModels(AvailableModels, modelIds, keepsSelection ? selected : null);
+        ModelSelectionHelper.SyncAvailableModels(AvailableModels, modelIds, keepsSelection || isAccountSelection ? selected : null);
 
         if (CurrentChat is { LastModelUsed: { Length: > 0 } saved } chat)
         {
             if (!IsEditingMessage && !string.Equals(SelectedModel, saved, StringComparison.OrdinalIgnoreCase))
                 ApplyModelSelection(saved, chat.LastReasoningEffortUsed, chat.LastContextWindowTierUsed);
         }
-        else if ((!keepsSelection || resetSelection) && !string.IsNullOrWhiteSpace(fallbackModel))
+        else if (!isAccountSelection && (!keepsSelection || resetSelection) && !string.IsNullOrWhiteSpace(fallbackModel))
             SetSelectedModelValue(fallbackModel);
     }
 

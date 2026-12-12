@@ -466,6 +466,8 @@
   "EasyConnect_OnboardingTitle": "Wähle die KI hinter Lumi",
   "EasyConnect_OnboardingDescription": "Ich brauche ein KI-Modell zum Denken. GitHub Copilot passt am besten, oder du verbindest ein anderes KI-Konto.",
   "EasyConnect_GitHubName": "GitHub Copilot",
+  "CopilotAccount_NotAvailable": "Dieses GitHub-Konto ist nicht verfügbar. Melde dich erneut an oder wähle ein anderes Konto in der Modellauswahl.",
+  "CopilotAccount_UnavailableGroup": "GitHub Copilot · Konto nicht verfügbar",
   "EasyConnect_GitHubSignedOut": "Lumis integrierte KI. Melde dich mit deinem GitHub-Konto an.",
   "EasyConnect_GitHubSignedIn": "Als {0} angemeldet",
   "EasyConnect_GitHubConnected": "Angemeldet",

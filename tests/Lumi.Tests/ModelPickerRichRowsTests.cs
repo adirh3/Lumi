@@ -29,6 +29,83 @@ namespace Lumi.Tests;
 public class ModelOptionCatalogTests
 {
     [Fact]
+    public void ChatGptPickerShowsIdentityOnlyWhileThereAreMultipleChatGptAccounts()
+    {
+        var first = ChatGptConnectionTests.ChatGptEndpoint("personal");
+        first.Name = "ChatGPT · personal@example.test";
+        var second = ChatGptConnectionTests.ChatGptEndpoint("work");
+        second.Name = "ChatGPT · work@example.test";
+        var settings = new UserSettings
+        {
+            ByokEndpoints = [first, new ByokEndpoint { Name = "Local lab" }],
+            ByokModels =
+            [
+                new ByokModel { Id = "personal-model", EndpointId = first.Id, ModelId = "gpt-5.5" },
+                new ByokModel { Id = "work-model", EndpointId = second.Id, ModelId = "gpt-5.5" }
+            ],
+            FavoriteModelIds = ["byok:personal-model"]
+        };
+        var options = new ObservableCollection<ModelOption>();
+        var metadata = new Dictionary<string, ModelOptionMetadata>();
+        void Sync(params string[] models) => ModelOptionCatalog.SyncOptions(options, models, settings, metadata);
+
+        Sync("byok:personal-model");
+        var row = Assert.Single(options);
+        Assert.Equal("ChatGPT", row.ProviderName);
+        Assert.Equal("  ChatGPT", row.PinnedProviderSuffix);
+
+        settings.ByokEndpoints.Add(second);
+        Sync("byok:personal-model", "byok:work-model");
+        Assert.Equal([first.Name, second.Name], options.Select(option => option.ProviderName));
+        Assert.Same(row, options[0]);
+
+        settings.ByokEndpoints.Remove(second);
+        Sync("byok:personal-model");
+        Assert.Same(row, Assert.Single(options));
+        Assert.Equal("ChatGPT", row.ProviderName);
+        Assert.Equal("ChatGPT · personal@example.test", first.Name);
+    }
+
+    [Theory]
+    [InlineData(false, false, "GitHub Copilot")]
+    [InlineData(true, false, "GitHub Copilot · @personal")]
+    [InlineData(false, true, "GitHub Copilot · @personal")]
+    public void CopilotPickerShowsIdentityOnlyWhenAnotherAccountIsAvailable(
+        bool anotherSavedAccount, bool ambientAccount, string group)
+    {
+        const string model = "gpt-5.5";
+        var account = new CopilotAccountInfo("github:personal", "personal", "https://github.com");
+        var selection = CopilotAccountSelection.For(account.Id, model);
+        List<CopilotAccountInfo> accounts = [account];
+        List<ModelInfo> models = [new() { Id = selection }, new() { Id = model }];
+        if (anotherSavedAccount)
+        {
+            accounts.Add(new("github:work", "work", "https://github.com"));
+            models.Add(new ModelInfo { Id = CopilotAccountSelection.For("github:work", model) });
+        }
+
+        var metadata = ModelOptionCatalog.BuildMetadata(models, accounts, ambientAccount ? null : account.Id);
+        var options = new ObservableCollection<ModelOption>();
+        var settings = new UserSettings { FavoriteModelIds = [selection] };
+        ModelOptionCatalog.SyncOptions(options, models.Select(item => item.Id), settings, metadata);
+
+        var row = Assert.Single(options, item => item.Id == selection);
+        Assert.Equal(group, row.ProviderName);
+        if (!ambientAccount)
+            Assert.Contains(model, row.SelectionAliases);
+        if (anotherSavedAccount || ambientAccount)
+        {
+            Assert.Equal(2, options.Select(item => item.ProviderName).Distinct().Count());
+            Assert.Equal("  " + group, row.PinnedProviderSuffix);
+        }
+        else
+        {
+            Assert.Same(row, Assert.Single(options));
+            Assert.Null(row.PinnedProviderSuffix);
+        }
+    }
+
+    [Fact]
     public void OrderPinnedFirst_PutsFavoritesOnTopInPinOrder()
     {
         var ordered = ModelOptionCatalog.OrderPinnedFirst(
@@ -211,6 +288,52 @@ public class ModelOptionCatalogTests
         Assert.Same(previous, rows[1]);
         Assert.Equal("Personal OpenRouter", rows[1].ProviderName);
         Assert.Equal("Shared model", rows[1].DisplayName);
+    }
+
+    [Fact]
+    public void BackgroundChoices_KeepAutomaticRowAndFoldQualifiedAutoIntoFusion()
+    {
+        var accounts = new[]
+        {
+            new CopilotAccountInfo("github:personal", "personal", "https://github.com"),
+            new CopilotAccountInfo("github:work", "work", "https://github.com")
+        };
+        var pAuto = CopilotAccountSelection.For("github:personal", "auto");
+        var pBalance = CopilotAccountSelection.For("github:personal", "auto:balance");
+        var pHigh = CopilotAccountSelection.For("github:personal", "auto:hydrafusion");
+        var pLuna = CopilotAccountSelection.For("github:personal", "gpt-6-luna");
+        var wAuto = CopilotAccountSelection.For("github:work", "auto");
+        var wBalance = CopilotAccountSelection.For("github:work", "auto:balance");
+        var wLuna = CopilotAccountSelection.For("github:work", "gpt-6-luna");
+
+        var models = new ModelInfo[]
+        {
+            new() { Id = "auto" },
+            new() { Id = "auto:balance" },
+            new() { Id = "auto:hydrafusion" },
+            new() { Id = "gpt-6-luna" },
+            new() { Id = pAuto },
+            new() { Id = pBalance },
+            new() { Id = pHigh },
+            new() { Id = pLuna },
+            new() { Id = wAuto },
+            new() { Id = wBalance },
+            new() { Id = wLuna }
+        };
+
+        var metadata = ModelOptionCatalog.BuildMetadata(models, accounts, defaultAccountId: "github:personal");
+        var rows = new ObservableCollection<ModelOption>();
+        ModelOptionCatalog.SyncOptions(rows, models.Select(m => m.Id), new UserSettings(), metadata, backgroundChoices: true);
+
+        var automatic = Assert.Single(rows, r => r.Id == UserSettings.AutomaticBackgroundModel);
+        Assert.Equal(Localization.Loc.Setting_BackgroundModelAuto, automatic.DisplayName);
+        Assert.Null(automatic.ProviderName);
+
+        Assert.DoesNotContain(rows, r => r.Id == pAuto || r.Id == wAuto);
+        Assert.Contains(rows, r => r.Id == pBalance && r.IsFusion);
+        Assert.Contains(rows, r => r.Id == wBalance && r.IsFusion);
+        Assert.Contains(rows, r => r.Id == pLuna && !r.IsFusion);
+        Assert.Contains(rows, r => r.Id == wLuna && !r.IsFusion);
     }
 }
 

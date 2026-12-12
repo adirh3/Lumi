@@ -794,6 +794,19 @@ public partial class ChatViewModel
                 // checks the saved choice again and won't submit against a different model.
                 return false;
             }
+            catch (CopilotAccountUnavailableException ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("[Chat] {0}", ex.Message);
+                return false;
+            }
+            catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex))
+            {
+                // The CLI latched a policy failure on this in-memory handle while switching accounts;
+                // drop only the cached handle so the next send resumes the same session on the target account.
+                System.Diagnostics.Trace.TraceWarning("[Chat] Evicting session handle after managed-policy race: {0}", ex.Message);
+                InvalidateLocalSessionCache(chat);
+                return false;
+            }
             catch (Exception ex)
             {
                 // The live session cannot apply this selection. Keep the existing recreation fallback.

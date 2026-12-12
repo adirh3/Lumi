@@ -466,6 +466,8 @@
   "EasyConnect_OnboardingTitle": "اختر الذكاء الاصطناعي وراء Lumi",
   "EasyConnect_OnboardingDescription": "أحتاج إلى نموذج ذكاء اصطناعي لأفكر. يعمل GitHub Copilot بأفضل شكل، أو يمكنك ربط حساب ذكاء اصطناعي آخر.",
   "EasyConnect_GitHubName": "GitHub Copilot",
+  "CopilotAccount_NotAvailable": "حساب GitHub هذا غير متاح. سجّل الدخول مجددًا أو اختر حسابًا آخر من قائمة النماذج.",
+  "CopilotAccount_UnavailableGroup": "GitHub Copilot · الحساب غير متاح",
   "EasyConnect_GitHubSignedOut": "الذكاء الاصطناعي المدمج في Lumi. سجّل الدخول بحساب GitHub.",
   "EasyConnect_GitHubSignedIn": "مسجل الدخول باسم {0}",
   "EasyConnect_GitHubConnected": "مسجل الدخول",

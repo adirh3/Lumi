@@ -899,9 +899,12 @@ internal static class RemoteProjector
             DisplayName = BoundOptional(option.DisplayName, RemoteProtocol.MobileMetadataTextLimit),
             ProviderName = BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit),
             Account = ByokConfigHelper.IsByokModel(option.Id)
+                || (CopilotAccountSelection.IsQualified(option.Id)
+                    && !string.Equals(option.ProviderName, Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal))
                 ? BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit)
                 : null,
             IsPinned = option.IsPinned,
+            IsFusion = option.IsFusion,
             Cost = option.CostBadge,
             ContextSize = option.ContextShort,
             Status = option.RequiresOptIn ? Loc.ModelPicker_NeedsEnabling : null

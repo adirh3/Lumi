@@ -1212,18 +1212,30 @@ public sealed partial class MobileChatViewModel : ObservableObject
     internal IReadOnlyList<string> QualityLevelsOf(string? model)
         => model is not null && _modelEfforts.TryGetValue(model, out var levels) ? levels : [];
 
+    private static bool IsFusionRow(RemoteModelOption? row)
+        => row is not null && (row.IsFusion
+            || (row.SelectionAliases.Count > 0 && row.Model.StartsWith("auto:", StringComparison.Ordinal)));
+
+    private string? SelectFusionTierAlias(RemoteModelOption row, string? quality)
+    {
+        var qualified = row.Model.StartsWith("ghcp:", StringComparison.Ordinal);
+        return row.SelectionAliases
+            .OrderByDescending(alias => alias.StartsWith("ghcp:", StringComparison.Ordinal) == qualified)
+            .FirstOrDefault(alias => _modelDefaults.TryGetValue(alias, out var defaults)
+                && string.Equals(defaults.Quality, quality, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>A Copilot Fusion tier as its picker names it among the tiers ("High"); null for any other model.</summary>
     internal string? TierQualityOf(string? model)
-        => FindModelRow(model) is { SelectionAliases.Count: > 0 } ? _modelDefaults.GetValueOrDefault(model!)?.Quality : null;
+        => IsFusionRow(FindModelRow(model)) ? _modelDefaults.GetValueOrDefault(model!)?.Quality : null;
 
     /// <summary>The effort a new chat on a model starts at, as its picker names it; null for a model without efforts.</summary>
     internal string? DefaultQualityOf(string? model) => model is null ? null : _modelDefaults.GetValueOrDefault(model)?.Quality;
 
     /// <summary>The model a picker row works at an effort: Copilot Fusion's tier for it, else the row's own model.</summary>
     internal string ModelAtQuality(string model, string quality)
-        => FindModelRow(model) is { SelectionAliases.Count: > 0 } row
-           && row.SelectionAliases.FirstOrDefault(alias => _modelDefaults.TryGetValue(alias, out var defaults)
-                                                            && string.Equals(defaults.Quality, quality, StringComparison.OrdinalIgnoreCase)) is { } tier
+        => FindModelRow(model) is { } row && IsFusionRow(row)
+           && SelectFusionTierAlias(row, quality) is { } tier
             ? tier
             : model;
 
@@ -1234,10 +1246,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public string ModelEffortName => EffortNameOf(Model);
 
     /// <summary>What a model's efforts are called: Copilot Fusion's tiers, or reasoning effort.</summary>
-    internal string EffortNameOf(string? model) => FindModelRow(model)?.SelectionAliases.Count > 0
+    internal string EffortNameOf(string? model) => IsFusionRow(FindModelRow(model))
         ? Strings.Get("FusionEffort") : Strings.Get("ReasoningEffort");
 
-    public string ModelEffortDescription => FindModelRow(Model)?.SelectionAliases.Count > 0
+    public string ModelEffortDescription => IsFusionRow(FindModelRow(Model))
         ? Strings.Get("FusionEffortDescription") : Strings.Get("EffortDescription");
 
     /// <summary>Pinned models first in the order they were pinned, then the rest in catalog order, as on the PC.</summary>
@@ -1262,7 +1274,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             row?.Status,
             row?.Cost,
             row?.ContextSize,
-            row?.SelectionAliases);
+            row?.SelectionAliases,
+            IsFusionRow(row));
     }
 
     private bool IsModelPinned(string model) => _pinnedModels.Contains(model, StringComparer.Ordinal);
@@ -1735,7 +1748,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         RefreshEffortLevels();
         RefreshContextWindowTiers();
         RefreshBlankModelDefaults();
-        if (FindModelRow(value)?.SelectionAliases.Count > 0
+        if (IsFusionRow(FindModelRow(value))
             && value is not null && _modelDefaults.TryGetValue(value, out var defaults))
         {
             var wasApplying = _applyingServerState;
@@ -1751,11 +1764,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     partial void OnQualityChanged(string? value)
     {
-        if (!_applyingServerState && FindModelRow(Model) is { SelectionAliases.Count: > 0 } row)
+        if (!_applyingServerState && FindModelRow(Model) is { } row && IsFusionRow(row))
         {
-            var selection = row.SelectionAliases.FirstOrDefault(alias =>
-                _modelDefaults.TryGetValue(alias, out var defaults)
-                && string.Equals(defaults.Quality, value, StringComparison.OrdinalIgnoreCase));
+            var selection = SelectFusionTierAlias(row, value);
             if (selection is not null && selection != Model)
                 Model = selection;
             return;
@@ -3496,7 +3507,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private void CaptureBlankModelSelection(PendingChatConfiguration configuration)
     {
         Capture("model", Model);
-        if (FindModelRow(Model)?.SelectionAliases.Count > 0)
+        if (IsFusionRow(FindModelRow(Model)))
             configuration.RemoveScalar("quality");
         else
             Capture("quality", Quality);
@@ -5203,10 +5214,11 @@ public sealed record ModelPickerOption(
     string? Status = null,
     string? Cost = null,
     string? ContextSize = null,
-    IReadOnlyList<string>? Aliases = null) : IStrataModelOption
+    IReadOnlyList<string>? Aliases = null,
+    bool IsFusion = false) : IStrataModelOption
 {
     public IReadOnlyList<string> SelectionAliases => Aliases ?? [];
-    public int SortPriority => SelectionAliases.Count > 0 ? 1 : 0;
+    public int SortPriority => IsFusion ? 1 : 0;
     string IStrataModelOption.ModelId => Name;
 
     string IStrataModelOption.DisplayName => Label;

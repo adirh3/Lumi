@@ -388,20 +388,33 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         set
         {
             if (_loginVM is not null)
-                _loginVM.AuthenticationChanged -= OnLoginAuthChanged;
+                _loginVM.PropertyChanged -= OnLoginChanged;
             _loginVM = value;
             EasyConnect.LoginVM = value;
             if (_loginVM is not null)
-                _loginVM.AuthenticationChanged += OnLoginAuthChanged;
+                _loginVM.PropertyChanged += OnLoginChanged;
         }
     }
 
-    private void OnLoginAuthChanged(bool isAuth)
+    private void OnLoginChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is not (nameof(GitHubLoginViewModel.IsAuthenticated) or nameof(GitHubLoginViewModel.GitHubLogin)))
+            return;
+
+        var previousLogin = GitHubLogin;
         GitHubLogin = _loginVM?.GitHubLogin ?? "";
-        IsAuthenticated = isAuth;
-        if (!isAuth)
+        IsAuthenticated = _loginVM?.IsAuthenticated == true;
+        if (!IsAuthenticated)
+        {
             ClearCopilotAccountUsage();
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(GitHubLogin)
+            && !string.Equals(previousLogin, GitHubLogin, StringComparison.OrdinalIgnoreCase))
+        {
+            ClearCopilotAccountUsage();
+            _ = RefreshQuotaAsync();
+        }
     }
 
     partial void OnGitHubLoginChanged(string value) => ClearCopilotAccountUsage();
@@ -411,6 +424,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _quotaRefreshVersion++;
         EasyConnect.GitHubUsage = null;
         EasyConnect.IsGitHubUsageLoading = false;
+        EasyConnect.ClearSecondaryGitHubAccountQuotas();
     }
 
     // ── Privacy & Data ──
@@ -1582,7 +1596,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         List<ModelInfo> models,
         IReadOnlySet<string>? longContextModelIds = null,
         bool merge = false,
-        string? defaultAutoTier = null)
+        string? defaultAutoTier = null,
+        IReadOnlyList<CopilotAccountInfo>? accounts = null,
+        string? defaultAccountId = null)
     {
         if (!merge)
         {
@@ -1601,7 +1617,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             _defaultAutoTier = defaultAutoTier;
             _modelOptionMetadata.Clear();
         }
-        foreach (var (id, metadata) in ModelOptionCatalog.BuildMetadata(models))
+        foreach (var (id, metadata) in ModelOptionCatalog.BuildMetadata(models, accounts, defaultAccountId))
             _modelOptionMetadata[id] = metadata;
         if (merge)
         {
@@ -2297,6 +2313,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             if (refreshVersion == _quotaRefreshVersion)
                 EasyConnect.IsGitHubUsageLoading = false;
         }
+
+        await EasyConnect.RefreshGitHubAccountQuotasAsync();
     }
 
     partial void OnEnableMemoryAutoSaveChanged(bool value) { _dataStore.Data.Settings.EnableMemoryAutoSave = value; Save(); SettingsChanged?.Invoke(); NotifyModified(); }

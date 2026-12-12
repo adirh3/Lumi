@@ -74,7 +74,8 @@ public partial class ChatViewModel
         var sessionProviderMismatch =
             session is not null
             && !hasQueuedSends
-            && !IsCachedSessionProviderConsistentWithSelection(chatId, session);
+            && (!IsCachedSessionProviderConsistentWithSelection(chatId, session)
+                || _copilotService.WouldChangeGitHubAccount(session, ResolveSelectedModelForChat(activeChat)));
 
         if (hasQueuedSends || session is null || runtime is null || !CanSteerImmediately(runtime) || sessionProviderMismatch)
         {
@@ -209,7 +210,8 @@ public partial class ChatViewModel
             // configuration change) could have flipped the model/provider while we were waiting for a
             // slot. If so, do NOT inject into the now-stale session; requeue the prompt if possible.
             bool CanSubmitToSession() => CanSteerImmediately(runtime)
-                && IsCachedSessionProviderConsistentWithSelection(chatId, session);
+                && IsCachedSessionProviderConsistentWithSelection(chatId, session)
+                && !_copilotService.WouldChangeGitHubAccount(session, ResolveSelectedModelForChat(activeChat));
 
             // If the reply ended during preparation, this send can start a new turn while background
             // work continues. Apply the latest tool setting only in that case, not to an active steer.

@@ -2405,6 +2405,8 @@ public static class AiFeatureIds
         [ChatTitles, FollowUps, Memories, DailyBriefs, SharedPrompts, Welcome];
 }
 
+public sealed record CopilotPrimaryAccount(string Id, string Login, string? Host);
+
 public class UserSettings
 {
     private List<ApprovalRule> _approvalRules = [];
@@ -2536,6 +2538,9 @@ public class UserSettings
 
     // ── AI & Models ──
     public string PreferredModel { get; set; } = "";
+
+    // Keep the original Copilot account for unqualified model choices after another sign-in.
+    public CopilotPrimaryAccount? CopilotPrimaryAccount { get; set; }
 
     public const string AutomaticBackgroundModel = "auto";
 

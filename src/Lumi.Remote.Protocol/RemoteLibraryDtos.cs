@@ -406,6 +406,9 @@ public sealed class RemoteModelOption
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsPinned { get; set; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsFusion { get; set; }
+
     /// <summary>Premium-request multiplier ("1×", "0.33×", "Included"); null when the catalog reports none.</summary>
     public string? Cost { get; set; }
 

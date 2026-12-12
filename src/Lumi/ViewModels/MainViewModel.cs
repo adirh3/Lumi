@@ -527,7 +527,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 #endif
 
         // Shared GitHub login ViewModel
-        LoginVM = new GitHubLoginViewModel(copilotService);
+        LoginVM = new GitHubLoginViewModel(copilotService, dataStore);
 
         _chatVM = AcquireDraftChatSurface(SelectedProjectFilter);
         _chatVM.AddDisplayHost();
@@ -1394,13 +1394,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _chatSessionStore.ApplyToSurfaces(surface =>
         {
             surface.UpdateModelCapabilities(models, longContextModelIds, contextWindowCatalog.Limits,
-                defaultAutoTier: catalog.DefaultAutoTier);
+                defaultAutoTier: catalog.DefaultAutoTier, accounts: catalog.Accounts, defaultAccountId: catalog.DefaultAccountId);
             surface.ApplyAvailableModels(modelIds, selected, resetSurfaceSelections);
         });
 
-        SettingsVM.UpdateModelCapabilities(models, longContextModelIds, defaultAutoTier: catalog.DefaultAutoTier);
+        SettingsVM.UpdateModelCapabilities(models, longContextModelIds, defaultAutoTier: catalog.DefaultAutoTier,
+            accounts: catalog.Accounts, defaultAccountId: catalog.DefaultAccountId);
         SettingsVM.UpdateAvailableModels(modelIds);
-        if (isCleanState && selected is not null)
+        if (isCleanState && selected is not null && !CopilotAccountSelection.IsQualified(SettingsVM.PreferredModel)
+            && (_dataStore.Data.Settings.CopilotPrimaryAccount is null || string.IsNullOrWhiteSpace(SettingsVM.PreferredModel)))
             SettingsVM.PreferredModel = selected;
 
         InjectByokModels();
@@ -1601,7 +1603,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private static string? ResolveFallbackModel(IReadOnlyList<string> availableModels)
     {
         var nonByok = availableModels.Where(m => !ByokConfigHelper.IsByokModel(m)).ToList();
-        return nonByok.Count > 0 ? ChatViewModel.PickBestModel(nonByok) : null;
+        var ambient = nonByok.Where(model => !CopilotAccountSelection.IsQualified(model)).ToArray();
+        return ambient.Length > 0
+            ? ChatViewModel.PickBestModel(ambient)
+            : nonByok.FirstOrDefault();
     }
 
     private static string? ResolveByokFallbackModel(IReadOnlyList<string> byokTokens)
