@@ -2106,6 +2106,9 @@ public partial class ChatViewModel
                         // The turn has really ended: a job run still undecided is decided now.
                         DecideJobRunAtIdle(chat);
 
+                        // The turn's browser calls are over, so a hidden page needn't keep rendering for its next one.
+                        GetBrowserServiceForChat(chat.Id)?.EndBackgroundRenderingTail();
+
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
                         // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread. The commands
                         // Copilot kept through a stop outlive this reply, stopped or not.
