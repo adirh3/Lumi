@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Unicode;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -29,6 +30,8 @@ public sealed class BackgroundJobService : IDisposable
     private static readonly TimeSpan MaxWallClockWaitSlice = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SchedulerRetryDelay = TimeSpan.FromSeconds(15);
     private static readonly Encoding ScriptEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+    // Windows PowerShell reads a script without a byte order mark in the ANSI code page.
+    private static readonly Encoding PowerShellScriptEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
 
     private readonly DataStore _dataStore;
     private readonly ChatSurfaceRegistry _chatSurfaceRegistry;
@@ -1101,8 +1104,10 @@ public sealed class BackgroundJobService : IDisposable
             return new ScriptTriggerResult(false, Loc.Jobs_ScriptEmpty, "", "", null);
 
         var language = BackgroundJobSchedule.NormalizeScriptLanguage(job.ScriptLanguage);
-        var scriptPath = Path.Combine(Path.GetTempPath(), $"lumi-job-{job.Id:N}{GetScriptExtension(language)}");
-        await File.WriteAllTextAsync(scriptPath, job.ScriptContent, ScriptEncoding, ct);
+        var extension = GetScriptExtension(language);
+        var scriptPath = Path.Combine(Path.GetTempPath(), $"lumi-job-{job.Id:N}{extension}");
+        var scriptEncoding = extension == ".ps1" ? PowerShellScriptEncoding : ScriptEncoding;
+        await File.WriteAllTextAsync(scriptPath, job.ScriptContent, scriptEncoding, ct);
 
         try
         {
@@ -1111,12 +1116,14 @@ public sealed class BackgroundJobService : IDisposable
             using var process = Process.Start(psi)
                 ?? throw new InvalidOperationException(string.Format(Loc.Jobs_ScriptStartFailed, language));
 
-            Task<string>? stdoutTask = null;
-            Task<string>? stderrTask = null;
+            Task<byte[]>? stdoutTask = null;
+            Task<byte[]>? stderrTask = null;
             try
             {
-                stdoutTask = process.StandardOutput.ReadToEndAsync();
-                stderrTask = process.StandardError.ReadToEndAsync();
+                var stdoutEncoding = process.StandardOutput.CurrentEncoding;
+                var stderrEncoding = process.StandardError.CurrentEncoding;
+                stdoutTask = ReadAllBytesAsync(process.StandardOutput.BaseStream);
+                stderrTask = ReadAllBytesAsync(process.StandardError.BaseStream);
 
                 lock (job.SyncRoot)
                 {
@@ -1127,8 +1134,8 @@ public sealed class BackgroundJobService : IDisposable
                 await SaveAndNotifyAsync(ct);
                 await process.WaitForExitAsync(ct);
 
-                var stdout = await stdoutTask;
-                var stderr = await stderrTask;
+                var stdout = DecodeScriptOutput(await stdoutTask, stdoutEncoding);
+                var stderr = DecodeScriptOutput(await stderrTask, stderrEncoding);
                 var completedAt = DateTimeOffset.Now;
                 return ParseScriptOutput(stdout, stderr, process.ExitCode, language, startedAt, completedAt);
             }
@@ -1226,8 +1233,8 @@ public sealed class BackgroundJobService : IDisposable
 
     private static async Task DrainTerminatedProcessAsync(
         Process process,
-        Task<string>? stdoutTask,
-        Task<string>? stderrTask)
+        Task<byte[]>? stdoutTask,
+        Task<byte[]>? stderrTask)
     {
         try
         {
@@ -1244,6 +1251,57 @@ public sealed class BackgroundJobService : IDisposable
         catch (IOException)
         {
         }
+    }
+
+    private static async Task<byte[]> ReadAllBytesAsync(Stream stream)
+    {
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// Decodes what a script wrote to stdout or stderr. A script and the commands it runs can write
+    /// different encodings to the same stream: Node writes UTF-8 whatever the console's code page,
+    /// while Windows PowerShell, cmd and other console programs write the console's code page unless
+    /// the script switches it to UTF-8. Each line recognizably in UTF-8 is read as UTF-8, and every
+    /// other line as the stream's own encoding, as before.
+    /// </summary>
+    internal static string DecodeScriptOutput(byte[] bytes, Encoding streamEncoding)
+    {
+        // The stream's reader followed a UTF-16 or UTF-32 byte order mark; so does this.
+        if (bytes is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..] or [0x00, 0x00, 0xFE, 0xFF, ..])
+        {
+            using var reader = new StreamReader(new MemoryStream(bytes), streamEncoding, detectEncodingFromByteOrderMarks: true);
+            return reader.ReadToEnd();
+        }
+
+        ReadOnlySpan<byte> rest = bytes;
+        var markedUtf8 = rest.StartsWith(Encoding.UTF8.Preamble);
+        if (markedUtf8)
+            rest = rest[Encoding.UTF8.Preamble.Length..];
+
+        // Chinese, Japanese and Korean code pages, the ones that take two bytes for U+4E00, write
+        // many characters as bytes that are also valid two-byte UTF-8: GBK's D7 B4 CC AC, U+72B6
+        // U+6001, would read as U+05F4 U+032C. On them, unless a UTF-8 byte order mark marked the
+        // stream, a line is read as UTF-8 only when it holds a character of three or four bytes,
+        // as CJK text and emoji do in UTF-8.
+        var needsLongCharacter = !markedUtf8 && streamEncoding.GetByteCount("\u4E00") == 2;
+        if (!needsLongCharacter && Utf8.IsValid(rest))
+            return Encoding.UTF8.GetString(rest);
+
+        // A line feed is never part of a multibyte character, in UTF-8 or in a console code page.
+        var text = new StringBuilder(rest.Length);
+        while (!rest.IsEmpty)
+        {
+            var lineLength = rest.IndexOf((byte)'\n') + 1;
+            var line = lineLength == 0 ? rest : rest[..lineLength];
+            var isUtf8 = Utf8.IsValid(line) && (!needsLongCharacter || line.ContainsAnyInRange((byte)0xE0, (byte)0xFF));
+            text.Append(isUtf8 ? Encoding.UTF8.GetString(line) : streamEncoding.GetString(line));
+            rest = rest[line.Length..];
+        }
+
+        return text.ToString();
     }
 
     internal static ScriptTriggerResult ParseScriptOutput(
