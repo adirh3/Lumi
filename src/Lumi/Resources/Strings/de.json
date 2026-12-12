@@ -3242,6 +3242,7 @@
   "Shortcut_OpenChatRow": "Fokussierten Chat öffnen",
   "Shortcut_UnreadInbox": "Posteingang für ungelesene Chats öffnen oder schließen",
   "Shortcut_FindInChat": "Text in der Unterhaltung suchen",
+  "Shortcut_PromptHistory": "Frühere Nachrichten bei leerem Eingabefeld wiederverwenden",
   "Shortcut_UserMessages": "Zwischen eigenen Nachrichten springen",
   "Shortcut_PageConversation": "In der Unterhaltung oder bei leerem Eingabefeld seitenweise blättern",
   "Shortcut_PageDraft": "Beim Schreiben seitenweise durch die Unterhaltung blättern",

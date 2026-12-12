@@ -3296,6 +3296,7 @@
   "Shortcut_OpenChatRow": "Open the focused chat",
   "Shortcut_UnreadInbox": "Open or close the unread inbox in Chats",
   "Shortcut_FindInChat": "Find text in the conversation",
+  "Shortcut_PromptHistory": "Reuse your earlier messages from an empty message box",
   "Shortcut_UserMessages": "Jump between your messages",
   "Shortcut_PageConversation": "Page through the conversation from there or an empty message box",
   "Shortcut_PageDraft": "Page through the conversation while writing",

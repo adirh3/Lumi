@@ -328,4 +328,37 @@ public class SuggestionHistoryTests
 
         Assert.Equal(["Run code review from my phone", "Commit and push to main"], history.Select(static item => item.Content));
     }
+
+    [Fact]
+    public async Task PromptRecall_ListsTheChatsOwnPromptsBeforeTheRestOfItsProject()
+    {
+        var project = Guid.NewGuid();
+        var at = new DateTimeOffset(2026, 12, 6, 9, 0, 0, TimeSpan.Zero);
+        var chat = new Chat
+        {
+            ProjectId = project,
+            Messages =
+            [
+                new() { Role = "user", Content = "Fix the build", Timestamp = at },
+                new() { Role = "user", Content = "Continue", Timestamp = at.AddMinutes(1) },
+                new() { Role = "user", Content = "Background job triggered: PR watcher\n\nJob instructions:\nCheck the PR", Timestamp = at.AddMinutes(2) },
+                new() { Role = "user", Content = "Summarize the run", Author = "Lumi Job - PR watcher", Timestamp = at.AddMinutes(3) },
+            ]
+        };
+        var sibling = new Chat
+        {
+            ProjectId = project,
+            Messages =
+            [
+                new() { Role = "user", Content = "Open the PR", Timestamp = at.AddMinutes(10) },
+                new() { Role = "user", Content = " continue", Timestamp = at.AddMinutes(11) },
+            ]
+        };
+        var outside = new Chat { Messages = [new() { Role = "user", Content = "Plan my trip", Timestamp = at.AddMinutes(20) }] };
+        var store = new DataStore(new AppData { Chats = [chat, sibling, outside] });
+
+        Assert.Equal(["Continue", "Fix the build", "Open the PR"],
+            await store.GetPromptRecallHistoryAsync(chat.Id, project, CancellationToken.None));
+        Assert.Equal(["Plan my trip"], await store.GetPromptRecallHistoryAsync(null, null, CancellationToken.None));
+    }
 }

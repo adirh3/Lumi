@@ -3242,6 +3242,7 @@
   "Shortcut_OpenChatRow": "فتح المحادثة التي عليها التركيز",
   "Shortcut_UnreadInbox": "فتح صندوق المحادثات غير المقروءة أو إغلاقه",
   "Shortcut_FindInChat": "البحث عن نص في المحادثة",
+  "Shortcut_PromptHistory": "إعادة استخدام رسائلك السابقة من مربع رسالة فارغ",
   "Shortcut_UserMessages": "التنقل بين رسائلك",
   "Shortcut_PageConversation": "تمرير المحادثة صفحةً بصفحة من المحادثة أو مربع رسالة فارغ",
   "Shortcut_PageDraft": "تمرير المحادثة صفحةً بصفحة أثناء الكتابة",

@@ -441,6 +441,7 @@ public partial class SettingsViewModel
             new(["Enter"], Loc.Get("Shortcut_OpenChatRow")),
             new([command, shift, "I"], Loc.Get("Shortcut_UnreadInbox")),
             new([command, "F"], Loc.Get("Shortcut_FindInChat")),
+            new(["↑ / ↓"], Loc.Get("Shortcut_PromptHistory")),
             new([mac ? "⌥⌘" : command, "↑ / ↓"], Loc.Get("Shortcut_UserMessages")),
             new(["Page Up / Down"], Loc.Get("Shortcut_PageConversation")),
             new([alt, "Page Up / Down"], Loc.Get("Shortcut_PageDraft")),

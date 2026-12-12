@@ -146,6 +146,176 @@ public sealed class PromptCompletionInteractionTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task PromptHistory_UpBringsBackEarlierPromptsAndEnterSendsTheOneShown()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            const string multiLine = "Fix the build\nthen run the tests";
+            var composer = new StrataChatComposer();
+            string? sent = null;
+            composer.SendRequested += (_, _) => sent = composer.PromptText;
+            var window = new Window { Width = 480, Height = 250, Content = composer };
+            using var history = new ComposerPromptHistory(composer,
+                () => ["Continue", multiLine],
+                _ => Task.FromResult<IReadOnlyList<string>>(["continue ", "Open the PR"]));
+            window.Show();
+            try
+            {
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                input.Focus();
+
+                Press(window, Key.Up);
+                Assert.Equal("Continue", composer.PromptText);
+                Assert.Equal(0, input.CaretIndex);
+                // A multi-line prompt flips with one key either way: the caret stays at its start.
+                Press(window, Key.Up);
+                Assert.Equal(multiLine, composer.PromptText);
+                Press(window, Key.Up);
+                Assert.Equal("Open the PR", composer.PromptText);
+                Press(window, Key.Up);
+                Assert.Equal("Open the PR", composer.PromptText);
+                Press(window, Key.Down);
+                Assert.Equal(multiLine, composer.PromptText);
+                Press(window, Key.Down);
+                Assert.Equal("Continue", composer.PromptText);
+                Press(window, Key.Down);
+                Assert.Equal("", composer.PromptText);
+
+                Press(window, Key.Up);
+                Press(window, Key.Up);
+                Press(window, Key.Escape);
+                Assert.Equal("", composer.PromptText);
+
+                Press(window, Key.Up);
+                Press(window, Key.Enter);
+                Assert.Equal("Continue", sent);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PromptHistory_LeavesDraftsEditsAndEditModeToTheEditor()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var composer = new StrataChatComposer();
+            var window = new Window { Width = 480, Height = 250, Content = composer };
+            using var history = new ComposerPromptHistory(composer,
+                () => ["Continue"], _ => Task.FromResult<IReadOnlyList<string>>([]));
+            window.Show();
+            try
+            {
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                input.Focus();
+                window.KeyTextInput("draft");
+                Press(window, Key.Up);
+                Assert.Equal("draft", composer.PromptText);
+
+                input.Clear();
+                Press(window, Key.Up);
+                window.KeyTextInput("Please ");
+                Press(window, Key.Down);
+                Assert.Equal("Please Continue", composer.PromptText);
+
+                input.Clear();
+                Press(window, Key.Up);
+                Press(window, Key.End);
+                Press(window, Key.Up);
+                Press(window, Key.Escape);
+                Assert.Equal("Continue", composer.PromptText);
+
+                input.Clear();
+                composer.IsEditing = true;
+                Press(window, Key.Up);
+                Assert.Equal("", composer.PromptText);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PromptHistory_WaitsForStoredPromptsAndLeavesTheArrowsAloneWithoutAny()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var composer = new StrataChatComposer();
+            var window = new Window { Width = 480, Height = 250, Content = composer };
+            var stored = new TaskCompletionSource<IReadOnlyList<string>>();
+            using var history = new ComposerPromptHistory(composer, () => [], _ => stored.Task);
+            window.Show();
+            try
+            {
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                input.Focus();
+
+                Assert.True(RaiseKey(input, Key.Up).Handled);
+                Assert.True(string.IsNullOrEmpty(composer.PromptText));
+                stored.SetResult(["Open the PR"]);
+                Assert.True(WaitUntil(() => composer.PromptText == "Open the PR"), "The stored prompt did not appear.");
+
+                // ↓ while the first ↑ still waits leaves the box empty.
+                history.Reset();
+                input.Clear();
+                stored = new TaskCompletionSource<IReadOnlyList<string>>();
+                RaiseKey(input, Key.Up);
+                RaiseKey(input, Key.Down);
+                stored.SetResult(["Open the PR"]);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("", composer.PromptText);
+
+                // With nothing to bring back, ↑ stays free for the chat to scroll.
+                history.Reset();
+                stored = new TaskCompletionSource<IReadOnlyList<string>>();
+                stored.SetResult([]);
+                RaiseKey(input, Key.Up);
+                Assert.False(RaiseKey(input, Key.Up).Handled);
+                Assert.False(RaiseKey(input, Key.Down).Handled);
+                Assert.Equal("", composer.PromptText);
+
+                // Dictation started while the first ↑ waits keeps the box for the spoken words.
+                history.Reset();
+                stored = new TaskCompletionSource<IReadOnlyList<string>>();
+                RaiseKey(input, Key.Up);
+                composer.IsRecording = true;
+                stored.SetResult(["Open the PR"]);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("", composer.PromptText);
+                composer.IsRecording = false;
+                RaiseKey(input, Key.Up);
+                Assert.Equal("Open the PR", composer.PromptText);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    private static void Press(Window window, Key key)
+    {
+        window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static KeyEventArgs RaiseKey(TextBox input, Key key)
+    {
+        var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key };
+        input.RaiseEvent(args);
+        Dispatcher.UIThread.RunJobs();
+        return args;
+    }
+
     private sealed class NativeEditor : Border, IStrataComposerEditor
     {
         public int CaretIndex => 6;

@@ -3242,6 +3242,7 @@
   "Shortcut_OpenChatRow": "フォーカス中のチャットを開く",
   "Shortcut_UnreadInbox": "未読トレイを開く、または閉じる",
   "Shortcut_FindInChat": "会話内のテキストを検索",
+  "Shortcut_PromptHistory": "空の入力欄で以前のメッセージを再利用",
   "Shortcut_UserMessages": "自分のメッセージ間を移動",
   "Shortcut_PageConversation": "会話または空の入力欄から会話をページ単位でスクロール",
   "Shortcut_PageDraft": "入力中に会話をページ単位でスクロール",
