@@ -391,12 +391,14 @@ public partial class TranscriptBuilder
         if (forkOrigin is not { } origin)
             return;
 
-        var label = Loc.Get(
-            origin.FromMessage ? "ForkedFrom" : "DuplicatedFrom",
-            string.IsNullOrWhiteSpace(origin.Title) ? Loc.OpenChat : origin.Title);
+        var title = string.IsNullOrWhiteSpace(origin.Title) ? Loc.OpenChat : origin.Title;
+        var label = origin.IsSubChat
+            ? Loc.Get("SubChatOf", title)
+            : Loc.Get(origin.FromMessage ? "ForkedFrom" : "DuplicatedFrom", title);
 
         var chip = new LinkedChatChipItem(origin.ChatId, label, () => _openChatAction?.Invoke(origin.ChatId));
-        AppendToCurrentTurn(new LinkedChatItem(chip), TurnStableIdFor($"fork-origin:{origin.ChatId}"));
+        var prefix = origin.IsSubChat ? "sub-chat-origin" : "fork-origin";
+        AppendToCurrentTurn(new LinkedChatItem(chip), TurnStableIdFor($"{prefix}:{origin.ChatId}"));
     }
 
     /// <summary>

@@ -537,6 +537,25 @@
                               Data="{DynamicResource Mobile.Icon.ChevronRight}" />
                   </Grid>
                 </Button>
+                <Panel IsVisible="{Binding HasChatDefaults}">
+                  <Border Classes="row-divider inset" />
+                  <Button x:Name="SettingsChatDefaultsRow" Classes="list-row"
+                          Classes.selected="{Binding IsChatDefaultsSectionVisible}"
+                          AutomationProperties.Name="{loc:Str ChatDefaults}"
+                          Command="{Binding OpenSettingsSectionCommand}" CommandParameter="ChatDefaults">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                      <Border Classes="row-tile">
+                        <PathIcon Data="{DynamicResource Mobile.Icon.Sparkle}" Foreground="{DynamicResource Brush.AccentDefault}" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{loc:Str ChatDefaults}" Classes="row-title" />
+                        <TextBlock Text="{Binding ChatDefaultModel}" Classes="row-meta" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <PathIcon Grid.Column="2" Classes="row-chevron" IsVisible="{Binding IsSinglePane}"
+                                Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+                    </Grid>
+                  </Button>
+                </Panel>
                 <Panel IsVisible="{Binding IsNotificationsAvailable}">
                   <Border Classes="row-divider inset" />
                   <Button x:Name="SettingsNotificationsRow" Classes="list-row"
@@ -1172,6 +1191,75 @@
               </StackPanel>
             </StackPanel>
 
+            <StackPanel x:Name="ChatDefaultsSettings" IsVisible="{Binding IsChatDefaultsSectionVisible}">
+              <TextBlock Classes="section-footnote" Margin="6,0,6,12" Text="{loc:Str ChatDefaultsShared}" />
+              <TextBlock Classes="section-label" Text="{loc:Str ChatDefaultsNewChats}" />
+              <Border Classes="group-card" IsEnabled="{Binding CanEditChatDefaults}">
+                <StackPanel>
+                  <Button x:Name="ChatDefaultModelRow" Classes="list-row"
+                          AutomationProperties.Name="{loc:Str ChatDefaultsModel}"
+                          IsEnabled="{Binding HasChatDefaultModels}"
+                          Command="{Binding OpenChatDefaultPickerCommand}" CommandParameter="model">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                      <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Classes="row-title" Text="{loc:Str ChatDefaultsModel}" />
+                        <TextBlock Classes="row-meta" Text="{Binding ChatDefaultModel}" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <PathIcon Grid.Column="1" Classes="row-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+                    </Grid>
+                  </Button>
+                  <Panel IsVisible="{Binding HasChatDefaultQuality}">
+                    <Border Classes="row-divider" />
+                    <Button x:Name="ChatDefaultQualityRow" Classes="list-row"
+                            AutomationProperties.Name="{loc:Str ChatDefaultsModelEffort}"
+                            Command="{Binding OpenChatDefaultPickerCommand}" CommandParameter="quality">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Classes="row-title" Text="{loc:Str ChatDefaultsModelEffort}" />
+                          <TextBlock Classes="row-meta" Text="{Binding ChatDefaultQuality}" />
+                        </StackPanel>
+                        <PathIcon Grid.Column="1" Classes="row-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+                      </Grid>
+                    </Button>
+                  </Panel>
+                </StackPanel>
+              </Border>
+              <TextBlock Classes="section-label" Text="{loc:Str ChatDefaultsReplies}" />
+              <Border Classes="group-card" IsEnabled="{Binding CanEditChatDefaults}">
+                <StackPanel>
+                  <Button x:Name="ChatDefaultResponseDetailRow" Classes="list-row"
+                          AutomationProperties.Name="{loc:Str ChatDefaultsResponseDetail}"
+                          Command="{Binding OpenChatDefaultPickerCommand}" CommandParameter="responseDetail">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                      <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Classes="row-title" Text="{loc:Str ChatDefaultsResponseDetail}" />
+                        <TextBlock Classes="row-meta" Text="{Binding ChatDefaultResponseDetail}" />
+                      </StackPanel>
+                      <PathIcon Grid.Column="1" Classes="row-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+                    </Grid>
+                  </Button>
+                  <Border Classes="row-divider" />
+                  <Button x:Name="ChatDefaultFollowUpsRow" Classes="list-row"
+                          AutomationProperties.Name="{loc:Str ChatDefaultsFollowUps}"
+                          Command="{Binding OpenChatDefaultPickerCommand}" CommandParameter="suggestFollowUps">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                      <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Classes="row-title" Text="{loc:Str ChatDefaultsFollowUps}" TextWrapping="Wrap" />
+                        <TextBlock Classes="row-meta" Text="{Binding ChatDefaultFollowUps}" />
+                      </StackPanel>
+                      <PathIcon Grid.Column="1" Classes="row-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+                    </Grid>
+                  </Button>
+                </StackPanel>
+              </Border>
+              <TextBlock Classes="section-footnote" Text="{loc:Str ChatDefaultsReconnect}"
+                         IsVisible="{Binding !IsConnected}" />
+              <TextBlock Classes="section-footnote" Text="{loc:Str ChatDefaultsSaving}"
+                         IsVisible="{Binding IsSavingChatDefault}" />
+              <TextBlock Classes="section-footnote" Text="{Binding ChatDefaultError}"
+                         IsVisible="{Binding ChatDefaultError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+
             <!-- ═══ About: Lumi itself ═══ -->
             <StackPanel x:Name="AboutSettings" IsVisible="{Binding IsAboutSectionVisible}">
               <Border x:Name="AboutHero" Classes="group-card hero-card" Margin="0,4,0,0" Padding="20,24,20,22">
@@ -1194,6 +1282,51 @@
   </Grid>
   </layout:Island>
   </layout:ListDetailPanel>
+
+  <sc:StrataBottomSheet x:Name="ChatDefaultSheet" Classes="safe-area"
+                        IsOpen="{Binding IsChatDefaultSheetOpen, Mode=TwoWay}"
+                        Title="{Binding ChatDefaultPickerTitle}">
+    <Grid RowDefinitions="Auto,*,Auto" MaxHeight="440" Margin="0,0,0,8">
+      <TextBox x:Name="ChatDefaultModelSearch" Margin="8,0,8,8" MinHeight="{DynamicResource Touch.MinTarget}"
+               IsVisible="{Binding IsChatDefaultModelPicker}"
+               Watermark="{Binding ChatDefaultModelSearchLabel}" AutomationProperties.Name="{Binding ChatDefaultModelSearchLabel}"
+               Text="{Binding ChatDefaultSearch, Mode=TwoWay}" />
+      <ScrollViewer Grid.Row="1" Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled"
+                    IsEnabled="{Binding CanEditChatDefaults}">
+        <Panel>
+          <ItemsControl x:Name="ChatDefaultChoices" ItemsSource="{Binding ChatDefaultChoices}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ChatDefaultChoice">
+                <Button x:Name="ChatDefaultChoiceButton" Classes="sheet-item" Classes.selected="{Binding IsSelected}"
+                        AutomationProperties.Name="{Binding Label}"
+                        Command="{Binding $parent[views:MobileSettingsView].((vm:MobileShellViewModel)DataContext).PickChatDefaultCommand}"
+                        CommandParameter="{Binding}">
+                  <Grid ColumnDefinitions="*,24" ColumnSpacing="12">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Hint}" Classes="row-meta" TextWrapping="Wrap" IsVisible="{Binding HasHint}" />
+                    </StackPanel>
+                    <PathIcon Grid.Column="1" Classes="sheet-check" IsVisible="{Binding IsSelected}"
+                              Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{loc:Str TryDifferentSearch}" Classes="section-footnote"
+                     IsVisible="{Binding HasNoChatDefaultChoices}" />
+        </Panel>
+      </ScrollViewer>
+      <StackPanel Grid.Row="2">
+        <TextBlock Classes="section-footnote" Text="{loc:Str ChatDefaultsReconnect}"
+                   IsVisible="{Binding !IsConnected}" />
+        <TextBlock Classes="section-footnote" Text="{loc:Str ChatDefaultsSaving}"
+                   IsVisible="{Binding IsSavingChatDefault}" />
+        <TextBlock Classes="section-footnote" Text="{Binding ChatDefaultError}"
+                   IsVisible="{Binding ChatDefaultError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </Grid>
+  </sc:StrataBottomSheet>
 
   <sc:StrataBottomSheet x:Name="DisconnectSheet" Classes="safe-area"
                         IsOpen="{Binding IsDisconnectConfirmationOpen, Mode=TwoWay}"

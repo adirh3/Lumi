@@ -299,11 +299,65 @@ public sealed class ChatSessionStore : IDisposable
             action(surface);
     }
 
+    /// <summary>
+    /// Moves a chat to another project, as Move to Project does. A family shares its project
+    /// (<see cref="KeepFamilyTogether"/>), so a parent takes its sub-chats along and a sub-chat moved on its
+    /// own leaves its parent for the top level. False, moving nothing, while a send is reserved for any chat
+    /// that would move.
+    /// </summary>
     internal bool TryMoveChatToProject(Chat chat, Guid? projectId)
+    {
+        List<Chat> moving = [chat, .. _dataStore.GetSubChats(chat.Id)];
+        if (moving.Any(member => member.ProjectId != projectId && IsSendReserved(member)))
+            return false;
+
+        TryApplyProject(chat, projectId);
+        KeepFamilyTogether(chat);
+        return true;
+    }
+
+    /// <summary>
+    /// After <paramref name="chat"/> moved to another project (here, from its composer or from a phone): its
+    /// sub-chats follow it, and a sub-chat no longer in its parent's project leaves its parent for the top level.
+    /// </summary>
+    internal void KeepFamilyTogether(Chat chat)
+    {
+        if (chat.ParentChatId is not null)
+        {
+            if (_dataStore.FindChat(chat.ParentChatId) is not { } parent || parent.ProjectId != chat.ProjectId)
+                DetachSubChat(chat);
+            return;
+        }
+
+        foreach (var subChat in _dataStore.GetSubChats(chat.Id))
+        {
+            // A send reserved for a sub-chat keeps it where it is (only a move made in place, as the composer's,
+            // can meet one), so it leaves the family instead.
+            if (!TryApplyProject(subChat, chat.ProjectId))
+                DetachSubChat(subChat);
+        }
+    }
+
+    /// <summary>Takes a sub-chat out of its family to the top level; where it shows, its "Sub-chat of" link goes.</summary>
+    internal void DetachSubChat(Chat chat)
+    {
+        if (chat.ParentChatId is null)
+            return;
+
+        chat.ParentChatId = null;
+        _dataStore.MarkChatChanged(chat);
+        ApplyToSurfaces(surface =>
+        {
+            if (surface.CurrentChat?.Id == chat.Id)
+                surface.RefreshChatOrigin();
+        });
+    }
+
+    private bool TryApplyProject(Chat chat, Guid? projectId)
     {
         if (chat.ProjectId == projectId)
             return true;
-        if (_surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id)))
+        if (IsSendReserved(chat))
             return false;
 
         chat.ProjectId = projectId;
@@ -318,6 +372,8 @@ public sealed class ChatSessionStore : IDisposable
         });
         return true;
     }
+
+    private bool IsSendReserved(Chat chat) => _surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id));
 
     public void RefreshCapabilitiesAfterConnectionChange()
     {
@@ -453,6 +509,7 @@ public sealed class ChatSessionStore : IDisposable
         surface.FeatureCatalogChanged += OnSurfaceFeatureCatalogChanged;
         surface.ApprovalsRemembered += OnSurfaceApprovalsRemembered;
         surface.McpProxyReleaseStarted += OnMcpProxyReleaseStarted;
+        surface.ChatProjectChanged += KeepFamilyTogether;
         if (surface.CurrentChat is { } chat)
             RegisterChatOwner(surface, chat.Id);
     }
@@ -466,6 +523,7 @@ public sealed class ChatSessionStore : IDisposable
         surface.FeatureManagementStateChanged -= OnSurfaceFeatureManagementStateChanged;
         surface.FeatureCatalogChanged -= OnSurfaceFeatureCatalogChanged;
         surface.ApprovalsRemembered -= OnSurfaceApprovalsRemembered;
+        surface.ChatProjectChanged -= KeepFamilyTogether;
         _registry.Detach(surface);
         _hostCounts.Remove(surface);
         RemoveFromIdleCache(surface);

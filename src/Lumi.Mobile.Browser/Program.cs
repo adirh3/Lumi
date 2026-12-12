@@ -41,6 +41,7 @@ internal static class Program
         MobilePlatformServices.TextInputOverlayPresenter = nativeTextInputOverlayPresenter;
         MobilePlatformServices.Notifications = new BrowserPhoneNotificationPlatform();
         MobilePlatformServices.PhotoCapture = new BrowserPhotoCapture();
+        MobilePlatformServices.VoiceRecorder = new BrowserVoiceRecorder();
         BrowserInterop.NativeTextInputOverlayPresenter = nativeTextInputOverlayPresenter;
         RemotePlatformServices.RouteVerifier = new BrowserSameOriginRouteVerifier();
         var fontBaseUri = new Uri(host.FixedBaseUrl!.TrimEnd('/') + "/app/");

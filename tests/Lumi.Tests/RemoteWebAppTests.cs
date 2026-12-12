@@ -168,6 +168,8 @@ public sealed class RemoteWebAppTests
         // Previews play a downloaded audio or video file from a blob: URL, never from another site.
         Assert.Contains("media-src 'self' blob:;", response.Header("Content-Security-Policy"));
         Assert.Contains("X-Content-Type-Options: nosniff", response.Headers);
+        // The app records dictation itself; it never uses the camera or location.
+        Assert.Equal("camera=(), microphone=(self), geolocation=(), payment=(), usb=()", response.Header("Permissions-Policy"));
         Assert.Equal(RemoteProtocol.ServerResponseValue, response.Header(RemoteProtocol.ServerResponseHeader));
         Assert.Equal("<!doctype html><title>Lumi</title>", response.Body);
     }
@@ -188,6 +190,7 @@ public sealed class RemoteWebAppTests
         Assert.Contains("frame-ancestors 'self'", renderer.Header("Content-Security-Policy"));
         Assert.Contains("script-src 'unsafe-inline'", renderer.Header("Content-Security-Policy"));
         Assert.Equal("SAMEORIGIN", renderer.Header("X-Frame-Options"));
+        Assert.Contains("microphone=()", renderer.Header("Permissions-Policy"));
         Assert.Equal("credentialless", renderer.Header("Cross-Origin-Embedder-Policy"));
         Assert.Equal("Empty renderer", renderer.Body);
         Assert.Contains("script-src 'self' 'wasm-unsafe-eval'", app.Header("Content-Security-Policy"));

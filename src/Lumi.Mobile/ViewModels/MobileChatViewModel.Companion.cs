@@ -81,7 +81,9 @@ public sealed partial class MobileChatViewModel
     /// <summary>The working indicator under the transcript: in My Lumi only while it types back, and never for a quiet job run.</summary>
     public bool ShowsWorkingIndicator => IsCompanion ? IsCompanionTyping : IsWorking && !IsQuietJobRun;
 
-    public string ComposerPlaceholder => IsCompanion && CompanionFace is { } face
+    public string ComposerPlaceholder => _voicePhase == VoicePhase.Transcribing ? Strings.Get("VoiceTranscribing")
+        : IsRecording ? Strings.Get("VoiceListening")
+        : IsCompanion && CompanionFace is { } face
         ? Strings.Get("MessageNamed", face.Name)
         : Strings.Get("MessageLumi");
 

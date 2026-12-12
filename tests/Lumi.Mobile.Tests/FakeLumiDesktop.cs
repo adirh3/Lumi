@@ -71,6 +71,11 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
     /// <summary>Where the fake claims the file landed — the path a message should then reference.</summary>
     public string? UploadedPath { get; private set; }
 
+    /// <summary>Each dictation piece the phone sent: its query, its audio and how it said the audio was typed.</summary>
+    public List<(string Query, byte[] Audio, string? ContentType)> VoicePieces { get; } = [];
+
+    public Func<HttpListenerRequest, RemoteVoiceResult>? VoiceResultFactory { get; set; }
+
     /// <summary>Completes as soon as a client has attached to the event stream.</summary>
     public Task SubscriberConnected => _firstSubscriber.Task;
 
@@ -370,6 +375,17 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
             case RemoteProtocol.Routes.Subscription:
                 await WriteJsonAsync(context, "{}");
                 return;
+
+            case RemoteProtocol.Routes.Voice:
+            {
+                using var body = new MemoryStream();
+                await context.Request.InputStream.CopyToAsync(body);
+                lock (VoicePieces)
+                    VoicePieces.Add((context.Request.Url?.Query ?? "", body.ToArray(), context.Request.ContentType));
+                var result = VoiceResultFactory?.Invoke(context.Request) ?? new RemoteVoiceResult { Ok = true };
+                await WriteJsonAsync(context, JsonSerializer.Serialize(result, RemoteJsonContext.Default.RemoteVoiceResult));
+                return;
+            }
 
             case RemoteProtocol.Routes.Events:
                 Interlocked.Increment(ref _eventRequestCount);

@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>Eliminar chat</value></data>
   <data name="ChatName" xml:space="preserve"><value>Nombre del chat</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>Esta conversación se eliminará de tu teléfono y equipo. No se puede deshacer.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>Nuevo subchat</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>Mover al nivel superior</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>Subchat de {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>Mostrar subchats</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>Ocultar subchats</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Esta conversación y su subchat se eliminarán de tu teléfono y equipo. No se puede deshacer.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Esta conversación y sus {0} subchats se eliminarán de tu teléfono y equipo. No se puede deshacer.</value></data>
   <data name="PinChat" xml:space="preserve"><value>Fijar chat</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>Desfijar chat</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>¿Eliminar este chat?</value></data>
@@ -848,4 +855,53 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Tranquilo, preciso, sin emojis</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>Detener lo que está haciendo</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Cambia su nombre, cara y estilo en Lumi en tu PC.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>Dictar</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>Terminar dictado</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>Descartar grabación</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>Desliza para cancelar</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>Escuchando…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>Iniciando…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>Transcribiendo…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>Configurar dictado</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>Tu PC convierte lo que dices en texto con su propio modelo de voz. Lumi lo descarga en el PC una sola vez ({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>Se transcribe en tu PC, no en la nube</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>Entiende 99 idiomas</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>Descargar en el PC</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>Configurando dictado…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} de {1} MB descargados en tu PC</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>Puedes cerrar esto. La descarga continúa en tu PC.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>Cancelar descarga</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>El dictado está listo</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>Mantén pulsado el micrófono para hablar y suéltalo al terminar. O tócalo para empezar y vuelve a tocarlo para terminar.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>Entendido</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>No se pudo configurar el dictado</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>La descarga en tu PC se detuvo. Comprueba la conexión a internet del PC e inténtalo de nuevo. No se guardó nada.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>Permitir el micrófono</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi necesita el micrófono para oírte. Permítelo en la configuración y vuelve a tocar el micrófono.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>Micrófono permitido. Mantenlo pulsado para hablar, o tócalo para empezar y terminar.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi no pudo iniciar el micrófono. Puede que otra app lo esté usando.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi no encuentra ningún micrófono en este dispositivo.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>No se pudo conectar con tu PC. Inténtalo de nuevo en un momento.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>El dictado no está disponible en este PC.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>No se pudo conectar con tu PC para terminar. Tu grabación se conserva.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>No te entendí. Inténtalo de nuevo, un poco más cerca del teléfono.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi solo oyó silencio. Comprueba que el micrófono no esté silenciado.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>Tu PC está ocupado con otro dictado. Inténtalo de nuevo en un momento.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>El dictado se detuvo. Tu borrador está a salvo.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>El dictado se detuvo: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>Descartar</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>Ajustes de chat</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>Modelo de IA predeterminado</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Esfuerzo del modelo</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Estas preferencias también se aplican en tu ordenador.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Chats nuevos</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>Respuestas</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Longitud de las respuestas</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>Sugerencias para continuar</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>Vuelve a conectar con tu ordenador para hacer cambios.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>Guardando en tu ordenador…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>No se pudo guardar el ajuste. Inténtalo de nuevo.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>Breve</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Detallada</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>No disponible</value></data>
 </root>

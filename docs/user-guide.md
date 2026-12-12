@@ -312,10 +312,11 @@ in the OS credential store (required for ChatGPT). Chats reach ChatGPT through a
 local bridge that adds a fresh access token, so tokens never reach the Copilot
 runtime or its session files. The bridge keeps requests within the plan route's
 contract (stateless and streamed, without unsupported parameters or hosted tools,
-and with tools in the "responses lite" form the newest models take), completes the
-final response from the streamed items, and explains plan errors such as a reached
-usage limit. An expired sign-in asks you to continue with ChatGPT again; **Disconnect**
-also revokes the sign-in at OpenAI.
+with session-affinity headers for prompt-cache reuse, and with tools in the
+"responses lite" form the newest models take), completes the final response from
+the streamed items, and explains plan errors such as a reached usage limit. An
+expired sign-in asks you to continue with ChatGPT again; **Disconnect** also
+revokes the sign-in at OpenAI.
 
 **Microsoft Foundry** supports a resource API key or keyless Microsoft Entra ID
 for chat models in onboarding and Settings. Paste the Foundry/Azure OpenAI
@@ -874,7 +875,10 @@ chat or choosing **Mark all as read** also clears the mark. Like automatic unrea
 indicators, these marks last for the current app session.
 
 A reply that finishes while you're away stays unread on both devices, even if
-you left that chat open on the PC. Receiving a phone notification doesn't mark it read.
+you left that chat open on the PC. When its transcript is visible, clicking, typing
+or scrolling in that window marks the reply read, even if your first action is to
+switch chats. This doesn't clear a chat you deliberately marked unread. Receiving
+a phone notification doesn't mark the reply read.
 
 On the Android app or mobile web app, press and hold a chat in the list or tap
 the title of an open chat to find the same actions. The mark updates the PC's
@@ -1007,6 +1011,40 @@ restart. If a reply is interrupted and can be resumed, the queue stays above the
 **Resume** to finish the reply before the queued messages send in order. Clicking **Stop** during
 a running reply sends the next queued message without resuming that reply. If a failed reply
 cannot be resumed, the queued messages enter the transcript marked **Not delivered**.
+
+### Sub-chats
+
+A sub-chat is a side conversation that belongs to another chat: a focused subtask, a question that
+would derail the main thread, or work to run beside it. Right-click a chat in the sidebar (or open
+its title menu) and choose **New sub-chat**. It starts in the parent's project, checkout, agent and
+model, with the parent attached to your draft, so its first message brings the parent's recent
+conversation along and Lumi knows what the sub-chat is for. A first message sent from your phone, a
+job or another chat brings the parent the same way. **Sub-chat of …** at the top of its transcript
+opens the parent. Sub-chats are one level deep: **New sub-chat** on a sub-chat adds one beside it,
+under the same parent. Lumi can start one too, when a task splits into focused pieces
+(`manage_chats` `create` with `subChat: true`).
+
+In the sidebar, sub-chats sit under their parent, newest first, and the family moves up the list
+together. The pill beside the parent counts them: click it, or click the open parent again, to fold
+them away (**←** and **→** fold and unfold too). A folded pill shows the most urgent state among the
+chats it hides and takes the accent while the chat you're in is one of them. Search lists each
+matching chat on its own.
+
+A family stays together. Sub-chats follow their parent's pin and project: a sub-chat can't be pinned,
+its menus don't offer **Move to Project**, and moving a parent takes its sub-chats along. Choosing
+another project on a sub-chat's composer takes it out of the family. **Move to top level** turns a
+sub-chat into an ordinary chat. Deleting a parent asks first, says how many sub-chats go with it, and
+deletes them too; deleting a sub-chat keeps its parent. Forking any chat makes a top-level chat.
+
+On your phone, the chat list nests sub-chats the same way, with the same pill to fold them, search
+names each sub-chat's parent, and a sub-chat's header names its parent under the title. Press and
+hold a chat, or open its details from the header, for **New sub-chat** (your computer creates it at
+once and the phone opens it) and, on a sub-chat, **Move to top level**; its details also link to the
+parent. Deleting a parent from the phone says how many sub-chats go with it, and your computer
+deletes them only if there are still that many; if the number changed, the phone says how many
+there are now, and deletes them when you confirm again. Sub-chats on a phone need an updated
+Lumi desktop; an older phone lists them as ordinary chats and can't delete a chat that has
+sub-chats.
 
 ### Coordinate other chats
 
@@ -1389,6 +1427,12 @@ let it drift and breathe while Lumi works, which costs battery. **Restore defaul
 the look back; the language stays. **Connection** opens on the PC and whether it answers, **About**
 on Lumi itself and its version.
 
+Open **Settings → Chat defaults** on the phone or web app to choose a default AI model and
+its **Model effort** (when supported), set the preferred response length, or turn follow-up
+suggestions on or off. These settings are shared with the connected PC. The model and effort
+defaults apply to new chats; existing chats keep their model. You can still pick a different
+model for an individual chat in its composer.
+
 A conversation on the phone wears the desktop's transcript glass at touch size. Lumi's work
 shows as line-icon glass chips, with the desktop's icon for each tool, that say what it is doing
 and then how long it took, how many actions it ran and the lines it added and removed; a turn's
@@ -1624,6 +1668,12 @@ double-tap a diagram, or use **Fit** in full screen, to reset its view. Viewer a
 48-DIP touch targets and stay clear of the system bars, and native text editors step aside
 while a viewer is open.
 
+Tables in an answer are sized to what their columns hold: short values such as numbers and dates
+keep a narrow column, and words wrap rather than break. A table that fits your screen shows whole;
+a wider one scrolls sideways as a whole, with a soft shadow at each edge where more waits, while a
+swipe up or down always scrolls the conversation. Under each table, its tools copy it or open it
+full screen, where it scrolls both ways under its header row, in landscape too.
+
 Tapping a file Lumi made opens it in a preview pane of its own, as the desktop's Workspace
 previews it. Images fit the pane and zoom with a pinch or a double-tap; Markdown reads as
 formatted text; in the web app and native Android app, HTML renders as an interactive page in a
@@ -1684,6 +1734,34 @@ typeface can differ from the simulator's), for example on an emulator; add
 ```powershell
 adb shell am start -n com.lumi.mobile/crc6470d511f2159c9bd9.MainActivity --ez lumi.design_preview true --es lumi.theme Dark
 ```
+
+### Dictation on your phone
+
+The Android app and the mobile web app have a microphone beside send, and your PC does the
+listening: the phone streams what you say to the PC while you speak, the PC turns it into text with
+the same on-device speech model as its own [voice input](#voice-input), and the words land at the
+end of your draft to check before you send. Nothing is installed on the phone.
+
+- **Hold or tap.** Hold the microphone to record and let go to finish, as in a messaging app; slide
+  toward **Slide to cancel** to throw the recording away. A quick tap keeps recording hands-free
+  until you tap the microphone or **✓**; **✕** discards. Leaving the chat (for another chat, the
+  chat list or another page) or switching away from Lumi finishes the recording, and its words still
+  land in the draft they were said for, never in another chat.
+- **The first time.** If the PC hasn't set voice typing up, the phone offers to download the speech
+  model to the PC, saying how large it is; nothing downloads until you agree. The phone shows the
+  progress, and the download carries on on the PC if you close it.
+- **Microphone access.** Android, or the browser, asks the first time; the next press records. If
+  access was refused, the phone says how to allow it again, and a device with no microphone says
+  so. The web app offers the microphone only on a secure address: Tailscale HTTPS, a Dev Tunnel, or
+  the PC itself.
+- **When the PC can't be reached.** What you said is kept, and **Try again** sends it again; if you
+  moved to another chat meanwhile, **Try again** waits in the chat you dictated in. A PC that
+  restarted meanwhile hears it again from the start.
+
+The desktop simulator takes `--voice-file <16 kHz mono 16-bit WAV>` to play a recording as if it
+were spoken; without it, the simulator records the PC's own microphone. A Remote Desktop session
+has one only when its client sends it along (Remote Desktop Connection: **Local Resources → Remote
+audio → Settings → Record from this computer**, then reconnect).
 
 ### Phone notifications
 

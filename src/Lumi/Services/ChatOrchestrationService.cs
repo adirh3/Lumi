@@ -102,7 +102,8 @@ public sealed class ChatOrchestrationService : IDisposable
         string? answer = null,
         string[]? choices = null,
         bool clearProject = false,
-        Action<Guid, string>? onTurnStarted = null)
+        Action<Guid, string>? onTurnStarted = null,
+        bool subChat = false)
     {
         var normalized = NormalizeAction(action);
         var runOptions = ChatRunOptions.None;
@@ -119,7 +120,7 @@ public sealed class ChatOrchestrationService : IDisposable
         return normalized switch
         {
             "list" or "show" or "search" => ListChatsAsync(query ?? identifier, project, limit),
-            "create" or "new" => CreateChatAsync(title, message, project, agent, skills, model, reasoningEffort, runOptions, worktree, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, cancellationToken),
+            "create" or "new" => CreateChatAsync(title, message, project, agent, skills, model, reasoningEffort, runOptions, worktree, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, subChat, cancellationToken),
             "send" or "message" or "reply" => SendMessageAsync(identifier, message, model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, cancellationToken),
             "stop" => StopChatAsync(identifier, sourceChatId, cancellationToken),
             "steer" => SteerChatAsync(identifier, message, model, reasoningEffort, sourceChatId, cancellationToken),
@@ -254,11 +255,16 @@ public sealed class ChatOrchestrationService : IDisposable
             var changes = new List<string>();
             if (changeProject && chat.ProjectId != destination?.Id)
             {
-                // The external-send reservation ends before model/strategy preparation. The managed
-                // send itself still owns submission until its SDK call returns.
-                if (_starting.Contains(chat.Id) || _runs.ContainsKey(chat.Id)
+                // A parent moves with its sub-chats. The external-send reservation ends before model/strategy
+                // preparation, and the managed send still owns submission until its SDK call returns.
+                var wasSubChat = chat.IsSubChat;
+                List<Chat> moving = [chat, .. _dataStore.GetSubChats(chat.Id)];
+                if (moving.Any(member => _starting.Contains(member.Id) || _runs.ContainsKey(member.Id))
                     || !_sessionStore.TryMoveChatToProject(chat, destination?.Id))
                     return (Changed: false, Message: "The chat is preparing a message. Wait until it starts before moving the chat.");
+
+                if (wasSubChat)
+                    changes.Add("moved to top level");
                 changes.Add(destination is null ? "removed from its project" : $"project: {Quote(destination.Name)}");
             }
 
@@ -341,6 +347,9 @@ public sealed class ChatOrchestrationService : IDisposable
             if (chat is null)
                 return (Changed: false, Message: error!);
 
+            if (isPinned && chat.IsSubChat)
+                return (Changed: false, Message: "Sub-chats stay grouped under their parent chat. Pin the parent chat instead.");
+
             if (chat.IsPinned == isPinned)
             {
                 var state = isPinned ? "pinned" : "not pinned";
@@ -379,26 +388,47 @@ public sealed class ChatOrchestrationService : IDisposable
         Guid? sourceChatId,
         Action<Guid, string>? onChatLinked,
         Action<Guid, string>? onTurnStarted,
+        bool subChat,
         CancellationToken cancellationToken)
     {
         var trimmedMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
 
         var setup = await InvokeUiAsync(() =>
         {
+            Chat? parentChat = null;
+            if (subChat)
+            {
+                var sourceChat = _dataStore.FindChat(sourceChatId);
+                if (sourceChat is null)
+                    return CreateSetupError("subChat=true requires an active parent chat.");
+                if (sourceChat.IsCompanion)
+                    return CreateSetupError("Sub-chats are not supported under My Lumi. Omit subChat to create a normal chat.");
+                parentChat = _dataStore.FindChat(sourceChat.ParentChatId) ?? sourceChat;
+            }
+
             var proj = ResolveProject(project);
             if (!string.IsNullOrWhiteSpace(project) && proj is null)
-                return (Chat: (Chat?)null, Error: $"No project matches \"{project}\".", ProjectName: "", AgentName: "", ProjectDir: (string?)null, DefaultWorktree: false);
+                return CreateSetupError($"No project matches \"{project}\".");
+            if (parentChat is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(project) && proj?.Id != parentChat.ProjectId)
+                    return CreateSetupError("A sub-chat stays in its parent chat's project. Omit project or omit subChat.");
+                if (proj is null && parentChat.ProjectId is { } parentProjectId)
+                    proj = _dataStore.Data.Projects.FirstOrDefault(candidate => candidate.Id == parentProjectId);
+            }
 
-            var lumi = ResolveAgent(agent);
+            // A sub-chat continues with its parent's agent and model unless told otherwise, as one started from the
+            // sidebar or a phone does.
+            var lumi = ResolveAgent(string.IsNullOrWhiteSpace(agent) ? parentChat?.AgentId?.ToString() : agent);
             if (!string.IsNullOrWhiteSpace(agent) && lumi is null)
-                return (Chat: (Chat?)null, Error: $"No Lumi/agent matches \"{agent}\".", ProjectName: "", AgentName: "", ProjectDir: (string?)null, DefaultWorktree: false);
+                return CreateSetupError($"No Lumi/agent matches \"{agent}\".");
 
             var skillIds = new List<Guid>();
             foreach (var s in skills ?? [])
             {
                 var skill = ResolveSkill(s);
                 if (skill is null)
-                    return (Chat: (Chat?)null, Error: $"No skill matches \"{s}\".", ProjectName: "", AgentName: "", ProjectDir: (string?)null, DefaultWorktree: false);
+                    return CreateSetupError($"No skill matches \"{s}\".");
                 if (!skillIds.Contains(skill.Id))
                     skillIds.Add(skill.Id);
             }
@@ -410,18 +440,37 @@ public sealed class ChatOrchestrationService : IDisposable
                     ? Truncate(Collapse(trimmedMessage), 60)
                     : "Managed chat";
 
+            var settings = _dataStore.Data.Settings;
+            string? FromParentOr(string? parentValue, string? setting)
+                => string.IsNullOrWhiteSpace(parentValue) ? setting : parentValue;
             var chat = new Chat
             {
                 Title = resolvedTitle,
                 CreatedAt = now,
                 UpdatedAt = now,
+                ParentChatId = parentChat?.Id,
                 ProjectId = proj?.Id,
                 AgentId = lumi?.Id,
+                SdkAgentName = string.IsNullOrWhiteSpace(agent) ? parentChat?.SdkAgentName : null,
                 ActiveSkillIds = skillIds,
-                LastModelUsed = string.IsNullOrWhiteSpace(model) ? _dataStore.Data.Settings.PreferredModel : model.Trim(),
-                LastReasoningEffortUsed = string.IsNullOrWhiteSpace(reasoningEffort) ? _dataStore.Data.Settings.ReasoningEffort : reasoningEffort.Trim(),
-                LastContextWindowTierUsed = _dataStore.Data.Settings.ContextWindowTier
+                LastModelUsed = string.IsNullOrWhiteSpace(model)
+                    ? FromParentOr(parentChat?.LastModelUsed, settings.PreferredModel)
+                    : model.Trim(),
+                LastReasoningEffortUsed = string.IsNullOrWhiteSpace(reasoningEffort)
+                    ? FromParentOr(parentChat?.LastReasoningEffortUsed, settings.ReasoningEffort)
+                    : reasoningEffort.Trim(),
+                LastContextWindowTierUsed = FromParentOr(parentChat?.LastContextWindowTierUsed, settings.ContextWindowTier)
             };
+
+            var inheritedWorktree = false;
+            if (parentChat is not null
+                && worktree != true
+                && parentChat.WorktreePath is { Length: > 0 } parentWorktree
+                && Directory.Exists(parentWorktree)
+                && _dataStore.TrySetChatWorktreePath(chat, parentWorktree))
+            {
+                inheritedWorktree = true;
+            }
 
             _dataStore.Data.Chats.Add(chat);
             _dataStore.MarkChatChanged(chat);
@@ -434,7 +483,11 @@ public sealed class ChatOrchestrationService : IDisposable
                 ProjectName: proj?.Name ?? "",
                 AgentName: lumi?.Name ?? "",
                 ProjectDir: proj?.WorkingDirectory,
-                DefaultWorktree: proj?.DefaultNewChatsUseWorktree == true);
+                DefaultWorktree: proj?.DefaultNewChatsUseWorktree == true,
+                InheritedWorktree: inheritedWorktree,
+                ParentReference: parentChat is not null
+                    ? new ChatReference { ChatId = parentChat.Id, Title = parentChat.Title }
+                    : null);
         }).ConfigureAwait(false);
 
         if (setup.Chat is null)
@@ -445,10 +498,12 @@ public sealed class ChatOrchestrationService : IDisposable
         // Optional git worktree — only for a coding project (git repo). Created before the first message
         // so the worker's session works inside the isolated worktree from its very first turn. Done off the
         // UI-thread mutation above (git is I/O); Chat.WorktreePath is a plain field with no observers yet.
-        var worktreeNote = await MaybeCreateWorktreeAsync(
-            created,
-            worktree ?? setup.DefaultWorktree,
-            setup.ProjectDir).ConfigureAwait(false);
+        var worktreeNote = setup.InheritedWorktree
+            ? null
+            : await MaybeCreateWorktreeAsync(
+                created,
+                subChat ? worktree == true : (worktree ?? setup.DefaultWorktree),
+                setup.ProjectDir).ConfigureAwait(false);
 
         onChatLinked?.Invoke(created.Id, created.Title);
         await _dataStore.SaveChatAsync(created, cancellationToken).ConfigureAwait(false);
@@ -456,7 +511,10 @@ public sealed class ChatOrchestrationService : IDisposable
         RaiseChatsChanged();
 
         var header = new StringBuilder();
-        header.Append($"Created chat {Quote(created.Title)} (id: {created.Id})");
+        if (setup.ParentReference is { } parentRef)
+            header.Append($"Created sub-chat {Quote(created.Title)} (id: {created.Id}) under {Quote(parentRef.Title)} (id: {parentRef.ChatId})");
+        else
+            header.Append($"Created chat {Quote(created.Title)} (id: {created.Id})");
         if (created.ProjectId is not null)
             header.Append($" in project \"{setup.ProjectName}\"");
         if (created.AgentId is not null)
@@ -474,6 +532,9 @@ public sealed class ChatOrchestrationService : IDisposable
         var send = await StartOrRunAsync(created, trimmedMessage, model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onTurnStarted, cancellationToken)
             .ConfigureAwait(false);
         return header.Append('\n').Append(send).ToString();
+
+        static (Chat? Chat, string? Error, string ProjectName, string AgentName, string? ProjectDir, bool DefaultWorktree, bool InheritedWorktree, ChatReference? ParentReference)
+            CreateSetupError(string message) => (null, message, "", "", null, false, false, null);
     }
 
     /// <summary>Creates a git worktree for a freshly-created managed chat when requested and the project is
@@ -1120,6 +1181,16 @@ public sealed class ChatOrchestrationService : IDisposable
         var parts = new List<string>();
         if (chat.IsPinned)
             parts.Add("pinned");
+        if (chat.ParentChatId is { } parentId)
+        {
+            parts.Add($"sub-chat of {Quote(_dataStore.FindChat(parentId)?.Title ?? "?")} (parent: {parentId})");
+        }
+        else
+        {
+            var subChatCount = _dataStore.GetSubChats(chat.Id).Count;
+            if (subChatCount > 0)
+                parts.Add(subChatCount == 1 ? "1 sub-chat" : $"{subChatCount} sub-chats");
+        }
         if (chat.TagId is not null)
             parts.Add($"tag: {GetTagName(chat.TagId)}");
         if (chat.ProjectId is not null)

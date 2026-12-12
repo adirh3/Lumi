@@ -2,7 +2,11 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Lumi.Models;
+using Lumi.Services;
 
 namespace Lumi.Views;
 
@@ -12,6 +16,35 @@ public abstract class DpiAwareWindow : Window
     {
         if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND")
             ScalingChanged += OnScalingChanged;
+    }
+
+    internal void ObserveTranscriptInput(Func<bool> showsTranscript)
+    {
+        (IPointer Pointer, Chat Chat)? pressedReply = null;
+        AddHandler(InputElement.PointerPressedEvent, OnPress, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(InputElement.PointerReleasedEvent, OnRelease, RoutingStrategies.Bubble, handledEventsToo: true);
+        AddHandler(InputElement.PointerWheelChangedEvent, OnInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(InputElement.KeyDownEvent, OnInput, RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        Chat? VisibleUnreadChat() =>
+            IsVisible && WindowState != WindowState.Minimized && showsTranscript()
+            && DesktopPresence.VisibleTranscriptChat(this) is { HasUnreadMessages: true } chat
+                ? chat : null;
+
+        // Selection can change on press, but clearing unread then can move an inbox row before it receives the click.
+        void OnPress(object? sender, PointerPressedEventArgs e) =>
+            pressedReply = VisibleUnreadChat() is { } chat ? (e.Pointer, chat) : null;
+
+        void OnRelease(object? sender, PointerReleasedEventArgs e)
+        {
+            if (pressedReply is not { } press || press.Pointer != e.Pointer)
+                return;
+
+            pressedReply = null;
+            press.Chat.AcknowledgeUnreadReply();
+        }
+
+        void OnInput(object? sender, RoutedEventArgs e) => VisibleUnreadChat()?.AcknowledgeUnreadReply();
     }
 
     [DllImport("user32.dll")]

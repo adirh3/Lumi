@@ -334,7 +334,10 @@ internal sealed class RemoteEventHub : IDisposable
         IsRunning = chat.IsRunning,
         IsSessionActive = chat.IsSessionActive,
         HasUnreadMessages = chat.HasUnreadMessages,
-        LastModelUsed = chat.LastModelUsed
+        LastModelUsed = chat.LastModelUsed,
+        ParentChatId = chat.ParentChatId,
+        ParentChatTitle = chat.ParentChatTitle,
+        SubChatCount = chat.SubChatCount
     };
 
     private static bool HaveSameRows(
@@ -407,6 +410,7 @@ internal sealed class RemoteEventHub : IDisposable
             return;
 
         _main.PropertyChanged += OnMainPropertyChanged;
+        _main.SettingsVM.PropertyChanged += OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged += OnChatGroupsChanged;
         _main.ChatDeleted += OnChatDeleted;
         _main.ChatActivityOrReadStateChanged += OnChatActivityOrReadStateChanged;
@@ -427,6 +431,7 @@ internal sealed class RemoteEventHub : IDisposable
     private void Detach()
     {
         _main.PropertyChanged -= OnMainPropertyChanged;
+        _main.SettingsVM.PropertyChanged -= OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged -= OnChatGroupsChanged;
         _main.ChatDeleted -= OnChatDeleted;
         _main.ChatActivityOrReadStateChanged -= OnChatActivityOrReadStateChanged;
@@ -572,6 +577,15 @@ internal sealed class RemoteEventHub : IDisposable
     }
 
     private void OnChatGroupsChanged(object? sender, NotifyCollectionChangedEventArgs e) => MarkChatsDirty();
+
+    private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SettingsViewModel.PreferredModel)
+            or nameof(SettingsViewModel.ReasoningEffort)
+            or nameof(SettingsViewModel.ResponseDetail)
+            or nameof(SettingsViewModel.SuggestFollowUps))
+            _snapshotDirty = true;
+    }
 
     private void OnChatActivityOrReadStateChanged(Guid chatId)
     {
@@ -894,7 +908,8 @@ internal sealed class RemoteEventHub : IDisposable
         chat.AgentId,
         chat.IsPinned,
         chat.HasUnreadMessages,
-        chat.LastModelUsed);
+        chat.LastModelUsed,
+        chat.ParentChatId);
 
     private void MarkStatusDirty(Guid? chatId)
     {
@@ -1193,7 +1208,8 @@ internal sealed class RemoteEventHub : IDisposable
         Guid? AgentId,
         bool IsPinned,
         bool HasUnreadMessages,
-        string? LastModelUsed);
+        string? LastModelUsed,
+        Guid? ParentChatId);
 
     public void Dispose()
     {

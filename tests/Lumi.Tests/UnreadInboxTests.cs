@@ -4,7 +4,11 @@ using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
@@ -61,6 +65,136 @@ public sealed class UnreadInboxTests
             Assert.True(vm.HasUnreadChats);
             Assert.Equal(1, vm.UnreadChatCount);
             Assert.Equal(Loc.Unread_SummaryOne, vm.UnreadSummaryText);
+        });
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchingChatsAcknowledgesAnUnseenReplyButKeepsManualMarks(bool? manuallyMarkedFromMobile)
+    {
+        await RunAsync(async () =>
+        {
+            var current = new Chat { Title = "Open while away" };
+            var next = new Chat { Title = "Next conversation" };
+            var unseen = new Chat { Title = "Another unseen reply", HasUnreadMessages = true };
+            using var vm = CreateViewModel([], current, next, unseen);
+            vm.IsOnboarded = true;
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                Assert.True(await vm.OpenChatByIdAsync(current.Id));
+                await DrainUiThreadAsync();
+                window.UpdateLayout();
+                var row = Assert.Single(window.GetVisualDescendants().OfType<ListBoxItem>(),
+                    item => item.IsEffectivelyVisible && ReferenceEquals(item.DataContext, next));
+
+                // The reply arrived after the chat was already open. A manual mark can also be added
+                // on top of an unread reply, without changing the visible unread state at that point.
+                current.HasUnreadMessages = true;
+                if (manuallyMarkedFromMobile is { } fromMobile)
+                    vm.SetChatUnread(current, true, fromMobile);
+                var mobileMark = current.MobileUnreadMark;
+                Assert.True(current.HasUnreadMessages);
+
+                var point = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                if (vm.OpenChatCommand.ExecutionTask is { } open)
+                    await open;
+                await DrainUiThreadAsync();
+
+                Assert.Equal(next.Id, vm.ActiveChatId);
+                Assert.Equal(manuallyMarkedFromMobile.HasValue, current.HasUnreadMessages);
+                Assert.Equal(mobileMark, current.MobileUnreadMark);
+                Assert.True(unseen.HasUnreadMessages);
+                Assert.Equal(manuallyMarkedFromMobile.HasValue ? 2 : 1, vm.UnreadChatCount);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task TypingInSearchDoesNotAcknowledgeAReplyBehindTheOverlay()
+    {
+        await RunAsync(async () =>
+        {
+            var chat = new Chat { Title = "Open while away" };
+            using var vm = CreateViewModel([], chat);
+            vm.IsOnboarded = true;
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+                vm.SearchOverlayVM.Open();
+                await DrainUiThreadAsync();
+                var overlay = window.FindControl<SearchOverlay>("SearchOverlay")!;
+                var input = overlay.FindControl<TextBox>("SearchOverlayInput")!;
+                Assert.True(input.IsEffectivelyVisible);
+                Assert.True(input.Focus());
+
+                chat.HasUnreadMessages = true;
+                window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+                await DrainUiThreadAsync();
+
+                Assert.True(vm.SearchOverlayVM.IsOpen);
+                Assert.True(chat.HasUnreadMessages);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public async Task AcknowledgingTheOpenChatDoesNotMoveAnotherInboxRowDuringItsClick()
+    {
+        await RunAsync(async () =>
+        {
+            var now = DateTimeOffset.Now;
+            var current = new Chat { Title = "Open while away", UpdatedAt = now };
+            var next = new Chat { Title = "Older unread reply", UpdatedAt = now.AddMinutes(-1), HasUnreadMessages = true };
+            using var vm = CreateViewModel([], current, next);
+            vm.IsOnboarded = true;
+            vm.SettingsVM.ShowAnimations = false;
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                Assert.True(await vm.OpenChatByIdAsync(current.Id));
+                vm.ToggleUnreadPanelCommand.Execute(null);
+                current.HasUnreadMessages = true;
+                await DrainUiThreadAsync();
+                window.UpdateLayout();
+                Assert.Equal(new[] { current.Id, next.Id }, vm.NotificationChats.Select(entry => entry.Chat.Id));
+                var list = window.FindControl<ItemsControl>("NotificationList")!;
+                var row = Assert.Single(list.GetVisualDescendants().OfType<Button>(),
+                    item => item.Name == "NotificationRow" && item.DataContext is UnreadChatEntry entry && entry.Chat == next);
+                var point = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
+
+                window.MouseDown(point, MouseButton.Left);
+                await DrainUiThreadAsync();
+                window.UpdateLayout();
+                window.MouseUp(point, MouseButton.Left);
+                if (vm.OpenUnreadChatCommand.ExecutionTask is { } open)
+                    await open;
+                await DrainUiThreadAsync();
+
+                Assert.Equal(next.Id, vm.ActiveChatId);
+                Assert.False(current.HasUnreadMessages);
+                Assert.False(next.HasUnreadMessages);
+            }
+            finally
+            {
+                window.Close();
+            }
         });
     }
 
@@ -356,8 +490,10 @@ public sealed class UnreadInboxTests
         Assert.Equal("", MainViewModel.BuildUnreadSummary(0, 0));
     }
 
-    [Fact]
-    public async Task OpeningAnUnreadChatFromAnotherProjectMovesTheFilterToThatChat()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningAnUnreadChatMovesOnlyAnActiveProjectFilter(bool startFiltered)
     {
         await RunAsync(async () =>
         {
@@ -367,15 +503,15 @@ public sealed class UnreadInboxTests
             var homeChat = new Chat { Title = "Home reply", ProjectId = home.Id, HasUnreadMessages = true };
             using var vm = CreateViewModel([work, home], workChat, homeChat);
 
-            vm.SelectProjectFilterCommand.Execute(work);
-            Assert.Equal(work.Id, vm.SelectedProjectFilter);
+            if (startFiltered)
+                vm.SelectProjectFilterCommand.Execute(work);
 
             var entry = vm.UnreadChats.Single(candidate => candidate.Chat.Id == homeChat.Id);
             await vm.OpenUnreadChatCommand.ExecuteAsync(entry);
 
             // The chat is opened AND revealed — switching the filter must not auto-open some other
             // chat from the destination project instead.
-            Assert.Equal(home.Id, vm.SelectedProjectFilter);
+            Assert.Equal(startFiltered ? home.Id : null, vm.SelectedProjectFilter);
             Assert.Equal(homeChat.Id, vm.ChatVM.CurrentChat?.Id);
             Assert.False(homeChat.HasUnreadMessages);
             Assert.False(vm.IsUnreadPanelOpen);
@@ -388,6 +524,7 @@ public sealed class UnreadInboxTests
         await RunAsync(async () =>
         {
             var home = new Project { Name = "Home" };
+            var work = new Project { Name = "Work" };
             // Newer than the unread chat, so the project filter's "open most recent" path picks this.
             var recent = new Chat
             {
@@ -407,9 +544,10 @@ public sealed class UnreadInboxTests
             // The displayed chat must hold LOADED messages, not just a persisted MessageCount:
             // OnSelectedProjectFilterChanged treats an empty in-memory Messages list as a draft and
             // returns early, which would skip the auto-open branch this guard exists to suppress.
-            var elsewhere = new Chat { Title = "Elsewhere", MessageCount = 1 };
+            var elsewhere = new Chat { Title = "Elsewhere", ProjectId = work.Id, MessageCount = 1 };
             elsewhere.Messages.Add(new ChatMessage { Role = "user", Content = "hello" });
-            using var vm = CreateViewModel([home], recent, stale, elsewhere);
+            using var vm = CreateViewModel([home, work], recent, stale, elsewhere);
+            vm.SelectProjectFilterCommand.Execute(work);
 
             Assert.True(await vm.OpenChatByIdAsync(elsewhere.Id));
             Assert.NotEmpty(vm.ChatVM.CurrentChat!.Messages);

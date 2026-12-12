@@ -1400,9 +1400,18 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedQualityChanged(string? value)
     {
-        if (_suppressSelectedQualitySync)
-            return;
+        if (!_suppressSelectedQualitySync)
+            ApplySelectedQuality(value);
+    }
 
+    internal void SelectDefaultQuality(string quality)
+    {
+        SetSelectedQualityValue(quality);
+        ApplySelectedQuality(quality);
+    }
+
+    private void ApplySelectedQuality(string? value)
+    {
         if (CopilotModelCatalog.GetAutoTierQualityLevels(PreferredModel, _modelOptionMetadata.Keys) is not null)
         {
             if (CopilotModelCatalog.ResolveAutoTierQuality(PreferredModel, value, _modelOptionMetadata.Keys) is { } selection)
@@ -1926,6 +1935,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             DisplayName = model.DisplayName,
             IsEnabled = model.IsEnabled,
             SupportsReasoningEffort = model.SupportsReasoningEffort,
+            SupportsVision = model.SupportsVision,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,
@@ -1943,6 +1953,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         target.DisplayName = source.DisplayName;
         target.IsEnabled = source.IsEnabled;
         target.SupportsReasoningEffort = source.SupportsReasoningEffort;
+        target.SupportsVision = source.SupportsVision;
         target.ReasoningEffortDisabled = source.ReasoningEffortDisabled;
         target.SupportedReasoningEfforts = source.SupportedReasoningEfforts.ToList();
         target.DefaultReasoningEffort = source.DefaultReasoningEffort;

@@ -434,7 +434,14 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Greeting))]
     [NotifyPropertyChangedFor(nameof(GreetingParts))]
+    [NotifyPropertyChangedFor(nameof(ShowsSetupsUpdateNote))]
     private bool _hasDesktopNewChat;
+
+    /// <summary>
+    /// A new chat says its setups need a newer PC when the PC sent none. A chat that already exists, as a sub-chat
+    /// just started is, never asks the PC for them, so it says nothing.
+    /// </summary>
+    public bool ShowsSetupsUpdateNote => !HasDesktopNewChat && !Chat.HasChat;
 
     /// <summary>The line under the greeting: the project brief's opening sentence, or the invitation.</summary>
     [ObservableProperty] private string _newChatBrief = "";
@@ -917,8 +924,8 @@ public sealed partial class MobileShellViewModel
 
     private void ApplySetup(ChatStartSetup setup)
     {
-        // The project lens goes first because it also sets a blank chat's project; the setup, or the
-        // draft it replaced, then has the last word.
+        // Only switch between projects. Set the filter first because it also sets a blank chat's
+        // project; the setup or restored draft has the last word.
         if (!setup.IsSelected)
         {
             if (!Chat.HasDraftBeforeSetup)
@@ -926,13 +933,15 @@ public sealed partial class MobileShellViewModel
                 _activeProjectBeforeSetup = ActiveProjectId;
                 Chat.RememberDraftBeforeSetup();
             }
-            ActiveProjectId = setup.ProjectId;
+            if (ActiveProjectId.HasValue && setup.ProjectId.HasValue)
+                ActiveProjectId = setup.ProjectId;
             Chat.ApplyStartSetup(setup.Source);
         }
         else if (Chat.HasDraftBeforeSetup)
         {
             // A draft that simply matches a setup has nothing to put back.
-            ActiveProjectId = _activeProjectBeforeSetup;
+            if (ActiveProjectId.HasValue)
+                ActiveProjectId = _activeProjectBeforeSetup;
             Chat.RestoreDraftBeforeSetup();
         }
 

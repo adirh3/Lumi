@@ -406,7 +406,7 @@ public partial class ChatViewModel
         if (!_dataStore.TryRollTail(chat, keepFrom))
             return;
 
-        _history.AdoptRolledTail(chat, TranscriptTurns, exchanges, chat.Messages, tailStartSeq, GetForkOrigin(chat));
+        _history.AdoptRolledTail(chat, TranscriptTurns, exchanges, chat.Messages, tailStartSeq, GetChatOrigin(chat));
         ResetWorkspaceHistory();
         _workspaceHistory = CreateWorkspaceHistoryItems(chat, rows);
         // The Workspace lists a moved run from its latest step; the steps this session counted stay.

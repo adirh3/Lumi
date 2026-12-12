@@ -262,6 +262,13 @@ public static class RemoteProtocol
         /// otherwise kill a phone near the upload ceiling.</para>
         /// </summary>
         public const string Upload = "/lumi/upload";
+
+        /// <summary>
+        /// Authenticated dictation: a raw body of the phone's audio as it records (<see cref="RemoteVoice"/>), in
+        /// numbered pieces of one dictation (<see cref="RemoteVoice.Query"/>). The PC transcribes on its own speech
+        /// model while the user speaks and answers the last piece with the words heard.
+        /// </summary>
+        public const string Voice = "/lumi/voice";
     }
 
     /// <summary>
@@ -335,6 +342,23 @@ public static class RemoteProtocol
         /// </summary>
         public const string CompanionChatV1 = "companion-chat-v1";
 
+        /// <summary>
+        /// Chats nest one level as on the PC: a sub-chat names its parent (<see cref="RemoteChat.ParentChatId"/>), a
+        /// parent counts its sub-chats (<see cref="RemoteChat.SubChatCount"/>), and each family comes in one page. The
+        /// phone starts sub-chats (<see cref="Actions.CreateSubChat"/>), moves one to the top level
+        /// (<see cref="Actions.PromoteSubChat"/>), and deletes a parent with the sub-chats its confirmation counted
+        /// (<see cref="Actions.DeleteChat"/> with <c>subChatCount</c>).
+        /// </summary>
+        public const string SubChatsV1 = "sub-chats-v1";
+
+        /// <summary>
+        /// The PC turns the phone's voice into text: the phone streams what it records to <see cref="Routes.Voice"/>,
+        /// asks whether the speech model is ready (<see cref="Actions.VoiceStatus"/>) and has the PC download it
+        /// (<see cref="Actions.InstallVoice"/>).
+        /// </summary>
+        public const string VoiceInputV1 = "voice-input-v1";
+        public const string ChatDefaultsV1 = "chat-defaults-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -355,8 +379,19 @@ public static class RemoteProtocol
             ScopedPayloadsV1,
             RunOptionsV1,
             ChatReferencesV1,
-            CompanionChatV1
+            CompanionChatV1,
+            SubChatsV1,
+            VoiceInputV1,
+            ChatDefaultsV1
         ];
+    }
+
+    public static class ChatDefaults
+    {
+        public const string Model = "model";
+        public const string Quality = "quality";
+        public const string ResponseDetail = "responseDetail";
+        public const string SuggestFollowUps = "suggestFollowUps";
     }
 
     /// <summary>
@@ -496,6 +531,13 @@ public static class RemoteProtocol
         public const string DeleteChat = "delete_chat";
         public const string RenameChat = "rename_chat";
         public const string PinChat = "pin_chat";
+        /// <summary>
+        /// Starts a sub-chat under <c>chatId</c>'s family (a sub-chat's parent when <c>chatId</c> is one) without opening it
+        /// on the PC. It takes the parent's project, agent, model and checkout; its result's <c>ChatId</c> is the sub-chat.
+        /// </summary>
+        public const string CreateSubChat = "create_sub_chat";
+        /// <summary>Moves the sub-chat <c>chatId</c> out of its family to the top level, as Move to Top Level does.</summary>
+        public const string PromoteSubChat = "promote_sub_chat";
         public const string SendMessage = "send_message";
         public const string QueueMessage = "queue_message";
         public const string SendSteeredNow = "send_steered_now";
@@ -536,6 +578,7 @@ public static class RemoteProtocol
         /// desktop's app-wide favorites, listed first in every picker on the PC and the phone.
         /// </summary>
         public const string PinModel = "pin_model";
+        public const string SetChatDefault = "set_chat_default";
 
         /// <summary>
         /// Sends a test notification to the requesting phone at once, whether or not the user is at the
@@ -587,6 +630,18 @@ public static class RemoteProtocol
         /// again takes the reaction back. Lumi hears of a reaction to its own words with the next message.
         /// </summary>
         public const string ReactToMessage = "react_to_message";
+
+        /// <summary>Whether the PC's speech model is ready for dictation: <see cref="RemoteCommandResult.Voice"/>.</summary>
+        public const string VoiceStatus = "voice_status";
+
+        /// <summary>
+        /// Starts the speech model's one-time download on the PC, which carries on without the phone; asking again
+        /// while it runs changes nothing. Answers like <see cref="VoiceStatus"/>.
+        /// </summary>
+        public const string InstallVoice = "install_voice";
+
+        /// <summary>Stops a download <see cref="InstallVoice"/> started, leaving nothing half-saved.</summary>
+        public const string CancelVoiceInstall = "cancel_voice_install";
     }
 
     /// <summary>Discriminators for <see cref="RemoteNotification.Kind"/>.</summary>

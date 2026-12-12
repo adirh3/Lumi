@@ -309,7 +309,7 @@ public partial class ChatViewModel
             if (HasTranscriptHistory && _history.HistoryRowsDifferFrom(ComputeJobRunRows()))
             {
                 // A row in the stored history gave way to a later one: lay the history out again.
-                await _history.LoadAsync(chat, GetForkOrigin(chat), CancellationToken.None).ConfigureAwait(true);
+                await _history.LoadAsync(chat, GetChatOrigin(chat), CancellationToken.None).ConfigureAwait(true);
                 if (CurrentChat?.Id != chat.Id)
                     return;
             }

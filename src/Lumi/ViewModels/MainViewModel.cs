@@ -631,7 +631,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                       || args.PropertyName == nameof(SettingsViewModel.ContextWindowTier))
                      && !_isSyncingDefaultModelSelectionFromChat
                      && !string.IsNullOrWhiteSpace(SettingsVM.PreferredModel)
-                     && (ChatVM.CurrentChat is null || ChatVM.CurrentChat.Messages.Count == 0))
+                     && ChatVM.CurrentChat is null)
                 ChatVM.RestoreDefaultModelSelection();
             else if (args.PropertyName == nameof(SettingsViewModel.SendWithEnter))
                 _chatSessionStore.ApplyToSurfaces(surface => surface.SendWithEnter = SettingsVM.SendWithEnter);
@@ -1204,13 +1204,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RefreshFeatureManagementUi(preserveJobsEditor: true);
     }
 
+    private bool IsOutsideProjectFilter(Guid? projectId) =>
+        SelectedProjectFilter is { } filter && filter != projectId;
+
     private void OnComposerProjectFilterRequested(Guid? projectId)
     {
-        if (projectId == SelectedProjectFilter)
+        if (!IsOutsideProjectFilter(projectId))
+        {
+            if (SelectedProjectFilter is null && ChatVM.CurrentChat is not null)
+                RefreshLoadedChatList();
             return;
-
-        if (SelectedProjectFilter is null && (ChatVM.CurrentChat is not { } chat || !ChatHasContent(chat)))
-            return;
+        }
 
         if (!projectId.HasValue)
         {
@@ -1454,13 +1458,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     SupportedReasoningEfforts = supportedEfforts,
                     DefaultReasoningEffort = defaultEffort,
                 };
-                if (model.DefaultContextWindowTokens is > 0)
+                if (model.DefaultContextWindowTokens is > 0 || model.SupportsVision == true)
                     info.Capabilities = new Microsoft.Copilot.Rpc.ModelCapabilities
                     {
-                        Limits = new Microsoft.Copilot.Rpc.ModelCapabilitiesLimits
-                        {
-                            MaxContextWindowTokens = model.DefaultContextWindowTokens.Value
-                        }
+                        Supports = model.SupportsVision == true
+                            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesSupports { Vision = true }
+                            : null,
+                        Limits = model.DefaultContextWindowTokens is > 0
+                            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesLimits
+                            {
+                                MaxContextWindowTokens = model.DefaultContextWindowTokens.Value
+                            }
+                            : null
                     };
                 return info;
             })
@@ -1733,11 +1742,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AgentsVM.OpenById(agentId);
     }
 
-    /// <summary>"New chat" on a project: the chat list narrows to the project and the draft joins it.</summary>
+    /// <summary>"New chat" on a project: the draft joins it without narrowing All projects.</summary>
     private void StartChatInProject(Project project)
     {
-        SelectProjectFilter(project);
         NewChat();
+        SetStarterProject(project.Id);
+    }
+
+    private void SetStarterProject(Guid projectId)
+    {
+        if (IsOutsideProjectFilter(projectId))
+            SelectedProjectFilter = projectId;
+        else if (ChatVM.GetCurrentProject()?.Id != projectId)
+            SetDraftChatProjectContext(projectId);
     }
 
     private void RefreshFeatureManagementUi(bool refreshJobs = true, bool preserveJobsEditor = false)
@@ -1832,6 +1849,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_isDisposed)
             return;
 
+        // A family folded, unfolded, gained or lost a sub-chat, possibly from another window: lay the list out again.
+        if (e.PropertyName is nameof(Chat.IsSubChatsFolded) or nameof(Chat.ParentChatId))
+        {
+            RebuildChatGroups();
+            // Phones lay families out themselves, from the rows they are sent.
+            if (e.PropertyName is nameof(Chat.ParentChatId) && sender is Chat moved)
+                ChatActivityOrReadStateChanged?.Invoke(moved.Id);
+            return;
+        }
+
         if (e.PropertyName is nameof(Chat.IsRunning) or nameof(Chat.IsPaused))
             RefreshProjectRunningState();
         else if (e.PropertyName is nameof(Chat.HasUnreadMessages) or nameof(Chat.Title))
@@ -1844,9 +1871,38 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         RefreshChatPauseCommands();
         if (sender is Chat chat)
+        {
+            if (_dataStore.FindChat(chat.ParentChatId) is { IsSubChatsExpanded: false } foldedParent)
+                foldedParent.CollapsedSubChatState = FoldedSubChatState(_dataStore.GetSubChats(foldedParent.Id));
             ChatActivityOrReadStateChanged?.Invoke(chat.Id);
+        }
     }
 
+    /// <summary>
+    /// What a folded parent's pill shows for its sub-chats: the most urgent state it can draw, a chat waiting on
+    /// the user before one that works, before one that is unread. Paused chats and background work show nothing.
+    /// </summary>
+    private static ChatListState FoldedSubChatState(IEnumerable<Chat> subChats)
+    {
+        var shown = ChatListState.Idle;
+        foreach (var subChat in subChats)
+        {
+            if (PillUrgency(subChat.ListState) > PillUrgency(shown))
+                shown = subChat.ListState;
+        }
+        return shown;
+
+        static int PillUrgency(ChatListState state) => state switch
+        {
+            ChatListState.NeedsYouNow => 4,
+            ChatListState.ReplyNeedsInput => 3,
+            ChatListState.Working => 2,
+            ChatListState.Unread => 1,
+            _ => 0
+        };
+    }
+
+    /// <summary>A chat's row changed in place: its activity or read state, or the family it belongs to.</summary>
     public event Action<Guid>? ChatActivityOrReadStateChanged;
 
     /// <summary>Recalculates IsRunning for all projects based on current chat states.</summary>
@@ -1897,12 +1953,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (SelectedProjectFilter.HasValue)
             chats = chats.Where(c => c.ProjectId == SelectedProjectFilter.Value);
 
-        var allOrdered = chats
+        var visibleList = chats.ToList();
+        var families = new ChatFamilies(visibleList);
+
+        var allOrderedParents = families.Roots
             .OrderByDescending(c => c.IsPinned)
-            .ThenByDescending(c => c.UpdatedAt)
+            .ThenByDescending(families.LatestActivity)
             .ToList();
-        HasMoreChats = allOrdered.Count > _chatLoadLimit;
-        var ordered = allOrdered.Take(_chatLoadLimit).ToList();
+        HasMoreChats = allOrderedParents.Count > _chatLoadLimit;
+        var orderedParents = allOrderedParents.Take(_chatLoadLimit).ToList();
 
         // Compute the project folder badge shown under each chat row. Badges only appear in the
         // "All projects" view (no active project filter). Setting these observable properties lets
@@ -1910,29 +1969,78 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // container recycling, and group reshuffles (e.g. a chat bumped into "Today" on send).
         // The folder wears the project's own hue, as the chat header and the launchpad do.
         var showBadges = !SelectedProjectFilter.HasValue;
-        foreach (var chat in ordered)
+        foreach (var parent in orderedParents)
         {
-            ChatTagsVM.ResolveTag(chat);
-            var name = showBadges ? GetProjectName(chat.ProjectId) : null;
-            chat.ProjectBadgeText = name;
-            chat.ShowProjectBadge = name is not null;
-            chat.ProjectBadgeColor = name is not null && chat.ProjectId is { } projectId
+            ChatTagsVM.ResolveTag(parent);
+            var name = showBadges ? GetProjectName(parent.ProjectId) : null;
+            parent.ProjectBadgeText = name;
+            parent.ShowProjectBadge = name is not null;
+            parent.ProjectBadgeColor = name is not null && parent.ProjectId is { } projectId
                 ? LaunchpadProjectBadge.HueFor(projectId).ToString()
                 : null;
+            parent.IsLastSubChat = false;
+
+            var children = families.SubChatsOf(parent);
+            if (children.Count > 0)
+            {
+                parent.SubChatCount = children.Count;
+                parent.CollapsedSubChatState = parent.IsSubChatsExpanded ? ChatListState.Idle : FoldedSubChatState(children);
+
+                for (var i = 0; i < children.Count; i++)
+                {
+                    var child = children[i];
+                    ChatTagsVM.ResolveTag(child);
+                    child.ProjectBadgeText = null;
+                    child.ShowProjectBadge = false;
+                    child.ProjectBadgeColor = null;
+                    child.SubChatCount = 0;
+                    child.CollapsedSubChatState = ChatListState.Idle;
+                    child.IsLastSubChat = i == children.Count - 1;
+                }
+            }
+            else
+            {
+                parent.SubChatCount = 0;
+                parent.CollapsedSubChatState = ChatListState.Idle;
+            }
         }
 
-        // Group by time period
+        // Group by time period using each family's latest activity so active sub-chats surface their parent.
         var now = DateTimeOffset.Now;
         var today = now.Date;
         var yesterday = today.AddDays(-1);
         var weekAgo = today.AddDays(-7);
 
-        var pinnedChats = ordered.Where(c => c.IsPinned).ToList();
-        var unpinnedChats = ordered.Where(c => !c.IsPinned).ToList();
-        var todayChats = unpinnedChats.Where(c => c.UpdatedAt.Date == today).ToList();
-        var yesterdayChats = unpinnedChats.Where(c => c.UpdatedAt.Date == yesterday).ToList();
-        var weekChats = unpinnedChats.Where(c => c.UpdatedAt.Date < yesterday && c.UpdatedAt.Date >= weekAgo).ToList();
-        var olderChats = unpinnedChats.Where(c => c.UpdatedAt.Date < weekAgo).ToList();
+        var pinnedChats = new List<Chat>();
+        var todayChats = new List<Chat>();
+        var yesterdayChats = new List<Chat>();
+        var weekChats = new List<Chat>();
+        var olderChats = new List<Chat>();
+
+        foreach (var parent in orderedParents)
+        {
+            List<Chat> bucket;
+            if (parent.IsPinned)
+            {
+                bucket = pinnedChats;
+            }
+            else
+            {
+                var updatedDate = families.LatestActivity(parent).Date;
+                if (updatedDate == today)
+                    bucket = todayChats;
+                else if (updatedDate == yesterday)
+                    bucket = yesterdayChats;
+                else if (updatedDate < yesterday && updatedDate >= weekAgo)
+                    bucket = weekChats;
+                else
+                    bucket = olderChats;
+            }
+
+            bucket.Add(parent);
+            if (parent.IsSubChatsExpanded)
+                bucket.AddRange(families.SubChatsOf(parent));
+        }
 
         var groups = new List<ChatGroup>(5);
         var rowsChanged = false;
@@ -1942,6 +2050,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AddGroup(Loc.ChatGroup_Previous7Days, weekChats);
         AddGroup(Loc.ChatGroup_Older, olderChats);
         SynchronizeCollection(ChatGroups, groups);
+        UpdateActiveSubChatParent();
         // Retained groups can change their rows without an outer collection notification.
         if (rowsChanged)
             ChatSelectionSyncRequested?.Invoke(ActiveChatId);
@@ -1996,8 +2105,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ChatSessionStore.SetDraftProjectContext(ChatVM, projectId);
     }
 
+    /// <summary>
+    /// The main window shows a new chat's draft: no chat, or one with nothing sent yet. A sub-chat, or its
+    /// parent, isn't one even then: it is a chat of its family, in the sidebar before its first message.
+    /// </summary>
+    private bool IsDraftOpen => ChatVM.CurrentChat is not { } chat
+        || chat.Messages.Count == 0 && chat.ParentChatId is null && _dataStore.GetSubChats(chat.Id).Count == 0;
+
     private async Task<bool> LoadChatAndShowAsync(Chat chat)
     {
+        // An opened sub-chat shows under its parent, so a folded family unfolds.
+        if (_dataStore.FindChat(chat.ParentChatId) is { } parent)
+            parent.IsSubChatsFolded = false;
+
         if (TryFocusDetachedChat(chat))
             return true;
 
@@ -2150,7 +2270,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Reuse an empty chat unless there's a separate draft to come back to.
         if (_parkedNewChat is null
-            && ChatVM.CurrentChat is { Messages.Count: 0 }
+            && ChatVM.CurrentChat is not null
+            && IsDraftOpen
             && !ChatVM.OwnsAnyLiveChat())
         {
             // Still update the project assignment if a filter is active
@@ -2222,45 +2343,104 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task DeleteChat(Chat chat)
     {
-        if (IsChatFirstTurnReserved(chat.Id))
+        if (IsDeleteFamilyReserved(chat))
             return;
 
-        // If the chat has a worktree, ask the user whether to clean it up. Forks share their
-        // source's worktree, so only offer removal when no other chat still points at it —
-        // otherwise deleting one branch would pull the directory out from under its siblings.
+        // If the chat (or any sub-chat deleted with it) has a worktree not shared with chats
+        // outside this family, ask whether to clean up the worktree too.
         if (NeedsWorktreeDeleteConfirmation(chat))
         {
             _pendingDeleteChat = chat;
+            _pendingDeleteSubChatCount = _dataStore.GetSubChats(chat.Id).Count;
+            WorktreeDeleteMessage = FormatWorktreeDeleteMessage(chat);
             IsWorktreeDeleteDialogOpen = true;
+            return;
+        }
+
+        if (NeedsSubChatDeleteConfirmation(chat))
+        {
+            _pendingDeleteChat = chat;
+            _pendingDeleteSubChatCount = _dataStore.GetSubChats(chat.Id).Count;
+            SubChatDeleteMessage = FormatSubChatDeleteMessage(chat);
+            IsSubChatDeleteDialogOpen = true;
             return;
         }
 
         await PerformDeleteChatAsync(chat);
     }
 
-    internal bool NeedsWorktreeDeleteConfirmation(Chat chat)
-        => chat.WorktreePath is { Length: > 0 } wt
-           && Directory.Exists(wt)
-           && !IsWorktreeSharedWithOtherChats(chat);
-
     /// <summary>
-    /// True when another chat (e.g. a fork of this one, or the chat it was forked from) still
-    /// references the same worktree directory.
+    /// The family changed while its delete confirmation was open (a sub-chat started or left elsewhere): asks again,
+    /// naming it as it is now, so a delete never takes more sub-chats than its confirmation named.
     /// </summary>
-    internal bool IsWorktreeSharedWithOtherChats(Chat chat)
+    private async Task<bool> AskAgainIfFamilyChangedAsync(Chat chat)
     {
-        if (chat.WorktreePath is not { Length: > 0 } worktreePath)
+        if (_dataStore.GetSubChats(chat.Id).Count == _pendingDeleteSubChatCount)
             return false;
 
-        return _dataStore.Data.Chats.Any(other =>
-            other.Id != chat.Id
-            && string.Equals(other.WorktreePath, worktreePath, StringComparison.OrdinalIgnoreCase));
+        IsWorktreeDeleteDialogOpen = false;
+        IsSubChatDeleteDialogOpen = false;
+        await DeleteChat(chat);
+        return true;
     }
 
-    // ── Worktree cleanup dialog ──
+    /// <summary>The chats deleting <paramref name="chat"/> removes: it and its sub-chats.</summary>
+    private List<Chat> CollectDeleteFamily(Chat chat) => [chat, .. _dataStore.GetSubChats(chat.Id)];
+
+    internal bool IsDeleteFamilyReserved(Chat chat)
+        => CollectDeleteFamily(chat).Any(member => IsChatFirstTurnReserved(member.Id));
+
+    /// <summary>Deleting a parent deletes its sub-chats too, which only a confirmation that names them may do.</summary>
+    internal bool NeedsSubChatDeleteConfirmation(Chat chat) => _dataStore.GetSubChats(chat.Id).Count > 0;
+
+    internal string FormatSubChatDeleteMessage(Chat chat)
+    {
+        var count = _dataStore.GetSubChats(chat.Id).Count;
+        var title = string.IsNullOrWhiteSpace(chat.Title) ? Loc.Sidebar_NewChat : chat.Title;
+        return count == 1
+            ? string.Format(Loc.Culture, Loc.Dialog_DeleteSubChatsMessageSingle, title)
+            : string.Format(Loc.Culture, Loc.Dialog_DeleteSubChatsMessagePlural, title, count);
+    }
+
+    internal string FormatWorktreeDeleteMessage(Chat chat)
+        => _dataStore.GetSubChats(chat.Id).Count switch
+        {
+            0 => Loc.Dialog_DeleteWorktreeMessage,
+            1 => Loc.Dialog_DeleteWorktreeWithSubChatsSingle,
+            var count => string.Format(Loc.Culture, Loc.Dialog_DeleteWorktreeWithSubChatsPlural, count)
+        };
+
+    /// <summary>
+    /// Deleting the chat can also remove the one worktree only its family uses, which the confirmation asks about
+    /// ("the git worktree"). A family working in several keeps them: the question would not say what it removes.
+    /// </summary>
+    internal bool NeedsWorktreeDeleteConfirmation(Chat chat)
+    {
+        var family = CollectDeleteFamily(chat);
+        var familyIds = family.Select(static member => member.Id).ToHashSet();
+        return family
+            .Select(static member => member.WorktreePath)
+            .Where(worktree => worktree is { Length: > 0 }
+                && Directory.Exists(worktree)
+                && !IsWorktreeSharedOutsideSet(worktree, familyIds))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count() == 1;
+    }
+
+    private bool IsWorktreeSharedOutsideSet(string worktreePath, HashSet<Guid> excludedChatIds)
+        => _dataStore.Data.Chats.Any(other =>
+            !excludedChatIds.Contains(other.Id)
+            && string.Equals(other.WorktreePath, worktreePath, StringComparison.OrdinalIgnoreCase));
+
+    // ── Delete confirmation dialogs (worktree & sub-chats) ──
 
     private Chat? _pendingDeleteChat;
+    /// <summary>How many sub-chats the open delete confirmation named.</summary>
+    private int _pendingDeleteSubChatCount;
     [ObservableProperty] private bool _isWorktreeDeleteDialogOpen;
+    [ObservableProperty] private string _worktreeDeleteMessage = Loc.Dialog_DeleteWorktreeMessage;
+    [ObservableProperty] private bool _isSubChatDeleteDialogOpen;
+    [ObservableProperty] private string _subChatDeleteMessage = "";
 
     [RelayCommand]
     private async Task ConfirmDeleteWithWorktree()
@@ -2268,7 +2448,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_pendingDeleteChat is not null)
         {
             var chat = _pendingDeleteChat;
-            if (IsChatFirstTurnReserved(chat.Id))
+            if (IsDeleteFamilyReserved(chat) || await AskAgainIfFamilyChangedAsync(chat))
                 return;
 
             _pendingDeleteChat = null;
@@ -2279,14 +2459,20 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     internal async Task DeleteChatWithWorktreeAsync(Chat chat)
     {
+        var worktreesToCheck = CollectDeleteFamily(chat)
+            .Where(static member => member.WorktreePath is { Length: > 0 })
+            .Select(member => (WorktreePath: member.WorktreePath!, ProjectDir: GetProjectDirForChat(member)))
+            .DistinctBy(static entry => entry.WorktreePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
         if (!await PerformDeleteChatAsync(chat, awaitMcpProxyRelease: true))
             return;
 
-        // Another window may have forked the chat while its confirmation was open.
-        if (chat.WorktreePath is { Length: > 0 } wt && !IsWorktreeSharedWithOtherChats(chat))
+        // Another window may have forked one of the chats while confirmation was open; only remove
+        // worktrees that no remaining chat still references.
+        foreach (var (wt, projectDir) in worktreesToCheck)
         {
-            var projectDir = GetProjectDirForChat(chat);
-            if (projectDir is not null)
+            if (projectDir is not null && !IsWorktreeSharedOutsideSet(wt, []))
                 await GitService.RemoveWorktreeAsync(projectDir, wt);
         }
     }
@@ -2297,7 +2483,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_pendingDeleteChat is not null)
         {
             var chat = _pendingDeleteChat;
-            if (IsChatFirstTurnReserved(chat.Id))
+            if (IsDeleteFamilyReserved(chat) || await AskAgainIfFamilyChangedAsync(chat))
                 return;
 
             _pendingDeleteChat = null;
@@ -2313,9 +2499,31 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IsWorktreeDeleteDialogOpen = false;
     }
 
+    [RelayCommand]
+    private async Task ConfirmDeleteSubChats()
+    {
+        if (_pendingDeleteChat is not null)
+        {
+            var chat = _pendingDeleteChat;
+            if (IsDeleteFamilyReserved(chat) || await AskAgainIfFamilyChangedAsync(chat))
+                return;
+
+            _pendingDeleteChat = null;
+            IsSubChatDeleteDialogOpen = false;
+            await PerformDeleteChatAsync(chat);
+        }
+    }
+
+    [RelayCommand]
+    private void CancelDeleteSubChatsDialog()
+    {
+        _pendingDeleteChat = null;
+        IsSubChatDeleteDialogOpen = false;
+    }
+
     internal async Task<bool> DeleteChatKeepingWorktreeAsync(Chat chat)
     {
-        if (!_dataStore.Data.Chats.Contains(chat) || IsChatFirstTurnReserved(chat.Id))
+        if (!_dataStore.Data.Chats.Contains(chat) || IsDeleteFamilyReserved(chat))
             return false;
 
         return await PerformDeleteChatAsync(chat);
@@ -2328,33 +2536,48 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> PerformDeleteChatAsync(Chat chat, bool awaitMcpProxyRelease = false)
     {
-        if (IsChatFirstTurnReserved(chat.Id) || !_dataStore.Data.Chats.Contains(chat))
+        if (!_dataStore.Data.Chats.Contains(chat))
             return false;
 
-        var deletedActiveChat = ChatVM.CurrentChat?.Id == chat.Id;
-        var proxyReleaseTask = awaitMcpProxyRelease
-            ? _chatSessionStore.BeginMcpProxyCleanupAsync(chat.Id)
-            : Task.CompletedTask;
+        var family = CollectDeleteFamily(chat);
+        if (family.Any(member => IsChatFirstTurnReserved(member.Id)))
+            return false;
+
+        var familyIds = family.Select(static member => member.Id).ToHashSet();
+        var deletedActiveChat = ChatVM.CurrentChat is { } current && familyIds.Contains(current.Id);
+        var proxyReleaseTasks = awaitMcpProxyRelease
+            ? family.Select(member => _chatSessionStore.BeginMcpProxyCleanupAsync(member.Id)).ToArray()
+            : [];
 
         _chatSessionStore.ApplyToSurfaces(surface =>
         {
-            if (surface.CurrentChat?.Id == chat.Id)
+            if (surface.CurrentChat is { } surfaceChat && familyIds.Contains(surfaceChat.Id))
                 surface.ClearChat();
         });
 
-        _chatSessionStore.CleanupChat(chat.Id);
-        await proxyReleaseTask;
+        foreach (var member in family)
+            _chatSessionStore.CleanupChat(member.Id);
+
+        if (proxyReleaseTasks.Length > 0)
+            await Task.WhenAll(proxyReleaseTasks);
+
         if (deletedActiveChat)
             ClearMainChatSurface();
-        _dataStore.Data.Chats.Remove(chat);
-        _dataStore.RemoveBackgroundJobsForChat(chat.Id);
+
+        foreach (var member in family)
+        {
+            _dataStore.Data.Chats.Remove(member);
+            _dataStore.RemoveBackgroundJobsForChat(member.Id);
+            _navigationHistory.RemoveChat(member.Id);
+            _dataStore.MarkChatDeleted(member.Id);
+            await _dataStore.DeleteChatFileAsync(member.Id);
+        }
+
         _backgroundJobService.Reschedule();
-        _navigationHistory.RemoveChat(chat.Id);
-        _dataStore.MarkChatDeleted(chat.Id);
-        await _dataStore.DeleteChatFileAsync(chat.Id);
         await _dataStore.SaveAsync();
         RefreshChatList();
-        ChatDeleted?.Invoke(chat.Id);
+        foreach (var member in family)
+            ChatDeleted?.Invoke(member.Id);
 
         return true;
     }
@@ -2373,13 +2596,156 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void ToggleChatPin(Chat? chat)
     {
-        if (chat is null) return;
+        if (chat is null || chat.IsSubChat) return;
 
         chat.IsPinned = !chat.IsPinned;
         _dataStore.MarkChatChanged(chat);
         _ = _dataStore.SaveAsync();
         RefreshChatList();
         ProjectsVM.RefreshSelectedProjectChats();
+    }
+
+    /// <summary>
+    /// Creates a sub-chat nested under <paramref name="parent"/> (see <see cref="AddSubChatAsync"/>) and opens it
+    /// with the parent pre-attached as a chat reference.
+    /// </summary>
+    [RelayCommand]
+    private async Task CreateSubChat(Chat? parent) => await CreateSubChatAsync(parent);
+
+    public async Task<Chat?> CreateSubChatAsync(Chat? target)
+    {
+        if (await AddSubChatAsync(target) is not { } subChat
+            || _dataStore.FindChat(subChat.ParentChatId) is not { } rootParent)
+            return null;
+
+        if (await LoadChatAndShowAsync(subChat))
+        {
+            var parentReference = new ChatReference
+            {
+                ChatId = rootParent.Id,
+                Title = string.IsNullOrWhiteSpace(rootParent.Title) ? Loc.Sidebar_NewChat : rootParent.Title
+            };
+            ChatVM.SetComposerDraft("", referencedChats: [parentReference]);
+        }
+
+        return subChat;
+    }
+
+    /// <summary>
+    /// Adds a sub-chat to <paramref name="target"/>'s family, capped at one level deep (calling this on an existing
+    /// sub-chat adds a sibling under the same root parent). It inherits the parent's project, agent, model and
+    /// checkout/worktree. Opens nothing: the desktop opens what it creates, a phone opens it on the phone.
+    /// </summary>
+    internal async Task<Chat?> AddSubChatAsync(Chat? target)
+    {
+        if (target is null || target.IsCompanion || !_dataStore.Data.Chats.Contains(target))
+            return null;
+
+        // A sub-chat adds one beside it, under its parent. One whose parent is gone (its family is being deleted)
+        // adds none, rather than becoming a parent itself.
+        var rootParent = target.ParentChatId is { } parentId ? _dataStore.FindChat(parentId) : target;
+        if (rootParent is null || rootParent.IsCompanion)
+            return null;
+
+        var now = DateTimeOffset.Now;
+        var subChat = new Chat
+        {
+            Title = Loc.Sidebar_NewSubChat,
+            CreatedAt = now,
+            UpdatedAt = now,
+            ParentChatId = rootParent.Id,
+            ProjectId = rootParent.ProjectId,
+            AgentId = rootParent.AgentId,
+            SdkAgentName = rootParent.SdkAgentName,
+            LastModelUsed = !string.IsNullOrWhiteSpace(rootParent.LastModelUsed)
+                ? rootParent.LastModelUsed
+                : _dataStore.Data.Settings.PreferredModel,
+            LastReasoningEffortUsed = !string.IsNullOrWhiteSpace(rootParent.LastReasoningEffortUsed)
+                ? rootParent.LastReasoningEffortUsed
+                : _dataStore.Data.Settings.ReasoningEffort,
+            LastContextWindowTierUsed = !string.IsNullOrWhiteSpace(rootParent.LastContextWindowTierUsed)
+                ? rootParent.LastContextWindowTierUsed
+                : _dataStore.Data.Settings.ContextWindowTier
+        };
+
+        if (rootParent.WorktreePath is { Length: > 0 } parentWorktree && Directory.Exists(parentWorktree))
+            _dataStore.TrySetChatWorktreePath(subChat, parentWorktree);
+
+        _dataStore.Data.Chats.Add(subChat);
+        _dataStore.MarkChatChanged(subChat);
+        await _dataStore.SaveChatAsync(subChat);
+        await _dataStore.SaveAsync();
+        RefreshChatList();
+        ProjectsVM.RefreshSelectedProjectChats();
+        // Phones list it under its parent, whose count grew, before its first message.
+        ChatActivityOrReadStateChanged?.Invoke(subChat.Id);
+        return subChat;
+    }
+
+    [RelayCommand]
+    private Task PromoteSubChat(Chat? chat) => chat is null ? Task.CompletedTask : MoveSubChatToTopLevelAsync(chat);
+
+    /// <summary>Moves a sub-chat out of its family to the top level, as Move to Top Level does.</summary>
+    internal Task MoveSubChatToTopLevelAsync(Chat chat)
+    {
+        if (chat.ParentChatId is null)
+            return Task.CompletedTask;
+
+        _chatSessionStore.DetachSubChat(chat);
+        return _dataStore.SaveAsync();
+    }
+
+    [RelayCommand]
+    private void ToggleSubChatsExpanded(Chat? parent)
+    {
+        if (parent is not null)
+            SetSubChatsExpanded(parent, !parent.IsSubChatsExpanded);
+    }
+
+    /// <summary>Raised when the user unfolds a parent's sub-chats, so the sidebar can bring them in.</summary>
+    public event Action<Chat>? SubChatsExpanded;
+
+    /// <summary>
+    /// Folds a parent's sub-chats away in the sidebar, or brings them back. Every window lays its list out
+    /// again as the parent's flag changes (<see cref="OnChatRunningChanged"/>).
+    /// </summary>
+    internal void SetSubChatsExpanded(Chat parent, bool expanded)
+    {
+        if (!parent.HasSubChats || parent.IsSubChatsExpanded == expanded)
+            return;
+
+        parent.IsSubChatsFolded = !expanded;
+        if (expanded)
+            SubChatsExpanded?.Invoke(parent);
+    }
+
+    /// <summary>
+    /// A click on the chat that is already open folds or unfolds its sub-chats, as a tree's rows do.
+    /// False when the click should do what it always does.
+    /// </summary>
+    internal bool TryToggleOpenParent(Chat chat)
+    {
+        if (!chat.HasSubChats || ActiveChatId != chat.Id || SelectedNavIndex != 0)
+            return false;
+
+        SetSubChatsExpanded(chat, !chat.IsSubChatsExpanded);
+        return true;
+    }
+
+    private Chat? _activeSubChatParent;
+
+    /// <summary>Marks the parent of the open sub-chat, so its pill can say where the open chat is while folded.</summary>
+    private void UpdateActiveSubChatParent()
+    {
+        var parent = _dataStore.FindChat(_dataStore.FindChat(ActiveChatId)?.ParentChatId);
+        if (ReferenceEquals(parent, _activeSubChatParent))
+            return;
+
+        if (_activeSubChatParent is not null)
+            _activeSubChatParent.HoldsActiveSubChat = false;
+        _activeSubChatParent = parent;
+        if (parent is not null)
+            parent.HoldsActiveSubChat = true;
     }
 
     [ObservableProperty] private Chat? _renamingChat;
@@ -2696,7 +3062,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Also clear draft/new-chat project context immediately, even if
         // SelectedProjectFilter was already null (no PropertyChanged event).
-        if (ChatVM.CurrentChat is null || ChatVM.CurrentChat.Messages.Count == 0)
+        if (IsDraftOpen)
             SetDraftChatProjectContext(null);
     }
 
@@ -2771,6 +3137,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _ = _dataStore.SaveAsync();
         RefreshChatList();
     }
+
+    /// <summary>
+    /// A chat moved to another project in place, as a phone's send does to the chat its own send holds: its
+    /// family follows it (see <see cref="ChatSessionStore.KeepFamilyTogether"/>).
+    /// </summary>
+    internal void KeepChatFamilyTogether(Chat chat) => _chatSessionStore.KeepFamilyTogether(chat);
 
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task OpenChatFromProject(Chat chat)
@@ -2961,9 +3333,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void StartFirstChat(string prompt, Guid? projectId)
     {
         OpenNewChat(restoreDraftProject: false);
-        // With the new chat still empty, choosing the project only moves it there.
         if (projectId is { } id && _dataStore.Data.Projects.Any(project => project.Id == id))
-            SelectedProjectFilter = id;
+            SetStarterProject(id);
         if (ChatVM.SelectSuggestionCommand.CanExecute(prompt))
             ChatVM.SelectSuggestionCommand.Execute(prompt);
     }
@@ -2991,15 +3362,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         if (_navigationHistory.IsRestoring)
         {
-            if (ChatVM.CurrentChat is null || ChatVM.CurrentChat.Messages.Count == 0)
+            if (IsDraftOpen)
                 SetDraftChatProjectContext(value);
             return;
         }
 
         // If the current chat already belongs to the target project, keep it.
-        if (ChatVM.CurrentChat is not null
-            && ChatVM.CurrentChat.Messages.Count > 0
-            && ChatVM.CurrentChat.ProjectId == value)
+        if (ChatVM.CurrentChat is { } current && !IsDraftOpen && current.ProjectId == value)
         {
             if (SelectedNavIndex == 0)
                 QueueNavigationRecord();
@@ -3008,7 +3377,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // If we're in a new/empty chat (draft), stay in new-chat mode —
         // just update the project assignment without navigating away.
-        if (ChatVM.CurrentChat is null || ChatVM.CurrentChat.Messages.Count == 0)
+        if (IsDraftOpen)
         {
             SetDraftChatProjectContext(value);
             if (SelectedNavIndex == 0)
@@ -3046,6 +3415,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnActiveChatIdChanged(Guid? value)
     {
         MyLumi?.NoteActiveChat(value);
+        UpdateActiveSubChatParent();
         if (SelectedNavIndex == 0)
             QueueNavigationRecord();
     }

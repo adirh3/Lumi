@@ -12,6 +12,7 @@ using Lumi.Mobile.Appearance;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
+using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -24,6 +25,53 @@ namespace Lumi.Mobile.Tests;
 [Collection("Headless mobile UI")]
 public sealed class MobileAppearanceSettingsTests
 {
+    [Fact]
+    public Task ChatDefaultsOpenASearchableModelSheetWithoutChangingTheChatDraft() =>
+        RunUiAsync(412, 850, async (shell, view, window) =>
+        {
+            shell.ShowPageCommand.Execute("Settings");
+            Pump(window);
+            var defaultsRow = Required<Button>(view, "SettingsChatDefaultsRow");
+            Assert.False(defaultsRow.IsEffectivelyVisible);
+
+            var settings = new RemoteSettings
+            {
+                PreferredModel = "gpt-6-luna",
+                AvailableModels = ["gpt-6-luna", "claude-sonnet", "retired-sonnet"],
+                DefaultModelChoices = ["gpt-6-luna", "claude-sonnet"],
+                ModelDisplayNames = ["gpt-6-luna=GPT Luna", "claude-sonnet=Claude Sonnet", "retired-sonnet=Retired Sonnet"],
+                ModelReasoningEfforts = ["gpt-6-luna=Low,High"],
+                ModelDefaults = [new() { Model = "gpt-6-luna", Quality = "Low" }],
+                ResponseDetail = "Balanced",
+                SuggestFollowUps = true
+            };
+            shell.Chat.ApplyCatalogs(settings);
+            shell.ApplyChatDefaults(settings);
+            shell.Chat.PromptText = "Unsaved draft";
+            await SettleAsync(window);
+
+            Tap(window, defaultsRow);
+            await SettleAsync(window);
+            Assert.True(Required<Button>(view, "ChatDefaultQualityRow").IsEffectivelyVisible);
+            Tap(window, Required<Button>(view, "ChatDefaultModelRow"));
+            await SettleAsync(window);
+            Assert.True(shell.IsChatDefaultSheetOpen);
+            Assert.True(Required<TextBox>(view, "ChatDefaultModelSearch").IsEffectivelyVisible);
+            Assert.Equal("gpt-6-luna", Assert.Single(shell.ChatDefaultChoices, choice => choice.IsSelected).Value);
+            Required<TextBox>(view, "ChatDefaultModelSearch").Text = "sonnet";
+            Pump(window);
+            Assert.Equal("claude-sonnet", Assert.Single(shell.ChatDefaultChoices).Value);
+
+            shell.GoBackCommand.Execute(null);
+            Assert.False(shell.IsChatDefaultSheetOpen);
+            Assert.True(shell.IsChatDefaultsSectionVisible);
+            Assert.Equal("Unsaved draft", shell.Chat.PromptText);
+
+            shell.IsConnected = false;
+            Pump(window);
+            Assert.False(Required<Button>(view, "ChatDefaultModelRow").IsEffectivelyEnabled);
+        });
+
     [Fact]
     public async Task SendWithEnterIsOffByDefaultAndRememberedOnThisDevice()
     {

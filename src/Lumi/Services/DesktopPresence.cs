@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Lumi.Models;
 using Lumi.ViewModels;
 
 namespace Lumi.Services;
@@ -41,14 +42,16 @@ internal static class DesktopPresence
 
         var foreground = desktop.Windows.FirstOrDefault(window =>
             window.IsActive && window.IsVisible && window.WindowState != WindowState.Minimized);
-        return foreground?.DataContext switch
-        {
-            MainViewModel { SelectedNavIndex: 0, IsOnboarded: true, WhatsNewVM.IsOpen: false } main =>
-                main.ChatVM.CurrentChat?.Id,
-            ChatWindowViewModel { HasOpenDialog: false } detached => detached.ChatVM.CurrentChat?.Id,
-            _ => null
-        };
+        return VisibleTranscriptChat(foreground)?.Id;
     }
+
+    internal static Chat? VisibleTranscriptChat(Window? window) => window?.DataContext switch
+    {
+        MainViewModel { SelectedNavIndex: 0, IsOnboarded: true, WhatsNewVM.IsOpen: false } main =>
+            main.ChatVM.CurrentChat,
+        ChatWindowViewModel { HasOpenDialog: false } detached => detached.ChatVM.CurrentChat,
+        _ => null
+    };
 }
 
 internal interface IDesktopPresenceProbe

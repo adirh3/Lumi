@@ -161,7 +161,7 @@ public partial class ChatViewModel
 
                 var capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, selection.Tier);
                 var options = SessionConfigBuilder.CreateSetModelOptions(
-                    route.SelectionToken, selection.Effort, selection.Tier, capabilities);
+                    route.SelectionToken, selection.Effort, selection.Tier, capabilities, route.ByokModel);
 #pragma warning disable GHCP001
                 async Task<bool> IsSelectedModelLiveAsync(bool defaultAutoRequested = false)
                 {

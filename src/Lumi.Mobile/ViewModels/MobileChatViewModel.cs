@@ -389,7 +389,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsUploading
         || IsPickingAttachment
         || _uploadsInFlight > 0
-        || HasPendingSend;
+        || HasPendingSend
+        || IsDictating;
 
     internal bool HasUnsentWork =>
         PromptText.Length > 0
@@ -697,8 +698,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public ObservableCollection<string> Suggestions { get; } = [];
 
+    private bool _showFollowUpSuggestions = true;
     public bool ShowFollowUpSuggestions =>
-        HasChat && Suggestions.Count > 0 && !IsWorking && !IsLoading && IsLatestWindow && !IsAwaitingInput
+        _showFollowUpSuggestions && HasChat && Suggestions.Count > 0 && !IsWorking && !IsLoading && IsLatestWindow && !IsAwaitingInput
         && PromptText.Length == 0 && !HasAttachments && !IsUploading
         && !HasPendingSend;
 
@@ -1189,8 +1191,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             ?? _modelRows.Values.FirstOrDefault(row => row.SelectionAliases.Contains(model, StringComparer.Ordinal));
 
     /// <summary>The models the picker lists, in its order: Copilot Fusion once for its tiers, as the PC lists them.</summary>
-    internal IReadOnlyList<string> PickerModels()
-        => OrderPinnedFirst(AvailableModels.Where(model => FindModelRow(model) is not { } row || row.Model == model).ToArray()).ToList();
+    internal IReadOnlyList<string> PickerModels(IReadOnlyList<string>? catalog = null)
+        => OrderPinnedFirst((catalog ?? AvailableModels).Where(model => FindModelRow(model) is not { } row || row.Model == model).ToArray()).ToList();
 
     /// <summary>A picker row's name, as the model sheet shows it.</summary>
     internal string PickerModelName(string model)
@@ -1461,7 +1463,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsContextSheetOpen ||
         IsEffortSheetOpen ||
         IsAddSheetOpen ||
-        IsContextPickerOpen;
+        IsContextPickerOpen ||
+        IsVoiceSheetOpen;
 
     /// <summary>
     /// Closes the visually topmost chat sheet. Plan, sources and activity come after the pickers:
@@ -1488,6 +1491,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (IsContextPickerOpen)
         {
             IsContextPickerOpen = false;
+            return true;
+        }
+
+        if (IsVoiceSheetOpen)
+        {
+            IsVoiceSheetOpen = false;
             return true;
         }
 
@@ -1933,6 +1942,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         // silently dropping it — that is what made the model and agent pickers dead on a new chat.
         if (ChatId == Guid.Empty)
         {
+            if (key is ("quality" or "contextWindowTier") && Model is { Length: > 0 } model)
+                _pendingConfiguration.SetScalar("model", model);
             _pendingConfiguration.SetScalar(key, value);
             OnPropertyChanged(nameof(HasUnsentWork));
             return;
@@ -2346,6 +2357,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
         ResetMessageActions();
         ResetGitChanges();
         ReplaceFilePreview(null);
+        FinishVoiceForLeaving();
+        // A dictation's notice belongs to the draft it was said for; Try again is offered there again on return.
+        DismissVoiceNotice();
+        IsVoiceSheetOpen = false;
         var previousSurface = CurrentSurface;
         SaveDraft(previousSurface);
 
@@ -2459,6 +2474,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         RefreshEffortLevels();
         RefreshContextWindowTiers();
         RefreshBlankModelDefaults();
+        OfferUnsentDictation();
 
         if (ChatId != Guid.Empty && HasPendingConfiguration)
             _ = FlushPendingConfigurationAsync();
@@ -2466,6 +2482,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public void ResetHostState()
     {
+        ResetVoiceForHost();
         Interlocked.Increment(ref _hostGeneration);
         _pendingStopRequestIds.Clear();
         _runOptionsSendsInFlight.Clear();
@@ -2474,6 +2491,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _surfaceMappings.Clear();
         _pendingConfiguration.RemoveScalar("runOptions");
         _preferredModel = null;
+        _showFollowUpSuggestions = true;
         _modelDefaults.Clear();
         _modelEfforts.Clear();
         _modelContextTiers.Clear();
@@ -3206,9 +3224,16 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public void ApplyCatalogs(RemoteSettings settings)
     {
         _preferredModel = settings.PreferredModel;
+        var showSuggestions = settings.SuggestFollowUps != false;
+        if (_showFollowUpSuggestions != showSuggestions)
+        {
+            _showFollowUpSuggestions = showSuggestions;
+            OnPropertyChanged(nameof(ShowFollowUpSuggestions));
+        }
         _useByokOnly = settings.UseByokOnly;
         OnPropertyChanged(nameof(SupportsRunOptions));
         OnPropertyChanged(nameof(CanUseResearch));
+        OnPropertyChanged(nameof(CanDictate));
 
         // Handed models while nothing is selected, the composer selects the first one. That fills a
         // gap in the view and is not the user's choice: taken for one, it outranked the PC's preferred
@@ -3700,6 +3725,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         && !IsUploading
         && !IsTakingPhotoForCurrentDraft
         && !HasPendingSend
+        && !IsDictating
         && HasSendDraft;
 
     [RelayCommand(CanExecute = nameof(CanSend))]

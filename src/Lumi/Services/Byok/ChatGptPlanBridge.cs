@@ -41,8 +41,17 @@ public sealed class ChatGptPlanBridge : IAsyncDisposable
 
     internal const string RoutePrefix = "chatgpt";
     internal const string ResponsesLiteHeader = "x-openai-internal-codex-responses-lite";
+    internal const string SessionIdHeader = "session-id";
+    internal const string ThreadIdHeader = "thread-id";
+    internal const string ClientRequestIdHeader = "x-client-request-id";
+    internal const string TurnStateHeader = "x-codex-turn-state";
     internal const int MaximumRequestBytes = 64 * 1024 * 1024;
+    // ChatGPT plan HTTP rejects uncompressed bodies over ~1 MiB with 503; zstd keeps large chats well under it.
+    internal const int CompressionThresholdBytes = 256 * 1024;
     private const int MaximumErrorBytes = 64 * 1024;
+    private const int MaxSessionIdLength = 256;
+    private const int MaxTurnStateLength = 4096;
+    private const int MaxTrackedTurnStates = 256;
     private static readonly TimeSpan RefreshMargin = TimeSpan.FromMinutes(3);
 
     private readonly ChatGptAuthService _auth;
@@ -444,11 +453,14 @@ public sealed class ChatGptPlanBridge : IAsyncDisposable
             return;
         }
 
-        await ForwardAsync(response, endpointId, state, body, lifetime).ConfigureAwait(false);
+        var sessionId = ResolveSessionId(request.Headers[SessionIdHeader], body);
+        var isNewTurn = string.Equals(request.Headers["x-initiator"], "user", StringComparison.OrdinalIgnoreCase);
+        await ForwardAsync(response, endpointId, state, body, sessionId, isNewTurn, lifetime).ConfigureAwait(false);
     }
 
     private async Task ForwardAsync(
-        HttpListenerResponse response, string endpointId, Account state, JsonObject body, CancellationToken lifetime)
+        HttpListenerResponse response, string endpointId, Account state, JsonObject body,
+        string? sessionId, bool isNewTurn, CancellationToken lifetime)
     {
         var model = body["model"] is JsonValue modelValue && modelValue.TryGetValue<string>(out var id) ? id : null;
         string token;
@@ -465,14 +477,31 @@ public sealed class ChatGptPlanBridge : IAsyncDisposable
         }
         await EnsureCatalogAsync(state, token, lifetime).ConfigureAwait(false);
         var lite = model is not null && state.LiteModels.ContainsKey(model);
+        string? turnState = null;
+        if (sessionId is not null)
+        {
+            if (isNewTurn)
+                state.TurnStates.TryRemove(sessionId, out _);
+            else
+                state.TurnStates.TryGetValue(sessionId, out turnState);
+        }
 
         var refreshed = false;
         for (var attempt = 0; attempt < 3; attempt++)
         {
             var payload = ChatGptRequestNormalizer.Serialize(ChatGptRequestNormalizer.Normalize(body, lite));
-            using var upstream = await SendUpstreamAsync(payload, token, lite, lifetime).ConfigureAwait(false);
+            using var upstream = await SendUpstreamAsync(payload, token, lite, sessionId, turnState, lifetime).ConfigureAwait(false);
             if (upstream.IsSuccessStatusCode)
             {
+                if (sessionId is not null
+                    && upstream.Headers.TryGetValues(TurnStateHeader, out var states)
+                    && states.FirstOrDefault() is { } returnedTurnState
+                    && IsValidHeaderValue(returnedTurnState, MaxTurnStateLength))
+                {
+                    if (state.TurnStates.Count >= MaxTrackedTurnStates && !state.TurnStates.ContainsKey(sessionId))
+                        state.TurnStates.Clear();
+                    state.TurnStates[sessionId] = returnedTurnState;
+                }
                 await StreamAsync(upstream, response, lifetime).ConfigureAwait(false);
                 return;
             }
@@ -513,29 +542,63 @@ public sealed class ChatGptPlanBridge : IAsyncDisposable
             var requestId = upstream.Headers.TryGetValues("x-request-id", out var ids) ? ids.FirstOrDefault() : null;
             RecordFailure(endpointId, status, error.Code, error.Param, message, requestId);
             await WriteErrorAsync(response, status, error.Code ?? "chatgpt_error", message, error.Param,
-                retry: status is 408 or 409 or >= 500 && error.Code != "subscription_sharing_usage_limit_exceeded",
+                retry: status is 408 or 409 or >= 500 && !ChatGptPlanErrors.IsUsageLimit(error.Code),
                 requestId: requestId).ConfigureAwait(false);
             return;
         }
     }
 
     private async Task<HttpResponseMessage> SendUpstreamAsync(
-        byte[] payload, string token, bool lite, CancellationToken cancellationToken)
+        byte[] payload, string token, bool lite, string? sessionId, string? turnState, CancellationToken cancellationToken)
     {
+        var (wireBody, compressed) = PrepareWirePayload(payload);
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_upstreamBase, "responses"))
         {
-            Content = new ByteArrayContent(payload)
+            Content = new ByteArrayContent(wireBody)
         };
         request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        if (compressed)
+            request.Content.Headers.ContentEncoding.Add("zstd");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
         request.Headers.UserAgent.ParseAdd(ChatGptAuthService.UserAgent);
+        // Mirror Codex's session headers: the ChatGPT plan route keys prompt-cache affinity on
+        // session-id and sticky per-turn routing on x-codex-turn-state, not prompt_cache_key alone.
+        if (sessionId is not null)
+        {
+            request.Headers.Add(SessionIdHeader, sessionId);
+            request.Headers.Add(ThreadIdHeader, sessionId);
+            request.Headers.Add(ClientRequestIdHeader, sessionId);
+        }
+        if (turnState is not null)
+            request.Headers.Add(TurnStateHeader, turnState);
         // Codex marks requests in the lite form this way, so the route reads their additional_tools.
         if (lite)
             request.Headers.Add(ResponsesLiteHeader, "true");
         return await _upstream.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
     }
+
+    internal static (byte[] Body, bool Compressed) PrepareWirePayload(
+        byte[] payload, int thresholdBytes = CompressionThresholdBytes)
+    {
+        if (payload.Length < thresholdBytes)
+            return (payload, false);
+        using var compressor = new ZstdSharp.Compressor();
+        var compressed = compressor.Wrap(payload).ToArray();
+        return compressed.Length < payload.Length ? (compressed, true) : (payload, false);
+    }
+
+    private static string? ResolveSessionId(string? headerValue, JsonObject body)
+    {
+        if (IsValidHeaderValue(headerValue, MaxSessionIdLength))
+            return headerValue;
+        var cacheKey = body["prompt_cache_key"] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+        return IsValidHeaderValue(cacheKey, MaxSessionIdLength) ? cacheKey : null;
+    }
+
+    private static bool IsValidHeaderValue(string? value, int maxLength)
+        => value is { Length: > 0 } && value.Length <= maxLength && value.All(c => c is >= '!' and <= '~');
 
     private static async Task StreamAsync(HttpResponseMessage upstream, HttpListenerResponse response, CancellationToken cancellationToken)
     {
@@ -671,6 +734,7 @@ public sealed class ChatGptPlanBridge : IAsyncDisposable
         /// <summary>Serializes renewals: refresh tokens rotate, so two renewals must never race.</summary>
         public readonly SemaphoreSlim Refresh = new(1, 1);
         public readonly ConcurrentDictionary<string, bool> LiteModels = new(StringComparer.Ordinal);
+        public readonly ConcurrentDictionary<string, string> TurnStates = new(StringComparer.Ordinal);
         public Task? CatalogTask;
         public string ClientId = "";
         public ISecureKeyStore? KeyStore;
@@ -691,8 +755,8 @@ internal static class ChatGptRequestNormalizer
     private static readonly string[] UnsupportedFields =
     [
         "background", "conversation", "max_output_tokens", "max_tool_calls", "metadata", "moderation",
-        "multi_agent", "prompt", "prompt_cache_retention", "safety_identifier", "temperature", "top_logprobs",
-        "top_p", "truncation", "user", "previous_response_id"
+        "multi_agent", "prompt", "prompt_cache_options", "prompt_cache_retention", "safety_identifier",
+        "temperature", "top_logprobs", "top_p", "truncation", "user", "previous_response_id"
     ];
 
     private static readonly HashSet<string> UnsupportedTools = new(StringComparer.Ordinal)
@@ -723,6 +787,12 @@ internal static class ChatGptRequestNormalizer
                 ["content"] = new JsonArray(new JsonObject { ["type"] = "input_text", ["text"] = prompt })
             });
         var input = body["input"] as JsonArray;
+        if (input is not null)
+        {
+            // The plan route rejects mid-conversation configuration_update items (e.g. effort switches).
+            foreach (var unsupported in input.OfType<JsonObject>().Where(item => Text(item["type"]) == "configuration_update").ToList())
+                input.Remove(unsupported);
+        }
         foreach (var item in input?.OfType<JsonObject>() ?? [])
         {
             if (Text(item["role"]) == "system" && Text(item["type"]) is null or "message")
@@ -839,9 +909,14 @@ internal static class ChatGptPlanErrors
 
     public static string? Describe(HttpStatusCode status, ReadOnlyMemory<byte> body) => Describe(status, Read(body));
 
+    internal static bool IsUsageLimit(string? code) => code is
+        "subscription_sharing_usage_limit_exceeded"
+        or "subscription_sharing_workplace_individual_usage_limit_exceeded";
+
     public static string? Describe(HttpStatusCode status, PlanError error) => error.Code switch
     {
-        "subscription_sharing_usage_limit_exceeded" => Loc.Get("ChatGpt_UsageLimit"),
+        "subscription_sharing_usage_limit_exceeded"
+            or "subscription_sharing_workplace_individual_usage_limit_exceeded" => Loc.Get("ChatGpt_UsageLimit"),
         "subscription_sharing_user_not_eligible" => Loc.Get("ChatGpt_NotEligible"),
         "subscription_sharing_usage_unavailable" or "subscription_sharing_user_unavailable" => Loc.Get("ChatGpt_Unavailable"),
         "subscription_sharing_invalid_user" => Loc.Get("ChatGpt_InvalidUser"),

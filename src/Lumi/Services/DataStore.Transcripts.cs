@@ -324,26 +324,39 @@ public partial class DataStore
     /// Removes chats with no stored messages. A chat's row is written before its first message, so a
     /// chat the app closed on before anything was said would otherwise linger as an empty entry.
     /// </summary>
-    private void CleanOrphanedChats()
+    internal void CleanOrphanedChats()
     {
-        if (_chatStore is null)
+        if (_chatStore is not { } store)
             return;
 
+        // A legacy file that could not be read keeps its chat (opening empty), exactly as before.
+        bool IsEmpty(Chat chat)
+            => store.GetStoredMessageCount(chat.Id) == 0 && store.GetImportState(chat.Id) == ChatImportState.Imported;
+
+        // A parent stays while one of its sub-chats has messages, even before its own first message.
+        var heldParents = _data.Chats
+            .Where(chat => chat.ParentChatId is not null && !IsEmpty(chat))
+            .Select(static chat => chat.ParentChatId!.Value)
+            .ToHashSet();
         var removed = _data.Chats.RemoveAll(chat =>
         {
-            // A legacy file that could not be read keeps its chat (opening empty), exactly as before.
-            if (_chatStore.GetStoredMessageCount(chat.Id) > 0
-                || _chatStore.GetImportState(chat.Id) != ChatImportState.Imported)
-            {
+            if (!IsEmpty(chat) || heldParents.Contains(chat.Id))
                 return false;
-            }
 
-            ObserveFailure(_chatStore.DeleteChatAsync(chat.Id), "Removing an empty chat");
+            ObserveFailure(store.DeleteChatAsync(chat.Id), "Removing an empty chat");
             return true;
         });
 
         if (removed > 0)
             Trace.TraceInformation("[ChatStore] Removed {0} chats without messages.", removed);
+
+        // A sub-chat whose parent is gone stands on its own.
+        var chatIds = _data.Chats.Select(static chat => chat.Id).ToHashSet();
+        foreach (var orphan in _data.Chats.Where(chat => chat.ParentChatId is { } parentId && !chatIds.Contains(parentId)))
+        {
+            orphan.ParentChatId = null;
+            MarkChatChanged(orphan);
+        }
     }
 
     // For writes nothing waits on: a failure is logged instead of going unobserved.

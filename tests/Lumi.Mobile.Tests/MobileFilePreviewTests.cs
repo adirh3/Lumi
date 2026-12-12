@@ -1037,7 +1037,12 @@ public sealed class MobileFilePreviewTests
         {
             var preview = new FilePreviewViewModel(Attachment("report.md"), Guid.NewGuid(), Serve(files.Write("report.md", Encoding.UTF8.GetBytes(text))));
             var view = new FilePreviewView { DataContext = preview };
-            var whole = new StrataMarkdown { Markdown = text, IsInline = true, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+            // Built for touch, as the preview builds its sections.
+            var whole = new StrataMarkdown
+            {
+                Markdown = text, IsInline = true, InteractionTouchMode = true,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top
+            };
             // Tall enough that every section is built, beside the same file built whole.
             var window = new Window { Width = 412, Height = 16000, Content = new Grid { Children = { view, whole } } };
             try

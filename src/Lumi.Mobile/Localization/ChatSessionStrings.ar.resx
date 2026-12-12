@@ -261,6 +261,27 @@
   <data name="DeleteChatWarning" xml:space="preserve">
     <value>ستُحذف هذه المحادثة من هاتفك وحاسوبك. لا يمكن التراجع عن هذا.</value>
   </data>
+  <data name="NewSubChat" xml:space="preserve">
+    <value>محادثة فرعية جديدة</value>
+  </data>
+  <data name="MoveToTopLevel" xml:space="preserve">
+    <value>نقل إلى المستوى الأعلى</value>
+  </data>
+  <data name="SubChatOf" xml:space="preserve">
+    <value>محادثة فرعية من {0}</value>
+  </data>
+  <data name="ShowSubChats" xml:space="preserve">
+    <value>إظهار المحادثات الفرعية</value>
+  </data>
+  <data name="HideSubChats" xml:space="preserve">
+    <value>إخفاء المحادثات الفرعية</value>
+  </data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve">
+    <value>ستُحذف هذه المحادثة ومحادثتها الفرعية من هاتفك وحاسوبك. لا يمكن التراجع عن هذا.</value>
+  </data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve">
+    <value>ستُحذف هذه المحادثة و{0} من محادثاتها الفرعية من هاتفك وحاسوبك. لا يمكن التراجع عن هذا.</value>
+  </data>
   <data name="PinChat" xml:space="preserve">
     <value>تثبيت المحادثة</value>
   </data>
@@ -2162,4 +2183,53 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>هادئ ودقيق، بلا رموز تعبيرية</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>إيقاف ما يفعله</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>غيّر اسمه ووجهه وأسلوبه في Lumi على جهاز الكمبيوتر.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>إملاء</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>إنهاء الإملاء</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>تجاهل التسجيل</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>اسحب للإلغاء</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>أستمع…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>جارٍ البدء…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>جارٍ التحويل إلى نص…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>إعداد الكتابة الصوتية</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>يحوّل حاسوبك ما تقوله إلى نص باستخدام نموذج كلام خاص به. ينزّله Lumi على الحاسوب مرة واحدة ({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>يُحوَّل إلى نص على حاسوبك، لا في السحابة</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>يفهم 99 لغة</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>التنزيل على الحاسوب</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>جارٍ إعداد الكتابة الصوتية…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>تم تنزيل {0} من {1} MB على حاسوبك</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>يمكنك إغلاق هذا. يستمر التنزيل على حاسوبك.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>إلغاء التنزيل</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>الكتابة الصوتية جاهزة</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>اضغط مع الاستمرار على الميكروفون لتتحدث، وارفع إصبعك عند الانتهاء. أو اضغط للبدء، واضغط مرة أخرى للإنهاء.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>حسنًا</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>تعذّر إعداد الكتابة الصوتية</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>توقف التنزيل على حاسوبك. تحقق من اتصال الحاسوب بالإنترنت وحاول مجددًا. لم يُحفظ شيء.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>السماح بالميكروفون</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>يحتاج Lumi إلى الميكروفون ليسمعك. اسمح به في الإعدادات، ثم اضغط على الميكروفون مجددًا.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>تم السماح بالميكروفون. اضغط عليه مع الاستمرار لتتحدث، أو اضغط للبدء والإيقاف.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>تعذّر على Lumi تشغيل الميكروفون. ربما يستخدمه تطبيق آخر.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>لا يجد Lumi أي ميكروفون على هذا الجهاز.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>تعذّر الوصول إلى حاسوبك. حاول مجددًا بعد قليل.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>الكتابة الصوتية غير متاحة على هذا الحاسوب.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>تعذّر الوصول إلى حاسوبك لإنهاء التحويل. تم الاحتفاظ بتسجيلك.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>لم ألتقط ذلك. حاول مجددًا وأنت أقرب قليلًا إلى الهاتف.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>لم يسمع Lumi سوى الصمت. تحقق من أن الميكروفون غير مكتوم.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>حاسوبك مشغول بإملاء آخر. حاول مجددًا بعد قليل.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>توقفت الكتابة الصوتية. مسودتك محفوظة.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>توقفت الكتابة الصوتية: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>إغلاق</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>إعدادات المحادثة الافتراضية</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>نموذج الذكاء الاصطناعي الافتراضي</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>مستوى جهد النموذج</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>تُشارك هذه التفضيلات مع جهاز الكمبيوتر.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>المحادثات الجديدة</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>الردود</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>طول الرد</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>اقتراحات المتابعة</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>أعد الاتصال بالكمبيوتر لإجراء تغييرات.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>جارٍ الحفظ على الكمبيوتر…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>تعذّر حفظ الإعداد. حاول مجددًا.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>موجز</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>مفصّل</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>غير متاح</value></data>
 </root>

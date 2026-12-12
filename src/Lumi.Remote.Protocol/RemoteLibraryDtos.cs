@@ -83,6 +83,9 @@ public sealed class RemoteSettings
     public bool ShowToolCalls { get; set; } = true;
     public bool ShowReasoning { get; set; } = true;
     public bool ShowTimestamps { get; set; }
+    public string? ResponseDetail { get; set; }
+    public bool? SuggestFollowUps { get; set; }
+    public List<string> DefaultModelChoices { get; set; } = [];
 
     /// <summary>True when the desktop restricts chats to the user's own accounts (disabling Copilot-only features like Research).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

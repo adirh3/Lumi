@@ -338,7 +338,8 @@ public sealed class LightweightSessionOptions
         string? selection,
         string? reasoningEffort,
         string? contextTier,
-        ModelCapabilitiesOverride? capabilities = null)
+        ModelCapabilitiesOverride? capabilities = null,
+        ByokModel? byokModel = null)
     {
 #pragma warning disable GHCP001 // Switch the Auto model and its advertised routing preference atomically.
         return new SetModelOptions
@@ -346,11 +347,38 @@ public sealed class LightweightSessionOptions
             ReasoningEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort,
             ReasoningSummary = DefaultReasoningSummary,
             ContextTier = CreateContextTier(contextTier),
-            ModelCapabilities = capabilities,
+            ModelCapabilities = WithEffectivePromptTokens(capabilities, byokModel),
             AutoTier = CopilotModelCatalog.GetAutoTier(selection),
             ResetAutoTier = string.Equals(selection, "auto", StringComparison.Ordinal)
         };
 #pragma warning restore GHCP001
+    }
+
+    private static ModelCapabilitiesOverride? WithEffectivePromptTokens(
+        ModelCapabilitiesOverride? capabilities,
+        ByokModel? byokModel)
+    {
+        if (capabilities is null || byokModel is null)
+            return capabilities;
+
+        var maxPrompt = ResolveEffectiveMaxPromptTokens(
+            byokModel.MaxPromptTokens,
+            ResolveMaxContextWindowTokens(capabilities),
+            byokModel.MaxOutputTokens);
+        if (maxPrompt is null)
+            return capabilities;
+
+        return new ModelCapabilitiesOverride
+        {
+            Supports = capabilities.Supports,
+            Limits = new ModelCapabilitiesOverrideLimits
+            {
+                MaxContextWindowTokens = capabilities.Limits?.MaxContextWindowTokens,
+                MaxPromptTokens = maxPrompt,
+                MaxOutputTokens = capabilities.Limits?.MaxOutputTokens,
+                Vision = capabilities.Limits?.Vision
+            }
+        };
     }
 
     /// <summary>
@@ -571,6 +599,8 @@ public sealed class LightweightSessionOptions
                     if (sibling.Id == selected.Id)
                         continue;
 
+                    var siblingCapabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(sibling, contextTier: null);
+                    var siblingContext = ResolveMaxContextWindowTokens(siblingCapabilities);
                     inference.Models.Add(new Microsoft.Copilot.ProviderModelConfig
                     {
                         Provider = selected.Provider,
@@ -578,9 +608,11 @@ public sealed class LightweightSessionOptions
                         ModelId = sibling.ModelId,
                         WireModel = sibling.ModelId,
                         Name = sibling.DisplayName,
-                        MaxPromptTokens = sibling.MaxPromptTokens,
+                        MaxPromptTokens = ResolveEffectiveMaxPromptTokens(
+                            sibling.MaxPromptTokens, siblingContext, sibling.MaxOutputTokens),
+                        MaxContextWindowTokens = siblingContext,
                         MaxOutputTokens = sibling.MaxOutputTokens,
-                        Capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(sibling, contextTier: null)
+                        Capabilities = siblingCapabilities
                     });
                 }
             }
@@ -633,17 +665,43 @@ public sealed class LightweightSessionOptions
         string? model,
         string? providerModelId,
         ModelCapabilitiesOverride? capabilities)
-        => new()
+    {
+        var contextWindow = ResolveMaxContextWindowTokens(capabilities);
+        return new()
         {
             Provider = ByokConfigHelper.SessionProviderName,
             Id = GetProviderModelId(provider, model, providerModelId),
             ModelId = provider.ModelId ?? model,
             WireModel = provider.WireModel ?? model,
             Name = model,
-            MaxPromptTokens = provider.MaxPromptTokens,
+            MaxPromptTokens = ResolveEffectiveMaxPromptTokens(
+                provider.MaxPromptTokens, contextWindow, provider.MaxOutputTokens),
+            MaxContextWindowTokens = contextWindow,
             MaxOutputTokens = provider.MaxOutputTokens,
             Capabilities = capabilities
         };
+    }
+
+    private static int? ResolveMaxContextWindowTokens(ModelCapabilitiesOverride? capabilities)
+        => capabilities?.Limits?.MaxContextWindowTokens is > 0 and <= int.MaxValue and var limit
+            ? (int)limit
+            : null;
+
+    // Without an explicit MaxPromptTokens, the runtime defaults BYOK models to 128K even when a
+    // larger MaxContextWindowTokens is declared, triggering premature compaction.
+    private static int? ResolveEffectiveMaxPromptTokens(
+        int? explicitMaxPromptTokens,
+        int? maxContextWindowTokens,
+        int? maxOutputTokens)
+    {
+        if (explicitMaxPromptTokens is > 0)
+            return explicitMaxPromptTokens;
+        if (maxContextWindowTokens is not > 0)
+            return null;
+        return maxOutputTokens is > 0 && maxOutputTokens.Value < maxContextWindowTokens.Value
+            ? maxContextWindowTokens.Value - maxOutputTokens.Value
+            : maxContextWindowTokens.Value;
+    }
 
     private static Microsoft.Copilot.Rpc.ProviderModelConfig CreateProviderModelRpc(
         ProviderConfig provider,
@@ -660,6 +718,7 @@ public sealed class LightweightSessionOptions
             WireModel = definition.WireModel,
             Name = definition.Name,
             MaxPromptTokens = definition.MaxPromptTokens,
+            MaxContextWindowTokens = definition.MaxContextWindowTokens,
             MaxOutputTokens = definition.MaxOutputTokens,
             Capabilities = definition.Capabilities
         };

@@ -392,6 +392,23 @@ public sealed class RemoteEventDeliveryTests
         await resumedWriter;
     }
 
+    [Fact]
+    public void ARunningRowLeavingOrJoiningAFamily_IsAChangedRow()
+    {
+        var parentId = Guid.NewGuid();
+        var nested = new RemoteChat
+        {
+            Id = Guid.NewGuid(), Title = "Sub", IsRunning = true, ParentChatId = parentId, ParentChatTitle = "Plan"
+        };
+        var promoted = new RemoteChat { Id = nested.Id, Title = "Sub", IsRunning = true };
+        var parent = new RemoteChat { Id = parentId, Title = "Plan", IsRunning = true, SubChatCount = 1 };
+        var parentAlone = new RemoteChat { Id = parentId, Title = "Plan", IsRunning = true };
+
+        // A running row leaves out what every agent step moves, but not where it nests.
+        Assert.NotEqual(PageFrames([nested]).RowHashes[nested.Id], PageFrames([promoted]).RowHashes[nested.Id]);
+        Assert.NotEqual(PageFrames([parent]).RowHashes[parentId], PageFrames([parentAlone]).RowHashes[parentId]);
+    }
+
     private static RemoteChat Copy(RemoteChat chat, string? title = null) => new()
     {
         Id = chat.Id,

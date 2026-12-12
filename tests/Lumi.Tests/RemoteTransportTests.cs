@@ -315,6 +315,61 @@ public sealed class RemoteTransportTests
         Assert.Equal(
             RemoteHttpListener.OrdinaryRequestBodyLimitBytes,
             RemoteHttpListener.GetRequestBodyLimit(RemoteProtocol.Routes.Command));
+        Assert.Equal(RemoteVoice.MaxChunkBytes, RemoteHttpListener.GetRequestBodyLimit(RemoteProtocol.Routes.Voice));
+    }
+
+    [Fact]
+    public async Task RawBodiesArriveAsBytesAndKeepTheConnectionForTheNextPiece()
+    {
+        var received = new List<byte[]>();
+        using var listener = new RemoteHttpListener(
+            async (context, token) =>
+            {
+                received.Add(context.Request.RawBody ?? []);
+                await context.WriteTextAsync("ok", token);
+            },
+            (_, _, _) => RemoteHttpPreflightResult.Allow(RemoteVoice.MaxChunkBytes, rawBody: true));
+        listener.Start(0);
+
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, listener.Port);
+        await using var stream = client.GetStream();
+        byte[] audio = [0xFF, 0xFE, 0x00, 0x80, 0xC3, 0x28];
+        for (var piece = 0; piece < 2; piece++)
+        {
+            var head = Encoding.ASCII.GetBytes(
+                $"POST {RemoteProtocol.Routes.Voice}?seq={piece} HTTP/1.1\r\n" +
+                "Host: localhost\r\n" +
+                $"Content-Length: {audio.Length}\r\n\r\n");
+            await stream.WriteAsync(head);
+            await stream.WriteAsync(audio);
+            await stream.FlushAsync();
+            var response = await ReadResponseHeadAsync(stream).WaitAsync(TestTimeout);
+            Assert.StartsWith("HTTP/1.1 200", response, StringComparison.Ordinal);
+            Assert.DoesNotContain("Connection: close", response, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Equal(2, received.Count);
+        Assert.All(received, body => Assert.Equal(audio, body));
+    }
+
+    /// <summary>Reads one response's head and its Content-Length body, leaving the connection open.</summary>
+    private static async Task<string> ReadResponseHeadAsync(Stream stream)
+    {
+        var head = new StringBuilder();
+        var one = new byte[1];
+        while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+        {
+            if (await stream.ReadAsync(one) == 0)
+                throw new EndOfStreamException();
+            head.Append((char)one[0]);
+        }
+
+        var lengthLine = head.ToString().Split("\r\n")
+            .First(line => line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+        var body = new byte[int.Parse(lengthLine["Content-Length:".Length..].Trim())];
+        await stream.ReadExactlyAsync(body);
+        return head.ToString();
     }
 
     [Fact]

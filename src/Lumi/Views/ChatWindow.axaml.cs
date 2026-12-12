@@ -42,6 +42,7 @@ public partial class ChatWindow : DpiAwareWindow
         Background = Brushes.Transparent;
         TransparencyBackgroundFallback = Brushes.Transparent;
         AppIcon.ApplyWindowIcon(this);
+        ObserveTranscriptInput(() => _chatWorkspace?.ChatView?.IsEffectivelyVisible == true);
         PropertyChanged += (_, e) =>
         {
             if (e.Property == ActualTransparencyLevelProperty)

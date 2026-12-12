@@ -96,6 +96,95 @@ public sealed class ChatGptConnectionTests
         Assert.Equal(("oaiapp_test", "user-123", "ada@example.com"), (account.ClientId, account.Subject, account.Email));
     }
 
+    [Fact]
+    public void Catalog_ReadsVisionModalitiesAndDefaultsSavedChatGptModelsToVisionAndFullContext()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse("""
+            {"models":[
+              {"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","context_window":500000,"input_modalities":["text","image"]},
+              {"slug":"text-only","display_name":"Text Only","visibility":"list","context_window":128000,"input_modalities":["text"]},
+              {"slug":"legacy","display_name":"Legacy","visibility":"list","context_window":272000}
+            ]}
+            """);
+        var parsed = ChatGptAuthService.ParseModels(json.RootElement);
+        Assert.Equal([true, false, null], parsed.Select(m => m.SupportsVision));
+
+        var endpoint = ChatGptEndpoint("plan-cap");
+        var saved = new ByokModel
+        {
+            Id = "m1", EndpointId = endpoint.Id, ModelId = "gpt-6.2-sol", DisplayName = "GPT-6.2-Sol",
+            DefaultContextWindowTokens = 500_000, SupportsReasoningEffort = true
+        };
+        var textOnly = new ByokModel
+        {
+            Id = "m2", EndpointId = endpoint.Id, ModelId = "text-only", DisplayName = "Text Only",
+            DefaultContextWindowTokens = 128_000, SupportsVision = false
+        };
+        var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [saved, textOnly] };
+        var keys = new FakeSecureKeyStore();
+
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(saved), keyStore: keys);
+        Assert.True(route.ByokModel!.SupportsVision);
+        // Defaulting vision on saved ChatGPT models must not change the persisted session signature.
+        Assert.Equal(
+            ByokConfigHelper.BuildProviderSignature(route.Provider, saved),
+            ByokConfigHelper.BuildProviderSignature(route.Provider, route.ByokModel));
+        var caps = ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null);
+        Assert.True(caps?.Supports?.Vision);
+        Assert.Equal(500_000, caps?.Limits?.MaxContextWindowTokens);
+
+        var config = SessionConfigBuilder.Build(null, route.WireModelId, null, null, [], [], [], null, null, null, null,
+            provider: route.Provider, modelCapabilities: caps, providerModelId: saved.Id,
+            byokEndpointModels: ByokConfigHelper.GetSessionEndpointModels(settings, endpoint.Id));
+        var primary = Assert.Single(config.Inference.Models!, m => m.Id == saved.Id);
+        Assert.Equal(500_000, primary.MaxContextWindowTokens);
+        Assert.Equal(500_000, primary.MaxPromptTokens);
+        Assert.True(primary.Capabilities?.Supports?.Vision);
+
+        var sibling = Assert.Single(config.Inference.Models!, m => m.Id == textOnly.Id);
+        Assert.Equal(128_000, sibling.MaxContextWindowTokens);
+        Assert.Equal(128_000, sibling.MaxPromptTokens);
+        Assert.Null(sibling.Capabilities?.Supports?.Vision);
+
+        var snapshot = AppDataSnapshotFactory.CreateIndexSnapshot(new AppData { Settings = settings });
+        Assert.Equal(false, snapshot.Settings.ByokModels.Single(m => m.Id == textOnly.Id).SupportsVision);
+    }
+
+    [Fact]
+    public void SetModelOptions_UpdatesEffectiveMaxPromptTokensAcrossByokContextTiers()
+    {
+        var model = new ByokModel
+        {
+            Id = "astra",
+            ModelId = "gpt-6.2-astra",
+            DisplayName = "Astra",
+            DefaultContextWindowTokens = 272_000,
+            LongContextWindowTokens = 922_000,
+            SupportsReasoningEffort = true,
+            SupportsVision = true
+        };
+
+        var defaultOpts = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.Default,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.Default), model);
+        var longOpts = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.LongContext,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.LongContext), model);
+
+        Assert.Equal(272_000, defaultOpts.ModelCapabilities?.Limits?.MaxPromptTokens);
+        Assert.Equal(272_000, defaultOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
+        Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxPromptTokens);
+        Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
+        Assert.True(longOpts.ModelCapabilities?.Supports?.Vision);
+
+        // Explicit MaxPromptTokens still wins over the derived context window.
+        model.MaxPromptTokens = 100_000;
+        var capped = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.LongContext,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.LongContext), model);
+        Assert.Equal(100_000, capped.ModelCapabilities?.Limits?.MaxPromptTokens);
+    }
+
     internal static ByokEndpoint ChatGptEndpoint(string id) => new()
     {
         Id = id,

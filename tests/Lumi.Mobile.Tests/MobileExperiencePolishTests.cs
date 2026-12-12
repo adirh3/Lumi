@@ -294,7 +294,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             // One line, as the desktop's rows: the title alone at a thumb's height. The date groups say
             // when a chat last moved, so the row carries no time.
             var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext is ChatListItemViewModel);
+                .Single(button => button.Classes.Contains("drawer-conversation"));
             Assert.Contains("selected", row.Classes);
             Assert.InRange(row.Bounds.Height, 48, 52);
             var title = row.GetVisualDescendants().OfType<TextBlock>()
@@ -1151,8 +1151,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(22, sheets.Length);
+            Assert.Equal(24, sheets.Length);
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageSelectionSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "NotificationsPromptSheet");
@@ -1160,6 +1161,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadSetupSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadNeedsYouSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "CompanionCardSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "ChatDefaultSheet");
             foreach (var sheet in sheets)
             {
                 shell.Page = sheet.GetVisualAncestors().OfType<LibraryView>().Any() ? MobilePage.Library
@@ -1894,7 +1896,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var title = Required<TextBlock>(view, "HeaderTitleText");
             var project = Required<TextBlock>(view, "HeaderProjectText");
             var mark = Required<Border>(view, "HeaderMark");
-            Assert.Equal("HeaderControlsIcon", Assert.Single(controls.GetVisualDescendants().OfType<PathIcon>()).Name);
+            Assert.Equal("HeaderControlsIcon", Assert.Single(
+                controls.GetVisualDescendants().OfType<PathIcon>(), icon => icon.IsEffectivelyVisible).Name);
             Assert.Equal(shell.Chat.Title, title.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, title.TextTrimming);
             Assert.False(project.IsVisible, "a chat outside a project names none");
@@ -4203,7 +4206,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetName(button)?.StartsWith("Actions for ") == true);
             var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext is ChatListItemViewModel);
+                .Single(button => button.Classes.Contains("drawer-conversation"));
             Assert.True(row.Bounds.Width >= drawer.Bounds.Width - 26);
             Assert.True(InputElement.GetIsHoldingEnabled(row));
             var center = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
@@ -4427,6 +4430,175 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             AssertReaches(window, copy, new Point(2, copy.Bounds.Height - 2));
             return Task.CompletedTask;
         });
+
+    [Fact]
+    public Task PhoneTableScrollsSidewaysUnderAFingerButNeverCatchesAScrollDown() =>
+        RunUiAsync(412, (shell, view, window) =>
+        {
+            var table = ShowTableAnswer(shell, view, window, RunsTable(12,
+                "| Run | Device | Build | Passed | Failed | Duration | Notes |",
+                row => $"| {row} | Galaxy Z Fold 7 | 1.1.0-beta.{row} | 684 | 15 | 6m 12s | The cover screen kept a stale keyboard gap after resume. |"));
+            var transcript = Required<ScrollViewer>(view, "PART_TranscriptScroll");
+
+            // Its tools sit under it as full touch targets, edge to edge.
+            foreach (var name in new[] { "PART_TableCopyTool", "PART_TableFullScreenTool" })
+            {
+                var tool = Required<Button>(view, name);
+                tool.BringIntoView();
+                PumpFrame(window);
+                Assert.True(tool.Bounds is { Width: >= 48, Height: >= 48 },
+                    $"{name} is a {tool.Bounds.Width:0.#}x{tool.Bounds.Height:0.#} dp target");
+                foreach (var y in new[] { 1, tool.Bounds.Height / 2, tool.Bounds.Height - 1 })
+                    AssertReaches(window, tool, new Point(tool.Bounds.Width / 2, y));
+            }
+            table.BringIntoView();
+            PumpFrame(window);
+
+            // Sideways, a finger scrolls the table and leaves the conversation where it was.
+            var across = AssertReaches(window, table, new Point(table.Bounds.Width * 0.7, table.Bounds.Height / 2));
+            var resting = transcript.Offset.Y;
+            Touch(window, [across, across - new Vector(40, 2), across - new Vector(120, 4), across - new Vector(170, 4)]);
+            PumpFrame(window);
+            Assert.True(table.Offset.X > 100, $"The table scrolled {table.Offset.X:0.#} to the side.");
+            Assert.Equal(resting, transcript.Offset.Y, 1);
+
+            // Down, it scrolls the conversation: the table is as tall as its rows, with nothing to scroll down.
+            var down = AssertReaches(window, table, new Point(table.Bounds.Width * 0.7, table.Bounds.Height / 2));
+            Touch(window, [down, down - new Vector(2, 40), down - new Vector(4, 160), down - new Vector(4, 240)], at: 5000);
+            PumpFrame(window);
+            Assert.True(transcript.Offset.Y > resting + 150, $"The conversation scrolled {transcript.Offset.Y - resting:0.#}.");
+            Assert.Equal(0, table.Offset.Y);
+
+            // So does a quick flick down that leans sideways: it runs more down than across.
+            table.BringIntoView();
+            PumpFrame(window);
+            var sideways = table.Offset.X;
+            resting = transcript.Offset.Y;
+            var flick = AssertReaches(window, table, new Point(table.Bounds.Width * 0.5, table.Bounds.Height / 2));
+            Touch(window, [flick, flick - new Vector(9, 24), flick - new Vector(40, 140), flick - new Vector(60, 260)], at: 9000);
+            PumpFrame(window);
+            Assert.True(transcript.Offset.Y > resting + 150, $"The conversation scrolled {transcript.Offset.Y - resting:0.#}.");
+            Assert.Equal(sideways, table.Offset.X, 1);
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task RightToLeftTableScrollsSidewaysUnderAFingerInTheMessageAndFullScreen() =>
+        RunUiAsync(412, (shell, view, window) =>
+        {
+            var table = ShowTableAnswer(shell, view, window, RunsTable(3,
+                "| ריצה | מכשיר | גרסה | עברו | נכשלו | משך | הערות |",
+                row => $"| {row} | גלקסי זי פולד 7 | 1.1.0-beta.{row} | 684 | 15 | 6 דקות | מסך הכיסוי השאיר רווח של מקלדת אחרי החזרה לאפליקציה. |"));
+            Assert.Equal(Avalonia.Media.FlowDirection.RightToLeft, table.FlowDirection);
+
+            // Its first columns rest at its right and the rest wait past its left: a finger pulls them in moving right,
+            // and puts them back moving left.
+            var across = AssertReaches(window, table, new Point(table.Bounds.Width / 2, table.Bounds.Height / 2));
+            Touch(window, [across, across + new Vector(40, 2), across + new Vector(120, 4), across + new Vector(170, 4)]);
+            PumpFrame(window);
+            Assert.True(table.Offset.X > 100, $"The table scrolled {table.Offset.X:0.#} to the side.");
+            Touch(window, [across, across - new Vector(40, 2), across - new Vector(120, 4), across - new Vector(220, 4)], at: 4000);
+            PumpFrame(window);
+            Assert.Equal(0, table.Offset.X, 1);
+
+            // Full screen too, with the finger drifting down from the top.
+            var full = OpenTableFullScreen(view, window);
+            Assert.Equal(Avalonia.Media.FlowDirection.RightToLeft, full.FlowDirection);
+            var start = AssertReaches(window, full, new Point(full.Bounds.Width / 2, full.Bounds.Height / 2));
+            Touch(window, [start, start + new Vector(40, 3), start + new Vector(120, 6), start + new Vector(170, 8)], at: 30000);
+            PumpFrame(window);
+            Assert.True(full.Offset.X > 100, $"The full-screen table scrolled {full.Offset.X:0.#} to the side.");
+            return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task FullScreenTableScrollsBothWaysUnderADriftingFingerWithEveryColumnOnScreen() =>
+        RunUiAsync(412, (shell, view, window) =>
+        {
+            ShowTableAnswer(shell, view, window, RunsTable(40,
+                "| Run | Device | Build | Passed | Failed | Duration | Notes |",
+                row => $"| {row} | Galaxy Z Fold 7 | 1.1.0-beta.{row} | 684 | 15 | 6m 12s | The cover screen kept a stale keyboard gap after resume. |"));
+            var table = OpenTableFullScreen(view, window);
+            Assert.True(table.Extent.Width > table.Viewport.Width + 1, "The seven columns are wider than the screen.");
+            Assert.True(table.Extent.Height > table.Viewport.Height + 1, "Forty runs are taller than the screen.");
+            // No scroll bar takes a strip from the width its columns were sized for.
+            Assert.Equal(table.Bounds.Width, table.Viewport.Width, 1);
+
+            // A finger never moves quite level: from the top, a swipe across that drifts down still scrolls sideways.
+            var across = AssertReaches(window, table, new Point(table.Bounds.Width * 0.7, table.Bounds.Height / 3));
+            Touch(window, [across, across - new Vector(40, -3), across - new Vector(120, -6), across - new Vector(170, -8)], at: 30000);
+            PumpFrame(window);
+            Assert.True(table.Offset.X > 100, $"The table scrolled {table.Offset.X:0.#} to the side.");
+
+            // Up, it scrolls the rows; thrown straight up, they glide on frame after frame, though it scrolls sideways too.
+            var down = AssertReaches(window, table, new Point(table.Bounds.Width * 0.5, table.Bounds.Height * 0.7));
+            Touch(window, [down, down - new Vector(0, 40), down - new Vector(0, 160), down - new Vector(0, 240)], at: 33000);
+            PumpFrame(window);
+            Assert.True(table.Offset.Y > 100, $"The rows scrolled {table.Offset.Y:0.#}.");
+            var glides = 0;
+            for (var frame = 0; frame < 20; frame++)
+            {
+                var before = table.Offset.Y;
+                PumpFrame(window);
+                if (table.Offset.Y > before + 0.5)
+                    glides++;
+            }
+            Assert.True(glides >= 3, $"The fling glided on for {glides} frames.");
+            return Task.CompletedTask;
+        });
+
+    // An answer whose table sits between paragraphs, as the phone shows it, with the table's scroller in view.
+    private static ScrollViewer ShowTableAnswer(MobileShellViewModel shell, MobileShellView view, Window window, string table)
+    {
+        shell.IsDrawerOpen = false;
+        string Paragraphs(string text) => string.Join("\n\n", Enumerable.Repeat(text, 8));
+        shell.Chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = shell.Chat.ChatId, Revision = 1,
+            Status = new RemoteChatStatus { ChatId = shell.Chat.ChatId },
+            Turns =
+            [
+                new RemoteTranscriptTurn
+                {
+                    Id = "table-turn", FinalAnswerId = "table-answer",
+                    Items =
+                    [
+                        new RemoteTranscriptItem { Id = "table-question", Kind = RemoteProtocol.ItemKinds.User, Text = "How did the runs go?" },
+                        new RemoteTranscriptItem
+                        {
+                            Id = "table-answer", Kind = RemoteProtocol.ItemKinds.Assistant,
+                            Text = Paragraphs("Every run this month, before the table.") + "\n\n" + table + "\n\n"
+                                + Paragraphs("What the runs show, after the table.")
+                        }
+                    ]
+                }
+            ]
+        });
+        PumpFrame(window);
+
+        var scroll = view.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(candidate => candidate.Classes.Contains("strata-md-table-scroll"));
+        scroll.BringIntoView();
+        PumpFrame(window);
+        Assert.True(scroll.Extent.Width > scroll.Viewport.Width + 1, "The seven columns are wider than the phone.");
+        return scroll;
+    }
+
+    private static string RunsTable(int rows, string header, Func<int, string> row) =>
+        header + "\n|---|---|---|---:|---:|---:|---|\n" + string.Join('\n', Enumerable.Range(1, rows).Select(row));
+
+    // Opens the table full screen with a finger on its tool, and gives its scroller there.
+    private static ScrollViewer OpenTableFullScreen(MobileShellView view, Window window)
+    {
+        var open = Required<Button>(view, "PART_TableFullScreenTool");
+        open.BringIntoView();
+        PumpFrame(window);
+        TouchTap(window, AssertReaches(window, open, new Point(open.Bounds.Width / 2, open.Bounds.Height / 2)), at: 20000);
+        PumpFrame(window);
+        var viewer = window.GetVisualDescendants().OfType<Grid>().Single(grid => grid.Name == "MarkdownTableViewer");
+        return viewer.GetVisualDescendants().OfType<ScrollViewer>()
+            .Single(candidate => candidate.Classes.Contains("strata-md-table-scroll"));
+    }
 
     [Fact]
     public Task TappingABarInAnAnswerKeepsItsValuesAfterTheFingerLifts() =>

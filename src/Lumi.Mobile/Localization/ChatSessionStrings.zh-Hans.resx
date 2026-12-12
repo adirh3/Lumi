@@ -111,6 +111,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>删除聊天</value></data>
   <data name="ChatName" xml:space="preserve"><value>聊天名称</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>此对话将从手机和计算机中删除。此操作无法撤销。</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>新建子对话</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>移至顶层</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>{0} 的子对话</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>显示子对话</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>隐藏子对话</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>此对话及其子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>此对话及其 {0} 个子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="PinChat" xml:space="preserve"><value>置顶聊天</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>取消置顶聊天</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>删除此聊天？</value></data>
@@ -848,4 +855,53 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>停止当前操作</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>可在电脑上的 Lumi 中更改它的名字、头像和风格。</value></data>
+  <data name="Dictate" xml:space="preserve"><value>听写</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>完成听写</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>放弃录音</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>滑动取消</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>正在聆听…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>正在启动…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>正在转写…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>设置语音输入</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>你的电脑会用自己的语音模型把你说的话转成文字。Lumi 只需将它下载到电脑一次（{0} MB）。</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>在你的电脑上转写，而不是在云端</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>支持 99 种语言</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>下载到电脑</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>正在设置语音输入…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>已下载到电脑 {0} / {1} MB</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>可以关闭此窗口，下载会在电脑上继续进行。</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>取消下载</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>语音输入已就绪</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>按住麦克风说话，说完松开。或者点按开始，再点按一次结束。</value></data>
+  <data name="GotIt" xml:space="preserve"><value>知道了</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>无法设置语音输入</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>下载到电脑的过程已停止。请检查电脑的网络连接后重试。没有保存任何内容。</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>允许使用麦克风</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi 需要麦克风才能听到你说话。请在设置中允许，然后再次点按麦克风。</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>已允许麦克风。按住即可说话，或点按开始和结束。</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi 无法启动麦克风。可能有其他应用正在使用它。</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi 在此设备上找不到麦克风。</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>无法连接到你的电脑。请稍后重试。</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>这台电脑不支持语音输入。</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>无法连接到你的电脑完成转写。你的录音已保留。</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>没听清。请靠近手机一点再试一次。</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi 只听到了静音。请检查麦克风是否已静音。</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>你的电脑正在处理另一段听写。请稍后重试。</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>语音输入已停止。你的草稿是安全的。</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>语音输入已停止：{0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>关闭</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>聊天默认设置</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>默认 AI 模型</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>模型处理强度</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>这些偏好设置也会应用到你的电脑。</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>新聊天</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>回复</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>回复长度</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>后续提问建议</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>请重新连接电脑以更改设置。</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>正在保存到电脑…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>无法保存设置，请重试。</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>简洁</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>详细</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>不可用</value></data>
 </root>
