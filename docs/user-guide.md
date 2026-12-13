@@ -152,11 +152,12 @@ The bundled bridge is built from `tools\EmbeddedApps` with `npm ci` and
 ### AI accounts
 
 Open **Settings > AI & Models > AI accounts**, or use **Choose the AI behind Lumi**
-during onboarding. **GitHub Copilot** is always listed first and remains
-Lumi's default when you are signed in. Other accounts are added alongside it:
-their models appear in every model menu, but they only become the default when you
-turn on **Use for new chats** or choose **Use as default**. Without a GitHub
-sign-in, the first connected account becomes the default so Lumi can work.
+during onboarding. **GitHub Copilot** is listed first. To connect another account,
+choose **Add an account** and select GitHub Copilot or ChatGPT again. Each login is
+listed separately. Add as many supported accounts as you need without signing out
+of the ones already connected. Adding a GitHub account leaves the original account
+and its allowance in place. **Use as default** sets the account for new chats.
+Without a GitHub sign-in, the first connected account becomes the default so Lumi can work.
 
 On desktop, the GitHub Copilot account shows the amount used out of the reported
 allowance and when it resets (midnight UTC on the first of the month), with a link
@@ -169,9 +170,9 @@ full the context window is. The row says when usage is partial or wasn't reporte
 and is hidden for chats that have only used your own accounts. Other AI accounts
 and Lumi's separate background helpers aren't included.
 
-Every account you add is a bring-your-own-key (BYOK) endpoint with its models, so
-there is one place for them. **Endpoints & models**, at the bottom of the AI accounts
-card, edits those same accounts by hand for what the guided setup doesn't ask: a base
+Accounts other than GitHub Copilot are stored as endpoints with their models.
+**Endpoints & models**, at the bottom of the AI accounts card, edits those same
+endpoints by hand for what the guided setup doesn't ask: a base
 URL, wire API, a key from an environment variable, or per-model limits. **Use only your
 own accounts**, beside it, keeps every chat off GitHub Copilot.
 
@@ -180,10 +181,14 @@ another enabled model on that same endpoint by name or deployment ID. The chat
 keeps its selected model; delegation doesn't switch accounts. Changes to the
 endpoint's model list apply before the chat's next turn.
 
-Desktop model pickers group models under GitHub Copilot or the connected account
-name. Model names no longer repeat the account or append a BYOK suffix; model IDs
-and saved selections are unchanged. Pinned models stay at the top; a pinned model
-from a connected account shows that account's name after its own.
+The model picker shows just **GitHub Copilot** or **ChatGPT** when you have one
+account with that provider. If you add another, the headings identify each account,
+even when both offer the same model. Pick from the account you want to use in that
+chat. A change to another GitHub Copilot account takes effect on the next turn
+without starting a new chat.
+If the selected GitHub account becomes unavailable, Lumi stops before sending and
+asks you to sign in or pick another. Pinned models stay at the top and show their
+account's name.
 
 The picker opens with search focused: type any combination of model name, ID or
 provider (for example, `opus claude` or `gpt 5.4`). Each model takes one line, with
@@ -1132,7 +1137,7 @@ friend texts; it sends a second only when it has a second thing to say. After a 
 the time sits over the next message, and your newest message says how far it got — Sending…, Delivered, then
 Seen once My Lumi has taken it. Hover one of its bubbles and its quick reactions rise over the bubble's corner, one
 click away; beside any bubble its time and actions appear, to reply to that message, edit one of yours or copy it
-(on the phone, long-press to react or copy). It hears of your reactions with your next message and of an edit
+(on the phone, long-press to react, reply or copy). It hears of your reactions with your next message and of an edit
 right away. It reacts too, and doesn't answer what needs no answer. While it works it can tell you so
 ("checking 👀") and you can keep writing, as in any chat. For bigger work, My Lumi keeps its message to you short
 but briefs the chat doing the work with the goal, relevant decisions and limits. You can open that chat from its
@@ -1213,6 +1218,13 @@ When My Lumi is on, its avatar, name, and latest message sit just below the proj
 above chat history. It stays there whichever project you choose. Tap it to open your
 conversation.
 
+With an updated desktop, tap **Meet My Lumi** there or open **Settings → My Lumi** to set it
+up from your phone. Choose its name, face (Lumi's mark, an emoji and color, or a photo), and
+manner, then tap **Say hello**. Afterward, tap its name at the top of its chat (or open
+**Settings → My Lumi**) to change its face, name, manner, or the model it talks on; the model sits
+right under its name. Tap **Save** when you're done. You can also turn it off there without
+deleting its conversation. Your choices are shared with the PC and other paired devices.
+
 In the mobile app or web app, **Settings → Send with Enter** lets Enter send a message on
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
 choice is independent of the desktop's send-key setting.
@@ -1252,18 +1264,30 @@ Suggestions step aside while you write, attach files, read an older transcript w
 question, or Lumi is working. They follow the desktop's **AI Features → Follow-up suggestions**
 setting.
 
-Long-press your message to open **Copy**, **Edit**, or **Select text**; long-press
-Lumi's message for **Copy** or **Select text**. As in other phone apps, the page dims
-around the pressed message and a compact menu floats beside it; touch anywhere else
-or press Back to close it. **Edit** opens an editor sheet and keeps your current
-composer draft and attachments untouched: change the message, then choose **Save and
-resend** to replace it and the messages after it, or **Cancel** to leave the
-conversation unchanged. The editor scrolls long messages within the space above the
-keyboard, keeping both actions in view. Editing needs an updated desktop host and is
-unavailable for text truncated on the phone.
-**Select text** opens Android's native selection handles and copy toolbar; the
-desktop simulator has a read-only selection sheet. Ordinary touch scrolling never
-starts text selection.
+Press and hold a word in Lumi's answer (or double-tap it) to select it right where it is, as
+in other phone apps; keep your finger down and slide to grow the selection word by word, even
+across paragraphs, then drag either handle to adjust it. A bar floats beside the words with
+**Copy**, **Reply**, **Comment** and **Select all**; it steps aside while you scroll and comes
+back once the page settles, and a tap anywhere else or Back lets go of the words. **Reply**
+quotes the words above the composer ("Replying to Lumi"), and your next message answers them;
+**Reply** under an answer quotes the whole answer, and the quote's ✕ cancels it. **Comment**
+opens a sheet to write a note on the words, which stay marked in the answer; tap marked words
+to change or remove their comment. Comments gather in a bar above the composer that opens the
+list of them, and your next message takes them all, even with nothing typed, just as comments
+do on the desktop. Your messages show what they replied to and the comments they carried.
+Replies and comments need an updated desktop host; with an older one the bar offers **Copy**
+and **Select all**. In the desktop simulator a right-click does what a long press does.
+
+Long-press your message to open **Copy**, **Edit**, or **Select text**. As in other
+phone apps, the page dims around the pressed message and a compact menu floats beside
+it; touch anywhere else or press Back to close it. **Edit** opens an editor sheet and
+keeps your current composer draft and attachments untouched: change the message, then
+choose **Save and resend** to replace it and the messages after it, or **Cancel** to
+leave the conversation unchanged. The editor scrolls long messages within the space
+above the keyboard, keeping both actions in view. Editing needs an updated desktop host
+and is unavailable for text truncated on the phone. **Select text** selects the whole
+message in place, with the same handles and bar. Ordinary touch scrolling never starts
+text selection.
 
 Lumi's native Android app is distributed as an official APK on
 [GitHub Releases](https://github.com/adirh3/Lumi/releases/latest), not through Google Play
@@ -1683,7 +1707,8 @@ chat's preview pane. The PC must still have the file; Lumi clears phone uploads 
 days. Images fit the pane and zoom with a pinch or a double-tap; Markdown reads as formatted
 text; in the web app and native Android app, HTML renders as an interactive page in a
 sandbox isolated from Lumi and its pairing credentials; code is highlighted (very long files as
-plain text); text wraps;
+plain text); text wraps; and a long press selects text in Markdown, code and text files as in
+Lumi's answers, where **Select all** then **Copy** takes the whole file;
 CSV and TSV files are read by the desktop's own rules and become a table whose header stays in place while numbers
 line up on the right; and on Android a
 PDF shows its pages, each drawn only while it is near the screen. In the web app, audio and video

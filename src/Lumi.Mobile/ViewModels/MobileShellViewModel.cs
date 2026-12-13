@@ -213,6 +213,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(ConnectionBannerText))]
     [NotifyPropertyChangedFor(nameof(ConnectionStateLabel))]
     [NotifyPropertyChangedFor(nameof(CanEditChatDefaults))]
+    [NotifyPropertyChangedFor(nameof(CanEditMyLumi))]
     private bool _isConnected;
 
     /// <summary>
@@ -441,6 +442,9 @@ public sealed partial class MobileShellViewModel :
             if (e.PropertyName is nameof(MobileChatViewModel.IsEmpty))
                 OnPropertyChanged(nameof(IsWelcomeVisible));
 
+            if (e.PropertyName is nameof(MobileChatViewModel.IsCompanion))
+                OnPropertyChanged(nameof(ShowsMyLumiChatState));
+
             if (e.PropertyName is nameof(MobileChatViewModel.HasOpenSheet))
             {
                 OnPropertyChanged(nameof(CanGoBack));
@@ -589,6 +593,7 @@ public sealed partial class MobileShellViewModel :
     public bool SupportsMessageEditing => Client.SupportsMessageEditing;
     public bool SupportsRunOptions => Client.SupportsRunOptions;
     public bool SupportsChatReferences => Client.SupportsChatReferences;
+    public bool SupportsRepliesAndComments => Client.SupportsRepliesAndComments;
 
     public ILumiDiscoveryClient Discovery { get; }
 
@@ -1069,6 +1074,7 @@ public sealed partial class MobileShellViewModel :
                 && !IsRenamingChat
                 && !IsDisconnectConfirmationOpen
                 && !IsChatDefaultSheetOpen
+                && !IsMyLumiSetupOpen
                 && !IsWebAppUpdateConfirmationOpen));
 
     internal bool PrepareWebAppRestart()
@@ -1595,6 +1601,7 @@ public sealed partial class MobileShellViewModel :
         !IsLaunchpadSurfaceOpen &&
         !IsDisconnectConfirmationOpen &&
         !IsChatDefaultSheetOpen &&
+        !IsMyLumiSetupOpen &&
         (Page != MobilePage.Chat || (!Chat.HasOpenSheet && !Chat.HasSidePanelOpen && !Chat.IsFilePreviewOpen)) &&
         (Page != MobilePage.Library || !Library.HasOpenSurface);
 
@@ -2039,6 +2046,12 @@ public sealed partial class MobileShellViewModel :
             return;
         }
 
+        if (IsMyLumiSetupOpen)
+        {
+            CloseMyLumiSetup();
+            return;
+        }
+
         if (IsChatActionsOpen)
         {
             if (IsRenamingChat || IsConfirmingChatDelete)
@@ -2102,6 +2115,7 @@ public sealed partial class MobileShellViewModel :
         IsWebAppUpdateConfirmationOpen ||
         IsDisconnectConfirmationOpen ||
         IsChatDefaultSheetOpen ||
+        IsMyLumiSetupOpen ||
         IsChatActionsOpen ||
         IsProjectPickerOpen ||
         IsLaunchpadSurfaceOpen ||
@@ -2117,6 +2131,7 @@ public sealed partial class MobileShellViewModel :
         IsWebAppUpdateConfirmationOpen = false;
         IsDisconnectConfirmationOpen = false;
         IsChatDefaultSheetOpen = false;
+        IsMyLumiSetupOpen = false;
         IsProjectPickerOpen = false;
         CloseLaunchpadSheets();
         // A preview belongs to the chat it was opened from; another page leaves it behind.
@@ -2926,6 +2941,7 @@ public sealed partial class MobileShellViewModel :
         _pageHistory.Clear();
         ClearSnapshotSections();
         ApplyChatDefaults(null);
+        ResetMyLumiSetup();
         Client.Stats.Reset();
         // A new PC starts a fresh retry streak instead of inheriting the previous PC's give-up.
         _connection.RetryNow();
@@ -3252,6 +3268,7 @@ public sealed partial class MobileShellViewModel :
         {
             Chat.ApplyCatalogs(settings);
             ApplyChatDefaults(Client.SupportsChatDefaults ? settings : null);
+            ApplyMyLumiCatalog(settings);
             if (!Client.SupportsScopedPayloads || settings.NewChat is not null)
                 ApplyNewChatExperience(settings.NewChat);
         }
@@ -3272,6 +3289,7 @@ public sealed partial class MobileShellViewModel :
             _adoptedChatSummary = activeChat;
             ResetTranscriptNavigation();
             Chat.Reset(activeChatId, activeChat?.Title ?? Strings.Get("Chat"), activeChat?.LastModelUsed);
+            PresentKnownCompanion(activeChatId, activeChat);
             Chat.IsLoading = true;
             ChatList.SelectedChatId = activeChatId;
             didAdoptDesktopChat = true;
@@ -3442,6 +3460,8 @@ public sealed partial class MobileShellViewModel :
         if (chatId != Guid.Empty && Chat.ChatId == chatId)
         {
             _mobileUnreadToAcknowledge = Guid.Empty;
+            // A chat restored at launch is laid out as My Lumi once its row says it is.
+            PresentKnownCompanion(chatId);
             ShowActivatedChat(ownsSubscription: true);
             if (rememberPage)
                 RememberNavigation(previous);
@@ -3455,6 +3475,7 @@ public sealed partial class MobileShellViewModel :
         var activation = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
         Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty, restoreBlankDraft: restoreBlankDraft);
+        PresentKnownCompanion(chatId);
         if (TakeRecoveryDraft(chatId) is { } draft)
         {
             Chat.PromptText = draft.Prompt;
@@ -3507,6 +3528,7 @@ public sealed partial class MobileShellViewModel :
             _chatActivationOwnsSubscription = ownsSubscription;
             try
             {
+                IsMyLumiSetupOpen = false;
                 Page = MobilePage.Chat;
                 IsDrawerOpen = false;
             }
@@ -4146,6 +4168,7 @@ public sealed partial class MobileShellViewModel :
         PostForConnection(generation, () =>
         {
             Chat.RefreshInteractiveCapabilities();
+            Chat.RefreshReplyCapabilities();
             NotifyChatCapabilities();
             ConnectionMessage = message;
             IsGatewaySignInRequired = state == RemoteLinkState.GatewaySignInRequired;
@@ -4681,6 +4704,8 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.Dispose();
         SearchChatList.Dispose();
+        MyLumiDraft?.Dispose();
+        _myLumiPhoto?.Dispose();
         DisposeNotifications();
         _connection.Dispose();
         await Client.DisposeAsync();

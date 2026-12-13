@@ -90,15 +90,6 @@ public static class PdfPreviewLimits
     public const int MaxPixelWidth = 2048;
 }
 
-public interface ITextSelectionPresenter
-{
-    bool IsAvailable => true;
-
-    void Show(string text);
-
-    void Dismiss();
-}
-
 /// <summary>Hands text to the platform's share sheet. Hosts without one leave Share hidden.</summary>
 public interface ITextShareService
 {
@@ -454,10 +445,9 @@ internal interface INativeComposerEditorFactory
 
 public static class MobilePlatformServices
 {
-    private static readonly object TextSelectionGestureSync = new();
-    private static string? _armedTextSelection;
-    private static Action? _armedTextSelectionAction;
-    private static bool _isTextSelectionGestureActive;
+    private static readonly object MessageLongPressSync = new();
+    private static Action? _armedMessageLongPress;
+    private static bool _isMessageLongPressActive;
 
     public static IProducedFileOpener ProducedFileOpener { get; set; } =
         new DefaultProducedFileOpener();
@@ -471,10 +461,13 @@ public static class MobilePlatformServices
     /// <summary>A host that can play audio and video in the preview; elsewhere they open in another app.</summary>
     public static IMediaPreviewPlayer? MediaPreviewPlayer { get; set; }
 
-    public static ITextSelectionPresenter TextSelectionPresenter { get; set; } =
-        new DefaultTextSelectionPresenter();
-
     public static ITextShareService TextShare { get; set; } = new DefaultTextShareService();
+
+    /// <summary>
+    /// The platform's tick for a long press that did something: a message's menu, or words selected in place. Null
+    /// where there is none.
+    /// </summary>
+    public static Action? LongPressFeedback { get; set; }
 
     /// <summary>
     /// The camera, for a photo taken straight into a message: the Android app's, or a mobile browser's in the
@@ -510,13 +503,6 @@ public static class MobilePlatformServices
     internal static INativeComposerEditorFactory NativeComposerEditorFactory { get; set; } =
         new DefaultNativeComposerEditorFactory();
 
-    public static void ResetTextSelectionPresenter(
-        ITextSelectionPresenter? expected = null)
-    {
-        if (expected is null || ReferenceEquals(TextSelectionPresenter, expected))
-            TextSelectionPresenter = new DefaultTextSelectionPresenter();
-    }
-
     internal static void ResetTextInputOverlayPresenter(
         INativeTextInputOverlayPresenter? expected = null)
     {
@@ -531,61 +517,45 @@ public static class MobilePlatformServices
             NativeComposerEditorFactory = new DefaultNativeComposerEditorFactory();
     }
 
-    internal static void ArmTextSelectionGesture(string text, Action? present = null)
+    /// <summary>
+    /// A touch went down on a message: if the platform's long-press detector fires before it lifts, the message's
+    /// actions open (<paramref name="present"/>).
+    /// </summary>
+    internal static void ArmMessageLongPress(Action present)
     {
-        lock (TextSelectionGestureSync)
+        lock (MessageLongPressSync)
         {
-            _armedTextSelection = text;
-            _armedTextSelectionAction = present;
-            _isTextSelectionGestureActive = true;
+            _armedMessageLongPress = present;
+            _isMessageLongPressActive = true;
         }
     }
 
-    internal static string? TakeTextSelectionGesture()
+    /// <summary>The platform detected a long press: opens the armed message's actions, if a message was pressed.</summary>
+    internal static bool PresentMessageLongPress()
     {
-        lock (TextSelectionGestureSync)
-        {
-            var text = _armedTextSelection;
-            _armedTextSelection = null;
-            _armedTextSelectionAction = null;
-            return text;
-        }
-    }
-
-    internal static bool PresentTextSelectionGesture()
-    {
-        string? text;
         Action? present;
-        lock (TextSelectionGestureSync)
+        lock (MessageLongPressSync)
         {
-            text = _armedTextSelection;
-            present = _armedTextSelectionAction;
-            _armedTextSelection = null;
-            _armedTextSelectionAction = null;
+            present = _armedMessageLongPress;
+            _armedMessageLongPress = null;
         }
 
-        if (present is not null)
-            present();
-        else if (!string.IsNullOrWhiteSpace(text))
-            TextSelectionPresenter.Show(text);
-        else
-            return false;
-        return true;
+        present?.Invoke();
+        return present is not null;
     }
 
-    internal static bool IsTextSelectionGestureActive()
+    internal static bool IsMessageLongPressActive()
     {
-        lock (TextSelectionGestureSync)
-            return _isTextSelectionGestureActive;
+        lock (MessageLongPressSync)
+            return _isMessageLongPressActive;
     }
 
-    internal static void ClearTextSelectionGesture()
+    internal static void ClearMessageLongPress()
     {
-        lock (TextSelectionGestureSync)
+        lock (MessageLongPressSync)
         {
-            _armedTextSelection = null;
-            _armedTextSelectionAction = null;
-            _isTextSelectionGestureActive = false;
+            _armedMessageLongPress = null;
+            _isMessageLongPressActive = false;
         }
     }
 }
@@ -666,19 +636,6 @@ internal sealed class DefaultPdfPreviewRenderer : IPdfPreviewRenderer
 
     public Task<IPdfPreviewDocument> OpenAsync(string path, CancellationToken cancellationToken) =>
         throw new PlatformNotSupportedException("This platform has no PDF renderer.");
-}
-
-internal sealed class DefaultTextSelectionPresenter : ITextSelectionPresenter
-{
-    public bool IsAvailable => false;
-
-    public void Show(string text)
-    {
-    }
-
-    public void Dismiss()
-    {
-    }
 }
 
 internal sealed class DefaultTextShareService : ITextShareService

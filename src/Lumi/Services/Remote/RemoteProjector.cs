@@ -253,6 +253,21 @@ internal static class RemoteProjector
         };
     }
 
+    internal static RemoteMyLumiSettings BuildMyLumiSettings(DataStore store)
+    {
+        var settings = store.Data.Settings.MyLumi;
+        var chatId = store.FindChat(settings.ChatId) is { IsCompanion: true } chat ? chat.Id : (Guid?)null;
+        return new RemoteMyLumiSettings
+        {
+            IsEnabled = settings.Enabled && chatId.HasValue,
+            IsInviteDismissed = settings.InviteDismissed,
+            ChatId = chatId,
+            Model = settings.Model,
+            Profile = BuildCompanionProfile(),
+            Photo = MyLumiProfile.Current.RemoteThumbnail,
+        };
+    }
+
     internal static int GetEffectiveMessageCount(Chat chat) =>
         Math.Max(chat.MessageCount, chat.Messages.Count);
 
@@ -850,6 +865,7 @@ internal static class RemoteProjector
             PhoneNotificationsEnabled = settings.PhoneNotificationsEnabled,
             PhoneNotificationAwayMinutes = settings.PhoneNotificationAwayMinutes,
             WebPushKey = WebPush.PublicKeyOf(settings.RemoteWebPushKey),
+            MyLumi = BuildMyLumiSettings(dataStore),
             ModelDefaults = chatVm is null
                 ? []
                 : models.Select(model =>
@@ -883,9 +899,12 @@ internal static class RemoteProjector
             DisplayName = BoundOptional(option.DisplayName, RemoteProtocol.MobileMetadataTextLimit),
             ProviderName = BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit),
             Account = ByokConfigHelper.IsByokModel(option.Id)
+                || (CopilotAccountSelection.IsQualified(option.Id)
+                    && !string.Equals(option.ProviderName, Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal))
                 ? BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit)
                 : null,
             IsPinned = option.IsPinned,
+            IsFusion = option.IsFusion,
             Cost = option.CostBadge,
             ContextSize = option.ContextShort,
             Status = option.RequiresOptIn ? Loc.ModelPicker_NeedsEnabling : null
@@ -1334,11 +1353,6 @@ internal static class RemoteProjector
                     item.MessageId = item.Id;
                     item.Reaction = message.Reaction;
                     item.IsEdited = message.EditedAt is not null;
-                    if (message.ReplyTo is { } reply)
-                    {
-                        item.QuoteAuthor = reply.Author ?? Loc.Author_Lumi;
-                        item.QuoteText = MessageReplyFormatter.BuildPreview(reply);
-                    }
                     turn.Items.Add(item);
                     unseen.Add(item);
                     break;
@@ -2711,9 +2725,21 @@ internal static class RemoteProjector
     {
         var content = RemoteUserMessageContent.Parse(message.Content, message.Author);
         var attachments = BuildAttachments(message, content.Attachments);
-        // A message sent with comments alone shows them, rather than an empty bubble.
-        var text = string.IsNullOrWhiteSpace(content.Text) && message.Comments is { Count: > 0 } comments
-            ? MessageCommentFormatter.DescribeForDisplay(comments)
+        var comments = message.Comments?
+            .Where(static comment => !string.IsNullOrWhiteSpace(comment.Quote))
+            .Take(RemoteProtocol.MobileCommentCountLimit)
+            .Select(static comment => new RemoteMessageComment
+            {
+                MessageId = comment.MessageId,
+                Quote = MessageCommentFormatter.BuildQuotePreview(comment),
+                Text = RemoteProtocol.TruncateForMobile(comment.Text, MessageCommentFormatter.MaxCommentLength) ?? "",
+                Author = comment.Author
+            })
+            .ToList();
+        // A message sent with comments alone shows them, rather than an empty bubble, on phones that don't list them.
+        var hasOnlyComments = string.IsNullOrWhiteSpace(content.Text) && comments is { Count: > 0 };
+        var text = hasOnlyComments
+            ? MessageCommentFormatter.DescribeForDisplay(message.Comments)
             : content.Text;
         return new RemoteTranscriptItem
         {
@@ -2723,6 +2749,10 @@ internal static class RemoteProjector
             Author = message.Author,
             RequestId = message.RemoteRequestId,
             Timestamp = message.Timestamp,
+            QuoteAuthor = message.ReplyTo is { } reply ? reply.Author ?? Loc.Author_Lumi : null,
+            QuoteText = message.ReplyTo is { } quoted ? MessageReplyFormatter.BuildPreview(quoted) : null,
+            Comments = comments is { Count: > 0 } ? comments : null,
+            HasOnlyComments = hasOnlyComments,
             InteractionReceipt = message.InteractionReceipt is { } receipt ? new RemoteInteractionReceipt
             {
                 SourceMessageId = receipt.SourceMessageId, BlockId = receipt.BlockId,

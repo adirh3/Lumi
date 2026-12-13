@@ -40,7 +40,6 @@ function writeGraphicsRecoveryCount(count) {
 }
 
 function showReconnectingSplash() {
-    dismissTextSelection();
     for (const input of nativeTextInputs.values()) {
         input.blur();
         input.disabled = true;
@@ -60,7 +59,6 @@ function showReconnectingSplash() {
 export function showBrowserRecovery(message) {
     browserRecoveryActive = true;
     pendingGraphicsRecovery = false;
-    dismissTextSelection();
     for (const input of nativeTextInputs.values()) {
         input.blur();
         input.disabled = true;
@@ -476,7 +474,6 @@ export function configureFilePickerCancellation({ StorageProvider }) {
     };
 }
 
-let selectionDialog;
 let nativeTextInputChanged;
 let nativeTextInputKeyPressed;
 let nativeTextInputFocusChanged;
@@ -572,40 +569,6 @@ document.addEventListener('pointerdown', event => {
     // captures the previous marked-text snapshot.
     publishNativeTextInput(activeNativeTextInputId, input);
 }, true);
-
-export function showTextSelection(text) {
-    if (browserRecoveryActive)
-        return;
-    dismissTextSelection();
-    selectionDialog = document.createElement('dialog');
-    selectionDialog.className = 'lumi-selection-dialog';
-    const editor = document.createElement('textarea');
-    editor.readOnly = true;
-    editor.value = text;
-    editor.setAttribute('aria-label', uiText('MessageText', 'Message text'));
-    editor.setAttribute('dir', 'auto');
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = uiText('Done', 'Done');
-    close.addEventListener('click', dismissTextSelection);
-    selectionDialog.append(editor, close);
-    selectionDialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        dismissTextSelection();
-    });
-    document.body.appendChild(selectionDialog);
-    selectionDialog.showModal();
-    editor.focus();
-    editor.select();
-}
-
-export function dismissTextSelection() {
-    if (!selectionDialog)
-        return;
-    selectionDialog.close();
-    selectionDialog.remove();
-    selectionDialog = undefined;
-}
 
 function applyInputClip(input, x, y, width, height, clipX, clipY, clipWidth, clipHeight) {
     const top = Math.max(0, clipY - y);

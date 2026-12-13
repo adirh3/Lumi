@@ -979,7 +979,7 @@ public static class ByokConfigHelper
                 IsInvalidByok: false);
         }
 
-        var hasLegacyEvidence = allowLegacyByWireId
+        var hasLegacyEvidence = !CopilotAccountSelection.IsQualified(selectedModel) && allowLegacyByWireId
             && !string.IsNullOrWhiteSpace(persistedSessionId)
             && !string.IsNullOrWhiteSpace(persistedProviderSignature);
         if (!hasLegacyEvidence)

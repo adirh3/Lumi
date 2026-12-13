@@ -107,6 +107,8 @@ public static class RemoteProtocol
     public const int MobileActivityToolInputLimit = 4 * 1024;
     public const int MobileActivityToolOutputLimit = 12 * 1024;
     public const int MobileStatusCollectionCountLimit = 32;
+    /// <summary>Most comments one message carries.</summary>
+    public const int MobileCommentCountLimit = 32;
     public const int ChatPageSize = 120;
     public const int MaxChatPageSize = 240;
     public const int MobileLibraryPreviewLimit = 512;
@@ -342,6 +344,9 @@ public static class RemoteProtocol
         /// </summary>
         public const string CompanionChatV1 = "companion-chat-v1";
 
+        /// <summary>Meet, edit and turn off My Lumi from a paired device, using the PC's saved profile.</summary>
+        public const string CompanionSetupV1 = "companion-setup-v1";
+
         /// <summary>
         /// Chats nest one level as on the PC: a sub-chat names its parent (<see cref="RemoteChat.ParentChatId"/>), a
         /// parent counts its sub-chats (<see cref="RemoteChat.SubChatCount"/>), and each family comes in one page. The
@@ -358,6 +363,14 @@ public static class RemoteProtocol
         /// </summary>
         public const string VoiceInputV1 = "voice-input-v1";
         public const string ChatDefaultsV1 = "chat-defaults-v1";
+
+        /// <summary>
+        /// The phone replies to an answer, or to words of it (<see cref="RemoteCommand.ReplyTo"/>), and comments on parts
+        /// of answers (<see cref="RemoteCommand.Comments"/>, which a message can carry with no words of its own); the PC
+        /// frames them for the model as its own composer does. A user message shows what it quoted
+        /// (<see cref="RemoteTranscriptItem.QuoteText"/>, <see cref="RemoteTranscriptItem.Comments"/>).
+        /// </summary>
+        public const string RepliesCommentsV1 = "replies-comments-v1";
 
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
@@ -380,9 +393,11 @@ public static class RemoteProtocol
             RunOptionsV1,
             ChatReferencesV1,
             CompanionChatV1,
+            CompanionSetupV1,
             SubChatsV1,
             VoiceInputV1,
-            ChatDefaultsV1
+            ChatDefaultsV1,
+            RepliesCommentsV1
         ];
     }
 
@@ -392,6 +407,14 @@ public static class RemoteProtocol
         public const string Quality = "quality";
         public const string ResponseDetail = "responseDetail";
         public const string SuggestFollowUps = "suggestFollowUps";
+    }
+
+    public static class MyLumiOperations
+    {
+        public const string Meet = "meet";
+        public const string Edit = "edit";
+        public const string TurnOff = "turn_off";
+        public const string DismissInvite = "dismiss_invite";
     }
 
     /// <summary>
@@ -630,6 +653,7 @@ public static class RemoteProtocol
         /// again takes the reaction back. Lumi hears of a reaction to its own words with the next message.
         /// </summary>
         public const string ReactToMessage = "react_to_message";
+        public const string ConfigureMyLumi = "configure_my_lumi";
 
         /// <summary>Whether the PC's speech model is ready for dictation: <see cref="RemoteCommandResult.Voice"/>.</summary>
         public const string VoiceStatus = "voice_status";

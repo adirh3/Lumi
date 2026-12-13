@@ -80,10 +80,20 @@ public partial class ChatViewModel
             if (runtime.PendingModelSwitch is { } waiting)
                 await SessionModelSwitch.RemoveQueuedAsync(session, waiting.QueueIds);
             runtime.PendingModelSwitch = null;
-            await SessionConfigBuilder.EnsureProviderModelRegisteredAsync(
-                session, route, options.ModelCapabilities, selectionToken);
             var sessionModelId = route.SessionModelId
                 ?? throw new InvalidOperationException(Loc.Byok_Error_StaleModel);
+            if (!route.IsByok)
+            {
+                if (runtime.HasActiveWork && _copilotService.WouldChangeGitHubAccount(session, route.SelectionToken))
+                {
+                    runtime.PendingModelSwitch = new PendingModelSwitch(sessionModelId, [],
+                        SelectionToken: route.SelectionToken);
+                    return;
+                }
+                await _copilotService.SelectGitHubAccountAsync(session, route.SelectionToken, selectionToken);
+            }
+            await SessionConfigBuilder.EnsureProviderModelRegisteredAsync(
+                session, route, options.ModelCapabilities, selectionToken);
             var result = await SessionModelSwitch.SwitchAsync(session, sessionModelId, options, selectionToken);
             if (result.Deferred)
                 runtime.PendingModelSwitch = new PendingModelSwitch(sessionModelId, result.QueueIds,
@@ -159,6 +169,9 @@ public partial class ChatViewModel
                 if (!IsCachedSessionProviderConsistentWithSelection(chat.Id, session))
                     throw new InvalidOperationException("The selected model requires a different session.");
 
+                if (!route.IsByok)
+                    await _copilotService.SelectGitHubAccountAsync(session, route.SelectionToken, cancellationToken);
+
                 var capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, selection.Tier);
                 var options = SessionConfigBuilder.CreateSetModelOptions(
                     route.SelectionToken, selection.Effort, selection.Tier, capabilities, route.ByokModel);
@@ -196,7 +209,12 @@ public partial class ChatViewModel
                 }
 
                 if (await IsSelectedModelLiveAsync())
+                {
+                    if (!string.Equals(runtime.ActiveModelId, route.SelectionToken, StringComparison.OrdinalIgnoreCase))
+                        ApplySessionModelState(chat, runtime, route.SelectionToken, selection.Effort, selection.Tier,
+                            updateDisplayed: CurrentChat?.Id == chat.Id);
                     return true;
+                }
 
                 await SessionConfigBuilder.EnsureProviderModelRegisteredAsync(
                     session, route, capabilities, cancellationToken);
@@ -214,8 +232,12 @@ public partial class ChatViewModel
                     throw new InvalidOperationException("The runtime did not apply the requested model.");
                 return true;
             }
+            catch (CopilotAccountUnavailableException)
+            {
+                throw;
+            }
             catch (Exception ex) when (ex is not OperationCanceledException && !IsCopilotTransportError(ex)
-                && !IsSessionNotFoundError(ex))
+                && !IsSessionNotFoundError(ex) && !CopilotService.IsManagedPolicySettlementRace(ex))
             {
                 Trace.TraceWarning("[Chat] Could not use the requested model {0}: {1}", route.SessionModelId, ex.Message);
                 throw new InvalidOperationException(
@@ -233,10 +255,11 @@ public partial class ChatViewModel
     }
 
     /// <summary>The runtime applied the queued switch when the reply ended: the pick no longer waits.</summary>
-    private void ConfirmModelSwitch(Chat chat, ChatRuntimeState runtime, string? newModel)
+    private void ConfirmModelSwitch(Chat chat, ChatRuntimeState runtime, CopilotSession session, string? newModel)
     {
         if (runtime.PendingModelSwitch is not { NeedsNewSession: false } pending
-            || !string.Equals(pending.SessionModelId, newModel, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(pending.SessionModelId, newModel, StringComparison.OrdinalIgnoreCase)
+            || _copilotService.WouldChangeGitHubAccount(session, pending.SelectionToken))
         {
             return;
         }

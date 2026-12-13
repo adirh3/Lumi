@@ -302,8 +302,21 @@ public partial class ChatViewModel
             // The interruption dropped a switch queued for the end of the turn: the work goes on with the pick.
 #pragma warning disable GHCP001
             var selection = ReadTurnModelSelection(chat);
-            await PrepareSessionModelForTurnAsync(
-                chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
+            try
+            {
+                await PrepareSessionModelForTurnAsync(
+                    chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
+            }
+            catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex))
+            {
+                InvalidateLocalSessionCache(chat);
+                if (!await EnsureSessionAsync(chat, setupToken, allowCreateFallback: false)
+                    || !_sessionCache.TryGetValue(chat.Id, out resumedSession))
+                    throw;
+                selection = ReadTurnModelSelection(chat);
+                await PrepareSessionModelForTurnAsync(
+                    chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
+            }
             await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(resumedSession, cancellation.Token);
             await resumedSession.Rpc.Queue.SetDrainPausedAsync(false, cancellation.Token);
             while (selection != ReadTurnModelSelection(chat))

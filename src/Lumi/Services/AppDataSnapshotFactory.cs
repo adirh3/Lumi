@@ -61,6 +61,7 @@ internal static class AppDataSnapshotFactory
                 Sandbox = CloneSandbox(settings.Sandbox),
                 AwayApprovalBehavior = settings.AwayApprovalBehavior,
                 PreferredModel = settings.PreferredModel,
+                CopilotPrimaryAccount = settings.CopilotPrimaryAccount,
                 BackgroundModel = settings.BackgroundModel,
                 AiFeatureModels = new Dictionary<string, string>(settings.AiFeatureModels),
                 FavoriteModelIds = settings.FavoriteModelIds is null ? [] : [.. settings.FavoriteModelIds],

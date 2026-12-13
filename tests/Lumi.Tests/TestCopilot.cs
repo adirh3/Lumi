@@ -51,6 +51,7 @@ public static class TestCopilot
         private static readonly FieldInfo ClientField = Field("_client");
         private static readonly FieldInfo StateField = Field("_state");
         private static readonly FieldInfo GenerationField = Field("_connectionGeneration");
+        private static readonly FieldInfo CatalogField = Field("_modelCatalog");
         private readonly object? _previousClient = ClientField.GetValue(Shared);
         private readonly object? _previousState = StateField.GetValue(Shared);
         private readonly object? _previousGeneration = GenerationField.GetValue(Shared);
@@ -67,6 +68,7 @@ public static class TestCopilot
             });
             ClientField.SetValue(Shared, _client);
             SetState(ConnectionState.Connected);
+            ((ModelCatalogCache)CatalogField.GetValue(Shared)!).Invalidate();
         }
 
         public void SetState(ConnectionState state) => StateField.SetValue(Shared, state);
@@ -79,6 +81,7 @@ public static class TestCopilot
             ClientField.SetValue(Shared, _previousClient);
             StateField.SetValue(Shared, _previousState);
             GenerationField.SetValue(Shared, _previousGeneration);
+            ((ModelCatalogCache)CatalogField.GetValue(Shared)!).Invalidate();
             if (_ownsClient)
                 await _client.DisposeAsync();
         }

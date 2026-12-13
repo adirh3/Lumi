@@ -1294,7 +1294,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Auto commits can arrive after a newer choice was staged for the next message.
         // Keep that preference separate from the tier the session actually committed.
         if (CopilotModelCatalog.IsAutoSelection(effectiveModel)
-            && CopilotModelCatalog.IsAutoSelection(chat.LastModelUsed))
+            && CopilotModelCatalog.IsAutoSelection(chat.LastModelUsed)
+            && CopilotAccountSelection.AccountOf(effectiveModel) == CopilotAccountSelection.AccountOf(chat.LastModelUsed))
         {
             persistedModel = chat.LastModelUsed;
         }
@@ -1317,7 +1318,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var matchesSelection = string.IsNullOrWhiteSpace(chat.LastModelUsed)
             || string.Equals(chat.LastModelUsed, persistedModel, StringComparison.OrdinalIgnoreCase);
         if (!CopilotModelCatalog.IsAutoSelection(effectiveModel)
-            || (effectiveModel == "auto" && CopilotModelCatalog.IsAutoSelection(persistedModel)))
+            || (CopilotAccountSelection.ModelOf(effectiveModel) == "auto" && CopilotModelCatalog.IsAutoSelection(persistedModel)))
             effectiveModel = persistedModel;
         var effectiveContextTier = ResolveSessionContextWindowTier(
             effectiveModel,
@@ -2805,7 +2806,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 // user's current selection (e.g. switching from gpt-5.4 to opus-4.6-1m).
                 // It runs before the connector wait: a message held for a connector sign-in can
                 // outlast the setup timeout, which would silently drop the user's model choice.
-                if (!string.IsNullOrWhiteSpace(selectedModel))
+                if (!string.IsNullOrWhiteSpace(selectedModel)
+                    && (modelRoute.IsByok || !_copilotService.HasTrackedAccount(session)))
                 {
                     try
                     {
@@ -2836,6 +2838,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             catch (OperationCanceledException) when (sessionCts is not null && sessionCts.IsCancellationRequested && !ct.IsCancellationRequested)
             {
                 throw new TimeoutException(CopilotService.McpSetupTimeoutMessage);
+            }
+            catch (CopilotAccountUnavailableException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -3843,7 +3849,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 string? remoteRequestId = null,
                 InteractionReceipt? interactionReceipt = null,
                 ChatRunOptions runOptions = ChatRunOptions.None,
-                List<ChatReference>? referencedChats = null)
+                List<ChatReference>? referencedChats = null,
+                MessageReply? replyTo = null,
+                List<MessageComment>? comments = null)
             {
             var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
@@ -3870,7 +3878,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         remoteRequestId: remoteRequestId,
                         interactionReceipt: interactionReceipt,
                         runOptions: runOptions,
-                        referencedChats: referencedChats).ConfigureAwait(true);
+                        referencedChats: referencedChats,
+                        replyTo: replyTo,
+                        comments: comments).ConfigureAwait(true);
 
                     // A completed no-op path is still an accepted request.
                     accepted.TrySetResult(ExternalMessageStartResult.Success);
@@ -3901,7 +3911,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             ChatRunOptions runOptions = ChatRunOptions.None,
             Action? onTurnStarted = null,
             JobRunRequest? jobRun = null,
-            List<ChatReference>? referencedChats = null)
+            List<ChatReference>? referencedChats = null,
+            MessageReply? replyTo = null,
+            List<MessageComment>? comments = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
@@ -4027,6 +4039,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             RemoteRequestId = remoteRequestId,
             InteractionReceipt = interactionReceipt,
             ReferencedChats = WithParentOnFirstMessage(targetChat, referencedChats),
+            ReplyTo = replyTo,
+            Comments = comments is { Count: > 0 } ? comments : null,
             HasExternalModelSelection = hasModelOverride || hasEffortOverride,
             Model = hasModelOverride || hasEffortOverride ? modelRoute.SelectionToken : null,
             ReasoningEffort = hasModelOverride || hasEffortOverride
@@ -4130,7 +4144,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             consumePendingSkillInjections: false,
             targetChat);
         var skillDirectives = string.Empty;
-        var modelPrompt = prompt;
+        var modelPrompt = ComposeModelPrompt(prompt, userMsg);
         var localUserMessageCount = 0;
         var localAssistantMessageCount = 0;
 
@@ -4238,7 +4252,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
                 runOptions: runOptions);
         }
-        catch (Exception ex) when (IsSessionNotFoundError(ex) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && cts is not null && sendOptions is not null)
         {
             try
             {
@@ -5548,7 +5562,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when (IsSessionNotFoundError(ex) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && cts is not null && sendOptions is not null)
         {
             // Stale session cache — evict and resume
             try
@@ -7507,7 +7521,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return modelId;
         }
 
-        var segments = modelId.Split('-');
+        var segments = CopilotAccountSelection.ModelOf(modelId)!.Split('-');
         var parts = new List<string>(segments.Length);
 
         foreach (var seg in segments)
@@ -8021,7 +8035,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 runOptions: newUserMsg.RunOptions);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when (IsSessionNotFoundError(ex) && CurrentChat is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && CurrentChat is not null)
         {
             // Stale session cache — evict and resume
             try

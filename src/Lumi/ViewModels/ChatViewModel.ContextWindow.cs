@@ -6,6 +6,7 @@ using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
 
 namespace Lumi.ViewModels;
 
@@ -585,14 +586,17 @@ public partial class ChatViewModel
             reportedTokenLimit: 0);
 
 #pragma warning disable GHCP001
+        var wireModelId = string.IsNullOrWhiteSpace(modelId) || ByokConfigHelper.IsByokModel(modelId)
+            ? modelId
+            : CopilotModelCatalog.GetWireModelId(modelId);
         MetadataRecomputeContextTokensResult? recomputed = null;
-        if (!string.IsNullOrWhiteSpace(modelId))
-            recomputed = await session.Rpc.Metadata.RecomputeContextTokensAsync(modelId, cancellationToken);
+        if (!string.IsNullOrWhiteSpace(wireModelId))
+            recomputed = await session.Rpc.Metadata.RecomputeContextTokensAsync(wireModelId, cancellationToken);
 
         var contextInfoResult = await session.Rpc.Metadata.ContextInfoAsync(
             promptTokenLimit: requestedPromptTokenLimit,
             outputTokenLimit: 0,
-            selectedModel: modelId,
+            selectedModel: wireModelId,
             cancellationToken: cancellationToken);
 #pragma warning restore GHCP001
 

@@ -192,12 +192,16 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         _capabilities.Contains(RemoteProtocol.Capabilities.RunOptionsV1);
     public bool SupportsChatDefaults =>
         _capabilities.Contains(RemoteProtocol.Capabilities.ChatDefaultsV1);
+    internal bool SupportsMyLumiSetup =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.CompanionSetupV1);
     public bool SupportsChatReferences =>
         _capabilities.Contains(RemoteProtocol.Capabilities.ChatReferencesV1);
     public bool SupportsSubChats =>
         _capabilities.Contains(RemoteProtocol.Capabilities.SubChatsV1);
     public bool SupportsVoice =>
         _capabilities.Contains(RemoteProtocol.Capabilities.VoiceInputV1);
+    public bool SupportsRepliesAndComments =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.RepliesCommentsV1);
 
     /// <summary>True once this host has proven a compatible protocol; a resume can skip the handshake.</summary>
     public bool HasCompatibleBootstrap => _hasCompatibleBootstrap;

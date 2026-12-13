@@ -491,6 +491,24 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         }
     }
 
+    internal void ApplyCompanionSetup(RemoteMyLumiSettings settings)
+    {
+        if (!_showCompanionShortcut)
+            return;
+        if (!settings.IsEnabled || settings.ChatId is not { } chatId)
+        {
+            SetCompanion(null);
+            return;
+        }
+
+        var summary = _companionSummary is { } existing && existing.Id == chatId
+            ? existing
+            : new RemoteChat { Id = chatId, IsCompanion = true, LastModelUsed = settings.Model };
+        summary.Title = settings.Profile.Name;
+        summary.Companion = settings.Profile;
+        SetCompanion(summary);
+    }
+
     private void SetCompanion(RemoteChat? summary)
     {
         _companionSummary = summary;
