@@ -317,7 +317,9 @@ function viewportHost({
             observe(element) { assert.equal(element, out); }
         }
     });
-    vm.runInContext(source('browserHost.js').replace(/^export /gm, ''), context);
+    vm.runInContext(source('browserHost.js')
+        .replace(/^export /gm, '')
+        .replace('import.meta.url', '"https://lumi.test/app/browserHost.js"'), context);
     const insets = [];
     return {
         context, document, window, viewport, bounds, frames, observers, inputs, insets,
@@ -692,6 +694,7 @@ function startup(failedModule, {
             if (name.endsWith('/browserHost.js'))
                 return { configureBrowserRecovery(retryRuntime) { reload.addEventListener('click', retryRuntime); },
                     configureNativeTextInputs() {}, configureViewportInsets() {}, configureMediaPreviews() {},
+                    configureMicrophone() {},
                     recoverFromGraphicsLoss: options => recoveriesShown.push(options),
                     isRuntimeStopped: () => runtimeStopped, showRuntimeRecovery: () => runtimeStopped = true,
                     configureFilePickerCancellation() { lifecycle.push('picker-prepared'); } };
