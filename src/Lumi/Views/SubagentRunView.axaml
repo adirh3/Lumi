@@ -11,7 +11,7 @@
              x:DataType="vm:ChatViewModel"
              x:CompileBindings="True">
 
-  <!-- The Workspace's Agents page. Two panes, both read-only:
+  <!-- The Workspace's Agents page. Two panes:
        · the index — every agent Lumi delegated to in this chat, live ones first, as flat rows in the
          same language as the rest of the Workspace (filterable by status once there is a mix);
        · one run — a headline block (who, what, how it is going), the task it was given, and its
@@ -591,6 +591,20 @@
                   </Button>
                 </StackPanel>
               </Grid>
+
+              <StackPanel Margin="50,8,0,0" Spacing="6">
+                <Button x:Name="ResumeSubagentButton" Classes="subtle" HorizontalAlignment="Left"
+                        IsVisible="{Binding CanResume}"
+                        Command="{Binding $parent[UserControl].((vm:ChatViewModel)DataContext).ResumeSubagentCommand}"
+                        CommandParameter="{Binding}"
+                        Content="{loc:Str Subagent_Resume}" />
+                <TextBlock Classes="run-meta" IsVisible="{Binding WasResumed}"
+                           Foreground="{DynamicResource Brush.TextSecondary}"
+                           Text="{loc:Str Subagent_Resumed}" />
+                <TextBlock Text="{Binding ResumeError}" TextWrapping="Wrap"
+                           IsVisible="{Binding ResumeError, Converter={x:Static ObjectConverters.IsNotNull}}"
+                           Foreground="{DynamicResource Brush.DangerDefault}" />
+              </StackPanel>
 
               <!-- A failed run says why, right under its outcome. -->
               <Border x:Name="RunErrorCard" Classes="run-error" Margin="0,14,0,0" IsVisible="{Binding HasError}">

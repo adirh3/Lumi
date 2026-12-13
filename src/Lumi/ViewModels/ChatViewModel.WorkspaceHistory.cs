@@ -63,7 +63,7 @@ public partial class ChatViewModel
     private void StartWorkspaceHistoryLoad(Chat chat)
     {
         ResetWorkspaceHistory();
-        if (!HasTranscriptHistory)
+        if (!HasTranscriptHistory && !chat.Messages.Any(IsUnsettledSubagent))
             return;
         _ = LoadWorkspaceHistoryAsync(chat, _workspaceHistoryGeneration);
     }
@@ -72,7 +72,13 @@ public partial class ChatViewModel
     {
         try
         {
-            var rows = await ReadWorkspaceHistoryRowsAsync(chat, _dataStore.GetTranscriptWindow(chat).TailStartSeq).ConfigureAwait(false);
+            var tail = chat.Messages.Where(IsUnsettledSubagent).ToArray();
+            var session = _sessionCache.GetValueOrDefault(chat.Id);
+            var sessionId = chat.CopilotSessionId;
+            var rows = HasTranscriptHistory
+                ? await ReadWorkspaceHistoryRowsAsync(chat, _dataStore.GetTranscriptWindow(chat).TailStartSeq)
+                : new WorkspaceHistoryRows();
+            await ReconcileOpenedSubagentsAsync(chat, generation, session, sessionId, tail, rows.AgentMessages);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (generation != _workspaceHistoryGeneration || !ReferenceEquals(CurrentChat, chat))

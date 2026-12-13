@@ -2224,6 +2224,60 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task OpeningChatRepairsAnOlderCancelledRunWithoutLosingItsAssignment()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var chat = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 2);
+            var copilotId = Guid.NewGuid().ToString();
+            chat.CopilotSessionId = copilotId;
+            var old = chat.Messages.Single(message => message.ToolCallId == "call-0-0");
+            old.ToolName = "agent:general-purpose";
+            old.ToolStatus = "InProgress";
+            old.Content = """{"agent_type":"general-purpose","prompt":"Validate the fixture before proceeding."}""";
+            var child = chat.Messages.Single(message => message.ToolCallId == "call-0-1");
+            child.ParentToolCallId = old.ToolCallId;
+            child.ToolStatus = "InProgress";
+            var logDirectory = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", copilotId));
+            await File.WriteAllTextAsync(Path.Combine(logDirectory.FullName, "events.jsonl"),
+                """{"type":"subagent.completed","agentId":"original","data":{"toolCallId":"call-0-0","cancelled":true}}""");
+            await dataStore.SaveChatAsync(chat);
+            CloseStores();
+
+            var reopened = OpenDataStore(out var store);
+            var storedChat = Assert.Single(reopened.Data.Chats);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            await vm.LoadChatAsync(storedChat);
+            Assert.DoesNotContain(storedChat.Messages, message => message.Id == old.Id);
+            for (var wait = 0; wait < 500 && !vm.AllSubagentRuns().Any(); wait++)
+                await Task.Delay(10);
+            var listed = Assert.Single(vm.AllSubagentRuns());
+            Assert.False(listed.IsInProgress);
+            vm.OpenSubagentRunCommand.Execute(listed);
+            for (var wait = 0; wait < 500 && listed.Prompt is null; wait++)
+                await Task.Delay(10);
+            Assert.Equal("Validate the fixture before proceeding.", listed.Prompt);
+            Assert.True(listed.CanResume);
+
+            IReadOnlyList<ChatMessage> saved = [];
+            for (var wait = 0; wait < 500; wait++)
+            {
+                saved = await store.ReadDescendantsAsync(storedChat.Id, old.ToolCallId!);
+                if (saved.All(message => message.ToolStatus == "Stopped"))
+                    break;
+                await Task.Delay(10);
+            }
+            Assert.Equal(2, saved.Count);
+            Assert.All(saved, message => Assert.Equal("Stopped", message.ToolStatus));
+            var savedRun = Assert.Single(saved, message => message.Id == old.Id);
+            Assert.Equal(old.Content, savedRun.Content);
+            Assert.Equal("original", savedRun.SubagentRun?.AgentId);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BuildingAnInterruptedOlderExchange_SavesNothingWhileChatsAreNotSavedAutomatically()
     {
         using var session = HeadlessTestSession.Start();

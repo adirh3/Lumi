@@ -58,7 +58,13 @@ public partial class ChatViewModel
         foreach (var item in RunningSessionActivities)
         {
             if (item.Kind == SessionActivityKind.Agent)
-                item.Run = _transcriptBuilder.FindSubagentRun(item.ToolCallId);
+            {
+                var callId = _activeSession is { } session
+                    ? ResumedSubagent(session, item.Id)?.ToolCallId ?? item.ToolCallId
+                    : item.ToolCallId;
+                item.Run = _transcriptBuilder.FindSubagentRun(callId)
+                    ?? HistorySubagentRuns.FirstOrDefault(run => run.ToolCallId == callId);
+            }
         }
 
         var kept = CurrentChat is { } chat && _runtimeStates.TryGetValue(chat.Id, out var runtime)

@@ -1370,6 +1370,27 @@ public partial class SubagentToolCallItem : TranscriptItem
     public bool IsActive => Status == StrataAiToolCallStatus.InProgress;
     public bool HasModeLabel => !string.IsNullOrWhiteSpace(ModeLabel);
     public bool HasPrompt => !string.IsNullOrWhiteSpace(Prompt);
+    public bool CanResume => !_resumeDisabled && HasPrompt && !IsInProgress
+        && (_recoveryStatus is "Interrupted" or "Stopped" or "Unknown" or "Idle");
+    public bool WasResumed { get; private set; }
+    [ObservableProperty] private string? _resumeError;
+
+    private string? _recoveryStatus;
+    private bool _resumeDisabled;
+
+    internal void UpdateRecoveryState(ChatMessage message)
+    {
+        var status = message.IsSubagentStatusUnverified ? "Unknown" : message.ToolStatus;
+        var resumed = message.SubagentRun is { Resumes: > 0 };
+        if (_recoveryStatus == status && WasResumed == resumed && _resumeDisabled == message.SubagentResumeDisabled)
+            return;
+        _recoveryStatus = status;
+        WasResumed = resumed;
+        _resumeDisabled = message.SubagentResumeDisabled;
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(CanResume));
+        OnPropertyChanged(nameof(WasResumed));
+    }
 
     public bool HasProgressValue => ProgressValue >= 0;
     public bool IsInProgress => Status == StrataAiToolCallStatus.InProgress;
@@ -1443,12 +1464,18 @@ public partial class SubagentToolCallItem : TranscriptItem
     private string? _promptPreview;
 
     /// <summary>Short status word shown in the card's state pill.</summary>
-    public string StatusText => Status switch
+    public string StatusText => _recoveryStatus switch
     {
-        StrataAiToolCallStatus.InProgress => Loc.Subagent_StatusRunning,
-        StrataAiToolCallStatus.Failed => Loc.Subagent_StatusFailed,
-        StrataAiToolCallStatus.Stopped => Loc.Subagent_StatusStopped,
-        _ => Loc.Subagent_StatusDone,
+        "Interrupted" => Loc.Get("Subagent_StatusInterrupted"),
+        "Unknown" => Loc.Get("Subagent_StatusUnknown"),
+        "Idle" => Loc.Get("Subagent_StatusWaiting"),
+        _ => Status switch
+        {
+            StrataAiToolCallStatus.InProgress => Loc.Subagent_StatusRunning,
+            StrataAiToolCallStatus.Failed => Loc.Subagent_StatusFailed,
+            StrataAiToolCallStatus.Stopped => Loc.Subagent_StatusStopped,
+            _ => Loc.Subagent_StatusDone,
+        },
     };
 
     /// <summary>Single uppercase glyph for the agent avatar (first letter of the agent's role/name).</summary>
@@ -1547,6 +1574,7 @@ public partial class SubagentToolCallItem : TranscriptItem
     {
         _promptPreview = null;
         OnPropertyChanged(nameof(HasPrompt));
+        OnPropertyChanged(nameof(CanResume));
         OnPropertyChanged(nameof(PromptPreview));
         OnPropertyChanged(nameof(IsPromptLong));
         OnPropertyChanged(nameof(ExpandedPrompt));
@@ -1569,6 +1597,7 @@ public partial class SubagentToolCallItem : TranscriptItem
         OnPropertyChanged(nameof(IsActive));
         OnPropertyChanged(nameof(IsInProgress));
         OnPropertyChanged(nameof(IsCompleted));
+        OnPropertyChanged(nameof(CanResume));
         OnPropertyChanged(nameof(IsFailed));
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(StatusText));

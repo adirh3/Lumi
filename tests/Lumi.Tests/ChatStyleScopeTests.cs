@@ -136,6 +136,41 @@ public sealed class ChatStyleScopeTests
     });
 
     [Fact]
+    public Task InterruptedRunRendersResumeOnTheExistingCard() => WithWindow((_, chat) =>
+    {
+        var model = Assert.IsType<ChatViewModel>(chat.DataContext);
+        var run = new SubagentToolCallItem("Reviewer", StrataAiToolCallStatus.Stopped) { Prompt = "Review the fixture." };
+        var message = new ChatMessage { ToolStatus = "Interrupted" };
+        run.UpdateRecoveryState(message);
+        model.SelectedSubagentRun = run;
+        var view = new SubagentRunView { DataContext = model };
+        var window = new Window { Width = 520, Height = 530, Content = view };
+        window.Show();
+        try
+        {
+            Pump(window);
+            var button = view.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "ResumeSubagentButton");
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.Same(model.ResumeSubagentCommand, button.Command);
+            Assert.Same(run, button.CommandParameter);
+
+            message.ToolStatus = "InProgress";
+            message.SubagentRun = new("session", "resumed-agent", "resumed-call", Resumes: 1);
+            run.UpdateRecoveryState(message);
+            run.Status = StrataAiToolCallStatus.InProgress;
+            Pump(window);
+            Assert.False(button.IsEffectivelyVisible);
+            Assert.True(run.WasResumed);
+            Assert.Same(run, model.SelectedSubagentRun);
+        }
+        finally
+        {
+            window.Close();
+            model.SelectedSubagentRun = null;
+        }
+    });
+
+    [Fact]
     public Task HeaderAndVoiceHelpersStayWithTheirNamedOwners() => WithWindow((window, chat) =>
     {
         var foreignText = new TextBlock { Text = "Unrelated content", Classes = { "header-pill-text", "voice-title" } };

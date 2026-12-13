@@ -1019,6 +1019,7 @@ public partial class DataStore
     /// stays attached — the chat keeps the edit, and a later read of its exchange returns it — and is
     /// saved now when chats are saved automatically; a later detach releases it once saved. An app's
     /// message stays attached while the chat is loaded (see <see cref="GetAppMessages"/>).
+    /// A resumed sub-agent still writes to its original row even while its exchange is offscreen.
     /// </summary>
     internal void DetachHistoryMessages(Chat chat, IEnumerable<ChatMessage> messages)
     {
@@ -1032,7 +1033,7 @@ public partial class DataStore
             foreach (var message in messages)
             {
                 if (!state.AttachedHistory.TryGetValue(message.StorageSeq, out var attached) || !ReferenceEquals(attached, message)
-                    || message.EmbeddedApp is not null)
+                    || message.EmbeddedApp is not null || message.IsSubagentResumeActive)
                     continue;
                 if (message.HasUnpersistedChanges)
                     hasUnsavedEdits = true;

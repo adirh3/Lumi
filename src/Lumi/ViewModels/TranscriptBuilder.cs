@@ -628,12 +628,12 @@ public partial class TranscriptBuilder
         {
             "Completed" => StrataAiToolCallStatus.Completed,
             "Failed" => StrataAiToolCallStatus.Failed,
-            "Stopped" => StrataAiToolCallStatus.Stopped,
+            "Stopped" or "Interrupted" or "Idle" => StrataAiToolCallStatus.Stopped,
             _ => StrataAiToolCallStatus.InProgress
         };
 
     private static bool IsTerminalToolStatus(string? status)
-        => status is "Completed" or "Failed" or "Stopped";
+        => status is "Completed" or "Failed" or "Stopped" or "Interrupted" or "Idle";
 
     // A rebuilt live card still needs its completion; a stored exchange is only a snapshot.
     private bool FollowsToolUpdates(StrataAiToolCallStatus status)
@@ -1449,7 +1449,9 @@ public partial class TranscriptBuilder
         var toolCallId = msgVm.Message.ToolCallId;
 
         var displayName = ToolDisplayHelper.GetSubagentDisplayName(msgVm.ToolName ?? "", msgVm.Content, msgVm.Author);
-        var subagent = new SubagentToolCallItem(displayName, initialStatus, $"subagent:{toolStableIdSeed}")
+        var subagent = new SubagentToolCallItem(displayName,
+            msgVm.Message.IsSubagentStatusUnverified ? StrataAiToolCallStatus.Stopped : initialStatus,
+            $"subagent:{toolStableIdSeed}")
         {
             OpenRunAction = _openSubagentRunAction,
             ToolCallId = toolCallId,
@@ -1480,7 +1482,9 @@ public partial class TranscriptBuilder
                 if (args.PropertyName != nameof(ChatMessageViewModel.ToolStatus))
                     return;
 
-                subagent.Status = MapToolStatus(msgVm.ToolStatus);
+                subagent.Status = msgVm.Message.IsSubagentStatusUnverified
+                    ? StrataAiToolCallStatus.Stopped : MapToolStatus(msgVm.ToolStatus);
+                subagent.UpdateRecoveryState(msgVm.Message);
                 subagent.ErrorText = FailureReason(msgVm.Message);
                 if (subagent.Status is not StrataAiToolCallStatus.InProgress)
                     subagent.DurationMs = msgVm.Message.ToolDurationMs ?? 0;
@@ -1599,6 +1603,7 @@ public partial class TranscriptBuilder
         subagent.ModelDisplayName = ChatViewModel.FormatModelDisplay(modelId);
 
         subagent.StartedAt = message.ToolStartedAt ?? message.Timestamp;
+        subagent.UpdateRecoveryState(message);
         subagent.DurationMs = message.ToolDurationMs ?? 0;
         subagent.ErrorText = FailureReason(message);
         if (KeepsRunDetailInStorage)
