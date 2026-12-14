@@ -2103,7 +2103,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         string? transcript = null,
         string? reasoning = null,
         string? prompt = null,
-        string? entriesJson = null)
+        string? entriesJson = null,
+        SubagentRunReference? run = null,
+        string? agentType = null)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -2111,6 +2113,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             writer.WriteStartObject();
             writer.WriteString("description", description ?? string.Empty);
             writer.WriteString("agentName", agentName ?? string.Empty);
+            if (!string.IsNullOrWhiteSpace(agentType))
+                writer.WriteString("agent_type", agentType);
             writer.WriteString("agentDisplayName", agentDisplayName ?? string.Empty);
             writer.WriteString("agentDescription", agentDescription ?? string.Empty);
             writer.WriteString("mode", mode ?? string.Empty);
@@ -2128,6 +2132,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 writer.WriteRawValue(entriesJson);
             }
 
+            if (run is not null)
+            {
+                writer.WritePropertyName("recovery");
+                JsonSerializer.Serialize(writer, run, JsonSerializerOptions.Web);
+            }
             writer.WriteEndObject();
         }
 

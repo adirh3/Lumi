@@ -343,7 +343,7 @@ public partial class ChatViewModel
         string terminalStatus,
         bool updateDisplayedChatUi = true)
     {
-        var changed = SetInProgressSubagentStatuses(chat, terminalStatus, message => !_resumedSubagents.Values.Contains(message));
+        var changed = SetInProgressSubagentStatuses(chat, terminalStatus, message => !IsResumedSubagent(message));
         if (changed.Count == 0 || !updateDisplayedChatUi || CurrentChat?.Id != chat.Id)
             return;
 
@@ -684,7 +684,7 @@ public partial class ChatViewModel
 
                 if (IsAuthoritativeSession())
                 {
-                    SettleDetachedResumedAgents();
+                    SettleDetachedResumedAgents(session.SessionId);
                     ReconcileInProgressSubagentTools(chat, "Interrupted");
                     StopAbandonedToolCalls(chat);
                     SettleInterruptedInteractionReceipt(runtime);
@@ -743,16 +743,19 @@ public partial class ChatViewModel
             return null;
         }
 
-        void RegisterActiveSubagent(string? toolCallId, string? agentId)
+        bool RegisterActiveSubagent(string? toolCallId, string? agentId)
         {
             if (string.IsNullOrWhiteSpace(toolCallId))
-                return;
+                return false;
 
             lock (subagentStateGate)
             {
+                if (activeSubagentToolCallIds.Contains(toolCallId))
+                    return false;
                 activeSubagentToolCallIds.Add(toolCallId);
                 if (!string.IsNullOrEmpty(agentId))
                     subagentToolCallIdsByAgentId[agentId] = toolCallId;
+                return true;
             }
         }
 
@@ -838,8 +841,8 @@ public partial class ChatViewModel
             void Apply()
             {
                 var toolMsg = chat.Messages.LastOrDefault(m => m.ToolCallId == toolCallId)
-                    ?? _resumedSubagents.Where(entry => ReferenceEquals(entry.Key.Session, session))
-                        .Select(entry => entry.Value).FirstOrDefault(message => message.ToolCallId == toolCallId);
+                    ?? _resumedSubagents.Where(entry => entry.Key.SessionId == session.SessionId)
+                        .Select(entry => entry.Value.Card).FirstOrDefault(message => message.ToolCallId == toolCallId);
                 if (toolMsg is null)
                     return;
 
@@ -881,7 +884,9 @@ public partial class ChatViewModel
                     nextTranscript,
                     nextReasoning,
                     payload.Prompt,
-                    entriesJson);
+                    entriesJson,
+                    payload.Run,
+                    payload.AgentType);
 
                 if (string.Equals(toolMsg.Content, nextContent, StringComparison.Ordinal))
                     return;
@@ -2592,7 +2597,7 @@ public partial class ChatViewModel
                         }
                         if (IsAuthoritativeSession())
                         {
-                            SettleDetachedResumedAgents();
+                            SettleDetachedResumedAgents(session.SessionId);
                             ReconcileInProgressSubagentTools(chat, "Interrupted");
                             StopAbandonedToolCalls(chat);
                         }
@@ -2677,63 +2682,50 @@ public partial class ChatViewModel
                     var resumed = ResumedSubagent(session, subStart.AgentId);
                     if (resumed is not null)
                     {
-                        if (RegisterResumedSubagent(resumed.ToolCallId, subStart.AgentId))
+                        if (RegisterActiveSubagent(resumed.ToolCallId, subStart.AgentId))
                             Interlocked.Increment(ref runtime.ActiveSubagentExecutionDepth);
                         Dispatcher.UIThread.Post(() =>
                         {
-                            if (resumed.SubagentRun is { } reference)
-                                resumed.SubagentRun = reference with { ToolCallId = subStart.Data.ToolCallId };
+                            if (SubagentPayload.Parse(resumed.Content, withDetail: false).Run is { } reference)
+                                resumed.Content = (reference with { ToolCallId = subStart.Data.ToolCallId }).InPayload(resumed.Content);
                             MarkSessionBackgroundActive(runtime);
                             QueueSaveChat(chat, saveIndex: false);
                         });
                         break;
                     }
-                    Interlocked.Increment(ref runtime.ActiveSubagentExecutionDepth);
-                    RegisterActiveSubagent(subStart.Data.ToolCallId, subStart.AgentId);
+                    if (RegisterActiveSubagent(subStart.Data.ToolCallId, subStart.AgentId))
+                        Interlocked.Increment(ref runtime.ActiveSubagentExecutionDepth);
                     var subagentStartedAt = DateTimeOffset.UtcNow;
                     Dispatcher.UIThread.Post(() =>
                     {
                     var displayName = subStart.Data.AgentDisplayName ?? subStart.Data.AgentName ?? Loc.Chat_BackgroundAgent;
                     MarkSessionBackgroundActive(runtime);
+                    var callId = subStart.Data.ToolCallId;
+                    var existing = chat.Messages.LastOrDefault(m => m.ToolCallId == callId);
+                    var payload = SubagentPayload.Parse(existing?.Content);
                     var subagentPayload = BuildSubagentPayloadJson(
-                        description: string.Empty,
+                        description: payload.Description,
                         agentName: subStart.Data.AgentName,
                         agentDisplayName: displayName,
                         agentDescription: subStart.Data.AgentDescription,
-                        mode: string.Empty,
-                        transcript: GetSubagentStream(subagentAssistantStreams, subStart.Data.ToolCallId)?.SnapshotOrNull(),
-                        reasoning: GetSubagentStream(subagentReasoningStreams, subStart.Data.ToolCallId)?.SnapshotOrNull());
+                        mode: payload.Mode,
+                        model: payload.Model,
+                        transcript: payload.Transcript ?? GetSubagentStream(subagentAssistantStreams, callId)?.SnapshotOrNull(),
+                        reasoning: payload.Reasoning ?? GetSubagentStream(subagentReasoningStreams, callId)?.SnapshotOrNull(),
+                        prompt: payload.Prompt,
+                        entriesJson: payload.EntriesJson,
+                        run: new(session.SessionId, subStart.AgentId, callId, RuntimeInstance: SubagentRuntimeInstance),
+                        agentType: payload.AgentType);
 
                     // The SDK fires ToolExecutionStartEvent before SubagentStartedEvent
                     // with the same ToolCallId — reuse that message instead of duplicating.
-                    var existing = chat.Messages.LastOrDefault(m => m.ToolCallId == subStart.Data.ToolCallId);
                     if (existing is not null)
                     {
-                        // The raw task-tool args are replaced by the sub-agent payload here, so
-                        // everything already recorded — notably the instruction the agent received —
-                        // has to be carried over now or it is lost.
-                        var existingPayload = SubagentPayload.Parse(existing.Content);
-                        var existingTranscript = existingPayload.Transcript
-                            ?? GetSubagentStream(subagentAssistantStreams, subStart.Data.ToolCallId)?.SnapshotOrNull();
-                        var existingReasoning = existingPayload.Reasoning
-                            ?? GetSubagentStream(subagentReasoningStreams, subStart.Data.ToolCallId)?.SnapshotOrNull();
                         existing.ToolName = $"agent:{subStart.Data.AgentName}";
                         existing.ToolStatus = "InProgress";
-                        existing.IsSubagentStatusUnverified = false;
-                        existing.SubagentRun = new(session.SessionId, subStart.AgentId, subStart.Data.ToolCallId,
-                            RuntimeInstance: SubagentRuntimeInstance);
+                        _unverifiedSubagents.Remove(existing.Id);
                         existing.MarkToolStarted(subagentStartedAt);
-                        existing.Content = BuildSubagentPayloadJson(
-                            description: existingPayload.Description,
-                            agentName: subStart.Data.AgentName,
-                            agentDisplayName: displayName,
-                            agentDescription: subStart.Data.AgentDescription,
-                            mode: existingPayload.Mode,
-                            model: existingPayload.Model,
-                            transcript: existingTranscript,
-                            reasoning: existingReasoning,
-                            prompt: existingPayload.Prompt,
-                            entriesJson: existingPayload.EntriesJson);
+                        existing.Content = subagentPayload;
                         existing.Author = displayName;
                         if (IsDisplayedSession())
                         {
@@ -2752,8 +2744,6 @@ public partial class ChatViewModel
                             ToolCallId = subStart.Data.ToolCallId,
                             ToolName = $"agent:{subStart.Data.AgentName}",
                             ToolStatus = "InProgress",
-                            SubagentRun = new(session.SessionId, subStart.AgentId, subStart.Data.ToolCallId,
-                                RuntimeInstance: SubagentRuntimeInstance),
                             Content = subagentPayload,
                             Author = displayName
                         };
@@ -3189,38 +3179,26 @@ public partial class ChatViewModel
             }
         }
 
-        bool RegisterResumedSubagent(string? toolCallId, string? agentId)
+        bool EndResumedSubagent(string? agentId, string status, string? error = null, ResumedAttempt? expected = null)
         {
-            if (toolCallId is null || agentId is null)
+            if (agentId is null || !_resumedSubagents.TryGetValue((session.SessionId, agentId), out var attempt)
+                || expected is not null && !ReferenceEquals(attempt, expected)
+                || attempt.Card.ToolCallId is not { } callId)
                 return false;
-            lock (subagentStateGate)
-            {
-                if (activeSubagentToolCallIds.Contains(toolCallId))
-                    return false;
-                activeSubagentToolCallIds.Add(toolCallId);
-                subagentToolCallIdsByAgentId[agentId] = toolCallId;
-                return true;
-            }
-        }
-
-        bool EndResumedSubagent(string? agentId, string status, string? error = null, SubagentRunReference? attempt = null)
-        {
-            if (ResumedSubagent(session, agentId) is not { ToolCallId: { } callId } card)
-                return false;
+            var card = attempt.Card;
             if (UnregisterActiveSubagent(callId) && Volatile.Read(ref runtime.ActiveSubagentExecutionDepth) > 0)
                 Interlocked.Decrement(ref runtime.ActiveSubagentExecutionDepth);
             CompleteSubagentStreams(callId);
             Dispatcher.UIThread.Post(() =>
             {
-                if (ResumedSubagent(session, agentId) != card
-                    || attempt is not null && card.SubagentRun?.Resumes != attempt.Resumes)
+                if (!ReferenceEquals(_resumedSubagents.GetValueOrDefault((session.SessionId, agentId)), attempt))
                     return;
                 SetSubagentStatus(card, status, DateTimeOffset.UtcNow, error);
-                card.IsSubagentResumeActive = false;
                 StopAbandonedToolCalls(chat, callId);
                 RefreshSubagentCard(chat, card);
                 QueueSaveChat(chat, saveIndex: false);
-                _resumedSubagents.TryRemove((session, agentId!), out _);
+                _resumedSubagents.TryRemove((session.SessionId, agentId), out _);
+                _dataStore.UnpinHistoryMessage(chat, card);
             });
             return true;
         }
@@ -3228,33 +3206,29 @@ public partial class ChatViewModel
         async Task RefreshResumedAgentTasksAsync()
         {
             var attempts = _resumedSubagents
-                .Where(pair => ReferenceEquals(pair.Key.Session, session))
-                .ToDictionary(pair => pair.Key.AgentId, pair => pair.Value.SubagentRun);
+                .Where(pair => pair.Key.SessionId == session.SessionId)
+                .ToDictionary(pair => pair.Key.AgentId, pair => pair.Value);
             if (attempts.Count == 0 || await TryReadSubagentTasksAsync(session) is not { } tasks)
                 return;
             if (!IsAuthoritativeSession())
                 return;
             foreach (var task in tasks.OfType<Microsoft.Copilot.Rpc.TaskInfoAgent>())
             {
-                if (attempts.TryGetValue(task.Id, out var attempt) && GetTaskStatus(task) is { } status
-                    && ResumedSubagent(session, task.Id)?.SubagentRun?.Resumes == attempt?.Resumes)
+                if (attempts.TryGetValue(task.Id, out var attempt) && GetTaskStatus(task) is { } status)
                     EndResumedSubagent(task.Id, status, task.Error, attempt);
             }
         }
 
-        void SettleDetachedResumedAgents()
+        foreach (var pair in _resumedSubagents)
         {
-            foreach (var pair in _resumedSubagents)
-            {
-                if (!ReferenceEquals(pair.Key.Session, session) || !_resumedSubagents.TryRemove(pair.Key, out var card))
-                    continue;
-                SetSubagentStatus(card, "Interrupted", DateTimeOffset.UtcNow);
-                card.IsSubagentResumeActive = false;
-                StopAbandonedToolCalls(chat, card.ToolCallId);
-                RefreshSubagentCard(chat, card);
-            }
+            if (pair.Key.SessionId == session.SessionId)
+                RegisterActiveSubagent(pair.Value.Card.ToolCallId, pair.Key.AgentId);
         }
-
+        if (activeSubagentToolCallIds.Count > 0)
+        {
+            Interlocked.Exchange(ref runtime.ActiveSubagentExecutionDepth, activeSubagentToolCallIds.Count);
+            MarkSessionBackgroundActive(runtime);
+        }
         var sessionSubscription = session.On<SessionEvent>(evt =>
         {
             if (!_subagentLaunches.TryGetValue(session, out var launch) || !launch.TryHold(evt, HandleSessionEvent))
@@ -3264,13 +3238,8 @@ public partial class ChatViewModel
             sessionSubscription,
             assistantStream,
             reasoningStream,
-            new ActionDisposable(() =>
-            {
-                _copilotService.CliProcessExited -= OnCliProcessExited;
-                foreach (var key in _resumedSubagents.Keys.Where(key => ReferenceEquals(key.Session, session)))
-                    if (_resumedSubagents.TryRemove(key, out var card))
-                        card.IsSubagentResumeActive = false;
-            }));
+            new ActionDisposable(() => _copilotService.CliProcessExited -= OnCliProcessExited));
+        _ = RefreshResumedAgentTasksAsync();
         _ = ReconcileOpenCanvasesAsync(session, chat);
         return true;
     }
@@ -3568,6 +3537,8 @@ public partial class ChatViewModel
         // Clear session cache: every cached session belongs to the old CLI process, so a destroy RPC
         // cannot be delivered. Proxy children are owned by Lumi rather than that CLI process, however,
         // so publish their retirement tasks before dropping the dead session handles.
+        foreach (var sessionId in _resumedSubagents.Keys.Select(key => key.SessionId).Distinct())
+            SettleDetachedResumedAgents(sessionId);
         foreach (var (chatId, session) in _sessionCache.ToList())
             ReleaseMcpProxyLease(chatId, session);
         foreach (var (chatId, session) in _sessionsPendingResume.ToList())

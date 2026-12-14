@@ -126,9 +126,6 @@ public sealed class EmbeddedApp
     public EmbeddedApp Clone() => (EmbeddedApp)MemberwiseClone();
 }
 
-public sealed record SubagentRunReference(string SessionId, string? AgentId, string? ToolCallId,
-    int Resumes = 0, Guid? RuntimeInstance = null);
-
 public class ChatMessage
 {
     private Guid _id = Guid.NewGuid();
@@ -151,15 +148,6 @@ public class ChatMessage
     public string? ToolSkillName { get => _toolSkillName; set => SetPersisted(ref _toolSkillName, value); }
     private string? _toolCallId;
     public string? ToolCallId { get => _toolCallId; set => SetPersisted(ref _toolCallId, value); }
-    private SubagentRunReference? _subagentRun;
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public SubagentRunReference? SubagentRun { get => _subagentRun; set => SetPersisted(ref _subagentRun, value); }
-    private bool _subagentResumeDisabled;
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool SubagentResumeDisabled { get => _subagentResumeDisabled; set => SetPersisted(ref _subagentResumeDisabled, value); }
-    [JsonIgnore]
-    internal bool IsSubagentStatusUnverified { get; set; }
-    internal bool IsSubagentResumeActive { get; set; }
     private string? _parentToolCallId;
     public string? ParentToolCallId { get => _parentToolCallId; set => SetPersisted(ref _parentToolCallId, value); }
     private string? _toolStatus;
@@ -451,8 +439,6 @@ public class ChatMessage
         ToolOutput = ToolOutput,
         EmbeddedApp = EmbeddedApp?.Clone(),
         ToolStartedAt = ToolStartedAt,
-        SubagentRun = SubagentRun,
-        SubagentResumeDisabled = SubagentResumeDisabled,
         ToolDurationMs = ToolDurationMs,
         PlanSnapshot = PlanSnapshot,
         LinkedChatId = LinkedChatId,

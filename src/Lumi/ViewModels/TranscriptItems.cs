@@ -1378,15 +1378,17 @@ public partial class SubagentToolCallItem : TranscriptItem
     private string? _recoveryStatus;
     private bool _resumeDisabled;
 
-    internal void UpdateRecoveryState(ChatMessage message)
+    internal void UpdateRecoveryState(string? status, SubagentRunReference? run, bool unverified = false, bool isFork = false)
     {
-        var status = message.IsSubagentStatusUnverified ? "Unknown" : message.ToolStatus;
-        var resumed = message.SubagentRun is { Resumes: > 0 };
-        if (_recoveryStatus == status && WasResumed == resumed && _resumeDisabled == message.SubagentResumeDisabled)
+        if (unverified)
+            status = "Unknown";
+        var resumed = run?.WasResumed == true;
+        var disabled = run?.IsHistoricalCopy ?? isFork;
+        if (_recoveryStatus == status && WasResumed == resumed && _resumeDisabled == disabled)
             return;
         _recoveryStatus = status;
         WasResumed = resumed;
-        _resumeDisabled = message.SubagentResumeDisabled;
+        _resumeDisabled = disabled;
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(CanResume));
         OnPropertyChanged(nameof(WasResumed));

@@ -2223,58 +2223,113 @@ public sealed class ChatStorageTests : IDisposable
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task OpeningChatRepairsAnOlderCancelledRunWithoutLosingItsAssignment()
+    [Theory]
+    [InlineData(true, "InProgress", true)]
+    [InlineData(true, "Interrupted", false)]
+    [InlineData(false, "InProgress", true)]
+    public async Task OpeningChatRepairsAnOlderAgentRunWithoutLosingItsAssignment(
+        bool autoSave, string storedStatus, bool cancelled)
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
         {
             var dataStore = OpenDataStore(out _);
-            var chat = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 2);
+            var chat = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 3);
             var copilotId = Guid.NewGuid().ToString();
             chat.CopilotSessionId = copilotId;
             var old = chat.Messages.Single(message => message.ToolCallId == "call-0-0");
             old.ToolName = "agent:general-purpose";
-            old.ToolStatus = "InProgress";
+            old.ToolStatus = storedStatus;
             old.Content = """{"agent_type":"general-purpose","prompt":"Validate the fixture before proceeding."}""";
             var child = chat.Messages.Single(message => message.ToolCallId == "call-0-1");
             child.ParentToolCallId = old.ToolCallId;
             child.ToolStatus = "InProgress";
+            var nested = chat.Messages.Single(message => message.ToolCallId == "call-0-2");
+            nested.ToolName = "agent:explore";
+            nested.ParentToolCallId = old.ToolCallId;
+            nested.ToolStatus = "InProgress";
             var logDirectory = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", copilotId));
             await File.WriteAllTextAsync(Path.Combine(logDirectory.FullName, "events.jsonl"),
-                """{"type":"subagent.completed","agentId":"original","data":{"toolCallId":"call-0-0","cancelled":true}}""");
+                """
+                {"type":"subagent.completed","agentId":"nested","data":{"toolCallId":"call-0-2"}}
+                """
+                + "\n"
+                + $$$"""{"type":"subagent.completed","agentId":"original","data":{"toolCallId":"call-0-0","cancelled":{{{(cancelled ? "true" : "false")}}}}}""");
             await dataStore.SaveChatAsync(chat);
             CloseStores();
 
             var reopened = OpenDataStore(out var store);
+            reopened.Data.Settings.AutoSaveChats = autoSave;
             var storedChat = Assert.Single(reopened.Data.Chats);
             using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
             await vm.LoadChatAsync(storedChat);
             Assert.DoesNotContain(storedChat.Messages, message => message.Id == old.Id);
             for (var wait = 0; wait < 500 && !vm.AllSubagentRuns().Any(); wait++)
                 await Task.Delay(10);
-            var listed = Assert.Single(vm.AllSubagentRuns());
+            var listed = Assert.Single(vm.AllSubagentRuns(), run => run.ToolCallId == old.ToolCallId);
+            Assert.True(Assert.Single(vm.AllSubagentRuns(), run => run.ToolCallId == nested.ToolCallId).IsCompleted);
             Assert.False(listed.IsInProgress);
             vm.OpenSubagentRunCommand.Execute(listed);
             for (var wait = 0; wait < 500 && listed.Prompt is null; wait++)
                 await Task.Delay(10);
             Assert.Equal("Validate the fixture before proceeding.", listed.Prompt);
-            Assert.True(listed.CanResume);
+            Assert.Equal(cancelled, listed.CanResume);
+            if (!autoSave)
+            {
+                var untouched = await store.ReadDescendantsAsync(storedChat.Id, old.ToolCallId!);
+                Assert.All(untouched, message => Assert.Equal("InProgress", message.ToolStatus));
+                await vm.LoadChatAsync(new Chat { Title = "Other chat" });
+                await vm.LoadChatAsync(storedChat);
+                for (var wait = 0; wait < 500 && !vm.AllSubagentRuns().Any(); wait++)
+                    await Task.Delay(10);
+                Assert.False(Assert.Single(vm.AllSubagentRuns(), run => run.ToolCallId == old.ToolCallId).IsInProgress);
+                Assert.True(Assert.Single(vm.AllSubagentRuns(), run => run.ToolCallId == nested.ToolCallId).IsCompleted);
+                return;
+            }
 
+            var finalStatus = cancelled ? "Stopped" : "Completed";
             IReadOnlyList<ChatMessage> saved = [];
             for (var wait = 0; wait < 500; wait++)
             {
                 saved = await store.ReadDescendantsAsync(storedChat.Id, old.ToolCallId!);
-                if (saved.All(message => message.ToolStatus == "Stopped"))
+                if (saved.Any(message => message.Id == old.Id && message.ToolStatus == finalStatus) &&
+                    saved.Any(message => message.Id == nested.Id && message.ToolStatus == "Completed"))
                     break;
                 await Task.Delay(10);
             }
-            Assert.Equal(2, saved.Count);
-            Assert.All(saved, message => Assert.Equal("Stopped", message.ToolStatus));
+            Assert.Equal(3, saved.Count);
+            Assert.Equal("Stopped", Assert.Single(saved, message => message.Id == child.Id).ToolStatus);
             var savedRun = Assert.Single(saved, message => message.Id == old.Id);
-            Assert.Equal(old.Content, savedRun.Content);
-            Assert.Equal("original", savedRun.SubagentRun?.AgentId);
+            Assert.Equal(finalStatus, savedRun.ToolStatus);
+            var payload = SubagentPayload.Parse(savedRun.Content);
+            Assert.Equal("Validate the fixture before proceeding.", payload.Prompt);
+            Assert.Equal("general-purpose", payload.AgentType);
+            Assert.Equal("original", payload.Run?.AgentId);
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ResumedOlderAgentRemainsAttachedDuringTranscriptEviction()
+    {
+        var dataStore = OpenDataStore(out _);
+        var original = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 2);
+        await dataStore.SaveChatAsync(original);
+        CloseStores();
+        var reopened = OpenDataStore(out var store);
+        var chat = Assert.Single(reopened.Data.Chats);
+        await reopened.LoadChatMessagesAsync(chat);
+        const string callId = "call-0-0";
+        var card = Assert.Single(await reopened.ReadChatToolDescendantsAsync(chat, callId));
+        Assert.Same(card, reopened.PinHistoryMessage(chat, card));
+        reopened.DetachHistoryMessages(chat, [card]);
+        Assert.Same(card, Assert.Single(await reopened.ReadChatToolDescendantsAsync(chat, callId)));
+
+        card.ToolStatus = "Stopped";
+        reopened.UnpinHistoryMessage(chat, card);
+        await reopened.SaveChatAsync(chat);
+        reopened.DetachHistoryMessages(chat, [card]);
+        Assert.NotSame(card, Assert.Single(await reopened.ReadChatToolDescendantsAsync(chat, callId)));
+        Assert.Equal("Stopped", Assert.Single(await store.ReadDescendantsAsync(chat.Id, callId)).ToolStatus);
     }
 
     [Fact]

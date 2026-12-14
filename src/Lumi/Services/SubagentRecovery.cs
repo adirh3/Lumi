@@ -15,12 +15,13 @@ internal static class SubagentRecovery
             .Where(message => message.ToolStatus is "InProgress" or "Stopped" or "Interrupted" or "Idle"
                 && message.ToolCallId is { Length: > 0 })
             .GroupBy(message => message.ToolCallId!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            .ToDictionary(group => group.Key,
+                group => SubagentPayload.Parse(group.First().Content, withDetail: false).Run, StringComparer.Ordinal);
         var found = new Dictionary<string, Run>(StringComparer.Ordinal);
         if (pending.Count == 0)
             return found;
 
-        var ownerIds = pending.Values.Select(message => message.SubagentRun?.SessionId)
+        var ownerIds = pending.Values.Select(run => run?.SessionId)
             .Append(currentSessionId).OfType<string>().Distinct(StringComparer.Ordinal);
         var searched = new HashSet<string>(StringComparer.Ordinal);
         foreach (var id in ownerIds)
@@ -34,7 +35,7 @@ internal static class SubagentRecovery
 
         // Older cards stored only their tool-call ID. A chat may have since switched sessions,
         // so look for an exact, globally unique call ID in its original local event log.
-        if (pending.Any(pair => !found.ContainsKey(pair.Key) && pair.Value.SubagentRun is null))
+        if (HasUnlocatedLegacyRun())
         {
             var root = Path.Combine(DataStore.CopilotConfigDir, "session-state");
             try
@@ -48,7 +49,7 @@ internal static class SubagentRecovery
                         if (id is null || !Guid.TryParse(id, out _) || !searched.Add(id))
                             continue;
                         await SearchAsync(path, id).ConfigureAwait(false);
-                        if (!pending.Any(pair => !found.ContainsKey(pair.Key) && pair.Value.SubagentRun is null))
+                        if (!HasUnlocatedLegacyRun())
                             break;
                     }
                 }
@@ -61,27 +62,33 @@ internal static class SubagentRecovery
 
         return found;
 
+        bool HasUnlocatedLegacyRun() => pending.Any(pair => pair.Value is null && !found.ContainsKey(pair.Key));
+
         async Task SearchAsync(string path, string id)
         {
             if (!File.Exists(path))
                 return;
             var candidates = pending
                 .Where(pair => !found.ContainsKey(pair.Key) &&
-                    (pair.Value.SubagentRun is null || pair.Value.SubagentRun.SessionId == id))
-                .ToDictionary(pair => pair.Value.SubagentRun?.ToolCallId ?? pair.Key,
-                    pair => pair.Key, StringComparer.Ordinal);
-            if (candidates.Count == 0)
+                    (pair.Value is null || pair.Value.SessionId == id))
+                .ToArray();
+            if (candidates.Length == 0)
                 return;
+            var cardsByCall = candidates
+                .Where(pair => pair.Value?.AgentId is null || pair.Value.ToolCallId is not null)
+                .ToDictionary(pair => pair.Value?.ToolCallId ?? pair.Key, pair => pair.Key, StringComparer.Ordinal);
+            var cardsByAgent = candidates.Where(pair => pair.Value?.AgentId is not null)
+                .ToDictionary(pair => pair.Value!.AgentId!, pair => pair.Key, StringComparer.Ordinal);
 
             try
             {
                 await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
                     FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 using var reader = new StreamReader(stream);
-                var runs = await ReadAsync(reader, id, candidates.Keys.ToHashSet(StringComparer.Ordinal), ct)
+                var runs = await ReadAsync(reader, id, cardsByCall, ct, cardsByAgent)
                     .ConfigureAwait(false);
                 foreach (var (key, run) in runs)
-                    found[candidates[key]] = run;
+                    found[key] = run;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -91,7 +98,8 @@ internal static class SubagentRecovery
     }
 
     internal static async Task<Dictionary<string, Run>> ReadAsync(
-        TextReader reader, string sessionId, IReadOnlySet<string> toolCallIds, CancellationToken ct = default)
+        TextReader reader, string sessionId, IReadOnlyDictionary<string, string> cardsByCall,
+        CancellationToken ct = default, IReadOnlyDictionary<string, string>? cardsByAgent = null)
     {
         var runs = new Dictionary<string, Run>(StringComparer.Ordinal);
         while (await reader.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
@@ -115,10 +123,13 @@ internal static class SubagentRecovery
                     }
                 }
                 else if ((type is "subagent.started" or "subagent.completed" or "subagent.failed") &&
-                    entry.TryGetProperty("data", out var data) && Text(data, "toolCallId") is { } call &&
-                    toolCallIds.Contains(call))
+                    entry.TryGetProperty("data", out var data))
                 {
-                    var agentId = Text(entry, "agentId") ?? runs.GetValueOrDefault(call)?.AgentId;
+                    var agentId = Text(entry, "agentId");
+                    var card = (agentId is null ? null : cardsByAgent?.GetValueOrDefault(agentId))
+                        ?? (Text(data, "toolCallId") is { } call ? cardsByCall.GetValueOrDefault(call) : null);
+                    if (card is null)
+                        continue;
                     var status = type switch
                     {
                         "subagent.failed" => "Failed",
@@ -126,7 +137,8 @@ internal static class SubagentRecovery
                             && cancelled.ValueKind == JsonValueKind.True ? "Stopped" : "Completed",
                         _ => null,
                     };
-                    runs[call] = new Run(sessionId, agentId, status, status is null ? null : time, Text(data, "error"));
+                    runs[card] = new Run(sessionId, agentId ?? runs.GetValueOrDefault(card)?.AgentId,
+                        status, status is null ? null : time, Text(data, "error"));
                 }
             }
             catch (JsonException)

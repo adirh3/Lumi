@@ -19,10 +19,8 @@ public sealed class SubagentRecoveryTests
             {"type":"subagent.completed","agentId":"agent-d","data":{"toolCallId":"done"}}
             {"type":"session.shutdown","timestamp":"2026-12-13T06:59:28.678Z","data":{"shutdownType":"routine"}}
             """);
-        var runs = await SubagentRecovery.ReadAsync(source, "original", new HashSet<string>
-        {
-            "cancelled", "interrupted", "failed", "done", "missing"
-        });
+        var ids = new[] { "cancelled", "interrupted", "failed", "done", "missing" };
+        var runs = await SubagentRecovery.ReadAsync(source, "original", ids.ToDictionary(id => id));
 
         Assert.Equal("Stopped", runs["cancelled"].Status);
         Assert.Equal("agent-a", runs["cancelled"].AgentId);
@@ -43,11 +41,31 @@ public sealed class SubagentRecoveryTests
             {"type":"session.shutdown","agentId":"agent-a","data":{}}
             {"type":"subagent.completed","data":{"toolCallId":"root"
             """);
-        var runs = await SubagentRecovery.ReadAsync(source, "session", new HashSet<string> { "root" });
+        var runs = await SubagentRecovery.ReadAsync(source, "session", new Dictionary<string, string> { ["root"] = "root" });
 
         Assert.Equal("agent-a", runs["root"].AgentId);
         Assert.Null(runs["root"].Status);
         Assert.Null(runs["root"].EndedAt);
+    }
+
+    [Fact]
+    public async Task FindsAFastReplacementByAgentIdWhenItsNativeCallIdWasNotSaved()
+    {
+        var sessionId = Guid.NewGuid().ToString();
+        var directory = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", sessionId));
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "events.jsonl"), """
+            {"type":"subagent.completed","agentId":"old","data":{"toolCallId":"card","cancelled":true}}
+            {"type":"subagent.completed","agentId":"replacement","data":{"toolCallId":"replacement-call"}}
+            """);
+        var card = new ChatMessage
+        {
+            ToolCallId = "card",
+            ToolStatus = "Interrupted",
+            Content = new SubagentRunReference(sessionId, "replacement", WasResumed: true).InPayload("{}"),
+        };
+        var run = Assert.Single(await SubagentRecovery.FindAsync([card], sessionId)).Value;
+        Assert.Equal("Completed", run.Status);
+        Assert.Equal("replacement", run.AgentId);
     }
 
     [Fact]

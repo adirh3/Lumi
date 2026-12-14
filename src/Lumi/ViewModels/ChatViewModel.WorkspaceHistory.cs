@@ -45,6 +45,7 @@ public partial class ChatViewModel
     private void ResetWorkspaceHistory()
     {
         _workspaceHistoryGeneration++;
+        _unverifiedSubagents.Clear();
         _workspaceHistory = null;
         _workspaceHistoryReleased = false;
     }

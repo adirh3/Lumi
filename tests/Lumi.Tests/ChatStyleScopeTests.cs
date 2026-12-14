@@ -140,8 +140,7 @@ public sealed class ChatStyleScopeTests
     {
         var model = Assert.IsType<ChatViewModel>(chat.DataContext);
         var run = new SubagentToolCallItem("Reviewer", StrataAiToolCallStatus.Stopped) { Prompt = "Review the fixture." };
-        var message = new ChatMessage { ToolStatus = "Interrupted" };
-        run.UpdateRecoveryState(message);
+        run.UpdateRecoveryState("Interrupted", null);
         model.SelectedSubagentRun = run;
         var view = new SubagentRunView { DataContext = model };
         var window = new Window { Width = 520, Height = 530, Content = view };
@@ -154,9 +153,7 @@ public sealed class ChatStyleScopeTests
             Assert.Same(model.ResumeSubagentCommand, button.Command);
             Assert.Same(run, button.CommandParameter);
 
-            message.ToolStatus = "InProgress";
-            message.SubagentRun = new("session", "resumed-agent", "resumed-call", Resumes: 1);
-            run.UpdateRecoveryState(message);
+            run.UpdateRecoveryState("InProgress", new("session", "resumed-agent", "resumed-call", WasResumed: true));
             run.Status = StrataAiToolCallStatus.InProgress;
             Pump(window);
             Assert.False(button.IsEffectivelyVisible);

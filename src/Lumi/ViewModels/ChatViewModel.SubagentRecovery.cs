@@ -15,8 +15,10 @@ namespace Lumi.ViewModels;
 public partial class ChatViewModel
 {
     private static readonly Guid SubagentRuntimeInstance = Guid.NewGuid();
+    private readonly HashSet<Guid> _unverifiedSubagents = [];
     private readonly ConcurrentDictionary<CopilotSession, SubagentLaunch> _subagentLaunches = new();
-    private readonly ConcurrentDictionary<(CopilotSession Session, string AgentId), ChatMessage> _resumedSubagents = new();
+    private readonly ConcurrentDictionary<(string SessionId, string AgentId), ResumedAttempt> _resumedSubagents = new();
+    private sealed record ResumedAttempt(Chat Chat, ChatMessage Card);
 
     // The initial SDK events can arrive before StartAgent returns the ID. Hold them briefly so
     // they are routed by the returned identity, not by a display name or the order agents start.
@@ -59,7 +61,25 @@ public partial class ChatViewModel
     }
 
     private ChatMessage? ResumedSubagent(CopilotSession session, string? agentId)
-        => agentId is { Length: > 0 } ? _resumedSubagents.GetValueOrDefault((session, agentId)) : null;
+        => agentId is { Length: > 0 } ? _resumedSubagents.GetValueOrDefault((session.SessionId, agentId))?.Card : null;
+
+    private bool IsResumedSubagent(ChatMessage message)
+        => _resumedSubagents.Any(pair => ReferenceEquals(pair.Value.Card, message));
+
+    private void SettleDetachedResumedAgents(string sessionId)
+    {
+        foreach (var pair in _resumedSubagents)
+        {
+            if (pair.Key.SessionId != sessionId || !_resumedSubagents.TryRemove(pair.Key, out var attempt))
+                continue;
+            var (chat, card) = attempt;
+            SetSubagentStatus(card, "Interrupted", DateTimeOffset.UtcNow);
+            _dataStore.UnpinHistoryMessage(chat, card);
+            StopAbandonedToolCalls(chat, card.ToolCallId);
+            RefreshSubagentCard(chat, card);
+            QueueSaveChat(chat, saveIndex: false);
+        }
+    }
 
     [RelayCommand]
     private async Task ResumeSubagentAsync(SubagentToolCallItem? run)
@@ -77,21 +97,28 @@ public partial class ChatViewModel
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(reservation.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
         var ct = timeout.Token;
+        ChatMessage? pinned = null;
+        var tracked = false;
         try
         {
             var history = await _dataStore.ReadChatToolDescendantsAsync(chat, callId, ct);
             var card = history.LastOrDefault(message => message.ToolCallId == callId);
-            if (card is null || card.SubagentResumeDisabled ||
-                SubagentPayload.Parse(card.Content) is not { Prompt: { Length: > 0 } } payload)
+            if (card is not null)
+                card = pinned = _dataStore.PinHistoryMessage(chat, card);
+            if (card is null || SubagentPayload.Parse(card.Content) is not { Prompt: { Length: > 0 } } payload
+                || payload.Run is { IsHistoricalCopy: true } || payload.Run is null && chat.ForkedFromChatId is not null)
             {
                 run.ResumeError = Loc.Get("Subagent_ResumeUnavailable");
                 return;
             }
 
-            var owner = card.SubagentRun;
-            var evidence = owner is null
-                ? (await SubagentRecovery.FindAsync([card], chat.CopilotSessionId, ct)).GetValueOrDefault(callId)
-                : null;
+            var owner = payload.Run;
+            var evidence = (await SubagentRecovery.FindAsync([card], chat.CopilotSessionId, ct)).GetValueOrDefault(callId);
+            if (evidence?.Status is "Completed" or "Failed")
+            {
+                RecordOutcome(evidence.Status, evidence.EndedAt, evidence.Error);
+                return;
+            }
             var ownerId = owner?.SessionId ?? evidence?.SessionId;
             if (card.ToolStatus == "InProgress" && ownerId != chat.CopilotSessionId &&
                 evidence?.Status is null)
@@ -119,26 +146,22 @@ public partial class ChatViewModel
             if (ownerId == session.SessionId)
             {
                 var tasks = await CopilotSessionTasks.ListAsync(session, ct);
-                task = FindAgentTask(tasks, card, evidence);
+                task = FindAgentTask(tasks, callId, owner, evidence);
                 if (task?.Status == AgentTaskStatus.Running)
                 {
-                    card.SubagentRun = new(session.SessionId, task.Id, task.ToolCallId, owner?.Resumes ?? 0,
-                        SubagentRuntimeInstance);
+                    TrackReference(task.Id, task.ToolCallId, owner?.WasResumed == true);
                     SetSubagentStatus(card, "InProgress");
                     TrackAttempt(task.Id);
                     return;
                 }
-                if (GetTaskStatus(task) is "Completed" or "Failed" && evidence?.Status != "Stopped")
+                if (GetTaskStatus(task) is { } terminal && terminal is ("Completed" or "Failed") && evidence?.Status != "Stopped")
                 {
-                    SetSubagentStatus(card, GetTaskStatus(task)!, task?.CompletedAt, task?.Error);
-                    _dataStore.AttachHistoryMessages(chat, [card]);
-                    RefreshSubagentCard(chat, card);
-                    QueueSaveChat(chat, saveIndex: false);
+                    RecordOutcome(terminal, task?.CompletedAt, task?.Error);
                     return;
                 }
             }
 
-            if (card.ToolStatus is "Completed" or "Failed" || evidence?.Status is "Completed" or "Failed")
+            if (card.ToolStatus is "Completed" or "Failed")
                 return;
             var launch = new SubagentLaunch();
             if (!_subagentLaunches.TryAdd(session, launch))
@@ -192,8 +215,7 @@ public partial class ChatViewModel
                     }
                 }
 
-                card.SubagentRun = new(session.SessionId, id, runtimeCallId, (owner?.Resumes ?? 0) + 1,
-                    SubagentRuntimeInstance);
+                TrackReference(id, runtimeCallId, wasResumed: true);
                 card.MarkToolStarted(DateTimeOffset.UtcNow);
                 SetSubagentStatus(card, "InProgress");
                 TrackAttempt(id);
@@ -213,9 +235,8 @@ public partial class ChatViewModel
 
             void TrackAttempt(string id)
             {
-                card.IsSubagentResumeActive = true;
-                _dataStore.AttachHistoryMessages(chat, [card]);
-                _resumedSubagents[(session, id)] = card;
+                _resumedSubagents[(session.SessionId, id)] = new(chat, card);
+                tracked = true;
                 RefreshSubagentCard(chat, card);
                 var runtime = GetOrCreateRuntimeState(chat.Id);
                 MarkSessionBackgroundActive(runtime);
@@ -226,12 +247,28 @@ public partial class ChatViewModel
                 }
                 QueueSaveChat(chat, saveIndex: false);
             }
+
+            void TrackReference(string id, string? runtimeCallId, bool wasResumed)
+                => card.Content = new SubagentRunReference(session.SessionId, id, runtimeCallId,
+                    wasResumed, SubagentRuntimeInstance).InPayload(card.Content);
+
+            void RecordOutcome(string status, DateTimeOffset? endedAt, string? error)
+            {
+                SetSubagentStatus(card, status, endedAt, error);
+                RefreshSubagentCard(chat, card);
+                QueueSaveChat(chat, saveIndex: false);
+            }
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException
             or System.Text.Json.JsonException or RemoteRpcException)
         {
             Trace.TraceWarning("[Agents] Could not resume {0}: {1}", callId, ex.Message);
             run.ResumeError = Loc.Get("Subagent_ResumeFailed");
+        }
+        finally
+        {
+            if (pinned is not null && !tracked)
+                _dataStore.UnpinHistoryMessage(chat, pinned);
         }
     }
 
@@ -252,14 +289,23 @@ public partial class ChatViewModel
     }
 
     private static bool IsUnsettledSubagent(ChatMessage message)
-        => message.ToolStatus is "InProgress" or "Idle" && !message.SubagentResumeDisabled
+        => message.ToolStatus is "InProgress" or "Idle" or "Interrupted"
             && message.ToolCallId is { Length: > 0 }
-            && message.ToolName is { } name && ToolDisplayHelper.IsSubagentTool(name);
+            && message.ToolName is { } name && ToolDisplayHelper.IsSubagentTool(name)
+            && SubagentPayload.Parse(message.Content, withDetail: false).Run is not { IsHistoricalCopy: true };
 
     private async Task ReconcileOpenedSubagentsAsync(Chat chat, int generation, CopilotSession? session,
         string? sessionId, IReadOnlyList<ChatMessage> tail, IReadOnlyList<ChatMessage> history)
     {
-        var candidates = tail.Concat(history.Where(IsUnsettledSubagent)).ToArray();
+        foreach (var summary in history)
+        {
+            if (_dataStore.FindAttachedHistoryMessage(chat, summary.StorageSeq) is { } attached)
+                CopyRecoverySummary(attached, summary);
+        }
+        var candidates = tail.Concat(history)
+            .Where(message => IsUnsettledSubagent(message) && (chat.ForkedFromChatId is null
+                || SubagentPayload.Parse(message.Content, withDetail: false).Run is not null))
+            .ToArray();
         if (candidates.Length == 0)
             return;
 
@@ -275,16 +321,19 @@ public partial class ChatViewModel
                 continue;
             var callId = candidate.ToolCallId!;
             var run = runs.GetValueOrDefault(callId);
-            var owner = candidate.SubagentRun?.SessionId ?? run?.SessionId;
+            var reference = SubagentPayload.Parse(candidate.Content, withDetail: false).Run;
+            var owner = reference?.SessionId ?? run?.SessionId;
             var task = owner is null || owner == session?.SessionId
-                ? FindAgentTask(tasks, candidate, run)
+                ? FindAgentTask(tasks, callId, reference, run)
                 : null;
             if (task?.Status == AgentTaskStatus.Running)
                 continue;
 
             var status = GetTaskStatus(task) ?? run?.Status;
+            if (candidate.ToolStatus == "Interrupted" && status is not ("Completed" or "Failed" or "Stopped"))
+                continue;
             if (status is null && ((tasks is not null && owner == session?.SessionId)
-                || (session is null && candidate.SubagentRun?.RuntimeInstance is { } previous
+                || (session is null && reference?.RuntimeInstance is { } previous
                     && previous != SubagentRuntimeInstance)))
                 status = "Interrupted";
 
@@ -296,7 +345,7 @@ public partial class ChatViewModel
 
             if (status is null)
             {
-                candidate.IsSubagentStatusUnverified = true;
+                _unverifiedSubagents.Add(candidate.Id);
                 RefreshSubagentCard(chat, candidate);
                 continue;
             }
@@ -307,17 +356,26 @@ public partial class ChatViewModel
             if (IsExternalSendReserved(chat.Id)
                 || (OwnsLiveChat(chat.Id) && (owner is null || owner == chat.CopilotSessionId)))
                 continue;
-            if (messages.FirstOrDefault(message => message.Id == candidate.Id) is not { } card || !IsUnsettledSubagent(card))
+            if (messages.FirstOrDefault(message => message.Id == candidate.Id) is not { } card)
                 continue;
+            if (!IsUnsettledSubagent(card))
+            {
+                CopyRecoverySummary(card, candidate);
+                continue;
+            }
 
             var end = task?.CompletedAt ?? task?.IdleSince ?? run?.EndedAt;
             SetSubagentStatus(card, status, end, task?.Error ?? run?.Error);
-            if (owner is not null)
-                card.SubagentRun ??= new(owner, task?.Id ?? run?.AgentId, task?.ToolCallId ?? callId);
+            if (owner is not null && reference is null)
+            {
+                var recovered = new SubagentRunReference(owner, task?.Id ?? run?.AgentId, task?.ToolCallId ?? callId);
+                card.Content = recovered.InPayload(card.Content);
+            }
             var edited = new List<ChatMessage> { card };
             foreach (var child in messages)
             {
-                if (ReferenceEquals(child, card) || child.ToolStatus != "InProgress")
+                if (child.ParentToolCallId != callId || child.ToolStatus != "InProgress"
+                    || child.ToolName is { } tool && ToolDisplayHelper.IsSubagentTool(tool))
                     continue;
                 SetSubagentStatus(child, "Stopped", end);
                 edited.Add(child);
@@ -328,13 +386,7 @@ public partial class ChatViewModel
             if (_storedRunMessages is { } stored && ReferenceEquals(stored.Chat, chat)
                 && stored.ToolCallId == callId)
                 _storedRunMessages = (chat, callId, messages.Select(message => new ChatMessageViewModel(message)).ToList());
-            if (!ReferenceEquals(card, candidate))
-            {
-                candidate.ToolStatus = card.ToolStatus;
-                candidate.ToolDurationMs = card.ToolDurationMs;
-                candidate.ToolOutput = card.ToolOutput;
-                candidate.SubagentRun = card.SubagentRun;
-            }
+            CopyRecoverySummary(card, candidate);
             RefreshSubagentCard(chat, card);
             changed = true;
         }
@@ -345,6 +397,17 @@ public partial class ChatViewModel
         bool StillCurrent() => generation == _workspaceHistoryGeneration
             && ReferenceEquals(CurrentChat, chat) && chat.CopilotSessionId == sessionId
             && ReferenceEquals(_sessionCache.GetValueOrDefault(chat.Id), session);
+    }
+
+    private static void CopyRecoverySummary(ChatMessage card, ChatMessage summary)
+    {
+        if (ReferenceEquals(card, summary))
+            return;
+        summary.ToolStatus = card.ToolStatus;
+        summary.ToolDurationMs = card.ToolDurationMs;
+        summary.ToolOutput = card.ToolOutput;
+        if (SubagentPayload.Parse(card.Content, withDetail: false).Run is { } run)
+            summary.Content = run.InPayload(summary.Content);
     }
 
     private static async Task<IList<TaskInfo>?> TryReadSubagentTasksAsync(CopilotSession session)
@@ -362,10 +425,14 @@ public partial class ChatViewModel
         }
     }
 
-    private static TaskInfoAgent? FindAgentTask(IEnumerable<TaskInfo>? tasks, ChatMessage card, SubagentRecovery.Run? run = null)
-        => tasks?.OfType<TaskInfoAgent>().FirstOrDefault(task =>
-            card.SubagentRun?.AgentId == task.Id || run?.AgentId == task.Id
-            || (task.ToolCallId is { Length: > 0 } call && call == (card.SubagentRun?.ToolCallId ?? card.ToolCallId)));
+    private static TaskInfoAgent? FindAgentTask(IEnumerable<TaskInfo>? tasks, string callId,
+        SubagentRunReference? reference, SubagentRecovery.Run? run)
+    {
+        var agentId = reference?.AgentId ?? run?.AgentId;
+        var nativeCallId = reference?.ToolCallId ?? callId;
+        return tasks?.OfType<TaskInfoAgent>().FirstOrDefault(task =>
+            agentId is not null ? task.Id == agentId : task.ToolCallId == nativeCallId);
+    }
 
     private static string? GetTaskStatus(TaskInfoAgent? task) => task?.Status.Value switch
     {
@@ -378,7 +445,6 @@ public partial class ChatViewModel
 
     private static void SetSubagentStatus(ChatMessage message, string status, DateTimeOffset? endedAt = null, string? error = null)
     {
-        message.IsSubagentStatusUnverified = false;
         message.ToolStatus = status;
         if (endedAt is { } end)
             message.MarkToolFinished(end);
@@ -390,6 +456,9 @@ public partial class ChatViewModel
     {
         if (!ReferenceEquals(CurrentChat, chat) || message.ToolCallId is not { } callId)
             return;
+        if (message.ToolStatus is not ("InProgress" or "Idle") || IsResumedSubagent(message))
+            _unverifiedSubagents.Remove(message.Id);
+        var unverified = _unverifiedSubagents.Contains(message.Id);
         var vm = Messages.LastOrDefault(vm => ReferenceEquals(vm.Message, message));
         vm?.NotifyToolStatusChanged();
         var run = _transcriptBuilder.FindSubagentRun(callId)
@@ -397,8 +466,9 @@ public partial class ChatViewModel
         if (run is null)
             return;
 
-        run.UpdateRecoveryState(message);
-        run.Status = message.IsSubagentStatusUnverified ? StrataAiToolCallStatus.Stopped : message.ToolStatus switch
+        var payload = SubagentPayload.Parse(message.Content, withDetail: ReferenceEquals(SelectedSubagentRun, run));
+        run.UpdateRecoveryState(message.ToolStatus, payload.Run, unverified, chat.ForkedFromChatId is not null);
+        run.Status = unverified ? StrataAiToolCallStatus.Stopped : message.ToolStatus switch
         {
             "InProgress" => StrataAiToolCallStatus.InProgress,
             "Completed" => StrataAiToolCallStatus.Completed,
@@ -409,7 +479,7 @@ public partial class ChatViewModel
         run.DurationMs = message.ToolDurationMs ?? 0;
         run.ErrorText = message.ToolStatus == "Failed" ? message.ToolOutput : null;
         if (ReferenceEquals(SelectedSubagentRun, run))
-            run.ApplyDetail(SubagentPayload.Parse(message.Content));
+            run.ApplyDetail(payload);
         RefreshSubagentRunState();
     }
 }
