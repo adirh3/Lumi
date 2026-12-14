@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
 
@@ -8,7 +9,11 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
-    public bool ShowsCopilotCreditUsage => CopilotChatUsage.IsVisibleFor(CurrentChat);
+    public bool ShowsCopilotCreditUsage => CurrentChat is { } chat
+        && CopilotChatUsage.IsVisibleFor(
+            chat,
+            !_dataStore.Data.Settings.UseBYOKOnly
+            && !ByokConfigHelper.IsByokModel(ResolveSelectedModelForChat(chat)));
 
     public string? CopilotCreditsDisplay => CurrentChat?.CopilotCreditUsage?.ReportedNanoAiu is { } amount
         ? amount is > 0 and < 1_000_000
@@ -42,7 +47,10 @@ public partial class ChatViewModel
 
     internal void MarkChatCopilotUsagePending(Chat chat, string sessionId, ChatRuntimeState runtime)
     {
-        if (chat.SessionProviderSignature is not null || chat.CopilotSessionId != sessionId)
+        var activeModel = runtime.ActiveModelId ?? ResolveSelectedModelForChat(chat);
+        if (_dataStore.Data.Settings.UseBYOKOnly
+            || ByokConfigHelper.IsByokModel(activeModel)
+            || chat.CopilotSessionId != sessionId)
             return;
 
         // Older reads may finish after another model call or compaction starts.
@@ -69,13 +77,16 @@ public partial class ChatViewModel
             QueueSaveChatIndex(chat);
     }
 
-    private async Task RefreshChatCopilotUsageAsync(
+    internal async Task RefreshChatCopilotUsageAsync(
         Chat chat, CopilotSession session, CancellationToken cancellationToken = default, bool beforeForkWork = false)
     {
-        if (chat.SessionProviderSignature is not null || chat.CopilotSessionId != session.SessionId)
+        if (chat.CopilotSessionId != session.SessionId)
             return;
 
         var runtime = GetOrCreateRuntimeState(chat.Id);
+        if (runtime.SessionDisableGitHubCapi && chat.CopilotCreditUsage is null)
+            return;
+
         var readVersion = ++runtime.CopilotUsageReadVersion;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
@@ -101,10 +112,14 @@ public partial class ChatViewModel
 
     internal void ApplyChatCopilotUsageSnapshot(Chat chat, string sessionId, UsageGetMetricsResult result, bool beforeForkWork = false)
     {
-        // A BYOK switch can detach the old Copilot session while its final read is in flight.
-        // Accept it only while that same session still owns the stored subtotal.
+        // A replaced session's final read can arrive late. Accept it only while that session
+        // still owns the stored subtotal.
         if ((chat.CopilotSessionId != sessionId && chat.CopilotCreditUsage?.SessionId != sessionId)
             || !_dataStore.Data.Chats.Contains(chat))
+            return;
+
+        if (chat.CopilotCreditUsage is null
+            && result.ProviderModelMetrics?.Any(model => model.Provider?.Kind == ModelProviderKind.Copilot) != true)
             return;
 
         SetChatCopilotUsage(chat, UsageForSession(chat, sessionId).Apply(result, beforeForkWork));

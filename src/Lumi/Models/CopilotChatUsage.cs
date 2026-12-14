@@ -19,9 +19,9 @@ public sealed record CopilotChatUsage(
     [JsonIgnore]
     public bool IsPartial => EarlierPartial || SessionPartial;
 
-    internal static bool IsVisibleFor(Chat? chat) => chat is not null
+    internal static bool IsVisibleFor(Chat? chat, bool isCopilotEligible) => chat is not null
         && (chat.CopilotCreditUsage is not null
-            || chat is { CopilotSessionId: not null, SessionProviderSignature: null });
+            || (chat.CopilotSessionId is not null && isCopilotEligible));
 
     internal static CopilotChatUsage BeginSession(CopilotChatUsage? previous, string sessionId, bool missingEarlierUsage = false)
         => new(sessionId, EarlierNanoAiu: previous?.ReportedNanoAiu,

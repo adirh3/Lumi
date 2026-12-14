@@ -1307,16 +1307,6 @@ public class Chat : INotifyPropertyChanged
     /// <summary>Last model used in this chat. Restored as the selected model when the chat is reopened.</summary>
     public string? LastModelUsed { get; set; }
 
-    /// <summary>
-    /// Provider routing signature (<see cref="Lumi.Services.ByokConfigHelper.BuildProviderSignature"/>
-    /// of the BYOK endpoint this chat's Copilot session was created/resumed with. Null means the
-    /// session was created on GitHub's default backend (non-BYOK). Persists across restarts so
-    /// <c>EnsureSessionAsync</c> can detect when a chat's existing server-side session belongs to
-    /// a different endpoint than the user's current BYOK selection and force a fresh session create
-    /// instead of resuming the old one (which would silently keep routing to the wrong backend).
-    /// </summary>
-    public string? SessionProviderSignature { get; set; }
-
     /// <summary>Last reasoning effort used in this chat. Restored alongside the selected model when reopened.</summary>
     public string? LastReasoningEffortUsed { get; set; }
 

@@ -940,21 +940,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     /// <summary>The CopilotSession for the currently displayed chat. Events for this session update the UI.</summary>
     private CopilotSession? _activeSession;
-    /// <summary>
-    /// Routing signature of the <see cref="Microsoft.Copilot.ProviderConfig"/> that <see cref="_activeSession"/>
-    /// was created with (see <see cref="ByokConfigHelper.BuildProviderSignature"/>). Compared against the
-    /// newly selected model's resolved signature in <see cref="SwitchModelMidSessionAsync"/> so a mid-session
-    /// model change to a DIFFERENT endpoint (e.g. switching from OpenAI to Anthropic BYOK, or from a BYOK
-    /// endpoint to a non-BYOK Copilot model) forces a session recreation instead of asking the SDK to
-    /// keep using the old provider.
-    /// </summary>
-    private string? _activeSessionProviderSignature;
-    /// <summary>
-    /// Per-chat provider signature for every cached session in <see cref="_sessionCache"/>. Used to
-    /// detect provider mismatches when a chat is reopened or reused (the cached session was created
-    /// against one endpoint, but the user's selected model now points at a different one).
-    /// </summary>
-    private readonly Dictionary<Guid, string?> _sessionProviderSignatures = new();
+    /// <summary>Monotonically incremented when BYOK accounts or <c>UseBYOKOnly</c> change in Settings.</summary>
+    private long _providerSettingsVersion;
     /// <summary>Maps chat ID → locally attached CopilotSession objects for active or running chats.</summary>
     private readonly Dictionary<Guid, CopilotSession> _sessionCache = new();
     /// <summary>
@@ -1285,7 +1272,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         string? modelId,
         string? reasoningEffort,
         object? sessionContextTier,
-        bool updateDisplayed)
+        bool updateDisplayed,
+        string? reportedProviderId = null)
     {
         var effectiveModel = string.IsNullOrWhiteSpace(modelId)
             ? ResolveSelectedModelForChat(chat)
@@ -1300,16 +1288,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             persistedModel = chat.LastModelUsed;
         }
         else if (ByokConfigHelper.IsByokModel(chat.LastModelUsed)
-            && ByokConfigHelper.MatchesWireModelId(
-                _dataStore.Data.Settings,
-                chat.LastModelUsed,
-                effectiveModel))
+            && (string.Equals(chat.LastModelUsed, effectiveModel, StringComparison.Ordinal)
+                || ResolveModelRouteForChat(chat.LastModelUsed).MatchesRuntimeModel(effectiveModel, reportedProviderId)))
         {
             persistedModel = chat.LastModelUsed;
         }
         else
         {
-            var route = ResolveModelRouteForChat(effectiveModel, chat, allowLegacyByWireId: true);
+            var route = ResolveModelRouteForChat(effectiveModel);
             if (route.IsByok)
                 persistedModel = route.SelectionToken;
         }
@@ -2317,30 +2303,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// a session is already cached (which would otherwise skip <see cref="EnsureSessionAsync"/>
     /// and its model-resolution guard).
     /// </summary>
-    private SessionModelRoute ResolveModelRouteForChat(
-        string? model,
-        Chat? chat = null,
-        bool allowLegacyByWireId = false)
-    {
-        chat ??= CurrentChat;
-        allowLegacyByWireId = allowLegacyByWireId
-            && chat is not null
-            && !_pendingSessionInvalidations.Contains(chat.Id);
-        return ByokConfigHelper.ResolveSessionModelRoute(
-            _dataStore.Data.Settings,
-            model,
-            chat?.CopilotSessionId,
-            chat?.SessionProviderSignature,
-            _secureKeyStore,
-            allowLegacyByWireId);
-    }
+    private SessionModelRoute ResolveModelRouteForChat(string? model)
+        => ByokConfigHelper.ResolveSessionModelRoute(_dataStore.Data.Settings, model);
 
-    private bool IsModelBlockedByByokOnlyFlag(string? model, Chat? chat = null)
+    private bool IsModelBlockedByByokOnlyFlag(string? model)
     {
         if (!_dataStore.Data.Settings.UseBYOKOnly)
             return false;
 
-        var route = ResolveModelRouteForChat(model, chat, allowLegacyByWireId: true);
+        var route = ResolveModelRouteForChat(model);
         return !route.IsByok || route.IsInvalidByok;
     }
 
@@ -2407,7 +2378,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private bool BlockSendForByokOnly(Chat? chat, string? model, string prompt, bool consumeComposerPrompt)
     {
-        if (!IsModelBlockedByByokOnlyFlag(model, chat))
+        if (!IsModelBlockedByByokOnlyFlag(model))
             return false;
 
         RefuseSend(chat, Loc.Byok_Error_ByokOnly, prompt, consumeComposerPrompt);
@@ -2490,7 +2461,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
         using var mcpPlan = BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
         using var pendingMcpProxyPlan = TrackPendingMcpProxyPlan(chat.Id, mcpPlan);
-        _sessionMcpPlans[chat.Id] = mcpPlan;
         ResetMcpIssues(chat.Id);
         var transports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var server in capabilities.McpServers)
@@ -2583,25 +2553,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             }
         };
 
-        // When MCP servers are configured, apply a timeout so a broken server
-        // doesn't block the UI indefinitely.
-        using var sessionCts = mcpPlan.Servers is { Count: > 0 }
-            ? CancellationTokenSource.CreateLinkedTokenSource(ct)
-            : null;
-        sessionCts?.CancelAfter(ResolveMcpSessionSetupTimeout(mcpPlan.UsesProxy));
-        var sessionCt = sessionCts?.Token ?? ct;
-
         // Resolve the BYOK provider for the selected model (if any). When the user has a BYOK
         // token selected, use its endpoint and model registration. A stale token must not
         // silently route through Copilot.
-        var modelRoute = ResolveModelRouteForChat(selectedModel, chat, allowLegacyByWireId: true);
+        var modelRoute = ResolveModelRouteForChat(selectedModel);
         if (modelRoute.IsInvalidByok)
         {
             SetSessionSetupStatus(chat, Loc.Byok_Error_StaleModel);
             return false;
         }
 
-        var byokProvider = modelRoute.Provider;
         selectedModel = modelRoute.WireModelId;
         if (modelRoute.IsByok
             && !string.Equals(chat.LastModelUsed, modelRoute.SelectionToken, StringComparison.Ordinal))
@@ -2610,7 +2571,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _dataStore.MarkChatChanged(chat);
         }
 
-        if (_dataStore.Data.Settings.UseBYOKOnly && !modelRoute.IsByok)
+        var disableGitHubCapi = _dataStore.Data.Settings.UseBYOKOnly;
+        if (disableGitHubCapi && !modelRoute.IsByok)
         {
             // Non-BYOK model (no BYOK endpoint URL resolved) while the BYOK Only block is on. Refuse up
             // front with a clear error instead of letting the request reach GitHub's endpoints
@@ -2620,30 +2582,46 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        var byokEndpointId = modelRoute.ByokModel?.EndpointId;
-        var byokEndpointModels = ByokConfigHelper.GetSessionEndpointModels(_dataStore.Data.Settings, byokEndpointId);
-        foreach (var agent in customAgents)
-            if (ByokConfigHelper.ResolveSubagentModel(byokEndpointModels, agent.Model) is { } registered)
-                agent.Model = registered;
-        var hooks = BuildSessionHooks(byokEndpointModels);
-
-        // Provider-routing guard: if this chat has an existing Copilot session but the session
-        // was created on a DIFFERENT provider than what the user has selected now (e.g. the chat
-        // started on GitHub's default backend with claude-haiku-4.5, then the user switched to a
-        // BYOK GLM endpoint), resuming the old session would silently keep routing requests to
-        // the original backend — the BYOK provider config passed to ResumeSessionOptions does NOT
-        // re-route an already-established server-side session. Only a new send may drop the old
-        // session ID and create one against the selected endpoint. This check is critical after an
-        // app restart, when in-memory signature caches (_sessionProviderSignatures) are empty and
-        // only the persisted SessionProviderSignature on the Chat survives.
-        var currentByokSignature = ByokConfigHelper.BuildProviderSignature(byokProvider, modelRoute.ByokModel);
-        if (chat.CopilotSessionId is not null
-            && !string.Equals(chat.SessionProviderSignature, currentByokSignature, StringComparison.Ordinal))
+        var providerSettingsVersion = _providerSettingsVersion;
+        var sessionProviderCatalog = await ByokConfigHelper.BuildSessionCatalogAsync(
+            _dataStore.Data.Settings,
+            _secureKeyStore,
+            modelRoute.SelectionToken,
+            contextTier,
+            ct);
+        if (modelRoute.IsByok
+            && !sessionProviderCatalog.ContainsModel(modelRoute.ProviderName, modelRoute.ByokModel!.Id))
         {
-            if (!allowCreateFallback)
-                return false;
-            DetachPersistedSession(chat);
+            SetSessionSetupStatus(chat, Loc.Byok_Error_StaleModel);
+            return false;
         }
+
+        // Give MCP setup its own budget, independent of account credential reads.
+        using var sessionCts = mcpPlan.Servers is { Count: > 0 }
+            ? CancellationTokenSource.CreateLinkedTokenSource(ct)
+            : null;
+        sessionCts?.CancelAfter(ResolveMcpSessionSetupTimeout(mcpPlan.UsesProxy));
+        var sessionCt = sessionCts?.Token ?? ct;
+
+        var allowBareSubagentAliases = disableGitHubCapi || _copilotService.IsExternalOnly;
+        IReadOnlySet<string>? copilotModelNames = null;
+        if (!allowBareSubagentAliases && sessionProviderCatalog.RegisteredModels.Count > 0)
+        {
+            try
+            {
+                var copilotModels = await _copilotService.GetModelsAsync(sessionCt);
+                copilotModelNames = CollectCopilotSubagentModelNames(copilotModels);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Trace.TraceWarning("[Chat] Copilot model catalog unavailable for subagent aliases: {0}", ex.Message);
+            }
+        }
+        foreach (var agent in customAgents)
+            if (ByokConfigHelper.ResolveSubagentModel(
+                    sessionProviderCatalog.RegisteredModels, agent.Model, allowBareSubagentAliases, copilotModelNames) is { } registered)
+                agent.Model = registered;
+        var hooks = BuildSessionHooks(sessionProviderCatalog.RegisteredModels, allowBareSubagentAliases, copilotModelNames);
 
         var initialSetupStatus = ResolveInitialSessionSetupStatus(
             hasPersistedSession: chat.CopilotSessionId is not null,
@@ -2652,9 +2630,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             SetSessionSetupStatus(chat, initialSetupStatus);
 
         // Local helpers: capture the shared session-config arguments (system prompt, model,
-        // tooling, MCP, reasoning/context settings, and the resolved BYOK provider) so the three
+        // tooling, MCP, reasoning/context settings, and the full BYOK provider catalog) so the
         // create/resume call sites below don't repeat the long argument list — they stay in sync
-        // automatically on future signature changes, and the BYOK provider wiring lives in one place.
+        // automatically on future signature changes.
         //
         // Discovery is enabled only from a resolved snapshot. Config discovery starts every server
         // not named in DisabledMcpServers, and that list is derived from the snapshot — so building
@@ -2669,14 +2647,19 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // The runtime keeps no sandbox across a resume, so every create and resume sends it.
         var sandbox = await PrepareSessionSandboxAsync(chat, project, workDir, SandboxReadOnlyRoots(capabilities, project), ct);
 
+        // Copilot and BYOK models use the same config shape: sessionModel carries either the
+        // provider-qualified BYOK ID (lumi-byok-{endpoint}/{id}) or the Copilot selection token.
+        var sessionModel = modelRoute.IsByok ? modelRoute.SessionModelId : modelRoute.SelectionToken;
+
         CreateSessionOptions buildSessionConfig()
         {
             var config = SessionConfigBuilder.Build(
-                systemPrompt, byokProvider is null ? modelRoute.SelectionToken : selectedModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
+                systemPrompt, sessionModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
                 effort, userInputHandler, permissionHandler, hooks, agentName, contextTier,
-                provider: byokProvider, enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
-                modelCapabilities: byokModelCapabilities, pluginDirectories: capabilities.SessionPluginRoots,
-                providerModelId: modelRoute.ByokModel?.Id, byokEndpointModels: byokEndpointModels);
+                enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
+                pluginDirectories: capabilities.SessionPluginRoots,
+                byokCatalog: sessionProviderCatalog,
+                disableGitHubCapi: disableGitHubCapi);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;
@@ -2689,11 +2672,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             // The Ask layer is startup-only: a resume must supply it again or it is dropped.
             var config = SessionConfigBuilder.BuildForResume(
-                systemPrompt, byokProvider is null ? modelRoute.SelectionToken : selectedModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
+                systemPrompt, sessionModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
                 effort, userInputHandler, permissionHandler, hooks, agentName, contextTier,
-                provider: byokProvider, enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
-                modelCapabilities: byokModelCapabilities, pluginDirectories: capabilities.SessionPluginRoots,
-                providerModelId: modelRoute.ByokModel?.Id, byokEndpointModels: byokEndpointModels);
+                enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
+                pluginDirectories: capabilities.SessionPluginRoots,
+                byokCatalog: sessionProviderCatalog,
+                disableGitHubCapi: disableGitHubCapi);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;
@@ -2712,10 +2696,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 return false;
 
             var runtime = GetOrCreateRuntimeState(chat.Id);
-            runtime.ByokSessionCatalog = byokEndpointId is null ? null : (byokEndpointId, byokEndpointModels);
+            runtime.ProviderSettingsVersion = providerSettingsVersion;
+            runtime.SessionDisableGitHubCapi = disableGitHubCapi;
+            runtime.RegisteredByokModelIds = sessionProviderCatalog.RegisteredModels
+                .Select(static model => model.Id)
+                .ToHashSet(StringComparer.Ordinal);
             // Settings may have changed while Copilot was opening the session.
-            if (InvalidateChangedByokSession(chat, runtime))
+            if (runtime.ProviderSettingsVersion != _providerSettingsVersion
+                || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
+            {
+                InvalidateSessionConfiguration(chat);
                 return false;
+            }
 
             // A newly shown connector can now be toggled on the live session.
             if (!preserveMcpSelection)
@@ -2724,7 +2716,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
 
         if (chat.CopilotSessionId is not null)
+        {
+            // Release a cached handle for this exact session before resuming it (for example when
+            // selecting a BYOK model whose endpoint had been skipped when the session opened), so
+            // CopilotClient doesn't reject the resume as already tracked.
+            if (_sessionCache.TryGetValue(chat.Id, out var cached)
+                && string.Equals(cached.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
+            {
+                InvalidateLocalSessionCache(chat);
+                if (_sessionsPendingResume.Remove(chat.Id, out var detached))
+                    TrackSessionRelease(chat.Id, detached);
+            }
             await AwaitPendingSessionReleaseAsync(chat.Id, sessionCt);
+        }
+
+        // Set after any cached-handle detach (which removes the old plan) and before
+        // CreateSessionAsync / ResumeSessionAsync so PrepareSessionPermissionsAsync and
+        // CatchUpSessionSandboxAsync read this session's plan.
+        _sessionMcpPlans[chat.Id] = mcpPlan;
 
         if (chat.CopilotSessionId is null)
         {
@@ -2742,8 +2751,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         beforeAttach: () =>
                         {
                             chat.CopilotSessionId = createdSession.SessionId;
-                            RecordSessionProviderSignature(chat, currentByokSignature);
-                            BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: currentByokSignature is null);
+                            BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: !disableGitHubCapi && !modelRoute.IsByok);
                             _dataStore.MarkChatChanged(chat);
                         }))
                     return false;
@@ -2786,8 +2794,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         session,
                         afterSubscribe: () =>
                         {
-                            RecordSessionProviderSignature(chat, currentByokSignature);
-                            if (currentByokSignature is null && chat.ForkedFromChatId is not null && chat.CopilotCreditUsage is null)
+                            if (!disableGitHubCapi && !modelRoute.IsByok && chat.ForkedFromChatId is not null && chat.CopilotCreditUsage is null)
                                 chat.CopilotCreditUsage = new(session.SessionId, EarlierPartial: true, InheritedNanoAiu: null);
                             _dataStore.MarkChatChanged(chat);
                         }))
@@ -2860,7 +2867,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         // Only a confirmed missing session can be replaced. A transient resume failure must preserve
         // the original ID and native history so a later Retry can resume it.
         if (!allowCreateFallback)
+        {
+            Trace.TraceWarning("[Chat] Could not resume chat {0}: {1}", chat.Id, lastError?.Message);
             return false;
+        }
         if (lastError is null)
             return false;
         if (!ShouldCreateSessionFallbackAfterResumeFailure(lastError))
@@ -2884,14 +2894,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     beforeAttach: () =>
                     {
                         chat.CopilotSessionId = createdSession.SessionId;
-                        BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: currentByokSignature is null, replacedExistingSession: true);
+                        BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: !disableGitHubCapi && !modelRoute.IsByok, replacedExistingSession: true);
                     }))
                 return false;
             await RestorePendingPermissionsAsync(createdSession, chat, sessionCt);
             if (mcpPlan.Servers is { Count: > 0 })
                 await BeginMcpServerStatusCheckAsync(
                     createdSession, chat.Id, mcpPlan.Servers, mcpPlan.UsesProxy, holdForConnectorSignIn, ct);
-            RecordSessionProviderSignature(chat, currentByokSignature);
             _dataStore.MarkChatChanged(chat);
             await SaveChatAsync(chat, saveIndex: true);
             if (!await CatchUpSessionSandboxAsync(chat))
@@ -3017,38 +3026,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // Reuse the cached session only while the current CLI connection can still talk to it.
             // Inactive chats are evicted separately, and AutoRestart can still leave stale session handles.
             _activeSession = await TryGetReusableCachedSessionAsync(chat, loadToken);
-            _activeSessionProviderSignature = _activeSession is null
-                ? null
-                : _sessionProviderSignatures.GetValueOrDefault(chat.Id);
-
-            // If the cached session was created against a different BYOK endpoint than what the
-            // user has selected for this chat now (e.g. the chat was previously sent through the
-            // z.ai Anthropic endpoint and the user has since switched its model to a Kimi-K2.6
-            // OpenAI-completions endpoint), invalidate it. The next SendMessage will recreate the
-            // session with the new provider config — resuming a session bound to the old endpoint
-            // would route the new model's id to the wrong URL.
-            //
-            // After an app restart, _activeSession is null and _sessionProviderSignatures is empty,
-            // so we fall back to the persisted chat.SessionProviderSignature to detect the mismatch
-            // (e.g. a chat that ran on GitHub's backend with claude-haiku-4.5, then the user
-            // selected a BYOK model). EnsureSessionAsync has a second authoritative check for the
-            // same condition, but clearing here avoids a wasteful resume attempt.
-            {
-                var currentSignature = _activeSession is not null
-                    ? _sessionProviderSignatures.GetValueOrDefault(chat.Id)
-                    : chat.SessionProviderSignature;
-                var expectedRoute = ResolveModelRouteForChat(
-                    ResolveSelectedModelForChat(chat),
-                    chat,
-                    allowLegacyByWireId: true);
-                var expectedSignature = ByokConfigHelper.BuildProviderSignature(
-                    expectedRoute.Provider, expectedRoute.ByokModel);
-                if (!string.Equals(currentSignature, expectedSignature, StringComparison.Ordinal))
-                {
-                    InvalidateLocalSessionCache(chat);
-                    ClearActiveSessionState();
-                }
-            }
 
             // Clear pending state from any previous chat
             _pendingSkillInjections.Clear();
@@ -3431,19 +3408,71 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     internal void OnByokConfigurationChanged()
     {
+        _providerSettingsVersion++;
         foreach (var chatId in _sessionCache.Keys.ToArray())
             if (_runtimeStates.TryGetValue(chatId, out var runtime) && runtime.Chat is { } chat)
-                InvalidateChangedByokSession(chat, runtime);
+                InvalidateSessionConfiguration(chat);
     }
 
-    private bool InvalidateChangedByokSession(Chat chat, ChatRuntimeState runtime)
+    internal void OnUseByokOnlyChanged()
     {
-        if (runtime.ByokSessionCatalog is not { } catalog
-            || !ByokConfigHelper.SessionEndpointModelsChanged(_dataStore.Data.Settings, catalog.EndpointId, catalog.Models))
-            return false;
+        OnByokConfigurationChanged();
+        if (_dataStore.Data.Settings.UseBYOKOnly)
+        {
+            // Idle handles were released above. Don't let the sessions still doing work
+            // start another Copilot call while waiting for their same-ID refresh, and drop
+            // any queued Copilot model switch that is now blocked.
+            foreach (var (chatId, session) in _sessionCache.ToArray())
+            {
+                if (_runtimeStates.TryGetValue(chatId, out var runtime)
+                    && runtime.Chat is { } chat)
+                {
+                    if (runtime.PendingModelSwitch is { } pending
+                        && !ByokConfigHelper.IsByokModel(pending.SelectionToken))
+                    {
+                        runtime.PendingModelSwitch = null;
+                        if (pending.QueueIds.Count > 0)
+                            _ = SessionModelSwitch.RemoveQueuedAsync(session, pending.QueueIds);
+                        NotifyModelSwitchChanged(chatId);
+                    }
+                    if (!runtime.SessionDisableGitHubCapi)
+                        _ = DisableCopilotInferenceAsync(chat, session);
+                }
+            }
+        }
+        RefreshComposerRunOptions();
+        if (IsModelBlockedByByokOnlyFlag(SelectedModel))
+            StatusText = Loc.Byok_Error_ByokOnly;
+        else if (string.Equals(StatusText, Loc.Byok_Error_ByokOnly, StringComparison.Ordinal))
+            StatusText = string.Empty;
+        NotifyCopilotCreditUsageChanged();
+    }
 
-        InvalidateSessionConfiguration(chat);
-        return true;
+    private async Task DisableCopilotInferenceAsync(Chat chat, CopilotSession session)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+#pragma warning disable GHCP001
+            var result = await session.Rpc.Options.UpdateAsync(
+                github: new Microsoft.Copilot.Rpc.SessionUpdateGitHubOptions { Capi = new() { Enabled = false } },
+                cancellationToken: timeout.Token).WaitAsync(timeout.Token);
+#pragma warning restore GHCP001
+            if (result.Success)
+                return;
+            Trace.TraceWarning("[Chat] The runtime rejected disabling Copilot inference for {0}.", chat.Id);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning("[Chat] Could not disable Copilot inference for {0}: {1}", chat.Id, ex.Message);
+        }
+
+        if (_dataStore.Data.Settings.UseBYOKOnly
+            && _sessionCache.GetValueOrDefault(chat.Id) == session
+            && IsChatRuntimeActive(chat.Id))
+        {
+            await StopGenerationInternal(chat, resolvePendingSteersAsFailed: true);
+        }
     }
 
     private void InvalidateSessionConfiguration()
@@ -3518,7 +3547,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         ReleaseSessionResources(chatId, cancelActiveRequest: true);
         RemoveSuggestionTracking(chatId);
         CurrentChat.CopilotSessionId = null;
-        CurrentChat.SessionProviderSignature = null;
         ResetContextForSessionInvalidation(CurrentChat);
         _dataStore.MarkChatChanged(CurrentChat);
         _activeSession = null;
@@ -3551,7 +3579,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 ReleaseSessionResources(chat.Id, cancelActiveRequest: true);
                 RemoveSuggestionTracking(chat.Id);
                 chat.CopilotSessionId = null;
-                chat.SessionProviderSignature = null;
                 ResetContextForSessionInvalidation(chat);
                 _dataStore.MarkChatChanged(chat);
             }
@@ -3570,12 +3597,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         => _pendingSessionInvalidations.Contains(chatId)
            || _pendingSessionReconfigurations.Contains(chatId);
 
-    private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedProviderSignature)
+    private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedModel = null)
         => HasWorkSendsWaitFor(chat.Id)
            && (_pendingSessionInvalidations.Contains(chat.Id)
                || (_pendingSessionReconfigurations.Contains(chat.Id) && IsAssistantBusy(chat.Id))
-               || (chat.CopilotSessionId is not null
-                   && !string.Equals(chat.SessionProviderSignature, requestedProviderSignature, StringComparison.Ordinal)));
+               || (_runtimeStates.TryGetValue(chat.Id, out var runtime)
+                   && HasRunningTurnProviderMismatch(chat, runtime, requestedModel))
+               || (_sessionCache.TryGetValue(chat.Id, out var session)
+                   && _copilotService.WouldChangeGitHubAccount(session, requestedModel ?? ResolveSelectedModelForChat(chat))));
 
     private void ReconfigureSession(Chat chat)
     {
@@ -3764,7 +3793,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var bgModel = string.IsNullOrWhiteSpace(targetChat.LastModelUsed)
             ? ResolveSelectedModelForChat(targetChat)
             : targetChat.LastModelUsed;
-        if (IsModelBlockedByByokOnlyFlag(bgModel, targetChat))
+        if (IsModelBlockedByByokOnlyFlag(bgModel))
         {
             throw new ByokOnlyRequestBlockedException(
                 Loc.Jobs_ByokOnlyBlocked);
@@ -3950,10 +3979,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var requestedModel = hasModelOverride
             ? modelOverride!.Trim()
             : ResolveSelectedModelForChat(targetChat);
-        var modelRoute = ResolveModelRouteForChat(
-            requestedModel,
-            targetChat,
-            allowLegacyByWireId: !hasModelOverride);
+        var modelRoute = ResolveModelRouteForChat(requestedModel);
         if (modelRoute.IsInvalidByok)
             throw new InvalidOperationException(Loc.Byok_Error_StaleModel);
         if (_dataStore.Data.Settings.UseBYOKOnly && !modelRoute.IsByok)
@@ -3962,16 +3988,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             && ResearchUnavailableReason(modelRoute.SelectionToken) is { } researchReason)
             throw new InvalidOperationException(researchReason);
 
-        var requestedProviderSignature = ByokConfigHelper.BuildProviderSignature(modelRoute.Provider, modelRoute.ByokModel);
-        var mustDeferSessionRefresh = HasActiveSessionConfigurationConflict(targetChat, requestedProviderSignature);
-        if (!mustDeferSessionRefresh && targetChat.CopilotSessionId is not null
-            && !string.Equals(
-                targetChat.SessionProviderSignature,
-                requestedProviderSignature,
-                StringComparison.Ordinal))
-        {
-            DetachPersistedSession(targetChat);
-        }
+        var mustDeferSessionRefresh = HasActiveSessionConfigurationConflict(targetChat, modelRoute.SelectionToken);
 
         targetChat.LastModelUsed = modelRoute.SelectionToken;
         if (hasEffortOverride)
@@ -4120,7 +4137,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // Configuration may have changed while the receipt was persisted. Keep that accepted
         // message in the existing queue instead of replacing a session that still owns work.
-        if (HasActiveSessionConfigurationConflict(targetChat, requestedProviderSignature))
+        if (HasActiveSessionConfigurationConflict(targetChat, modelRoute.SelectionToken))
         {
             // A queued message joins work already running, so its run can't be told apart from it.
             if (jobRun?.Run is { } queuedRun)
@@ -5839,7 +5856,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         if (CurrentChat is not null && _sessionCache.TryGetValue(CurrentChat.Id, out var displayedSession))
         {
             _activeSession = displayedSession;
-            _activeSessionProviderSignature = _sessionProviderSignatures.GetValueOrDefault(CurrentChat.Id);
         }
         else
         {
@@ -5916,8 +5932,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            && !IsAssistantBusy(chat.Id)
            && (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || !runtime.IsStopping)
            && !HasPendingQuestion(chat.Id)
-           && _sessionCache.TryGetValue(chat.Id, out var session)
-           && IsCachedSessionProviderConsistentWithSelection(chat.Id, session);
+           && _sessionCache.ContainsKey(chat.Id)
+           && IsCachedSessionReadyForUse(chat.Id);
 
     /// <summary>
     /// The per-chat cache, not <see cref="_activeSession"/>, determines whether a session must be
@@ -5938,7 +5954,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 cachedSession.SessionId,
                 chat.CopilotSessionId,
                 StringComparison.Ordinal)
-                || !IsCachedSessionProviderConsistentWithSelection(chat.Id, cachedSession);
+                || !IsCachedSessionReadyForUse(chat.Id);
         }
         catch (ObjectDisposedException)
         {
@@ -6008,11 +6024,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         try
         {
             await _copilotService.ReadSessionPlanAsync(cachedSession, ct);
-            // Refresh the active-session provider signature from the cached entry so the next
-            // mid-session model switch can detect when the cached session's endpoint no longer
-            // matches the user's selected model.
-            if (CurrentChat?.Id == chat.Id)
-                _activeSessionProviderSignature = _sessionProviderSignatures.GetValueOrDefault(chat.Id);
             GetOrCreateRuntimeState(chat.Id).LastSessionActivityUtc = DateTimeOffset.UtcNow;
             return cachedSession;
         }
@@ -6102,8 +6113,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return;
         }
 
-        _sessionProviderSignatures.Remove(chat.Id);
-
         _sessionMcpPlans.Remove(chat.Id);
         DisposeSessionSubscription(chat.Id);
 
@@ -6135,33 +6144,19 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         _sessionsPendingResume[chat.Id] = invalidatedSession;
     }
 
-    /// <summary>
-    /// Clears the in-memory active session and its provider routing signature. The two are
-    /// always cleared together because the signature describes the active session's provider.
-    /// </summary>
+    /// <summary>Clears the in-memory active session pointer.</summary>
     private void ClearActiveSessionState()
     {
         _activeSession = null;
-        _activeSessionProviderSignature = null;
-    }
-
-    /// <summary>
-    /// Records the provider routing signature for a session on both the persisted
-    /// <see cref="Chat.SessionProviderSignature"/> and the in-memory caches, so a later
-    /// mid-session model change or app restart can detect a different endpoint and force
-    /// a session recreation instead of silently routing requests to the wrong provider.
-    /// </summary>
-    private void RecordSessionProviderSignature(Chat chat, string? signature)
-    {
-        chat.SessionProviderSignature = signature;
-        _activeSessionProviderSignature = signature;
-        _sessionProviderSignatures[chat.Id] = signature;
     }
 
     private void DetachPersistedSession(Chat chat, string? sessionId = null)
     {
         var detachedSessionId = sessionId ?? chat.CopilotSessionId;
-        if (detachedSessionId is not null && chat.SessionProviderSignature is null && chat.CopilotCreditUsage is null)
+        if (detachedSessionId is not null
+            && !_dataStore.Data.Settings.UseBYOKOnly
+            && !ByokConfigHelper.IsByokModel(chat.LastModelUsed)
+            && chat.CopilotCreditUsage is null)
             chat.CopilotCreditUsage = new(detachedSessionId, SessionPartial: true);
         DisposeSessionSubscription(chat.Id);
 
@@ -6192,7 +6187,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 TrackSessionRelease(chat.Id, pendingSession);
             }
         }
-        _sessionProviderSignatures.Remove(chat.Id);
         _sessionMcpPlans.Remove(chat.Id);
         if (!string.IsNullOrWhiteSpace(detachedSessionId)
             && string.Equals(_activeSession?.SessionId, detachedSessionId, StringComparison.Ordinal))
@@ -6201,7 +6195,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
 
         chat.CopilotSessionId = null;
-        chat.SessionProviderSignature = null;
         ResetContextForSessionInvalidation(chat);
         if (CurrentChat?.Id == chat.Id)
             NotifyCopilotCreditUsageChanged();
@@ -7883,7 +7876,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 if (historyRewound)
                 {
                     shouldReplayPrompt = false;
-                    if (editRequiresSessionReconfiguration)
+                    if (editRequiresSessionReconfiguration || !IsCachedSessionReadyForUse(CurrentChat.Id))
                     {
                         ReconfigureSession(CurrentChat);
                         _pendingSkillInjections.Clear();

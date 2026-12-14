@@ -398,9 +398,12 @@ internal static class RemoteProjector
             new RemoteAgentSelectionVersion(AgentSelectionEpoch, Interlocked.Increment(ref _agentSelectionSequence)));
     }
 
-    internal static RemoteCopilotUsage? BuildCopilotUsage(Chat chat)
+    internal static RemoteCopilotUsage? BuildCopilotUsage(DataStore dataStore, Chat chat, string? model = null)
     {
-        if (!CopilotChatUsage.IsVisibleFor(chat))
+        var effectiveModel = string.IsNullOrWhiteSpace(model) ? chat.LastModelUsed : model;
+        var isCopilotEligible = !dataStore.Data.Settings.UseBYOKOnly
+            && !ByokConfigHelper.IsByokModel(effectiveModel);
+        if (!CopilotChatUsage.IsVisibleFor(chat, isCopilotEligible))
             return null;
 
         var usage = chat.CopilotCreditUsage;
@@ -442,7 +445,7 @@ internal static class RemoteProjector
             ModelSwitch = chatVm.GetModelSwitchState(chat),
             ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : 0,
             ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : 0,
-            CopilotUsage = BuildCopilotUsage(chat),
+            CopilotUsage = BuildCopilotUsage(dataStore, chat, model),
             PlanContent = RemoteProtocol.TruncateForMobile(
                 isActive ? chatVm.PlanContent : chat.PlanContent,
                 RemoteProtocol.MobilePlanTextLimit),

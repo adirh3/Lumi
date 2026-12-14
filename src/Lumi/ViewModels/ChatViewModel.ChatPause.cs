@@ -11,15 +11,28 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
-    internal static SessionHooks BuildSessionHooks(IReadOnlyList<ByokModel>? byokEndpointModels = null) => new()
+    internal static IReadOnlySet<string> CollectCopilotSubagentModelNames(IEnumerable<ModelInfo> copilotModels)
+        => copilotModels
+            .SelectMany(static model => new[] { model.Id, CopilotAccountSelection.ModelOf(model.Id), model.Name })
+            .Where(static name => !string.IsNullOrWhiteSpace(name))
+            .Select(static name => name!)
+            .Append("auto")
+            .Append("fusion")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    internal static SessionHooks BuildSessionHooks(
+        IReadOnlyList<ByokModel>? registeredByokModels = null,
+        bool allowBareSubagentAliases = true,
+        IReadOnlySet<string>? copilotModelNames = null) => new()
     {
         OnPreToolUse = async (input, _) =>
         {
             var output = new PreToolUseHookOutput();
-            if (byokEndpointModels is { Count: > 0 } && input.ToolName == "task"
+            if (registeredByokModels is { Count: > 0 } && input.ToolName == "task"
                 && input.ToolArgs is JsonElement { ValueKind: JsonValueKind.Object } args
                 && args.TryGetProperty("model", out var model) && model.ValueKind == JsonValueKind.String
-                && ByokConfigHelper.ResolveSubagentModel(byokEndpointModels, model.GetString()) is { } registered)
+                && ByokConfigHelper.ResolveSubagentModel(
+                    registeredByokModels, model.GetString(), allowBareSubagentAliases, copilotModelNames) is { } registered)
             {
                 var modified = JsonObject.Create(args)!;
                 modified["model"] = registered;
@@ -67,9 +80,11 @@ public partial class ChatViewModel
                     continue;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!IsCachedSessionProviderConsistentWithSelection(chat.Id, session))
+                if (!IsCachedSessionReadyForUse(chat.Id))
                     throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
                 validateBeforeSubmit?.Invoke();
+                if (!string.IsNullOrWhiteSpace(selection.Model))
+                    runtime.ActiveModelId = selection.Model;
                 break;
             }
         }
@@ -260,7 +275,7 @@ public partial class ChatViewModel
                 return null;
             }
 
-            if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+            if (string.IsNullOrWhiteSpace(chat.CopilotSessionId) || _pendingSessionInvalidations.Contains(chat.Id))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
             if (!_copilotService.IsConnected || NeedsSessionSetup(chat))
             {
@@ -271,6 +286,8 @@ public partial class ChatViewModel
             }
             if (!_copilotService.IsConnected)
                 await _copilotService.ConnectAsync(setupToken);
+            if (_pendingSessionReconfigurations.Contains(chat.Id))
+                ReconfigureSession(chat);
             var restored = !NeedsSessionSetup(chat)
                 || await EnsureSessionAsync(chat, setupToken, allowCreateFallback: false);
             setupToken.ThrowIfCancellationRequested();
@@ -325,8 +342,10 @@ public partial class ChatViewModel
                 await PrepareSessionModelForTurnAsync(
                     chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
             }
-            if (!IsCachedSessionProviderConsistentWithSelection(chat.Id, resumedSession))
+            if (!IsCachedSessionReadyForUse(chat.Id))
                 throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
+            if (!string.IsNullOrWhiteSpace(selection.Model))
+                runtime.ActiveModelId = selection.Model;
             if (runtime.IsComposerAutopilot)
             {
                 // An empty batch can resume the agent loop, but it does not start a native Autopilot run.

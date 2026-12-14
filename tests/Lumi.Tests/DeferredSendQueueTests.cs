@@ -70,13 +70,13 @@ public sealed partial class DeferredSendQueueTests
         host.DataStore.Data.Settings.ByokModels.Add(model);
         host.Chat.LastModelUsed = ByokConfigHelper.BuildModelToken(model);
         host.AttachSession(rpc);
-        host.RecordProviderSignature(ByokConfigHelper.BuildProviderSignature(
-            ByokConfigHelper.BuildProviderConfig(endpoint, model), model));
+        host.RecordCatalogState();
 
-        Assert.True(host.IsProviderConsistent(rpc.Session));
+        Assert.True(host.IsSessionReadyForUse());
 
         model.LongContextWindowTokens = 800_000;
-        Assert.False(host.IsProviderConsistent(rpc.Session));
+        host.ViewModel.OnByokConfigurationChanged();
+        Assert.False(host.IsSessionReadyForUse());
     }
 
     [Fact]
@@ -1625,7 +1625,7 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
-    public async Task InterruptedResume_PickingAnotherProviderDoesNotDiscardTheOriginalSession()
+    public async Task InterruptedResume_SwitchingToAnotherProviderResumesTheSameSession()
     {
         using var ui = HeadlessTestSession.Start();
         await ui.Dispatch(async () =>
@@ -1649,14 +1649,9 @@ public sealed partial class DeferredSendQueueTests
             await host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
 
             Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
-            Assert.True(host.ViewModel.ShowContinuationStatus);
-            Assert.NotNull(host.ViewModel.PauseError);
-            Assert.Equal(0, rpc.EmptyBatchCount);
-
-            await host.PickModelAsync(RunningModel);
-            await host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
             Assert.Null(host.ViewModel.PauseError);
             Assert.Equal(1, rpc.EmptyBatchCount);
+            Assert.Equal(ByokConfigHelper.GetSessionModelId(model), rpc.LiveModel);
             Assert.Empty(host.Chat.Messages);
         }, CancellationToken.None);
     }
@@ -1733,6 +1728,122 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(1, rpc.AbortCount);
         Assert.Equal(1, rpc.EmptyBatchCount);
         Assert.Equal(0, rpc.BatchMessageCount);
+    }
+
+    [Fact]
+    public async Task ResumingPausedChatAppliesPendingAccountChangesWithoutReplacingItsSession()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var inference = new ByokSubagentIntegrationTests.LoopbackResponsesServer();
+            var model = AddOwnAccount(host);
+            host.DataStore.Data.Settings.UseBYOKOnly = true;
+            host.DataStore.Data.Settings.ByokEndpoints.Single().BaseUrl = inference.BaseUrl;
+            host.DataStore.Data.Settings.ByokEndpoints.Single().WireApi = "responses";
+            host.Chat.LastModelUsed = model;
+            host.ViewModel.ApplyModelSelection(model, reasoningEffort: null);
+            Assert.True(await host.ViewModel.EnsureSessionAsync(host.Chat, CancellationToken.None));
+            var original = host.CachedSession!;
+            var seed = await original.SendAndWaitAsync(new MessageOptions { Prompt = "Seed the test session." },
+                TimeSpan.FromSeconds(15));
+            Assert.Equal("LOOPBACK_OK", seed?.Data.Content);
+            Dispatcher.UIThread.RunJobs();
+
+            host.Chat.PauseNeedsContinuation = true;
+            host.ViewModel.SetChatPaused(host.Chat, true);
+            host.QueueSessionRefresh(sameSession: true);
+
+            var error = await host.ViewModel.TrySetChatPausedAsync(host.Chat, false);
+            Assert.True(error is null, error);
+            Assert.False(host.Chat.IsPaused);
+            Assert.Equal(original.SessionId, host.CachedSession?.SessionId);
+            Assert.NotSame(original, host.CachedSession);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EnablingOwnAccountsOnlyDisablesCopilotOnTheRunningSession()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = StartWorkingTurn(host);
+        Assert.True(await host.PickModelAsync("gpt-5.4"));
+        Assert.Equal(["gpt-5.4"], rpc.QueuedModelSwitches);
+        host.DataStore.Data.Settings.UseBYOKOnly = true;
+
+        host.ViewModel.OnUseByokOnlyChanged();
+
+        await rpc.CapiDisabled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await rpc.QueueItemRemoved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, rpc.AbortCount);
+        Assert.Same(rpc.Session, host.CachedSession);
+        Assert.Null(host.Runtime.PendingModelSwitch);
+        Assert.Equal(RemoteModelSwitchState.None, host.ViewModel.GetModelSwitchState(host.Chat));
+        Assert.Empty(rpc.QueuedModelSwitches);
+    }
+
+    [Fact]
+    public async Task CachedSessionWithoutSkippedByokModel_RefreshesSameSessionWhenThatModelIsSelected()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var inference = new ByokSubagentIntegrationTests.LoopbackResponsesServer();
+            var modelToken = AddOwnAccount(host);
+            host.DataStore.Data.Settings.UseBYOKOnly = true;
+            var endpoint = host.DataStore.Data.Settings.ByokEndpoints.Single();
+            endpoint.BaseUrl = inference.BaseUrl;
+            endpoint.WireApi = "responses";
+            host.Chat.LastModelUsed = modelToken;
+            host.ViewModel.ApplyModelSelection(modelToken, reasoningEffort: null);
+
+            // Open a real tracked session and persist its state on the runtime.
+            Assert.True(await host.ViewModel.EnsureSessionAsync(host.Chat, CancellationToken.None));
+            var original = host.CachedSession!;
+            var seed = await original.SendAndWaitAsync(
+                new MessageOptions { Prompt = "Seed skipped-model refresh test." }, TimeSpan.FromSeconds(15));
+            Assert.Equal("LOOPBACK_OK", seed?.Data.Content);
+            Dispatcher.UIThread.RunJobs();
+
+            // Simulate the BYOK model having been skipped when the session originally opened.
+            host.Runtime.RegisteredByokModelIds = new HashSet<string>(StringComparer.Ordinal);
+            Assert.False(host.IsSessionReadyForUse());
+
+            // Calling EnsureSessionAsync directly (without a pending reconfiguration flag) must
+            // detach/release the cached handle cleanly, keep the new MCP plan, and resume the same session.
+            Assert.True(await host.ViewModel.EnsureSessionAsync(host.Chat, CancellationToken.None, allowCreateFallback: false));
+            var refreshed = host.CachedSession!;
+            Assert.Equal(original.SessionId, refreshed.SessionId);
+            Assert.NotSame(original, refreshed);
+            Assert.True(host.IsSessionReadyForUse());
+            Assert.Contains(host.DataStore.Data.Settings.ByokModels.Single().Id, host.Runtime.RegisteredByokModelIds!);
+            var mcpPlans = (System.Collections.IDictionary)typeof(ChatViewModel)
+                .GetField("_sessionMcpPlans", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(host.ViewModel)!;
+            Assert.True(mcpPlans.Contains(host.Chat.Id));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MixedByokChatShowsCopilotCreditsOnlyWhenTheRuntimeReportsThem()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        var model = AddOwnAccount(host);
+        host.Chat.LastModelUsed = model;
+        host.ViewModel.ApplyModelSelection(model, reasoningEffort: null);
+
+        await host.ViewModel.RefreshChatCopilotUsageAsync(host.Chat, rpc.Session);
+        Assert.Null(host.Chat.CopilotCreditUsage);
+
+        rpc.ReportedCopilotNanoAiu = 750_000_000;
+        await host.ViewModel.RefreshChatCopilotUsageAsync(host.Chat, rpc.Session);
+        Assert.Equal(750_000_000, host.Chat.CopilotCreditUsage?.ReportedNanoAiu);
     }
 
     [Fact]
@@ -2765,57 +2876,68 @@ public sealed partial class DeferredSendQueueTests
         var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var host = DeferredSendHost.Create();
         using var rpc = new AbortRpc { EventsReply = eventsReply };
-        // The chat's session runs on the person's own account, which the message was sent with...
-        var ownModel = AddOwnAccount(host, out var ownSignature);
+        var ownModel = AddOwnAccount(host);
         var original = new ChatMessage { Role = "user", Content = "Say hello.", Model = ownModel };
         host.Chat.Messages.Add(original);
         host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
         host.AttachSession(rpc);
-        host.RecordProviderSignature(ownSignature);
-        // ...and the chat has moved to a Copilot model since, as it reads after a restart: nothing has
-        // queued a new session for it.
         host.Chat.LastModelUsed = "gpt-6-luna";
 
         host.BeginEdit(original);
 
-        // The edit is sent with the message's own model, which goes back in that session: the bar reads its files.
         Assert.Equal(ownModel, host.ViewModel.SelectedModel);
         Assert.True(await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(10)));
         eventsReply.SetResult(new { events = Array.Empty<object>() });
     }
 
     [Fact]
-    public async Task EditingAfterPickingAModelOfAnotherAccount_OffersNoFiles_SinceSendingStartsANewSession()
+    public async Task EditingAfterPickingAModelOfAnotherAccount_StillOffersFiles_BecauseSessionIsShared()
     {
         var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var host = DeferredSendHost.Create();
         using var rpc = new AbortRpc { EventsReply = eventsReply };
-        var ownModel = AddOwnAccount(host, out var ownSignature);
+        var ownModel = AddOwnAccount(host);
         var original = new ChatMessage { Role = "user", Content = "Say hello.", Model = ownModel };
         host.Chat.Messages.Add(original);
         host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
         host.AttachSession(rpc);
-        host.RecordProviderSignature(ownSignature);
-        // Picking a Copilot model queues a new session for the chat's next send, an edit's included.
+        // Picking a Copilot model no longer invalidates the session.
         host.ViewModel.SelectedModel = "gpt-6-luna";
 
         host.BeginEdit(original);
 
-        // The edit goes back to the message's own model, but sending it starts that new session, which has
-        // nothing to put back: the bar offers no files.
         Assert.True(host.ViewModel.IsEditingMessage);
         Assert.Equal(ownModel, host.ViewModel.SelectedModel);
+        Assert.True(await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(10)));
+        eventsReply.SetResult(new { events = Array.Empty<object>() });
+    }
+
+    [Fact]
+    public async Task EditingWithPendingSessionInvalidation_OffersNoFiles()
+    {
+        var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc { EventsReply = eventsReply };
+        var original = new ChatMessage { Role = "user", Content = "Say hello.", Model = "claude-sonnet-5" };
+        host.Chat.Messages.Add(original);
+        host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
+        host.AttachSession(rpc);
+        host.QueueSessionRefresh(sameSession: false);
+
+        host.BeginEdit(original);
+
+        Assert.True(host.ViewModel.IsEditingMessage);
         Assert.False(await rpc.EventsRequests.WaitAsync(TimeSpan.FromMilliseconds(500)));
         eventsReply.SetResult(new { events = Array.Empty<object>() });
     }
 
     [Fact]
-    public async Task PickingAModelWhileEditing_TheOfferFollowsWhetherTheEditGoesBackInTheChatsSession()
+    public async Task PickingAModelWhileEditing_KeepsOfferAcrossProviders_AndWithdrawsWhenBlockedByByokOnly()
     {
         var eventsReply = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var host = DeferredSendHost.Create();
         using var rpc = new AbortRpc { EventsReply = eventsReply };
-        var ownModel = AddOwnAccount(host, out _);
+        var ownModel = AddOwnAccount(host);
         var original = new ChatMessage { Role = "user", Content = "Say hello.", Model = "claude-sonnet-5" };
         host.Chat.Messages.Add(original);
         host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
@@ -2826,17 +2948,18 @@ public sealed partial class DeferredSendQueueTests
         offer.IsChosen = false;
         host.ViewModel.EditFileRewind = offer;
 
-        // Another model of the same account: the offer stays, with the person's choice in it.
-        host.ViewModel.SelectedModel = "gpt-6-luna";
+        // Switching to another account keeps the offer and the person's choice because the session is shared.
+        host.ViewModel.SelectedModel = ownModel;
         Assert.Same(offer, host.ViewModel.EditFileRewind);
         Assert.False(offer.IsChosen);
 
-        // A model of another account starts a new session, which has nothing to put back.
-        host.ViewModel.SelectedModel = ownModel;
+        // With UseBYOKOnly on, picking a Copilot model can't send in this session, so the offer withdraws.
+        host.DataStore.Data.Settings.UseBYOKOnly = true;
+        host.ViewModel.SelectedModel = "claude-sonnet-5";
         Assert.Null(host.ViewModel.EditFileRewind);
 
-        // Back on the chat's account, the bar reads the files again.
-        host.ViewModel.SelectedModel = "claude-sonnet-5";
+        // Back on an allowed account model, the bar reads the files again.
+        host.ViewModel.SelectedModel = ownModel;
         Assert.True(await rpc.EventsRequests.WaitAsync(TimeSpan.FromSeconds(10)));
         eventsReply.SetResult(new { events = Array.Empty<object>() });
     }
@@ -2872,8 +2995,8 @@ public sealed partial class DeferredSendQueueTests
         });
     }
 
-    /// <summary>Adds one of the person's own accounts with a model: its token, and the signature of a session on it.</summary>
-    private static string AddOwnAccount(DeferredSendHost host, out string? sessionSignature)
+    /// <summary>Adds one of the person's own accounts with a model and returns its picker token.</summary>
+    private static string AddOwnAccount(DeferredSendHost host)
     {
         var endpoint = new ByokEndpoint
         {
@@ -2886,7 +3009,6 @@ public sealed partial class DeferredSendQueueTests
         var model = new ByokModel { Id = "own-model", EndpointId = endpoint.Id, ModelId = "wire-model", DisplayName = "Own model" };
         host.DataStore.Data.Settings.ByokEndpoints.Add(endpoint);
         host.DataStore.Data.Settings.ByokModels.Add(model);
-        sessionSignature = ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint, model), model);
         return ByokConfigHelper.BuildModelToken(model);
     }
 
@@ -5088,7 +5210,7 @@ public sealed partial class DeferredSendQueueTests
                 .Add(Chat.Id);
 
         public bool HasConfigurationConflict()
-            => (bool)Invoke("HasActiveSessionConfigurationConflict", Chat, Chat.SessionProviderSignature)!;
+            => (bool)Invoke("HasActiveSessionConfigurationConflict", Chat, null)!;
 
         public bool ConsumeSessionRefresh()
             => (bool)Invoke("ConsumePendingSessionInvalidation", Chat)!;
@@ -5244,7 +5366,6 @@ public sealed partial class DeferredSendQueueTests
             Chat.CopilotSessionId = rpc.Session.SessionId;
             GetField<Dictionary<Guid, CopilotSession>>("_sessionCache")[Chat.Id] = rpc.Session;
             SetField("_activeSession", rpc.Session);
-            SetField("_activeSessionProviderSignature", ByokConfigHelper.BuildProviderSignature(null));
             if (subscribe)
                 Invoke("SubscribeToSession", rpc.Session, Chat, Environment.CurrentDirectory, null);
         }
@@ -5271,11 +5392,14 @@ public sealed partial class DeferredSendQueueTests
             MarkRuntimeTerminal();
         }
 
-        public void RecordProviderSignature(string? signature)
-            => Invoke("RecordSessionProviderSignature", Chat, signature);
+        public void RecordCatalogState()
+        {
+            Runtime.ProviderSettingsVersion = GetField<long>("_providerSettingsVersion");
+            Runtime.SessionDisableGitHubCapi = DataStore.Data.Settings.UseBYOKOnly;
+        }
 
-        public bool IsProviderConsistent(CopilotSession session)
-            => (bool)Invoke("IsCachedSessionProviderConsistentWithSelection", Chat.Id, session)!;
+        public bool IsSessionReadyForUse()
+            => (bool)Invoke("IsCachedSessionReadyForUse", Chat.Id)!;
 
         public void MarkRuntimeTerminal()
             => typeof(ChatViewModel)
@@ -5412,6 +5536,44 @@ public sealed partial class DeferredSendQueueTests
         /// <summary>Released once for every read of the session's events.</summary>
         public SemaphoreSlim EventsRequests { get; } = new(0);
 
+        public TaskCompletionSource CapiDisabled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public double? ReportedCopilotNanoAiu { get; set; }
+
+        [JsonRpcMethod("session.options.update", UseSingleObjectParameterDeserialization = true)]
+        public object UpdateOptions(Newtonsoft.Json.Linq.JObject request)
+        {
+            if ((bool?)request.SelectToken("github.capi.enabled") == false)
+                CapiDisabled.TrySetResult();
+            if (request.SelectToken("tools.programmaticToolCalling.enabled") is { } enabled)
+                Operations.Add($"programmatic:{(bool)enabled}");
+            return new { success = true };
+        }
+
+        [JsonRpcMethod("session.usage.getMetrics", UseSingleObjectParameterDeserialization = true)]
+        public object GetUsageMetrics(object request) => new
+        {
+            modelMetrics = new { },
+            providerModelMetrics = ReportedCopilotNanoAiu is { } amount
+                ? new[] { new
+                {
+                    modelId = "gpt-5.4",
+                    provider = new { id = "github", label = "GitHub Copilot", kind = "copilot" },
+                    metrics = new
+                    {
+                        totalNanoAiu = amount, aiCreditsStatus = "complete",
+                        requests = new { count = 1, cost = 0 },
+                        usage = new { inputTokens = 10, outputTokens = 1, cacheReadTokens = 0, cacheWriteTokens = 0 }
+                    }
+                } } : null,
+            lastCallInputTokens = 0,
+            lastCallOutputTokens = 0,
+            sessionStartTime = DateTimeOffset.UnixEpoch,
+            totalApiDurationMs = 0,
+            totalPremiumRequestCost = 0,
+            totalUserRequests = 0,
+            codeChanges = new { filesModified = Array.Empty<string>(), filesModifiedCount = 0, linesAdded = 0, linesRemoved = 0 }
+        };
+
         [JsonRpcMethod("session.abort", UseSingleObjectParameterDeserialization = true)]
         public async Task<AbortResult> Abort(object request)
         {
@@ -5523,15 +5685,6 @@ public sealed partial class DeferredSendQueueTests
             if (SendCount == 2)
                 SecondSendReceived.TrySetResult();
             return new SendResult { MessageId = Guid.NewGuid().ToString() };
-        }
-
-        [JsonRpcMethod("session.options.update", UseSingleObjectParameterDeserialization = true)]
-        public object UpdateOptions(Newtonsoft.Json.Linq.JObject request)
-        {
-            var enabled = request.SelectToken("tools.programmaticToolCalling.enabled");
-            Assert.NotNull(enabled);
-            Operations.Add($"programmatic:{(bool)enabled}");
-            return new { success = true };
         }
 
         [JsonRpcMethod("session.mode.set", UseSingleObjectParameterDeserialization = true)]

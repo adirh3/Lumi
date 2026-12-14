@@ -892,7 +892,7 @@ internal sealed class RemoteEventHub : IDisposable
 
         // Unlike full chat status, this must not repeat the unread flag and trigger a transcript refresh.
         BroadcastJson(RemoteProtocol.Events.ChatCopilotUsage,
-            new RemoteChatCopilotUsage(chatId, RemoteProjector.BuildCopilotUsage(chat)),
+            new RemoteChatCopilotUsage(chatId, RemoteProjector.BuildCopilotUsage(_dataStore, chat)),
             RemoteJsonContext.Default.RemoteChatCopilotUsage,
             coalesceKey: $"copilot-usage:{chatId:N}", predicate: client => client.WantsChat(chatId));
     }

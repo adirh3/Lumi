@@ -20,15 +20,26 @@ internal sealed class SessionModelSwitchNotAppliedException(string requested, st
 /// </summary>
 internal static class SessionModelSwitch
 {
-    public static async Task<SessionModelSwitchResult> SwitchAsync(
+    public static Task<SessionModelSwitchResult> SwitchAsync(
         CopilotSession session,
         string modelId,
         SetModelOptions options,
         CancellationToken cancellationToken = default)
+        => SwitchAsync(
+            session,
+            new SessionModelRoute(modelId, modelId, null, null, IsInvalidByok: false),
+            options,
+            cancellationToken);
+
+    public static async Task<SessionModelSwitchResult> SwitchAsync(
+        CopilotSession session,
+        SessionModelRoute route,
+        SetModelOptions options,
+        CancellationToken cancellationToken = default)
     {
-        var result = await RequestSwitchAsync(session, modelId, options, cancellationToken);
+        var result = await RequestSwitchAsync(session, route, options, cancellationToken);
 #pragma warning disable GHCP001
-        if (result.Deferred && IsRunning(await session.Rpc.Model.GetCurrentAsync(cancellationToken), modelId, options))
+        if (result.Deferred && IsRunning(await session.Rpc.Model.GetCurrentAsync(cancellationToken), route, options))
 #pragma warning restore GHCP001
         {
             await RemoveQueuedAsync(session, result.QueueIds);
@@ -40,10 +51,12 @@ internal static class SessionModelSwitch
 
     private static async Task<SessionModelSwitchResult> RequestSwitchAsync(
         CopilotSession session,
-        string modelId,
+        SessionModelRoute route,
         SetModelOptions options,
         CancellationToken cancellationToken)
     {
+        var modelId = route.SessionModelId
+            ?? throw new InvalidOperationException("No session model ID was resolved for this selection.");
 #pragma warning disable GHCP001
         if (options.ResetAutoTier)
         {
@@ -68,11 +81,14 @@ internal static class SessionModelSwitch
         if (result.Deferred == true)
             return new SessionModelSwitchResult(true, result.QueueId is { Length: > 0 } id ? [id] : []);
 
-        // Account-model results can report the provider's wire ID rather than our registration ID.
-        if (!modelId.StartsWith(ByokConfigHelper.SessionProviderName + "/", StringComparison.Ordinal)
-            && !string.Equals(modelId, "auto", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(modelId, result.ModelId, StringComparison.OrdinalIgnoreCase))
-            throw new SessionModelSwitchNotAppliedException(modelId, result.ModelId, result.Status);
+        var actualModel = result.ModelState?.ModelId ?? result.ModelId;
+        var actualProvider = result.ModelState?.ProviderId;
+        // Account-model results can report the provider's wire ID without ModelState in mocks/older replies.
+        if (!string.Equals(modelId, "auto", StringComparison.OrdinalIgnoreCase)
+            && !route.MatchesRuntimeModel(actualModel, actualProvider)
+            && !(route.IsByok && string.IsNullOrWhiteSpace(actualProvider)
+                 && string.Equals(actualModel, route.WireModelId, StringComparison.OrdinalIgnoreCase)))
+            throw new SessionModelSwitchNotAppliedException(modelId, actualModel, result.Status);
 
         return new SessionModelSwitchResult(false, []);
 #pragma warning restore GHCP001
@@ -82,11 +98,11 @@ internal static class SessionModelSwitch
     /// Whether the session already runs the pick: the model, and any effort and tier it names. An Auto pick
     /// always goes through the queue: a newer tier can wait behind the committed one, and a pick replaces it.
     /// </summary>
-    private static bool IsRunning(CurrentModel live, string modelId, SetModelOptions options)
+    private static bool IsRunning(CurrentModel live, SessionModelRoute route, SetModelOptions options)
     {
 #pragma warning disable GHCP001
-        return !string.Equals(modelId, "auto", StringComparison.OrdinalIgnoreCase)
-               && string.Equals(live.ModelId, modelId, StringComparison.OrdinalIgnoreCase)
+        return !string.Equals(route.SessionModelId, "auto", StringComparison.OrdinalIgnoreCase)
+               && route.MatchesRuntimeModel(live.ModelId, live.ProviderId)
                && (options.ReasoningEffort is null
                    || string.Equals(live.ReasoningEffort, options.ReasoningEffort, StringComparison.OrdinalIgnoreCase))
                && (options.ContextTier ?? ContextTier.Default) == (live.ContextTier ?? ContextTier.Default);
