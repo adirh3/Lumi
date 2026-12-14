@@ -32,6 +32,7 @@ public partial class ChatViewModel
 
     private WorkspaceHistoryItems? _workspaceHistory;
     private int _workspaceHistoryGeneration;
+    private CancellationTokenSource? _workspaceHistoryLoad;
     private bool _workspaceHistoryReleased;
 
     /// <summary>The open chat's older rows, or null while there are none (or they are still loading).</summary>
@@ -45,9 +46,20 @@ public partial class ChatViewModel
     private void ResetWorkspaceHistory()
     {
         _workspaceHistoryGeneration++;
+        var load = _workspaceHistoryLoad;
+        _workspaceHistoryLoad = null;
+        load?.Cancel();
         _unverifiedSubagents.Clear();
         _workspaceHistory = null;
         _workspaceHistoryReleased = false;
+    }
+
+    internal void SuspendWorkspaceHistoryLoad()
+    {
+        if (_workspaceHistoryLoad is not { IsCancellationRequested: false } load)
+            return;
+        _workspaceHistoryReleased = true;
+        load.Cancel();
     }
 
     /// <summary>
@@ -66,10 +78,11 @@ public partial class ChatViewModel
         ResetWorkspaceHistory();
         if (!HasTranscriptHistory && !chat.Messages.Any(IsUnsettledSubagent))
             return;
-        _ = LoadWorkspaceHistoryAsync(chat, _workspaceHistoryGeneration);
+        var load = _workspaceHistoryLoad = new CancellationTokenSource();
+        _ = LoadWorkspaceHistoryAsync(chat, _workspaceHistoryGeneration, load);
     }
 
-    private async Task LoadWorkspaceHistoryAsync(Chat chat, int generation)
+    private async Task LoadWorkspaceHistoryAsync(Chat chat, int generation, CancellationTokenSource load)
     {
         try
         {
@@ -78,22 +91,35 @@ public partial class ChatViewModel
             var sessionId = chat.CopilotSessionId;
             var rows = HasTranscriptHistory
                 ? await ReadWorkspaceHistoryRowsAsync(chat, _dataStore.GetTranscriptWindow(chat).TailStartSeq)
+                    .WaitAsync(load.Token)
                 : new WorkspaceHistoryRows();
-            await ReconcileOpenedSubagentsAsync(chat, generation, session, sessionId, tail, rows.AgentMessages);
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            load.Token.ThrowIfCancellationRequested();
+            if (generation != _workspaceHistoryGeneration || !ReferenceEquals(CurrentChat, chat))
+                return;
+            foreach (var summary in rows.AgentMessages)
             {
-                if (generation != _workspaceHistoryGeneration || !ReferenceEquals(CurrentChat, chat))
-                    return;
+                if (_dataStore.FindAttachedHistoryMessage(chat, summary.StorageSeq) is { } attached)
+                    CopyRecoverySummary(attached, summary);
+            }
+            _workspaceHistory = CreateWorkspaceHistoryItems(chat, rows);
+            RebuildWorkspacePanel();
+            RefreshSubagentRunState();
+            RefreshHeaderDetails();
 
-                _workspaceHistory = CreateWorkspaceHistoryItems(chat, rows);
-                RebuildWorkspacePanel();
-                RefreshSubagentRunState();
-                RefreshHeaderDetails();
-            });
+            await ReconcileOpenedSubagentsAsync(chat, generation, session, sessionId, tail, rows.AgentMessages, load.Token);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (load.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
         {
             Trace.TraceWarning("[Workspace] Could not read the chat's older exchanges: {0}", ex);
+        }
+        finally
+        {
+            if (ReferenceEquals(_workspaceHistoryLoad, load))
+                _workspaceHistoryLoad = null;
+            load.Dispose();
         }
     }
 

@@ -1543,6 +1543,30 @@ public partial class TranscriptBuilder
             ? run
             : null;
 
+    internal void RefreshSubagentStatus(SubagentToolCallItem run, ChatMessage message, bool includeDetail = false)
+    {
+        var unverified = IsSubagentStatusUnverified?.Invoke(message) == true;
+        var payload = SubagentPayload.Parse(message.Content, withDetail: includeDetail);
+        run.UpdateRecoveryState(message.ToolStatus, payload.Run, unverified, IsForkedChat?.Invoke() == true);
+        run.Status = unverified ? StrataAiToolCallStatus.Stopped : MapToolStatus(message.ToolStatus);
+        run.StartedAt = message.ToolStartedAt ?? message.Timestamp;
+        run.DurationMs = message.ToolDurationMs ?? 0;
+        run.ErrorText = FailureReason(message);
+        if (includeDetail)
+            run.ApplyDetail(payload);
+        UpdateSubagentState(run);
+    }
+
+    internal static void RefreshSubagentStepStatus(SubagentToolCallItem run, ChatMessage message)
+    {
+        if (message.ToolCallId is { } callId && run.Activities.OfType<ToolCallItem>()
+                .FirstOrDefault(step => step.StableId == $"tool:{callId}") is { } step)
+        {
+            step.Status = MapToolStatus(message.ToolStatus);
+            step.DurationMs = message.ToolDurationMs ?? 0;
+        }
+    }
+
     /// <summary>Directly updates the reasoning text on a subagent card (called from live streaming flush).</summary>
     public void UpdateSubagentReasoningText(string toolCallId, string? text)
     {

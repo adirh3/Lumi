@@ -575,6 +575,35 @@ internal sealed class TranscriptHistory
     public IEnumerable<ChatMessage> HydratedMessages
         => _segments.Where(static segment => segment.Messages is not null).SelectMany(static segment => segment.Messages!);
 
+    internal SubagentToolCallItem? FindBuiltSubagentRun(long seq, string callId)
+    {
+        if (FindSegment(seq)?.Turns is not { } turns)
+            return null;
+        foreach (var turn in turns)
+        {
+            if (FindRun(turn.Items) is { } run)
+                return run;
+        }
+        return null;
+
+        SubagentToolCallItem? FindRun(IEnumerable<TranscriptItem> items)
+        {
+            foreach (var item in items)
+            {
+                var match = item switch
+                {
+                    SubagentToolCallItem run when run.ToolCallId == callId => run,
+                    SubagentGroupItem group => group.Subagents.FirstOrDefault(run => run.ToolCallId == callId),
+                    TurnSummaryItem summary => FindRun(summary.InnerItems),
+                    _ => null
+                };
+                if (match is not null)
+                    return match;
+            }
+            return null;
+        }
+    }
+
     private async Task LoadAsync(TranscriptHistorySegment segment)
     {
         var chat = _chat;
@@ -677,6 +706,29 @@ internal sealed class TranscriptHistory
 
             _builds.Remove(build);
             started = slice.Elapsed.TotalMilliseconds;
+            if (_chat is { } chat && build.Builder.SubagentRuns.Count > 0)
+            {
+                // Recovery can update the canonical row while this exchange builds over several slices.
+                foreach (var messages in new[] { build.Messages, build.LaterSteps })
+                {
+                    for (var i = 0; i < messages.Count; i++)
+                    {
+                        var message = messages[i];
+                        if (build.Builder.FindSubagentRun(message.ToolCallId) is { } run)
+                        {
+                            var current = _dataStore.FindAttachedHistoryMessage(chat, message.StorageSeq) ?? message;
+                            messages[i] = current;
+                            build.Builder.RefreshSubagentStatus(run, current);
+                        }
+                        else if (build.Builder.FindSubagentRun(message.ParentToolCallId) is { } parent
+                            && _dataStore.FindAttachedHistoryMessage(chat, message.StorageSeq) is { } step)
+                        {
+                            messages[i] = step;
+                            TranscriptBuilder.RefreshSubagentStepStatus(parent, step);
+                        }
+                    }
+                }
+            }
             var turns = build.Builder.EndRebuild().ToList();
             build.BuildMs += slice.Elapsed.TotalMilliseconds - started;
             build.Complete(build, turns);

@@ -213,6 +213,7 @@ public sealed class ChatSessionStore : IDisposable
         }
 
         _hostCounts[surface] = 0;
+        surface.SuspendWorkspaceHistoryLoad();
         CacheOrReleaseIfIdleAndUnhosted(surface);
     }
 

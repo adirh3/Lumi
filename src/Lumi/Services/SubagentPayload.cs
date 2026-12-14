@@ -1,6 +1,7 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Lumi.Models;
 
 namespace Lumi.Services;
 
@@ -74,7 +75,7 @@ public readonly record struct SubagentPayload(
                         : null)
             {
                 Run = root.TryGetProperty("recovery", out var recovery) && recovery.ValueKind == JsonValueKind.Object
-                    ? recovery.Deserialize<SubagentRunReference>(JsonSerializerOptions.Web)
+                    ? recovery.Deserialize(AppDataJsonContext.Default.SubagentRunReference)
                     : null,
             };
         }
@@ -99,7 +100,7 @@ internal sealed record SubagentRunReference(string? SessionId = null, string? Ag
         {
             if (JsonNode.Parse(content) is JsonObject payload)
             {
-                payload["recovery"] = JsonSerializer.SerializeToNode(this, JsonSerializerOptions.Web);
+                payload["recovery"] = JsonSerializer.SerializeToNode(this, AppDataJsonContext.Default.SubagentRunReference);
                 return payload.ToJsonString();
             }
         }

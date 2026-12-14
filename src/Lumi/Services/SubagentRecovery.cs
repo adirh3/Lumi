@@ -21,48 +21,20 @@ internal static class SubagentRecovery
         if (pending.Count == 0)
             return found;
 
-        var ownerIds = pending.Values.Select(run => run?.SessionId)
-            .Append(currentSessionId).OfType<string>().Distinct(StringComparer.Ordinal);
-        var searched = new HashSet<string>(StringComparer.Ordinal);
+        // A legacy card without an owner can only be checked against this chat's session.
+        // Missing evidence is not a reason to search every other chat's logs.
+        var ownerIds = pending.Values.Select(run => run?.SessionId ?? currentSessionId)
+            .OfType<string>().Distinct(StringComparer.Ordinal);
         foreach (var id in ownerIds)
         {
+            ct.ThrowIfCancellationRequested();
             if (!Guid.TryParse(id, out _))
                 continue;
-            searched.Add(id);
             await SearchAsync(Path.Combine(DataStore.CopilotConfigDir, "session-state", id, "events.jsonl"), id)
                 .ConfigureAwait(false);
         }
 
-        // Older cards stored only their tool-call ID. A chat may have since switched sessions,
-        // so look for an exact, globally unique call ID in its original local event log.
-        if (HasUnlocatedLegacyRun())
-        {
-            var root = Path.Combine(DataStore.CopilotConfigDir, "session-state");
-            try
-            {
-                if (Directory.Exists(root))
-                {
-                    foreach (var path in Directory.EnumerateFiles(root, "events.jsonl", SearchOption.AllDirectories))
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        var id = Path.GetFileName(Path.GetDirectoryName(path));
-                        if (id is null || !Guid.TryParse(id, out _) || !searched.Add(id))
-                            continue;
-                        await SearchAsync(path, id).ConfigureAwait(false);
-                        if (!HasUnlocatedLegacyRun())
-                            break;
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Trace.TraceWarning("[Agents] Could not enumerate older session logs: {0}", ex.Message);
-            }
-        }
-
         return found;
-
-        bool HasUnlocatedLegacyRun() => pending.Any(pair => pair.Value is null && !found.ContainsKey(pair.Key));
 
         async Task SearchAsync(string path, string id)
         {
@@ -70,7 +42,7 @@ internal static class SubagentRecovery
                 return;
             var candidates = pending
                 .Where(pair => !found.ContainsKey(pair.Key) &&
-                    (pair.Value is null || pair.Value.SessionId == id))
+                    (pair.Value?.SessionId ?? currentSessionId) == id)
                 .ToArray();
             if (candidates.Length == 0)
                 return;

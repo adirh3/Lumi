@@ -69,6 +69,26 @@ public sealed class SubagentRecoveryTests
     }
 
     [Fact]
+    public async Task ABlockedLegacyLookupDoesNotReadAnotherSessionsLog()
+    {
+        var call = Guid.NewGuid().ToString();
+        var savedSession = Guid.NewGuid().ToString();
+        var otherSession = Guid.NewGuid().ToString();
+        var directory = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", otherSession));
+        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "events.jsonl"),
+            $$$"""{"type":"subagent.completed","agentId":"fixture","data":{"toolCallId":"{{{call}}}"}}""");
+        var legacy = new ChatMessage { ToolStatus = "InProgress", ToolCallId = call };
+        var owned = new ChatMessage
+        {
+            ToolStatus = "InProgress", ToolCallId = call,
+            Content = new SubagentRunReference(otherSession, "fixture", call).InPayload("{}"),
+        };
+
+        Assert.Empty(await SubagentRecovery.FindAsync([legacy], savedSession));
+        Assert.Equal("Completed", (await SubagentRecovery.FindAsync([owned], savedSession))[call].Status);
+    }
+
+    [Fact]
     public void ReplacementGetsTheAssignmentAndRecordedOutcomesWithoutPrivateReasoning()
     {
         var entries = SubagentRunLog.Serialize(

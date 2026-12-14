@@ -235,6 +235,7 @@ public partial class ChatViewModel
     {
         if (oldValue is not null)
         {
+            oldValue.IsResumePending = false;
             oldValue.RunContentChanged -= OnSubagentRunContentChanged;
             oldValue.Activities.CollectionChanged -= OnSubagentRunActivitiesChanged;
             if (oldValue.KeepsDetailInStorage)
@@ -247,6 +248,7 @@ public partial class ChatViewModel
 
         if (newValue is not null)
         {
+            RefreshPendingSubagentResume(newValue);
             newValue.RunContentChanged += OnSubagentRunContentChanged;
             newValue.Activities.CollectionChanged += OnSubagentRunActivitiesChanged;
         }

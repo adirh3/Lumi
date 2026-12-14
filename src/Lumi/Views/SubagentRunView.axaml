@@ -598,6 +598,11 @@
                         Command="{Binding $parent[UserControl].((vm:ChatViewModel)DataContext).ResumeSubagentCommand}"
                         CommandParameter="{Binding}"
                         Content="{loc:Str Subagent_Resume}" />
+                <Button x:Name="CancelSubagentResumeButton" Classes="subtle" HorizontalAlignment="Left"
+                        IsVisible="{Binding IsResumePending}"
+                        Command="{Binding $parent[UserControl].((vm:ChatViewModel)DataContext).CancelSubagentResumeCommand}"
+                        CommandParameter="{Binding}"
+                        Content="{loc:Str Common_Cancel}" />
                 <TextBlock Classes="run-meta" IsVisible="{Binding WasResumed}"
                            Foreground="{DynamicResource Brush.TextSecondary}"
                            Text="{loc:Str Subagent_Resumed}" />

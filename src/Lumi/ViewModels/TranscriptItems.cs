@@ -1370,10 +1370,13 @@ public partial class SubagentToolCallItem : TranscriptItem
     public bool IsActive => Status == StrataAiToolCallStatus.InProgress;
     public bool HasModeLabel => !string.IsNullOrWhiteSpace(ModeLabel);
     public bool HasPrompt => !string.IsNullOrWhiteSpace(Prompt);
-    public bool CanResume => !_resumeDisabled && HasPrompt && !IsInProgress
+    public bool CanResume => !_resumeDisabled && HasPrompt && !IsInProgress && !IsResumePending
         && (_recoveryStatus is "Interrupted" or "Stopped" or "Unknown" or "Idle");
     public bool WasResumed { get; private set; }
     [ObservableProperty] private string? _resumeError;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanResume))]
+    private bool _isResumePending;
 
     private string? _recoveryStatus;
     private bool _resumeDisabled;

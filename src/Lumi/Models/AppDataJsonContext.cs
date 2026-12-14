@@ -15,6 +15,7 @@ namespace Lumi.Models;
 [JsonSerializable(typeof(UserSettings))]
 [JsonSerializable(typeof(JsonDocument))]
 [JsonSerializable(typeof(List<ChatMessage>))]
+[JsonSerializable(typeof(Services.SubagentRunReference))]
 [JsonSerializable(typeof(List<McpServer>))]
 [JsonSerializable(typeof(List<BackgroundJob>))]
 [JsonSerializable(typeof(List<string>))]
