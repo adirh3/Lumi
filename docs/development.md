@@ -1059,7 +1059,9 @@ sends a complete bounded window. The phone names each finished turn, the beginni
 one and its last rows (`RemoteTranscriptBaseline`), the PC leaves those out (`RemoteTranscriptReuse`), and
 an answer the phone can't put back together is read again whole. Keep UI-only plan and picker details
 versioned, and fetch large disclosures (what a card of Lumi's work holds, the rows it folded, source
-excerpts, inline images) only when shown. Changes to
+excerpts, inline images) only when shown. A subscription may ask for the open chat's transcript
+version in its answer, so a read made alongside it needs no confirming read when the versions match;
+an older desktop answers without it and the phone confirms with a read. Changes to
 these paths must preserve the capability fallback for older peers. Measure compressed HTTP bytes
 and request counts on the same replay and visibility scopes, not the decoded diagnostic counters.
 
@@ -1201,8 +1203,9 @@ flowchart LR
 
 - **The PC stays the authority.** The copy only ever says what the PC said last. A chat shown from it is
   `IsConfirmingTranscript` until the PC answers for it, and until then nothing is sent, answered, edited or
-  marked read. A read that overtakes its own event subscription doesn't count; the one after it does. Keep
-  new actions behind the same check (`MobileChatViewModel.AwaitsPc`).
+  marked read. A read that overtakes its own event subscription counts only if the PC reports the version it
+  shows with that subscription; otherwise the one after it does. Keep new actions behind the same check
+  (`MobileChatViewModel.AwaitsPc`).
 - **One copy, not a cache per feature.** It replaced the snapshot-section versions, the recent
   transcript windows and the client's row baseline. A reconnect names the versions it holds, so
   unchanged lists, catalogs and transcripts don't travel, and rows a changed transcript shares with the

@@ -91,7 +91,8 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
 
     /// <summary>
     /// The chat under a full-screen preview is not being read, so it is not marked read; it catches up
-    /// as it comes back into view, when the preview closes or the phone unfolds beside it.
+    /// as it comes back into view, when the preview closes or the phone unfolds beside it, even if it
+    /// was still loading.
     /// </summary>
     private void SyncChatHiddenByPreview()
     {
@@ -100,7 +101,7 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
             return;
 
         _chatHiddenByPreview = hidden;
-        if (!hidden && CanReadChatTranscript)
+        if (!hidden && IsChatTranscriptVisible && Chat.HasChat)
             _ = ReacquireVisibleChatAsync(Chat.ChatId);
         else
             QueueSubscriptionUpdate();

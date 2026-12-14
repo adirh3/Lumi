@@ -130,14 +130,16 @@ latency rather than treating every content gap as a UI-thread stall.
 On the PWA, `--subscription-ms N` and `--transcript-ms N` make the in-memory PC
 answer a chat's subscription and its transcript reads N ms late (at most 10,000),
 as a PC across a real network would (URL: `?subscription-ms=N&transcript-ms=N`).
-Like the desktop, it answers an unchanged latest window without its turns. A switch
+Like the desktop, it answers an unchanged latest window without its turns and, when the
+phone asks, reports the chat's transcript version with the subscription. A switch
 records two times: `inputToReadyMs`, when the opened chat is shown, and
 `inputToActionableMs`, when the PC has also confirmed that transcript, so sending,
 editing, answering and paging are allowed. A chat shown from the read made alongside its
-subscription is visible before it is actionable; the run settles from the later
-mark. Setup and switching allow for the two network waits, and a send for its
-three successive reads, in addition to the 15-second action budget. The delays
-stay in the measurements. `--compare` rejects reports whose simulated delays differ.
+subscription becomes actionable once that subscription vouches for the read, or after a
+confirming read when it cannot; the run settles from the later mark. Setup and switching
+allow for the two network waits, and a send for its three successive reads, in addition
+to the 15-second action budget. The delays stay in the measurements. `--compare` rejects
+reports whose simulated delays differ.
 
 Transcript scrolling uses four consecutive real strokes, including their fling,
 so it crosses turns that were not built during setup rather than only moving within
