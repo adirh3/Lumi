@@ -54,16 +54,13 @@ public partial class ChatViewModel
            && message.StorageSeq < _dataStore.GetTranscriptWindow(chat).TailStartSeq;
 
     /// <summary>
-    /// What an edit of <paramref name="message"/> is made in. An older message is cut from storage
-    /// with everything after it and sent again as a new one, so its edit goes in a copy that keeps its
-    /// place: nothing saved before the cut rewrites the stored message, and a cut that fails leaves it
-    /// as it was.
+    /// What an edit of <paramref name="message"/> is made in: a copy that keeps its place, so the chat's message
+    /// stays as it was until the edit is sent. An edit that comes back unsent leaves it unchanged, and an older
+    /// message, which is cut from storage with everything after it and sent again as a new one, isn't rewritten
+    /// by anything saved before the cut (a cut that fails leaves it as it was).
     /// </summary>
-    private ChatMessage EditTargetFor(Chat chat, ChatMessage message)
+    private static ChatMessage EditTargetFor(ChatMessage message)
     {
-        if (!IsStoredHistoryMessage(chat, message))
-            return message;
-
         var copy = message.Clone();
         copy.StorageSeq = message.StorageSeq;
         return copy;
@@ -308,6 +305,51 @@ public partial class ChatViewModel
         AppendPendingComments(edited.Comments);
         if (CurrentChat is { } chat)
             InvalidateSessionConfiguration(chat);
+    }
+
+    /// <summary>
+    /// Keeps an edit from the composer that <paramref name="chat"/> didn't send: back in the composer while the chat
+    /// is shown, otherwise as its draft (the edit's words and comments), which the composer shows when the person
+    /// comes back. A draft typed there since stays as it is.
+    /// </summary>
+    private void KeepUnsentEdit(Chat chat, ChatMessage edited)
+    {
+        if (CurrentChat?.Id == chat.Id)
+        {
+            ReturnEditToComposer(edited);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(edited.Content))
+            _chatDrafts.TryAdd(chat.Id, edited.Content);
+        if (edited.Comments is { Count: > 0 } comments)
+            _chatCommentDrafts.TryAdd(chat.Id, comments);
+    }
+
+    /// <summary>
+    /// Cuts <paramref name="chat"/>, while another chat is shown, from <paramref name="message"/> on, as its session
+    /// was cut: in its live tail, or in its stored history when the message is older.
+    /// </summary>
+    private async Task CutChatFromAsync(Chat chat, ChatMessage message)
+    {
+        var index = chat.Messages.FindIndex(candidate => candidate.Id == message.Id);
+        if (index >= 0)
+        {
+            chat.Messages.RemoveRange(index, chat.Messages.Count - index);
+            QueueSaveChat(chat, saveIndex: true);
+            return;
+        }
+
+        if (message.StorageSeq <= 0)
+            return;
+        try
+        {
+            await _dataStore.TruncateChatHistoryAsync(chat, message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Trace.TraceWarning("[Chat] Could not cut the chat's history to match its rewound session: {0}", ex.Message);
+        }
     }
 
     /// <summary>

@@ -92,6 +92,8 @@ public partial class ChatViewModel
         {
             runtime.IsPreparingModelForTurn = false;
         }
+        // A parallel run's message can't carry its ID.
+        NoteHandOff(chat, session, (runOptions & ChatRunOptions.Parallel) == 0 ? prepared.ClientTurnId : null);
         await SubmitComposerRunAsync(runtime, session, prepared, runOptions, cancellationToken);
     }
 
