@@ -345,7 +345,7 @@ public partial class ChatViewModel
         if (candidates.Length == 0)
             return;
 
-        var runs = await Task.Run(() => SubagentRecovery.FindAsync(candidates, sessionId, ct), ct);
+        var runs = await Task.Run(() => SubagentRecovery.FindOnOpenAsync(chat, candidates, sessionId, ct), ct);
         var tasks = session is null ? null : await TryReadSubagentTasksAsync(session, ct);
         if (!StillOnChat())
             return;

@@ -52,6 +52,38 @@ public sealed class RemoteWorkTimelineTests
         Assert.Null(Assert.Single(Build(messages).Turns).FinalAnswerId);
     }
 
+    [Theory]
+    [InlineData("Interrupted", false, "Stopped")]
+    [InlineData("Idle", false, "Stopped")]
+    [InlineData("Interrupted", true, "InProgress")]
+    public void UnfinishedAgentUsesTheSameStateInThePhoneGroupAndItsDetails(
+        string savedStatus, bool knownRunning, string expectedStatus)
+    {
+        var chat = new Chat();
+        var agent = Message("tool", """{"description":"Check the fixture"}""", 1, "agent:general-purpose");
+        agent.ToolStatus = savedStatus;
+        agent.ToolCallId = "fixture-agent";
+        List<ChatMessage> messages =
+        [
+            Message("user", "Check the fixture", 0),
+            agent,
+            Message("assistant", "I started the check", 2),
+        ];
+        var running = knownRunning ? new HashSet<string> { agent.ToolCallId } : null;
+        var transcript = RemoteProjector.BuildTranscript(chat, messages, new RemoteChatStatus(),
+            true, true, 1, compact: true, activitySourceMessages: messages, runningBackgroundToolCallIds: running);
+        var turn = Assert.Single(transcript.Turns);
+        Assert.Null(turn.FinalAnswerId);
+
+        var activity = Assert.Single(turn.Items, item => item.Kind == RemoteProtocol.ItemKinds.Activity);
+        Assert.Equal(expectedStatus, activity.Status);
+        var details = Assert.IsType<RemoteActivityDetails>(
+            RemoteProjector.BuildActivityDetails(chat, messages, activity.ActivityId!,
+                runningBackgroundToolCallIds: running));
+        Assert.Equal(expectedStatus, Assert.Single(details.Tools).Status);
+        Assert.Equal(savedStatus, agent.ToolStatus);
+    }
+
     [Fact]
     public void RecordedQaCompletedTurnKeepsItsFinalAndTimingDespiteTheNextUserTurnError()
     {

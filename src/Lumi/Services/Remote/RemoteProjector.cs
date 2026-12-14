@@ -1565,7 +1565,12 @@ internal static class RemoteProjector
         message.ToolCallId is { Length: > 0 } toolCallId
         && runningBackgroundToolCallIds?.Contains(toolCallId) == true
             ? "InProgress"
-            : message.ToolStatus ?? "Completed";
+            : message.ToolStatus switch
+            {
+                "Interrupted" or "Idle" => "Stopped",
+                { } status => status,
+                _ => "Completed",
+            };
 
     private static string AggregateActivityStatus(IEnumerable<string> statuses)
     {
@@ -2417,10 +2422,7 @@ internal static class RemoteProjector
                 message.ToolOutput,
                 RemoteProtocol.MobileToolOutputLimit),
             Category = ClassifyActivityCategory(toolName, message.Content),
-            Status = message.ToolCallId is { Length: > 0 } toolCallId
-                     && runningBackgroundToolCallIds?.Contains(toolCallId) == true
-                ? "InProgress"
-                : message.ToolStatus ?? "Completed",
+            Status = ProjectedToolStatus(message, runningBackgroundToolCallIds),
             DurationMs = message.ToolDurationMs
         };
     }

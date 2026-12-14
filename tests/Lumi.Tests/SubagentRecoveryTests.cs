@@ -89,6 +89,36 @@ public sealed class SubagentRecoveryTests
     }
 
     [Fact]
+    public async Task ReopeningAnInterruptedRunReusesAnUnchangedLogButReadsLateCompletion()
+    {
+        var sessionId = Guid.NewGuid().ToString();
+        var directory = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", sessionId));
+        var log = Path.Combine(directory.FullName, "events.jsonl");
+        var chat = new Chat { CopilotSessionId = sessionId };
+        var attempt = new SubagentRunReference(sessionId, "first", "native-first");
+        var card = new ChatMessage { ToolCallId = "card", ToolStatus = "Interrupted", Content = attempt.InPayload("{}") };
+        await File.WriteAllTextAsync(log, """
+            {"type":"subagent.started","agentId":"first","data":{"toolCallId":"native-first"}}
+            """ + "\n");
+
+        var original = Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value;
+        Assert.Null(original.Status);
+        Assert.Same(original, Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value);
+        Assert.NotSame(original, Assert.Single(await SubagentRecovery.FindAsync([card], sessionId)).Value);
+
+        // The card survived a replacement, but the cached replay belongs to the first native attempt.
+        card.Content = new SubagentRunReference(sessionId, "second", "native-second").InPayload("{}");
+        Assert.Empty(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId));
+        await File.AppendAllTextAsync(log, """
+            {"type":"subagent.completed","agentId":"second","data":{"toolCallId":"native-second"}}
+            """ + "\n");
+
+        var updated = Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value;
+        Assert.Equal("second", updated.AgentId);
+        Assert.Equal("Completed", updated.Status);
+    }
+
+    [Fact]
     public void ReplacementGetsTheAssignmentAndRecordedOutcomesWithoutPrivateReasoning()
     {
         var entries = SubagentRunLog.Serialize(
