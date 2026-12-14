@@ -64,6 +64,13 @@ public sealed class RemoteEventSubscription
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IncludeLaunchpad { get; set; }
 
+    /// <summary>
+    /// The phone asks for <see cref="RemoteSubscriptionResult.TranscriptVersion"/>: the version of
+    /// <see cref="ChatId"/>'s latest window once this subscription is live. It changes no scope.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReportTranscriptVersion { get; set; }
+
     /// <summary>True when every scope that decides what the desktop pushes, or notifies about, matches.</summary>
     public bool HasSameScope(RemoteEventSubscription other) =>
         ChatId == other.ChatId
@@ -95,8 +102,20 @@ public sealed class RemoteEventSubscription
         TranscriptInterest = TranscriptInterest,
         ScopedPayloads = ScopedPayloads,
         LoadUnfilteredChatList = LoadUnfilteredChatList,
-        IncludeLaunchpad = IncludeLaunchpad
+        IncludeLaunchpad = IncludeLaunchpad,
+        ReportTranscriptVersion = ReportTranscriptVersion
     };
+}
+
+/// <summary>The desktop's answer to a <see cref="RemoteEventSubscription"/>.</summary>
+public sealed class RemoteSubscriptionResult
+{
+    /// <summary>
+    /// Requested by <see cref="RemoteEventSubscription.ReportTranscriptVersion"/>: the version a read of
+    /// the chat's latest window would report, taken after the phone's stream applied the subscription,
+    /// so any later change reaches the phone on that stream. A desktop that can't vouch for it omits it.
+    /// </summary>
+    public string? TranscriptVersion { get; set; }
 }
 
 public enum RemoteTranscriptInterest
