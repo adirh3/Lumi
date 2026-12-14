@@ -889,7 +889,8 @@ public sealed partial class DeferredSendQueueTests
                 items = _queuedModelSwitches
                     .Select(item => new { id = item.Id, kind = "command", displayText = "/model " + item.Model })
                     .ToArray(),
-                steeringMessages = Array.Empty<string>()
+                steeringMessages = Array.Empty<string>(),
+                withdrawableTurnMessageId = TakeStartingTurnMessage()
             };
         }
 
