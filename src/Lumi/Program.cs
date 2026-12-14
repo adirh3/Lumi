@@ -667,6 +667,12 @@ class Program
     {
         var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .AfterPlatformServicesSetup(_ =>
+            {
+                if (OperatingSystem.IsLinux() && X11Clipboard.IsWaylandSession(
+                        Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")))
+                    X11Clipboard.Install();
+            })
             .With(new SkiaOptions { MaxGpuResourceSizeBytes = 128 * 1024 * 1024 })
             .LogToTrace();
 
