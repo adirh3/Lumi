@@ -47,27 +47,29 @@ public sealed class ChatGptConnectionTests
         Assert.Equal(9000, provider.MaxPromptTokens);
         Assert.NotEqual("stored-refresh-token", provider.ApiKey);
         Assert.Null(provider.Headers);
-        Assert.Equal(ByokConfigHelper.BuildProviderSignature(provider),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint, model, keys)));
     }
 
     [Fact]
-    public void ProviderSignature_OutlivesTheBridgesPortAndKeyButNotOtherLoopbackProviders()
+    public async Task ResolveSessionModelRoute_DoesNotThrowOrStartBridgeForExpiredChatGptEndpoint()
     {
-        static ProviderConfig Provider(string baseUrl, string key)
-            => new() { Type = "openai", WireApi = "responses", BaseUrl = baseUrl, ApiKey = key };
-        static string? Signature(ProviderConfig provider) => ByokConfigHelper.BuildProviderSignature(provider);
+        var endpoint = ChatGptEndpoint("expired-plan");
+        endpoint.CredentialExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var model = new ByokModel { Id = "gpt-plan", EndpointId = endpoint.Id, ModelId = "gpt-5.4", DisplayName = "GPT-5.4" };
+        var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [model] };
 
-        // A later launch serves the same connection from another port with another key.
-        Assert.Equal(Signature(Provider("http://127.0.0.1:50001/chatgpt/plan/v1", "launch-1")),
-            Signature(Provider("http://127.0.0.1:50002/chatgpt/plan/v1", "launch-2")));
-        Assert.NotEqual(Signature(Provider("http://127.0.0.1:50001/chatgpt/plan/v1", "launch-1")),
-            Signature(Provider("http://127.0.0.1:50001/chatgpt/other/v1", "launch-1")));
-        // A local server's address and key still define where a session's requests go.
-        Assert.NotEqual(Signature(Provider("http://127.0.0.1:11434/v1", "key-1")),
-            Signature(Provider("http://127.0.0.1:11434/v1", "key-2")));
-        Assert.NotEqual(Signature(Provider("http://127.0.0.1:11434/v1", "key-1")),
-            Signature(Provider("http://127.0.0.1:11435/v1", "key-1")));
+        // Pure metadata resolution succeeds without starting the loopback bridge or throwing on expiry.
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(model));
+        Assert.True(route.IsByok);
+        Assert.False(route.IsInvalidByok);
+        Assert.Equal("lumi-byok-expired-plan/gpt-plan", route.SessionModelId);
+
+        // Building an actual provider config still rejects the expired sign-in cleanly.
+        var keys = new FakeSecureKeyStore();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => route.BuildProviderConfigAsync(keys));
+        Assert.Empty((await ByokConfigHelper.BuildSessionCatalogAsync(settings, keys)).Providers);
+        var selectedError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ByokConfigHelper.BuildSessionCatalogAsync(settings, keys, activeModelToken: route.SelectionToken));
+        Assert.Equal(error.Message, selectedError.Message);
     }
 
     [Fact]
@@ -97,7 +99,7 @@ public sealed class ChatGptConnectionTests
     }
 
     [Fact]
-    public void Catalog_ReadsVisionModalitiesAndDefaultsSavedChatGptModelsToVisionAndFullContext()
+    public async Task Catalog_ReadsVisionModalitiesAndDefaultsSavedChatGptModelsToVisionAndFullContext()
     {
         using var json = System.Text.Json.JsonDocument.Parse("""
             {"models":[
@@ -123,19 +125,15 @@ public sealed class ChatGptConnectionTests
         var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [saved, textOnly] };
         var keys = new FakeSecureKeyStore();
 
-        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(saved), keyStore: keys);
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(saved));
         Assert.True(route.ByokModel!.SupportsVision);
-        // Defaulting vision on saved ChatGPT models must not change the persisted session signature.
-        Assert.Equal(
-            ByokConfigHelper.BuildProviderSignature(route.Provider, saved),
-            ByokConfigHelper.BuildProviderSignature(route.Provider, route.ByokModel));
         var caps = ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null);
         Assert.True(caps?.Supports?.Vision);
         Assert.Equal(500_000, caps?.Limits?.MaxContextWindowTokens);
 
-        var config = SessionConfigBuilder.Build(null, route.WireModelId, null, null, [], [], [], null, null, null, null,
-            provider: route.Provider, modelCapabilities: caps, providerModelId: saved.Id,
-            byokEndpointModels: ByokConfigHelper.GetSessionEndpointModels(settings, endpoint.Id));
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, keys, activeModelToken: route.SelectionToken);
+        var config = SessionConfigBuilder.Build(null, route.SessionModelId, null, null, [], [], [], null, null, null, null,
+            byokCatalog: catalog, disableGitHubCapi: true);
         var primary = Assert.Single(config.Inference.Models!, m => m.Id == saved.Id);
         Assert.Equal(500_000, primary.MaxContextWindowTokens);
         Assert.Equal(500_000, primary.MaxPromptTokens);

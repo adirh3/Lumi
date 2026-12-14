@@ -2685,7 +2685,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
         settings.BackgroundModel = ByokConfigHelper.BuildModelToken(byokModel);
         var config = await _service.BuildLightweightSessionConfigAsync(
             new LightweightSessionOptions { SystemPrompt = "BYOK helper." });
-        Assert.Equal($"lumi-byok/{byokModel.Id}", config.Model);
+        Assert.Equal(ByokConfigHelper.GetSessionModelId(byokModel), config.Model);
         Assert.Equal(endpoint.BaseUrl, config.Inference.Providers?.FirstOrDefault()?.BaseUrl);
         Assert.Equal(byokModel.ModelId, config.Inference.Models?.FirstOrDefault()?.WireModel);
         Assert.Equal(128_000, config.Inference.Models?.FirstOrDefault()?.Capabilities?.Limits?.MaxContextWindowTokens);

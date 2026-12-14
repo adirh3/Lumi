@@ -659,7 +659,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             else if (args.PropertyName == nameof(SettingsViewModel.UseBYOKOnly))
             {
                 InjectByokModels();
-                _chatSessionStore.ApplyToSurfaces(static surface => surface.RefreshComposerRunOptions());
+                _chatSessionStore.ApplyToSurfaces(static surface => surface.OnUseByokOnlyChanged());
             }
             else if (args.PropertyName == nameof(SettingsViewModel.EnableDailyBriefs))
             {
@@ -2815,10 +2815,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (!string.IsNullOrWhiteSpace(forkedSessionId))
             {
                 fork.CopilotSessionId = forkedSessionId;
-                // The forked session was created under the source's provider configuration, so it
-                // carries the same signature; without it the fork would look stale and be recreated.
-                fork.SessionProviderSignature = chat.SessionProviderSignature;
-                if (fork.SessionProviderSignature is null)
+                if (!_dataStore.Data.Settings.UseBYOKOnly
+                    && (chat.CopilotCreditUsage is not null || !ByokConfigHelper.IsByokModel(chat.LastModelUsed)))
                     fork.CopilotCreditUsage = new(forkedSessionId, InheritedNanoAiu: null);
             }
 

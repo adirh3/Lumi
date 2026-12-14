@@ -41,7 +41,6 @@ public class ChatForkFactoryTests
         LastContextWindowTierUsed = ModelContextWindowTiers.LongContext,
         PlanContent = "1. do the thing",
         CopilotSessionId = "session-abc",
-        SessionProviderSignature = "provider-sig",
         IsPinned = true,
         FollowUpSuggestions = ["what next?"],
         FollowUpSuggestionAssistantMessageId = Guid.NewGuid()
@@ -88,7 +87,6 @@ public class ChatForkFactoryTests
 
         // A null session id is what makes the fork replay its transcript on first send.
         Assert.Null(fork.CopilotSessionId);
-        Assert.Null(fork.SessionProviderSignature);
 
         Assert.False(fork.IsPinned);
         Assert.Empty(fork.FollowUpSuggestions);
@@ -593,8 +591,7 @@ public class MainViewModelForkTests
         var source = new Chat
         {
             Title = "Original",
-            CopilotSessionId = "server-session-1",
-            SessionProviderSignature = "provider-sig"
+            CopilotSessionId = "server-session-1"
         };
         source.Messages.Add(new ChatMessage { Role = "user", Content = "hello" });
         source.MessageCount = 1;
@@ -613,7 +610,6 @@ public class MainViewModelForkTests
         // Null session id + retained messages is exactly the shape that triggers transcript replay
         // on the fork's first send, and it proves the source's session was never shared.
         Assert.Null(fork!.CopilotSessionId);
-        Assert.Null(fork.SessionProviderSignature);
         Assert.NotEmpty(fork.Messages);
         Assert.Equal("server-session-1", source.CopilotSessionId);
     }

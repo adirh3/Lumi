@@ -477,7 +477,6 @@ internal static class AppDataSnapshotFactory
             ApprovalRules = CloneApprovalRules(source.ApprovalRules),
             SandboxDisabled = source.SandboxDisabled,
             SandboxFolders = CloneSandboxFolders(source.SandboxFolders),
-            SessionProviderSignature = source.SessionProviderSignature,
             CreatedAt = source.CreatedAt,
             UpdatedAt = source.UpdatedAt,
             ActiveSkillIds = [..source.ActiveSkillIds],

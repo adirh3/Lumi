@@ -175,12 +175,14 @@ Accounts other than GitHub Copilot are stored as endpoints with their models.
 **Endpoints & models**, at the bottom of the AI accounts card, edits those same
 endpoints by hand for what the guided setup doesn't ask: a base
 URL, wire API, a key from an environment variable, or per-model limits. **Use only your
-own accounts**, beside it, keeps every chat off GitHub Copilot.
+own accounts**, beside it, disables GitHub Copilot inference, including in chats
+that are already running. It doesn't sign you out of GitHub.
 
-When a chat uses a model from one of your accounts, you can ask it to delegate to
-another enabled model on that same endpoint by name or deployment ID. The chat
-keeps its selected model; delegation doesn't switch accounts. Changes to the
-endpoint's model list apply before the chat's next turn.
+You can ask a chat to delegate to an enabled model from any of your connected
+accounts. The parent keeps its selected model; the subagent can use another
+account. Unique model names and deployment IDs are accepted as shorthand. If
+GitHub Copilot is enabled, a bare name that matches a Copilot model refers to Copilot.
+Changes to your accounts or their model lists apply before the chat's next turn.
 
 The model picker shows just **GitHub Copilot** or **ChatGPT** when you have one
 account with that provider. If you add another, the headings identify each account,
@@ -1086,8 +1088,8 @@ brought back) before anything changes; untick the offer to leave your files as t
 Lumi puts back its own changes from copies the chat's session saved, not from git. A file you
 changed yourself since Lumi did is left as it is. After sending, the message shows what happened,
 such as **Undid changes to 3 files · 1 kept**; click it for each file. The offer appears in chats
-started with this version, and not while Lumi still works in the background or once you switch to a
-model from another account, which continues the chat in a new session without those copies. Very large files have
+started with this version, and not while Lumi still works in the background or when a new session is
+already queued for the chat. Very large files have
 no saved copy and are left as they are. Editing from the phone changes only the conversation.
 
 ### Background work
@@ -1601,8 +1603,8 @@ Tap the model name in the composer, or open **Chat title → Model**, to change 
 reasoning effort while Lumi is replying, even if the chat isn't open on your PC. Reasoning effort
 takes effect from the next step, with a brief confirmation in the chat. Picking a model closes
 the picker. The change normally waits for the reply to finish; tap **Switch now** above the
-composer to interrupt the current step and continue the same work with the new model. A model
-on a different account endpoint takes over with your next message instead.
+composer to interrupt the current step and continue the same work with the new model, including
+when switching between GitHub Copilot and your connected accounts.
 
 The mobile conversation is an unlimited canvas: history runs edge to edge underneath the floating
 top bar and composer, resting clear of both. Everything that floats over moving content is one

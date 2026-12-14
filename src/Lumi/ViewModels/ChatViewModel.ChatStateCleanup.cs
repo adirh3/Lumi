@@ -1373,7 +1373,6 @@ public partial class ChatViewModel
 
             // Only the native runtime goes cold: keep the displayed transcript, draft and saved ID.
             ReleaseSessionResources(chatId, cancelActiveRequest: false);
-            _sessionProviderSignatures.Remove(chatId);
             _sessionMcpPlans.Remove(chatId);
             if (_activeSession is null)
                 ClearActiveSessionState();

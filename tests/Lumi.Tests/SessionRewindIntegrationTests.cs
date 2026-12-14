@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Byok;
 using Lumi.ViewModels;
 using Xunit;
 using Xunit.Abstractions;
@@ -50,7 +51,8 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
                 Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error }
             });
             await client.StartAsync(ct);
-            var session = await client.CreateSessionAsync(Configure(root, workspace), ct);
+            var (modelId, catalog) = await BuildFixtureCatalogAsync(ct);
+            var session = await client.CreateSessionAsync(Configure(root, workspace, modelId, catalog), ct);
             var sessionId = session.SessionId;
             try
             {
@@ -71,11 +73,12 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
                 // An edit in a chat whose session isn't live reads it through a bare handle, with no
                 // prompt, tools or connectors: it sees the same files.
                 await session.DisposeAsync();
-                var bareConfig = SessionConfigBuilder.BuildForReadOnlyResume(Provider());
+                var bareConfig = SessionConfigBuilder.BuildForReadOnlyResume(byokCatalog: catalog, disableGitHubCapi: true);
                 bareConfig.ConfigDirectory = Path.Combine(root, "config");
                 var bare = await client.ResumeSessionAsync(sessionId, bareConfig, ct);
                 try
                 {
+                    Assert.Equal(sessionId, bare.SessionId);
                     var barePreview = await SessionRewind.PreviewFilesAsync(bare, secondTurn, ct);
                     Assert.Equal(
                         preview.Files.OrderBy(static file => file.Path, StringComparer.Ordinal),
@@ -87,7 +90,7 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
                 }
 
                 // Sending the edit resumes the session as a chat does, then goes back.
-                session = await client.ResumeSessionAsync(sessionId, Resume(root, workspace), ct);
+                session = await client.ResumeSessionAsync(sessionId, Resume(root, workspace, modelId, catalog), ct);
 
                 // The person changes a file the agent created after it did: going back leaves it.
                 File.WriteAllText(draft, "my own words\n");
@@ -138,12 +141,12 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
     // The runtime's tools write the platform's line endings.
     private static string Read(string path) => File.ReadAllText(path).ReplaceLineEndings("\n");
 
-    private static CreateSessionOptions Configure(string root, string workspace)
+    private static CreateSessionOptions Configure(
+        string root, string workspace, string modelId, ByokSessionCatalog catalog)
     {
-        var provider = Provider();
         var config = SessionConfigBuilder.Build(
-            "Synthetic rewind check.", "lumi-rewind-model", workspace, null, [], [], [], null, null, null, null,
-            provider: provider, enableCapabilityDiscovery: false);
+            "Synthetic rewind check.", modelId, workspace, null, [], [], [], null, null, null, null,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: true);
         Assert.True(config.Filesystem.TrackFileChanges);
         config.ConfigDirectory = Path.Combine(root, "config");
         config.State.InfiniteSessions = new InfiniteSessionConfig { Enabled = false };
@@ -155,21 +158,36 @@ public sealed class SessionRewindIntegrationTests(ITestOutputHelper output)
         return config;
     }
 
-    private static ResumeSessionOptions Resume(string root, string workspace)
+    private static ResumeSessionOptions Resume(
+        string root, string workspace, string modelId, ByokSessionCatalog catalog)
     {
         var config = SessionConfigBuilder.BuildForResume(
-            "Synthetic rewind check.", "lumi-rewind-model", workspace, null, [], [], [], null, null, null, null,
-            provider: Provider(), enableCapabilityDiscovery: false);
+            "Synthetic rewind check.", modelId, workspace, null, [], [], [], null, null, null, null,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: true);
         config.ConfigDirectory = Path.Combine(root, "config");
         return config;
     }
 
-    private static ProviderConfig Provider() => new()
+    private static async Task<(string ModelId, ByokSessionCatalog Catalog)> BuildFixtureCatalogAsync(CancellationToken ct)
     {
-        Type = "openai", WireApi = "completions",
-        BaseUrl = "https://lumi-rewind-test.invalid/v1",
-        ApiKey = "synthetic-test-key", ModelId = "lumi-rewind-model", WireModel = "lumi-rewind-model"
-    };
+        var endpoint = new ByokEndpoint
+        {
+            Id = "rewind-fixture", Name = "Rewind fixture", ProviderType = "openai", WireApi = "completions",
+            BaseUrl = "https://lumi-rewind-test.invalid/v1", ApiKeyMode = ByokApiKeyMode.CredentialStore,
+        };
+        var model = new ByokModel
+        {
+            Id = "rewind-model", EndpointId = endpoint.Id, ModelId = "lumi-rewind-model", DisplayName = "Rewind model",
+        };
+        var keys = new FakeSecureKeyStore();
+        await keys.SetAsync(SecureKeyStoreFactory.EndpointKey(endpoint.Id), "synthetic-test-key");
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(new UserSettings
+        {
+            ByokEndpoints = [endpoint],
+            ByokModels = [model],
+        }, keys, ct: ct);
+        return (ByokConfigHelper.GetSessionModelId(model), catalog);
+    }
 
     private static async Task Send(CopilotSession session, string prompt, CancellationToken ct)
     {
