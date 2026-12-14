@@ -911,9 +911,12 @@ that need live data: covered chats stop streaming, older history gets a freshnes
 unfiltered drawer gets its first page and subsequent row patches on the same connection. The
 latest transcript sends changed rows only when the phone can identify its cached rows; otherwise it
 sends a complete bounded window. Keep UI-only plan and picker details versioned, and fetch large
-disclosures (activity inputs/outputs, source excerpts, inline images) only when shown. Changes to
-these paths must preserve the capability fallback for older peers. Measure compressed HTTP bytes
-and request counts on the same replay and visibility scopes, not the decoded diagnostic counters.
+disclosures (activity inputs/outputs, source excerpts, inline images) only when shown. A
+subscription may ask for the open chat's transcript version in its answer, so a read made alongside
+it needs no confirming read when the versions match; an older desktop answers without it and the
+phone confirms with a read. Changes to these paths must preserve the capability fallback for older
+peers. Measure compressed HTTP bytes and request counts on the same replay and visibility scopes,
+not the decoded diagnostic counters.
 
 Remote transcript windows combine paged SQLite history and the chat's live records, not the
 desktop view's message list. The latest window can show a streaming reply, but its read

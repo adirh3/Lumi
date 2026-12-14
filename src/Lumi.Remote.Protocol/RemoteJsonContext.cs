@@ -17,6 +17,7 @@ namespace Lumi.Remote.Protocol;
 [JsonSerializable(typeof(RemotePairResponse))]
 [JsonSerializable(typeof(RemoteTunnelAccess))]
 [JsonSerializable(typeof(RemoteEventSubscription))]
+[JsonSerializable(typeof(RemoteSubscriptionResult))]
 [JsonSerializable(typeof(RemoteCommand))]
 [JsonSerializable(typeof(RemoteCommandResult))]
 [JsonSerializable(typeof(RemoteUploadResponse))]
