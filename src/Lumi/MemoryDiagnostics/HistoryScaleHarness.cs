@@ -18,6 +18,7 @@ using Lumi.Services;
 using Lumi.Services.Storage;
 using Lumi.UiPerf;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 
 namespace Lumi.MemoryDiagnostics;
@@ -38,6 +39,7 @@ internal sealed class HistoryScaleHarness
     private readonly List<Dictionary<string, object?>> _samples = [];
     private readonly List<Dictionary<string, object?>> _chats = [];
     private int _settleTimeouts;
+    private readonly Dictionary<string, object?> _window = [];
     private readonly List<Dictionary<string, object?>> _fidelity = [];
     private readonly List<Dictionary<string, object?>> _costs = [];
     private Dictionary<string, object?>? _migrationAudit;
@@ -70,6 +72,15 @@ internal sealed class HistoryScaleHarness
                 _dataStore.Data.Settings.SuggestFollowUps = false;
             });
             await SettleAsync(1500);
+            await OnUiAsync(() =>
+            {
+                var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow
+                    ?? throw new InvalidOperationException("No history window.");
+                _window["width"] = window.Bounds.Width;
+                _window["height"] = window.Bounds.Height;
+                _window["scale"] = window.RenderScaling;
+                _window["theme"] = window.ActualThemeVariant.ToString();
+            });
             await CaptureAsync("startup");
 
             if (_options.WaitForMigration)
@@ -84,6 +95,8 @@ internal sealed class HistoryScaleHarness
             }
 
             var targets = await OnUiAsync(ResolveTargets);
+            if (targets.Count == 0 || _options.ChatIds.Count > 0 && targets.Count != _options.ChatIds.Count)
+                throw new InvalidOperationException("No history targets or an explicitly requested chat is missing.");
             Console.WriteLine($"[history] Targets: {string.Join(", ", targets.Select(static t => $"{t.Title} ({t.MessageCount} msgs)"))}");
 
             if (_options.CheckFidelity)
@@ -310,6 +323,34 @@ internal sealed class HistoryScaleHarness
             return;
         }
 
+        var chat = new Dictionary<string, object?>
+        {
+            ["id"] = chatId,
+            ["title"] = title,
+            ["messageCount"] = messageCount,
+            ["openMs"] = openMs,
+            ["openSettledMs"] = openSettledMs,
+            ["afterOpen"] = afterOpen,
+        };
+        _chats.Add(chat);
+        if (_options.Passes == 1)
+            await MeasureTraversalAsync(title, chat);
+        else
+        {
+            var passes = new List<Dictionary<string, object?>>();
+            chat["passes"] = passes;
+            for (var pass = 1; pass <= _options.Passes; pass++)
+            {
+                var result = new Dictionary<string, object?> { ["pass"] = pass };
+                passes.Add(result);
+                await MeasureTraversalAsync($"{title} pass {pass}", result);
+            }
+        }
+        chat["settleTimeouts"] = _settleTimeouts - settleTimeouts;
+    }
+
+    private async Task MeasureTraversalAsync(string title, Dictionary<string, object?> result)
+    {
         var (scrollStats, upExtent, steps, topReached) = await ScrollThroughHistoryAsync(toTop: true);
         Console.WriteLine(
             $"[history]   scroll to top: steps={steps} reached={topReached} p50={scrollStats.P50:0.0} " +
@@ -321,24 +362,15 @@ internal sealed class HistoryScaleHarness
         Console.WriteLine(
             $"[history]   scroll back: steps={backSteps} reached={bottomReached} p95={backStats.P95:0.0} max={backStats.Max:0.0} ms, " +
             $"stalls={backStats.Over50Ms} ({backStats.StallMs:0} ms), extent {downExtent.StartPx:0} -> {downExtent.EndPx:0} px");
-        if (DescribeHistoryDiagnostics() is { } diagnostics)
-            Console.WriteLine($"[history]   history: {diagnostics}");
+        Console.WriteLine($"[history]   history: {TranscriptHistoryDiagnostics.Describe()}");
         var afterReturn = await CaptureAsync($"returned:{title}");
 
-        _chats.Add(new Dictionary<string, object?>
-        {
-            ["id"] = chatId,
-            ["title"] = title,
-            ["messageCount"] = messageCount,
-            ["openMs"] = openMs,
-            ["openSettledMs"] = openSettledMs,
-            ["afterOpen"] = afterOpen,
-            ["scrollUp"] = scrollStats.ToDictionary(steps, topReached, upExtent),
-            ["afterScrollUp"] = afterScroll,
-            ["scrollDown"] = backStats.ToDictionary(backSteps, bottomReached, downExtent),
-            ["afterScrollDown"] = afterReturn,
-            ["settleTimeouts"] = _settleTimeouts - settleTimeouts,
-        });
+        result["scrollUp"] = scrollStats.ToDictionary(steps, topReached, upExtent);
+        result["afterScrollUp"] = afterScroll;
+        result["scrollDown"] = backStats.ToDictionary(backSteps, bottomReached, downExtent);
+        result["afterScrollDown"] = afterReturn;
+        if (_options.Passes > 1 && (!topReached || !bottomReached))
+            throw new InvalidOperationException($"Incomplete traversal of {title}. Increase --history-scroll-steps to reach both edges.");
     }
 
     // Scrolls up and back down with touchpad gestures (TouchpadScroll), instead of page steps.
@@ -348,10 +380,10 @@ internal sealed class HistoryScaleHarness
     {
         var scrollViewer = await OnUiAsync(FindTranscriptScrollViewer)
             ?? throw new InvalidOperationException("The transcript ScrollViewer was not found.");
-        var up = await TouchpadScroll.RunAsync(scrollViewer, toTop: true, _options.Gestures);
+        var up = await TouchpadScroll.RunAsync(scrollViewer, toTop: true, _options.Gestures, _options.Continuous, _options.RefreshHz);
         Console.WriteLine($"[history]   touchpad up: {up.Describe()}");
         var afterScroll = await CaptureAsync($"scrolled:{title}");
-        var down = await TouchpadScroll.RunAsync(scrollViewer, toTop: false, _options.Gestures);
+        var down = await TouchpadScroll.RunAsync(scrollViewer, toTop: false, _options.Gestures, _options.Continuous, _options.RefreshHz);
         Console.WriteLine($"[history]   touchpad down: {down.Describe()}");
         var afterReturn = await CaptureAsync($"returned:{title}");
 
@@ -465,25 +497,29 @@ internal sealed class HistoryScaleHarness
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
     }
 
-    // Open time stops once the chat shows; settled time also covers what its first viewport builds.
+    // Keep dispatcher readiness distinct from the first covered, rendered tail viewport.
     private async Task<(double OpenMs, double SettledMs)> OpenAndWaitAsync(Guid chatId)
     {
         var stopwatch = Stopwatch.StartNew();
-        await OnUiAsync(async () => await _mainVm.OpenChatByIdAsync(chatId));
         var deadline = TimeSpan.FromSeconds(_options.OpenTimeoutSeconds);
-        while (stopwatch.Elapsed < deadline)
+        if (!await OnUiAsync(() => _mainVm.OpenChatByIdAsync(chatId)).WaitAsync(deadline))
+            throw new InvalidOperationException($"Chat {chatId} did not open.");
+        while (!await OnUiAsync(() => _mainVm.ChatVM.CurrentChat?.Id == chatId
+            && TranscriptViewportProbe.IsLoaded(FindTranscriptScrollViewer(), _mainVm.ChatVM)))
         {
-            var ready = await OnUiAsync(() =>
-                _mainVm.ChatVM.CurrentChat?.Id == chatId && !_mainVm.ChatVM.IsChatSurfaceLoading);
-            if (ready)
-                break;
+            if (stopwatch.Elapsed >= deadline)
+                throw new TimeoutException($"Chat {chatId} never became active.");
             await Task.Delay(8);
         }
-
         await DrainAsync(DispatcherPriority.Render);
         await DrainAsync(DispatcherPriority.Loaded);
         var elapsed = stopwatch.Elapsed.TotalMilliseconds;
-        await SettleViewportAsync();
+        if (!_options.CheckFidelity)
+        {
+            var viewport = await OnUiAsync(() => new TranscriptViewportProbe(FindTranscriptScrollViewer()
+                ?? throw new InvalidOperationException("No transcript for the opened chat.")));
+            await viewport.WaitForContentAsync(requireEnd: true);
+        }
         return (elapsed, stopwatch.Elapsed.TotalMilliseconds);
     }
 
@@ -491,11 +527,13 @@ internal sealed class HistoryScaleHarness
     {
         var scrollViewer = await OnUiAsync(FindTranscriptScrollViewer)
             ?? throw new InvalidOperationException("The transcript ScrollViewer was not found.");
+        var viewportProbe = await OnUiAsync(() => new TranscriptViewportProbe(scrollViewer));
         var startExtent = await OnUiAsync(() => scrollViewer.Extent.Height);
         using var probe = new UiResponsivenessProbe(intervalMs: 4);
         probe.Start();
         var startMs = probe.NowMs;
         var steps = 0;
+        var distance = 0d;
         var reached = false;
         var stableAtEdge = 0;
         var maxSteps = _options.ScrollSteps * 6;
@@ -510,13 +548,20 @@ internal sealed class HistoryScaleHarness
                 var target = toTop
                     ? Math.Max(0d, current - viewport * 0.85)
                     : Math.Min(maxOffset, current + viewport * 0.85);
-                scrollViewer.Offset = scrollViewer.Offset.WithY(target);
+                distance += TranscriptViewportProbe.MoveTo(scrollViewer, target);
                 return toTop ? target <= 0.5 : target >= maxOffset - 0.5;
             });
             steps++;
             await DrainAsync(DispatcherPriority.Render);
-            if (steps % 3 == 0 || atEdge)
-                await SettleViewportAsync();
+            if (steps % 3 == 0 || atEdge || steps == maxSteps)
+            {
+                try { await viewportProbe.WaitForContentAsync(); }
+                catch (TimeoutException)
+                {
+                    _settleTimeouts++;
+                    throw;
+                }
+            }
 
             // Content may grow above the viewport as history materializes; only stop once the edge
             // holds after the viewport settles.
@@ -541,12 +586,13 @@ internal sealed class HistoryScaleHarness
 
         var endMs = probe.NowMs;
         var stats = LatencyStats.From(probe.LatenciesInWindow(startMs, endMs), endMs - startMs);
-        var extent = await OnUiAsync(() => new ScrollExtent(startExtent, scrollViewer.Extent.Height, scrollViewer.Viewport.Height));
+        if (stats.Samples == 0)
+            throw new InvalidOperationException("The scroll did not capture any dispatcher samples.");
+        var extent = await OnUiAsync(() => new ScrollExtent(startExtent, scrollViewer.Extent.Height, scrollViewer.Viewport.Height, distance));
         return (stats, extent, steps, reached);
     }
 
-    /// <summary>The transcript's height when a scroll started and ended, and the viewport's.</summary>
-    private readonly record struct ScrollExtent(double StartPx, double EndPx, double ViewportPx);
+    private readonly record struct ScrollExtent(double StartPx, double EndPx, double ViewportPx, double DistanceDip);
 
     private async Task<Dictionary<string, object?>> CaptureAsync(string label)
     {
@@ -564,6 +610,19 @@ internal sealed class HistoryScaleHarness
             ["workingSetMiB"] = Round(ToMiB(process.WorkingSet64)),
             ["gen2"] = GC.CollectionCount(2),
         };
+        if (_options.Passes > 1)
+        {
+            await OnUiAsync(() =>
+            {
+                if (FindTranscriptScrollViewer()?.Content is not TranscriptViewport panel) return;
+                var history = _mainVm.ChatVM.TranscriptHistory;
+                sample["mountedTurns"] = panel.Children.Count;
+                sample["activeHosts"] = TranscriptTurnControl.CaptureDiagnostics().ActiveRealizedHostCount;
+                sample["hydratedExchanges"] = history.HydratedSegmentCount;
+                sample["hydratedMessages"] = history.HydratedMessageCount;
+                sample["coldSeeds"] = history.Segments.Count(s => !s.IsLoading && !s.IsHydrated && s.Seed is not null);
+            });
+        }
         _samples.Add(sample);
         Console.WriteLine(
             $"[history] {label,-48} managed={sample["managedMiB"],8} MiB  private={sample["privateMiB"],8} MiB  ws={sample["workingSetMiB"],8} MiB");
@@ -600,15 +659,30 @@ internal sealed class HistoryScaleHarness
     {
         var stopwatch = Stopwatch.StartNew();
         await OpenAndWaitAsync(chatId);
-        var (whole, shown, exchanges) = await OnUiAsync(async () =>
+        var (whole, shown, exchanges, indexedTurns) = await OnUiAsync(async () =>
         {
             var vm = _mainVm.ChatVM;
             var chat = vm.CurrentChat ?? throw new InvalidOperationException($"'{title}' did not open.");
             var shownLines = new List<string>();
             var history = vm.TranscriptHistory;
             var segments = vm.HasTranscriptHistory ? history.Segments.ToList() : new List<TranscriptHistorySegment>();
-            foreach (var segment in segments)
+            var tail = vm.TranscriptTurns.Where(static turn => turn.HistorySegment is null).ToList();
+            var document = new TranscriptDocument();
+            document.SpliceTail(0, 0, tail.Select(TranscriptEstimates.Turn).ToArray());
+            var outline = await _dataStore.ReadChatOutlineAsync(chat);
+            var rows = chat.IsCompanion ? new HashSet<Guid>() : history.JobRunRowsWith(chat.Messages).Keys.ToHashSet();
+            var summaries = TranscriptEstimates.History(outline, _dataStore.GetTranscriptWindow(chat).TailStartSeq, chat.IsCompanion, rows)
+                .Select(static entry => entry.Summary).ToArray();
+            document.ReplaceHistory(long.MinValue, long.MaxValue, summaries);
+            if (summaries.Length != segments.Count)
+                throw new InvalidOperationException("The indexed outline does not cover the stored exchanges.");
+            var checkedTurns = 0;
+            for (var i = 0; i < segments.Count; i++)
             {
+                var segment = segments[i];
+                var range = new TranscriptRange(segment.StartSeq, segment.EndSeq);
+                if (document.At(i).Range != range || document.FindExchange(range.EndSeq - 1)?.Index != i)
+                    throw new InvalidOperationException($"Incorrect indexed exchange at {segment.StartSeq}.");
                 // Building one exchange can release another under the history budget; build again
                 // if this one was released while its collapsed rows were being opened.
                 for (var attempt = 0; attempt < 3 && (segment.Turns is null || attempt == 0); attempt++)
@@ -618,12 +692,20 @@ internal sealed class HistoryScaleHarness
                 }
 
                 if (segment.Turns is { } turns)
-                    DescribeTurns(turns, shownLines);
+                {
+                    document.Hydrate(range, turns.Select(TranscriptEstimates.Turn).ToArray());
+                    DescribeTurns(IndexedTurns(document, i, range, turns), shownLines);
+                    checkedTurns += turns.Count;
+                    var extent = document.Extent;
+                    document.Evict(range);
+                    if (document.DetailedCount != tail.Count || Math.Abs(document.Extent - extent) > 0.001)
+                        throw new InvalidOperationException($"Eviction changed the extent or retained turns at {segment.StartSeq}.");
+                }
                 else
                     shownLines.Add($"(exchange at {segment.StartSeq} was not built)");
             }
 
-            DescribeTurns(vm.TranscriptTurns.Where(static turn => turn.HistorySegment is null), shownLines);
+            DescribeTurns(IndexedTurns(document, segments.Count, default, tail), shownLines);
 
             var messages = (await _dataStore.ReadChatMessagesAsync(chat)).ToList();
             InteractionHistory.SettleInterrupted(messages);
@@ -662,16 +744,17 @@ internal sealed class HistoryScaleHarness
             }
 
             builder.ResetState();
-            return (wholeLines, shownLines, segments.Count);
+            return (wholeLines, shownLines, segments.Count, checkedTurns + tail.Count);
         });
 
         var difference = -1;
+        var differentLines = 0;
         for (var i = 0; i < Math.Max(whole.Count, shown.Count); i++)
         {
             if (i >= whole.Count || i >= shown.Count || !string.Equals(whole[i], shown[i], StringComparison.Ordinal))
             {
-                difference = i;
-                break;
+                if (difference < 0) difference = i;
+                differentLines++;
             }
         }
 
@@ -689,9 +772,11 @@ internal sealed class HistoryScaleHarness
             ["title"] = title,
             ["messageCount"] = messageCount,
             ["olderExchanges"] = exchanges,
+            ["indexedTurns"] = indexedTurns,
             ["lines"] = whole.Count,
             ["shownLines"] = shown.Count,
             ["same"] = same,
+            ["differentLines"] = differentLines,
             ["firstDifference"] = same ? null : difference,
             ["whole"] = Line(whole),
             ["shown"] = Line(shown),
@@ -699,6 +784,25 @@ internal sealed class HistoryScaleHarness
         };
 
         static string Truncate(string text) => text.Length <= 400 ? text : text[..400] + "…";
+    }
+
+    private static IEnumerable<TranscriptTurn> IndexedTurns(
+        TranscriptDocument document, int first, TranscriptRange range, IReadOnlyList<TranscriptTurn> turns)
+    {
+        var count = 0;
+        for (var i = first; i < document.Count; i++)
+        {
+            var row = document.At(i);
+            if (row.Range != range) break;
+            if (row.Slot is null && turns.Count == 0 && row.Height == 0) continue;
+            if (row.Slot is not { } slot || count >= turns.Count || slot.StableId != turns[count].StableId
+                || document.Locate(slot)?.Index != i
+                || (row.Height > 0 && document.AtOffset(row.Top + row.Height / 2)?.Slot != slot))
+                throw new InvalidOperationException($"Incorrect indexed turn at {i} in {range}.");
+            yield return turns[count++];
+        }
+        if (count != turns.Count)
+            throw new InvalidOperationException($"Indexed {count} of {turns.Count} turns in {range}.");
     }
 
     // The Workspace's older rows from whole stored messages: the conversation and the kinds of steps
@@ -787,10 +891,57 @@ internal sealed class HistoryScaleHarness
         }
     }
 
-    private static void DescribeItem(TranscriptItem item, string indent, List<string> lines)
+    // Compare the full payload without keeping a second copy of large answers or logging their text.
+    private static string Digest(string? value) => value is null ? "-" :
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+
+    private static string Files(IEnumerable<FileAttachmentItem> files)
+        => string.Join(',', files.Select(file => $"{Digest(file.FilePath)}:{file.IsEdited}"));
+
+    private static string DescribeTool(ToolCallItemBase item) => item switch
+    {
+        ToolCallItem call => $"{call.ToolName} {call.Status} {Digest(call.InputParameters)} {Digest(call.Detail)} {Digest(call.MoreInfo)}",
+        TerminalPreviewItem terminal => $"{terminal.ToolName} {terminal.Status} {Digest(terminal.Command)} {Digest(terminal.Output)}",
+        TodoProgressItem plan => $"{plan.ToolName} {plan.Status} {Digest(string.Join(';', plan.Steps))}",
+        _ => item.GetType().Name,
+    };
+
+    internal static void DescribeItem(TranscriptItem item, string indent, List<string> lines)
     {
         switch (item)
         {
+            case UserMessageItem user:
+                lines.Add($"{indent}user {user.Message.Id} {user.TimestampText} {Digest(user.Content)} {Digest(user.ReplyPreview)} " +
+                    $"{Files(user.Attachments)} {string.Join(',', user.Skills.Select(skill => skill.Name))}");
+                break;
+            case AssistantMessageItem answer:
+                lines.Add($"{indent}assistant {answer.MessageId} {answer.Timestamp:O} {answer.TimestampText} {answer.ModelName} " +
+                    $"{answer.IsProgress} {Digest(answer.Content)} {Files(answer.FileAttachments)}");
+                foreach (var source in answer.Sources)
+                    lines.Add($"{indent}  source {Digest(source.Title)} {Digest(source.Url)}");
+                break;
+            case ReasoningItem reasoning:
+                lines.Add($"{indent}reasoning {Stable(item.StableId)} {Digest(reasoning.Content)} {Digest(reasoning.Summary)}");
+                break;
+            case QuestionItem question:
+                lines.Add($"{indent}question {question.QuestionId} {Digest(question.Question)} {Digest(question.Options)} " +
+                    $"{question.IsAnswered} {question.IsExpired} {Digest(question.SelectedAnswer)}");
+                break;
+            case InteractionReceiptItem receipt:
+                var value = receipt.Receipt;
+                lines.Add($"{indent}receipt {receipt.MessageId} {value.SourceMessageId} {value.BlockId} {value.Status} {value.Action} " +
+                    $"{Digest(value.Title)} {Digest(value.Summary)} {Digest(value.Detail)} {Digest(value.Error)}");
+                break;
+            case CompanionBubbleItem bubble:
+                lines.Add($"{indent}bubble {bubble.Message.Id} {bubble.Part} {bubble.IsOutgoing} {bubble.IsContinuation} " +
+                    $"{bubble.TimeHeader} {bubble.Timestamp} {bubble.Reaction} {bubble.IsEdited} {Digest(bubble.Text)} {Files(bubble.Attachments)}");
+                break;
+            case CompanionEventItem companionEvent:
+                lines.Add($"{indent}event {companionEvent.TimeHeader} {Digest(companionEvent.Text)}");
+                break;
+            case ErrorMessageItem error:
+                lines.Add($"{indent}error {Stable(item.StableId)} {error.TimestampText} {Digest(error.Content)}");
+                break;
             case TurnSummaryItem summary:
                 lines.Add($"{indent}summary {Stable(summary.StableId)} \"{summary.Label}\" failures={summary.HasFailures}");
                 foreach (var inner in summary.InnerItems)
@@ -809,12 +960,12 @@ internal sealed class HistoryScaleHarness
                     $"latest=\"{run.LatestActivityText}\" {run.Status}");
                 break;
             case ToolGroupItem group:
-                lines.Add(
-                    $"{indent}group {Stable(group.StableId)} \"{group.Label}\" meta=\"{group.Meta}\" " +
-                    $"[{string.Join(", ", group.ToolCalls.Select(static tool => tool.GetType().Name))}]");
+                lines.Add($"{indent}group {Stable(group.StableId)} \"{group.Label}\" meta=\"{group.Meta}\"");
+                foreach (var tool in group.ToolCalls)
+                    lines.Add($"{indent}  {DescribeTool(tool)}");
                 break;
             case SingleToolItem single:
-                lines.Add($"{indent}single {Stable(single.StableId)} \"{single.Label}\"");
+                lines.Add($"{indent}single {Stable(single.StableId)} \"{single.Label}\" {DescribeTool(single.Inner)}");
                 break;
             case TurnModelItem model:
                 lines.Add($"{indent}model {Stable(model.StableId)} \"{model.ModelName}\"");
@@ -851,6 +1002,14 @@ internal sealed class HistoryScaleHarness
         var report = new Dictionary<string, object?>
         {
             ["label"] = _options.Label,
+            ["window"] = _window,
+            ["runtime"] = Environment.Version.ToString(),
+            ["continuous"] = _options.Continuous,
+            ["refreshHz"] = _options.RefreshHz,
+            ["maxGestures"] = _options.Touchpad ? _options.Gestures : null,
+            ["maxSteps"] = _options.Touchpad ? null : _options.ScrollSteps * 6,
+            ["settleTimeouts"] = _settleTimeouts,
+            ["complete"] = error is null,
             ["timestamp"] = DateTimeOffset.Now.ToString("O"),
             ["appDataDir"] = Environment.GetEnvironmentVariable("LUMI_APPDATA_DIR"),
             ["chatCount"] = _dataStore.Data.Chats.Count,
@@ -918,15 +1077,6 @@ internal sealed class HistoryScaleHarness
         }
     }
 
-    // Builds that load history on demand report their counters; older builds have none.
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Debug-only harness.")]
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Debug-only harness.")]
-    private static string? DescribeHistoryDiagnostics()
-        => typeof(HistoryScaleHarness).Assembly
-            .GetType("Lumi.ViewModels.TranscriptHistoryDiagnostics")
-            ?.GetMethod("Describe", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
-            ?.Invoke(null, null) as string;
-
     private static ScrollViewer? FindTranscriptScrollViewer()
     {
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
@@ -938,38 +1088,6 @@ internal sealed class HistoryScaleHarness
             .OfType<StrataChatShell>()
             .FirstOrDefault(static shell => shell.IsVisible)
             ?.TranscriptScrollViewer;
-    }
-
-    // A settled step shows what is on screen built: its turns realized and, in builds that load older
-    // exchanges on demand, those exchanges read and built, so every build shows the same at each stop.
-    private async Task SettleViewportAsync()
-    {
-        await Task.Delay(TranscriptItemsControl.ScrollIdleRealizationDelay + TimeSpan.FromMilliseconds(30));
-        var waited = Stopwatch.StartNew();
-        var settled = false;
-        while (!settled && waited.ElapsedMilliseconds < 5000)
-        {
-            await DrainAsync(DispatcherPriority.Background);
-            settled = !await OnUiAsync(() => TranscriptRealizationScheduler.Instance.HasPendingWork || HasPendingHistoryWork());
-            if (!settled)
-                await Task.Delay(4);
-        }
-
-        if (!settled)
-            _settleTimeouts++;
-        await DrainAsync(DispatcherPriority.Render);
-        await DrainAsync(DispatcherPriority.Loaded);
-        await DrainAsync(DispatcherPriority.Background);
-    }
-
-    // Read by reflection, like the diagnostics above: older builds have no history to wait for.
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Debug-only harness.")]
-    private bool HasPendingHistoryWork()
-    {
-        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
-        var chat = _mainVm.ChatVM;
-        var history = chat.GetType().GetProperty("TranscriptHistory", flags)?.GetValue(chat);
-        return history?.GetType().GetProperty("HasPendingWork", flags)?.GetValue(history) is true;
     }
 
     private static async Task SettleAsync(int quietMilliseconds)
@@ -1035,6 +1153,7 @@ internal sealed class HistoryScaleHarness
             ["extentStartPx"] = Math.Round(extent.StartPx),
             ["extentEndPx"] = Math.Round(extent.EndPx),
             ["viewportPx"] = Math.Round(extent.ViewportPx),
+            ["distanceDip"] = Math.Round(extent.DistanceDip),
         };
     }
 }

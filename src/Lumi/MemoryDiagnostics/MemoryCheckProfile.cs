@@ -152,16 +152,23 @@ internal static class MemoryCheckProfile
             try
             {
                 Sanitize(store.Data);
-                var workloads = new UiWorkloadScenarios(store);
-                workloads.Seed(fillerChatCount: 1987);
-                PopulateManagement(store.Data);
+                if (options.TranscriptProfile is { } profile)
+                    TranscriptBenchmarkProfile.Seed(store.Data, profile);
+                else
+                {
+                    new UiWorkloadScenarios(store).Seed(fillerChatCount: 1987);
+                    PopulateManagement(store.Data);
+                }
                 foreach (var chat in store.Data.Chats)
                     store.SaveChatAsync(chat).GetAwaiter().GetResult();
                 store.SaveAsync().GetAwaiter().GetResult();
                 store.ChatStore!.Checkpoint();
             }
             finally { store.CloseChatStorage(); }
-            Seal(directory, "synthetic", "ui-workloads-sqlite-v2");
+            if (options.TranscriptProfile is not null)
+                Seal(directory, $"transcript-{options.TranscriptProfile}", "transcript-sqlite-v1");
+            else
+                Seal(directory, "synthetic", "ui-workloads-sqlite-v2");
         }
         var after = MemoryRuntimeSample.Capture();
         Console.WriteLine($"[memory-check] Profile preparation allocated {(after.AllocatedBytes - before.AllocatedBytes) / 1048576:0.0} MiB; Gen2 collections {after.Gen2 - before.Gen2}; GC committed {after.CommittedBytes / 1048576:0.0} MiB. Preparation is outside the measured process.");
