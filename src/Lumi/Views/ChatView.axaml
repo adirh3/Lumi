@@ -2068,7 +2068,7 @@
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
     </Style>
     <!-- Edit, Move to queue and Cancel beside a pending steer: quiet icons, as on the queue's rows. -->
-    <Style Selector="Button.steer-icon">
+    <Style Selector="StackPanel#SteerActions > Button.steer-icon">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Width" Value="23" />
@@ -2082,15 +2082,15 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="Cursor" Value="Hand" />
     </Style>
-    <Style Selector="Button.steer-icon sc|StrataLineIcon">
+    <Style Selector="StackPanel#SteerActions > Button.steer-icon sc|StrataLineIcon">
       <Setter Property="Width" Value="13" />
       <Setter Property="Height" Value="13" />
       <Setter Property="StrokeThickness" Value="1.8" />
     </Style>
-    <Style Selector="Button.steer-icon /template/ Border#PART_Surface">
+    <Style Selector="StackPanel#SteerActions > Button.steer-icon /template/ Border#PART_Surface">
       <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
     </Style>
-    <Style Selector="Button.steer-icon:pointerover">
+    <Style Selector="StackPanel#SteerActions > Button.steer-icon:pointerover">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
     <!-- A steered message bubble stays visually tentative (ghosted) until the agent actually applies it,
@@ -4554,7 +4554,8 @@
                 <Button x:Name="SteerSendNow" Classes="steer-send-now" VerticalAlignment="Center"
                         Command="{Binding SendNowCommand}" IsVisible="{Binding Source.CanSendNow}"
                         Content="{loc:Str Steer_SendNow}" ToolTip.Tip="{loc:Str Steer_SendNowTooltip}" />
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsVisible="{Binding Source.CanSendNow}">
+                <StackPanel x:Name="SteerActions" Orientation="Horizontal" VerticalAlignment="Center"
+                            IsVisible="{Binding Source.CanSendNow}">
                   <Button x:Name="SteerEdit" Classes="steer-icon" Command="{Binding WithdrawSteerCommand}"
                           CommandParameter="{x:Static vm:PendingSteerAction.Edit}"
                           AutomationProperties.Name="{loc:Str Chat_QueuedEdit}">
