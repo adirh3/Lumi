@@ -205,7 +205,8 @@
             <Button x:Name="SteerSendNow" Classes="steer-send-now" VerticalAlignment="Center"
                     Command="{Binding SendNowCommand}" IsVisible="{Binding Source.CanSendNow}"
                     Content="{ui:Str Steer_SendNow}" ToolTip.Tip="{ui:Str Steer_SendNowTooltip}" />
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" IsVisible="{Binding Source.CanWithdraw}">
+            <StackPanel x:Name="SteerActions" Orientation="Horizontal" VerticalAlignment="Center"
+                        IsVisible="{Binding Source.CanWithdraw}">
               <Button x:Name="SteerEdit" Classes="steer-icon" Command="{Binding EditSteerCommand}"
                       IsVisible="{Binding Source.CanEditSteer}" AutomationProperties.Name="{ui:Str Chat_QueuedEdit}">
                 <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
