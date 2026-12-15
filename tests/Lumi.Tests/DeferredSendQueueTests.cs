@@ -5326,6 +5326,38 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal("wait for the turn", Assert.Single(host.ViewModel.QueuedSends).Text);
     }
 
+    [Fact]
+    public async Task ASteerMovedToTheQueue_IsShownAgainWithItsSkill_WhenTheQueueSendsIt()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            host.MarkRuntimeBusy(turnInProgress: true);
+            host.Runtime.PendingSessionUserMessageCount = 1;
+            var skill = new Lumi.Models.Skill { Name = "Tea expert", Content = "Brew green tea at 80 degrees." };
+            host.DataStore.Data.Skills.Add(skill);
+            host.ViewModel.AddSkill(skill);
+            await host.SendCoreAsync("actually, use tea");
+            var steer = Assert.Single(host.ViewModel.Messages).Message;
+            Assert.Equal("Tea expert", Assert.Single(Assert.Single(UserBubbles(host)).SkillChips).Name);
+            Assert.Equal(SteerWithdrawal.Taken, await host.ViewModel.WithdrawPendingSteerAsync(steer, PendingSteerAction.Queue));
+            Assert.Empty(UserBubbles(host));
+
+            host.MarkRuntimeTerminal();
+            host.ApplyDisplayedRuntimeState();
+            await host.DrainAsync();
+
+            Assert.Empty(host.ViewModel.QueuedSends);
+            Assert.Contains("actually, use tea", rpc.SentMessages[^1].GetProperty("prompt").GetString());
+            var bubble = Assert.Single(UserBubbles(host));
+            Assert.Same(steer, bubble.Message);
+            Assert.Equal("Tea expert", Assert.Single(bubble.SkillChips).Name);
+        }, CancellationToken.None);
+    }
+
     private static IEnumerable<UserMessageItem> UserBubbles(DeferredSendHost host)
         => host.ViewModel.TranscriptTurns.SelectMany(turn => turn.Items).OfType<UserMessageItem>();
 

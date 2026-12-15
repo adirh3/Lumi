@@ -3662,9 +3662,13 @@ public partial class TranscriptBuilder
         return turns?.FirstOrDefault(turn => turn.Items.Contains(item));
     }
 
-    /// <summary>Takes a user message off the transcript, as when it is taken back before the reply reads it.</summary>
+    /// <summary>
+    /// Takes a user message off the transcript, as when it is taken back before the reply reads it. The builder
+    /// forgets it and the skills it showed, so a message that comes back (moved to the queue) is shown again.
+    /// </summary>
     internal void RemoveUserMessage(ChatMessage message)
     {
+        _processedMessageIds.Remove(message.Id);
         if (GetTurnTarget()?.SelectMany(turn => turn.Items).OfType<UserMessageItem>()
                 .FirstOrDefault(item => ReferenceEquals(item.Message, message)) is not { } item
             || FindTurnContaining(item) is not { } turn)
@@ -3672,6 +3676,7 @@ public partial class TranscriptBuilder
 
         turn.Remove(item);
         RemoveTurnIfEmpty(turn);
+        _shownSkillNames.ExceptWith(item.Skills.Select(skill => skill.Name));
     }
 
     private IList<TranscriptTurn>? GetTurnTarget() => _rebuildTarget ?? _liveTarget;
