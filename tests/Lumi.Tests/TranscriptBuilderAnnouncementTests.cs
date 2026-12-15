@@ -200,7 +200,7 @@ public sealed class TranscriptBuilderAnnouncementTests : IDisposable
     }
 
     [Fact]
-    public void Rebuild_RestoresAnnouncementsOlderThanMountedPagesAndRelativeEditPaths()
+    public void Rebuild_RestoresAnnouncementsOutsideTheViewportAndRelativeEditPaths()
     {
         var builder = CreateBuilder(resolveFilePath: path => Path.GetFullPath(path, _directory));
         var history = new List<ChatMessageViewModel> { User(), Announce(_file), Assistant() };
@@ -214,18 +214,14 @@ public sealed class TranscriptBuilderAnnouncementTests : IDisposable
         history.Add(Assistant());
 
         var turns = builder.Rebuild(history);
-        var window = new TranscriptWindowController(new TranscriptPagingOptions
-        {
-            MaxTurnsPerPage = 2,
-            MaxPageWeight = 8,
-            MinInitialPages = 1,
-            MaxMountedPages = 2,
-        });
-        window.BindTranscript(turns, "announcement-replay");
-        window.ResetToLatest(200, "announcement-replay");
+        var document = new TranscriptDocument();
+        document.SpliceTail(0, 0, turns.Select(TranscriptEstimates.Turn).ToArray());
+        var rows = new List<TranscriptDocument.Row>();
+        document.GetVisible(document.Extent - 200, 200, rows);
+        var visible = rows.Select(row => turns[row.Index]).ToArray();
 
-        Assert.DoesNotContain(turns[0], window.MountedTurns);
-        var edited = Assert.Single(Chips(window.MountedTurns));
+        Assert.DoesNotContain(turns[0], visible);
+        var edited = Assert.Single(Chips(visible));
         Assert.True(edited.IsEdited);
         Assert.Equal(_file, edited.FilePath);
 

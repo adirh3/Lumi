@@ -19,7 +19,7 @@ public sealed class ChatScrollPolicyTests
         var policy = new ChatScrollPolicy();
 
         policy.OnUserScroll(At(240), offsetDeltaY: -40);
-        var decision = policy.OnContentChanged(At(240), markAsUnseen: true);
+        var decision = policy.OnContentChanged(markAsUnseen: true);
 
         Assert.Equal(ChatScrollIntent.PreserveViewport, policy.Intent);
         Assert.Equal(ChatScrollAction.None, decision.Action);
@@ -32,7 +32,7 @@ public sealed class ChatScrollPolicyTests
         var policy = new ChatScrollPolicy();
         policy.OnUserScroll(At(4), offsetDeltaY: -4);
 
-        var decision = policy.OnContentChanged(At(4), markAsUnseen: true);
+        var decision = policy.OnContentChanged(markAsUnseen: true);
 
         Assert.Equal(ChatScrollAction.None, decision.Action);
         Assert.False(policy.IsFollowingTail);
@@ -48,7 +48,7 @@ public sealed class ChatScrollPolicyTests
 
         for (var i = 0; i < 20; i++)
         {
-            var decision = policy.OnContentChanged(At(12), markAsUnseen: false);
+            var decision = policy.OnContentChanged(markAsUnseen: false);
             Assert.Equal(ChatScrollAction.ScrollToBottom, decision.Action);
             Assert.Equal(generation, decision.Generation);
         }
@@ -86,7 +86,7 @@ public sealed class ChatScrollPolicyTests
     public void EveryRealUserInputInvalidatesQueuedWork()
     {
         var policy = new ChatScrollPolicy();
-        var queued = policy.OnContentChanged(At(0), markAsUnseen: false);
+        var queued = policy.OnContentChanged(markAsUnseen: false);
 
         policy.OnUserInput(leavesTail: true);
 
@@ -98,7 +98,7 @@ public sealed class ChatScrollPolicyTests
     public void CancellingQueuedContentFollow_MarksContentUnseen()
     {
         var policy = new ChatScrollPolicy();
-        var queued = policy.OnContentChanged(At(40), markAsUnseen: true);
+        var queued = policy.OnContentChanged(markAsUnseen: true);
 
         policy.OnUserInput(leavesTail: true);
 
@@ -112,7 +112,7 @@ public sealed class ChatScrollPolicyTests
     public void LandingQueuedContentFollow_ClearsPendingUnseenState()
     {
         var policy = new ChatScrollPolicy();
-        policy.OnContentChanged(At(40), markAsUnseen: true);
+        policy.OnContentChanged(markAsUnseen: true);
         policy.OnBottomLanded(At(0));
 
         policy.OnUserInput(leavesTail: true);

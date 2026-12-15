@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -46,6 +47,16 @@ public abstract class DpiAwareWindow : Window
 
         void OnInput(object? sender, RoutedEventArgs e) => VisibleUnreadChat()?.AcknowledgeUnreadReply();
     }
+
+#if WINDOWS
+    protected override AutomationPeer OnCreateAutomationPeer()
+    {
+        var peer = base.OnCreateAutomationPeer();
+        if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND")
+            WindowAutomationLifetime.Attach(this, peer);
+        return peer;
+    }
+#endif
 
     [DllImport("user32.dll")]
     private static extern bool IsZoomed(nint hwnd);

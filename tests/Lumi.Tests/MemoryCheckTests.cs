@@ -15,6 +15,52 @@ public sealed class MemoryCheckTests
         => Assert.Throws<ArgumentException>(() => MemoryCheckOptions.Parse(["--memory-check", flag, value]));
 
     [Fact]
+    public void TranscriptPreparationIsSeparateFromMeasurementAndOtherProfiles()
+    {
+        string[] prepare = ["--memory-check", "--memory-check-prepare-only", "true", "--memory-check-transcript", "Huge"];
+        Assert.Equal("huge", MemoryCheckOptions.Parse(prepare).TranscriptProfile);
+        Assert.Throws<ArgumentException>(() => MemoryCheckOptions.Parse(["--memory-check", "--memory-check-transcript", "huge"]));
+        Assert.Throws<ArgumentException>(() => MemoryCheckOptions.Parse([.. prepare, "--memory-check-profile", "local"]));
+        Assert.Throws<ArgumentException>(() => MemoryCheckOptions.Parse([.. prepare, "--memory-check-snapshot", "fixed"]));
+        Assert.Throws<ArgumentException>(() => MemoryCheckOptions.Parse([.. prepare, "--memory-check-fast", "true", "--memory-check-ci", "true"]));
+    }
+
+    [Fact]
+    public void OrdinaryTranscriptReferenceCannotSkipStartupOrTheFirstFiveChats()
+    {
+        var report = Complete(transcript: "everyday");
+        Assert.True(report.Complete);
+        var cold = report.Phases.Single(phase => phase.Id == "startup");
+        report.Phases.Remove(cold);
+        Assert.False(report.Complete);
+        report.Phases.Insert(0, cold);
+        report.Phases.RemoveAll(phase => phase.Id == "first-five");
+        Assert.False(report.Complete);
+    }
+
+    [Fact]
+    public void HugeTranscriptNeedsActualTravelAndDisjointVisibleStoredExchanges()
+    {
+        var report = Complete(transcript: "huge");
+        Assert.False(report.Complete);
+        for (var i = 0; i <= 36; i++)
+        {
+            var position = Math.Abs(18 - i);
+            report.Traversal.Add(new(position * 1000, 18000, position == 18 ? null : position * 200, 350_000_000));
+        }
+        Assert.True(report.Complete);
+        var stop = report.Traversal[16];
+        report.Traversal[16] = stop with { StoredExchange = null };
+        Assert.False(report.Complete);
+        report.Traversal[16] = stop with { Offset = 0 };
+        Assert.False(report.Complete);
+        report.Traversal[16] = stop;
+        for (var i = 1; i <= 18; i++)
+            report.Traversal[i] = report.Traversal[i] with { StoredExchange = i % 16 };
+        Assert.False(report.Complete);
+    }
+
+    [Fact]
     public void CheckOptionsRequireTheCheckFlag()
         => Assert.Throws<ArgumentException>(() => MemoryCheckOptions.Parse(["--memory-check-chats", "12"]));
 
@@ -323,11 +369,14 @@ public sealed class MemoryCheckTests
             .GetProperty("Processes")[1].GetProperty("Name").GetString());
     }
 
-    internal static MemoryCheckReport Complete(int ramMiB = 200, int privateMiB = 400, int managedMiB = 100, int retained = 0, int? processId = null, bool fast = false, bool ci = false)
+    internal static MemoryCheckReport Complete(int ramMiB = 200, int privateMiB = 400, int managedMiB = 100, int retained = 0, int? processId = null, bool fast = false, bool ci = false,
+        string? transcript = null, int rounds = 3)
     {
         var options = new MemoryCheckOptions
         {
             Enabled = true,
+            Chats = transcript is null ? 12 : 5,
+            Rounds = rounds,
             SampleSeconds = 5,
             Fast = fast,
             CiGuardrails = ci,
@@ -335,6 +384,8 @@ public sealed class MemoryCheckTests
             MaxPrivateBytes = ci ? MemoryCheckOptions.CiPrivateBytes : 1024 * 1024L * 1024,
         };
         var expected = Enumerable.Range(1, fast ? 1 : options.Rounds).SelectMany(round => new[] { $"chats-{round}", $"after-pages-{round}" }).ToArray();
+        if (transcript is not null)
+            expected = ["startup", "first-five", .. expected];
         var report = new MemoryCheckReport
         {
             ProcessId = processId ?? Environment.ProcessId,
@@ -347,22 +398,25 @@ public sealed class MemoryCheckTests
             ProfileFingerprint = new string('b', 64),
             RuntimeConfigurationSha256 = new string('c', 64),
             ApplicationSha256 = new string('d', 64),
-            ProfileKind = ci ? "synthetic" : "",
-            ProfileChats = 2000,
-            ProfileMessages = 8000,
+            ProfileKind = transcript is not null ? $"transcript-{transcript}" : ci ? "synthetic" : "",
+            ProfileChats = transcript is null ? 2000 : 5,
+            ProfileMessages = transcript == "huge" ? 61_856 : 8000,
             WindowWidth = 1000,
             WindowHeight = 820,
             RenderScaling = 2,
             LibraryScanCompleted = fast,
-            LibraryScannedChats = 2000,
+            LibraryScannedChats = transcript is null ? 2000 : 5,
             MaximumCachedSurfaces = 9,
         };
         report.VisitedPages.AddRange(Enumerable.Range(1, 9));
         report.VisitedSettingsPages.AddRange([0, 1, 2, 3, 4, 5, 6, 7, 9, 10]);
-        report.TargetChats.AddRange(Enumerable.Range(1, 12).Select(index => new Guid(index, 0, 0, new byte[8])));
+        report.TargetChats.AddRange(Enumerable.Range(1, options.Chats).Select(index => new Guid(index, 0, 0, new byte[8])));
         foreach (var id in expected)
         {
-            var phase = new MemoryCheckPhase { Id = id, State = new(12, 9, 30, 9, 3, 3, 200), RenderedFrames = 1 };
+            var state = id == "startup"
+                ? new MemoryCheckState(0, 0, 0, 1, 0, 0, 200)
+                : new MemoryCheckState(options.Chats, Math.Min(9, options.Chats), 30, Math.Min(9, options.Chats), 3, 3, 200);
+            var phase = new MemoryCheckPhase { Id = id, State = state, RenderedFrames = 1 };
             for (var sample = 0; sample <= 20; sample++)
                 phase.Samples.Add(new(sample * 0.25,
                 [

@@ -83,6 +83,25 @@ public sealed class MemoryRegressionTests
     }
 
     [Fact]
+    public void ColdTranscriptWindowsParticipateInTheComparisonAndItsResolutionLimit()
+    {
+        static MemoryCheckReport[] Everyday(int rounds) => Enumerable.Range(1, 5)
+            .Select(index => MemoryCheckTests.Complete(processId: index, transcript: "everyday", rounds: rounds)).ToArray();
+        var baseline = new MemoryBaseline(1, "ordinary", Everyday(4));
+        var after = Everyday(4);
+        foreach (var run in after)
+        {
+            var cold = run.Phases.Single(phase => phase.Id == "first-five");
+            var inflated = MemoryCheckTests.Complete(ramMiB: 264, processId: run.ProcessId);
+            cold.Samples.Clear();
+            cold.Samples.AddRange(inflated.Phases[0].Samples);
+        }
+        var result = MemoryRegression.Compare(baseline, after);
+        Assert.Equal("first-five RAM", Assert.Single(result.Metrics, metric => metric.Regressed).Name);
+        Assert.Throws<InvalidDataException>(() => MemoryRegression.ValidateRuns(Everyday(5)));
+    }
+
+    [Fact]
     public void ChangedProfileIdentityIsNotARegressionVerdict()
     {
         var baseline = new MemoryBaseline(1, "fixture", Runs([200, 200, 200, 200, 200]));

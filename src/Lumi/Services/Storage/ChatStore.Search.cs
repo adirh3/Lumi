@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Lumi.Models;
+using Lumi.Services.MyLumi;
 using Microsoft.Data.Sqlite;
 
 namespace Lumi.Services.Storage;
@@ -83,20 +84,33 @@ internal sealed partial class ChatStore
     /// and queries it cannot look up are matched by reading the chat's own rows. A superset: the
     /// caller counts the hits.
     /// </summary>
-    public Task<List<ChatMessage>> ReadSearchCandidatesAsync(Guid chatId, string query, long beforeSeq, bool includeReasoning)
+    public Task<List<ChatMessage>> ReadSearchCandidatesAsync(
+        Guid chatId, string query, long beforeSeq, bool includeReasoning, bool companion)
         => ReadAsync(chatId, (connection, chatKey) =>
         {
-            const string columns = """
+            var columns = """
                 m.seq, m.role, json_extract(m.body, '$.content'), json_extract(m.body, '$.author'),
                 CASE WHEN m.role = 'tool' OR json_type(m.body, '$.interactionReceipt') IS NOT NULL THEN m.body END
-                """;
-            const string reasoning = "m.role = 'reasoning' AND lumi_contains(json_extract(m.body, '$.content'), $query)";
+                """ + (companion ? ", json_extract(m.body, '$.isProgress')" : "");
+            // The global text index omits reasoning and tool arguments. In My Lumi the
+            // message inside send_message is a bubble; match the decoded words, not JSON.
+            string? extra = null;
+            if (companion)
+            {
+                connection.CreateFunction("lumi_bubble", static (string? args) => CompanionText.ReadSendMessageText(args),
+                    isDeterministic: true);
+                extra = $"m.role = 'tool' AND m.tool_name = '{CompanionText.SendMessageTool}' AND lumi_contains(lumi_bubble(json_extract(m.body, '$.content')), $query)";
+            }
+            else if (includeReasoning)
+                extra = "m.role = 'reasoning' AND lumi_contains(json_extract(m.body, '$.content'), $query)";
+            // My Lumi omits quiet runs entirely. Ordinary chats still need their wake for the status row.
+            var visible = companion ? $" AND NOT {InQuietJobRunSql("m")}" : "";
             var sql = HasTextIndex && ChatSearchText.CanLookUp(query)
                 ? $"""
                    SELECT {columns}
                    FROM messages_text t JOIN messages m ON m.message_key = t.rowid
-                   WHERE messages_text MATCH $match AND t.chat_key = $chat AND m.seq < $before
-                   {(includeReasoning ? $"UNION ALL SELECT {columns} FROM messages m WHERE m.chat_key = $chat AND m.seq < $before AND {reasoning}" : "")}
+                   WHERE messages_text MATCH $match AND t.chat_key = $chat AND m.seq < $before{visible}
+                   {(extra is null ? "" : $"UNION ALL SELECT {columns} FROM messages m WHERE m.chat_key = $chat AND m.seq < $before AND {extra}{visible}")}
                    ORDER BY 1;
                    """
                 : $"""
@@ -104,7 +118,7 @@ internal sealed partial class ChatStore
                    FROM messages m
                    WHERE m.chat_key = $chat AND m.seq < $before
                      AND (({ChatDatabase.IsSearchableSql("m")} AND lumi_contains({ChatDatabase.SearchTextSql("m")}, $query))
-                          {(includeReasoning ? $"OR ({reasoning})" : "")})
+                          {(extra is null ? "" : $"OR ({extra})")}){visible}
                    ORDER BY m.seq;
                    """;
             // Matched as in-chat search counts: ignoring case, otherwise exactly as typed.
@@ -127,6 +141,7 @@ internal sealed partial class ChatStore
                         Role = reader.GetString(1),
                         Content = reader.IsDBNull(2) ? "" : reader.GetString(2),
                         Author = reader.IsDBNull(3) ? null : reader.GetString(3),
+                        IsProgress = companion && !reader.IsDBNull(5) ? reader.GetBoolean(5) : null,
                     }
                     : ChatStorageJson.DeserializeMessage(reader.GetString(4));
                 message.StorageSeq = reader.GetInt64(0);

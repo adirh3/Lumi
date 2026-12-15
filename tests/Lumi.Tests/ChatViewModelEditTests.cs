@@ -429,34 +429,32 @@ public sealed class ChatViewModelEditTests
     }
 
     [Fact]
-    public void EditingAMessageOfAnOlderExchangeNotBuilt_FadesEverythingAfterItsPlaceholder()
+    public void EditingAnOlderExchange_FadesLaterTurnsEvenIfTheEditedTurnIsEvicted()
     {
-        TranscriptTurn[] turns = [Placeholder(startSeq: 1), Placeholder(startSeq: 5), Placeholder(startSeq: 9), new("turn:live")];
         var message = new ChatMessage { Role = "user", Content = "Older", StorageSeq = 5 };
+        TranscriptTurn[] turns = [Stored(1), Stored(5), Stored(9), new("turn:live")];
+        turns[1].Items.Add(new UserMessageItem(new(message), showTimestamps: false));
 
         ChatViewModel.MarkTurnsReplacedByEdit(turns, message);
 
         Assert.Equal([false, false, true, true], turns.Select(static turn => turn.IsReplacedByEdit));
 
+        // A logical viewport keeps no placeholder turn in the built collection after eviction.
+        var owner = Assert.IsType<TranscriptHistorySegment>(turns[1].HistorySegment);
+        TranscriptTurn[] built = [turns[0], turns[2], turns[3]];
+        ChatViewModel.MarkTurnsReplacedByEdit(built, edited: null);
+        ChatViewModel.MarkTurnsReplacedByEdit(built, message, owner);
+        Assert.Equal([false, true, true], built.Select(static turn => turn.IsReplacedByEdit));
+
         ChatViewModel.MarkTurnsReplacedByEdit(turns, edited: null);
 
         Assert.All(turns, turn => Assert.False(turn.IsReplacedByEdit));
 
-        static TranscriptTurn Placeholder(long startSeq)
-        {
-            var turn = new TranscriptTurn($"history:{startSeq}");
-            var item = new HistoryPlaceholderItem($"placeholder:{startSeq}", height: 120);
-            turn.Items.Add(item);
-            turn.HistorySegment = new TranscriptHistorySegment
+        static TranscriptTurn Stored(long startSeq) =>
+            new($"turn:{startSeq}")
             {
-                StartSeq = startSeq,
-                EndSeq = startSeq + 3,
-                ExchangeIndex = (int)startSeq,
-                Placeholder = turn,
-                PlaceholderItem = item
+                HistorySegment = new TranscriptHistorySegment { StartSeq = startSeq, EndSeq = startSeq + 3 }
             };
-            return turn;
-        }
     }
 
     private static object CaptureSnapshot(ChatViewModel viewModel)

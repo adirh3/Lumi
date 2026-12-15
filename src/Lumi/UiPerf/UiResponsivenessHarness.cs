@@ -13,10 +13,12 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.MemoryDiagnostics;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 
 namespace Lumi.UiPerf;
@@ -39,6 +41,7 @@ internal sealed class UiResponsivenessHarness
     private readonly UiResponsivenessProbe _probe;
     private int _exitCode;
     private bool _reportedModelPickerSurface;
+    private TranscriptFrameRun? _frameRun;
 
     /// <summary>Describes one measurable UX action.</summary>
     private sealed record UiAction(
@@ -128,6 +131,7 @@ internal sealed class UiResponsivenessHarness
 
             var mdBefore = StrataTheme.Controls.StrataMarkdown.CaptureDiagnostics();
             var ttcBefore = TranscriptTurnControl.CaptureDiagnostics();
+            var reboundBefore = TranscriptTurnControl.ReboundCount;
             var ttxBefore = Lumi.Views.Controls.TranscriptTextContent.CaptureDiagnostics();
 
             foreach (var action in BuildIteratedActions(scenarios))
@@ -142,9 +146,15 @@ internal sealed class UiResponsivenessHarness
             var mdDelta = StrataTheme.Controls.StrataMarkdown.CaptureDiagnostics() - mdBefore;
             var ttcAfter = TranscriptTurnControl.CaptureDiagnostics();
             var ttxDelta = Lumi.Views.Controls.TranscriptTextContent.CaptureDiagnostics() - ttxBefore;
+            Console.WriteLine($"[ui-perf][diag] attached turn rebindings={TranscriptTurnControl.ReboundCount - reboundBefore}");
             Console.WriteLine($"[ui-perf][diag] StrataMarkdown instances={mdDelta.InstanceCount} rebuilds={mdDelta.RebuildCount} fullParse={mdDelta.FullParseCount} totalRebuildMs={mdDelta.TotalRebuildMilliseconds:n0} avgRebuildMs={mdDelta.AverageRebuildMilliseconds:n2} | TTX instances={ttxDelta.InstanceCount} mdBranch={ttxDelta.MarkdownBranchCount} | TTC created={ttcAfter.ControlCreateCount - ttcBefore.ControlCreateCount} itemHosts={ttcAfter.ItemHostCreateCount - ttcBefore.ItemHostCreateCount} activeHosts={ttcAfter.ActiveRealizedHostCount} peakHosts={ttcAfter.PeakActiveRealizedHostCount}");
 
             var report = UiResponsivenessReport.Build(_options, results, failed);
+            await OnUiAsync(() =>
+            {
+                var window = GetWindow();
+                report.Window = (window.Bounds.Width, window.Bounds.Height, window.RenderScaling);
+            });
             Console.WriteLine();
             Console.WriteLine(report.ToConsole());
 
@@ -342,11 +352,11 @@ internal sealed class UiResponsivenessHarness
         yield return OpenChatAction("chat-open-medium", "Open medium chat (~80 msgs)", scenarios.MediumChatId,
             "Transcript rebuild for a medium history.");
         yield return OpenChatAction("chat-open-large", "Open large chat (~240 msgs)", scenarios.LargeChatId,
-            "Transcript rebuild + stable placeholder creation for a large history.");
+            "Transcript rebuild plus indexing a large history.");
         yield return OpenChatAction("chat-open-huge", "Open huge chat (~600 msgs)", scenarios.HugeChatId,
             "Heaviest transcript rebuild; first-screen mount cost dominates perceived open latency.");
         yield return OpenChatAction("chat-open-mega", "Open mega chat (~1,000 turns)", scenarios.MegaChatId,
-            "Creates 1,000 stable lightweight turn placeholders and realizes only the tail viewport.");
+            "Indexes 1,000 turns and realizes only the tail viewport.");
         yield return OpenChatAction("chat-open-tool-heavy", "Open tool-heavy chat", scenarios.ToolHeavyChatId,
             "Many tool-call cards and subagent groups inflate the transcript.");
         yield return OpenChatAction("chat-open-markdown", "Open markdown-heavy chat", scenarios.MarkdownHeavyChatId,
@@ -364,10 +374,7 @@ internal sealed class UiResponsivenessHarness
             Note: "Switching tears down and rebuilds the transcript twice.");
 
         // Chat switch between two power-user "mega" chats whose mounted tail turns each carry a large
-        // assistant payload (big code blocks / wide tables / long prose, ~15-25KB per turn). This is
-        // the faithful reproduction of the heavy switch lag a real coding user feels: the paging
-        // weight model caps per-message weight, so these mount like a normal chat yet cost far more
-        // to re-realize than the moderate "heavy" chats above.
+        // assistant payload (big code blocks / wide tables / long prose, ~15-25KB per turn).
         yield return new UiAction(
             "chat-switch-mega", "Chat switch", "Alternate between two large real-content chats",
             RunAsync: async () =>
@@ -396,32 +403,49 @@ internal sealed class UiResponsivenessHarness
                 Note: "Switching between actively-streaming chats while other agents stream concurrently.");
         }
 
-        // Transcript scroll (load older history on scroll-up).
+        // Every measured traversal starts at the tail, including consecutive iterations of the same chat.
         yield return new UiAction(
             "scroll-huge", "Transcript scroll", "Scroll up through huge chat history",
             RunAsync: DriveScrollToTopAsync,
-            Prepare: () => OpenChatAsync(scenarios.HugeChatId),
-            Note: "Scrolls through stable placeholders while nearby heavy transcript turns realize.");
+            Prepare: () => PrepareScrollAsync(scenarios.HugeChatId),
+            Note: "Rapid page steps, through rendering the stopped viewport.");
         yield return new UiAction(
             "scroll-markdown", "Transcript scroll", "Scroll up through markdown-heavy chat",
             RunAsync: DriveScrollToTopAsync,
-            Prepare: () => OpenChatAsync(scenarios.MarkdownHeavyChatId),
-            Note: "Scrolls through stable placeholders while nearby large markdown turns realize.");
+            Prepare: () => PrepareScrollAsync(scenarios.MarkdownHeavyChatId),
+            Note: "Rapid page steps over large markdown turns.");
         yield return new UiAction(
             "scroll-mega-fast", "Transcript scroll", "Fast-traverse 1,000-turn chat",
             RunAsync: DriveScrollToTopAsync,
-            Prepare: () => OpenChatAsync(scenarios.MegaChatId),
-            Note: "Rapidly traverses the full stable geometry, then realizes only the stopped viewport.");
+            Prepare: () => PrepareScrollAsync(scenarios.MegaChatId),
+            Note: "Travels up to 40 six-viewport steps, then waits for rendered content.");
         yield return new UiAction(
             "scroll-mega-stops", "Transcript scroll", "Pause through 1,000-turn chat",
             RunAsync: DriveScrollWithStopsAsync,
-            Prepare: () => OpenChatAsync(scenarios.MegaChatId),
+            Prepare: () => PrepareScrollAsync(scenarios.MegaChatId),
             Note: "Realizes and releases sixteen evenly-spaced viewports while preserving the native anchor.");
         yield return new UiAction(
             "scroll-mega-roundtrip", "Transcript scroll", "Repeat top/bottom jumps in 1,000-turn chat",
-            RunAsync: DriveScrollRoundTripAsync,
-            Prepare: () => OpenChatAsync(scenarios.MegaChatId),
+            RunAsync: () => DriveScrollRoundTripAsync(),
+            Prepare: () => PrepareScrollAsync(scenarios.MegaChatId),
             Note: "Exercises scrollbar-style long-distance jumps without realizing skipped content.");
+
+        // Explicit opt-in so instrumentation doesn't change the reference workload.
+        if (!_options.IsFull && _options.IncludesCategory("Transcript frames"))
+        {
+            yield return new UiAction("frames-roundtrip", "Transcript frames", "Render-priority jump burst",
+                () => TraceFramesAsync(probe => DriveScrollRoundTripAsync(probe)),
+                () => PrepareScrollAsync(scenarios.MegaChatId));
+            yield return new UiAction("frames-landings", "Transcript frames", "Draw each of twelve top/bottom jumps",
+                () => TraceFramesAsync(probe => DriveScrollRoundTripAsync(probe, waitForEach: true)),
+                () => PrepareScrollAsync(scenarios.MegaChatId));
+            yield return new UiAction("frames-scrub", "Transcript frames", "120 Hz seek and reversal",
+                () => TraceFramesAsync(probe => DrivePacedAsync(probe, live: false)),
+                () => PrepareScrollAsync(scenarios.MegaChatId));
+            yield return new UiAction("frames-live", "Transcript frames", "Read beside a streaming answer as it finishes",
+                () => TraceFramesAsync(probe => DrivePacedAsync(probe, live: true)),
+                () => PrepareLiveScrollAsync(scenarios.MediumChatId));
+        }
 
         // Composer (per-keystroke latency).
         yield return new UiAction(
@@ -503,12 +527,26 @@ internal sealed class UiResponsivenessHarness
 
     // ---- Action drivers --------------------------------------------------
 
-    private Task OpenChatAsync(Guid chatId)
-        => OnUiAsync(async () =>
+    private async Task OpenChatAsync(Guid chatId)
+    {
+        await OnUiAsync(async () =>
         {
             if (!await _mainVm.OpenChatByIdAsync(chatId))
                 throw new InvalidOperationException($"Chat {chatId} did not open.");
         });
+        await WaitForChatContentAsync(chatId);
+    }
+
+    private async Task WaitForChatContentAsync(Guid chatId)
+    {
+        await WaitForUiAsync(() => _mainVm.ChatVM.CurrentChat?.Id == chatId
+            && TranscriptViewportProbe.IsLoaded(FindTranscriptScrollViewer(), _mainVm.ChatVM),
+            "the requested transcript to load");
+        await DrainAsync(DispatcherPriority.Loaded);
+        var viewport = await OnUiAsync(() => new TranscriptViewportProbe(FindTranscriptScrollViewer()
+            ?? throw new InvalidOperationException("The requested chat has no transcript.")));
+        await viewport.WaitForContentAsync();
+    }
 
     private Task NewChatAsync()
         => OnUiAsync(() => _mainVm.NewChatCommand.Execute(null));
@@ -588,6 +626,7 @@ internal sealed class UiResponsivenessHarness
             if (_mainVm.OpenChatCommand.ExecutionTask is { } task)
                 await task;
         });
+        await WaitForChatContentAsync(chatId);
     }
 
     private async Task PrepareUnreadAsync(UiWorkloadScenarios scenarios, bool outsideFilter, bool openDrawer)
@@ -780,6 +819,20 @@ internal sealed class UiResponsivenessHarness
         }
     }
 
+    private async Task PrepareScrollAsync(Guid chatId)
+    {
+        await OpenChatAsync(chatId);
+        var viewport = await OnUiAsync(() =>
+        {
+            var scroll = FindTranscriptScrollViewer() ?? throw new InvalidOperationException("No scroll viewer.");
+            if (scroll.Extent.Height <= scroll.Viewport.Height)
+                throw new InvalidOperationException("The measured transcript must scroll.");
+            scroll.ScrollToEnd();
+            return new TranscriptViewportProbe(scroll);
+        });
+        await viewport.WaitForContentAsync(requireEnd: true);
+    }
+
     private async Task DriveScrollToTopAsync()
     {
         var scrollViewer = await OnUiAsync(FindTranscriptScrollViewer);
@@ -793,8 +846,7 @@ internal sealed class UiResponsivenessHarness
                 var before = scrollViewer.Offset.Y;
                 var stepPixels = Math.Max(1800d, scrollViewer.Viewport.Height * 6d);
                 var target = Math.Max(0d, before - stepPixels);
-                scrollViewer.Offset = scrollViewer.Offset.WithY(target);
-                return before - target > 0.5d;
+                return TranscriptViewportProbe.MoveTo(scrollViewer, target) > 0.5d;
             });
 
             await DrainAsync(DispatcherPriority.Background);
@@ -802,9 +854,7 @@ internal sealed class UiResponsivenessHarness
                 break;
         }
 
-        // Keep this action's measurement open through the scroll-idle debounce and the resulting
-        // viewport realization/layout. Otherwise the report would measure placeholder movement only.
-        await SettleStoppedTranscriptViewportAsync();
+        await SettleStoppedTranscriptViewportAsync(scrollViewer);
     }
 
     private async Task DriveScrollWithStopsAsync()
@@ -813,18 +863,18 @@ internal sealed class UiResponsivenessHarness
         if (scrollViewer is null)
             throw new InvalidOperationException("The active chat transcript ScrollViewer was not found.");
 
-        var maxOffset = await OnUiAsync(() =>
-            Math.Max(0d, scrollViewer.Extent.Height - scrollViewer.Viewport.Height));
+        var viewport = await OnUiAsync(() => new TranscriptViewportProbe(scrollViewer));
         const int stopCount = 16;
         for (var stop = 1; stop <= stopCount; stop++)
         {
-            var target = maxOffset * (1d - (stop / (double)stopCount));
-            await OnUiAsync(() => scrollViewer.Offset = scrollViewer.Offset.WithY(target));
-            await SettleStoppedTranscriptViewportAsync();
+            var fraction = 1d - stop / (double)stopCount;
+            await OnUiAsync(() => TranscriptViewportProbe.MoveTo(scrollViewer,
+                fraction * (scrollViewer.Extent.Height - scrollViewer.Viewport.Height)));
+            await viewport.WaitForContentAsync();
         }
     }
 
-    private async Task DriveScrollRoundTripAsync()
+    private async Task DriveScrollRoundTripAsync(TranscriptFrameProbe? frames = null, bool waitForEach = false)
     {
         var scrollViewer = await OnUiAsync(FindTranscriptScrollViewer);
         if (scrollViewer is null)
@@ -835,27 +885,119 @@ internal sealed class UiResponsivenessHarness
             await OnUiAsync(() =>
             {
                 var maxOffset = Math.Max(0d, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
-                scrollViewer.Offset = scrollViewer.Offset.WithY(cycle % 2 == 0 ? 0d : maxOffset);
+                var target = cycle % 2 == 0 ? 0d : maxOffset;
+                if (frames is null) TranscriptViewportProbe.MoveTo(scrollViewer, target);
+                else frames.Move(target);
             });
-            await DrainAsync(DispatcherPriority.Render);
+            if (waitForEach && frames is not null)
+                await frames.WaitForLandingAsync();
+            else
+                await DrainAsync(DispatcherPriority.Render);
         }
 
-        await SettleStoppedTranscriptViewportAsync();
+        await SettleStoppedTranscriptViewportAsync(scrollViewer);
     }
 
-    private static async Task SettleStoppedTranscriptViewportAsync()
+    private async Task TraceFramesAsync(Func<TranscriptFrameProbe, Task> drive)
     {
-        await Task.Delay(TranscriptItemsControl.ScrollIdleRealizationDelay + TimeSpan.FromMilliseconds(30));
-        for (var attempt = 0; attempt < 20; attempt++)
+        using var probe = new TranscriptFrameProbe(FindTranscriptScrollViewer()
+            ?? throw new InvalidOperationException("No transcript to trace."));
+        await drive(probe);
+        _frameRun = await probe.FinishAsync();
+    }
+
+    private async Task PrepareLiveScrollAsync(Guid id)
+    {
+        await OpenChatAsync(id);
+        var viewport = await OnUiAsync(() =>
         {
-            await DrainAsync(DispatcherPriority.Background);
-            if (!TranscriptRealizationScheduler.Instance.HasPendingWork)
-                break;
+            var vm = _mainVm.ChatVM;
+            // A display-only copy: keep the seeded conversation identical between trials.
+            vm.IsBusy = true;
+            vm.Messages[^1] = new(new ChatMessage { Role = "assistant", Content = "### Live report\n\n", IsStreaming = true });
+            vm.RebuildTranscript();
+            var viewer = FindTranscriptScrollViewer() ?? throw new InvalidOperationException("Missing live chat.");
+            var shell = viewer.FindAncestorOfType<StrataChatShell>()
+                ?? throw new InvalidOperationException("Missing live chat shell.");
+            shell.JumpToLatest();
+            return new TranscriptViewportProbe(viewer);
+        });
+        await viewport.WaitForContentAsync(requireEnd: true);
+    }
+
+    private async Task DrivePacedAsync(TranscriptFrameProbe probe, bool live)
+    {
+        var viewer = FindTranscriptScrollViewer() ?? throw new InvalidOperationException("Missing scroll viewer.");
+        var shell = viewer.FindAncestorOfType<StrataChatShell>() ?? throw new InvalidOperationException("Missing chat shell.");
+        var vm = _mainVm.ChatVM;
+        var answer = vm.Messages[^1];
+        var panel = (TranscriptViewport)viewer.Content!;
+        var reply = live ? panel.GetVisualDescendants().OfType<StrataChatMessage>().Single(m => m.IsStreaming) : null;
+        var neighbor = live ? panel.GetVisualDescendants().OfType<StrataChatMessage>().Last(m => m.Role == StrataChatRole.User) : null;
+        var owner = neighbor?.DataContext;
+        const int count = 96;
+        // The producer must not wait for layout or for earlier input to be consumed.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await Task.Run(async () =>
+        {
+            var start = probe.Now;
+            var events = new Task[count];
+            for (var i = 0; i < count; i++)
+            {
+                var step = i + 1;
+                var due = start + step * (1000d / 120);
+                while (probe.Now < due) Thread.Yield();
+                events[i] = Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (live)
+                    {
+                        probe.Move(viewer.Offset.Y - 3, due);
+                        if (step <= 60 && step % 6 == 0)
+                        {
+                            if (step == 60 && !ShowsBatch("Batch "))
+                                throw new InvalidOperationException("The live Markdown never updated during the scroll.");
+                            answer.Message.Content += $"- **Batch {step}**: measured `rows.Count`.\n";
+                            if (step == 60)
+                            {
+                                answer.Message.IsStreaming = false;
+                                answer.NotifyStreamingEnded();
+                                vm.IsBusy = false;
+                                vm.RebuildWorkspacePanel();
+                            }
+                            else answer.NotifyContentChanged();
+                            shell.NotifyTranscriptContentChanged();
+                        }
+                    }
+                    else
+                    {
+                        var fraction = Math.Abs(2d * step / count - 1);
+                        probe.Move(fraction * (viewer.Extent.Height - viewer.Viewport.Height), due);
+                    }
+                }, DispatcherPriority.Input, deadline.Token).GetTask();
+            }
+            await Task.WhenAll(events);
+        });
+        await SettleStoppedTranscriptViewportAsync(viewer);
+        probe.RequireMotion();
+        if (live)
+        {
+            if (shell.IsFollowingTail || !shell.HasNewContent || vm.IsBusy || answer.IsStreaming
+                || reply is not { IsStreaming: false, CanShare: true } || !ShowsBatch("Batch 60"))
+                throw new InvalidOperationException("Completion lost the reader's position or never reached the answer.");
+            if (neighbor is null || !panel.IsVisualAncestorOf(neighbor) || neighbor.DataContext != owner)
+                throw new InvalidOperationException("Streaming rebuilt an unaffected message.");
         }
 
-        await DrainAsync(DispatcherPriority.Render);
-        await DrainAsync(DispatcherPriority.Loaded);
-        await DrainAsync(DispatcherPriority.Background);
+        bool ShowsBatch(string text) => reply is not null && panel.IsVisualAncestorOf(reply)
+            && reply.GetVisualDescendants().OfType<SelectableTextBlock>().Any(t =>
+                t is { IsEffectivelyVisible: true, Bounds.Height: > 0 }
+                && (t.Inlines?.Text ?? t.Text)?.Contains(text, StringComparison.Ordinal) == true);
+    }
+
+    private static async Task SettleStoppedTranscriptViewportAsync(ScrollViewer scrollViewer)
+    {
+        var viewport = await OnUiAsync(() => new TranscriptViewportProbe(scrollViewer));
+        await viewport.WaitForContentAsync();
     }
 
     private static ScrollViewer? FindTranscriptScrollViewer()
@@ -929,6 +1071,7 @@ internal sealed class UiResponsivenessHarness
                 samples.IterationMaxMs.Add(measurement.Latencies.Count > 0 ? measurement.Latencies.Max() : 0d);
                 samples.UiAllocatedBytes.Add(measurement.UiAllocatedBytes);
                 samples.Gen2CollectionsByIteration.Add(measurement.Gen2Collections);
+                if (_frameRun is not null) samples.TranscriptFrames.Add(_frameRun);
                 ok++;
             }
             catch (Exception ex)
@@ -948,6 +1091,7 @@ internal sealed class UiResponsivenessHarness
 
     private async Task<RawMeasurement> MeasureOnceAsync(UiAction action)
     {
+        _frameRun = null;
         if (action.Prepare is not null)
         {
             await action.Prepare();

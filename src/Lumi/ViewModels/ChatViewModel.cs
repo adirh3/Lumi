@@ -925,11 +925,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     /// <summary>The open chat's stored history before its live tail, built exchange by exchange as it is read.</summary>
     private readonly TranscriptHistory _history;
-    private readonly TranscriptWindowController _transcriptWindow = new(new TranscriptPagingOptions
-    {
-        MaintainStableMembership = true,
-        EnableDiagnostics = TranscriptDiagnosticsEnabled,
-    });
 
     /// <summary>
     /// Client-side RPM limiter for BYOK models with a configured
@@ -1032,25 +1027,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     public IReadOnlyDictionary<Guid, BrowserService> ChatBrowserServices => _chatBrowserServices;
 
     /// <summary>True while a chat is being loaded and the loading overlay is shown.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsChatSurfaceLoading))]
-    private bool _isLoadingChat;
-
-    /// <summary>
-    /// True while a freshly opened transcript is still realizing its mounted turns (the deferred,
-    /// frame-budgeted layout pass that runs after the placeholders mount). The view drives this so
-    /// the loading overlay stays up until the transcript is actually measured and pinned, rather
-    /// than flashing blank for a frame.
-    /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsChatSurfaceLoading))]
-    private bool _isTranscriptRealizing;
-
-    /// <summary>
-    /// Drives the chat loading overlay: visible while either the chat history is loading or the
-    /// transcript is still realizing its mounted turns after an open/switch.
-    /// </summary>
-    public bool IsChatSurfaceLoading => IsLoadingChat || IsTranscriptRealizing;
+    [ObservableProperty] private bool _isLoadingChat;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CurrentChatTitle))]
@@ -1479,17 +1456,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     }
 
     public ObservableCollection<ChatMessageViewModel> Messages { get; } = [];
-    /// <summary>Full transcript turn store retained in memory for the active chat.</summary>
+    /// <summary>Built exchanges, in storage order, followed by the live builder's turns.</summary>
     [ObservableProperty] private ObservableCollection<TranscriptTurn> _transcriptTurns = [];
-    /// <summary>
-    /// Identity-stable visual transcript membership. Production keeps every turn here and virtualizes
-    /// only heavy per-turn content, so scrolling never inserts or evicts collection ranges.
-    /// </summary>
-    public ObservableCollection<TranscriptTurn> MountedTranscriptTurns => _transcriptWindow.MountedTurns;
-    public double TranscriptTopSpacerHeight => _transcriptWindow.TopSpacerHeight;
-    public double TranscriptBottomSpacerHeight => _transcriptWindow.BottomSpacerHeight;
-    public string TranscriptDiagnosticsText => ShowTranscriptDiagnostics ? _transcriptWindow.DiagnosticsText : string.Empty;
-    public bool IsTranscriptPinnedToBottom => _transcriptWindow.IsPinnedToBottom;
+    [ObservableProperty] private string _transcriptDiagnosticsText = string.Empty;
+    [ObservableProperty] private bool _isTranscriptPinnedToBottom = true;
     public bool ShowTranscriptDiagnostics { get; } = TranscriptDiagnosticsEnabled;
 
     public ObservableCollection<string> AvailableModels { get; } = [];
@@ -1711,10 +1681,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             dataStore,
             () => CreateTranscriptBuilder(subagentRunsChanged: null),
             OnHistoryTurnsHydrated);
-        _history.Changed += () => TranscriptHistoryChanged?.Invoke();
         _transcriptBuilder.SetLiveTarget(_transcriptTurns);
-        _transcriptWindow.BindTranscript(_transcriptTurns, "ctor");
-        _transcriptWindow.PropertyChanged += OnTranscriptWindowPropertyChanged;
 
         // Seed with preferred modelso the ComboBox has an initial selection
         if (!string.IsNullOrWhiteSpace(_selectedModel))
@@ -1813,20 +1780,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             runtime.LifecycleTurnSequence++;
     }
 
-    private void OnTranscriptWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (ShowTranscriptDiagnostics && e.PropertyName == nameof(TranscriptWindowController.DiagnosticsText))
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-
-        if (e.PropertyName == nameof(TranscriptWindowController.IsPinnedToBottom))
-            OnPropertyChanged(nameof(IsTranscriptPinnedToBottom));
-
-        if (e.PropertyName == nameof(TranscriptWindowController.TopSpacerHeight))
-            OnPropertyChanged(nameof(TranscriptTopSpacerHeight));
-
-        if (e.PropertyName == nameof(TranscriptWindowController.BottomSpacerHeight))
-            OnPropertyChanged(nameof(TranscriptBottomSpacerHeight));
-    }
 
     private void SetSelectedModelValue(string? modelId)
     {
@@ -1855,7 +1808,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsComposerBusy));
         OnPropertyChanged(nameof(HasBackgroundActivity));
         NotifyHeaderRunningChanged();
-        UpdateUserMessageEditState();
+        UpdateUserMessageEditState(TranscriptTurns);
         NotifyContextActionAvailabilityChanged();
         RefreshModelSwitchNotice();
         NotifyCompanionStatusChanged();
@@ -1892,7 +1845,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ComposerPlaceholder));
         OnPropertyChanged(nameof(ComposerRunOptions));
         OnPropertyChanged(nameof(IsComposerEditing));
-        UpdateUserMessageEditState();
+        UpdateUserMessageEditState(TranscriptTurns);
         if (!value)
             ClearEditFileRewind();
     }
@@ -1931,22 +1884,19 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         _transcriptBuilder.SetKnownRunningBackgroundShells(runningShells);
         _jobRunRows = ComputeJobRunRows();
 
-        // The stored history leads the transcript: the live builder starts where it ends, seeded with
-        // what it showed, and the history's placeholders (or built exchanges) go in front.
         var hasHistory = HasTranscriptHistory;
-        TranscriptTurns = _transcriptBuilder.Rebuild(
+        var turns = _transcriptBuilder.Rebuild(
             Messages,
             hasHistory ? null : GetCurrentForkOrigin(),
             isWorking: IsBusy,
             seed: hasHistory ? _history.SeedForTail() : null,
             hasBackgroundWork: IsSessionActive && !IsBusy);
         if (hasHistory)
-            _history.InsertInto(TranscriptTurns);
-        UpdateUserMessageEditState();
-        UpdateReplySourceHighlight();
-        UpdateCommentHighlights();
-        _transcriptWindow.BindTranscript(TranscriptTurns, "rebuild");
-        _transcriptWindow.ResetToLatest(TranscriptWindowController.DefaultInitialViewportHeight, "rebuild");
+            _history.InsertInto(turns);
+        TranscriptTurns = turns;
+        UpdateUserMessageEditState(turns);
+        UpdateReplySourceHighlight(turns);
+        UpdateCommentHighlights(turns);
 
         // Rebuild() calls ResetState() which clears the typing indicator.
         // Re-show it if this chat is still busy (e.g. switching to a streaming chat).
@@ -2120,94 +2070,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         return System.Text.Encoding.UTF8.GetString(stream.ToArray());
     }
 
-    internal TranscriptWindowMutation InitializeMountedTranscript(double viewportHeight)
+    internal void UpdateTranscriptScrollState(bool isFollowingTail, bool isPinnedToBottom, double distanceFromBottom)
     {
-        var mutation = _transcriptWindow.ResetToLatest(viewportHeight, "initial-open");
+        IsTranscriptPinnedToBottom = isPinnedToBottom;
         if (ShowTranscriptDiagnostics)
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-        return mutation;
+            TranscriptDiagnosticsText = $"History: {_history.Segments.Count} exchanges • Built: {TranscriptTurns.Count} turns • "
+                + $"{(isFollowingTail ? "Following" : "Reading")} • {distanceFromBottom:0} DIP from bottom";
     }
-
-    internal TranscriptWindowMutation EnsureMountedTranscriptCoverage(double viewportHeight, double? actualExtentHeight = null)
-    {
-        var mutation = _transcriptWindow.EnsureViewportCoverage(viewportHeight, "viewport-fill", actualExtentHeight);
-        if (ShowTranscriptDiagnostics)
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-        return mutation;
-    }
-
-    internal TranscriptWindowMutation UpdateTranscriptViewport(
-        double offsetY,
-        double viewportHeight,
-        double extentHeight,
-        bool isFollowingTail,
-        bool isPinnedToBottom,
-        double distanceFromBottom,
-        TranscriptPagingDirection pagingDirection = TranscriptPagingDirection.None)
-    {
-        var mutation = _transcriptWindow.UpdateViewport(
-            new TranscriptViewportState(
-                offsetY,
-                viewportHeight,
-                extentHeight,
-                isPinnedToBottom,
-                distanceFromBottom,
-                pagingDirection),
-            isFollowingTail,
-            "scroll");
-        if (ShowTranscriptDiagnostics)
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-        return mutation;
-    }
-
-    internal void UpdateTranscriptScrollState(
-        bool isFollowingTail,
-        bool isPinnedToBottom,
-        double distanceFromBottom)
-    {
-        _transcriptWindow.UpdateScrollState(
-            isFollowingTail,
-            isPinnedToBottom,
-            distanceFromBottom,
-            "scroll-state");
-    }
-
-    internal bool HasUnmountedTranscriptTail => _transcriptWindow.HasNewerPages;
-    internal bool MaintainsStableTranscriptMembership => _transcriptWindow.MaintainsStableMembership;
-    internal bool MaintainsStableTranscriptGeometry => _transcriptWindow.MaintainsStableGeometry;
-
-    internal bool EnsureLatestTranscriptMounted()
-    {
-        var changed = _transcriptWindow.EnsureLatestMounted("user-sent");
-        if (changed && ShowTranscriptDiagnostics)
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-        return changed;
-    }
-
-    internal TranscriptWindowMutation EnsureLatestTranscriptMountedIfAdjacentTailGap()
-    {
-        var mutation = _transcriptWindow.EnsureLatestMountedIfAdjacentTailGap("assistant-completed");
-        if (mutation.HasChanges && ShowTranscriptDiagnostics)
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-        return mutation;
-    }
-
-    internal bool MountTranscriptPageContainingTurn(TranscriptTurn turn)
-    {
-        var changed = _transcriptWindow.MountPageContainingTurn(turn, "search-navigate");
-        if (changed && ShowTranscriptDiagnostics)
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-        return changed;
-    }
-
-    internal void RecordTranscriptScrollCompensation(string reason, double beforeOffset, double afterOffset)
-    {
-        _transcriptWindow.RecordScrollCompensation(reason, beforeOffset, afterOffset);
-        if (ShowTranscriptDiagnostics)
-            OnPropertyChanged(nameof(TranscriptDiagnosticsText));
-    }
-
-    internal TranscriptWindowDiagnosticsSnapshot CaptureTranscriptDiagnostics() => _transcriptWindow.CaptureSnapshot();
 
     private List<Skill> ResolveSkillsByIds(IReadOnlyCollection<Guid> skillIds)
     {
@@ -3013,7 +2882,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
                 return;
 
-            // Lay out the older exchanges as placeholders; each is read and built when scrolled to.
+            // Only the older exchanges' outline is needed until the viewport asks for their content.
             await _history.LoadAsync(chat, GetChatOrigin(chat), loadToken);
             if (loadToken.IsCancellationRequested || !IsCurrentChatLoad(requestId, loadCts))
                 return;
@@ -4486,40 +4355,34 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         FocusComposerAtEndRequested?.Invoke();
     }
 
-    private void UpdateUserMessageEditState()
+    private void UpdateUserMessageEditState(IReadOnlyList<TranscriptTurn> turns)
     {
         var editing = IsEditingMessage ? _editingUserMessage : null;
-        foreach (var userItem in TranscriptTurns
+        foreach (var userItem in turns
                      .SelectMany(static turn => turn.Items)
                      .OfType<UserMessageItem>())
         {
             userItem.UpdateEditState(editing?.Id, IsBusy);
         }
 
-        MarkTurnsReplacedByEdit(TranscriptTurns, editing);
+        var owner = editing is { StorageSeq: > 0 } ? _history.FindSegment(editing.StorageSeq) : null;
+        MarkTurnsReplacedByEdit(turns, editing, owner);
     }
 
-    /// <summary>
-    /// Marks the turns that sending an edit of <paramref name="edited"/> would replace: every turn after its
-    /// own, since each user message starts a turn of its own. Its turn is found by the message or, while its
-    /// older exchange shows only a placeholder, by where that exchange starts in storage. With no edit, none.
-    /// </summary>
-    internal static void MarkTurnsReplacedByEdit(IEnumerable<TranscriptTurn> turns, ChatMessage? edited)
+    // The edited exchange can be evicted while the edit stays open. In that case there is no
+    // control or turn for the message, but every later exchange and the live tail still fade.
+    internal static void MarkTurnsReplacedByEdit(IEnumerable<TranscriptTurn> turns, ChatMessage? edited,
+        TranscriptHistorySegment? owner = null)
     {
         var replaced = false;
         foreach (var turn in turns)
         {
+            if (owner is not null && (turn.HistorySegment is not TranscriptHistorySegment segment || segment.StartSeq > owner.StartSeq))
+                replaced = true;
             turn.IsReplacedByEdit = replaced;
-            if (!replaced && edited is not null && StartsWith(turn, edited))
+            if (!replaced && edited is not null && turn.Items.Any(item => item is UserMessageItem user && user.Message.Id == edited.Id))
                 replaced = true;
         }
-
-        static bool StartsWith(TranscriptTurn turn, ChatMessage message)
-            => turn.Items.Any(item => item is UserMessageItem user && user.Message.Id == message.Id)
-               || (message.StorageSeq > 0
-                   && TranscriptHistory.IsPlaceholder(turn)
-                   && turn.HistorySegment is TranscriptHistorySegment segment
-                   && segment.StartSeq == message.StorageSeq);
     }
 
     private ComposerEditSnapshot CaptureComposerEditSnapshot()
@@ -7795,8 +7658,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
         QueueSaveChat(CurrentChat, saveIndex: true, touchIndex: true);
         ChatUpdated?.Invoke();
-        ScrollToEndRequested?.Invoke();
-        onAccepted?.Invoke();
+        if (onAccepted is null)
+            UserMessageSent?.Invoke();
+        else
+        {
+            // An edit from the phone must not pull a desktop reader back to the end.
+            ScrollToEndRequested?.Invoke();
+            onAccepted();
+        }
 
         // Resend
         if (!_copilotService.IsConnected)
