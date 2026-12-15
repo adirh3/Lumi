@@ -98,8 +98,13 @@ public partial class ChatViewModel
     // ── Sessions ────────────────────────────────────────
 
     /// <summary>Folders the session's skills, plugins and context live in: their scripts read them, so the sandbox may too.</summary>
-    private static List<string> SandboxReadOnlyRoots(CapabilitySnapshot capabilities, Project? project)
-        => [.. capabilities.SessionSkillRoots, .. capabilities.SessionPluginRoots,
+    /// <param name="skillLibraryRoots">
+    /// The skill library when the session lists it, otherwise the folders of the library skills
+    /// preloaded into the prompt, whose bundled files the model is pointed at.
+    /// </param>
+    private static List<string> SandboxReadOnlyRoots(
+        CapabilitySnapshot capabilities, Project? project, IEnumerable<string> skillLibraryRoots)
+        => [.. capabilities.SessionSkillRoots, .. skillLibraryRoots, .. capabilities.SessionPluginRoots,
             .. ProjectContextDirectoryHelper.NormalizeFolderList(project?.AdditionalContextDirectories)];
 
     /// <summary>The sandbox for a session about to be created or resumed, recorded so a later change can reach it live.</summary>

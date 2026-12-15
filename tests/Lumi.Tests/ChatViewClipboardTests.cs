@@ -24,6 +24,10 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class ChatViewClipboardTests
 {
+    private static Skill NewSkill(string name, string content)
+        => new DataStore(new AppData(), Path.Combine(Path.GetTempPath(), "LumiClipboardTests", Guid.NewGuid().ToString("N")))
+            .SkillLibrary.Create(new SkillDraft(name, "", content));
+
     [Fact]
     public async Task AutomaticClipboardRead_KeepsUiResponsiveWhileClipboardOwnerIsBlocked()
     {
@@ -35,11 +39,7 @@ public sealed class ChatViewClipboardTests
         var uiThread = 0;
         var clipboardThread = 0;
         int? notificationThread = null;
-        var snippet = ShareCode.Encode(CapabilityPackWriter.ForSkill(new Skill
-        {
-            Name = "Slow clipboard",
-            Content = "Reply clearly."
-        }).Text);
+        var snippet = ShareCode.Encode(CapabilityPackWriter.ForSkill(NewSkill("Slow clipboard", "Reply clearly.")).Text);
 
         var probe = Task.Run(async () =>
         {
@@ -105,7 +105,7 @@ public sealed class ChatViewClipboardTests
             try
             {
                 window.Show();
-                var skill = new Skill { Name = "Clipboard share", Content = "Reply with a friendly greeting." };
+                var skill = NewSkill("Clipboard share", "Reply with a friendly greeting.");
                 var share = CapabilityPackWriter.ForSkill(skill);
                 var code = ShareCode.Encode(CapabilityPackWriter.WriteCompact(share));
                 var (text, html) = ShareSheetViewModel.ComposeChatSnippet(share.Pack, code);

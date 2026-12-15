@@ -2607,8 +2607,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Lumis = [new RemoteLumi { Id = Guid.NewGuid(), Name = "Coding Lumi", IconGlyph = "\u26A1" }],
             Skills =
             [
-                new RemoteSkill { Id = Guid.NewGuid(), Name = "A detailed research skill with a long descriptive name", IconGlyph = "\U0001F50E" },
-                new RemoteSkill { Id = Guid.NewGuid(), Name = "Debug Expert", IconGlyph = "\U0001F41E" }
+                new RemoteSkill { Name = "detailed-research", DisplayName = "A detailed research skill with a long descriptive name", IconGlyph = "\U0001F50E" },
+                new RemoteSkill { Name = "debug-expert", DisplayName = "Debug Expert", IconGlyph = "\U0001F41E" }
             ],
             McpServers = [new RemoteMcpServer { Id = Guid.NewGuid(), Name = "GitHub", IsEnabled = true }]
         });

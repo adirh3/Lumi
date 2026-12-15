@@ -17,7 +17,7 @@ public sealed class DataStorePlatformSkillMigrationTests
         var desired = DataStore.CreatePlatformSkillText(targetIsWindows);
         var documentId = Guid.NewGuid();
         var websiteId = Guid.NewGuid();
-        var document = new Skill
+        var document = new LegacySkill
         {
             Id = documentId,
             Name = "Document Creator",
@@ -31,7 +31,7 @@ public sealed class DataStorePlatformSkillMigrationTests
                 Custom document suffix.
                 """
         };
-        var website = new Skill
+        var website = new LegacySkill
         {
             Id = websiteId,
             Name = "Website Creator",
@@ -46,7 +46,7 @@ public sealed class DataStorePlatformSkillMigrationTests
                 Custom website suffix.
                 """
         };
-        var data = new AppData { Skills = [document, website] };
+        var data = new AppData { LegacySkills = [document, website] };
 
         Assert.True(DataStore.MigratePlatformSpecificBuiltInSkills(data, targetIsWindows));
 
@@ -76,14 +76,14 @@ public sealed class DataStorePlatformSkillMigrationTests
     public void Migration_DoesNotRewriteUserCreatedSkillsWithBuiltInNames()
     {
         var source = DataStore.CreatePlatformSkillText(isWindows: true);
-        var skill = new Skill
+        var skill = new LegacySkill
         {
             Name = "Website Creator",
             Description = source.WebsiteDescription,
             IsBuiltIn = false,
             Content = source.WebsitePresentation
         };
-        var data = new AppData { Skills = [skill] };
+        var data = new AppData { LegacySkills = [skill] };
 
         Assert.False(DataStore.MigratePlatformSpecificBuiltInSkills(data, isWindows: false));
         Assert.Equal(source.WebsiteDescription, skill.Description);

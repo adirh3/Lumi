@@ -114,8 +114,8 @@ public static class DebugAgentHarness
             Choose **Share prompt** below this result to turn the request and refinements into a
             reusable task. This is a synthetic fixture: sharing does not send a message in this chat.
             """ };
-        if (dataStore.Data.Skills.FirstOrDefault(static skill => skill.Name == "Document Creator") is { } skill)
-            result.ActiveSkills = [new SkillReference { Name = skill.Name, Glyph = skill.IconGlyph, Description = skill.Description }];
+        if (FindLibrarySkill(dataStore, "Document Creator") is { } skill)
+            result.ActiveSkills = [new SkillReference { Name = skill.DisplayName, Glyph = skill.IconGlyph, Description = skill.Description }];
         return
         [
             user,
@@ -229,59 +229,20 @@ public static class DebugAgentHarness
         }
         File.Copy(fixtureImagePath, fixtureAttachmentImagePath, overwrite: true);
 
-        var codingSkill = dataStore.Data.Skills.FirstOrDefault(s =>
-            s.Name.Equals("Code Helper", StringComparison.OrdinalIgnoreCase))
-            ?? new Skill
-            {
-                Name = "Code Helper",
-                Description = "Writes, explains, and debugs code.",
-                IconGlyph = "{}"
-            };
-
-        var skillRef = new SkillReference
-        {
-            Name = codingSkill.Name,
-            Glyph = codingSkill.IconGlyph,
-            Description = codingSkill.Description
-        };
+        var skillRef = LibrarySkillReference(dataStore,
+            "Code Helper", "Writes, explains, and debugs code.", "{}");
 
         // A second, distinct skill that is loaded at runtime (via fetch_skill) mid-turn —
         // intentionally NOT attached to the user message, so the inline "skill loaded" chip
         // is visible in the fixture instead of being de-duplicated away.
-        var researchSkill = dataStore.Data.Skills.FirstOrDefault(s =>
-            s.Name.Equals("Web Researcher", StringComparison.OrdinalIgnoreCase))
-            ?? new Skill
-            {
-                Name = "Web Researcher",
-                Description = "Searches the web and summarizes findings on any topic.",
-                IconGlyph = "\U0001F50E"
-            };
-
-        var fetchedSkillRef = new SkillReference
-        {
-            Name = researchSkill.Name,
-            Glyph = researchSkill.IconGlyph,
-            Description = researchSkill.Description
-        };
+        var fetchedSkillRef = LibrarySkillReference(dataStore,
+            "Web Researcher", "Searches the web and summarizes findings on any topic.", "\U0001F50E");
 
         // A third, distinct skill reported by the SDK on the assistant message (the
         // SkillInvokedEvent path, with no inline fetch_skill tool call). It surfaces as a
         // chip at the end of the assistant turn.
-        var documentSkill = dataStore.Data.Skills.FirstOrDefault(s =>
-            s.Name.Equals("Document Creator", StringComparison.OrdinalIgnoreCase))
-            ?? new Skill
-            {
-                Name = "Document Creator",
-                Description = "Creates Word, Excel, and PowerPoint documents from descriptions.",
-                IconGlyph = "\U0001F4C4"
-            };
-
-        var assistantSkillRef = new SkillReference
-        {
-            Name = documentSkill.Name,
-            Glyph = documentSkill.IconGlyph,
-            Description = documentSkill.Description
-        };
+        var assistantSkillRef = LibrarySkillReference(dataStore,
+            "Document Creator", "Creates Word, Excel, and PowerPoint documents from descriptions.", "\U0001F4C4");
 
         // A fourth skill representing a *builtin / plugin / remote* Copilot skill whose full body
         // is delivered by the SDK's skill.invoked event. It is NOT a Lumi appdata skill and has NO
@@ -1913,5 +1874,17 @@ public static class DebugAgentHarness
         Directory.CreateDirectory(path);
         return path;
     }
+
+    private static Skill? FindLibrarySkill(DataStore dataStore, string displayName)
+        => dataStore.SkillLibrary.List().FirstOrDefault(skill =>
+            skill.State == SkillState.Ok
+            && (skill.DisplayName.Equals(displayName, StringComparison.OrdinalIgnoreCase)
+                || skill.Name.Equals(displayName, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>A chip for the library skill shown as <paramref name="displayName"/>, or a stand-in when it's missing.</summary>
+    private static SkillReference LibrarySkillReference(DataStore dataStore, string displayName, string description, string glyph)
+        => FindLibrarySkill(dataStore, displayName) is { } skill
+            ? new SkillReference { Name = skill.DisplayName, Glyph = skill.IconGlyph, Description = skill.Description }
+            : new SkillReference { Name = displayName, Glyph = glyph, Description = description };
 }
 #endif

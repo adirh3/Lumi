@@ -12,22 +12,22 @@ namespace Lumi.Tests;
 
 public sealed class RemoteFeatureManagerLocalizationAuditTests : IDisposable
 {
+    private readonly string _skillsDir = Path.Combine(Path.GetTempPath(), "LumiFeatureManagerLocalizationTests", Guid.NewGuid().ToString("N"));
+
     public RemoteFeatureManagerLocalizationAuditTests() => Loc.Load("he");
 
-    public void Dispose() => Loc.Load("en");
+    public void Dispose()
+    {
+        Loc.Load("en");
+        try { if (Directory.Exists(_skillsDir)) Directory.Delete(_skillsDir, true); }
+        catch { /* best-effort */ }
+    }
 
     [Fact]
     public void ModelFacingReportsAndValidationRemainCanonicalWhileUiReportsCanBeLocalized()
     {
         var target = new Chat { Title = "Original chat" };
         var source = new Chat { Title = "Source chat" };
-        var skill = new Skill
-        {
-            Name = "Code Helper",
-            Description = Loc.GetEnglish(nameof(Loc.BuiltIn_CodeHelper_Description)),
-            Content = "Original instructions",
-            IsBuiltIn = true
-        };
         var agent = new LumiAgent
         {
             Name = "Coding Lumi",
@@ -39,7 +39,6 @@ public sealed class RemoteFeatureManagerLocalizationAuditTests : IDisposable
         {
             Chats = [target, source],
             Projects = [new Project { Name = "Original project" }],
-            Skills = [skill],
             Agents = [agent],
             McpServers = [new McpServer { Name = "Original connector" }],
             Memories = [new Memory { Key = "Original memory", Content = "Original fact", Category = "General" }],
@@ -52,7 +51,12 @@ public sealed class RemoteFeatureManagerLocalizationAuditTests : IDisposable
                 }
             ]
         };
-        var store = new DataStore(data);
+        var store = new DataStore(data, _skillsDir);
+        var skill = store.SkillLibrary.Create(new SkillDraft(
+            "Code Helper",
+            Loc.GetEnglish(nameof(Loc.BuiltIn_CodeHelper_Description)),
+            "Original instructions",
+            IsBuiltIn: true));
         var model = new LumiFeatureManager(store);
         string[] Capture() =>
         [
@@ -93,7 +97,7 @@ public sealed class RemoteFeatureManagerLocalizationAuditTests : IDisposable
         Assert.Contains("יום שני עד שישי", display.ManageJobs("list").Message);
         Assert.Contains("קטגוריה: כללי", display.ManageMemories("list").Message);
         Assert.StartsWith("כישורים:", display.ManageSkills("list").Message);
-        Assert.Equal("Original instructions", skill.Content);
+        Assert.Equal("Original instructions", store.SkillLibrary.ReadInstructions(skill.Name));
         Assert.Equal("General", data.Memories[0].Category);
         Assert.Single(data.BackgroundJobs);
     }
@@ -140,13 +144,13 @@ public sealed class RemoteFeatureManagerLocalizationAuditTests : IDisposable
         const string updatedDescription = "Keep my edited description: name and description";
         const string content = "# User heading\n\nKeep replaceSection, KEY=VALUE and שלום unchanged.";
         var data = new AppData();
-        var manager = new LumiFeatureManager(new DataStore(data), localizeOutput: true);
+        var store = new DataStore(data, _skillsDir);
+        var manager = new LumiFeatureManager(store, localizeOutput: true);
 
         var created = manager.ManageSkills("create", name: name, description: description, content: content);
-        var skill = Assert.Single(data.Skills);
-        var id = skill.Id;
+        var skillName = Assert.Single(store.SkillLibrary.List()).Name;
         var updated = manager.ManageSkills(
-            "update", identifier: id.ToString(), description: updatedDescription);
+            "update", identifier: skillName, description: updatedDescription);
 
         Assert.StartsWith("הכישור נוצר.\n", created.Message);
         Assert.StartsWith("הכישור עודכן.\n", updated.Message);
@@ -159,29 +163,28 @@ public sealed class RemoteFeatureManagerLocalizationAuditTests : IDisposable
         {
             Assert.True(result.DataChanged);
             Assert.True(result.SyncSkillFiles);
-            Assert.Equal(id, Assert.Single(result.SkillIds!));
+            Assert.Equal(skillName, Assert.Single(result.SkillNames!));
             Assert.Equal(bytes, result.SkillContentBytes);
             Assert.Equal(hash, result.SkillContentHash);
             Assert.Contains($"אומתה שמירת {bytes} בתים (sha256:{hash}).", result.Message);
-            Assert.Contains(id.ToString(), result.Message);
+            Assert.Contains(skillName, result.Message);
             Assert.Contains(name, result.Message);
         }
 
-        Assert.Equal(id, skill.Id);
-        Assert.Equal(name, skill.Name);
-        Assert.Equal(content, skill.Content);
+        var skill = store.SkillLibrary.Find(skillName)!;
+        Assert.Equal(name, skill.DisplayName);
+        Assert.Equal(content, store.SkillLibrary.ReadInstructions(skillName));
         Assert.Equal(updatedDescription, skill.Description);
 
-        var serialized = JsonSerializer.SerializeToElement(skill);
-        Assert.Equal(id, serialized.GetProperty("Id").GetGuid());
-        Assert.Equal(content, serialized.GetProperty("Content").GetString());
-        Assert.Equal(updatedDescription, serialized.GetProperty("Description").GetString());
-        Assert.False(serialized.TryGetProperty("DisplayDescription", out _));
+        // Localized report wording never reaches the saved SKILL.md.
+        var saved = File.ReadAllText(skill.FilePath);
+        Assert.Contains(updatedDescription, saved);
+        Assert.DoesNotContain("הכישור", saved);
 
         var listed = manager.ManageSkills("list");
         Assert.False(listed.DataChanged);
         Assert.StartsWith("כישורים:\n", listed.Message);
-        Assert.Equal(id, Assert.Single(listed.SkillIds!));
+        Assert.Equal(skillName, Assert.Single(listed.SkillNames!));
     }
 
     [Fact]
@@ -207,27 +210,33 @@ public sealed class RemoteFeatureManagerLocalizationAuditTests : IDisposable
     public void EmptySkillContent_ReturnsHebrewErrorAndPreservesFlagsAndExistingContent(
         bool updating, string expectedMessage)
     {
-        var skill = new Skill { Name = "Existing skill", Content = "Keep this existing content" };
-        var data = new AppData { Skills = updating ? [skill] : [] };
-        var manager = new LumiFeatureManager(new DataStore(data), localizeOutput: true);
+        var store = new DataStore(new AppData(), _skillsDir);
+        var skill = updating
+            ? store.SkillLibrary.Create(new SkillDraft("Existing skill", "", "Keep this existing content"))
+            : null;
+        var manager = new LumiFeatureManager(store, localizeOutput: true);
 
         var rejected = manager.ManageSkills(
             updating ? "update" : "create",
-            identifier: updating ? skill.Id.ToString() : null,
+            identifier: skill?.Name,
             name: updating ? null : "Empty skill",
             content: " \n ");
 
         Assert.False(rejected.DataChanged);
         Assert.False(rejected.SyncSkillFiles);
-        Assert.Null(rejected.SkillIds);
+        Assert.Null(rejected.SkillNames);
         Assert.Null(rejected.SkillContentBytes);
         Assert.Null(rejected.SkillContentHash);
         Assert.Equal(expectedMessage, rejected.Message);
-        Assert.Equal("Keep this existing content", skill.Content);
-        if (updating)
-            Assert.Same(skill, Assert.Single(data.Skills));
+        if (skill is not null)
+        {
+            Assert.Equal("Keep this existing content", store.SkillLibrary.ReadInstructions(skill.Name));
+            Assert.Single(store.SkillLibrary.List());
+        }
         else
-            Assert.Empty(data.Skills);
+        {
+            Assert.Empty(store.SkillLibrary.List());
+        }
     }
 
     [Fact]

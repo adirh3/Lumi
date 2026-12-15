@@ -13,6 +13,10 @@ using Lumi.Models;
 
 namespace Lumi.Services;
 
+/// <param name="SyncSkillFiles">
+/// True when the change touched the skill library, so live sessions should reload their skills.
+/// </param>
+/// <param name="SkillNames">Names of the library skills a skill action returned or changed.</param>
 public sealed record FeatureChangeResult(
     string Message,
     bool DataChanged = false,
@@ -25,7 +29,7 @@ public sealed record FeatureChangeResult(
     bool McpCatalogChanged = false,
     bool BackgroundJobsChanged = false,
     bool CapabilityContextChanged = false,
-    IReadOnlyList<Guid>? SkillIds = null);
+    IReadOnlyList<string>? SkillNames = null);
 
 public sealed class LumiFeatureManager
 {
@@ -968,22 +972,25 @@ public sealed class LumiFeatureManager
             return Failure(Text(nameof(Loc.FeatureManager_SkillNameRequired)));
         if (normalizedContent is null)
             return Failure(Text(nameof(Loc.FeatureManager_SkillContentRequired)));
-        if (HasConflictingLabel(_dataStore.Data.Skills, normalizedName, static skill => skill.Name, static skill => skill.Id))
+        if (HasConflictingSkillLabel(normalizedName))
             return Failure(Text("FeatureManager_SkillDuplicateName", normalizedName));
-        if (ValidateSkillMirrorScalars(normalizedName, NormalizeOrNull(description)) is { } scalarError)
+        if (ValidateSkillScalars(normalizedName, NormalizeOrNull(description)) is { } scalarError)
             return Failure(scalarError);
-        if (_dataStore.SkillFileNameConflicts(normalizedName))
-            return Failure(Text("FeatureManager_SkillMirrorConflict", normalizedName));
 
-        var skill = new Skill
+        Skill skill;
+        try
         {
-            Name = normalizedName,
-            Description = NormalizeOrNull(description) ?? "",
-            Content = normalizedContent,
-            IconGlyph = NormalizeOrNull(iconGlyph) ?? "⚡"
-        };
+            skill = _dataStore.SkillLibrary.Create(new SkillDraft(
+                normalizedName,
+                NormalizeOrNull(description) ?? "",
+                normalizedContent,
+                NormalizeOrNull(iconGlyph)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Failure(Text("FeatureManager_SkillWriteFailed", ex.Message));
+        }
 
-        _dataStore.Data.Skills.Add(skill);
         return SkillSuccess(skill, Text(nameof(Loc.FeatureManager_SkillCreated)));
     }
 
@@ -997,16 +1004,13 @@ public sealed class LumiFeatureManager
         string? editOldString,
         string? editNewString)
     {
-        var lookup = ResolveByIdOrLabel(
-            _dataStore.Data.Skills,
-            identifier,
-            static skill => skill.Id,
-            static skill => skill.Name,
-            Text(nameof(Loc.FeatureManager_EntitySkill)));
+        var lookup = ResolveSkill(identifier);
         if (!lookup.Success)
             return Failure(lookup.Error!);
 
         var skill = lookup.Item!;
+        if (skill.State != SkillState.Ok)
+            return Failure(Text("FeatureManager_SkillInvalidState", skill.Name, skill.Error ?? "", skill.FilePath));
 
         var mode = NormalizeUpdateMode(updateMode);
         if (mode is null)
@@ -1017,163 +1021,172 @@ public sealed class LumiFeatureManager
         if (!contentEditRequested && !metadataChange)
             return Failure(Text(nameof(Loc.FeatureManager_SkillNoChanges)));
 
-        // Stage and validate every requested change before mutating the skill, so a failed
-        // content edit can never leave a half-applied rename or metadata change behind.
-        string? stagedName = null;
+        // Every requested change is validated before anything is written, so a failed content
+        // edit can never leave a half-applied rename or metadata change behind.
+        string? stagedDisplayName = null;
         if (name is not null)
         {
-            stagedName = NormalizeOrNull(name);
-            if (stagedName is null)
+            stagedDisplayName = NormalizeOrNull(name);
+            if (stagedDisplayName is null)
                 return Failure(Text(nameof(Loc.FeatureManager_SkillNameEmpty)));
-            if (HasConflictingLabel(_dataStore.Data.Skills, stagedName, static item => item.Name, static item => item.Id, skill.Id))
-                return Failure(Text("FeatureManager_SkillDuplicateName", stagedName));
-            if (_dataStore.SkillFileNameConflicts(stagedName, skill.Id))
-                return Failure(Text("FeatureManager_SkillMirrorConflict", stagedName));
+            if (HasConflictingSkillLabel(stagedDisplayName, skill))
+                return Failure(Text("FeatureManager_SkillDuplicateName", stagedDisplayName));
         }
 
         var stagedDescription = description is not null ? NormalizeOrNull(description) ?? "" : null;
-        if (ValidateSkillMirrorScalars(stagedName, stagedDescription) is { } scalarError)
+        if (ValidateSkillScalars(stagedDisplayName, stagedDescription) is { } scalarError)
             return Failure(scalarError);
 
-        string? stagedContent = null;
+        string body;
+        try
+        {
+            body = SkillLibrary.ReadInstructions(skill);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Failure(Text("FeatureManager_SkillWriteFailed", ex.Message));
+        }
+
         if (contentEditRequested)
         {
-            var (ok, newContent, error) = ComputeEditedContent(mode, skill.Content, content, editOldString, editNewString);
+            var (ok, newContent, error) = ComputeEditedContent(mode, body, content, editOldString, editNewString);
             if (!ok)
                 return Failure(error!);
             if (string.IsNullOrWhiteSpace(newContent))
                 return Failure(Text(nameof(Loc.FeatureManager_SkillContentEmpty)));
-            stagedContent = newContent;
+            body = newContent!;
         }
 
-        // Back up the current content BEFORE mutating any field, so a backup I/O failure aborts
-        // the whole update with the skill left untouched (atomicity). Then commit metadata +
-        // content together. Metadata first so a rename + content edit in one call still yields
-        // the correct .md filename.
-        if (stagedContent is not null && TryBackupSkillContent(skill, stagedContent) is { } backupError)
-            return Failure(backupError);
+        var draft = SkillDraft.From(skill, body) with
+        {
+            DisplayName = stagedDisplayName ?? skill.DisplayName,
+            Description = stagedDescription ?? skill.Description,
+            IconGlyph = iconGlyph is not null ? NormalizeOrNull(iconGlyph) : skill.IconGlyph
+        };
 
-        if (stagedName is not null)
-            skill.Name = stagedName;
-        if (stagedDescription is not null)
-            skill.Description = stagedDescription;
-        if (iconGlyph is not null)
-            skill.IconGlyph = NormalizeOrNull(iconGlyph) ?? "⚡";
-        if (stagedContent is not null)
-            skill.Content = stagedContent;
+        // Save backs up the prior SKILL.md before overwriting it; a failed backup aborts the write.
+        try
+        {
+            skill = _dataStore.SkillLibrary.Save(skill.Name, draft);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return Failure(Text("FeatureManager_SkillWriteFailed", ex.Message));
+        }
 
         return SkillSuccess(skill, Text(nameof(Loc.FeatureManager_SkillUpdated)));
     }
 
+    /// <summary>
+    /// Skills are read from their folders, so there is nothing to import. Kept for compatibility:
+    /// it asks live sessions to reload their skills and describes the named skill, if any.
+    /// </summary>
     private FeatureChangeResult ImportSkill(string? identifier)
     {
-        var lookup = ResolveByIdOrLabel(
-            _dataStore.Data.Skills,
-            identifier,
-            static skill => skill.Id,
-            static skill => skill.Name,
-            Text(nameof(Loc.FeatureManager_EntitySkill)));
-        if (!lookup.Success)
-            return Failure(lookup.Error!);
-
-        var skill = lookup.Item!;
-        var path = _dataStore.GetSkillFilePath(skill.Name);
-        if (!File.Exists(path))
-            return Failure(Text("FeatureManager_SkillFileNotFound", path));
-
-        string raw;
-        try
+        var message = new StringBuilder(Text("FeatureManager_SkillImportNotNeeded", _dataStore.SkillLibrary.Root));
+        IReadOnlyList<string>? names = null;
+        if (NormalizeOrNull(identifier) is not null)
         {
-            raw = File.ReadAllText(path);
-        }
-        catch (IOException ex)
-        {
-            return Failure(Text("FeatureManager_SkillReadFailed", ex.Message));
+            var lookup = ResolveSkill(identifier);
+            if (!lookup.Success)
+                return Failure(lookup.Error!);
+
+            message.Append('\n').Append(DescribeSkill(lookup.Item!));
+            names = [lookup.Item!.Name];
         }
 
-        var (ok, importedName, importedDescription, body, error) = ParseSkillMarkdown(raw);
-        if (!ok)
-            return Failure(error!);
-        if (string.IsNullOrWhiteSpace(body))
-            return Failure(Text(nameof(Loc.FeatureManager_SkillImportBodyEmpty)));
-
-        var newName = NormalizeOrNull(importedName);
-        if (newName is null)
-            return Failure(Text(nameof(Loc.FeatureManager_SkillImportNameEmpty)));
-        var newDescription = NormalizeOrNull(importedDescription) ?? "";
-
-        if (!string.Equals(newName, skill.Name, StringComparison.Ordinal)
-            && HasConflictingLabel(_dataStore.Data.Skills, newName, static item => item.Name, static item => item.Id, skill.Id))
-        {
-            return Failure(Text("FeatureManager_SkillDuplicateName", newName));
-        }
-        if (ValidateSkillMirrorScalars(newName, newDescription) is { } importScalarError)
-            return Failure(importScalarError);
-        if (_dataStore.SkillFileNameConflicts(newName, skill.Id))
-            return Failure(Text("FeatureManager_SkillImportMirrorConflict", newName));
-
-        // Back up before mutating anything, so a backup failure leaves the skill untouched.
-        if (TryBackupSkillContent(skill, body!) is { } importBackupError)
-            return Failure(importBackupError);
-
-        skill.Name = newName;
-        skill.Description = newDescription;
-        skill.Content = body!;
-        return SkillSuccess(skill, Text("FeatureManager_SkillImported", Path.GetFileName(path)));
+        _dataStore.SkillLibrary.NotifyChanged();
+        return Success(message.ToString(), syncSkillFiles: true) with { SkillNames = names };
     }
 
-    /// <summary>Backs up the skill's current content before it is overwritten. Returns an error
-    /// message if the backup fails, so the caller can abort without having mutated the skill.</summary>
-    private string? TryBackupSkillContent(Skill skill, string newContent)
+    /// <summary>Rejects display names and descriptions that can't be a single-line front matter value.</summary>
+    private string? ValidateSkillScalars(string? name, string? description)
     {
-        if (string.IsNullOrEmpty(skill.Content)
-            || string.Equals(skill.Content, newContent, StringComparison.Ordinal))
-            return null;
-
-        try
-        {
-            _dataStore.BackupSkillContent(skill.Id, skill.Content);
-            return null;
-        }
-        catch (IOException ex)
-        {
-            return Text("FeatureManager_SkillBackupFailed", ex.Message);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            return Text("FeatureManager_SkillBackupFailed", ex.Message);
-        }
-    }
-
-    /// <summary>Rejects skill name/description values that would corrupt the single-line YAML
-    /// frontmatter in the on-disk mirror (line breaks, or a leading frontmatter delimiter).</summary>
-    private string? ValidateSkillMirrorScalars(string? name, string? description)
-    {
-        if (name is not null && IsMirrorUnsafeScalar(name))
+        if (name is not null && IsUnsafeSkillScalar(name))
             return Text(nameof(Loc.FeatureManager_SkillNameInvalidScalar));
-        if (description is not null && IsMirrorUnsafeScalar(description))
+        if (description is not null && IsUnsafeSkillScalar(description))
             return Text(nameof(Loc.FeatureManager_SkillDescriptionInvalidScalar));
         return null;
     }
 
-    private static bool IsMirrorUnsafeScalar(string value)
+    private static bool IsUnsafeSkillScalar(string value)
         => value.IndexOf('\n') >= 0
             || value.IndexOf('\r') >= 0
             || value.TrimStart().StartsWith("---", StringComparison.Ordinal);
 
+    /// <summary>
+    /// True when <paramref name="label"/> is another skill's display name or name. Either would make
+    /// the label resolve to the other skill, since identifiers match names first.
+    /// </summary>
+    private bool HasConflictingSkillLabel(string label, Skill? exclude = null)
+        => _dataStore.SkillLibrary.List().Any(skill =>
+            (exclude is null || !string.Equals(skill.FolderPath, exclude.FolderPath, StringComparison.OrdinalIgnoreCase))
+            && (string.Equals(skill.DisplayName, label, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(skill.Name, label, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Finds a library skill by name, then by exact display name. Invalid skills are included.</summary>
+    private LookupResult<Skill> ResolveSkill(string? identifier)
+    {
+        var entityName = Text(nameof(Loc.FeatureManager_EntitySkill));
+        var normalized = NormalizeOrNull(identifier);
+        if (normalized is null)
+            return LookupResult<Skill>.Fail(Text("FeatureManager_IdentifierRequired", entityName));
+
+        var skills = _dataStore.SkillLibrary.List();
+        var byName = skills
+            .Where(skill => string.Equals(skill.Name, normalized, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(static skill => skill.State == SkillState.Ok ? 0 : 1)
+            .FirstOrDefault();
+        if (byName is not null)
+            return LookupResult<Skill>.Ok(byName);
+
+        var byDisplayName = skills
+            .Where(skill => string.Equals(skill.DisplayName, normalized, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return byDisplayName.Count switch
+        {
+            0 => LookupResult<Skill>.Fail(Text("FeatureManager_NotFound", entityName, normalized)),
+            1 => LookupResult<Skill>.Ok(byDisplayName[0]),
+            _ => LookupResult<Skill>.Fail(Text(
+                "FeatureManager_SkillAmbiguousIdentifier",
+                normalized,
+                string.Join("\n", byDisplayName.Select(skill => $"- {skill.Name} | {skill.DisplayName}"))))
+        };
+    }
+
     private FeatureChangeResult SkillSuccess(Skill skill, string headline)
     {
-        var bytes = Encoding.UTF8.GetByteCount(skill.Content);
-        var hash = ShortHash(skill.Content);
+        string body;
+        try
+        {
+            body = SkillLibrary.ReadInstructions(skill);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Failure(Text("FeatureManager_SkillWriteFailed", ex.Message));
+        }
+
+        var bytes = Encoding.UTF8.GetByteCount(body);
+        var hash = ShortHash(body);
 
         var message = new StringBuilder();
         message.Append(headline).Append('\n').Append(DescribeSkill(skill));
+        message.Append(Text("FeatureManager_SkillFolder", skill.FolderPath));
+        message.Append(DescribeSkillFiles(skill));
         message.Append(Text("FeatureManager_SkillVerified", bytes, hash));
         if (bytes > SkillOversizeWarningBytes)
             message.Append(Text("FeatureManager_SkillSizeWarning", FormatKb(bytes)));
 
         return Success(message.ToString(), syncSkillFiles: true, skillContentBytes: bytes, skillContentHash: hash)
-            with { SkillIds = [skill.Id] };
+            with { SkillNames = [skill.Name] };
+    }
+
+    private string DescribeSkillFiles(Skill skill)
+    {
+        var files = SkillLibrary.ListFiles(skill);
+        return files.Count == 0
+            ? Text(nameof(Loc.FeatureManager_SkillNoFiles))
+            : Text("FeatureManager_SkillFiles", string.Join("\n", files.Select(static file => $"  - {file}")));
     }
 
     private (bool Ok, string? Content, string? Error) ComputeEditedContent(
@@ -1359,78 +1372,6 @@ public sealed class LumiFeatureManager
         return count;
     }
 
-    private (bool Ok, string? Name, string? Description, string? Body, string? Error) ParseSkillMarkdown(string raw)
-    {
-        if (string.IsNullOrEmpty(raw))
-            return (false, null, null, null, Text(nameof(Loc.FeatureManager_FrontmatterEmpty)));
-
-        var (first, firstNext) = ReadLine(raw, 0);
-        if (first.Trim() != "---")
-            return (false, null, null, null, Text(nameof(Loc.FeatureManager_FrontmatterOpeningRequired)));
-
-        var pos = firstNext;
-        string? name = null;
-        string? description = null;
-        var closed = false;
-        while (pos < raw.Length)
-        {
-            var (line, next) = ReadLine(raw, pos);
-            pos = next;
-            if (line.Trim() == "---")
-            {
-                closed = true;
-                break;
-            }
-
-            var colon = line.IndexOf(':');
-            if (colon <= 0)
-                continue;
-            var key = line[..colon].Trim();
-            string value;
-            try
-            {
-                value = DataStore.DecodeYamlScalar(line[(colon + 1)..].Trim());
-            }
-            catch (JsonException ex)
-            {
-                return (false, null, null, null,
-                    Text("FeatureManager_FrontmatterQuotedValueInvalid", key, ex.Message));
-            }
-            if (key.Equals("name", StringComparison.OrdinalIgnoreCase))
-                name = value;
-            else if (key.Equals("description", StringComparison.OrdinalIgnoreCase))
-                description = value;
-        }
-
-        if (!closed)
-            return (false, null, null, null, Text(nameof(Loc.FeatureManager_FrontmatterClosingRequired)));
-        if (string.IsNullOrWhiteSpace(name))
-            return (false, null, null, null, Text(nameof(Loc.FeatureManager_FrontmatterNameRequired)));
-
-        // Skip exactly one blank separator line between frontmatter and body (matches the mirror layout).
-        if (pos < raw.Length)
-        {
-            var (sep, next) = ReadLine(raw, pos);
-            if (sep.Length == 0)
-                pos = next;
-        }
-
-        var body = pos <= raw.Length ? raw[pos..] : "";
-        return (true, name, description, body, null);
-    }
-
-    // Returns the line WITHOUT its trailing newline, and the index just past the newline.
-    private static (string Line, int Next) ReadLine(string text, int start)
-    {
-        var nl = text.IndexOf('\n', start);
-        if (nl < 0)
-            return (text[start..], text.Length);
-        var line = text[start..nl];
-        if (line.EndsWith('\r'))
-            line = line[..^1];
-        return (line, nl + 1);
-    }
-
     private static string FormatKb(int bytes)
         => (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
 
@@ -1456,48 +1397,54 @@ public sealed class LumiFeatureManager
 
     private FeatureChangeResult DeleteSkill(string? identifier)
     {
-        var lookup = ResolveByIdOrLabel(
-            _dataStore.Data.Skills,
-            identifier,
-            static skill => skill.Id,
-            static skill => skill.Name,
-            Text(nameof(Loc.FeatureManager_EntitySkill)));
+        var lookup = ResolveSkill(identifier);
         if (!lookup.Success)
             return Failure(lookup.Error!);
 
         var skill = lookup.Item!;
+        try
+        {
+            if (!_dataStore.SkillLibrary.Delete(skill.Name))
+                return Failure(Text("FeatureManager_NotFound", Text(nameof(Loc.FeatureManager_EntitySkill)), skill.Name));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Failure(Text("FeatureManager_SkillWriteFailed", ex.Message));
+        }
+
         var removedFromAgents = 0;
         foreach (var agent in _dataStore.Data.Agents)
         {
-            if (agent.SkillIds.Remove(skill.Id))
+            if (agent.SkillNames.RemoveAll(name => string.Equals(name, skill.Name, StringComparison.OrdinalIgnoreCase)) > 0)
                 removedFromAgents++;
         }
 
         var removedFromChats = 0;
         foreach (var chat in _dataStore.Data.Chats)
         {
-            if (chat.ActiveSkillIds.Remove(skill.Id))
+            if (chat.ActiveSkillNames.RemoveAll(name => string.Equals(name, skill.Name, StringComparison.OrdinalIgnoreCase)) > 0)
             {
                 _dataStore.MarkChatChanged(chat);
                 removedFromChats++;
             }
         }
 
-        _dataStore.Data.Skills.Remove(skill);
-        _dataStore.DeleteSkillBundle(skill.Id);
         return Success(
-            Text("FeatureManager_SkillDeleted", skill.Name, removedFromAgents, removedFromChats),
-            syncSkillFiles: true);
+            Text("FeatureManager_SkillDeleted", skill.DisplayName, removedFromAgents, removedFromChats),
+            syncSkillFiles: true) with { SkillNames = [skill.Name] };
     }
 
     private FeatureChangeResult ListSkills(string? query)
     {
         var skills = FilterByQuery(
-                _dataStore.Data.Skills,
+                _dataStore.SkillLibrary.List(),
                 query,
                 skill => skill.Name,
-                skill => skill.Description)
-            .OrderBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
+                skill => skill.DisplayName,
+                skill => skill.Description,
+                skill => _localizeOutput ? skill.DisplayDescription : null)
+            .OrderBy(skill => skill.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(skill => skill.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var message = skills.Count == 0
@@ -1505,7 +1452,7 @@ public sealed class LumiFeatureManager
                 ? Text(nameof(Loc.FeatureManager_SkillsNone))
                 : Text("FeatureManager_SkillsNoMatch", query)
             : Text("FeatureManager_SkillsList", string.Join("\n", skills.Select(DescribeSkill)));
-        return new FeatureChangeResult(message, SkillIds: skills.Select(skill => skill.Id).ToArray());
+        return new FeatureChangeResult(message, SkillNames: skills.Select(skill => skill.Name).ToArray());
     }
 
     private FeatureChangeResult CreateLumi(
@@ -1523,10 +1470,6 @@ public sealed class LumiFeatureManager
         if (HasConflictingLabel(_dataStore.Data.Agents, normalizedName, static agent => agent.Name, static agent => agent.Id))
             return Failure(Text("FeatureManager_AgentDuplicateName", normalizedName));
 
-        var skillIdsResult = ResolveSkillIds(skillIdentifiers);
-        if (!skillIdsResult.Success)
-            return Failure(skillIdsResult.Error!);
-
         var mcpIdsResult = ResolveMcpIds(mcpServerIdentifiers);
         if (!mcpIdsResult.Success)
             return Failure(mcpIdsResult.Error!);
@@ -1538,7 +1481,7 @@ public sealed class LumiFeatureManager
             Description = NormalizeOrNull(description) ?? "",
             SystemPrompt = NormalizeOrNull(systemPrompt) ?? "",
             IconGlyph = NormalizeOrNull(iconGlyph) ?? "✦",
-            SkillIds = skillIdsResult.Items!,
+            SkillNames = ResolveSkillNames(skillIdentifiers),
             ToolNames = normalizedToolNames,
             HasExplicitToolSelection = normalizedToolNames.Count > 0,
             McpServerIds = mcpIdsResult.Items!
@@ -1592,12 +1535,7 @@ public sealed class LumiFeatureManager
             agent.IconGlyph = NormalizeOrNull(iconGlyph) ?? "✦";
 
         if (skillIdentifiers is not null)
-        {
-            var skillIdsResult = ResolveSkillIds(skillIdentifiers);
-            if (!skillIdsResult.Success)
-                return Failure(skillIdsResult.Error!);
-            agent.SkillIds = skillIdsResult.Items!;
-        }
+            agent.SkillNames = ResolveSkillNames(skillIdentifiers);
 
         if (toolNames is not null)
         {
@@ -2011,12 +1949,20 @@ public sealed class LumiFeatureManager
     private string DescribeSkill(Skill skill)
     {
         var builtIn = skill.IsBuiltIn ? Text(nameof(Loc.FeatureManager_BuiltIn)) : Text(nameof(Loc.FeatureManager_Custom));
-        return $"- {skill.Id} | {skill.IconGlyph} {skill.Name} | {builtIn} | {Preview(_localizeOutput ? skill.DisplayDescription : skill.Description)}";
+        var line = Text(
+            "FeatureManager_SkillSummary",
+            skill.Name, skill.IconGlyph, skill.DisplayName, builtIn, SkillLibrary.ListFiles(skill).Count, skill.FolderPath,
+            Preview(_localizeOutput ? skill.DisplayDescription : skill.Description));
+        return skill.State == SkillState.Ok
+            ? line
+            : line + Text("FeatureManager_SkillInvalidSuffix", skill.Error ?? "");
     }
 
     private string DescribeLumi(LumiAgent agent)
     {
-        var linkedSkills = ResolveNames(agent.SkillIds, _dataStore.Data.Skills, static skill => skill.Id, static skill => skill.Name);
+        var linkedSkills = agent.SkillNames.Count == 0
+            ? Text(nameof(Loc.FeatureManager_None))
+            : string.Join(", ", agent.SkillNames);
         var linkedMcps = ResolveNames(agent.McpServerIds, _dataStore.Data.McpServers, static server => server.Id, static server => server.Name);
         var tools = !agent.HasToolRestrictions
             ? Text(nameof(Loc.Capability_AllTools))
@@ -2216,14 +2162,25 @@ public sealed class LumiFeatureManager
         };
     }
 
-    private LookupManyResult ResolveSkillIds(IEnumerable<string>? identifiers)
+    /// <summary>
+    /// Maps skill identifiers to the names a Lumi links. A library skill matches by name, then by
+    /// exact display name. Anything else is kept as written: it may be a Copilot or project skill
+    /// that only resolves in some chats, and a name that matches nothing is skipped harmlessly.
+    /// </summary>
+    private List<string> ResolveSkillNames(IEnumerable<string>? identifiers)
     {
-        return ResolveIds(
-            identifiers,
-            _dataStore.Data.Skills,
-            static skill => skill.Id,
-            static skill => skill.Name,
-            Text(nameof(Loc.FeatureManager_EntitySkill)));
+        var library = _dataStore.SkillLibrary.List();
+        var names = new List<string>();
+        foreach (var identifier in NormalizeList(identifiers))
+        {
+            var skill = library.FirstOrDefault(item => string.Equals(item.Name, identifier, StringComparison.OrdinalIgnoreCase))
+                        ?? library.FirstOrDefault(item => string.Equals(item.DisplayName, identifier, StringComparison.OrdinalIgnoreCase));
+            var name = skill?.Name ?? identifier;
+            if (!names.Contains(name, StringComparer.OrdinalIgnoreCase))
+                names.Add(name);
+        }
+
+        return names;
     }
 
     private LookupManyResult ResolveMcpIds(IEnumerable<string>? identifiers)

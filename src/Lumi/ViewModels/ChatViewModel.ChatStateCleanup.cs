@@ -155,6 +155,7 @@ public partial class ChatViewModel
             _capabilityCatalog.Dispose();
         _copilotService.Reconnected -= OnCopilotReconnected;
         _copilotService.SessionDeletedRemotely -= OnSessionDeletedRemotely;
+        _dataStore.SkillLibrary.Changed -= OnSkillLibraryChanged;
 
         // Detach the title-tracking subscription from the chat model. The chat outlives this surface
         // (it stays in DataStore.Data.Chats and MainViewModel keeps a running-state PropertyChanged
@@ -441,7 +442,7 @@ public partial class ChatViewModel
             HasMcpSelection = true,
             Attachments = explicitAttachmentPaths?.ToList()
                 ?? (CurrentChat?.Id == chatId ? PendingAttachments.ToList() : []),
-            ActiveSkills = BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames),
+            ActiveSkills = BuildSkillReferences(ActiveSkillNames),
             SteerDelivery = MessageSteerState.Queued,
             IsPendingPausedSend = chat.IsPaused,
             CanSendNowWhenQueued = IsChatRuntimeActive(chatId) && !chat.IsPaused,

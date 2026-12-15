@@ -13,13 +13,15 @@ public sealed class SkillPreviewTests
     [Fact]
     public void ProviderRuntimeName_ResolvesToLumisOriginalNameAndGlyph()
     {
-        var skill = new Skill { Name = "Code Helper", IconGlyph = "C", Description = "Code instructions" };
-        using var viewModel = new ChatViewModel(new DataStore(new AppData { Skills = [skill] }), TestCopilot.Shared);
+        using var skills = new TempSkillLibrary();
+        var store = skills.CreateStore();
+        var skill = store.AddSkill("Code Helper", description: "Code instructions", iconGlyph: "C");
+        using var viewModel = new ChatViewModel(store, TestCopilot.Shared);
 
         var reference = viewModel.FindSkillReferenceByName("code-helper");
 
         Assert.NotNull(reference);
-        Assert.Equal(skill.Name, reference.Name);
+        Assert.Equal(skill.DisplayName, reference.Name);
         Assert.Equal(skill.IconGlyph, reference.Glyph);
         Assert.Equal(skill.Description, reference.Description);
     }

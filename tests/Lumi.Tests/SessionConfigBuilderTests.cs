@@ -253,51 +253,6 @@ public sealed class SessionConfigBuilderTests
         Assert.Null(Build(discovery: false).Plugins.Directories);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void UnresolvedExternalDiscovery_DoesNotDisableTheLumiProvider(bool resume)
-    {
-        var provider = new LumiSkillProvider(_ =>
-            System.Threading.Tasks.Task.FromResult<IReadOnlyList<Skill>>([]));
-        SessionOptionsBase config = resume
-            ? SessionConfigBuilder.BuildForResume(
-                "prompt", null, null, null, [@"C:\external-skills"], [], [], null, null, null, null,
-                enableCapabilityDiscovery: false, skillProvider: provider)
-            : SessionConfigBuilder.Build(
-                "prompt", null, null, null, [@"C:\external-skills"], [], [], null, null, null, null,
-                enableCapabilityDiscovery: false, skillProvider: provider);
-
-        Assert.True(config.Skills.Enabled);
-        Assert.False(config.EnableConfigDiscovery);
-        Assert.Null(config.Skills.Directories);
-        Assert.Empty(config.Skills.IncludedBuiltinSkills!);
-    }
-
-    [Fact]
-    public void SkillProvider_ReachesCreateAndResumeWithoutReplacingNativeSkillRoots()
-    {
-        var provider = new LumiSkillProvider(_ =>
-            System.Threading.Tasks.Task.FromResult<IReadOnlyList<Skill>>([]));
-        var roots = new List<string> { @"C:\native-skills" };
-        var created = SessionConfigBuilder.Build(
-            "prompt", null, null, null, roots, [], [], null, null, null, null,
-            skillProvider: provider);
-        var resumed = SessionConfigBuilder.BuildForResume(
-            "prompt", null, null, null, roots, [], [], null, null, null, null,
-            skillProvider: provider);
-
-#pragma warning disable GHCP001 // The trial intentionally exercises the SDK's experimental provider binding.
-        Assert.IsAssignableFrom<ISkillProvider>(provider);
-        Assert.Same(provider, created.Skills.Provider);
-        Assert.Same(provider, resumed.Skills.Provider);
-#pragma warning restore GHCP001
-        Assert.Equal(roots, created.Skills.Directories);
-        Assert.Equal(roots, resumed.Skills.Directories);
-        Assert.DoesNotContain("builtin:skill", created.Tools.ExcludedTools!);
-        Assert.DoesNotContain("builtin:skill", resumed.Tools.ExcludedTools!);
-    }
-
     [Fact]
     public void McpToolTimeout_ReachesBothCreateAndResumeConfigurations()
     {
@@ -386,8 +341,10 @@ public sealed class SessionConfigBuilderTests
             enableCapabilityDiscovery: false);
 
         Assert.False(config.EnableConfigDiscovery);
-        Assert.False(config.Skills.Enabled);
-        Assert.Null(config.Skills.Directories);
+        // Skill folders start nothing, so the ones the caller chose (Lumi's library) still load.
+        Assert.True(config.Skills.Enabled);
+        Assert.Equal([@"C:\Users\me\.copilot\skills"], config.Skills.Directories);
+        Assert.Empty(config.Skills.IncludedBuiltinSkills!);
     }
 
     [Fact]
@@ -408,8 +365,10 @@ public sealed class SessionConfigBuilderTests
             enableCapabilityDiscovery: false);
 
         Assert.False(config.EnableConfigDiscovery);
-        Assert.False(config.Skills.Enabled);
-        Assert.Null(config.Skills.Directories);
+        // Skill folders start nothing, so the ones the caller chose (Lumi's library) still load.
+        Assert.True(config.Skills.Enabled);
+        Assert.Equal([@"C:\Users\me\.copilot\skills"], config.Skills.Directories);
+        Assert.Empty(config.Skills.IncludedBuiltinSkills!);
     }
 
     [Fact]

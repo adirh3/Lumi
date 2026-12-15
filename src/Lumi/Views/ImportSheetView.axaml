@@ -230,6 +230,8 @@
                       <TextBlock Text="{loc:Str Import_ChooseFile}" />
                     </StackPanel>
                   </Button>
+                  <Button x:Name="ImportChooseFolderButton" Padding="12,6" MinHeight="0" Click="OnChooseFolderClick"
+                          Content="{loc:Str Import_ChooseFolder}" />
                 </StackPanel>
               </StackPanel>
             </Panel>

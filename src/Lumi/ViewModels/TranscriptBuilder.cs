@@ -221,12 +221,15 @@ public partial class TranscriptBuilder
     /// </summary>
     private SkillReference? ResolveFetchedSkill(string skillName)
     {
-        var internalSkill = _dataStore.Data.Skills
-            .FirstOrDefault(s => s.Name.Equals(skillName, StringComparison.OrdinalIgnoreCase));
+        // Historical fetch_skill calls name a library skill by its display name, not its folder.
+        var internalSkill = _dataStore.SkillLibrary.Find(skillName)
+            ?? _dataStore.SkillLibrary.List().FirstOrDefault(skill =>
+                skill.State == SkillState.Ok
+                && string.Equals(skill.DisplayName, skillName, StringComparison.OrdinalIgnoreCase));
         if (internalSkill is not null)
             return new SkillReference
             {
-                Name = internalSkill.Name,
+                Name = internalSkill.DisplayName,
                 Glyph = internalSkill.IconGlyph,
                 Description = internalSkill.DisplayDescription
             };

@@ -93,7 +93,6 @@ public sealed class LightweightSessionOptions
         string? contextTier = null,
         Microsoft.Copilot.ProviderConfig? provider = null,
         bool enableCapabilityDiscovery = true,
-        ISkillProvider? skillProvider = null,
         ModelCapabilitiesOverride? modelCapabilities = null,
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
@@ -118,7 +117,7 @@ public sealed class LightweightSessionOptions
             },
             Permissions = new SessionPermissionOptions { OnRequest = onPermission ?? PermissionHandler.ApproveAll },
             GitHub = CreateGitHubOptions(model, provider, disableGitHubCapi, hasCatalog: byokCatalog is not null),
-            Skills = new SessionSkillOptions { Provider = skillProvider },
+            Skills = new SessionSkillOptions(),
             Tools = new SessionToolOptions { ExcludedTools = ExcludedBuiltInTools() },
             Mcp = new SessionMcpOptions
             {
@@ -168,7 +167,6 @@ public sealed class LightweightSessionOptions
         string? contextTier = null,
         Microsoft.Copilot.ProviderConfig? provider = null,
         bool enableCapabilityDiscovery = true,
-        ISkillProvider? skillProvider = null,
         ModelCapabilitiesOverride? modelCapabilities = null,
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
@@ -194,7 +192,7 @@ public sealed class LightweightSessionOptions
             },
             Permissions = new SessionPermissionOptions { OnRequest = onPermission ?? PermissionHandler.ApproveAll },
             GitHub = CreateGitHubOptions(model, provider, disableGitHubCapi, hasCatalog: byokCatalog is not null),
-            Skills = new SessionSkillOptions { Provider = skillProvider },
+            Skills = new SessionSkillOptions(),
             Tools = new SessionToolOptions { ExcludedTools = ExcludedBuiltInTools() },
             Mcp = new SessionMcpOptions
             {
@@ -437,13 +435,14 @@ public sealed class LightweightSessionOptions
     /// this the user's <c>~/.copilot</c> skills are discovered and offered but fail to activate.
     /// Runtime discovery paths and configured personal skill folders add to config discovery
     /// rather than replacing it, so project, plugin and built-in skills keep loading normally.
+    /// Folders are passed even with discovery off: they only hold skills, which start nothing, and
+    /// Lumi's own skill library is one of them, so a session built from an unresolved catalog keeps it.
     /// </remarks>
     private static void ApplySessionSkillRoots(
         SessionOptionsBase config,
-        bool enableCapabilityDiscovery,
         List<string>? skillDirectories)
     {
-        if (!enableCapabilityDiscovery || skillDirectories is not { Count: > 0 })
+        if (skillDirectories is not { Count: > 0 })
             return;
 
         config.Skills.Directories = skillDirectories;
@@ -519,11 +518,11 @@ public sealed class LightweightSessionOptions
                 Mode = SystemMessageMode.Append
             };
 
-        config.Skills.Enabled = enableCapabilityDiscovery || config.Skills.Provider is not null;
+        config.Skills.Enabled = enableCapabilityDiscovery || skillDirectories is { Count: > 0 };
         if (!enableCapabilityDiscovery)
             config.Skills.IncludedBuiltinSkills = [];
 
-        ApplySessionSkillRoots(config, enableCapabilityDiscovery, skillDirectories);
+        ApplySessionSkillRoots(config, skillDirectories);
 
         if (customAgents is { Count: > 0 })
             config.Agents.Definitions = customAgents;

@@ -71,21 +71,26 @@ public sealed class LumiFeatureManagerTests
     [Fact]
     public void SkillResults_IdentifyOnlyTheCreatedUpdatedOrListedSkills()
     {
-        var data = new AppData();
-        var manager = new LumiFeatureManager(new DataStore(data));
-        var created = manager.ManageSkills("create", name: "Review skill", content: "Instructions");
-        var skill = Assert.Single(data.Skills);
-        Assert.Equal([skill.Id], created.SkillIds);
+        var dir = NewTempSkillsDir();
+        try
+        {
+            var store = new DataStore(new AppData(), dir);
+            var manager = new LumiFeatureManager(store);
+            var created = manager.ManageSkills("create", name: "Review skill", content: "Instructions");
+            var skill = Assert.Single(store.SkillLibrary.List());
+            Assert.Equal([skill.Name], created.SkillNames);
 
-        var updated = manager.ManageSkills("update", identifier: skill.Id.ToString(), description: "Updated");
-        Assert.Equal([skill.Id], updated.SkillIds);
+            var updated = manager.ManageSkills("update", identifier: "Review skill", description: "Updated");
+            Assert.Equal([skill.Name], updated.SkillNames);
 
-        data.Skills.Add(new Skill { Name = "Other", Content = "Other instructions" });
-        var listed = manager.ManageSkills("list", query: "Review skill");
-        Assert.False(listed.DataChanged);
-        Assert.Equal([skill.Id], listed.SkillIds);
-        Assert.Empty(manager.ManageSkills("list", query: "missing").SkillIds!);
-        Assert.Null(manager.ManageSkills("update", identifier: "missing", description: "None").SkillIds);
+            store.SkillLibrary.Create(new SkillDraft("Other", "", "Other instructions"));
+            var listed = manager.ManageSkills("list", query: "Review skill");
+            Assert.False(listed.DataChanged);
+            Assert.Equal([skill.Name], listed.SkillNames);
+            Assert.Empty(manager.ManageSkills("list", query: "missing").SkillNames!);
+            Assert.Null(manager.ManageSkills("update", identifier: "missing", description: "None").SkillNames);
+        }
+        finally { CleanupDir(dir); }
     }
 
     [Fact]
@@ -288,40 +293,38 @@ public sealed class LumiFeatureManagerTests
     [Fact]
     public void ManageSkills_Delete_RemovesLinkedReferences()
     {
-        var skill = new Skill
+        var dir = NewTempSkillsDir();
+        try
         {
-            Id = Guid.NewGuid(),
-            Name = "Conversation Skill",
-            Description = "Created from a chat",
-            Content = "# Skill"
-        };
-        var agent = new LumiAgent
-        {
-            Id = Guid.NewGuid(),
-            Name = "Skillful Lumi",
-            SkillIds = [skill.Id]
-        };
-        var chat = new Chat
-        {
-            Id = Guid.NewGuid(),
-            Title = "Skill Chat",
-            ActiveSkillIds = [skill.Id]
-        };
+            var data = new AppData();
+            var store = new DataStore(data, dir);
+            var skill = store.SkillLibrary.Create(new SkillDraft("Conversation Skill", "Created from a chat", "# Skill"));
+            var agent = new LumiAgent
+            {
+                Id = Guid.NewGuid(),
+                Name = "Skillful Lumi",
+                SkillNames = [skill.Name, "external-skill"]
+            };
+            var chat = new Chat
+            {
+                Id = Guid.NewGuid(),
+                Title = "Skill Chat",
+                ActiveSkillNames = [skill.Name.ToUpperInvariant()]
+            };
+            data.Agents.Add(agent);
+            data.Chats.Add(chat);
+            var manager = new LumiFeatureManager(store);
 
-        var data = new AppData();
-        data.Skills.Add(skill);
-        data.Agents.Add(agent);
-        data.Chats.Add(chat);
+            var result = manager.ManageSkills("delete", identifier: "Conversation Skill");
 
-        var store = new DataStore(data);
-        var manager = new LumiFeatureManager(store);
-
-        var result = manager.ManageSkills("delete", identifier: skill.Name);
-
-        Assert.True(result.DataChanged);
-        Assert.Empty(data.Skills);
-        Assert.Empty(agent.SkillIds);
-        Assert.Empty(chat.ActiveSkillIds);
+            Assert.True(result.DataChanged);
+            Assert.True(result.SyncSkillFiles);
+            Assert.Empty(store.SkillLibrary.List());
+            Assert.False(Directory.Exists(skill.FolderPath));
+            Assert.Equal(["external-skill"], agent.SkillNames);
+            Assert.Empty(chat.ActiveSkillNames);
+        }
+        finally { CleanupDir(dir); }
     }
 
     [Fact]
@@ -507,12 +510,14 @@ public sealed class LumiFeatureManagerTests
     private static (DataStore Store, LumiFeatureManager Manager, Skill Skill) NewSkillStore(
         string skillsDir, string content, bool builtIn = false, string name = "Test Skill")
     {
-        var skill = new Skill { Id = Guid.NewGuid(), Name = name, Description = "desc", Content = content, IsBuiltIn = builtIn };
-        var data = new AppData();
-        data.Skills.Add(skill);
-        var store = new DataStore(data, skillsDir);
+        var store = new DataStore(new AppData(), skillsDir);
+        var skill = store.SkillLibrary.Create(new SkillDraft(name, "desc", content, IsBuiltIn: builtIn));
         return (store, new LumiFeatureManager(store), skill);
     }
+
+    private static string Body(DataStore store, Skill skill) => store.SkillLibrary.ReadInstructions(skill.Name)!;
+
+    private static Skill Reload(DataStore store, Skill skill) => store.SkillLibrary.Find(skill.Name)!;
 
     private static void CleanupDir(string dir)
     {
@@ -526,12 +531,12 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "# Title\n\nalpha beta gamma\n\ndelta");
+            var (store, manager, skill) = NewSkillStore(dir, "# Title\n\nalpha beta gamma\n\ndelta");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "patch",
                 editOldString: "beta", editNewString: "BETA");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("# Title\n\nalpha BETA gamma\n\ndelta", skill.Content);
+            Assert.Equal("# Title\n\nalpha BETA gamma\n\ndelta", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -542,13 +547,13 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "alpha beta gamma");
+            var (store, manager, skill) = NewSkillStore(dir, "alpha beta gamma");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "patch",
                 editOldString: "missing", editNewString: "x");
 
             Assert.False(result.DataChanged);
             Assert.Contains("not found", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("alpha beta gamma", skill.Content);
+            Assert.Equal("alpha beta gamma", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -559,14 +564,14 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "aa aa aa");
+            var (store, manager, skill) = NewSkillStore(dir, "aa aa aa");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "patch",
                 editOldString: "aa", editNewString: "bb");
 
             Assert.False(result.DataChanged);
             Assert.Contains("matched 3 times", result.Message);
             Assert.Contains("unique", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("aa aa aa", skill.Content);
+            Assert.Equal("aa aa aa", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -577,12 +582,12 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "line one");
+            var (store, manager, skill) = NewSkillStore(dir, "line one");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "append",
                 editNewString: "line two");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("line one\nline two", skill.Content);
+            Assert.Equal("line one\nline two", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -593,12 +598,12 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "body");
+            var (store, manager, skill) = NewSkillStore(dir, "body");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "prepend",
                 editNewString: "header");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("header\nbody", skill.Content);
+            Assert.Equal("header\nbody", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -610,17 +615,14 @@ public sealed class LumiFeatureManagerTests
         try
         {
             var content = "# Skill\n\n## Alpha\nalpha body\n\n## Beta\nbeta body\n\n## Gamma\ngamma body";
-            var (_, manager, skill) = NewSkillStore(dir, content);
+            var (store, manager, skill) = NewSkillStore(dir, content);
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "replaceSection",
                 editOldString: "## Beta", editNewString: "## Beta\nreplaced beta");
 
             Assert.True(result.DataChanged);
             Assert.Equal(
                 "# Skill\n\n## Alpha\nalpha body\n\n## Beta\nreplaced beta\n## Gamma\ngamma body",
-                skill.Content);
-            Assert.Contains("## Alpha\nalpha body", skill.Content);
-            Assert.Contains("## Gamma\ngamma body", skill.Content);
-            Assert.DoesNotContain("beta body", skill.Content);
+                Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -631,13 +633,13 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "# Skill\n\n## Alpha\nbody");
+            var (store, manager, skill) = NewSkillStore(dir, "# Skill\n\n## Alpha\nbody");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "replaceSection",
                 editOldString: "## Missing", editNewString: "## Missing\nnew");
 
             Assert.False(result.DataChanged);
             Assert.Contains("not found", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("# Skill\n\n## Alpha\nbody", skill.Content);
+            Assert.Equal("# Skill\n\n## Alpha\nbody", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -648,11 +650,11 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "old body");
+            var (store, manager, skill) = NewSkillStore(dir, "old body");
             var result = manager.ManageSkills("update", identifier: skill.Name, content: "brand new body");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("brand new body", skill.Content);
+            Assert.Equal("brand new body", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -663,12 +665,56 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "old body");
+            var (store, manager, skill) = NewSkillStore(dir, "old body");
             var result = manager.ManageSkills("update", identifier: skill.Name, content: "   ");
 
             Assert.False(result.DataChanged);
             Assert.Contains("cannot be empty", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("old body", skill.Content);
+            Assert.Equal("old body", Body(store, skill));
+        }
+        finally { CleanupDir(dir); }
+    }
+
+    [Fact]
+    public void ManageSkills_Create_WritesFolderAndReportsItsPath()
+    {
+        var dir = NewTempSkillsDir();
+        try
+        {
+            var store = new DataStore(new AppData(), dir);
+            var manager = new LumiFeatureManager(store);
+
+            var result = manager.ManageSkills("create", name: "Release Notes", description: "Writes notes",
+                content: "# Release notes\n\nSteps", iconGlyph: "📝");
+
+            Assert.True(result.DataChanged);
+            Assert.True(result.SyncSkillFiles);
+            var skill = Assert.Single(store.SkillLibrary.List());
+            Assert.Equal([skill.Name], result.SkillNames);
+            Assert.Equal("Release Notes", skill.DisplayName);
+            Assert.Equal("Writes notes", skill.Description);
+            Assert.Equal("📝", skill.IconGlyph);
+            Assert.Equal(Path.Combine(dir, skill.Name), skill.FolderPath, ignoreCase: true);
+            Assert.Contains(skill.FolderPath, result.Message);
+            Assert.Equal("# Release notes\n\nSteps", Body(store, skill));
+        }
+        finally { CleanupDir(dir); }
+    }
+
+    [Fact]
+    public void ManageSkills_Create_DuplicateDisplayNameOrName_Fails()
+    {
+        var dir = NewTempSkillsDir();
+        try
+        {
+            var (store, manager, skill) = NewSkillStore(dir, "one", name: "Code Review");
+
+            var byDisplayName = manager.ManageSkills("create", name: "code review", content: "two");
+            var byName = manager.ManageSkills("create", name: skill.Name, content: "two");
+
+            Assert.False(byDisplayName.DataChanged);
+            Assert.False(byName.DataChanged);
+            Assert.Single(store.SkillLibrary.List());
         }
         finally { CleanupDir(dir); }
     }
@@ -679,8 +725,7 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var data = new AppData();
-            var store = new DataStore(data, dir);
+            var store = new DataStore(new AppData(), dir);
             var manager = new LumiFeatureManager(store);
 
             var result = manager.ManageSkills("create", name: "Big Skill", content: new string('a', 13_000));
@@ -699,8 +744,7 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var data = new AppData();
-            var store = new DataStore(data, dir);
+            var store = new DataStore(new AppData(), dir);
             var manager = new LumiFeatureManager(store);
 
             var result = manager.ManageSkills("create", name: "Small Skill", content: "a short body");
@@ -719,17 +763,17 @@ public sealed class LumiFeatureManagerTests
         try
         {
             var (store, manager, skill) = NewSkillStore(dir, "original body");
+            var priorFile = File.ReadAllText(skill.FilePath);
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "append",
                 editNewString: "added");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("original body\nadded", skill.Content);
+            Assert.Equal("original body\nadded", Body(store, skill));
 
-            var backups = Directory.GetFiles(store.SkillBackupsDirectory, $"{skill.Id}-*.md");
+            var backups = Directory.GetFiles(store.SkillLibrary.BackupsDirectory, $"{skill.Name}-*.md");
             Assert.Single(backups);
-            Assert.Equal("original body", File.ReadAllText(backups[0]));
-            // Backup must be byte-clean (no UTF-8 BOM), else re-import/round-trip would break.
-            Assert.Equal(Encoding.UTF8.GetBytes("original body"), File.ReadAllBytes(backups[0]));
+            // The backup is the whole prior SKILL.md, byte-clean (no UTF-8 BOM).
+            Assert.Equal(Encoding.UTF8.GetBytes(priorFile), File.ReadAllBytes(backups[0]));
         }
         finally { CleanupDir(dir); }
     }
@@ -748,56 +792,61 @@ public sealed class LumiFeatureManagerTests
                 Assert.True(result.DataChanged);
             }
 
-            var backups = Directory.GetFiles(store.SkillBackupsDirectory, $"{skill.Id}-*.md");
+            var backups = Directory.GetFiles(store.SkillLibrary.BackupsDirectory, $"{skill.Name}-*.md");
             Assert.Equal(10, backups.Length);
         }
         finally { CleanupDir(dir); }
     }
 
     [Fact]
-    public void ManageSkills_Import_RoundTripsOnDiskMarkdown()
+    public void ManageSkills_HandEditedSkillFile_IsWhatUpdateAndListSee()
     {
         var dir = NewTempSkillsDir();
         try
         {
             var (store, manager, skill) = NewSkillStore(dir, "old body");
-            store.SyncSkillFiles();
+            File.WriteAllText(skill.FilePath,
+                $"---\nname: {skill.Name}\ndescription: Edited on disk\n---\n\nfresh body from disk");
 
-            var mdPath = store.GetSkillFilePath(skill.Name);
-            File.WriteAllText(mdPath,
-                "---\nname: Renamed Skill\ndescription: New desc\n---\n\n# Imported\n\nfresh body from disk");
+            Assert.Contains("Edited on disk", manager.ManageSkills("list").Message);
 
-            var result = manager.ManageSkills("import", identifier: skill.Id.ToString());
+            var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "append",
+                editNewString: "more");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("Renamed Skill", skill.Name);
-            Assert.Equal("New desc", skill.Description);
-            Assert.Equal("# Imported\n\nfresh body from disk", skill.Content);
+            Assert.Equal("fresh body from disk\nmore", Body(store, skill));
+            Assert.Equal("Edited on disk", Reload(store, skill).Description);
         }
         finally { CleanupDir(dir); }
     }
 
     [Fact]
-    public void ManageSkills_Import_MalformedFrontmatter_Fails()
+    public void ManageSkills_Import_IsANoOpThatReloadsSessions()
     {
         var dir = NewTempSkillsDir();
         try
         {
             var (store, manager, skill) = NewSkillStore(dir, "old body");
-            store.SyncSkillFiles();
+            var raised = 0;
+            store.SkillLibrary.Changed += () => raised++;
 
-            File.WriteAllText(store.GetSkillFilePath(skill.Name), "no frontmatter here\njust text");
-            var result = manager.ManageSkills("import", identifier: skill.Id.ToString());
+            var result = manager.ManageSkills("import", identifier: skill.Name);
 
-            Assert.False(result.DataChanged);
-            Assert.Contains("frontmatter", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("old body", skill.Content);
+            // Callers only act on results that report a change, and the session reload is that action.
+            Assert.True(result.DataChanged);
+            Assert.True(result.SyncSkillFiles);
+            Assert.Equal([skill.Name], result.SkillNames);
+            Assert.Contains(dir, result.Message);
+            Assert.Equal(1, raised);
+            Assert.Equal("old body", Body(store, skill));
+            Assert.Single(store.SkillLibrary.List());
+            Assert.False(manager.ManageSkills("import", identifier: "missing").SyncSkillFiles);
         }
         finally { CleanupDir(dir); }
     }
 
     [Fact]
-    public void ManageSkills_Mutation_MirrorMatchesContentByteForByte()
+    public void ManageSkills_Mutation_SkillFileHoldsTheBody()
     {
         var dir = NewTempSkillsDir();
         try
@@ -805,11 +854,10 @@ public sealed class LumiFeatureManagerTests
             var (store, manager, skill) = NewSkillStore(dir, "initial");
             manager.ManageSkills("update", identifier: skill.Name, updateMode: "patch",
                 editOldString: "initial", editNewString: "# Header\n\npatched body text");
-            store.SyncSkillFiles();
 
-            var mirror = File.ReadAllText(store.GetSkillFilePath(skill.Name));
-            Assert.EndsWith(skill.Content, mirror, StringComparison.Ordinal);
-            Assert.Equal(DataStore.BuildSkillMarkdown(skill), mirror);
+            var file = File.ReadAllText(skill.FilePath);
+            Assert.StartsWith("---\n", file, StringComparison.Ordinal);
+            Assert.EndsWith("# Header\n\npatched body text", file, StringComparison.Ordinal);
         }
         finally { CleanupDir(dir); }
     }
@@ -820,14 +868,16 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "abc");
+            var (store, manager, skill) = NewSkillStore(dir, "abc");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "append",
                 editNewString: "def");
 
-            var expectedBytes = Encoding.UTF8.GetByteCount(skill.Content);
+            var saved = Body(store, skill);
+            var expectedBytes = Encoding.UTF8.GetByteCount(saved);
             var expectedHash = Convert.ToHexString(
-                SHA256.HashData(Encoding.UTF8.GetBytes(skill.Content)), 0, 4).ToLowerInvariant();
+                SHA256.HashData(Encoding.UTF8.GetBytes(saved)), 0, 4).ToLowerInvariant();
 
+            Assert.Equal("abc\ndef", saved);
             Assert.Equal(expectedBytes, result.SkillContentBytes);
             Assert.Equal(expectedHash, result.SkillContentHash);
             Assert.Contains("sha256:" + expectedHash, result.Message);
@@ -841,53 +891,35 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "builtin body", builtIn: true);
+            var (store, manager, skill) = NewSkillStore(dir, "builtin body", builtIn: true);
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "patch",
                 editOldString: "builtin", editNewString: "BUILTIN");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("BUILTIN body", skill.Content);
-            Assert.True(skill.IsBuiltIn);
+            Assert.Equal("BUILTIN body", Body(store, skill));
+            Assert.True(Reload(store, skill).IsBuiltIn);
         }
         finally { CleanupDir(dir); }
     }
 
     [Fact]
-    public void ManageSkills_Patch_PreservesCrlfLineEndings()
-    {
-        var dir = NewTempSkillsDir();
-        try
-        {
-            var (_, manager, skill) = NewSkillStore(dir, "line1\r\nTARGET\r\nline3");
-            var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "patch",
-                editOldString: "TARGET", editNewString: "swapped");
-
-            Assert.True(result.DataChanged);
-            Assert.Equal("line1\r\nswapped\r\nline3", skill.Content);
-        }
-        finally { CleanupDir(dir); }
-    }
-
-    [Fact]
-    public void ManageSkills_RenameAndPatch_ProducesSingleCorrectMirrorFile()
+    public void ManageSkills_RenameAndPatch_ChangesDisplayNameButKeepsTheFolder()
     {
         var dir = NewTempSkillsDir();
         try
         {
             var (store, manager, skill) = NewSkillStore(dir, "aaa TARGET bbb", name: "Old Name");
-            store.SyncSkillFiles();
 
-            var result = manager.ManageSkills("update", identifier: skill.Id.ToString(), name: "New Name",
+            var result = manager.ManageSkills("update", identifier: "Old Name", name: "New Name",
                 updateMode: "patch", editOldString: "TARGET", editNewString: "DONE");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("New Name", skill.Name);
-            Assert.Equal("aaa DONE bbb", skill.Content);
-
-            store.SyncSkillFiles();
-            var mdFiles = Directory.GetFiles(dir, "*.md");
-            Assert.Single(mdFiles);
-            Assert.Equal("New Name.md", Path.GetFileName(mdFiles[0]));
+            var updated = Assert.Single(store.SkillLibrary.List());
+            Assert.Equal(skill.Name, updated.Name);
+            Assert.Equal(skill.FolderPath, updated.FolderPath);
+            Assert.Equal("New Name", updated.DisplayName);
+            Assert.Equal("aaa DONE bbb", Body(store, skill));
+            Assert.Equal([skill.Name], result.SkillNames);
         }
         finally { CleanupDir(dir); }
     }
@@ -898,8 +930,7 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var data = new AppData();
-            var store = new DataStore(data, dir);
+            var store = new DataStore(new AppData(), dir);
             var manager = new LumiFeatureManager(store);
 
             var result = manager.ManageSkills("create", name: "New", content: "body", updateMode: "patch",
@@ -907,7 +938,7 @@ public sealed class LumiFeatureManagerTests
 
             Assert.False(result.DataChanged);
             Assert.Contains("existing skill", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Empty(data.Skills);
+            Assert.Empty(store.SkillLibrary.List());
         }
         finally { CleanupDir(dir); }
     }
@@ -918,7 +949,7 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "original body", name: "Old Skill");
+            var (store, manager, skill) = NewSkillStore(dir, "original body", name: "Old Skill");
 
             var result = manager.ManageSkills("update", identifier: "Old Skill", name: "New Skill",
                 updateMode: "patch", editOldString: "missing", editNewString: "replacement");
@@ -926,8 +957,8 @@ public sealed class LumiFeatureManagerTests
             Assert.False(result.DataChanged);
             Assert.Contains("not found", result.Message, StringComparison.OrdinalIgnoreCase);
             // The failed content edit must not leave a half-applied rename behind.
-            Assert.Equal("Old Skill", skill.Name);
-            Assert.Equal("original body", skill.Content);
+            Assert.Equal("Old Skill", Reload(store, skill).DisplayName);
+            Assert.Equal("original body", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -939,38 +970,54 @@ public sealed class LumiFeatureManagerTests
         try
         {
             var content = "# Skill\n\n## Steps\nfirst\n\n## Steps\nsecond";
-            var (_, manager, skill) = NewSkillStore(dir, content);
+            var (store, manager, skill) = NewSkillStore(dir, content);
 
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "replaceSection",
                 editOldString: "## Steps", editNewString: "## Steps\nreplaced");
 
             Assert.False(result.DataChanged);
             Assert.Contains("matched 2 times", result.Message);
-            Assert.Equal(content, skill.Content);
+            Assert.Equal(content, Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
 
     [Fact]
-    public void ManageSkills_Update_CollidingSanitizedFileName_Fails()
+    public void ManageSkills_Update_RenameToAnotherSkillsLabel_Fails()
     {
         var dir = NewTempSkillsDir();
         try
         {
-            var existing = new Skill { Id = Guid.NewGuid(), Name = "a_b", Description = "d", Content = "one" };
-            var target = new Skill { Id = Guid.NewGuid(), Name = "Other", Description = "d", Content = "two" };
-            var data = new AppData();
-            data.Skills.Add(existing);
-            data.Skills.Add(target);
-            var store = new DataStore(data, dir);
-            var manager = new LumiFeatureManager(store);
+            var (store, manager, existing) = NewSkillStore(dir, "one", name: "Code Review");
+            var target = store.SkillLibrary.Create(new SkillDraft("Other", "d", "two"));
 
-            // "a/b" is a different display name but sanitizes to the same "a_b.md" mirror file.
-            var result = manager.ManageSkills("update", identifier: target.Id.ToString(), name: "a/b");
+            var byDisplayName = manager.ManageSkills("update", identifier: target.Name, name: "CODE REVIEW");
+            var byName = manager.ManageSkills("update", identifier: target.Name, name: existing.Name);
+
+            Assert.False(byDisplayName.DataChanged);
+            Assert.False(byName.DataChanged);
+            Assert.Equal("Other", Reload(store, target).DisplayName);
+        }
+        finally { CleanupDir(dir); }
+    }
+
+    [Fact]
+    public void ManageSkills_Update_AmbiguousDisplayName_AsksForTheName()
+    {
+        var dir = NewTempSkillsDir();
+        try
+        {
+            var (store, manager, first) = NewSkillStore(dir, "one", name: "Meeting Notes");
+            var second = store.SkillLibrary.Create(new SkillDraft("Meeting Notes", "d", "two"));
+
+            // Not a skill name (that would be meeting-notes), so it can only match display names.
+            var result = manager.ManageSkills("update", identifier: "meeting notes", content: "changed");
 
             Assert.False(result.DataChanged);
-            Assert.Contains("mirror file", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("Other", target.Name);
+            Assert.Contains(first.Name, result.Message);
+            Assert.Contains(second.Name, result.Message);
+            Assert.Equal("one", Body(store, first));
+            Assert.Equal("two", Body(store, second));
         }
         finally { CleanupDir(dir); }
     }
@@ -981,13 +1028,13 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            var (_, manager, skill) = NewSkillStore(dir, "body", name: "Clean Name");
+            var (store, manager, skill) = NewSkillStore(dir, "body", name: "Clean Name");
 
-            var result = manager.ManageSkills("update", identifier: skill.Id.ToString(), name: "Bad\nName");
+            var result = manager.ManageSkills("update", identifier: skill.Name, name: "Bad\nName");
 
             Assert.False(result.DataChanged);
             Assert.Contains("line breaks", result.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal("Clean Name", skill.Name);
+            Assert.Equal("Clean Name", Reload(store, skill).DisplayName);
         }
         finally { CleanupDir(dir); }
     }
@@ -998,21 +1045,18 @@ public sealed class LumiFeatureManagerTests
         var dir = NewTempSkillsDir();
         try
         {
-            Directory.CreateDirectory(dir);
             var (store, manager, skill) = NewSkillStore(dir, "original body", name: "Old Skill");
 
-            // Force BackupSkillContent to throw: put a FILE where the .backups directory must be,
-            // so Directory.CreateDirectory(backupsDir) fails with an IOException.
-            File.WriteAllText(store.SkillBackupsDirectory, "not a directory");
+            // A file where the .backups directory must be makes the backup fail before anything is written.
+            File.WriteAllText(store.SkillLibrary.BackupsDirectory, "not a directory");
 
             var result = manager.ManageSkills("update", identifier: "Old Skill", name: "New Skill",
                 content: "replacement body");
 
             Assert.False(result.DataChanged);
-            Assert.Contains("back up", result.Message, StringComparison.OrdinalIgnoreCase);
-            // Backup ran before any mutation, so the failed backup must leave name AND content intact.
-            Assert.Equal("Old Skill", skill.Name);
-            Assert.Equal("original body", skill.Content);
+            Assert.Contains("nothing was changed", result.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("Old Skill", Reload(store, skill).DisplayName);
+            Assert.Equal("original body", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -1024,13 +1068,13 @@ public sealed class LumiFeatureManagerTests
         try
         {
             // "aa" occurs at index 0 and 1 in "aaa" — overlapping, hence ambiguous, not unique.
-            var (_, manager, skill) = NewSkillStore(dir, "aaa");
+            var (store, manager, skill) = NewSkillStore(dir, "aaa");
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "patch",
                 editOldString: "aa", editNewString: "X");
 
             Assert.False(result.DataChanged);
             Assert.Contains("matched 2 times", result.Message);
-            Assert.Equal("aaa", skill.Content);
+            Assert.Equal("aaa", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -1044,15 +1088,12 @@ public sealed class LumiFeatureManagerTests
             // The "## Beta" inside the fenced code block must not be treated as a section boundary,
             // so replacing "## Alpha" must consume the fenced sample and stop at the real "## Gamma".
             var content = "# Skill\n\n## Alpha\nalpha body\n\n```md\n## Beta\nfenced sample\n```\n\n## Gamma\ngamma body";
-            var (_, manager, skill) = NewSkillStore(dir, content);
+            var (store, manager, skill) = NewSkillStore(dir, content);
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "replaceSection",
                 editOldString: "## Alpha", editNewString: "## Alpha\nreplaced alpha");
 
             Assert.True(result.DataChanged);
-            Assert.Equal("# Skill\n\n## Alpha\nreplaced alpha\n## Gamma\ngamma body", skill.Content);
-            Assert.DoesNotContain("alpha body", skill.Content);
-            Assert.DoesNotContain("fenced sample", skill.Content);
-            Assert.Contains("## Gamma\ngamma body", skill.Content);
+            Assert.Equal("# Skill\n\n## Alpha\nreplaced alpha\n## Gamma\ngamma body", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
@@ -1064,69 +1105,52 @@ public sealed class LumiFeatureManagerTests
         try
         {
             var content = "# Skill\n\n## Alpha\nalpha body\n    ```\n## Beta\nbeta body\n```\n\n## Gamma\ngamma body";
-            var (_, manager, skill) = NewSkillStore(dir, content);
+            var (store, manager, skill) = NewSkillStore(dir, content);
 
             var result = manager.ManageSkills("update", identifier: skill.Name, updateMode: "replaceSection",
                 editOldString: "## Alpha", editNewString: "## Alpha\nreplaced alpha");
 
             Assert.True(result.DataChanged);
-            Assert.Contains("## Beta\nbeta body", skill.Content);
-            Assert.Contains("## Gamma\ngamma body", skill.Content);
+            var body = Body(store, skill);
+            Assert.Contains("## Beta\nbeta body", body);
+            Assert.Contains("## Gamma\ngamma body", body);
         }
         finally { CleanupDir(dir); }
     }
 
     [Fact]
-    public void ManageSkills_FrontmatterScalars_RoundTripThroughMirror()
+    public void ManageSkills_FrontmatterScalars_RoundTripThroughSkillFile()
     {
         var dir = NewTempSkillsDir();
         try
         {
             // Values that would corrupt unquoted YAML: '#' comment, ':' mapping, trailing space.
             var (store, manager, skill) = NewSkillStore(dir, "body text", name: "# Triage");
-            manager.ManageSkills("update", identifier: skill.Id.ToString(), description: "Use: tools now ");
-            store.SyncSkillFiles();
+            var result = manager.ManageSkills("update", identifier: "# Triage", description: "Use: tools now ");
 
-            var import = manager.ManageSkills("import", identifier: skill.Id.ToString());
-
-            Assert.True(import.DataChanged);
-            Assert.Equal("# Triage", skill.Name);
-            Assert.Equal("Use: tools now", skill.Description);
-            Assert.Equal("body text", skill.Content);
+            Assert.True(result.DataChanged);
+            var reloaded = Reload(store, skill);
+            Assert.Equal("# Triage", reloaded.DisplayName);
+            Assert.Equal("Use: tools now", reloaded.Description);
+            Assert.Equal("body text", Body(store, skill));
         }
         finally { CleanupDir(dir); }
     }
 
     [Fact]
-    public void DataStore_EncodeDecodeYamlScalar_RoundTrips()
-    {
-        foreach (var value in new[] { "Word Creator", "# Triage", "Use: tools", "  spaced  ", "has \"quote\"", "back\\slash", "true", "null", "123", "2026-07-12" })
-        {
-            Assert.StartsWith("\"", DataStore.EncodeYamlScalar(value));
-            Assert.Equal(value, DataStore.DecodeYamlScalar(DataStore.EncodeYamlScalar(value)));
-        }
-
-        Assert.Equal("AB", DataStore.DecodeYamlScalar("\"A\\u0042\""));
-    }
-
-    [Fact]
-    public void ManageSkills_Import_NormalizesQuotedNameAndDescription()
+    public void ManageLumis_SkillIdentifiers_ResolveToSkillNames()
     {
         var dir = NewTempSkillsDir();
         try
         {
-            var (store, manager, skill) = NewSkillStore(dir, "old body", name: "Old Name");
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(
-                store.GetSkillFilePath(skill.Name),
-                "---\nname: \"  Foo  \"\ndescription: \"  useful description  \"\n---\n\nnew body");
+            var (store, manager, skill) = NewSkillStore(dir, "body", name: "Code Review");
 
-            var result = manager.ManageSkills("import", identifier: skill.Id.ToString());
+            var result = manager.ManageLumis("create", name: "Reviewer", systemPrompt: "Review code.",
+                skillIdentifiers: ["code review", "copilot-external-skill"]);
 
             Assert.True(result.DataChanged);
-            Assert.Equal("Foo", skill.Name);
-            Assert.Equal("useful description", skill.Description);
-            Assert.Equal("new body", skill.Content);
+            var agent = Assert.Single(store.Data.Agents);
+            Assert.Equal([skill.Name, "copilot-external-skill"], agent.SkillNames);
         }
         finally { CleanupDir(dir); }
     }

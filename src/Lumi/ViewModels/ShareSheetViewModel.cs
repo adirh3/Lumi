@@ -111,13 +111,16 @@ public partial class ShareSheetViewModel : ObservableObject
     /// <summary>The exact text that is copied or saved.</summary>
     public string ShareText => _share?.Text ?? "";
 
+    /// <summary>Save file… writes a <c>.zip</c> of the skill folders, because a skill has files besides SKILL.md.</summary>
+    public bool SaveAsZip => _share?.HasFiles == true;
+
     private SharedSkill? SharedSkill => _share?.Pack.Format == CapabilityPackFormat.SkillMarkdown ? _share.Pack.Skills[0] : null;
 
     public void OpenFor(Skill skill, bool hasUnsavedEdits = false)
         => Load(CapabilityPackWriter.ForSkill(skill), Loc.Share_TitleSkill, hasUnsavedEdits);
 
     public void OpenFor(LumiAgent agent, bool hasUnsavedEdits = false)
-        => Load(CapabilityPackWriter.ForLumi(agent, _dataStore.Data), Loc.Share_TitleLumi, hasUnsavedEdits);
+        => Load(CapabilityPackWriter.ForLumi(agent, _dataStore), Loc.Share_TitleLumi, hasUnsavedEdits);
 
     public void OpenFor(McpServer server, bool hasUnsavedEdits = false)
         => Load(CapabilityPackWriter.ForMcpServer(server), Loc.Share_TitleMcp, hasUnsavedEdits);
@@ -145,10 +148,10 @@ public partial class ShareSheetViewModel : ObservableObject
         var code = ChatCode;
         ChatCodeSize = PackText.FormatSize(code);
         IsChatCodeLong = code.Length > ShareCode.LongCodeThreshold;
-        ChatCodeNote = IsChatCodeLong ? string.Format(CultureInfo.CurrentCulture, Loc.Share_ChatCodeLong, ChatCodeSize) : "";
+        ChatCodeNote = DescribeChatCodeLength();
         StatusMessage = null;
         IsStatusError = false;
-        SuggestedFileName = IsSkill ? CapabilityPackWriter.SkillFileName : share.FileName;
+        SuggestedFileName = IsSkill && !share.HasFiles ? CapabilityPackWriter.SkillFileName : share.FileName;
         PreviewText = share.Text;
         InteropText = IsSkill ? Loc.Share_InteropSkill : Loc.Share_InteropPack;
         Card = CapabilityCardViewModel.ForPack(
@@ -199,7 +202,11 @@ public partial class ShareSheetViewModel : ObservableObject
             yield return new ReceiptNoteViewModel(
                 skill.IconGlyph,
                 skill.Name,
-                detail: Loc.Capability_KindSkill + " · " + PackText.FormatSize(skill.Content));
+                code: skill.Files.Count > 0 ? string.Join("\n", skill.Files.Select(static file => file.Path)) : null,
+                detail: Loc.Capability_KindSkill + " · " + PackText.FormatSize(skill.Content)
+                        + (skill.Files.Count > 0
+                            ? " · " + string.Format(CultureInfo.CurrentCulture, Loc.Import_FactFiles, skill.Files.Count)
+                            : ""));
         }
 
         foreach (var server in pack.McpServers)
@@ -271,6 +278,8 @@ public partial class ShareSheetViewModel : ObservableObject
             ? new ReceiptNoteViewModel("\uD83D\uDEE1", Loc.Prompt_PrivacyNote, ReceiptTone.Info)
             : pack.McpServers.Count > 0
             ? new ReceiptNoteViewModel("🛡", Loc.ShareNote_NeverShared, ReceiptTone.Safe)
+            : pack.Skills.Any(static skill => skill.Files.Count > 0)
+            ? new ReceiptNoteViewModel("📁", Loc.ShareNote_SkillFiles, ReceiptTone.Info)
             : new ReceiptNoteViewModel("🛡", Loc.ShareNote_InstructionsOnly, ReceiptTone.Safe);
     }
 
@@ -317,7 +326,7 @@ public partial class ShareSheetViewModel : ObservableObject
         var code = ChatCode;
         ChatCodeSize = PackText.FormatSize(code);
         IsChatCodeLong = code.Length > ShareCode.LongCodeThreshold;
-        ChatCodeNote = IsChatCodeLong ? string.Format(CultureInfo.CurrentCulture, Loc.Share_ChatCodeLong, ChatCodeSize) : "";
+        ChatCodeNote = DescribeChatCodeLength();
         try
         {
             await CopyChatSnippetAsync(share.Pack, code);
@@ -341,8 +350,19 @@ public partial class ShareSheetViewModel : ObservableObject
 
     private string? _chatCode;
 
-    /// <summary>Encoded on first use per share; a Lumi pack is encoded without its human-readable prose.</summary>
-    private string ChatCode => _chatCode ??= _share is null ? "" : ShareCode.Encode(CapabilityPackWriter.WriteCompact(_share));
+    /// <summary>
+    /// Encoded on first use per share; a Lumi pack is encoded without its human-readable prose, and a
+    /// skill folder with files becomes a <c>lumi2.</c> bundle.
+    /// </summary>
+    private string ChatCode => _chatCode ??= _share is null ? "" : CapabilityPackWriter.WriteChatCode(_share);
+
+    private string DescribeChatCodeLength()
+        => !IsChatCodeLong
+            ? ""
+            : string.Format(
+                CultureInfo.CurrentCulture,
+                _share?.HasFiles == true ? Loc.Share_ChatCodeLongZip : Loc.Share_ChatCodeLong,
+                ChatCodeSize);
 
     private static async Task CopyChatSnippetAsync(CapabilityPack pack, string code)
     {
@@ -418,7 +438,7 @@ public partial class ShareSheetViewModel : ObservableObject
         => QuickCopyAsync(CapabilityPackWriter.ForSkill(skill), Loc.Share_TitleSkill, hasUnsavedEdits);
 
     public Task<CapabilityPack?> QuickCopyForChatAsync(LumiAgent agent, bool hasUnsavedEdits = false)
-        => QuickCopyAsync(CapabilityPackWriter.ForLumi(agent, _dataStore.Data), Loc.Share_TitleLumi, hasUnsavedEdits);
+        => QuickCopyAsync(CapabilityPackWriter.ForLumi(agent, _dataStore), Loc.Share_TitleLumi, hasUnsavedEdits);
 
     public Task<CapabilityPack?> QuickCopyForChatAsync(McpServer server, bool hasUnsavedEdits = false)
         => QuickCopyAsync(CapabilityPackWriter.ForMcpServer(server), Loc.Share_TitleMcp, hasUnsavedEdits);
@@ -431,7 +451,7 @@ public partial class ShareSheetViewModel : ObservableObject
             return null;
         }
 
-        await CopyChatSnippetAsync(share.Pack, ShareCode.Encode(CapabilityPackWriter.WriteCompact(share)));
+        await CopyChatSnippetAsync(share.Pack, CapabilityPackWriter.WriteChatCode(share));
         return share.Pack;
     }
 
@@ -516,8 +536,15 @@ public partial class ShareSheetViewModel : ObservableObject
             await using var stream = await file.OpenWriteAsync();
             if (stream.CanSeek)
                 stream.SetLength(0);
-            await using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+            if (share.Files is { } files)
+            {
+                await stream.WriteAsync(SkillArchive.WriteZip(files));
+            }
+            else
+            {
+                await using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 await writer.WriteAsync(share.Text);
+            }
             if (ReferenceEquals(_share, share))
                 SetStatus(string.Format(CultureInfo.CurrentCulture, Loc.Share_SavedTo, file.TryGetLocalPath() ?? file.Name));
         }

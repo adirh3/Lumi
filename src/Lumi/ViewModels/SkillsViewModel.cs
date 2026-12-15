@@ -1,8 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
@@ -13,9 +19,21 @@ using StrataSearch;
 
 namespace Lumi.ViewModels;
 
-public partial class SkillsViewModel : ObservableObject
+/// <summary>
+/// The Skills page. Skills live as folders in the <see cref="SkillLibrary"/>; this page lists them,
+/// edits a skill's <c>SKILL.md</c> and manages the other files in its folder.
+/// </summary>
+public partial class SkillsViewModel : ObservableObject, IDisposable
 {
     private readonly DataStore _dataStore;
+
+    // Skill instances are immutable and replaced whenever their SKILL.md changes, so the
+    // instructions read for one instance stay valid for as long as that instance lives.
+    private readonly ConditionalWeakTable<Skill, string> _instructions = new();
+
+    private IReadOnlyList<Skill> _library = [];
+    private int _refreshPending;
+    private bool _disposed;
 
     public event Action? SkillsChanged;
 
@@ -32,6 +50,10 @@ public partial class SkillsViewModel : ObservableObject
     public event Action<Guid>? OpenAgentRequested;
 
     private string? _editorBaseline;
+
+    // The listed skill the editor was last filled from. The library hands out a new instance when
+    // SKILL.md changes on disk, so a different instance at save time means someone else edited it.
+    private Skill? _editorSource;
     private bool _restoringSelection;
     private bool _syncingEditor;
     private int _savedToastVersion;
@@ -44,7 +66,7 @@ public partial class SkillsViewModel : ObservableObject
     [ObservableProperty] private string _editName = "";
     [ObservableProperty] private string _editDescription = "";
     [ObservableProperty] private string _editContent = "";
-    [ObservableProperty] private string _editIconGlyph = "⚡";
+    [ObservableProperty] private string _editIconGlyph = SkillLibrary.DefaultIcon;
     [ObservableProperty] private string _searchQuery = "";
 
     /// <summary>The open skill differs from what is stored.</summary>
@@ -59,6 +81,18 @@ public partial class SkillsViewModel : ObservableObject
     /// <summary>0 sorts by name, 1 puts the newest first.</summary>
     [ObservableProperty] private int _sortIndex;
 
+    /// <summary>
+    /// The open skill's <c>SKILL.md</c> can't be parsed, so the editor shows the whole file as text
+    /// for the user to fix instead of separate name, description and instructions fields.
+    /// </summary>
+    [ObservableProperty] private bool _isRawEditor;
+
+    /// <summary>SKILL.md changed on disk after the editor loaded it, and the editor has edits of its own.</summary>
+    [ObservableProperty] private bool _hasDiskConflict;
+
+    /// <summary>Why the last save, delete or file operation failed; null when it didn't.</summary>
+    [ObservableProperty] private string? _errorText;
+
     [RelayCommand]
     private void ClearSearch() => SearchQuery = "";
 
@@ -70,14 +104,19 @@ public partial class SkillsViewModel : ObservableObject
     /// <summary>Lumis that include the open skill.</summary>
     public ObservableCollection<RelatedItem> UsedByAgents { get; } = [];
 
-     public SkillsViewModel(DataStore dataStore)
-     {
-         _dataStore = dataStore;
-         External.Opened += OnExternalOpened;
-         External.CopyRequested += CopyExternal;
-         External.PropertyChanged += OnExternalPropertyChanged;
-         RefreshList();
-     }
+    /// <summary>The files the open skill's folder holds besides <c>SKILL.md</c>, relative to the folder.</summary>
+    public ObservableCollection<string> SkillFiles { get; } = [];
+
+    public SkillsViewModel(DataStore dataStore)
+    {
+        _dataStore = dataStore;
+        External.Opened += OnExternalOpened;
+        External.CopyRequested += CopyExternal;
+        External.PropertyChanged += OnExternalPropertyChanged;
+        _dataStore.SkillLibrary.Changed += OnLibraryChanged;
+        ReloadLibrary();
+        RefreshList();
+    }
 
     /// <summary>Skills from plugins and the GitHub Copilot folder: listed, usable, read-only.</summary>
     public ExternalCapabilitiesViewModel External { get; } = new(CapabilityKind.Skill);
@@ -143,32 +182,33 @@ public partial class SkillsViewModel : ObservableObject
         if (ExternalCapabilityCopier.CopySkill(_dataStore, item.Descriptor) is not { } skill)
             return;
 
-        _ = _dataStore.SaveAsync();
-        _dataStore.SyncSkillFiles();
         External.Close();
         if (!string.IsNullOrEmpty(SearchQuery))
             SearchQuery = "";
+        ReloadLibrary();
         RefreshList();
-        SelectedSkill = skill;
+        SelectedSkill = Listed(skill) ?? skill;
         FlashSaved(Loc.External_CopiedToast);
         SkillsChanged?.Invoke();
     }
 
     public bool IsNewSkill => IsEditing && SelectedSkill is null;
-    public bool ShowSaveBar => IsEditing && (HasUnsavedChanges || IsNewSkill) && !IsConfirmingDelete;
-    public bool CanSave => !string.IsNullOrWhiteSpace(EditName);
+    public bool ShowSaveBar => IsEditing && (HasUnsavedChanges || IsNewSkill) && !IsConfirmingDelete && !HasDiskConflict;
+    public bool CanSave => IsRawEditor || !string.IsNullOrWhiteSpace(EditName);
     public string SaveButtonText => IsNewSkill ? Loc.Skills_Create : Loc.Mg_SaveChanges;
     public string SaveBarText => !CanSave ? Loc.Mg_NameFirst : IsNewSkill ? Loc.Mg_NotSavedYet : Loc.Mg_Unsaved;
     public string DiscardButtonText => IsNewSkill ? Loc.Common_Cancel : Loc.Mg_Discard;
-    public string DetailTitle => string.IsNullOrWhiteSpace(EditName) ? Loc.Skills_NewTitle : EditName;
-    public bool HasAnySkills => _dataStore.Data.Skills.Count > 0;
+    public string DetailTitle => IsRawEditor && SelectedSkill is { } invalid
+        ? invalid.DisplayName
+        : string.IsNullOrWhiteSpace(EditName) ? Loc.Skills_NewTitle : EditName;
+    public bool HasAnySkills => _library.Count > 0;
     public bool HasResults => SkillCards.Count > 0;
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
     public bool ShowNoResults => IsSearching && !HasResults && !External.HasGroups;
     public bool ShowEmptyState => !HasAnySkills && !External.HasAnyItems;
     public string NoResultsText => string.Format(CultureInfo.CurrentCulture, Loc.Mg_NoResults, SearchQuery.Trim());
-    public int TotalCount => _dataStore.Data.Skills.Count;
-    public int InUseCount => _dataStore.Data.Skills.Count(skill => _dataStore.Data.Agents.Any(agent => agent.SkillIds.Contains(skill.Id)));
+    public int TotalCount => _library.Count;
+    public int InUseCount => _library.Count(skill => _dataStore.Data.Agents.Any(agent => Includes(agent.SkillNames, skill)));
     public string TotalCountText => TotalCount.ToString(CultureInfo.CurrentCulture);
     public string InUseCountText => InUseCount.ToString(CultureInfo.CurrentCulture);
     public string ContentSizeLabel => ManagementText.Size(EditContent);
@@ -202,51 +242,123 @@ public partial class SkillsViewModel : ObservableObject
         ? ManagementText.Count(UsedByAgents.Count, Loc.Skills_UsedByOne, Loc.Skills_UsedByMany)
         : Loc.Skills_NotUsed;
     public int ActiveChatCount => SelectedSkill is { } skill
-        ? _dataStore.Data.Chats.Count(chat => chat.ActiveSkillIds.Contains(skill.Id))
+        ? _dataStore.Data.Chats.Count(chat => Includes(chat.ActiveSkillNames, skill))
         : 0;
     public bool HasActiveChats => ActiveChatCount > 0;
     public string ActiveChatsLabel => ManagementText.Count(ActiveChatCount, Loc.Skills_ActiveInChatsOne, Loc.Skills_ActiveInChatsMany);
     public bool IsSortedByName => SortIndex == 0;
     public bool IsSortedByRecent => SortIndex == 1;
 
-     public void RefreshFromStore()
-     {
-         // Rebuilding the list clears the sidebar's selection, and through its two-way binding the
-         // open skill. Put it back quietly afterwards: the editor stays attached, stays open or closed
-         // as it was, and keeps edits in progress. Without edits it shows what is stored now.
-         var open = SelectedSkill;
-         var hasUnsavedEdits = IsEditing && CaptureEditor() != _editorBaseline;
-         RefreshList();
+    /// <summary>The name agents and chats use for the open skill; also its folder's name when Lumi made it.</summary>
+    public string SkillIdentity => SelectedSkill?.Name ?? "";
 
-         if (open is null)
-             return;
+    /// <summary>Where the open skill lives on disk.</summary>
+    public string SkillFolderPath => SelectedSkill?.FolderPath ?? "";
 
-         var stored = _dataStore.Data.Skills.FirstOrDefault(skill => skill.Id == open.Id);
-         if (stored is null)
-         {
-             SelectedSkill = null;
-             IsEditing = false;
-             return;
-         }
+    /// <summary>Why the open skill can't be used, when its SKILL.md can't be parsed.</summary>
+    public string InvalidError => SelectedSkill is { State: SkillState.Invalid } skill ? skill.Error ?? "" : "";
+    public bool IsInvalidSkill => SelectedSkill?.State == SkillState.Invalid;
+    public bool HasFiles => SkillFiles.Count > 0;
+    public string FilesCountText => ManagementText.Count(SkillFiles.Count, Loc.Skills_FilesCountOne, Loc.Skills_FilesCountMany);
 
-         RestoreSelection(stored);
-         if (!hasUnsavedEdits)
-             SyncEditorFromSkill(stored);
-         RefreshRelations(stored);
-     }
+    /// <summary>Files can be added to a skill once it exists and is valid.</summary>
+    public bool CanAddFiles => SelectedSkill is { State: SkillState.Ok };
+    public bool HasError => !string.IsNullOrEmpty(ErrorText);
 
-     private void RestoreSelection(Skill skill)
-     {
-         _restoringSelection = true;
-         try
-         {
-             SelectedSkill = skill;
-         }
-         finally
-         {
-             _restoringSelection = false;
-         }
-     }
+    /// <summary>True when a library skill (of any state) has this name.</summary>
+    public bool ContainsSkill(string? name) => FindListed(name) is not null;
+
+    public void RefreshFromStore()
+    {
+        // Rebuilding the list clears the sidebar's selection, and through its two-way binding the
+        // open skill. Put it back quietly afterwards: the editor stays attached, stays open or closed
+        // as it was, and keeps edits in progress. Without edits it shows what is stored now.
+        var open = SelectedSkill;
+        var hasUnsavedEdits = IsEditing && CaptureEditor() != _editorBaseline;
+        ReloadLibrary();
+        RefreshList();
+
+        if (open is null)
+            return;
+
+        var stored = Listed(open);
+        if (stored is null)
+        {
+            SelectedSkill = null;
+            IsEditing = false;
+            HasDiskConflict = false;
+            return;
+        }
+
+        RestoreSelection(stored);
+        if (!hasUnsavedEdits)
+            SyncEditorFromSkill(stored);
+        RefreshRelations(stored);
+    }
+
+    private void OnLibraryChanged()
+    {
+        // Raised on the writer's thread, possibly before the writer finished its own bookkeeping
+        // (agent links, chat selections). Refresh once, later, on the UI thread.
+        if (Interlocked.Exchange(ref _refreshPending, 1) == 1)
+            return;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _refreshPending, 0);
+            if (!_disposed)
+                RefreshFromStore();
+        });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _dataStore.SkillLibrary.Changed -= OnLibraryChanged;
+    }
+
+    private void ReloadLibrary() => _library = _dataStore.SkillLibrary.List();
+
+    private string InstructionsOf(Skill skill) => _instructions.GetValue(skill, SkillLibrary.ReadInstructions);
+
+    private Skill? Listed(Skill skill)
+        => _library.FirstOrDefault(listed => string.Equals(listed.FolderPath, skill.FolderPath, StringComparison.OrdinalIgnoreCase));
+
+    private Skill? FindListed(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+
+        var trimmed = name.Trim();
+        return _library
+                   .Where(skill => string.Equals(skill.Name, trimmed, StringComparison.OrdinalIgnoreCase))
+                   .OrderBy(static skill => skill.State == SkillState.Ok ? 0 : 1)
+                   .FirstOrDefault()
+               ?? _library.FirstOrDefault(skill => string.Equals(skill.DisplayName, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool Includes(IEnumerable<string> names, Skill skill)
+        => names.Contains(skill.Name, StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsSameSkill(Skill? left, Skill? right)
+        => left is not null && right is not null
+           && string.Equals(left.FolderPath, right.FolderPath, StringComparison.OrdinalIgnoreCase);
+
+    private void RestoreSelection(Skill skill)
+    {
+        _restoringSelection = true;
+        try
+        {
+            SelectedSkill = skill;
+        }
+        finally
+        {
+            _restoringSelection = false;
+        }
+    }
 
     private void RefreshList()
     {
@@ -254,18 +366,19 @@ public partial class SkillsViewModel : ObservableObject
         var hasQuery = !string.IsNullOrWhiteSpace(SearchQuery);
         var items = hasQuery
             ? SearchPipeline.Rank(
-                _dataStore.Data.Skills,
+                _library,
                 SearchQuery,
-                static skill =>
+                skill =>
                 [
-                    SearchField.Primary(skill.Name, 3.4),
+                    SearchField.Primary(skill.DisplayName, 3.4),
+                    new SearchField(skill.Name, 2.2),
                     new SearchField(skill.DisplayDescription, 1.8),
-                    SearchField.Content(skill.Content, 0.95)
+                    SearchField.Content(InstructionsOf(skill), 0.95)
                 ],
-                static skill => new SearchSortMetadata(Text: skill.Name))
+                static skill => new SearchSortMetadata(Text: skill.DisplayName))
             : SortIndex == 1
-                ? _dataStore.Data.Skills.OrderByDescending(skill => skill.CreatedAt).ToArray()
-                : _dataStore.Data.Skills.OrderBy(skill => skill.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                ? _library.OrderByDescending(skill => skill.CreatedAt).ToArray()
+                : _library.OrderBy(skill => skill.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
         foreach (var skill in items)
             Skills.Add(skill);
@@ -273,8 +386,8 @@ public partial class SkillsViewModel : ObservableObject
         SkillCards.Clear();
         foreach (var skill in Skills)
         {
-            var usedBy = _dataStore.Data.Agents.Count(agent => agent.SkillIds.Contains(skill.Id));
-            SkillCards.Add(new SkillCard(skill, usedBy, EditSkill));
+            var usedBy = _dataStore.Data.Agents.Count(agent => Includes(agent.SkillNames, skill));
+            SkillCards.Add(new SkillCard(skill, InstructionsOf(skill), usedBy, EditSkill));
         }
 
         // The sidebar follows the open skill one way; re-announcing it re-selects the row after a rebuild.
@@ -309,10 +422,11 @@ public partial class SkillsViewModel : ObservableObject
         _syncingEditor = true;
         try
         {
+            IsRawEditor = false;
             EditName = "";
             EditDescription = "";
             EditContent = "";
-            EditIconGlyph = "⚡";
+            EditIconGlyph = SkillLibrary.DefaultIcon;
         }
         finally
         {
@@ -320,10 +434,15 @@ public partial class SkillsViewModel : ObservableObject
         }
 
         _editorBaseline = CaptureEditor();
+        _editorSource = null;
+        HasDiskConflict = false;
+        ErrorText = null;
         IsPreviewingContent = false;
         IsPreviewExpanded = false;
         IsConfirmingDelete = false;
         UsedByAgents.Clear();
+        SkillFiles.Clear();
+        NotifySkillDetails();
         External.Close();
         IsEditing = true;
         UpdateDirtyState();
@@ -332,18 +451,28 @@ public partial class SkillsViewModel : ObservableObject
     [RelayCommand]
     private void EditSkill(Skill skill)
     {
-        SelectedSkill = skill;
+        SelectedSkill = Listed(skill) ?? skill;
     }
 
-    /// <summary>Opens a skill by id, clearing a search that would hide it from the list.</summary>
-    public void OpenById(Guid id)
+    /// <summary>Opens a skill by name (or display name), clearing a search that would hide it from the list.</summary>
+    public void OpenByName(string name)
     {
-        if (_dataStore.Data.Skills.FirstOrDefault(skill => skill.Id == id) is not { } skill)
+        ReloadLibrary();
+        if (FindListed(name) is not { } skill)
+        {
+            RefreshList();
             return;
+        }
 
-        if (!Skills.Contains(skill))
-            SearchQuery = "";
-        if (ReferenceEquals(SelectedSkill, skill))
+        if (!Skills.Any(listed => IsSameSkill(listed, skill)))
+        {
+            if (string.IsNullOrEmpty(SearchQuery))
+                RefreshList();
+            else
+                SearchQuery = "";
+        }
+
+        if (IsSameSkill(SelectedSkill, skill))
         {
             IsEditing = true;
             return;
@@ -357,52 +486,72 @@ public partial class SkillsViewModel : ObservableObject
     private void CloseDetail()
     {
         IsConfirmingDelete = false;
+        HasDiskConflict = false;
+        ErrorText = null;
         SelectedSkill = null;
         IsEditing = false;
         External.Close();
     }
 
-     partial void OnSelectedSkillChanged(Skill? value)
-     {
-         if (value is null || _restoringSelection) return;
-         External.Close();
-         SyncEditorFromSkill(value);
-         IsPreviewingContent = !string.IsNullOrWhiteSpace(value.Content);
-         IsPreviewExpanded = false;
-         IsConfirmingDelete = false;
-         RefreshRelations(value);
-         IsEditing = true;
-     }
+    partial void OnSelectedSkillChanged(Skill? value)
+    {
+        NotifySkillDetails();
+        if (value is null || _restoringSelection) return;
+        External.Close();
+        HasDiskConflict = false;
+        ErrorText = null;
+        SyncEditorFromSkill(value);
+        IsPreviewingContent = !IsRawEditor && !string.IsNullOrWhiteSpace(EditContent);
+        IsPreviewExpanded = false;
+        IsConfirmingDelete = false;
+        RefreshRelations(value);
+        IsEditing = true;
+    }
 
-     private void SyncEditorFromSkill(Skill skill)
-     {
-         _syncingEditor = true;
-         try
-         {
-             EditName = skill.Name;
-             EditDescription = skill.Description;
-             EditContent = skill.Content;
-             EditIconGlyph = skill.IconGlyph;
-         }
-         finally
-         {
-             _syncingEditor = false;
-         }
+    private void NotifySkillDetails()
+    {
+        OnPropertyChanged(nameof(SkillIdentity));
+        OnPropertyChanged(nameof(SkillFolderPath));
+        OnPropertyChanged(nameof(InvalidError));
+        OnPropertyChanged(nameof(IsInvalidSkill));
+        OnPropertyChanged(nameof(CanAddFiles));
+    }
 
-         _editorBaseline = CaptureEditor();
-         UpdateDirtyState();
-     }
+    private void SyncEditorFromSkill(Skill skill)
+    {
+        var raw = skill.State == SkillState.Invalid;
+        _syncingEditor = true;
+        try
+        {
+            IsRawEditor = raw;
+            EditName = skill.DisplayName;
+            EditDescription = skill.Description;
+            EditContent = raw ? SkillLibrary.TryReadAllText(skill.FilePath) ?? "" : InstructionsOf(skill);
+            EditIconGlyph = string.IsNullOrWhiteSpace(skill.IconGlyph) ? SkillLibrary.DefaultIcon : skill.IconGlyph;
+        }
+        finally
+        {
+            _syncingEditor = false;
+        }
+
+        if (raw)
+            IsPreviewingContent = false;
+        _editorSource = skill;
+        _editorBaseline = CaptureEditor();
+        UpdateDirtyState();
+    }
 
     private void RefreshRelations(Skill skill)
     {
         UsedByAgents.Clear();
         foreach (var agent in _dataStore.Data.Agents
-                     .Where(agent => agent.SkillIds.Contains(skill.Id))
+                     .Where(agent => Includes(agent.SkillNames, skill))
                      .OrderBy(agent => agent.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             UsedByAgents.Add(new RelatedItem(agent.Id, agent.Name, string.IsNullOrWhiteSpace(agent.IconGlyph) ? "✦" : agent.IconGlyph));
         }
 
+        RefreshFiles(skill);
         OnPropertyChanged(nameof(HasUsedBy));
         OnPropertyChanged(nameof(UsedByLabel));
         OnPropertyChanged(nameof(ActiveChatCount));
@@ -410,6 +559,16 @@ public partial class SkillsViewModel : ObservableObject
         OnPropertyChanged(nameof(ActiveChatsLabel));
         OnPropertyChanged(nameof(CreatedLabel));
         OnPropertyChanged(nameof(IsBuiltInSkill));
+        NotifySkillDetails();
+    }
+
+    private void RefreshFiles(Skill skill)
+    {
+        SkillFiles.Clear();
+        foreach (var file in SkillLibrary.ListFiles(skill))
+            SkillFiles.Add(file);
+        OnPropertyChanged(nameof(HasFiles));
+        OnPropertyChanged(nameof(FilesCountText));
     }
 
     private string CaptureEditor() => string.Join('\u001F', EditName, EditDescription, EditContent, EditIconGlyph);
@@ -450,6 +609,13 @@ public partial class SkillsViewModel : ObservableObject
         UpdateDirtyState();
     }
     partial void OnHasUnsavedChangesChanged(bool value) => OnPropertyChanged(nameof(ShowSaveBar));
+    partial void OnHasDiskConflictChanged(bool value) => OnPropertyChanged(nameof(ShowSaveBar));
+    partial void OnErrorTextChanged(string? value) => OnPropertyChanged(nameof(HasError));
+    partial void OnIsRawEditorChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanSave));
+        OnPropertyChanged(nameof(DetailTitle));
+    }
     partial void OnIsConfirmingDeleteChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowSaveBar));
@@ -459,37 +625,103 @@ public partial class SkillsViewModel : ObservableObject
     partial void OnIsPreviewingContentChanged(bool value) => OnPropertyChanged(nameof(PreviewContent));
 
     [RelayCommand]
-    private void SaveSkill()
+    private void SaveSkill() => Save(overwrite: false);
+
+    /// <summary>Saves over a SKILL.md that changed on disk since the editor loaded it.</summary>
+    [RelayCommand]
+    private void OverwriteDiskChanges() => Save(overwrite: true);
+
+    /// <summary>Drops the editor's edits and shows the SKILL.md that is on disk now.</summary>
+    [RelayCommand]
+    private void ReloadFromDisk()
     {
-        if (string.IsNullOrWhiteSpace(EditName)) return;
-
-        Skill saved;
-        if (SelectedSkill is not null)
+        HasDiskConflict = false;
+        ErrorText = null;
+        ReloadLibrary();
+        RefreshList();
+        if (SelectedSkill is not { } open || Listed(open) is not { } current)
         {
-            SelectedSkill.Name = EditName.Trim();
-            SelectedSkill.Description = EditDescription.Trim();
-            SelectedSkill.Content = EditContent.Trim();
-            SelectedSkill.IconGlyph = EditIconGlyph;
-            saved = SelectedSkill;
+            CloseDetail();
+            return;
         }
-        else
+
+        RestoreSelection(current);
+        SyncEditorFromSkill(current);
+        RefreshRelations(current);
+    }
+
+    private void Save(bool overwrite)
+    {
+        if (!CanSave)
+            return;
+
+        ErrorText = null;
+        var library = _dataStore.SkillLibrary;
+        var open = SelectedSkill;
+        Skill? current = null;
+        if (open is not null)
         {
-            var skill = new Skill
+            ReloadLibrary();
+            current = Listed(open);
+            if (current is null)
             {
-                Name = EditName.Trim(),
-                Description = EditDescription.Trim(),
-                Content = EditContent.Trim(),
-                IconGlyph = EditIconGlyph
-            };
-            _dataStore.Data.Skills.Add(skill);
-            saved = skill;
+                ErrorText = string.Format(CultureInfo.CurrentCulture, Loc.FeatureManager_SkillWriteFailed, Loc.Skills_FolderMissing);
+                return;
+            }
+
+            if (!overwrite && !ReferenceEquals(current, _editorSource) && HasUnsavedChanges)
+            {
+                HasDiskConflict = true;
+                return;
+            }
         }
 
-        _ = _dataStore.SaveAsync();
-        _dataStore.SyncSkillFiles();
+        var displayName = EditName.Trim();
+        var description = EditDescription.Trim();
+        if (!IsRawEditor && (current is null || !string.Equals(displayName, current.DisplayName, StringComparison.Ordinal))
+            && HasConflictingLabel(displayName, current))
+        {
+            ErrorText = string.Format(CultureInfo.CurrentCulture, Loc.FeatureManager_SkillDuplicateName, displayName);
+            return;
+        }
+
+        Skill? saved;
+        try
+        {
+            if (current is null)
+            {
+                saved = library.Create(new SkillDraft(displayName, description, EditContent.Trim(), EditIconGlyph));
+            }
+            else if (IsRawEditor)
+            {
+                saved = library.SaveSkillFile(current, EditContent);
+            }
+            else
+            {
+                var draft = new SkillDraft(displayName, description, EditContent.Trim(), EditIconGlyph, current.IsBuiltIn);
+                // A skill that became unparseable on disk while being edited gets a fresh SKILL.md.
+                saved = current.State == SkillState.Ok
+                    ? library.Save(current.Name, draft)
+                    : library.SaveSkillFile(current, SkillLibrary.BuildSkillFile(current.Name, draft));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        {
+            ErrorText = string.Format(CultureInfo.CurrentCulture, Loc.FeatureManager_SkillWriteFailed, ex.Message);
+            return;
+        }
+
+        HasDiskConflict = false;
+        ReloadLibrary();
+        RefreshList();
+        saved = saved is null ? null : Listed(saved) ?? saved;
+        if (saved is null)
+        {
+            CloseDetail();
+            return;
+        }
 
         // Saving keeps the skill open: the page now shows what was stored.
-        RefreshList();
         RestoreSelection(saved);
         SyncEditorFromSkill(saved);
         RefreshRelations(saved);
@@ -499,18 +731,29 @@ public partial class SkillsViewModel : ObservableObject
         SkillsChanged?.Invoke();
     }
 
+    /// <summary>
+    /// True when <paramref name="label"/> is another skill's display name or name. Either would make the
+    /// label resolve to that other skill, since chats and agents match names first.
+    /// </summary>
+    private bool HasConflictingLabel(string label, Skill? exclude)
+        => _library.Any(skill =>
+            !IsSameSkill(skill, exclude)
+            && (string.Equals(skill.DisplayName, label, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(skill.Name, label, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>Throws away edits: an existing skill goes back to what is stored, a new one is dropped.</summary>
     [RelayCommand]
     private void DiscardChanges()
     {
+        HasDiskConflict = false;
+        ErrorText = null;
         if (SelectedSkill is null)
         {
             IsEditing = false;
             return;
         }
 
-        SyncEditorFromSkill(SelectedSkill);
-        UpdateDirtyState();
+        ReloadFromDisk();
     }
 
     private async void FlashSaved(string text)
@@ -536,6 +779,51 @@ public partial class SkillsViewModel : ObservableObject
     private void ShowEditor() => IsPreviewingContent = false;
 
     [RelayCommand]
+    private void DismissError() => ErrorText = null;
+
+    /// <summary>Shows the open skill's folder in the file manager.</summary>
+    [RelayCommand]
+    private void OpenSkillFolder()
+    {
+        if (SelectedSkill is not { } skill || !Directory.Exists(skill.FolderPath))
+            return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(skill.FolderPath) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Debug.WriteLine($"[Skills] Could not open '{skill.FolderPath}': {ex.Message}");
+            ErrorText = string.Format(CultureInfo.CurrentCulture, Loc.Skills_OpenFolderFailed, ex.Message);
+        }
+    }
+
+    /// <summary>Copies files the user picked into the open skill's folder.</summary>
+    public void AddFiles(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0 || SelectedSkill is not { State: SkillState.Ok } skill)
+            return;
+
+        ErrorText = null;
+        IReadOnlyList<string> added;
+        try
+        {
+            added = _dataStore.SkillLibrary.AddFiles(skill.Name, paths);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            ErrorText = string.Format(CultureInfo.CurrentCulture, Loc.Skills_AddFilesFailed, ex.Message);
+            RefreshFiles(skill);
+            return;
+        }
+
+        RefreshFiles(skill);
+        if (added.Count > 0)
+            FlashSaved(ManagementText.Count(added.Count, Loc.Skills_FilesAddedOne, Loc.Skills_FilesAddedMany));
+    }
+
+    [RelayCommand]
     private void RequestDelete()
     {
         if (SelectedSkill is not null)
@@ -556,17 +844,23 @@ public partial class SkillsViewModel : ObservableObject
     [RelayCommand]
     private void DeleteSkill(Skill skill)
     {
-        var result = new LumiFeatureManager(_dataStore).ManageSkills("delete", identifier: skill.Id.ToString());
+        // The feature manager also unlinks the skill from agents and chats.
+        var result = new LumiFeatureManager(_dataStore).ManageSkills("delete", identifier: skill.Name);
         if (!result.DataChanged)
+        {
+            ErrorText = result.Message;
             return;
+        }
 
         _ = _dataStore.SaveAsync();
-        _dataStore.SyncSkillFiles();
-        if (SelectedSkill == skill)
+        if (IsSameSkill(SelectedSkill, skill))
         {
+            HasDiskConflict = false;
+            ErrorText = null;
             SelectedSkill = null;
             IsEditing = false;
         }
+        ReloadLibrary();
         RefreshList();
         SkillsChanged?.Invoke();
     }
@@ -595,10 +889,10 @@ public partial class SkillsViewModel : ObservableObject
     private void ShareSkill(Skill? skill)
     {
         skill ??= SelectedSkill;
-        if (skill is null)
+        if (skill is not { State: SkillState.Ok })
             return;
 
-        var hasUnsavedEdits = IsEditing && ReferenceEquals(skill, SelectedSkill) && CaptureEditor() != _editorBaseline;
+        var hasUnsavedEdits = IsEditing && IsSameSkill(skill, SelectedSkill) && CaptureEditor() != _editorBaseline;
         ShareRequested?.Invoke(skill, hasUnsavedEdits);
     }
 
@@ -606,10 +900,10 @@ public partial class SkillsViewModel : ObservableObject
     private void CopySkillForChat(Skill? skill)
     {
         skill ??= SelectedSkill;
-        if (skill is null)
+        if (skill is not { State: SkillState.Ok })
             return;
 
-        var hasUnsavedEdits = IsEditing && ReferenceEquals(skill, SelectedSkill) && CaptureEditor() != _editorBaseline;
+        var hasUnsavedEdits = IsEditing && IsSameSkill(skill, SelectedSkill) && CaptureEditor() != _editorBaseline;
         CopyForChatRequested?.Invoke(skill, hasUnsavedEdits);
     }
 

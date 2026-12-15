@@ -416,12 +416,8 @@ public sealed class NativeSkillProviderIntegrationTests
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    [SkippableTheory]
-    [InlineData(false, "Code Helper")]
-    [InlineData(true, "Code Helper")]
-    [InlineData(true, "code-helper")]
-    public async Task NativeProvider_LoadsLumiAndNativeSkills_ReloadsAndResumes_AndWorksInSubagents(
-        bool collidingNativeSkill, string lumiSkillName)
+    [SkippableFact]
+    public async Task LibraryAndNativeSkillFolders_Load_ReloadAndResume_AndWorkInSubagents()
     {
         Skip.If(Environment.GetEnvironmentVariable("LUMI_INTEGRATION_TESTS") != "1",
             "Set LUMI_INTEGRATION_TESTS=1 to run the isolated native runtime test.");
@@ -430,16 +426,8 @@ public sealed class NativeSkillProviderIntegrationTests
         Directory.CreateDirectory(Path.Combine(skillRoot, "native-control"));
         await File.WriteAllTextAsync(Path.Combine(skillRoot, "native-control", "SKILL.md"),
             "---\nname: native-control\ndescription: Native file control.\n---\n\nNATIVE_FILE_BODY");
-        if (collidingNativeSkill)
-        {
-            Directory.CreateDirectory(Path.Combine(skillRoot, "code-helper"));
-            await File.WriteAllTextAsync(Path.Combine(skillRoot, "code-helper", "SKILL.md"),
-                "---\nname: code-helper\ndescription: Native coding skill.\n---\n\nNATIVE_COLLIDING_BODY");
-        }
-        var skills = new List<Skill>
-        {
-            new() { Name = lumiSkillName, Description = "An in-memory skill.", Content = "LUMI_FIRST_BODY" },
-        };
+        var store = new DataStore(new AppData(), Path.Combine(root, "lumi-skills"));
+        var lumiSkill = store.SkillLibrary.Create(new SkillDraft("Code Helper", "A library skill.", "LUMI_FIRST_BODY"));
         var handler = new SkillInference();
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         var ct = timeout.Token;
@@ -457,44 +445,31 @@ public sealed class NativeSkillProviderIntegrationTests
                 Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error },
             });
             await client.StartAsync(ct);
-            using var capabilityCatalog = new CapabilityCatalog(
-                new LumiCapabilityProvider(new DataStore(new AppData { Skills = skills })),
-                new NativeFixtureProvider(collidingNativeSkill));
-            await capabilityCatalog.LoadAsync(CapabilityQuery.Empty, cancellationToken: ct);
-            var capabilities = capabilityCatalog.GetSnapshot(CapabilityQuery.Empty);
             var config = new CreateSessionOptions();
-            var runtimeSkillName = Configure(config, root, skillRoot, skills, capabilities);
+            Configure(config, root, [store.SkillLibrary.Root, skillRoot], lumiSkill.Name);
             var session = await client.CreateSessionAsync(config, ct);
             var sessionId = session.SessionId;
             try
             {
                 var catalog = await session.Rpc.Skills.ListAsync(ct);
-                Assert.Contains(catalog.Skills, skill => skill.Name == runtimeSkillName);
+                Assert.Contains(catalog.Skills, skill => skill.Name == lumiSkill.Name);
                 Assert.Contains(catalog.Skills, skill => skill.Name == "native-control");
 
-                await InvokeSkillAsync(session, handler, runtimeSkillName, "LUMI_FIRST_BODY", ct);
+                await InvokeSkillAsync(session, handler, lumiSkill.Name, "LUMI_FIRST_BODY", ct);
                 await InvokeSkillAsync(session, handler, "native-control", "NATIVE_FILE_BODY", ct);
-                if (collidingNativeSkill)
-                {
-                    await InvokeSkillAsync(session, handler, "code-helper", "NATIVE_COLLIDING_BODY", ct);
-                    var selected = Assert.IsType<Microsoft.Copilot.Rpc.SlashCommandInvocationResultAgentPrompt>(
-                        await session.Rpc.Commands.InvokeAsync("code-helper", "", cancellationToken: ct));
-                    Assert.Contains("NATIVE_COLLIDING_BODY", selected.Prompt);
-                    Assert.DoesNotContain("LUMI_FIRST_BODY", selected.Prompt);
-                }
 
-                skills[0].Content = "LUMI_UPDATED_BODY";
+                store.SkillLibrary.SaveInstructions(lumiSkill.Name, "LUMI_UPDATED_BODY");
                 var diagnostics = await session.Rpc.Skills.ReloadAsync(ct);
                 Assert.Empty(diagnostics.Errors);
-                await InvokeSkillAsync(session, handler, runtimeSkillName, "LUMI_UPDATED_BODY", ct);
+                await InvokeSkillAsync(session, handler, lumiSkill.Name, "LUMI_UPDATED_BODY", ct);
 
                 await session.DisposeAsync();
                 var resume = new ResumeSessionOptions();
-                Assert.Equal(runtimeSkillName, Configure(resume, root, skillRoot, skills, capabilities));
+                Configure(resume, root, [store.SkillLibrary.Root, skillRoot], lumiSkill.Name);
                 session = await client.ResumeSessionAsync(sessionId, resume, ct);
-                await InvokeSkillAsync(session, handler, runtimeSkillName, "LUMI_UPDATED_BODY", ct);
+                await InvokeSkillAsync(session, handler, lumiSkill.Name, "LUMI_UPDATED_BODY", ct);
 
-                handler.Begin(runtimeSkillName, useSubagent: true);
+                handler.Begin(lumiSkill.Name, useSubagent: true);
                 await session.SendAndWaitAsync(
                     new MessageOptions { Prompt = "Delegate this synthetic skill check to skill-reader." },
                     TimeSpan.FromSeconds(60), ct);
@@ -524,14 +499,12 @@ public sealed class NativeSkillProviderIntegrationTests
         }
     }
 
-    private static string Configure(
+    private static void Configure(
         SessionOptionsBase config,
         string root,
-        string skillRoot,
-        IReadOnlyList<Skill> skills,
-        CapabilitySnapshot capabilities)
+        IReadOnlyList<string> skillDirectories,
+        string skillName)
     {
-        var runtimeSkillName = LumiSkillProvider.GetRuntimeNames(skills, capabilities)[skills[0].Id];
         config.WorkingDirectory = root;
         SessionConfigBuilder.ApplyProviderRouting(config, "gpt-4o-mini", new Microsoft.Copilot.ProviderConfig
         {
@@ -550,8 +523,7 @@ public sealed class NativeSkillProviderIntegrationTests
         config.Skills.Enabled = true;
         config.Skills.IncludedBuiltinSkills = [];
         config.Extensions.Enabled = false;
-        config.Skills.Directories = [skillRoot];
-        config.Skills.Provider = new LumiSkillProvider(_ => Task.FromResult(skills), capabilities);
+        config.Skills.Directories = [.. skillDirectories];
         config.Tools.AvailableTools = ["skill", "task"];
         config.Permissions.OnRequest = PermissionHandler.ApproveAll;
         config.Events.IncludeSubAgentStreamingEvents = true;
@@ -561,29 +533,11 @@ public sealed class NativeSkillProviderIntegrationTests
             {
                 Name = "skill-reader",
                 Description = "Runs the synthetic native skill check.",
-                Prompt = $"Invoke the {runtimeSkillName} skill once, then finish.",
+                Prompt = $"Invoke the {skillName} skill once, then finish.",
                 Tools = ["skill"],
-                Skills = [runtimeSkillName],
+                Skills = [skillName],
             },
         ];
-        return runtimeSkillName;
-    }
-
-    private sealed class NativeFixtureProvider(bool collidingNativeSkill) : ICapabilityProvider
-    {
-        public string Id => "native-fixture";
-
-        public Task<CapabilityProviderResult> LoadAsync(CapabilityQuery query, CancellationToken cancellationToken)
-            => Task.FromResult(collidingNativeSkill
-                ? new CapabilityProviderResult(
-                [
-                    new CapabilityDescriptor
-                    {
-                        Kind = CapabilityKind.Skill, Name = "code-helper",
-                        SkillInvocationName = "code-helper", Origin = CapabilityOrigin.Project,
-                    },
-                ])
-                : CapabilityProviderResult.Empty);
     }
 
     private static async Task InvokeSkillAsync(

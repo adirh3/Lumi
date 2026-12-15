@@ -31,7 +31,8 @@ internal static class SearchTestContent
     public static GlobalSearchService CreateService(
         AppData data,
         IReadOnlyDictionary<Guid, ChatSearchSnapshot>? snapshots,
-        Func<DateTimeOffset> now)
+        Func<DateTimeOffset> now,
+        IReadOnlyList<Skill>? skills = null)
     {
         if (snapshots is not null)
         {
@@ -51,6 +52,6 @@ internal static class SearchTestContent
             }
         }
 
-        return new GlobalSearchService(() => data, new DataStore(data), now);
+        return new GlobalSearchService(() => data, new DataStore(data), now, skills is null ? null : () => skills);
     }
 }

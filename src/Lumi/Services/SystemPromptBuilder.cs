@@ -616,24 +616,28 @@ public static class SystemPromptBuilder
                 .Append(settings.GlobalCustomInstructions.Trim());
         }
 
-        var loadedSkillIds = new HashSet<Guid>();
+        var loadedSkillNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (agent is not null)
         {
             // The selected CustomAgentConfig supplies the persona's authored prompt through the SDK.
             promptBuilder.Append("\n\n--- Active Agent: ").Append(agent.Name).Append(" ---\n");
 
-            // Include agent's linked skills
-            if (agent.SkillIds.Count > 0)
+            // Include the agent's linked library skills. Names that are not library skills are
+            // external skills the runtime preloads through the agent's CustomAgentConfig.Skills.
+            if (agent.SkillNames.Count > 0)
             {
-                var agentSkills = allSkills
-                    .Where(s => agent.SkillIds.Contains(s.Id) && loadedSkillIds.Add(s.Id))
+                var agentSkills = agent.SkillNames
+                    .Select(name => allSkills.FirstOrDefault(s =>
+                        s.State == SkillState.Ok && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    .OfType<Skill>()
+                    .Where(s => loadedSkillNames.Add(s.Name))
                     .ToList();
                 if (agentSkills.Count > 0)
                 {
                     promptBuilder.Append("\n\n--- Agent Skills ---\n");
                     promptBuilder.Append("These skills are already loaded. Follow them directly; do not load them again.\n");
                     foreach (var skill in agentSkills)
-                        promptBuilder.Append("\n### ").Append(skill.Name).Append('\n').Append(skill.Content).Append('\n');
+                        AppendPreloadedSkill(promptBuilder, skill);
                 }
             }
         }
@@ -658,13 +662,15 @@ public static class SystemPromptBuilder
         // Active skills selected by the user for this chat (full content in system prompt).
         // File-based Copilot skills are deliberately NOT included: they are activated per-turn
         // through the SDK slash command, which is what makes them one-shot.
-        var selectedSkills = activeSkills.Where(skill => loadedSkillIds.Add(skill.Id)).ToList();
+        var selectedSkills = activeSkills
+            .Where(skill => skill.State == SkillState.Ok && loadedSkillNames.Add(skill.Name))
+            .ToList();
         if (selectedSkills.Count > 0)
         {
             promptBuilder.Append("\n\n--- Active Skills (use these to help the user) ---\n");
             promptBuilder.Append("These skills are already loaded. Follow their instructions directly; do not fetch them again.\n");
             foreach (var skill in selectedSkills)
-                promptBuilder.Append("\n### ").Append(skill.Name).Append('\n').Append(skill.Content).Append('\n');
+                AppendPreloadedSkill(promptBuilder, skill);
         }
 
         // Memories the daily curator wrote or reviewed were already checked against their chats; the keyword gate is
@@ -782,6 +788,33 @@ public static class SystemPromptBuilder
         start = prompt.LastIndexOf('\n', start) + 1;
         end = prompt.LastIndexOf('\n', end) + 1;
         return prompt.Remove(start, end - start);
+    }
+
+    /// <summary>Most supporting files listed for one preloaded skill, matching the runtime's own cap.</summary>
+    private const int MaxPreloadedSkillFiles = 100;
+
+    /// <summary>
+    /// Appends a library skill in the same shape the runtime's <c>skill</c> tool returns on
+    /// activation, so a preloaded skill can resolve its bundled files exactly like a loaded one.
+    /// </summary>
+    internal static void AppendPreloadedSkill(StringBuilder builder, Skill skill)
+    {
+        builder.Append("\n### ").Append(skill.DisplayName).Append('\n')
+            .Append("Base directory for this skill: ").Append(skill.FolderPath).Append('\n');
+
+        var files = SkillLibrary.ListFiles(skill);
+        if (files.Count > 0)
+        {
+            builder.Append("\nAdditional skill files available if needed (use as directed by SKILL.md):\n");
+            foreach (var relative in files.Take(MaxPreloadedSkillFiles))
+            {
+                builder.Append("  - ")
+                    .Append(Path.Combine(skill.FolderPath, relative.Replace('/', Path.DirectorySeparatorChar)))
+                    .Append('\n');
+            }
+        }
+
+        builder.Append('\n').Append(SkillLibrary.ReadInstructions(skill)).Append('\n');
     }
 
     internal static string BuildBackgroundJobsContext(

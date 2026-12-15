@@ -86,7 +86,7 @@ public class RemoteClientEndToEndTests
             }),
             Library = new RemoteLibrary
             {
-                Skills = [new RemoteSkill { Id = Guid.NewGuid(), Name = "Document Creator" }]
+                Skills = [new RemoteSkill { Name = "document-creator", DisplayName = "Document Creator" }]
             },
             Settings = new RemoteSettings { UserName = "Adir", AvailableModels = ["claude-opus-5"] }
         };
@@ -1306,12 +1306,12 @@ public class RemoteClientEndToEndTests
     public async Task LibraryEdit_RoundTripsThroughConfigureFeature()
     {
         await using var desktop = new FakeLumiDesktop();
-        var skillId = Guid.NewGuid();
+        const string skillId = "trip-planner";
         desktop.Snapshot = new RemoteSnapshot
         {
             Library = new RemoteLibrary
             {
-                Skills = [new RemoteSkill { Id = skillId, Name = "Trip planner", Content = "old" }]
+                Skills = [new RemoteSkill { Name = skillId, DisplayName = "Trip planner", Content = "old" }]
             }
         };
         desktop.Start();
@@ -1337,7 +1337,7 @@ public class RemoteClientEndToEndTests
         Assert.NotNull(sent);
         Assert.Equal(RemoteProtocol.Resources.Skills, sent!.Get("resource"));
         Assert.Equal("update", sent.Get("featureAction"));
-        Assert.Equal(skillId.ToString(), sent.Get("identifier"));
+        Assert.Equal(skillId, sent.Get("identifier"));
         Assert.Equal("new content", sent.Get("content"));
     }
 

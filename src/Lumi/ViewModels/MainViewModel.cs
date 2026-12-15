@@ -320,6 +320,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         SkillsVM.External.Update(snapshot);
         AgentsVM.External.Update(snapshot);
+        AgentsVM.UpdateExternalSkills(snapshot);
         McpServersVM.External.Update(snapshot);
         DiscoverVM.NotifyCapabilitiesChanged();
     }
@@ -810,17 +811,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         McpServersVM.ImportRequested += ImportVM.Open;
         ImportVM.Imported += OnCapabilitiesImported;
         ImportVM.OpenItemRequested += OpenImportedCapability;
+        ImportVM.OpenSkillRequested += OpenSkillByName;
         ImportVM.ChatWithLumiRequested += StartChatWithImportedLumi;
         ImportVM.PromptUseRequested += StartChatWithSharedPrompt;
         AgentsVM.ChatRequested += agent => StartChatWithImportedLumi(agent.Id);
         ProjectsVM.NewChatRequested += StartChatInProject;
         SkillsVM.OpenAgentRequested += OpenLumiPage;
         McpServersVM.OpenAgentRequested += OpenLumiPage;
-        AgentsVM.OpenSkillRequested += id =>
-        {
-            SelectedNavIndex = 3;
-            SkillsVM.OpenById(id);
-        };
+        AgentsVM.OpenSkillRequested += OpenSkillByName;
         AgentsVM.OpenMcpServerRequested += id =>
         {
             SelectedNavIndex = 6;
@@ -1138,9 +1136,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
         string resource,
         IReadOnlySet<Guid>? affectedProjectChatIds = null)
     {
-        if (result.SyncSkillFiles)
-            _dataStore.SyncSkillFiles();
-
         if (result.RenamedMcpOldName is { } oldName && result.RenamedMcpNewName is { } newName)
         {
             foreach (var chat in _dataStore.Data.Chats.Where(chat => chat.ActiveMcpServerNames.Contains(oldName)))
@@ -1272,6 +1267,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         SetupsVM.TryRequested -= StartSetupDraft;
         SetupsVM.ManageRequested -= ManageSetup;
         SetupsVM.Dispose();
+        SkillsVM.Dispose();
+        AgentsVM.Dispose();
         ShareVM.CloseCommand.Execute(null);
         _dataStore.ChatContentChanged -= OnDataStoreChatContentChanged;
         _dataStore.ChatsContentReset -= OnDataStoreChatsContentReset;
@@ -1644,15 +1641,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OpenImportedCapability(SharedCapabilityKind kind, Guid id)
     {
+        // Skills have no id: the import sheet opens an imported skill through OpenSkillByName (OpenSkillRequested).
         switch (kind)
         {
-            case SharedCapabilityKind.Skill when _dataStore.Data.Skills.FirstOrDefault(skill => skill.Id == id) is { } skill:
-                SelectedNavIndex = 3;
-                if (!SkillsVM.Skills.Contains(skill))
-                    SkillsVM.SearchQuery = "";
-                SkillsVM.SelectedSkill = skill;
-                break;
-
             case SharedCapabilityKind.McpServer when _dataStore.Data.McpServers.FirstOrDefault(server => server.Id == id) is { } server:
                 SelectedNavIndex = 6;
                 if (!McpServersVM.Servers.Contains(server))
@@ -1660,6 +1651,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 McpServersVM.SelectedServer = server;
                 break;
         }
+    }
+
+    /// <summary>Switches to the Skills page and opens a library skill by its name.</summary>
+    public void OpenSkillByName(string name)
+    {
+        SelectedNavIndex = 3;
+        SkillsVM.OpenByName(name);
     }
 
     private async Task CopyForChatAsync(Task<CapabilityPack?> copy)

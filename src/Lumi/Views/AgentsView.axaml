@@ -492,6 +492,7 @@
                             <PathIcon Data="{StaticResource Icon.Check}" />
                           </Border>
                           <Button DockPanel.Dock="Right" Classes="subtle mg-pick-open" Margin="6,0,0,0"
+                                  IsVisible="{Binding CanOpen}"
                                   Command="{Binding $parent[UserControl].((vm:AgentsViewModel)DataContext).OpenSkillCommand}"
                                   CommandParameter="{Binding}" ToolTip.Tip="{loc:Str Lumis_OpenSkill}">
                             <PathIcon Data="{StaticResource Icon.ChevronRight}" />
@@ -500,7 +501,15 @@
                             <TextBlock Classes="mg-glyph" Text="{Binding IconGlyph}" />
                           </Border>
                           <StackPanel Spacing="1" VerticalAlignment="Center">
-                            <TextBlock Classes="mg-pick-title" Text="{Binding Name}" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                              <TextBlock Classes="mg-pick-title" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                              <Border Classes="mg-chip" IsVisible="{Binding IsExternal}" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SourceLabel}" />
+                              </Border>
+                              <Border Classes="mg-chip warning" IsVisible="{Binding IsMissing}" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SourceLabel}" />
+                              </Border>
+                            </StackPanel>
                             <TextBlock Classes="mg-pick-text" Text="{Binding Description}" IsVisible="{Binding HasDescription}" />
                           </StackPanel>
                         </DockPanel>

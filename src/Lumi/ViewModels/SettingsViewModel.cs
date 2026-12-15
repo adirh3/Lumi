@@ -2671,7 +2671,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public int TotalChats => _dataStore.Data.Chats.Count;
     public int TotalMemories => _dataStore.Data.Memories.Count(m =>
         string.Equals(m.Status, Models.MemoryStatuses.Active, StringComparison.OrdinalIgnoreCase));
-    public int TotalSkills => _dataStore.Data.Skills.Count;
+    public int TotalSkills => _dataStore.SkillLibrary.List().Count;
     public int TotalAgents => _dataStore.Data.Agents.Count;
     public int TotalProjects => _dataStore.Data.Projects.Count;
 

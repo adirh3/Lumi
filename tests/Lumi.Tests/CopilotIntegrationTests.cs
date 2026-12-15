@@ -1320,8 +1320,8 @@ public class CopilotIntegrationTests : IAsyncLifetime
                 await _service.Client!.Rpc.Sessions.CloseAsync(sessionId!, cancellationToken: deadline.Token);
                 Assert.True(viewModel.HasLiveCopilotRuntimeForCurrentChat());
             }
-            viewModel.RegisterSkillIdByName(skillName);
-            Assert.Contains(skillName, chat.ActiveExternalSkillNames);
+            viewModel.RegisterSkillByName(skillName);
+            Assert.Contains(skillName, chat.ActiveSkillNames);
 
             if (resend)
                 await viewModel.ResendFromMessageAsync(chat.Messages.First(message => message.Role == "user"), wasEdited: false);

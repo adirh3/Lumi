@@ -518,13 +518,14 @@ public sealed class ManagementPageLifetimeTests
                 EnableDailyBriefs = false, AllowAppSetupSuggestions = false, ShowAnimations = showAnimations,
             },
             Projects = [new Project { Name = "Project one", Instructions = instructions }, new Project { Name = "Project two", Instructions = instructions }],
-            Skills = [new Skill { Name = "Skill", Content = "# Instructions" }],
             Agents = [new LumiAgent { Name = "Agent" }],
             Memories = [new Memory { Key = "Memory", Content = "A saved fact" }],
             McpServers = [new McpServer { Name = "Connector", Command = "example" }],
             BackgroundJobs = [new BackgroundJob { Name = "Watcher", IsEnabled = false }],
         };
-        return new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+        // These tests only open editors and never save, so a shared fixed library is safe.
+        var skills = SkillTestExtensions.FixedLibrary("management-lifetime-skills", "Skill");
+        return new MainViewModel(new DataStore(data, skills.Root), TestCopilot.Shared, new UpdateService(),
             startBackgroundJobs: false, initializeCopilotOnStartup: false);
     }
 

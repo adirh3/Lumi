@@ -1,7 +1,10 @@
+using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Platform.Storage;
+using Lumi.Localization;
 using Lumi.ViewModels;
 using Lumi.Views.Management;
 using StrataTheme.Controls;
@@ -56,5 +59,28 @@ public partial class SkillsView : UserControl
             vm.EditIconGlyph = picker.SelectedIcon ?? "⚡";
 
         this.FindControl<Button>("SkillIconPickerButton")?.Flyout?.Hide();
+    }
+
+    private async void OnAddFilesClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not SkillsViewModel { CanAddFiles: true } vm
+            || TopLevel.GetTopLevel(this)?.StorageProvider is not { CanOpen: true } storage)
+            return;
+
+        var picked = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            AllowMultiple = true,
+            Title = Loc.Skills_AddFiles,
+        });
+
+        var paths = new List<string>();
+        foreach (var file in picked)
+        {
+            if (file.TryGetLocalPath() is { Length: > 0 } path)
+                paths.Add(path);
+        }
+
+        if (paths.Count > 0)
+            vm.AddFiles(paths);
     }
 }

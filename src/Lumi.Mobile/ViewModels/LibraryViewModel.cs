@@ -1019,8 +1019,8 @@ public sealed partial class LibraryViewModel : ObservableObject
         LibrarySection.Skills => _library.Skills.OrderBy(s => s.IsBuiltIn).Select(s => new LibraryEntryViewModel
         {
             Section = LibrarySection.Skills,
-            Identifier = s.Id.ToString(),
-            Name = s.Name,
+            Identifier = s.Name,
+            Name = string.IsNullOrWhiteSpace(s.DisplayName) ? s.Name : s.DisplayName,
             Description = s.Description,
             Subtitle = s.Description,
             Glyph = s.IconGlyph,

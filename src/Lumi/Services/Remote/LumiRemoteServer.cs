@@ -1281,14 +1281,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private async Task HandleLibraryItemAsync(RemoteHttpContext context, CancellationToken cancellationToken)
     {
         var resource = (context.Request.QueryValue("resource") ?? "").Trim().ToLowerInvariant();
-        var identifier = context.Request.QueryValue("identifier");
-        if (!Guid.TryParse(identifier, out var id))
+        var identifier = context.Request.QueryValue("identifier")?.Trim();
+        // Skills are identified by name; everything else by id.
+        var id = Guid.Empty;
+        if (resource == RemoteProtocol.Resources.Skills
+                ? string.IsNullOrEmpty(identifier)
+                : !Guid.TryParse(identifier, out id))
         {
             await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentRequired", "identifier"), cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        var item = await Dispatcher.UIThread.InvokeAsync(() => BuildLibraryItem(resource, id));
+        var item = resource == RemoteProtocol.Resources.Skills
+            ? BuildSkillItem(identifier!)
+            : await Dispatcher.UIThread.InvokeAsync(() => BuildLibraryItem(resource, id));
         if (item is null)
         {
             await WriteErrorAsync(context, 404, Loc.Remote_LibraryItemNotFound, cancellationToken).ConfigureAwait(false);
@@ -1306,6 +1312,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         await context.WriteJsonAsync(json, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>A library skill, read from its folder. Safe off the UI thread.</summary>
+    private RemoteLibraryItem? BuildSkillItem(string name)
+        => _dataStore.SkillLibrary.Find(name) is { } skill
+            ? new RemoteLibraryItem
+            {
+                Resource = RemoteProtocol.Resources.Skills,
+                Identifier = skill.Name,
+                Name = skill.DisplayName,
+                Description = skill.Description,
+                Body = SkillLibrary.ReadInstructions(skill),
+                Glyph = skill.IconGlyph
+            }
+            : null;
+
     private RemoteLibraryItem? BuildLibraryItem(string resource, Guid id) => resource switch
     {
         RemoteProtocol.Resources.Projects => _dataStore.Data.Projects
@@ -1319,18 +1339,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 WorkingDirectory = item.WorkingDirectory
             })
             .FirstOrDefault(),
-        RemoteProtocol.Resources.Skills => _dataStore.Data.Skills
-            .Where(item => item.Id == id)
-            .Select(item => new RemoteLibraryItem
-            {
-                Resource = resource,
-                Identifier = item.Id.ToString(),
-                Name = item.Name,
-                Description = item.Description,
-                Body = item.Content,
-                Glyph = item.IconGlyph
-            })
-            .FirstOrDefault(),
+
         RemoteProtocol.Resources.Lumis => _dataStore.Data.Agents
             .Where(item => item.Id == id)
             .Select(item => new RemoteLibraryItem

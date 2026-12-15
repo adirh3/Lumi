@@ -2930,7 +2930,7 @@
                               <TextBlock Text="{Binding IconGlyph}" />
                             </Border>
                             <StackPanel Spacing="1" VerticalAlignment="Center">
-                              <TextBlock Text="{Binding Name}" FontSize="{DynamicResource Font.SizeBody}" TextTrimming="CharacterEllipsis" />
+                              <TextBlock Text="{Binding DisplayName}" FontSize="{DynamicResource Font.SizeBody}" TextTrimming="CharacterEllipsis" />
                               <TextBlock Classes="mg-side-subtitle" Text="{Binding DisplayDescription}"
                                          IsVisible="{Binding DisplayDescription, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             </StackPanel>

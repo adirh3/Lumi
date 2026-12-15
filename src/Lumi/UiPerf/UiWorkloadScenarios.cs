@@ -181,10 +181,10 @@ internal sealed class UiWorkloadScenarios
         };
         for (var i = 0; i < skills.GetLength(0); i++)
         {
-            var name = skills[i, 0];
-            if (_dataStore.Data.Skills.Any(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            var displayName = skills[i, 0];
+            if (_dataStore.SkillLibrary.List().Any(s => s.DisplayName.Equals(displayName, StringComparison.OrdinalIgnoreCase)))
                 continue;
-            _dataStore.Data.Skills.Add(new Skill { Name = name, Description = skills[i, 1], IconGlyph = skills[i, 2] });
+            _dataStore.SkillLibrary.Create(new SkillDraft(displayName, skills[i, 1], "", skills[i, 2]));
         }
     }
 

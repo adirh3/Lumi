@@ -40,10 +40,15 @@ public sealed class DataStoreCodingLumiToolTests
             Assert.True(codingLumi.HasExplicitToolSelection);
             Assert.True(data.Settings.CodingLumiBrowserToolsSeeded);
             Assert.True(data.Settings.CodeReviewerIndependenceSeeded);
-            var codeReviewer = Assert.Single(data.Skills, skill => skill.Name == "Code Reviewer Pro");
-            Assert.Contains("## Review Independence", codeReviewer.Content, StringComparison.Ordinal);
-            Assert.Contains("agent_type: \"code-review\"", codeReviewer.Content, StringComparison.Ordinal);
-            Assert.DoesNotContain("\n    ## Review Independence", codeReviewer.Content, StringComparison.Ordinal);
+            Assert.Empty(data.LegacySkills);
+            var codeReviewer = store.SkillLibrary.Find("code-reviewer-pro");
+            Assert.NotNull(codeReviewer);
+            Assert.True(codeReviewer.IsBuiltIn);
+            Assert.Contains("code-reviewer-pro", codingLumi.SkillNames);
+            var codeReviewerBody = store.Instructions(codeReviewer);
+            Assert.Contains("## Review Independence", codeReviewerBody, StringComparison.Ordinal);
+            Assert.Contains("agent_type: \"code-review\"", codeReviewerBody, StringComparison.Ordinal);
+            Assert.DoesNotContain("\n    ## Review Independence", codeReviewerBody, StringComparison.Ordinal);
             string[] existingTools =
             [
                 "lumi_fetch",
@@ -53,7 +58,7 @@ public sealed class DataStoreCodingLumiToolTests
             foreach (var retired in RetiredTools)
             {
                 Assert.DoesNotContain(retired, codingLumi.SystemPrompt, StringComparison.Ordinal);
-                Assert.All(data.Skills, skill => Assert.DoesNotContain(retired, skill.Content, StringComparison.Ordinal));
+                Assert.All(store.SkillLibrary.List(), skill => Assert.DoesNotContain(retired, store.Instructions(skill), StringComparison.Ordinal));
             }
             Assert.False(DataStore.RemoveRetiredCodingHelpers(data));
         }
@@ -169,19 +174,19 @@ public sealed class DataStoreCodingLumiToolTests
     [Fact]
     public void Retirement_RemovesOnlyRetiredToolSelectionsAndModelChoice()
     {
-        var skill = new Skill { Name = "My review process", Content = "Keep my custom instructions." };
+        var skill = new LegacySkill { Name = "My review process", Content = "Keep my custom instructions." };
         var agent = new LumiAgent
         {
             Name = "My agent",
             SystemPrompt = "My custom code_review instructions stay mine.",
             ToolNames = [.. RetiredTools, "lumi_fetch", "custom_tool"],
-            SkillIds = [skill.Id]
+            LegacySkillIds = [skill.Id]
         };
         var unrestricted = new LumiAgent { Name = "Unrestricted" };
         var data = new AppData
         {
             Agents = [agent, unrestricted],
-            Skills = [skill],
+            LegacySkills = [skill],
             Settings = new UserSettings
             {
                 BackgroundModel = "my-background-model",
@@ -193,7 +198,7 @@ public sealed class DataStoreCodingLumiToolTests
 
         Assert.Equal(["lumi_fetch", "custom_tool"], agent.ToolNames);
         Assert.Equal("My custom code_review instructions stay mine.", agent.SystemPrompt);
-        Assert.Equal([skill.Id], agent.SkillIds);
+        Assert.Equal([skill.Id], agent.LegacySkillIds);
         Assert.False(agent.HasExplicitToolSelection);
         Assert.True(agent.HasToolRestrictions);
         Assert.False(unrestricted.HasToolRestrictions);
@@ -252,15 +257,15 @@ public sealed class DataStoreCodingLumiToolTests
             "Go beyond what automated tools catch:",
             "- **Missing tests** — Use `generate_tests` to create test suggestions",
             "Custom review rule.");
-        var reviewSkill = new Skill { Name = "Code Reviewer Pro", IsBuiltIn = true, Content = legacyReview };
-        var customSkill = new Skill { Name = "Code Reviewer Pro", Content = legacyReview };
-        var debugSkill = new Skill
+        var reviewSkill = new LegacySkill { Name = "Code Reviewer Pro", IsBuiltIn = true, Content = legacyReview };
+        var customSkill = new LegacySkill { Name = "Code Reviewer Pro", Content = legacyReview };
+        var debugSkill = new LegacySkill
         {
             Name = "Debug Expert",
             IsBuiltIn = true,
             Content = "- Use `code_review` tool to spot related issues" + newline + "Custom debug rule."
         };
-        var data = new AppData { Agents = [codingLumi, customAgent, otherBuiltIn], Skills = [reviewSkill, customSkill, debugSkill] };
+        var data = new AppData { Agents = [codingLumi, customAgent, otherBuiltIn], LegacySkills = [reviewSkill, customSkill, debugSkill] };
 
         Assert.True(DataStore.RemoveRetiredCodingHelpers(data));
 
@@ -301,7 +306,7 @@ public sealed class DataStoreCodingLumiToolTests
     [Fact]
     public void Retirement_PreservesFocusedReviewRulesInOlderSavedInstructions()
     {
-        var skill = new Skill
+        var skill = new LegacySkill
         {
             Name = "Code Reviewer Pro",
             IsBuiltIn = true,
@@ -311,7 +316,7 @@ public sealed class DataStoreCodingLumiToolTests
                 - Use `generate_tests` only for a concrete gap in changed behavior; do not generate broad combinatorial suites for hypothetical risks.
                 """
         };
-        var data = new AppData { Skills = [skill] };
+        var data = new AppData { LegacySkills = [skill] };
 
         Assert.True(DataStore.RemoveRetiredCodingHelpers(data));
 
@@ -328,7 +333,7 @@ public sealed class DataStoreCodingLumiToolTests
     [InlineData("\r\n")]
     public void CodeReviewerIndependenceMigration_InsertsSectionAndPreservesCustomBody(string introNewline)
     {
-        var skill = new Skill
+        var skill = new LegacySkill
         {
             Name = "Code Reviewer Pro",
             IsBuiltIn = true,
@@ -337,7 +342,7 @@ public sealed class DataStoreCodingLumiToolTests
                 + introNewline + introNewline
                 + "## Review Process\n\n### 1. My custom scope gate\nKeep my custom rules."
         };
-        var data = new AppData { Skills = [skill] };
+        var data = new AppData { LegacySkills = [skill] };
 
         Assert.True(DataStore.MigrateCodeReviewerIndependence(data));
         Assert.True(data.Settings.CodeReviewerIndependenceSeeded);
@@ -355,27 +360,27 @@ public sealed class DataStoreCodingLumiToolTests
         Assert.True(restored.Settings.CodeReviewerIndependenceSeeded);
         Assert.False(DataStore.MigrateCodeReviewerIndependence(restored));
 
-        restored.Skills[0].Content = restored.Skills[0].Content.Replace("## Review Independence", "## Removed", StringComparison.Ordinal);
+        restored.LegacySkills[0].Content = restored.LegacySkills[0].Content.Replace("## Review Independence", "## Removed", StringComparison.Ordinal);
         Assert.False(DataStore.MigrateCodeReviewerIndependence(restored));
-        Assert.DoesNotContain("## Review Independence", restored.Skills[0].Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("## Review Independence", restored.LegacySkills[0].Content, StringComparison.Ordinal);
     }
 
     [Fact]
     public void CodeReviewerIndependenceMigration_LeavesCustomOrRewrittenSkillsUntouched()
     {
-        var customNamed = new Skill
+        var customNamed = new LegacySkill
         {
             Name = "Code Reviewer Pro",
             IsBuiltIn = false,
             Content = "# Code Reviewer Pro\n\nYou are a senior engineer conducting a professional code review.\n\n## Review Process"
         };
-        var rewrittenBuiltIn = new Skill
+        var rewrittenBuiltIn = new LegacySkill
         {
             Name = "Code Reviewer Pro",
             IsBuiltIn = true,
             Content = "# My Completely Rewritten Review Skill\n\n## Review Process"
         };
-        var data = new AppData { Skills = [customNamed, rewrittenBuiltIn] };
+        var data = new AppData { LegacySkills = [customNamed, rewrittenBuiltIn] };
 
         Assert.True(DataStore.MigrateCodeReviewerIndependence(data));
         Assert.DoesNotContain("## Review Independence", customNamed.Content, StringComparison.Ordinal);

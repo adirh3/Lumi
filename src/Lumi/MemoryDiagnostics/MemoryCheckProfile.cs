@@ -157,7 +157,7 @@ internal static class MemoryCheckProfile
                 else
                 {
                     new UiWorkloadScenarios(store).Seed(fillerChatCount: 1987);
-                    PopulateManagement(store.Data);
+                    PopulateManagement(store);
                 }
                 foreach (var chat in store.Data.Chats)
                     store.SaveChatAsync(chat).GetAwaiter().GetResult();
@@ -188,15 +188,14 @@ internal static class MemoryCheckProfile
         return manifest;
     }
 
-    private static void PopulateManagement(AppData data)
+    private static void PopulateManagement(DataStore store)
     {
-        for (var index = data.Skills.Count; index < 40; index++)
-            data.Skills.Add(new Skill
-            {
-                Name = $"Memory fixture skill {index}",
-                Description = "A local, inert capability for populated gallery coverage.",
-                Content = "This is synthetic memory-check data. No tool or model action is requested.",
-            });
+        var data = store.Data;
+        for (var index = store.SkillLibrary.List().Count; index < 40; index++)
+            store.SkillLibrary.Create(new SkillDraft(
+                $"Memory fixture skill {index}",
+                "A local, inert capability for populated gallery coverage.",
+                "This is synthetic memory-check data. No tool or model action is requested."));
         for (var index = data.Agents.Count; index < 8; index++)
             data.Agents.Add(new LumiAgent
             {

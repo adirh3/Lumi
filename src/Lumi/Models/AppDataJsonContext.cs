@@ -26,4 +26,5 @@ namespace Lumi.Models;
 [JsonSerializable(typeof(List<ByokEndpoint>))]
 [JsonSerializable(typeof(ByokModel))]
 [JsonSerializable(typeof(List<ByokModel>))]
+[JsonSerializable(typeof(Dictionary<System.Guid, string>))]
 internal partial class AppDataJsonContext : JsonSerializerContext;

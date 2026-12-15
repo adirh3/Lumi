@@ -24,8 +24,9 @@ public sealed record SkillInstallPlan(string Slug, string FilePath, SkillTargetS
 
 /// <summary>
 /// "Send to Claude Code": installs a skill where another agent tool will pick it up, using the
-/// canonical Agent Skills layout (<c>&lt;skills folder&gt;/&lt;name&gt;/SKILL.md</c>). A tool is offered
-/// only when its home folder exists, which means it has been used on this computer.
+/// canonical Agent Skills layout (<c>&lt;skills folder&gt;/&lt;name&gt;/SKILL.md</c>, plus any files the
+/// skill folder has). A tool is offered only when its home folder exists, which means it has been
+/// used on this computer.
 ///
 /// <para>Installing never replaces someone else's skill: an existing folder is only updated when its
 /// SKILL.md is a copy Lumi wrote for this same skill (its <c>metadata.lumi-name</c> matches). Any other
@@ -111,20 +112,48 @@ public static class SkillToolTargets
                 return new SkillInstallPlan(
                     slug,
                     filePath,
-                    PackText.SameText(existing, markdown) ? SkillTargetState.UpToDate : SkillTargetState.Different);
+                    PackText.SameText(existing, markdown) && HasFiles(folder, skill.Files)
+                        ? SkillTargetState.UpToDate
+                        : SkillTargetState.Different);
             }
         }
 
         throw new IOException(string.Format(Loc.Share_TooManySkillCopies, skillsDirectory));
     }
 
-    /// <summary>Writes the skill where <see cref="PlanInstall"/> puts it, atomically, and returns that plan.</summary>
+    /// <summary>True when every file of the skill is in <paramref name="folder"/> with the same bytes.</summary>
+    private static bool HasFiles(string folder, IReadOnlyList<SkillBundleFile> files)
+    {
+        try
+        {
+            foreach (var file in files)
+            {
+                var path = Path.Combine(folder, file.Path.Replace('/', Path.DirectorySeparatorChar));
+                var info = new FileInfo(path);
+                if (!info.Exists || info.Length != file.Content.Length || !File.ReadAllBytes(path).AsSpan().SequenceEqual(file.Content))
+                    return false;
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Writes the skill where <see cref="PlanInstall"/> puts it and returns that plan: its files first,
+    /// then <c>SKILL.md</c> atomically. Files already there that the skill doesn't have are left alone.
+    /// </summary>
     public static SkillInstallPlan Install(string skillsDirectory, SharedSkill skill)
     {
         var plan = PlanInstall(skillsDirectory, skill);
         var markdown = CapabilityPackWriter.WriteSkillMarkdown(skill with { Slug = plan.Slug });
         var directory = Path.GetDirectoryName(plan.FilePath)!;
         Directory.CreateDirectory(directory);
+        if (skill.Files.Count > 0)
+            SkillArchive.WriteFiles(directory, skill.Files);
 
         var temporary = Path.Combine(directory, "." + CapabilityPackWriter.SkillFileName + "." + Guid.NewGuid().ToString("N") + ".tmp");
         try

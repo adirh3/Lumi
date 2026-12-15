@@ -35,27 +35,28 @@ public sealed class ManagementPagesUiTests
             {
                 Loc.Load("en");
                 var project = new Project { Name = "Lumi", Instructions = "Keep it simple." };
-                var skill = new Skill { Name = "Tone", Description = "Friendly", Content = "# Tone\nBe kind." };
+                new SkillLibrary(skillsDirectory).Create(new SkillDraft("Tone", "Friendly", "# Tone\nBe kind."));
                 var server = new McpServer { Name = "Files", Command = "npx", Args = ["-y", "@modelcontextprotocol/server-filesystem"] };
-                var agent = new LumiAgent { Name = "Helper", SkillIds = [skill.Id], McpServerIds = [server.Id] };
+                var agent = new LumiAgent { Name = "Helper", SkillNames = ["tone"], McpServerIds = [server.Id] };
                 var memory = new Memory { Key = "Name", Content = "Adir", Category = "Personal" };
                 var data = new AppData
                 {
                     Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false },
                     Projects = [project],
-                    Skills = [skill],
                     Agents = [agent],
                     McpServers = [server],
                     Memories = [memory],
                     Chats = [new Chat { Title = "Planning", ProjectId = project.Id }]
                 };
 
+                var store = new DataStore(data, skillsDirectory);
                 using var vm = new MainViewModel(
-                    new DataStore(data, skillsDirectory),
+                    store,
                     TestCopilot.Shared,
                     new UpdateService(),
                     startBackgroundJobs: false,
                     initializeCopilotOnStartup: false);
+                var skill = vm.SkillsVM.Skills.Single();
                 var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
                 window.Show();
 
@@ -172,7 +173,7 @@ public sealed class ManagementPagesUiTests
                     await Settle();
                     Assert.False(Named<Border>("SkillSaveBar").IsVisible);
                     Assert.True(Named<Panel>("SkillDetail").IsVisible);
-                    Assert.Equal("Warm and friendly", skill.Description);
+                    Assert.Equal("Warm and friendly", store.SkillLibrary.Find("tone")?.Description);
                 }
                 finally
                 {
@@ -198,11 +199,10 @@ public sealed class ManagementPagesUiTests
             await session.Dispatch(async () =>
             {
                 Loc.Load("en");
-                var skill = new Skill { Name = "Tone", Description = "Friendly", Content = "# Tone\nBe kind." };
+                new SkillLibrary(skillsDirectory).Create(new SkillDraft("Tone", "Friendly", "# Tone\nBe kind."));
                 var data = new AppData
                 {
-                    Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false },
-                    Skills = [skill]
+                    Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false }
                 };
                 using var vm = new MainViewModel(
                     new DataStore(data, skillsDirectory),
@@ -210,6 +210,7 @@ public sealed class ManagementPagesUiTests
                     new UpdateService(),
                     startBackgroundJobs: false,
                     initializeCopilotOnStartup: false);
+                var skill = vm.SkillsVM.Skills.Single();
                 var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
                 window.Show();
 
@@ -296,11 +297,11 @@ public sealed class ManagementPagesUiTests
             await session.Dispatch(async () =>
             {
                 Loc.Load("en");
+                new SkillLibrary(skillsDirectory).Create(new SkillDraft("Tone", "", ""));
                 var data = new AppData
                 {
                     Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false },
                     Projects = [new Project { Name = "Lumi" }],
-                    Skills = [new Skill { Name = "Tone" }],
                     Agents = [new LumiAgent { Name = "Helper" }],
                     McpServers = [new McpServer { Name = "Files", Command = "npx" }],
                     Memories = [new Memory { Key = "Name", Content = "Adir" }]
@@ -361,12 +362,11 @@ public sealed class ManagementPagesUiTests
             await session.Dispatch(async () =>
             {
                 Loc.Load("en");
-                var tone = new Skill { Name = "Tone", Content = "# Tone\nBe kind." };
-                var brief = new Skill { Name = "Brief", Content = "# Brief\nKeep it short." };
+                new SkillLibrary(skillsDirectory).Create(new SkillDraft("Tone", "", "# Tone\nBe kind."));
+                new SkillLibrary(skillsDirectory).Create(new SkillDraft("Brief", "", "# Brief\nKeep it short."));
                 var data = new AppData
                 {
-                    Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false },
-                    Skills = [tone, brief]
+                    Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, EnableMemoryAutoSave = false }
                 };
                 using var vm = new MainViewModel(
                     new DataStore(data, skillsDirectory),
@@ -374,6 +374,8 @@ public sealed class ManagementPagesUiTests
                     new UpdateService(),
                     startBackgroundJobs: false,
                     initializeCopilotOnStartup: false);
+                var tone = vm.SkillsVM.Skills.Single(s => s.Name == "tone");
+                var brief = vm.SkillsVM.Skills.Single(s => s.Name == "brief");
                 var window = new MainWindow { DataContext = vm, Width = 1280, Height = 860 };
                 window.Show();
 
@@ -441,7 +443,7 @@ public sealed class ManagementPagesUiTests
                 Loc.Load("en");
                 const string longName = "Document preparation and review with industry-standard instructions";
                 var project = new Project { Name = longName };
-                var skill = new Skill { Name = longName };
+                new SkillLibrary(skillsDirectory).Create(new SkillDraft(longName, "", ""));
                 var agent = new LumiAgent { Name = longName };
                 var memory = new Memory { Key = longName };
                 var server = new McpServer { Name = longName, Command = "npx" };
@@ -456,7 +458,6 @@ public sealed class ManagementPagesUiTests
                         WindowHeight = 860
                     },
                     Projects = [project],
-                    Skills = [skill],
                     Agents = [agent],
                     Memories = [memory],
                     McpServers = [server]
@@ -467,6 +468,7 @@ public sealed class ManagementPagesUiTests
                     new UpdateService(),
                     startBackgroundJobs: false,
                     initializeCopilotOnStartup: false);
+                var skill = vm.SkillsVM.Skills.Single();
                 var window = new MainWindow { DataContext = vm, Height = 860 };
                 data.Settings.WindowWidth = window.Width = window.MinWidth;
                 window.Show();

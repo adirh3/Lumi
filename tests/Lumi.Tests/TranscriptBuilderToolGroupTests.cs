@@ -2016,10 +2016,10 @@ public sealed class TranscriptBuilderToolGroupTests
 #pragma warning restore SYSLIB0050
         var data = new AppData();
         data.Settings.ShowToolCalls = showToolCalls;
-        data.Skills.Add(new Skill { Name = "Code Helper" });
         typeof(DataStore)
             .GetField("_data", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(store, data);
+        store.SetSkillLibrary(SkillTestExtensions.FixedLibrary("transcript-tool-group-skills", "Code Helper"));
         return store;
     }
 }

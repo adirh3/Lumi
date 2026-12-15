@@ -26,20 +26,27 @@ public sealed class LumiCapabilityProvider
     public IReadOnlyList<CapabilityDescriptor> Load()
     {
         var data = _dataStore.Data;
+        var skills = _dataStore.SkillLibrary.List();
         var capabilities = new List<CapabilityDescriptor>(
-            data.Skills.Count + data.Agents.Count + data.McpServers.Count);
+            skills.Count + data.Agents.Count + data.McpServers.Count);
 
-        foreach (var skill in data.Skills)
+        // Keyed by the skill's name, so the same folder reported again by the runtime (the library
+        // is one of its skill directories) merges into this entry. The body is read on demand
+        // from SourcePath rather than on every catalog snapshot.
+        foreach (var skill in skills)
         {
+            if (skill.State != SkillState.Ok)
+                continue;
+
             capabilities.Add(new CapabilityDescriptor
             {
                 Kind = CapabilityKind.Skill,
                 Name = skill.Name,
+                DisplayName = skill.DisplayName,
                 Origin = CapabilityOrigin.Lumi,
                 Description = skill.Description,
                 DisplayDescription = skill.DisplayDescription,
-                Content = skill.Content,
-                LumiId = skill.Id,
+                SourcePath = skill.FilePath,
                 Glyph = skill.IconGlyph,
             });
         }

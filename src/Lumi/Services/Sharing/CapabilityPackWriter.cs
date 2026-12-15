@@ -56,24 +56,32 @@ public static class CapabilityPackWriter
             Skills = [shared]
         };
 
-        return new CapabilityShare(pack, WriteSkillMarkdown(shared), shared.Slug + "/" + SkillFileName, findings);
+        var text = WriteSkillMarkdown(shared);
+        if (shared.Files.Count == 0)
+            return new CapabilityShare(pack, text, shared.Slug + "/" + SkillFileName, findings);
+
+        // A skill with files travels as its folder: <slug>/SKILL.md plus everything next to it.
+        return new CapabilityShare(pack, text, shared.Slug + SkillArchive.ZipExtension, findings, SkillFolderFiles(shared, text, shared.Slug + "/"));
     }
 
     /// <summary>
     /// Packs a Lumi with every skill and MCP server it references, so the recipient gets a Lumi that
     /// works rather than one with dangling references. References that no longer resolve are dropped.
+    /// When any of its skills carries files, the share is a <c>.zip</c>: the pack document at the top
+    /// and each skill's folder (<c>&lt;slug&gt;/SKILL.md</c> and its files) next to it.
     /// </summary>
-    public static CapabilityShare ForLumi(LumiAgent agent, AppData data)
+    public static CapabilityShare ForLumi(LumiAgent agent, DataStore store)
     {
         ArgumentNullException.ThrowIfNull(agent);
-        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(store);
 
+        var data = store.Data;
         var findings = new List<ShareFinding>();
         var usedSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var skills = new List<SharedSkill>();
-        foreach (var id in agent.SkillIds.Distinct())
+        foreach (var skillName in agent.SkillNames.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (data.Skills.FirstOrDefault(skill => skill.Id == id) is not { } skill)
+            if (store.SkillLibrary.Find(skillName) is not { } skill)
                 continue;
 
             var slug = SkillSlug(skill.Name);
@@ -124,7 +132,58 @@ public static class CapabilityPackWriter
             McpServers = servers
         };
 
-        return new CapabilityShare(pack, WritePack(pack), PackFileName(pack.Name, "lumi"), findings);
+        return Share(pack, PackFileName(pack.Name, "lumi"), findings);
+    }
+
+    /// <summary>
+    /// A pack share. When a skill in it carries files, the share also lists what its <c>.zip</c>
+    /// holds: the full pack document first, then each skill's folder.
+    /// </summary>
+    private static CapabilityShare Share(CapabilityPack pack, string fileName, List<ShareFinding> findings)
+    {
+        var text = WritePack(pack);
+        if (!pack.Skills.Any(static skill => skill.Files.Count > 0))
+            return new CapabilityShare(pack, text, fileName, findings);
+
+        var files = new List<SkillBundleFile> { new(fileName, Encoding.UTF8.GetBytes(text)) };
+        foreach (var skill in pack.Skills)
+            files.AddRange(SkillFolderFiles(skill, WriteSkillMarkdown(skill), skill.Slug + "/"));
+        return new CapabilityShare(pack, text, fileName[..^PackExtension.Length] + SkillArchive.ZipExtension, findings, files);
+    }
+
+    private static List<SkillBundleFile> SkillFolderFiles(SharedSkill skill, string skillFile, string prefix)
+        => skill.Files
+            .Select(file => file with { Path = prefix + file.Path })
+            .Prepend(new SkillBundleFile(prefix + SkillFileName, Encoding.UTF8.GetBytes(skillFile)))
+            .ToList();
+
+    /// <summary>
+    /// The chat code for a share: <c>lumi1.</c> over the compact text, exactly as before, unless a skill
+    /// carries files. Then it is <c>lumi2.</c> over a bundle: the compact document first (a root
+    /// <c>SKILL.md</c>, or the compact <c>*.lumi.md</c> pack), then the files — at the root for a single
+    /// skill, under <c>&lt;slug&gt;/</c> for the skills of a pack.
+    /// </summary>
+    public static string WriteChatCode(CapabilityShare share)
+    {
+        ArgumentNullException.ThrowIfNull(share);
+        var compact = WriteCompact(share);
+        if (!share.HasFiles)
+            return ShareCode.Encode(compact);
+
+        var files = new List<SkillBundleFile>();
+        if (share.Pack.Format == CapabilityPackFormat.SkillMarkdown)
+        {
+            files.Add(new SkillBundleFile(SkillFileName, Encoding.UTF8.GetBytes(compact)));
+            files.AddRange(share.Pack.Skills[0].Files);
+        }
+        else
+        {
+            files.Add(new SkillBundleFile(PackFileName(share.Pack.Name, "lumi"), Encoding.UTF8.GetBytes(compact)));
+            foreach (var skill in share.Pack.Skills)
+                files.AddRange(skill.Files.Select(file => file with { Path = skill.Slug + "/" + file.Path }));
+        }
+
+        return ShareCode.EncodeBundle(files);
     }
 
     public static CapabilityShare ForMcpServer(McpServer server)
@@ -371,15 +430,27 @@ public static class CapabilityPackWriter
 
     private static SharedSkill ToShared(Skill skill, string slug, List<ShareFinding> findings)
     {
-        var name = PackText.SingleLine(skill.Name);
-        AddTextFindings(name, skill.Content, findings);
+        var name = PackText.SingleLine(skill.DisplayName);
+        var content = SkillLibrary.ReadInstructions(skill);
+        AddTextFindings(name, content, findings);
         AddTextFindings(name, skill.Description, findings);
+        IReadOnlyList<SkillBundleFile> files = [];
+        if (SkillLibrary.ListFiles(skill).Count > 0 && !SkillArchive.TryReadSkillFiles(skill, out files, out var error))
+        {
+            // Share what can be shared; the instructions alone are still the skill.
+            System.Diagnostics.Trace.TraceWarning("[Sharing] Could not read the files of {0}: {1}", skill.Name, error);
+            files = [];
+        }
+
         return new SharedSkill(
             slug,
             name,
             PackText.SingleLine(skill.Description),
-            PackText.NormalizeNewlines(skill.Content).Trim(),
-            Glyph(skill.IconGlyph, "⚡"));
+            PackText.NormalizeNewlines(content).Trim(),
+            Glyph(skill.IconGlyph, "⚡"))
+        {
+            Files = files
+        };
     }
 
     private static SharedMcpServer ToShared(McpServer server, List<ShareFinding> findings)

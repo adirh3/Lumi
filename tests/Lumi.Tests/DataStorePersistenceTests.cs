@@ -233,7 +233,7 @@ public sealed class DataStorePersistenceTests
         Assert.False(data.Settings.DefaultsSeeded);
         Assert.Empty(data.Chats);
         Assert.Empty(data.Projects);
-        Assert.Empty(data.Skills);
+        Assert.Empty(data.LegacySkills);
         Assert.Empty(data.Agents);
         Assert.Empty(data.Memories);
     }

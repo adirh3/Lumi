@@ -124,8 +124,8 @@ public partial class ChatViewModel
             Author = authorOverride ?? _dataStore.Data.Settings.UserName ?? Loc.Author_You,
             RemoteRequestId = remoteRequestId,
             ActiveSkills = isCurrent
-                ? BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames)
-                : BuildSkillReferences(activeChat.ActiveSkillIds, activeChat.ActiveExternalSkillNames),
+                ? BuildSkillReferences(ActiveSkillNames)
+                : BuildSkillReferences(activeChat.ActiveSkillNames),
             ReplyTo = consumeComposerPrompt ? TakePendingReply(chatId) : replyTo,
             Comments = consumeComposerPrompt ? TakePendingComments(chatId) : comments is { Count: > 0 } ? comments : null,
             ReferencedChats = consumeComposerPrompt ? TakeReferencedChats(chatId, prompt) : referencedChats

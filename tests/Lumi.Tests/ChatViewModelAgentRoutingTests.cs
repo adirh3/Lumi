@@ -1119,9 +1119,9 @@ public sealed class ChatViewModelAgentRoutingTests
     [Fact]
     public void LumiAgentSkills_AreNativePreloadsForDelegationButNotDuplicatedForActivePersona()
     {
-        var skill = new Skill { Name = "Code Helper", Content = "Instructions" };
-        var agent = new LumiAgent { Name = "Coding Lumi", SkillIds = [skill.Id] };
-        using var harness = CreateHarness(new AppData { Skills = [skill], Agents = [agent] });
+        var agent = new LumiAgent { Name = "Coding Lumi", SkillNames = ["code-helper"] };
+        using var harness = CreateHarness(new AppData { Agents = [agent] });
+        harness.Store.AddSkill("Code Helper", "Instructions");
 
         var delegated = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel));
         Assert.Equal(["code-helper"], delegated.Skills);
@@ -1134,19 +1134,20 @@ public sealed class ChatViewModelAgentRoutingTests
     [InlineData(true)]
     public void ActivePersonaAndSharedSkill_ReachCreateAndResumeOnlyOnce(bool resume)
     {
-        var skill = new Skill { Name = "Shared helper", Content = "SHARED_PRELOADED_SKILL_BODY" };
+        const string skillBody = "SHARED_PRELOADED_SKILL_BODY";
         var agent = new LumiAgent
         {
             Name = "Focused agent",
             SystemPrompt = "AUTHORED_PERSONA_INSTRUCTIONS",
-            SkillIds = [skill.Id],
+            SkillNames = ["shared-helper"],
             ToolNames = ["lumi_fetch"]
         };
-        var data = new AppData { Skills = [skill], Agents = [agent] };
+        var data = new AppData { Agents = [agent] };
         using var harness = CreateHarness(data);
+        var skill = harness.Store.AddSkill("Shared helper", skillBody);
         var agents = InvokeBuildCustomAgents(harness.ViewModel, activeAgentName: agent.Name);
         var prompt = SystemPromptBuilder.Build(
-            data.Settings, agent, project: null, allSkills: data.Skills,
+            data.Settings, agent, project: null, allSkills: harness.Store.SkillLibrary.List().ToList(),
             activeSkills: [skill], memories: []);
         var agentName = ChatViewModel.ResolveSessionAgentName(agent, routedAgentName: null);
 
@@ -1164,25 +1165,7 @@ public sealed class ChatViewModelAgentRoutingTests
         Assert.Null(persona.Skills);
         Assert.Contains("--- Active Agent: Focused agent ---", config.SystemMessage!.Content);
         Assert.DoesNotContain(agent.SystemPrompt, config.SystemMessage.Content);
-        Assert.Equal(1, config.SystemMessage.Content!.Split(skill.Content, StringSplitOptions.None).Length - 1);
-    }
-
-    [Fact]
-    public void DelegatedLumiSkills_UseTheProvidersCollisionFreeRuntimeName()
-    {
-        var skill = new Skill { Name = "Code Helper", Content = "Lumi instructions" };
-        var agent = new LumiAgent { Name = "Coding Lumi", SkillIds = [skill.Id] };
-        using var harness = CreateHarness(new AppData { Skills = [skill], Agents = [agent] });
-        var snapshot = new CapabilitySnapshot(CapabilityQuery.Empty,
-        [
-            new CapabilityDescriptor
-            {
-                Kind = CapabilityKind.Skill, Name = "code-helper", Origin = CapabilityOrigin.Project,
-            },
-        ], isComplete: true);
-
-        var delegated = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, snapshot));
-        Assert.Equal([$"code-helper-{skill.Id:N}"], delegated.Skills);
+        Assert.Equal(1, config.SystemMessage.Content!.Split(skillBody, StringSplitOptions.None).Length - 1);
     }
 
     [Fact]
@@ -1193,23 +1176,6 @@ public sealed class ChatViewModelAgentRoutingTests
 
         Assert.DoesNotContain("fetch_skill", names);
         Assert.DoesNotContain("skill", names);
-    }
-
-    [Fact]
-    public async Task ManageSkillsTool_ListsCallableNamesFromItsOwnProvider()
-    {
-        var skill = new Skill { Name = "\u05db\u05ea\u05d9\u05d1\u05d4", Content = "Instructions" };
-        var data = new AppData { Skills = [skill] };
-        using var harness = CreateHarness(data);
-        var provider = new LumiSkillProvider(_ => Task.FromResult<IReadOnlyList<Skill>>(data.Skills));
-        var descriptor = Assert.Single(await provider.ListSkillsAsync());
-        var tool = Assert.Single(
-            InvokeBuildCustomTools(harness.ViewModel, skillProvider: provider),
-            candidate => candidate.Name == "manage_skills");
-
-        var result = await tool.InvokeAsync(new AIFunctionArguments { ["action"] = "list" });
-        Assert.Contains($"skill({{\"skill\":\"{descriptor.Name}\"}})",
-            Assert.IsType<System.Text.Json.JsonElement>(result).GetString());
     }
 
     [Fact]
@@ -1305,8 +1271,9 @@ public sealed class ChatViewModelAgentRoutingTests
 
     private static TestHarness CreateHarness(AppData data)
     {
-        var store = new DataStore(data);
-        return new TestHarness(new ChatViewModel(store, TestCopilot.Shared));
+        var skills = new TempSkillLibrary();
+        var store = skills.CreateStore(data);
+        return new TestHarness(new ChatViewModel(store, TestCopilot.Shared), store, skills);
     }
 
     private static Chat CreateChatWithMessage(string title)
@@ -1354,17 +1321,17 @@ public sealed class ChatViewModelAgentRoutingTests
     }
 
     private static List<AIFunction> InvokeBuildCustomTools(
-        ChatViewModel viewModel, LumiAgent? agent = null, LumiSkillProvider? skillProvider = null)
+        ChatViewModel viewModel, LumiAgent? agent = null)
     {
         var method = typeof(ChatViewModel).GetMethod(
             "BuildCustomTools",
             BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null,
-            types: [typeof(Guid), typeof(LumiAgent), typeof(LumiSkillProvider)],
+            types: [typeof(Guid), typeof(LumiAgent)],
             modifiers: null);
 
         Assert.NotNull(method);
-        return Assert.IsType<List<AIFunction>>(method!.Invoke(viewModel, [Guid.NewGuid(), agent, skillProvider]));
+        return Assert.IsType<List<AIFunction>>(method!.Invoke(viewModel, [Guid.NewGuid(), agent]));
     }
 
     private static T GetPrivateField<T>(ChatViewModel viewModel, string fieldName)
@@ -1404,10 +1371,8 @@ public sealed class ChatViewModelAgentRoutingTests
         method!.Invoke(viewModel, arguments);
     }
 
-    private sealed record TestHarness(ChatViewModel ViewModel) : IDisposable
+    private sealed record TestHarness(ChatViewModel ViewModel, DataStore Store, TempSkillLibrary Skills) : IDisposable
     {
-        public void Dispose()
-        {
-        }
+        public void Dispose() => Skills.Dispose();
     }
 }

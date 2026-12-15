@@ -126,16 +126,6 @@ public sealed class RemoteProjectionTests
                     WorkingDirectory = @"C:\private\workspace"
                 }
             ],
-            Skills =
-            [
-                .. Enumerable.Range(0, 600).Select(index => new Skill
-                {
-                    Id = Guid.NewGuid(),
-                    Name = $"Skill {index}",
-                    Description = new string('d', 2_000),
-                    Content = new string('s', 8_000)
-                })
-            ],
             Agents =
             [
                 new LumiAgent
@@ -162,7 +152,12 @@ public sealed class RemoteProjectionTests
             ]
         };
 
-        var library = RemoteProjector.BuildLibrary(new DataStore(data));
+        using var skills = new TempSkillLibrary();
+        var store = skills.CreateStore(data);
+        for (var index = 0; index < 600; index++)
+            store.AddSkill($"Skill {index}", new string('s', 8_000), new string('d', 2_000));
+
+        var library = RemoteProjector.BuildLibrary(store);
         var json = JsonSerializer.SerializeToUtf8Bytes(library, RemoteJsonContext.Default.RemoteLibrary);
 
         Assert.Null(library.Projects[0].WorkingDirectory);
@@ -1367,8 +1362,7 @@ public sealed class RemoteProjectionTests
         data.Projects.Add(new Project { Id = projectId, Name = "Lumi", Instructions = "Be great" });
         data.Chats.Add(new Chat { Id = targetChatId, Title = "A", ProjectId = projectId });
         data.Chats.Add(new Chat { Id = sourceChatId, Title = "B", ProjectId = projectId });
-        data.Skills.Add(new Skill { Id = Guid.NewGuid(), Name = "Doc", Content = "body", IsBuiltIn = true });
-        data.Agents.Add(new LumiAgent { Id = Guid.NewGuid(), Name = "Daily", SkillIds = [Guid.NewGuid()] });
+        data.Agents.Add(new LumiAgent { Id = Guid.NewGuid(), Name = "Daily", SkillNames = ["doc"] });
         data.Memories.Add(new Memory { Id = Guid.NewGuid(), Key = "Name", Content = "Adir", Category = "Personal" });
         data.McpServers.Add(new McpServer { Id = Guid.NewGuid(), Name = "github", IsEnabled = true });
         data.BackgroundJobs.Add(new BackgroundJob
@@ -1380,7 +1374,10 @@ public sealed class RemoteProjectionTests
             ChatEventTypes = [ChatLifecycleEventTypes.TurnEnd, ChatLifecycleEventTypes.Idle]
         });
 
-        var library = RemoteProjector.BuildLibrary(new DataStore(data));
+        using var skills = new TempSkillLibrary();
+        var store = skills.CreateStore(data);
+        store.AddSkill("Doc", "body", isBuiltIn: true);
+        var library = RemoteProjector.BuildLibrary(store);
 
         Assert.Equal(2, library.Projects[0].ChatCount);
         Assert.True(library.Skills[0].IsBuiltIn);

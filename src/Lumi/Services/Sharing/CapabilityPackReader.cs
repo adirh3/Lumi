@@ -20,7 +20,10 @@ public enum PackReadError
 
     /// <summary>A Lumi chat code that was cut short or altered on the way.</summary>
     DamagedCode,
-    InvalidPrompt
+    InvalidPrompt,
+
+    /// <summary>A folder, <c>.zip</c> or <c>lumi2.</c> bundle Lumi refuses to unpack; <see cref="PackReadResult.Detail"/> says why.</summary>
+    ArchiveRejected
 }
 
 public sealed record PackReadResult(CapabilityPack? Pack, PackReadError Error, string? Detail = null)
@@ -74,6 +77,120 @@ public static class CapabilityPackReader
         }
     }
 
+    /// <summary>A skill folder on disk: its <c>SKILL.md</c> and every file next to it, within the import limits.</summary>
+    public static PackReadResult ReadFolder(string folder)
+        => SkillArchive.TryReadFolder(folder, out var files, out var error)
+            ? ReadArchive(files)
+            : PackReadResult.Fail(PackReadError.ArchiveRejected, error);
+
+    /// <summary>A <c>.zip</c> of a skill folder, or of a pack with the folders of its skills.</summary>
+    public static PackReadResult ReadZip(Stream stream)
+        => SkillArchive.TryReadZip(stream, out var files, out var error)
+            ? ReadArchive(files)
+            : PackReadResult.Fail(PackReadError.ArchiveRejected, error);
+
+    /// <summary>
+    /// Reads a set of files: a skill folder (<c>SKILL.md</c> at the top, its files around it) or a pack
+    /// (a <c>*.lumi.md</c> at the top and a <c>&lt;slug&gt;/</c> folder for each skill that has files).
+    /// A single folder wrapping everything, as when a skill folder is zipped, is looked inside. Each
+    /// skill must fit the library's import limits.
+    /// </summary>
+    public static PackReadResult ReadArchive(IReadOnlyList<SkillBundleFile> files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        if (files.Count == 0)
+            return PackReadResult.Fail(PackReadError.Empty);
+
+        files = SkillArchive.StripWrapperFolder(files);
+        var skillFile = files.FirstOrDefault(static file => file.Path.Equals(CapabilityPackWriter.SkillFileName, StringComparison.OrdinalIgnoreCase));
+        var packFiles = files.Where(static file => !file.Path.Contains('/')
+                                                   && file.Path.EndsWith(CapabilityPackWriter.PackExtension, StringComparison.OrdinalIgnoreCase)).ToList();
+        try
+        {
+            if (skillFile is not null)
+                return ReadSkillFolder(skillFile, files.Where(file => !ReferenceEquals(file, skillFile)).ToList());
+            if (packFiles.Count == 1)
+                return ReadPackFolder(packFiles[0], files);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException or FormatException or DecoderFallbackException)
+        {
+            return PackReadResult.Fail(PackReadError.NotRecognized, ex.Message);
+        }
+
+        return PackReadResult.Fail(PackReadError.NotRecognized);
+    }
+
+    private static PackReadResult ReadSkillFolder(SkillBundleFile skillFile, IReadOnlyList<SkillBundleFile> extra)
+    {
+        if (skillFile.Content.Length > MaxTextLength)
+            return PackReadResult.Fail(PackReadError.TooLarge);
+        if (!SkillArchive.FitsLibraryLimits(extra, skillFile.Content.Length))
+            return PackReadResult.Fail(PackReadError.ArchiveRejected, SkillArchive.TooLarge());
+
+        var result = ReadCore(DecodeText(skillFile.Content), sourcePath: null, allowCode: false);
+        if (!result.Success)
+            return result;
+        if (result.Pack!.Format != CapabilityPackFormat.SkillMarkdown)
+            return PackReadResult.Fail(PackReadError.NotRecognized);
+
+        var pack = result.Pack;
+        return PackReadResult.Ok(new CapabilityPack
+        {
+            Kind = pack.Kind,
+            Format = pack.Format,
+            Name = pack.Name,
+            Description = pack.Description,
+            IconGlyph = pack.IconGlyph,
+            Skills = [pack.Skills[0] with { Files = extra }],
+            Notes = pack.Notes
+        });
+    }
+
+    private static PackReadResult ReadPackFolder(SkillBundleFile packFile, IReadOnlyList<SkillBundleFile> files)
+    {
+        if (packFile.Content.Length > MaxTextLength)
+            return PackReadResult.Fail(PackReadError.TooLarge);
+
+        var result = ReadCore(DecodeText(packFile.Content), sourcePath: null, allowCode: false);
+        if (!result.Success)
+            return result;
+        if (result.Pack!.Format != CapabilityPackFormat.LumiPack)
+            return PackReadResult.Fail(PackReadError.NotRecognized);
+
+        var pack = result.Pack;
+        var skills = new List<SharedSkill>(pack.Skills.Count);
+        foreach (var skill in pack.Skills)
+        {
+            var prefix = skill.Slug + "/";
+            var own = files
+                .Where(file => file.Path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                .Select(file => file with { Path = file.Path[prefix.Length..] })
+                .Where(static file => !file.Path.Equals(CapabilityPackWriter.SkillFileName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var skillFileBytes = Encoding.UTF8.GetByteCount(skill.SkillFile ?? skill.Content);
+            if (!SkillArchive.FitsLibraryLimits(own, skillFileBytes))
+                return PackReadResult.Fail(PackReadError.ArchiveRejected, SkillArchive.TooLarge());
+            skills.Add(skill with { Files = own });
+        }
+
+        return PackReadResult.Ok(new CapabilityPack
+        {
+            Kind = pack.Kind,
+            Format = pack.Format,
+            Name = pack.Name,
+            Description = pack.Description,
+            IconGlyph = pack.IconGlyph,
+            Skills = skills,
+            Lumi = pack.Lumi,
+            Prompt = pack.Prompt,
+            McpServers = pack.McpServers,
+            Notes = pack.Notes
+        });
+    }
+
+    private static string DecodeText(byte[] bytes)
+        => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
+
     private static PackReadResult ReadCore(string text, string? sourcePath, bool allowCode = true)
     {
         var normalized = PackText.NormalizeNewlines(text).Trim().TrimStart('\uFEFF').Trim();
@@ -89,6 +206,7 @@ public static class CapabilityPackReader
             var code = ShareCode.Decode(normalized);
             return code.Status switch
             {
+                ShareCodeStatus.Decoded when code.Files is { } files => ReadArchive(files),
                 ShareCodeStatus.Decoded when code.Text!.Length > MaxTextLength => PackReadResult.Fail(PackReadError.TooLarge),
                 ShareCodeStatus.Decoded => ReadCore(code.Text!, sourcePath: null, allowCode: false),
                 ShareCodeStatus.NewerVersion => PackReadResult.Fail(PackReadError.NewerVersion),
@@ -108,16 +226,16 @@ public static class CapabilityPackReader
 
         return frontmatter.Has("lumi-pack")
             ? ReadLumiPack(frontmatter, body)
-            : ReadSkill(frontmatter, body, sourcePath);
+            : ReadSkill(frontmatter, body, sourcePath, normalized);
     }
 
-    private static PackReadResult ReadSkill(Frontmatter frontmatter, string body, string? sourcePath)
+    private static PackReadResult ReadSkill(Frontmatter frontmatter, string body, string? sourcePath, string text)
     {
         var skill = ReadSkillDocument(frontmatter, body, out var error);
         if (skill is null)
             return PackReadResult.Fail(error);
 
-        skill = skill with { CompanionFiles = FindCompanionFiles(sourcePath) };
+        skill = skill with { CompanionFiles = FindCompanionFiles(sourcePath), SkillFile = text };
         return PackReadResult.Ok(new CapabilityPack
         {
             Kind = SharedCapabilityKind.Skill,
@@ -215,7 +333,7 @@ public static class CapabilityPackReader
                         && ReadSkillDocument(skillFrontmatter, skillBody, out _) is { } skill
                         && !skills.Any(existing => existing.Slug.Equals(skill.Slug, StringComparison.OrdinalIgnoreCase)))
                     {
-                        skills.Add(skill);
+                        skills.Add(skill with { SkillFile = block.Content });
                     }
 
                     break;

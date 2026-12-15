@@ -17,50 +17,6 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class ChatViewModelProjectSkillComposerTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExactExternalSelection_IsNotReplacedByALumiRuntimeAlias(bool restrictLumiSkills)
-    {
-        using var session = HeadlessTestSession.Start();
-        var root = CreateProjectRoot();
-        try
-        {
-            await session.Dispatch(() =>
-            {
-                var skill = new Skill { Name = "Code Helper", Content = "Lumi instructions" };
-                var project = new Project { Name = "Project", WorkingDirectory = root };
-                var agent = new LumiAgent { Name = "Agent", HasExplicitToolSelection = restrictLumiSkills };
-                var chat = new Chat { ProjectId = project.Id, AgentId = agent.Id };
-                var store = new DataStore(new AppData
-                {
-                    Skills = [skill], Projects = [project], Agents = [agent], Chats = [chat],
-                });
-                using var catalog = new CapabilityCatalog(
-                    new LumiCapabilityProvider(store),
-                    new ScopedSkillProvider(root, "code-helper", "Native instructions"));
-                WarmCatalog(catalog, store);
-                using var viewModel = new ChatViewModel(store, TestCopilot.Shared, capabilityCatalog: catalog)
-                {
-                    CurrentChat = chat,
-                };
-
-                viewModel.AddSkillByName("code-helper");
-                Assert.Empty(chat.ActiveSkillIds);
-                Assert.Equal(["code-helper"], chat.ActiveExternalSkillNames);
-                Assert.Equal("Native instructions", viewModel.FindSkillReferenceByName("code-helper")!.Description);
-
-                viewModel.AddSkillByName("Code Helper");
-                Assert.Equal([skill.Id], chat.ActiveSkillIds);
-                Assert.Equal(["code-helper"], chat.ActiveExternalSkillNames);
-            }, CancellationToken.None);
-        }
-        finally
-        {
-            Cleanup(root);
-        }
-    }
-
     [Fact]
     public async Task ExternalProjectChange_LoadsAColdCapabilityQuery()
     {
@@ -235,10 +191,10 @@ public sealed class ChatViewModelProjectSkillComposerTests
 
                 if (availableSkill is not null)
                     viewModel.ActiveSkillChips.Add(availableSkill);
-                persistedNames = chat.ActiveExternalSkillNames.ToList();
+                persistedNames = chat.ActiveSkillNames.ToList();
 
                 viewModel.RemoveSkillByName(ProjectSkillName);
-                removed = chat.ActiveExternalSkillNames.Count == 0
+                removed = chat.ActiveSkillNames.Count == 0
                           && viewModel.ActiveSkillChips.All(chip =>
                               chip is not StrataComposerChip skill
                               || skill.Name != ProjectSkillName);
@@ -271,11 +227,8 @@ public sealed class ChatViewModelProjectSkillComposerTests
             await session.Dispatch(() =>
             {
                 var project = new Project { Name = "Sherlock", WorkingDirectory = tempRoot };
-                var store = new DataStore(new AppData
-                {
-                    Skills = [new Skill { Name = "Web Researcher", Description = "Searches the web." }],
-                    Projects = [project],
-                });
+                var store = new DataStore(new AppData { Projects = [project] }, Path.Combine(tempRoot, "lumi-skills"));
+                store.AddSkill("Web Researcher", description: "Searches the web.");
                 var viewModel = CreateViewModel(store, tempRoot);
                 viewModel.RefreshComposerCatalogs();
                 lumiChip = viewModel.AvailableSkillChips.SingleOrDefault(chip => chip.Name == "Web Researcher");
@@ -308,7 +261,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
                 {
                     Title = "Sherlock chat",
                     ProjectId = project.Id,
-                    ActiveExternalSkillNames = [ProjectSkillName]
+                    ActiveSkillNames = [ProjectSkillName]
                 };
                 var store = new DataStore(new AppData { Projects = [project], Chats = [chat] });
                 var viewModel = CreateViewModel(store, tempRoot);
@@ -318,7 +271,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
                     .OfType<StrataComposerChip>()
                     .Select(chip => chip.Name)
                     .ToList();
-                persistedNames = chat.ActiveExternalSkillNames.ToList();
+                persistedNames = chat.ActiveSkillNames.ToList();
                 viewModel.Dispose();
             }, CancellationToken.None);
 
@@ -434,7 +387,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
                 chat.ProjectId = otherProject.Id;
                 viewModel.OnCurrentChatProjectChangedExternally();
 
-                skillWasPruned = chat.ActiveExternalSkillNames.Count == 0
+                skillWasPruned = chat.ActiveSkillNames.Count == 0
                                  && viewModel.ActiveSkillChips.All(chip =>
                                      chip is not StrataComposerChip skill
                                      || skill.Name != ProjectSkillName);
@@ -471,7 +424,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
                 viewModel.InvalidateMcpSession();
                 viewModel.RemoveSkillByName(ProjectSkillName);
 
-                skillRemainedSelected = chat.ActiveExternalSkillNames.Count == 0
+                skillRemainedSelected = chat.ActiveSkillNames.Count == 0
                                         && viewModel.ActiveSkillChips.All(chip =>
                                             chip is not StrataComposerChip skill
                                             || skill.Name != ProjectSkillName);
@@ -533,23 +486,15 @@ public sealed class ChatViewModelProjectSkillComposerTests
         using var session = HeadlessTestSession.Start();
         var tempRoot = CreateProjectRoot();
         var chipNames = new List<string>();
-        var queuedLumiSkills = new List<Guid>();
+        var queuedLumiSkills = new List<string>();
         var queuedProjectSkills = new List<string>();
         var promptAdditions = string.Empty;
-        var lumiSkillId = Guid.Empty;
+        var lumiSkillName = string.Empty;
 
         try
         {
             await session.Dispatch(() =>
             {
-                var lumiSkill = new Skill
-                {
-                    Name = "Web Researcher",
-                    Description = "Searches the web.",
-                    Content = "LUMI_SKILL_BODY_MARKER"
-                };
-                lumiSkillId = lumiSkill.Id;
-
                 var project = new Project { Name = "Sherlock", WorkingDirectory = tempRoot };
                 var chat = new Chat
                 {
@@ -559,16 +504,14 @@ public sealed class ChatViewModelProjectSkillComposerTests
                     // rather than waiting for the next session build.
                     CopilotSessionId = "session-1"
                 };
-                var store = new DataStore(new AppData
-                {
-                    Skills = [lumiSkill],
-                    Projects = [project],
-                    Chats = [chat]
-                });
+                var store = new DataStore(
+                    new AppData { Projects = [project], Chats = [chat] },
+                    Path.Combine(tempRoot, "lumi-skills"));
+                lumiSkillName = store.AddSkill("Web Researcher", "LUMI_SKILL_BODY_MARKER", "Searches the web.").Name;
                 var viewModel = CreateViewModel(store, tempRoot, chat);
                 viewModel.RefreshComposerCatalogs();
 
-                var pendingLumi = GetPrivateField<List<Guid>>(viewModel, "_pendingSkillInjections");
+                var pendingLumi = GetPrivateField<List<string>>(viewModel, "_pendingSkillInjections");
                 var pendingProject = GetPrivateField<List<string>>(
                     viewModel,
                     "_pendingExternalSkillInjections");
@@ -593,7 +536,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
 
             // Both systems coexist in one selection without clobbering each other.
             Assert.Equal(["Web Researcher", ProjectSkillName], chipNames);
-            Assert.Equal([lumiSkillId], queuedLumiSkills);
+            Assert.Equal([lumiSkillName], queuedLumiSkills);
             Assert.Equal([ProjectSkillName], queuedProjectSkills);
 
             // Lumi-managed skills are inlined into the prompt; runtime skills never are — they are
@@ -613,14 +556,13 @@ public sealed class ChatViewModelProjectSkillComposerTests
         using var session = HeadlessTestSession.Start();
         var tempRoot = CreateProjectRoot();
         var remainingChips = new List<string>();
-        var remainingLumiSkills = new List<Guid>();
+        var remainingLumiSkills = new List<string>();
         var remainingProjectSkills = new List<string>();
 
         try
         {
             await session.Dispatch(() =>
             {
-                var lumiSkill = new Skill { Name = "Web Researcher", Content = "body" };
                 var project = new Project { Name = "Sherlock", WorkingDirectory = tempRoot };
                 var chat = new Chat
                 {
@@ -628,12 +570,10 @@ public sealed class ChatViewModelProjectSkillComposerTests
                     ProjectId = project.Id,
                     CopilotSessionId = "session-1"
                 };
-                var store = new DataStore(new AppData
-                {
-                    Skills = [lumiSkill],
-                    Projects = [project],
-                    Chats = [chat]
-                });
+                var store = new DataStore(
+                    new AppData { Projects = [project], Chats = [chat] },
+                    Path.Combine(tempRoot, "lumi-skills"));
+                store.AddSkill("Web Researcher", "body");
                 var viewModel = CreateViewModel(store, tempRoot, chat);
                 viewModel.RefreshComposerCatalogs();
 
@@ -648,7 +588,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
                     .OfType<StrataComposerChip>()
                     .Select(chip => chip.Name)
                     .ToList();
-                remainingLumiSkills = GetPrivateField<List<Guid>>(
+                remainingLumiSkills = GetPrivateField<List<string>>(
                     viewModel,
                     "_pendingSkillInjections").ToList();
                 remainingProjectSkills = GetPrivateField<List<string>>(
@@ -674,23 +614,15 @@ public sealed class ChatViewModelProjectSkillComposerTests
     {
         using var session = HeadlessTestSession.Start();
         var tempRoot = CreateProjectRoot();
-        var queuedAfterSelection = new List<Guid>();
-        var queuedAfterRemoval = new List<Guid>();
+        var queuedAfterSelection = new List<string>();
+        var queuedAfterRemoval = new List<string>();
         var promptAdditions = string.Empty;
-        var lumiSkillId = Guid.Empty;
+        var lumiSkillName = string.Empty;
 
         try
         {
             await session.Dispatch(() =>
             {
-                var lumiSkill = new Skill
-                {
-                    Name = "Web Researcher",
-                    Description = "Searches the web.",
-                    Content = "DESELECTED_SKILL_BODY_MARKER"
-                };
-                lumiSkillId = lumiSkill.Id;
-
                 var project = new Project { Name = "Sherlock", WorkingDirectory = tempRoot };
                 var chat = new Chat
                 {
@@ -700,16 +632,14 @@ public sealed class ChatViewModelProjectSkillComposerTests
                     // instead of waiting to be baked into the next system prompt.
                     CopilotSessionId = "session-1"
                 };
-                var store = new DataStore(new AppData
-                {
-                    Skills = [lumiSkill],
-                    Projects = [project],
-                    Chats = [chat]
-                });
+                var store = new DataStore(
+                    new AppData { Projects = [project], Chats = [chat] },
+                    Path.Combine(tempRoot, "lumi-skills"));
+                lumiSkillName = store.AddSkill("Web Researcher", "DESELECTED_SKILL_BODY_MARKER", "Searches the web.").Name;
                 var viewModel = CreateViewModel(store, tempRoot, chat);
                 viewModel.RefreshComposerCatalogs();
 
-                var pendingLumi = GetPrivateField<List<Guid>>(viewModel, "_pendingSkillInjections");
+                var pendingLumi = GetPrivateField<List<string>>(viewModel, "_pendingSkillInjections");
 
                 // Select from the "/" menu, then remove the chip before sending.
                 viewModel.ActiveSkillChips.Add(viewModel.AvailableSkillChips.Single(
@@ -726,7 +656,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
             }, CancellationToken.None);
 
             // Selection genuinely queued the injection, so the removal below is exercising it.
-            Assert.Equal([lumiSkillId], queuedAfterSelection);
+            Assert.Equal([lumiSkillName], queuedAfterSelection);
 
             // Deselecting retracts the queued delivery, so the next send does not inline the body
             // of a skill the user already removed from the composer.
@@ -770,10 +700,8 @@ public sealed class ChatViewModelProjectSkillComposerTests
                 queuedAfterRemoval = GetPrivateField<List<string>>(
                     viewModel,
                     "_pendingExternalSkillInjections").ToList();
-                activeAfterRemoval = GetPrivateField<List<string>>(
-                    viewModel,
-                    "_activeExternalSkillNames").ToList();
-                persistedAfterRemoval = chat.ActiveExternalSkillNames.ToList();
+                activeAfterRemoval = viewModel.ActiveSkillNames.ToList();
+                persistedAfterRemoval = chat.ActiveSkillNames.ToList();
                 viewModel.Dispose();
             }, CancellationToken.None);
 
@@ -827,9 +755,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
 
                 InvokePrivate(viewModel, "ReplaceActiveSkillsFromMessage", message, false);
 
-                activeExternalNames = GetPrivateField<List<string>>(
-                    viewModel,
-                    "_activeExternalSkillNames").ToList();
+                activeExternalNames = viewModel.ActiveSkillNames.ToList();
                 activeChipNames = viewModel.ActiveSkillChips
                     .OfType<StrataComposerChip>()
                     .Select(chip => chip.Name)
@@ -1074,7 +1000,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
                 {
                     Title = "Sherlock chat",
                     ProjectId = project.Id,
-                    ActiveExternalSkillNames = [ProjectSkillName]
+                    ActiveSkillNames = [ProjectSkillName]
                 };
                 var store = new DataStore(new AppData { Projects = [project], Chats = [chat] });
                 // A provider that never reports keeps the snapshot unresolved for the whole test.
@@ -1087,7 +1013,7 @@ public sealed class ChatViewModelProjectSkillComposerTests
                     .OfType<StrataComposerChip>()
                     .Select(chip => chip.Name)
                     .ToList();
-                persisted = chat.ActiveExternalSkillNames.ToList();
+                persisted = chat.ActiveSkillNames.ToList();
                 viewModel.Dispose();
             }, CancellationToken.None);
 

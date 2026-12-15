@@ -21,25 +21,27 @@ public sealed class CapabilityChatShareTests
             data ?? new AppData { Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false, OfferCopiedCapabilities = true } },
             Path.Combine(Path.GetTempPath(), "LumiChatShareTests", Guid.NewGuid().ToString("N")));
 
-    private static Skill ToneGuide() => new()
-    {
-        Name = "Tone Guide",
-        Description = "Friendly, direct replies · שלום 👋",
-        Content = "# Tone\n\nBe warm and direct.\n\n- Lead with the answer\n- Use plain words\n",
-        IconGlyph = "🎨"
-    };
+    private static Skill AddSkill(DataStore store, string name, string content, string description = "", string? icon = null)
+        => store.SkillLibrary.Create(new SkillDraft(name, description, content, icon));
+
+    /// <summary>A skill in a library of its own.</summary>
+    private static Skill NewSkill(string name, string content, string description = "", string? icon = null)
+        => AddSkill(NewStore(), name, content, description, icon);
+
+    private const string ToneDescription = "Friendly, direct replies · שלום 👋";
+    private const string ToneContent = "# Tone\n\nBe warm and direct.\n\n- Lead with the answer\n- Use plain words\n";
+
+    private static Skill ToneGuide(string name = "Tone Guide") => NewSkill(name, ToneContent, ToneDescription, "🎨");
 
     /// <summary>
     /// What a teammate sent. Unique per test: copies made by this process are remembered (so a sharer
     /// is never offered their own share) and other tests here copy skills too.
     /// </summary>
-    private static Skill TeammateSkill() => new()
-    {
-        Name = "Standup Notes",
-        Description = "Turns bullet points into a standup update.",
-        Content = "Summarise yesterday, today and blockers. " + Guid.NewGuid().ToString("N"),
-        IconGlyph = "📝"
-    };
+    private static Skill TeammateSkill() => NewSkill(
+        "Standup Notes",
+        "Summarise yesterday, today and blockers. " + Guid.NewGuid().ToString("N"),
+        "Turns bullet points into a standup update.",
+        "📝");
 
     /// <summary>A long, realistic skill: prose, lists and code, the way people actually write them.</summary>
     private static string LongInstructions()
@@ -64,7 +66,7 @@ public sealed class CapabilityChatShareTests
     private static (DataStore Store, LumiAgent Agent) StoreWithResearchLumi()
     {
         var store = NewStore();
-        var skill = new Skill { Name = "Citations", Description = "Cite sources.", Content = "Always cite.", IconGlyph = "🔖" };
+        var skill = AddSkill(store, "Citations", "Always cite.", "Cite sources.", "🔖");
         var server = new McpServer
         {
             Name = "Brave Search",
@@ -78,10 +80,9 @@ public sealed class CapabilityChatShareTests
             Description = "Digs deep and cites everything.",
             SystemPrompt = "Research carefully.",
             IconGlyph = "🔎",
-            SkillIds = [skill.Id],
+            SkillNames = [skill.Name],
             McpServerIds = [server.Id]
         };
-        store.Data.Skills.Add(skill);
         store.Data.McpServers.Add(server);
         store.Data.Agents.Add(agent);
         return (store, agent);
@@ -107,7 +108,7 @@ public sealed class CapabilityChatShareTests
     [Fact]
     public void Code_IsOneChatSafeLineAndMuchSmallerThanTheText()
     {
-        var text = CapabilityPackWriter.ForSkill(new Skill { Name = "Writing Guide", Content = LongInstructions() }).Text;
+        var text = CapabilityPackWriter.ForSkill(NewSkill("Writing Guide", LongInstructions())).Text;
 
         var code = ShareCode.Encode(text);
 
@@ -156,7 +157,7 @@ public sealed class CapabilityChatShareTests
     {
         var body = ShareCode.Encode("---\nname: x\n---\n\nBody\n")[ShareCode.Prefix.Length..];
 
-        Assert.Equal(ShareCodeStatus.NewerVersion, ShareCode.Decode("lumi2." + body).Status);
+        Assert.Equal(ShareCodeStatus.NewerVersion, ShareCode.Decode("lumi3." + body).Status);
         Assert.False(ShareCode.Contains("We moved to lumi1.2 last week, and lumi2.0 is next."));
         Assert.Equal(ShareCodeStatus.NotFound, ShareCode.Decode("We moved to lumi1.2 last week.").Status);
         Assert.False(ShareCode.Contains("illumi1.aaaaaaaaaaaaaaaaaaaaaaaa"));
@@ -181,7 +182,7 @@ public sealed class CapabilityChatShareTests
             .Select(_ => new string(Enumerable.Range(0, random.Next(3, 10)).Select(_ => (char)random.Next('a', 'z' + 1)).ToArray()))
             .ToArray();
         var content = string.Join(' ', Enumerable.Range(0, 40_000).Select(_ => words[random.Next(words.Length)]));
-        var text = CapabilityPackWriter.ForSkill(new Skill { Name = "Word Soup", Content = content }).Text;
+        var text = CapabilityPackWriter.ForSkill(NewSkill("Word Soup", content)).Text;
         var code = ShareCode.Encode(text);
         var lines = Chunk(code, 76).ToList();
 
@@ -226,8 +227,8 @@ public sealed class CapabilityChatShareTests
         var skill = Assert.Single(result.Pack!.Skills);
         Assert.Equal(CapabilityPackFormat.SkillMarkdown, result.Pack.Format);
         Assert.Equal("Tone Guide", skill.Name);
-        Assert.Equal(ToneGuide().Description, skill.Description);
-        Assert.Equal(ToneGuide().Content.TrimEnd(), skill.Content.TrimEnd());
+        Assert.Equal(ToneDescription, skill.Description);
+        Assert.Equal(ToneContent.TrimEnd(), skill.Content.TrimEnd());
         Assert.Equal("🎨", skill.IconGlyph);
     }
 
@@ -235,7 +236,7 @@ public sealed class CapabilityChatShareTests
     public void Reader_ALumiSnippetCarriesTheWholeBundleWithoutSecrets()
     {
         var (store, agent) = StoreWithResearchLumi();
-        var share = CapabilityPackWriter.ForLumi(agent, store.Data);
+        var share = CapabilityPackWriter.ForLumi(agent, store);
         var snippet = SnippetFor(share);
 
         var fromCode = CapabilityPackReader.Read(snippet);
@@ -266,7 +267,7 @@ public sealed class CapabilityChatShareTests
     public void Reader_CompactPackDropsOnlyTheProse()
     {
         var (store, agent) = StoreWithResearchLumi();
-        var share = CapabilityPackWriter.ForLumi(agent, store.Data);
+        var share = CapabilityPackWriter.ForLumi(agent, store);
 
         var compact = CapabilityPackWriter.WriteCompact(share);
 
@@ -296,8 +297,7 @@ public sealed class CapabilityChatShareTests
     [Fact]
     public void Snippet_SaysWhatItIsInTextAndHtmlWithTheCodeInACodeBlock()
     {
-        var skill = ToneGuide();
-        skill.Name = "<b>Tone</b> & \"Co\"";
+        var skill = ToneGuide("<b>Tone</b> & \"Co\"");
         var share = CapabilityPackWriter.ForSkill(skill);
         var code = ShareCode.Encode(CapabilityPackWriter.WriteCompact(share));
 
@@ -341,7 +341,7 @@ public sealed class CapabilityChatShareTests
         {
             SharedCapabilityKind.Skill => CapabilityPackWriter.ForSkill(ToneGuide()),
             SharedCapabilityKind.Lumi => CapabilityPackWriter.ForLumi(
-                new LumiAgent { Name = "Friendly agent", SystemPrompt = "Be warm and direct." }, new AppData()),
+                new LumiAgent { Name = "Friendly agent", SystemPrompt = "Be warm and direct." }, NewStore()),
             SharedCapabilityKind.McpServer => CapabilityPackWriter.ForMcpServer(
                 new McpServer { Name = "Example tools", Command = "example-tools" }),
             _ => CapabilityPackWriter.ForPrompt(
@@ -406,7 +406,7 @@ public sealed class CapabilityChatShareTests
 
         var random = new Random(7);
         var noise = string.Concat(Enumerable.Range(0, 30_000).Select(_ => (char)random.Next('!', '~')));
-        sheet.OpenFor(new Skill { Name = "Noise", Content = noise });
+        sheet.OpenFor(NewSkill("Noise", noise));
         Assert.True(sheet.IsChatCodeLong);
         Assert.Contains(sheet.ChatCodeSize, sheet.ChatCodeNote);
     }
@@ -415,8 +415,7 @@ public sealed class CapabilityChatShareTests
     public void MainViewModel_CopyForChatConfirmsWithANotice()
     {
         var store = NewStore();
-        var skill = ToneGuide();
-        store.Data.Skills.Add(skill);
+        var skill = AddSkill(store, "Tone Guide", ToneContent, ToneDescription, "🎨");
         var vm = new MainViewModel(store, TestCopilot.Shared, new UpdateService());
 
         vm.SkillsVM.CopySkillForChatCommand.Execute(skill);
@@ -447,7 +446,7 @@ public sealed class CapabilityChatShareTests
     {
         var recipient = NewStore();
         var (senderStore, agent) = StoreWithResearchLumi();
-        var snippet = SnippetFor(CapabilityPackWriter.ForLumi(agent, senderStore.Data));
+        var snippet = SnippetFor(CapabilityPackWriter.ForLumi(agent, senderStore));
         var clipboard = new FakeClipboard { Text = snippet };
         var notice = new CapabilityNoticeViewModel(recipient, clipboard.ReadAsync, static () => true);
         string? previewed = null;
@@ -484,7 +483,7 @@ public sealed class CapabilityChatShareTests
     {
         var store = NewStore();
         var skill = TeammateSkill();
-        var ownSnippet = SnippetFor(CapabilityPackWriter.ForSkill(new Skill { Name = "Mine", Content = "Mine." }));
+        var ownSnippet = SnippetFor(CapabilityPackWriter.ForSkill(NewSkill("Mine", "Mine.")));
         CapabilityNoticeViewModel.RememberOwnCopy(ownSnippet);
         var clipboard = new FakeClipboard { Text = ownSnippet };
         var notice = new CapabilityNoticeViewModel(store, clipboard.ReadAsync, static () => true);
@@ -504,13 +503,13 @@ public sealed class CapabilityChatShareTests
         await notice.CheckClipboardAsync();
         Assert.False(notice.IsShown);
 
-        store.Data.Skills.Add(new Skill { Name = "Weekly Report", Content = "Report." });
-        clipboard.Text = SnippetFor(CapabilityPackWriter.ForSkill(new Skill { Name = "Weekly Report", Content = "Report." }));
+        AddSkill(store, "Weekly Report", "Report.");
+        clipboard.Text = SnippetFor(CapabilityPackWriter.ForSkill(NewSkill("Weekly Report", "Report.")));
         await notice.CheckClipboardAsync();
         Assert.False(notice.IsShown);
 
         // A plain SKILL.md could be on the clipboard for any reason; only Lumi's own formats are offered.
-        clipboard.Text = CapabilityPackWriter.ForSkill(new Skill { Name = "Plain", Content = "Plain." }).Text;
+        clipboard.Text = CapabilityPackWriter.ForSkill(NewSkill("Plain", "Plain.")).Text;
         await notice.CheckClipboardAsync();
         Assert.False(notice.IsShown);
     }
@@ -519,7 +518,7 @@ public sealed class CapabilityChatShareTests
     public async Task Notice_DoesNotOfferALumiYouAlreadyHave()
     {
         var (store, agent) = StoreWithResearchLumi();
-        var snippet = SnippetFor(CapabilityPackWriter.ForLumi(agent, store.Data));
+        var snippet = SnippetFor(CapabilityPackWriter.ForLumi(agent, store));
         // Copied back out of a chat: not byte-for-byte what this Lumi put on the clipboard.
         var clipboard = new FakeClipboard { Text = "Adir wrote:\n" + snippet.Replace("\n", "\r\n") };
         var notice = new CapabilityNoticeViewModel(store, clipboard.ReadAsync, static () => true);
@@ -625,7 +624,7 @@ public sealed class CapabilityChatShareTests
         vm.ImportVM.OpenWithText(SnippetFor(CapabilityPackWriter.ForSkill(TeammateSkill())), "Clipboard");
         vm.ImportVM.ConfirmCommand.Execute(null);
 
-        Assert.Contains(store.Data.Skills, skill => skill.Name == "Standup Notes");
+        Assert.Contains(store.SkillLibrary.List(), skill => skill.DisplayName == "Standup Notes");
         Assert.False(vm.NoticeVM.IsShown);
     }
 

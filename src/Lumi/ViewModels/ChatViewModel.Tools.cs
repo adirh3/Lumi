@@ -40,9 +40,10 @@ public partial class ChatViewModel
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var activeLumiAgent = _dataStore.Data.Agents.FirstOrDefault(agent =>
             string.Equals(agent.Name, activeAgentName, StringComparison.OrdinalIgnoreCase));
-        var skillNames = LumiSkillProvider.IsAllowedForAgent(activeLumiAgent)
-            ? LumiSkillProvider.GetRuntimeNames(_dataStore.Data.Skills, capabilities)
-            : new Dictionary<Guid, string>();
+        // Library skills reach the runtime through the session's skill directories, which only
+        // include the library when the active agent may use the skill tool.
+        var libraryAllowed = IsLibrarySkillToolAllowed(activeLumiAgent);
+        var librarySkills = _dataStore.SkillLibrary.List();
         foreach (var agent in _dataStore.Data.Agents)
         {
             // CustomAgentConfig.Tools is an SDK-wide allowlist when the agent is active, so setting
@@ -54,10 +55,11 @@ public partial class ChatViewModel
                 DisplayName = agent.Name,
                 Description = agent.Description,
                 Prompt = agent.SystemPrompt,
-                Skills = !string.Equals(agent.Name, activeAgentName, StringComparison.OrdinalIgnoreCase)
-                    && agent.SkillIds.Count > 0
-                    ? agent.SkillIds.Where(skillNames.ContainsKey).Select(id => skillNames[id]).ToList()
-                    : null,
+                Skills = BuildAgentSkillNames(
+                    agent,
+                    isActivePersona: string.Equals(agent.Name, activeAgentName, StringComparison.OrdinalIgnoreCase),
+                    libraryAllowed,
+                    librarySkills),
             });
             seenNames.Add(agent.Name);
         }
@@ -115,6 +117,33 @@ public partial class ChatViewModel
         return agents;
     }
 
+    /// <summary>
+    /// The skill names the runtime preloads for a Lumi agent. The active persona's library skills
+    /// are already in the system prompt, so only its other skills are listed; a library skill is
+    /// listed for a sub-agent only when the library is one of the session's skill directories.
+    /// </summary>
+    private static List<string>? BuildAgentSkillNames(
+        LumiAgent agent,
+        bool isActivePersona,
+        bool libraryAllowed,
+        IReadOnlyList<Skill> librarySkills)
+    {
+        var names = new List<string>();
+        foreach (var name in agent.SkillNames
+                     .Where(static name => !string.IsNullOrWhiteSpace(name))
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var isLibrarySkill = librarySkills.Any(skill =>
+                skill.State == SkillState.Ok && string.Equals(skill.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (isLibrarySkill && (isActivePersona || !libraryAllowed))
+                continue;
+
+            names.Add(name);
+        }
+
+        return names.Count > 0 ? names : null;
+    }
+
     private LumiFeatureManager? _lumiFeatureManager;
     private readonly HashSet<Guid> _pendingSessionInvalidations = [];
     private readonly HashSet<Guid> _pendingSessionReconfigurations = [];
@@ -146,14 +175,14 @@ public partial class ChatViewModel
         return CancellationToken.None;
     }
 
-    private List<AIFunction> BuildCustomTools(Guid chatId, LumiAgent? activeAgent, LumiSkillProvider? skillProvider = null)
+    private List<AIFunction> BuildCustomTools(Guid chatId, LumiAgent? activeAgent)
     {
         var tools = new List<AIFunction>();
         tools.AddRange(BuildMemoryTools());
         tools.Add(BuildAnnounceFileTool(chatId));
         tools.Add(BuildAskQuestionTool(chatId));
         tools.Add(BuildAskInputTool(chatId));
-        tools.AddRange(BuildLumiManagementTools(chatId, skillProvider));
+        tools.AddRange(BuildLumiManagementTools(chatId));
         tools.AddRange(BuildWebTools());
         if (NativeBrowserLogic.IsEmbeddedBrowserAvailable)
             tools.AddRange(BuildBrowserTools(chatId));
@@ -964,24 +993,6 @@ public partial class ChatViewModel
         return normalizedPath;
     }
 
-    private LumiSkillProvider? BuildLumiSkillProvider(LumiAgent? activeAgent, CapabilitySnapshot capabilities)
-    {
-        if (!LumiSkillProvider.IsAllowedForAgent(activeAgent))
-            return null;
-
-        return new LumiSkillProvider(async cancellationToken =>
-            await Dispatcher.UIThread.InvokeAsync<IReadOnlyList<Skill>>(
-                () => _dataStore.Data.Skills.Select(skill => new Skill
-                {
-                    Id = skill.Id,
-                    Name = skill.Name,
-                    Description = skill.Description,
-                    Content = skill.Content,
-                }).ToArray(),
-                DispatcherPriority.Normal,
-                cancellationToken), capabilities);
-    }
-
     private AIFunction BuildAskQuestionTool(Guid chatId)
     {
         return AIFunctionFactory.Create(
@@ -1113,7 +1124,7 @@ public partial class ChatViewModel
         }
     }
 
-    private List<AIFunction> BuildLumiManagementTools(Guid chatId, LumiSkillProvider? skillProvider)
+    private List<AIFunction> BuildLumiManagementTools(Guid chatId)
     {
         var tools = new List<AIFunction>
         {
@@ -1166,11 +1177,11 @@ public partial class ChatViewModel
 
             AIFunctionFactory.Create(
                 async (
-                    [Description("Action: list, create, update, delete, import")] string action,
-                    [Description("Skill ID or exact name for update/delete/import. Omit for create/list.")] string? identifier = null,
-                    [Description("Skill name for create, or the new name for update.")] string? name = null,
+                    [Description("Action: list, create, update, delete, import (import is a no-op kept for compatibility: skills are read from their folders)")] string action,
+                    [Description("Skill name (or exact display name) for update/delete. Omit for create/list.")] string? identifier = null,
+                    [Description("Display name for create, or the new display name for update. The skill's name (its folder) never changes.")] string? name = null,
                     [Description("Short skill description shown in the Available Skills list.")] string? description = null,
-                    [Description("Full markdown content. Required for create. For editing an EXISTING skill, PREFER updateMode='patch' with editOldString/editNewString instead of resending the whole body — safer for large skills.")] string? content = null,
+                    [Description("Full markdown instructions (the SKILL.md body). Required for create. For editing an EXISTING skill, PREFER updateMode='patch' with editOldString/editNewString instead of resending the whole body — safer for large skills.")] string? content = null,
                     [Description("Optional icon glyph, e.g. ⚡ or 📄.")] string? iconGlyph = null,
                     [Description("Optional text query for list filtering.")] string? query = null,
                     [Description("Edit mode for update: 'replace' (default, full body), 'patch' (surgical single-occurrence swap via editOldString/editNewString), 'append', 'prepend', or 'replaceSection'. PREFER 'patch' for edits to existing skills.")] string? updateMode = null,
@@ -1178,10 +1189,10 @@ public partial class ChatViewModel
                     [Description("For updateMode='patch'/'append'/'prepend'/'replaceSection': the replacement/added text.")] string? editNewString = null) =>
                 {
                     var result = FeatureManager.ManageSkills(action, identifier, name, description, content, iconGlyph, query, updateMode, editOldString, editNewString);
-                    return await ApplyFeatureChangeAsync(result, chatId, skillProvider);
+                    return await ApplyFeatureChangeAsync(result, chatId);
                 },
                 "manage_skills",
-                "List, create, update, delete, or import Lumi skills. Use this only when the user explicitly asks to manage Lumi's internal skills. For edits to an EXISTING skill, PREFER updateMode='patch' with editOldString/editNewString (or 'append'/'prepend'/'replaceSection') instead of resending the full content — it is safer and avoids truncation on large skills. Use full content only for create or an intentional full rewrite.",
+                "List, create, update, or delete Lumi skills. Use this only when the user explicitly asks to manage Lumi's internal skills. Each skill is a folder holding SKILL.md; results include the folder path, so you can add scripts or reference files to it with your file tools. For edits to an EXISTING skill, PREFER updateMode='patch' with editOldString/editNewString (or 'append'/'prepend'/'replaceSection') instead of resending the full content — it is safer and avoids truncation on large skills. Use full content only for create or an intentional full rewrite.",
                 Lumi.Models.AppDataJsonContext.Default.Options),
 
             AIFunctionFactory.Create(
@@ -1192,7 +1203,7 @@ public partial class ChatViewModel
                     [Description("Short Lumi description.")] string? description = null,
                     [Description("System prompt for the Lumi agent.")] string? systemPrompt = null,
                     [Description("Optional icon glyph, e.g. ✦ or 📋.")] string? iconGlyph = null,
-                    [Description("Skill names or IDs to link to the Lumi. Pass an empty array to clear linked skills on update.")] string[]? skillIdentifiers = null,
+                    [Description("Skill names to link to the Lumi: Lumi library skills (name or exact display name) or Copilot/project skills by name. Pass an empty array to clear linked skills on update.")] string[]? skillIdentifiers = null,
                     [Description("Lumi tool names to inject for this agent. Copilot built-in tools always remain available. Pass an empty array to allow all Lumi tools.")] string[]? toolNames = null,
                     [Description("MCP server names or IDs to link to the Lumi. Pass an empty array to clear linked MCP servers on update.")] string[]? mcpServerIdentifiers = null,
                     [Description("Optional text query for list filtering.")] string? query = null) =>
@@ -1808,7 +1819,7 @@ public partial class ChatViewModel
                 [Description("For send: start a new turn with this message. For steer: guide an active reply with this message. For create: optional initial message.")] string? message = null,
                 [Description("Project id or exact name: filter list, place a new chat with create, or move an existing chat with edit.")] string? project = null,
                 [Description("For 'create': Lumi agent id or exact name to run the chat as. Optional.")] string? agent = null,
-                [Description("For 'create': skill names or ids to attach to the chat. Optional.")] string[]? skills = null,
+                [Description("For 'create': names (or exact display names) of Lumi skills to attach to the chat. Optional.")] string[]? skills = null,
                 [Description("For 'create'/'send': model id override. For 'create' it sets the new chat's model (defaults to the user's preferred model). For 'send' it switches the target chat to this model from this message onward (defaults to the chat's current model).")] string? model = null,
                 [Description("For 'create'/'send': reasoning-effort override such as 'low', 'medium', or 'high' (model-specific values like 'xhigh'/'max' also work). For 'create' it sets the new chat's effort; for 'send' it applies from this message onward. Optional — defaults to the chat's current effort, which for a new chat is the user's default.")] string? reasoningEffort = null,
                 [Description("For 'create': when true, run the new chat in an isolated git worktree so its file changes stay separate. Only applies when the target project is a coding project (a git repository) — ignored otherwise. Optional, default false (works directly in the project folder).")] bool worktree = false,
@@ -1893,14 +1904,10 @@ public partial class ChatViewModel
 
     private async Task<string> ApplyFeatureChangeAsync(
         FeatureChangeResult result,
-        Guid sourceChatId,
-        LumiSkillProvider? skillProvider = null)
+        Guid sourceChatId)
     {
         if (!result.DataChanged)
-            return AppendNativeSkillInvocations(result, skillProvider);
-
-        if (result.SyncSkillFiles)
-            _dataStore.SyncSkillFiles();
+            return result.Message;
 
         await SaveIndexAsync();
 
@@ -1926,22 +1933,7 @@ public partial class ChatViewModel
             }
         }
 
-        return AppendNativeSkillInvocations(result, skillProvider);
-    }
-
-    internal static string AppendNativeSkillInvocations(FeatureChangeResult result, LumiSkillProvider? skillProvider)
-    {
-        if (skillProvider is null || result.SkillIds is not { Count: > 0 } skillIds)
-            return result.Message;
-
-        var calls = skillIds
-            .Select(id => (Id: id, Name: skillProvider.GetInvocationName(id)))
-            .Where(skill => skill.Name is not null)
-            .Select(skill => $"- {skill.Id}: `skill({{\"skill\":\"{skill.Name}\"}})`")
-            .ToArray();
-        return calls.Length == 0
-            ? result.Message
-            : $"{result.Message}\n\nNative skill calls for this chat (use these invocation names):\n{string.Join("\n", calls)}";
+        return result.Message;
     }
 
     private void ApplyFeatureChangeUiState(FeatureChangeResult result, Guid sourceChatId)
@@ -1952,6 +1944,61 @@ public partial class ChatViewModel
             _staleBackgroundJobPromptChats.Add(sourceChatId);
         FeatureCatalogChanged?.Invoke(this, result);
         FeatureManagementStateChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// A skill in the library was created, edited, renamed or deleted, from Lumi or on disk.
+    /// Chips re-resolve, sessions that preload a library skill pick up its new text on their next
+    /// send, and every live session re-reads its skill directories so the <c>skill</c> tool lists
+    /// the current library.
+    /// </summary>
+    private void OnSkillLibraryChanged()
+        => Dispatcher.UIThread.Post(() =>
+        {
+            if (_isDisposed)
+                return;
+
+            if (RefreshActiveSkillChipsFromState())
+                _ = SaveIndexAsync();
+            RefreshComposerCatalogs(syncProjectContextMcpSelections: false);
+
+            foreach (var chatId in _sessionCache.Keys.ToArray())
+            {
+                if (_runtimeStates.TryGetValue(chatId, out var runtime)
+                    && runtime.Chat is { } chat
+                    && MayPreloadLibrarySkill(chat))
+                {
+                    InvalidateSessionConfiguration(chat);
+                }
+            }
+
+            _ = ReloadSessionSkillsAsync(_sessionCache.Values.Distinct().ToArray());
+        });
+
+    /// <summary>
+    /// True when the chat may carry library skill text in its prompt. A deleted or renamed skill
+    /// no longer resolves yet still sits in the old prompt, so any selected name counts.
+    /// </summary>
+    private bool MayPreloadLibrarySkill(Chat chat)
+        => chat.ActiveSkillNames.Count > 0
+           || chat.AgentId is { } agentId
+              && _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == agentId) is { SkillNames.Count: > 0 };
+
+    private static async Task ReloadSessionSkillsAsync(IReadOnlyList<CopilotSession> sessions)
+    {
+        foreach (var session in sessions)
+        {
+            try
+            {
+                var diagnostics = await session.Rpc.Skills.ReloadAsync();
+                if (diagnostics.Errors is { Count: > 0 } errors)
+                    System.Diagnostics.Debug.WriteLine($"[Skills] Reload reported errors for {session.SessionId}: {string.Join("; ", errors)}");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Skills] Reload failed for {session.SessionId}: {ex.Message}");
+            }
+        }
     }
 
     internal void RefreshFeatureCatalogState(FeatureChangeResult result)
@@ -1996,62 +2043,37 @@ public partial class ChatViewModel
 
     private bool RefreshActiveSkillChipsFromState()
     {
-        var skillsById = _dataStore.Data.Skills.ToDictionary(skill => skill.Id);
         var capabilities = GetCapabilities();
-        var filteredIds = new List<Guid>();
-        var filteredExternalNames = new List<string>();
+        var librarySkills = _dataStore.SkillLibrary.List();
+        var names = new List<string>();
         var chips = new List<StrataTheme.Controls.StrataComposerChip>();
 
-        foreach (var skillId in ActiveSkillIds.ToList())
-        {
-            if (!skillsById.TryGetValue(skillId, out var skill))
-                continue;
-
-            filteredIds.Add(skillId);
-            chips.Add(new StrataTheme.Controls.StrataComposerChip(skill.Name, skill.IconGlyph));
-        }
-
-        foreach (var name in _activeExternalSkillNames
+        foreach (var name in ActiveSkillNames
                      .Where(static name => !string.IsNullOrWhiteSpace(name))
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
+                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                     .ToList())
         {
-            var externalSkill = capabilities.FindSkill(name);
-            if (externalSkill is null)
-            {
-                // Only an unresolvable name in a *resolved* snapshot is genuinely dangling. While
-                // Copilot discovery is still in flight every discovered skill looks missing, and
-                // dropping them here would erase the chat's saved selection from disk.
-                if (capabilities.IsComplete)
-                    continue;
-
-                filteredExternalNames.Add(name);
-                chips.Add(new StrataTheme.Controls.StrataComposerChip(name, ExternalSkillGlyph));
+            if (BuildActiveSkillChip(name, librarySkills, capabilities) is not { } built)
                 continue;
-            }
+            var (canonicalName, chip) = built;
+            if (ContainsSkillName(names, canonicalName))
+                continue;
 
-            filteredExternalNames.Add(externalSkill.Name);
-            chips.Add(new StrataTheme.Controls.StrataComposerChip(externalSkill.Name, ExternalSkillGlyph));
+            names.Add(canonicalName);
+            chips.Add(chip);
         }
 
-        ActiveSkillIds.Clear();
-        _activeExternalSkillNames.Clear();
+        ActiveSkillNames.Clear();
+        ActiveSkillNames.AddRange(names);
         ActiveSkillChips.Clear();
-        foreach (var skillId in filteredIds)
-            ActiveSkillIds.Add(skillId);
-        foreach (var name in filteredExternalNames)
-            _activeExternalSkillNames.Add(name);
         foreach (var chip in chips)
             ActiveSkillChips.Add(chip);
 
         var changed = false;
         if (CurrentChat is not null
-            && (!CurrentChat.ActiveSkillIds.SequenceEqual(filteredIds)
-                || !CurrentChat.ActiveExternalSkillNames.SequenceEqual(
-                    filteredExternalNames,
-                    StringComparer.OrdinalIgnoreCase)))
+            && !CurrentChat.ActiveSkillNames.SequenceEqual(names, StringComparer.OrdinalIgnoreCase))
         {
-            CurrentChat.ActiveSkillIds = new List<Guid>(filteredIds);
-            CurrentChat.ActiveExternalSkillNames = new List<string>(filteredExternalNames);
+            CurrentChat.ActiveSkillNames = new List<string>(names);
             _dataStore.MarkChatChanged(CurrentChat);
             changed = true;
         }
@@ -2060,13 +2082,37 @@ public partial class ChatViewModel
         return changed;
     }
 
+    /// <summary>
+    /// The composer chip for one selected skill name, plus the name to keep for it. A library skill
+    /// shows its display name and icon; anything else is a Copilot skill activated per turn. A name
+    /// that resolves nowhere is dropped once the catalog is resolved (the skill was deleted, or it
+    /// belongs to another project's folders). While Copilot discovery is still in flight every
+    /// external skill looks missing, so the name is kept then rather than erased from the chat.
+    /// </summary>
+    private static (string Name, StrataTheme.Controls.StrataComposerChip Chip)? BuildActiveSkillChip(
+        string name,
+        IReadOnlyList<Skill> librarySkills,
+        CapabilitySnapshot capabilities)
+    {
+        if (FindLibrarySkill(librarySkills, name) is { } librarySkill)
+            return (librarySkill.Name, new StrataTheme.Controls.StrataComposerChip(librarySkill.DisplayName, librarySkill.IconGlyph));
+
+        if (FindUnusableLibrarySkill(librarySkills, name) is { } unusableSkill)
+            return (unusableSkill.Name, new StrataTheme.Controls.StrataComposerChip(unusableSkill.DisplayName, "⚠"));
+
+        if (capabilities.FindSkill(name) is { Origin.IsLumi: false } externalSkill)
+            return (externalSkill.Name, new StrataTheme.Controls.StrataComposerChip(externalSkill.Name, ExternalSkillGlyph));
+
+        return capabilities.IsComplete
+            ? null
+            : (name, new StrataTheme.Controls.StrataComposerChip(name, ExternalSkillGlyph));
+    }
+
     private void PrunePendingSkillInjections()
     {
-        var validSkillIds = ActiveSkillIds.ToHashSet();
-        _pendingSkillInjections.RemoveAll(skillId => !validSkillIds.Contains(skillId));
-
-        var validExternalNames = _activeExternalSkillNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _pendingExternalSkillInjections.RemoveAll(name => !validExternalNames.Contains(name));
+        var validNames = ActiveSkillNames.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _pendingSkillInjections.RemoveAll(name => !validNames.Contains(name));
+        _pendingExternalSkillInjections.RemoveAll(name => !validNames.Contains(name));
     }
 
     private bool RefreshActiveMcpSelections(FeatureChangeResult result)

@@ -22,7 +22,11 @@ public enum ShareCodeStatus
     NewerVersion
 }
 
-public readonly record struct ShareCodeResult(ShareCodeStatus Status, string? Text = null);
+/// <summary>
+/// A decoded code holds either <see cref="Text"/> (a <c>lumi1.</c> code: a SKILL.md or compact pack) or
+/// <see cref="Files"/> (a <c>lumi2.</c> code: a skill folder, or a pack plus the folders of its skills).
+/// </summary>
+public readonly record struct ShareCodeResult(ShareCodeStatus Status, string? Text = null, IReadOnlyList<SkillBundleFile>? Files = null);
 
 /// <summary>
 /// The chat-proof form of a capability: <c>lumi1.</c> followed by base64url of a 4-byte SHA-256
@@ -31,11 +35,20 @@ public readonly record struct ShareCodeResult(ShareCodeStatus Status, string? Te
 /// text, and cannot be half-imported: a code that was cut short or changed fails its check and is
 /// reported as damaged. Decoding tolerates what chats do to long lines — wrapping, surrounding
 /// words, code fences, and invisible characters inserted to allow line breaks.
+///
+/// <para>A skill that carries files besides its SKILL.md travels as <c>lumi2.</c>: the same check
+/// and Brotli stream, but over a <see cref="SkillArchive.EncodeBundle">file bundle</see> instead of
+/// text. A Lumi that only knows <c>lumi1.</c> reports such a code as from a newer version, and
+/// skills without files keep using <c>lumi1.</c>, so they still import everywhere.</para>
 /// </summary>
 public static partial class ShareCode
 {
     public const int FormatVersion = 1;
     public const string Prefix = "lumi1.";
+
+    /// <summary>The version of codes that carry a bundle of files.</summary>
+    public const int BundleFormatVersion = 2;
+    public const string BundlePrefix = "lumi2.";
 
     /// <summary>Beyond this many characters some chat apps (Teams among them) may refuse the message.</summary>
     public const int LongCodeThreshold = 12_000;
@@ -53,14 +66,30 @@ public static partial class ShareCode
     /// <summary>A decoded pack is plain text a person wrote; inflating stops (and the code is refused) at this size.</summary>
     private const int MaxDecodedBytes = CapabilityPackReader.MaxTextLength * 3;
 
+    /// <summary>A bundle holds one skill's worth of files plus its document; inflating stops at this size.</summary>
+    private const int MaxDecodedBundleBytes = 16 * 1024 * 1024;
+
     [GeneratedRegex(@"(?<![A-Za-z0-9])lumi(\d{1,3})\.", RegexOptions.CultureInvariant)]
     private static partial Regex PrefixPattern();
 
     public static string Encode(string packText)
     {
         ArgumentNullException.ThrowIfNull(packText);
+        return Encode(Prefix, Encoding.UTF8.GetBytes(PackText.NormalizeNewlines(packText)));
+    }
 
-        var bytes = Encoding.UTF8.GetBytes(PackText.NormalizeNewlines(packText));
+    /// <summary>
+    /// A <c>lumi2.</c> code for a skill folder or a pack with skill folders. The first file is the
+    /// document (a <c>SKILL.md</c> or a compact <c>*.lumi.md</c> pack); the rest are carried as bytes.
+    /// </summary>
+    public static string EncodeBundle(IReadOnlyList<SkillBundleFile> files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+        return Encode(BundlePrefix, SkillArchive.EncodeBundle(files));
+    }
+
+    private static string Encode(string prefix, byte[] bytes)
+    {
         var compressed = new byte[BrotliEncoder.GetMaxCompressedLength(bytes.Length)];
         if (!BrotliEncoder.TryCompress(bytes, compressed, out var written, BrotliQuality, BrotliWindow))
             throw new InvalidOperationException(Loc.Share_CompressFailed);
@@ -68,7 +97,7 @@ public static partial class ShareCode
         var payload = new byte[CheckLength + written];
         SHA256.HashData(bytes).AsSpan(0, CheckLength).CopyTo(payload);
         compressed.AsSpan(0, written).CopyTo(payload.AsSpan(CheckLength));
-        return Prefix + Convert.ToBase64String(payload).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        return prefix + Convert.ToBase64String(payload).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
     /// <summary>True when <paramref name="text"/> holds something shaped like a Lumi code (valid or not).</summary>
@@ -111,16 +140,17 @@ public static partial class ShareCode
             if (RunLength(cleaned, start) < MinBodyLength || !int.TryParse(match.Groups[1].ValueSpan, out var version))
                 continue;
 
-            if (version != FormatVersion)
+            if (version is not (FormatVersion or BundleFormatVersion))
             {
-                sawNewer |= version > FormatVersion;
+                sawNewer |= version > BundleFormatVersion;
                 continue;
             }
 
             if (++attempts > MaxAttempts)
                 break;
 
-            var result = DecodeBody(ReadCode(cleaned, start));
+            var body = ReadCode(cleaned, start);
+            var result = version == FormatVersion ? DecodeText(body) : DecodeFiles(body);
             if (result.Status == ShareCodeStatus.Decoded)
                 return result;
 
@@ -138,16 +168,43 @@ public static partial class ShareCode
     /// onto the code (a wrapped word on the next line, say) are simply never read, and a stream that
     /// is cut short, corrupt or larger than a pack can be is damaged.
     /// </summary>
-    private static ShareCodeResult DecodeBody(string body)
+    private static ShareCodeResult DecodeText(string body)
+    {
+        var bytes = DecodeBody(body, MaxDecodedBytes);
+        if (bytes is null)
+            return new ShareCodeResult(ShareCodeStatus.Damaged);
+
+        try
+        {
+            return new ShareCodeResult(
+                ShareCodeStatus.Decoded,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes));
+        }
+        catch (DecoderFallbackException)
+        {
+            return new ShareCodeResult(ShareCodeStatus.Damaged);
+        }
+    }
+
+    private static ShareCodeResult DecodeFiles(string body)
+    {
+        var bytes = DecodeBody(body, MaxDecodedBundleBytes);
+        return bytes is not null && SkillArchive.TryDecodeBundle(bytes, out var files) && files.Count > 0
+            ? new ShareCodeResult(ShareCodeStatus.Decoded, Files: files)
+            : new ShareCodeResult(ShareCodeStatus.Damaged);
+    }
+
+    /// <summary>The checked, inflated bytes of a code body; null when it is damaged or inflates past <paramref name="maxBytes"/>.</summary>
+    private static byte[]? DecodeBody(string body, int maxBytes)
     {
         if (!TryFromBase64Url(body, out var payload) || payload.Length <= CheckLength)
-            return new ShareCodeResult(ShareCodeStatus.Damaged);
+            return null;
 
         var decoder = new BrotliDecoder();
         try
         {
             ReadOnlySpan<byte> source = payload.AsSpan(CheckLength);
-            var output = new byte[(int)Math.Min(MaxDecodedBytes, Math.Max(4096L, source.Length * 8L))];
+            var output = new byte[(int)Math.Min(maxBytes, Math.Max(4096L, source.Length * 8L))];
             var written = 0;
             while (true)
             {
@@ -156,23 +213,16 @@ public static partial class ShareCode
                 written += produced;
                 if (status == OperationStatus.Done)
                     break;
-                if (status != OperationStatus.DestinationTooSmall || output.Length >= MaxDecodedBytes)
-                    return new ShareCodeResult(ShareCodeStatus.Damaged);
+                if (status != OperationStatus.DestinationTooSmall || output.Length >= maxBytes)
+                    return null;
 
-                Array.Resize(ref output, (int)Math.Min(MaxDecodedBytes, output.Length * 2L));
+                Array.Resize(ref output, (int)Math.Min(maxBytes, output.Length * 2L));
             }
 
             var decompressed = output.AsSpan(0, written);
-            if (!SHA256.HashData(decompressed).AsSpan(0, CheckLength).SequenceEqual(payload.AsSpan(0, CheckLength)))
-                return new ShareCodeResult(ShareCodeStatus.Damaged);
-
-            return new ShareCodeResult(
-                ShareCodeStatus.Decoded,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(decompressed));
-        }
-        catch (DecoderFallbackException)
-        {
-            return new ShareCodeResult(ShareCodeStatus.Damaged);
+            return SHA256.HashData(decompressed).AsSpan(0, CheckLength).SequenceEqual(payload.AsSpan(0, CheckLength))
+                ? decompressed.ToArray()
+                : null;
         }
         finally
         {

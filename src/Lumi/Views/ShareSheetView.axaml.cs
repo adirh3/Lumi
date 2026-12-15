@@ -33,15 +33,18 @@ public partial class ShareSheetView : UserControl
         if (DataContext is not ShareSheetViewModel vm || TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage)
             return;
 
+        var isZip = vm.SaveAsZip;
         var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = Loc.Share_FilePickerTitle,
             SuggestedFileName = vm.SuggestedFileName,
-            DefaultExtension = ".md",
+            DefaultExtension = isZip ? SkillArchive.ZipExtension : ".md",
             ShowOverwritePrompt = true,
             FileTypeChoices = new List<FilePickerFileType>
             {
-                new(Loc.Capability_FormatPack) { Patterns = ["*" + CapabilityPackWriter.PackExtension, "*.md"] }
+                isZip
+                    ? new(Loc.Import_ZipTypeName) { Patterns = ["*" + SkillArchive.ZipExtension] }
+                    : new(Loc.Capability_FormatPack) { Patterns = ["*" + CapabilityPackWriter.PackExtension, "*.md"] }
             }
         });
 

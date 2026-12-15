@@ -148,26 +148,33 @@ public sealed partial class ManagementFilterOption : ObservableObject
 
 public sealed class SkillCard
 {
-    public SkillCard(Skill skill, int usedByCount, Action<Skill> open)
+    public SkillCard(Skill skill, string instructions, int usedByCount, Action<Skill> open)
     {
         Model = skill;
+        Instructions = instructions;
         UsedByCount = usedByCount;
         OpenCommand = new RelayCommand(() => open(skill));
     }
 
     public Skill Model { get; }
-    public string Name => Model.Name;
+    private string Instructions { get; }
+    public string Name => Model.DisplayName;
     public string Glyph => string.IsNullOrWhiteSpace(Model.IconGlyph) ? "⚡" : Model.IconGlyph;
     public bool HasDescription => !string.IsNullOrWhiteSpace(Model.DisplayDescription);
-    public string Summary => HasDescription ? Model.DisplayDescription : ManagementText.PlainPreview(Model.Content, 180);
+    public string Summary => IsInvalid
+        ? Model.Error ?? ""
+        : HasDescription ? Model.DisplayDescription : ManagementText.PlainPreview(Instructions, 180);
     public bool HasSummary => !string.IsNullOrWhiteSpace(Summary);
     public bool IsBuiltIn => Model.IsBuiltIn;
+
+    /// <summary>The skill's <c>SKILL.md</c> couldn't be parsed; it can be opened to fix but not used.</summary>
+    public bool IsInvalid => Model.State == SkillState.Invalid;
     public int UsedByCount { get; }
     public bool IsUsed => UsedByCount > 0;
     public string UsedByLabel => IsUsed
         ? ManagementText.Count(UsedByCount, Loc.Skills_UsedByOne, Loc.Skills_UsedByMany)
         : Loc.Skills_NotUsed;
-    public string SizeLabel => ManagementText.Size(Model.Content);
+    public string SizeLabel => ManagementText.Size(Instructions);
     public IRelayCommand OpenCommand { get; }
 }
 
@@ -192,10 +199,10 @@ public sealed class AgentCard
     public string ChatCountLabel => ChatCount > 0
         ? ManagementText.Count(ChatCount, Loc.Lumis_ChatCountOne, Loc.Lumis_ChatCountMany)
         : Loc.Lumis_NoChats;
-    public string SkillsLabel => ManagementText.Count(Model.SkillIds.Count, Loc.Lumis_CapSkillsOne, Loc.Lumis_CapSkillsMany);
+    public string SkillsLabel => ManagementText.Count(Model.SkillNames.Count, Loc.Lumis_CapSkillsOne, Loc.Lumis_CapSkillsMany);
     public string ServersLabel => ManagementText.Count(Model.McpServerIds.Count, Loc.Lumis_CapServersOne, Loc.Lumis_CapServersMany);
     public string ToolsLabel => AgentsViewModel.DescribeTools(Model);
-    public bool HasSkills => Model.SkillIds.Count > 0;
+    public bool HasSkills => Model.SkillNames.Count > 0;
     public bool HasServers => Model.McpServerIds.Count > 0;
     public IRelayCommand OpenCommand { get; }
     public IRelayCommand ChatCommand { get; }

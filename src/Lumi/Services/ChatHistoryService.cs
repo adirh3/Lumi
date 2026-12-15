@@ -181,7 +181,7 @@ public sealed class ChatHistoryService
             scope is null ? _dataStore.Data.Chats.ToArray() : _dataStore.Data.Chats.ToArray().Where(scope).ToArray(),
             _dataStore.Data.Projects.ToArray(),
             _dataStore.Data.Agents.ToArray(),
-            _dataStore.Data.Skills.ToArray());
+            _dataStore.SkillLibrary.List());
 
     private static List<ChatCandidate> ListRecentChats(HistorySnapshot snapshot, int limit)
         => snapshot.Chats
@@ -525,11 +525,16 @@ public sealed class ChatHistoryService
     {
         var names = new List<string>();
 
-        foreach (var skillId in SnapshotList(chat.ActiveSkillIds))
+        foreach (var skillName in SnapshotList(chat.ActiveSkillNames))
         {
-            var skill = snapshot.Skills.FirstOrDefault(candidate => candidate.Id == skillId);
-            if (skill is not null && !string.IsNullOrWhiteSpace(skill.Name))
-                names.Add(skill.Name.Trim());
+            if (string.IsNullOrWhiteSpace(skillName))
+                continue;
+
+            var skill = snapshot.Skills.FirstOrDefault(candidate =>
+                candidate.State == SkillState.Ok && string.Equals(candidate.Name, skillName, StringComparison.OrdinalIgnoreCase));
+            names.Add(skill is not null && !string.IsNullOrWhiteSpace(skill.DisplayName)
+                ? skill.DisplayName.Trim()
+                : skillName.Trim());
         }
 
         var distinct = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();

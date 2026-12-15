@@ -127,20 +127,19 @@ public sealed class LocalizationCoverageTests
             Assert.Equal("project", CapabilityOrigin.Project.Id);
             Assert.Equal("פרויקט", CapabilityOrigin.Project.Label);
 
+            var englishDescription = Loc.GetEnglish(nameof(Loc.BuiltIn_DocumentCreator_Description));
             var skill = new Skill
             {
-                Name = "Document Creator", IsBuiltIn = true,
-                Description = Loc.GetEnglish(nameof(Loc.BuiltIn_DocumentCreator_Description))
+                Name = "document-creator", DisplayName = "Document Creator", IsBuiltIn = true,
+                Description = englishDescription
             };
             Assert.Equal("יוצר מסמכי Word, Excel ו-PowerPoint לפי התיאור שלך", skill.DisplayDescription);
             Assert.StartsWith("Creates Word", skill.Description);
-            Assert.Equal("Document Creator", skill.Name);
-            skill.Description = "My own description";
-            Assert.Equal("My own description", skill.DisplayDescription);
-            skill.IsBuiltIn = false;
-            skill.Description = Loc.GetEnglish(nameof(Loc.BuiltIn_DocumentCreator_Description));
-            Assert.Equal(skill.Description, skill.DisplayDescription);
-            Assert.DoesNotContain("DisplayDescription", JsonSerializer.Serialize(skill));
+            Assert.Equal("Document Creator", skill.DisplayName);
+            var edited = new Skill { Name = skill.Name, DisplayName = skill.DisplayName, IsBuiltIn = true, Description = "My own description" };
+            Assert.Equal("My own description", edited.DisplayDescription);
+            var userOwned = new Skill { Name = skill.Name, DisplayName = skill.DisplayName, Description = englishDescription };
+            Assert.Equal(englishDescription, userOwned.DisplayDescription);
         }
         finally
         {
@@ -149,15 +148,10 @@ public sealed class LocalizationCoverageTests
     }
 
     [Fact]
-    public async Task BuiltInSkillMetadataAndLoadedInstructionsDoNotFollowTheDisplayLanguage()
+    public void BuiltInSkillMetadataAndLoadedInstructionsDoNotFollowTheDisplayLanguage()
     {
-        var skill = new Skill
-        {
-            Name = "Code Helper",
-            Description = Loc.GetEnglish(nameof(Loc.BuiltIn_CodeHelper_Description)),
-            Content = "# Original instructions\nKeep this content unchanged.",
-            IsBuiltIn = true
-        };
+        using var skills = new TempSkillLibrary();
+        const string content = "# Original instructions\nKeep this content unchanged.";
         var agent = new LumiAgent
         {
             Name = "Coding Lumi",
@@ -165,7 +159,9 @@ public sealed class LocalizationCoverageTests
             SystemPrompt = "Keep this original system prompt.",
             IsBuiltIn = true
         };
-        var store = new DataStore(new AppData { Skills = [skill], Agents = [agent] });
+        var store = skills.CreateStore(new AppData { Agents = [agent] });
+        var skill = store.AddSkill(
+            "Code Helper", content, Loc.GetEnglish(nameof(Loc.BuiltIn_CodeHelper_Description)), isBuiltIn: true);
         string? advertisedDescription = null;
         string? loadedInstructions = null;
         try
@@ -176,7 +172,7 @@ public sealed class LocalizationCoverageTests
                 var catalog = new LumiCapabilityProvider(store).Load();
                 var capability = Assert.Single(catalog, item => item.Kind == CapabilityKind.Skill);
                 Assert.Equal(skill.Description, capability.Description);
-                Assert.Equal(skill.Content, capability.Content);
+                Assert.Equal(skill.FilePath, capability.SourcePath);
                 Assert.Equal(skill.DisplayDescription, capability.DisplayDescription);
                 Assert.False(JsonSerializer.SerializeToElement(capability).TryGetProperty("DisplayDescription", out _));
                 var persona = Assert.Single(catalog, item => item.Kind == CapabilityKind.Agent);
@@ -184,15 +180,16 @@ public sealed class LocalizationCoverageTests
                 Assert.Equal(agent.SystemPrompt, persona.Content);
                 Assert.Equal(agent.DisplayDescription, persona.DisplayDescription);
 
-                var provider = new LumiSkillProvider(_ => Task.FromResult<IReadOnlyList<Skill>>([skill]));
-                var descriptor = Assert.Single(await provider.ListSkillsAsync());
-                var markdown = await provider.ReadSkillAsync(descriptor.Name);
-                Assert.Equal("code-helper", descriptor.Name);
-                Assert.Equal($"{skill.Name}: {skill.Description}", descriptor.Description);
-                Assert.Contains(skill.Content, markdown);
-                advertisedDescription ??= descriptor.Description;
+                // What the runtime advertises and loads is the folder itself, never a translation.
+                var loaded = Assert.IsType<Skill>(store.SkillLibrary.Find("code-helper"));
+                var preload = new StringBuilder();
+                SystemPromptBuilder.AppendPreloadedSkill(preload, loaded);
+                var markdown = preload.ToString();
+                Assert.Equal(skill.Description, loaded.Description);
+                Assert.Contains(content, markdown);
+                advertisedDescription ??= loaded.Description;
                 loadedInstructions ??= markdown;
-                Assert.Equal(advertisedDescription, descriptor.Description);
+                Assert.Equal(advertisedDescription, loaded.Description);
                 Assert.Equal(loadedInstructions, markdown);
 
                 if (language != "en")

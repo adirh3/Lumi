@@ -3540,7 +3540,7 @@ public partial class MainWindow : DpiAwareWindow
             case (ProjectsViewModel vm, Project project) when !ReferenceEquals(vm.SelectedProject, project):
                 vm.SelectedProject = project;
                 break;
-            case (SkillsViewModel vm, Skill skill) when !ReferenceEquals(vm.SelectedSkill, skill):
+            case (SkillsViewModel vm, Skill skill) when !string.Equals(vm.SelectedSkill?.FolderPath, skill.FolderPath, StringComparison.OrdinalIgnoreCase):
                 vm.SelectedSkill = skill;
                 break;
             case (AgentsViewModel vm, LumiAgent agent) when !ReferenceEquals(vm.SelectedAgent, agent):
@@ -3580,7 +3580,7 @@ public partial class MainWindow : DpiAwareWindow
                     break;
 
                 case Skill skill:
-                    vm.SkillsVM.SelectedSkill = skill;
+                    vm.SkillsVM.OpenByName(skill.Name);
                     break;
 
                 case LumiAgent agent:
@@ -3670,7 +3670,7 @@ public partial class MainWindow : DpiAwareWindow
     {
         1 => (vm.JobsVM.SelectedJob?.Id, vm.JobsVM.SearchQuery, vm.JobsVM.ActivationFilterIndex, vm.JobsVM.LifecycleFilterIndex),
         2 => (vm.ProjectsVM.SelectedProject?.Id, vm.ProjectsVM.IsEditing, vm.ProjectsVM.SearchQuery, vm.ProjectsVM.SortIndex),
-        3 => (vm.SkillsVM.SelectedSkill?.Id, vm.SkillsVM.External.OpenItem, vm.SkillsVM.IsEditing, vm.SkillsVM.SearchQuery, vm.SkillsVM.SortIndex),
+        3 => (vm.SkillsVM.SelectedSkill?.Name, vm.SkillsVM.External.OpenItem, vm.SkillsVM.IsEditing, vm.SkillsVM.SearchQuery, vm.SkillsVM.SortIndex),
         4 => (vm.AgentsVM.SelectedAgent?.Id, vm.AgentsVM.External.OpenItem, vm.AgentsVM.IsEditing, vm.AgentsVM.SearchQuery, vm.AgentsVM.SortIndex),
         5 => (vm.MemoriesVM.SelectedMemory?.Id, vm.MemoriesVM.Briefs.SelectedBrief, vm.MemoriesVM.Briefs.IsOpen, vm.MemoriesVM.SearchQuery),
         6 => (vm.McpServersVM.SelectedServer?.Id, vm.McpServersVM.External.OpenItem, vm.McpServersVM.IsEditing, vm.McpServersVM.SearchQuery, vm.McpServersVM.SortIndex),

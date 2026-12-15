@@ -14,20 +14,21 @@ namespace Lumi.Tests;
 /// <summary>
 /// Covers the capability pipeline: live Lumi data and external providers feed one merged snapshot.
 /// </summary>
-public sealed class CapabilityCatalogTests
+public sealed class CapabilityCatalogTests : IDisposable
 {
+    private readonly TempSkillLibrary _skills = new();
+
     [Fact]
     public void LumiProvider_ProjectsStoreEntriesOntoDescriptors()
     {
-        var skillId = Guid.NewGuid();
         var agentId = Guid.NewGuid();
         var mcpId = Guid.NewGuid();
-        var store = new DataStore(new AppData
+        var store = _skills.CreateStore(new AppData
         {
-            Skills = [new Skill { Id = skillId, Name = "Doc Creator", Description = "Makes docs", Content = "# body", IconGlyph = "📄" }],
             Agents = [new LumiAgent { Id = agentId, Name = "Daily Lumi", Description = "Plans the day", SystemPrompt = "Be helpful", IconGlyph = "🌅" }],
             McpServers = [new McpServer { Id = mcpId, Name = "avalonia", IsEnabled = true }],
         });
+        var created = store.AddSkill("Doc Creator", "# body", "Makes docs", iconGlyph: "📄");
 
         var snapshot = new CapabilitySnapshot(
             CapabilityQuery.Empty,
@@ -35,9 +36,10 @@ public sealed class CapabilityCatalogTests
             isComplete: true);
 
         var skill = Assert.Single(snapshot.Skills);
-        Assert.Equal("Doc Creator", skill.Name);
-        Assert.Equal(skillId, skill.LumiId);
-        Assert.Equal("# body", skill.Content);
+        Assert.Equal("doc-creator", skill.Name);
+        Assert.Equal("Doc Creator", skill.Label);
+        Assert.Equal(created.FilePath, skill.SourcePath);
+        Assert.Equal("📄", skill.Glyph);
         Assert.True(skill.Origin.IsLumi);
         Assert.Equal("Lumi", skill.SourceLabel);
 
@@ -49,7 +51,7 @@ public sealed class CapabilityCatalogTests
     public async Task MergesProvidersAndLetsLumiWinOnNameCollision()
     {
         var catalog = Catalog(
-            Store(new Skill { Name = "Shared", Description = "Lumi copy", Content = "lumi" }),
+            Store("Shared"),
             new StubProvider(
                 SkillOf("Shared", CapabilityOrigin.Project, "project"),
                 SkillOf("Repo Only", CapabilityOrigin.Project, "repo")));
@@ -60,57 +62,40 @@ public sealed class CapabilityCatalogTests
         var shared = snapshot.FindSkill("Shared");
         Assert.NotNull(shared);
         Assert.True(shared!.Origin.IsLumi);
-        Assert.Equal("lumi", shared.Content);
+        Assert.EndsWith("SKILL.md", shared.SourcePath);
         Assert.Equal(CapabilityOrigin.Project, snapshot.FindSkill("Repo Only")!.Origin);
-    }
-
-    [Fact]
-    public async Task ExactDisplayCollision_StillReservesTheNativeInvocationName()
-    {
-        var skill = new Skill { Name = "pdf", Content = "Lumi instructions" };
-        var store = Store(skill);
-        using var catalog = Catalog(store, new StubProvider(SkillOf("pdf", CapabilityOrigin.Project, "native")));
-        var snapshot = await LoadSnapshotAsync(catalog);
-
-        Assert.True(Assert.Single(snapshot.Skills).Origin.IsLumi);
-        Assert.Contains("pdf", snapshot.NativeSkillInvocationNames);
-        var provider = new LumiSkillProvider(
-            _ => Task.FromResult<IReadOnlyList<Skill>>(store.Data.Skills), snapshot);
-        var descriptor = Assert.Single(await provider.ListSkillsAsync());
-        Assert.Equal($"pdf-{skill.Id:N}", descriptor.Name);
-        Assert.Contains(skill.Content, await provider.ReadSkillAsync(descriptor.Name));
     }
 
     [Fact]
     public async Task OrdersLumiCapabilitiesBeforeDiscoveredOnes()
     {
         var catalog = Catalog(
-            Store(new Skill { Name = "Zebra" }),
+            Store("Zebra"),
             new StubProvider(
                 SkillOf("Alpha", CapabilityOrigin.BuiltIn),
                 SkillOf("Beta", CapabilityOrigin.Project)));
 
         var snapshot = await LoadSnapshotAsync(catalog);
 
-        Assert.Equal(["Zebra", "Beta", "Alpha"], snapshot.Skills.Select(skill => skill.Name));
+        Assert.Equal(["Zebra", "Beta", "Alpha"], snapshot.Skills.Select(skill => skill.Label));
     }
 
     [Fact]
     public void GetSnapshot_ReturnsLumiCapabilitiesWithoutWaitingForProviders()
     {
         // The composer must paint without blocking on the Copilot runtime.
-        var catalog = Catalog(Store(new Skill { Name = "Instant" }), new NeverCompletingProvider());
+        var catalog = Catalog(Store("Instant"), new NeverCompletingProvider());
 
         var snapshot = catalog.GetSnapshot(CapabilityQuery.Empty);
 
-        Assert.Equal("Instant", Assert.Single(snapshot.Skills).Name);
+        Assert.Equal("Instant", Assert.Single(snapshot.Skills).Label);
         Assert.False(snapshot.IsComplete);
     }
 
     [Fact]
     public void GetSnapshot_IsCompleteWhenThereAreNoProviders()
     {
-        var catalog = Catalog(Store(new Skill { Name = "Only" }));
+        var catalog = Catalog(Store("Only"));
 
         Assert.True(catalog.GetSnapshot(CapabilityQuery.Empty).IsComplete);
     }
@@ -192,12 +177,12 @@ public sealed class CapabilityCatalogTests
     [Fact]
     public async Task LoadAsync_ReturnsTheReadableSnapshotWhenASourceIsDown()
     {
-        var catalog = Catalog(Store(new Skill { Name = "Local" }), new SwitchableProvider());
+        var catalog = Catalog(Store("Local"), new SwitchableProvider());
 
         var snapshot = await LoadSnapshotAsync(catalog);
 
         Assert.False(snapshot.IsComplete);
-        Assert.Equal("Local", Assert.Single(snapshot.Skills).Name);
+        Assert.Equal("Local", Assert.Single(snapshot.Skills).Label);
     }
 
     [Fact]
@@ -239,11 +224,11 @@ public sealed class CapabilityCatalogTests
     public void GetSnapshot_DoesNotStartProviderWork()
     {
         var provider = new CountingProvider();
-        var catalog = Catalog(Store(new Skill { Name = "Local" }), provider);
+        var catalog = Catalog(Store("Local"), provider);
 
         var snapshot = catalog.GetSnapshot(CapabilityQuery.Empty);
 
-        Assert.Equal("Local", Assert.Single(snapshot.Skills).Name);
+        Assert.Equal("Local", Assert.Single(snapshot.Skills).Label);
         Assert.Equal(0, provider.Loads);
     }
 
@@ -321,11 +306,11 @@ public sealed class CapabilityCatalogTests
     [Fact]
     public async Task ProviderFailure_ReturnsAnIncompleteReadableSnapshot()
     {
-        var catalog = Catalog(Store(new Skill { Name = "Kept" }), new ThrowingProvider());
+        var catalog = Catalog(Store("Kept"), new ThrowingProvider());
 
         var snapshot = await LoadSnapshotAsync(catalog);
 
-        Assert.Equal("Kept", Assert.Single(snapshot.Skills).Name);
+        Assert.Equal("Kept", Assert.Single(snapshot.Skills).Label);
         Assert.False(snapshot.IsComplete);
     }
 
@@ -438,7 +423,15 @@ public sealed class CapabilityCatalogTests
         Assert.Equal([@"C:\"], query.WorkingDirectories);
     }
 
-    private static DataStore Store(params Skill[] skills) => new(new AppData { Skills = [.. skills] });
+    public void Dispose() => _skills.Dispose();
+
+    private DataStore Store(params string[] skillNames)
+    {
+        var store = _skills.CreateStore();
+        foreach (var name in skillNames)
+            store.AddSkill(name, $"{name} instructions");
+        return store;
+    }
 
     private static async Task<CapabilitySnapshot> LoadSnapshotAsync(
         CapabilityCatalog catalog,

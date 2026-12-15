@@ -470,14 +470,7 @@ internal static class RemoteProjector
                            && Directory.Exists(worktreePath),
             SkillNames = isActive
                 ? ChipNames(chatVm.ActiveSkillChips)
-                :
-                [
-                    .. chat.ActiveSkillIds
-                        .Select(skillId => dataStore.Data.Skills.FirstOrDefault(skill => skill.Id == skillId)?.Name)
-                        .Where(static name => !string.IsNullOrWhiteSpace(name))
-                        .Select(static name => name!),
-                    .. chat.ActiveExternalSkillNames
-                ],
+                : SkillDisplayNames(dataStore, chat.ActiveSkillNames),
             McpNames = isActive ? ChipNames(chatVm.ActiveMcpChips) : [.. chat.ActiveMcpServerNames],
             RunOptions = FormatRunOptions(isActive && !chatVm.IsEditingMessage ? chatVm.DraftRunOptions : chat.DraftRunOptions),
             AvailableAgents = isActive ? BuildChips(chatVm.AvailableAgentChips) : [],
@@ -521,6 +514,27 @@ internal static class RemoteProjector
         }
 
         return names;
+    }
+
+    /// <summary>
+    /// A chat's skills as its chips name them: a library skill by its display name, any other skill
+    /// by its own name.
+    /// </summary>
+    private static List<string> SkillDisplayNames(DataStore dataStore, IReadOnlyList<string> skillNames)
+    {
+        if (skillNames.Count == 0)
+            return [];
+
+        var library = dataStore.SkillLibrary.List();
+        return skillNames
+            .Where(static name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => library.FirstOrDefault(skill =>
+                                skill.State == SkillState.Ok
+                                && string.Equals(skill.Name, name, StringComparison.OrdinalIgnoreCase))?.DisplayName
+                            ?? name)
+            .Take(RemoteProtocol.MobileStatusCollectionCountLimit)
+            .Select(static name => BoundRequired(name, RemoteProtocol.MobileMetadataTextLimit))
+            .ToList();
     }
 
     private static List<RemoteChip> BuildChips(IEnumerable<StrataComposerChip> chips) =>
@@ -590,10 +604,10 @@ internal static class RemoteProjector
                 IsCodingProject = GitService.IsGitRepo(project.WorkingDirectory ?? ""),
                 DefaultNewChatsUseWorktree = project.DefaultNewChatsUseWorktree
             }).ToList(),
-            Skills = data.Skills.Select(skill => new RemoteSkill
+            Skills = dataStore.SkillLibrary.List().Where(static skill => skill.State == SkillState.Ok).Select(skill => new RemoteSkill
             {
-                Id = skill.Id,
-                Name = BoundRequired(skill.Name, RemoteProtocol.MobileMetadataTextLimit),
+                Name = skill.Name,
+                DisplayName = BoundRequired(skill.DisplayName, RemoteProtocol.MobileMetadataTextLimit),
                 Description = BoundOptional(skill.DisplayDescription, RemoteProtocol.MobileLibraryPreviewLimit),
                 IconGlyph = BoundRequired(skill.IconGlyph, RemoteProtocol.MobileMetadataTextLimit),
                 IsBuiltIn = skill.IsBuiltIn
@@ -605,7 +619,7 @@ internal static class RemoteProjector
                 Description = BoundOptional(agent.DisplayDescription, RemoteProtocol.MobileLibraryPreviewLimit),
                 IconGlyph = BoundRequired(agent.IconGlyph, RemoteProtocol.MobileMetadataTextLimit),
                 IsBuiltIn = agent.IsBuiltIn,
-                SkillCount = agent.SkillIds.Count,
+                SkillCount = agent.SkillNames.Count,
                 ToolCount = agent.ToolNames.Count
             }).ToList(),
             Memories = catalogOnly ? [] : data.Memories.Select(memory => new RemoteMemory

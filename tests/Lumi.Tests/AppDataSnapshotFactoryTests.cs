@@ -858,8 +858,10 @@ public class AppDataSnapshotFactoryTests
         var data = JsonSerializer.Deserialize(json, AppDataJsonContext.Default.AppData);
 
         var chat = Assert.Single(data!.Chats);
-        Assert.NotNull(chat.ActiveExternalSkillNames);
-        Assert.Empty(chat.ActiveExternalSkillNames);
+        Assert.NotNull(chat.LegacyActiveExternalSkillNames);
+        Assert.Empty(chat.LegacyActiveExternalSkillNames);
+        Assert.NotNull(chat.ActiveSkillNames);
+        Assert.Empty(chat.ActiveSkillNames);
         Assert.NotNull(chat.FollowUpSuggestions);
         Assert.Empty(chat.FollowUpSuggestions);
     }
@@ -990,7 +992,7 @@ public class AppDataSnapshotFactoryTests
                     title: "Recovered locally",
                     copilotSessionId: null,
                     updatedAt: new DateTimeOffset(2026, 3, 20, 11, 5, 0, TimeSpan.Zero),
-                    skillIds: [Guid.NewGuid()],
+                    skillNames: ["code-helper"],
                     mcpServers: ["new-mcp"],
                     lastModelUsed: "gpt-5.4",
                     lastReasoningEffortUsed: "high",
@@ -1013,7 +1015,7 @@ public class AppDataSnapshotFactoryTests
                     title: "Stale persisted",
                     copilotSessionId: "stale-session",
                     updatedAt: new DateTimeOffset(2026, 3, 20, 11, 0, 0, TimeSpan.Zero),
-                    skillIds: [Guid.NewGuid()],
+                    skillNames: ["code-helper"],
                     mcpServers: ["old-mcp"],
                     lastModelUsed: "claude-opus-4.6-1m",
                     lastReasoningEffortUsed: "low",
@@ -1029,7 +1031,7 @@ public class AppDataSnapshotFactoryTests
         Assert.Equal("Recovered locally", chat.Title);
         Assert.Null(chat.CopilotSessionId);
         Assert.Equal(currentSnapshot.Chats[0].UpdatedAt, chat.UpdatedAt);
-        Assert.Equal(currentSnapshot.Chats[0].ActiveSkillIds, chat.ActiveSkillIds);
+        Assert.Equal(currentSnapshot.Chats[0].ActiveSkillNames, chat.ActiveSkillNames);
         Assert.Equal(currentSnapshot.Chats[0].ActiveMcpServerNames, chat.ActiveMcpServerNames);
         Assert.Equal(currentSnapshot.Chats[0].HasExplicitMcpServerSelection, chat.HasExplicitMcpServerSelection);
         Assert.Equal("gpt-5.4", chat.LastModelUsed);
@@ -1219,7 +1221,7 @@ public class AppDataSnapshotFactoryTests
         string title,
         string? copilotSessionId,
         DateTimeOffset updatedAt,
-        List<Guid>? skillIds = null,
+        List<string>? skillNames = null,
         List<string>? mcpServers = null,
         string? lastModelUsed = null,
         string? lastReasoningEffortUsed = null,
@@ -1239,7 +1241,7 @@ public class AppDataSnapshotFactoryTests
             Title = title,
             CopilotSessionId = copilotSessionId,
             UpdatedAt = updatedAt,
-            ActiveSkillIds = skillIds ?? [],
+            ActiveSkillNames = skillNames ?? [],
             ActiveMcpServerNames = mcpServers ?? [],
             HasExplicitMcpServerSelection = mcpServers is not null,
             LastModelUsed = lastModelUsed,

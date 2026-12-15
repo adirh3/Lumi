@@ -341,7 +341,7 @@ public sealed class PromptSharingTests
         Assert.Contains("operating system", sheet.PromptPreviewText);
         Assert.All(sheet.PromptInputs, input => Assert.Empty(input.Value));
         Assert.Empty(store.Data.Chats);
-        Assert.Empty(store.Data.Skills);
+        Assert.Empty(store.SkillLibrary.List());
         Assert.Empty(store.Data.McpServers);
         Assert.Empty(store.Data.Agents);
     }
@@ -367,7 +367,7 @@ public sealed class PromptSharingTests
             Assert.Equal([file], request.Attachments);
             Assert.False(sheet.IsOpen);
             Assert.Empty(store.Data.Chats);
-            Assert.Empty(store.Data.Skills);
+            Assert.Empty(store.SkillLibrary.List());
         }
         finally
         {

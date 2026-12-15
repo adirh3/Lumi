@@ -184,7 +184,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 }).ToList(),
                 Skills = Enumerable.Range(0, 30).Select(index => new RemoteSkill
                 {
-                    Id = ChatId(index + ChatCount), Name = $"Skill {index + 1}",
+                    Name = $"skill-{index + 1}", DisplayName = $"Skill {index + 1}",
                     Description = "A representative reusable capability", IconGlyph = "S"
                 }).ToList(),
                 Jobs = Enumerable.Range(0, 20).Select(index => new RemoteJob

@@ -26,8 +26,10 @@ public sealed class ChatHistoryServiceTests
         };
 
     private static ChatHistoryService CreateService(AppData data, bool withSearch)
+        => CreateService(new DataStore(data), withSearch);
+
+    private static ChatHistoryService CreateService(DataStore store, bool withSearch)
     {
-        var store = new DataStore(data);
         GlobalSearchService? search = withSearch
             ? new GlobalSearchService(() => store.Data, store, () => Now)
             : null;
@@ -358,19 +360,18 @@ public sealed class ChatHistoryServiceTests
     [Fact]
     public async Task ReadChat_SurfacesActiveSkillsAndMcpServers()
     {
-        var skill = new Skill { Name = "Web Researcher" };
+        using var skills = new TempSkillLibrary();
         var chat = Chat("Tooled chat", Now.AddHours(-1), Msg("user", "hi"));
-        chat.ActiveSkillIds = [skill.Id];
-        // Legacy file-skill selections should no longer be surfaced as active skills.
-        chat.ActiveExternalSkillNames = ["Azure Image Generator"];
+        var store = skills.CreateStore(new AppData { Chats = [chat] });
+        var skill = store.AddSkill("Web Researcher");
+        // A library skill shows its display name; a runtime skill shows the name it was picked by.
+        chat.ActiveSkillNames = [skill.Name, "azure-image-generator"];
         chat.ActiveMcpServerNames = ["github", "playwright"];
-        var service = CreateService(new AppData { Chats = [chat], Skills = [skill] }, withSearch: false);
+        var service = CreateService(store, withSearch: false);
 
         var result = await service.ReadChatAsync(chat.Id.ToString());
 
-        Assert.Contains("skills: ", result);
-        Assert.Contains("Web Researcher", result);
-        Assert.DoesNotContain("Azure Image Generator", result);
+        Assert.Contains("skills: Web Researcher, azure-image-generator", result);
         Assert.Contains("mcp servers: github, playwright", result);
     }
 

@@ -75,10 +75,10 @@ public static class DesignPreview
             Lumis = [releaseManager, codingLumi, dailyPlanner, creativeWriter],
             Skills =
             [
-                new() { Id = Guid.NewGuid(), Name = "Fold layout check", Description = "Screenshots every Fold posture in the simulator", IconGlyph = "📱" },
-                new() { Id = Guid.NewGuid(), Name = "Document Creator", Description = "Word, Excel and PowerPoint from a description", IconGlyph = "📄", IsBuiltIn = true },
-                new() { Id = Guid.NewGuid(), Name = "Web Researcher", Description = "Searches the web and summarizes", IconGlyph = "🔎", IsBuiltIn = true },
-                new() { Id = Guid.NewGuid(), Name = "Debug Expert", Description = "Isolate, reproduce, diagnose and fix", IconGlyph = "🐞", IsBuiltIn = true }
+                new() { Name = "fold-layout-check", DisplayName = "Fold layout check", Description = "Screenshots every Fold posture in the simulator", IconGlyph = "📱" },
+                new() { Name = "document-creator", DisplayName = "Document Creator", Description = "Word, Excel and PowerPoint from a description", IconGlyph = "📄", IsBuiltIn = true },
+                new() { Name = "web-researcher", DisplayName = "Web Researcher", Description = "Searches the web and summarizes", IconGlyph = "🔎", IsBuiltIn = true },
+                new() { Name = "debug-expert", DisplayName = "Debug Expert", Description = "Isolate, reproduce, diagnose and fix", IconGlyph = "🐞", IsBuiltIn = true }
             ],
             McpServers =
             [

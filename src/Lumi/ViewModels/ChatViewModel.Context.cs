@@ -244,18 +244,96 @@ public partial class ChatViewModel
 
     public void AddSkill(Skill skill)
     {
-        if (ActiveSkillIds.Contains(skill.Id)) return;
-        ActiveSkillIds.Add(skill.Id);
-        ActiveSkillChips.Add(new StrataTheme.Controls.StrataComposerChip(skill.Name, skill.IconGlyph));
+        if (ContainsSkillName(ActiveSkillNames, skill.Name)) return;
+        ActiveSkillNames.Add(skill.Name);
+        ActiveSkillChips.Add(new StrataTheme.Controls.StrataComposerChip(skill.DisplayName, skill.IconGlyph));
         // If added to an existing chat with a session, inject via next message instead of system prompt
         if (!IsEditingMessage && CurrentChat?.CopilotSessionId is not null)
-            _pendingSkillInjections.Add(skill.Id);
+            _pendingSkillInjections.Add(skill.Name);
         SyncActiveSkillsToChat();
     }
 
-    /// <summary>File-based Copilot skill names currently selected for this chat.</summary>
-    private readonly List<string> _activeExternalSkillNames = new();
+    /// <summary>
+    /// The library skill a chip, message reference or saved selection names. Chips and older
+    /// messages carry the display name rather than the invocation name, so both resolve.
+    /// </summary>
+    private Skill? ResolveLibrarySkill(string? nameOrDisplayName)
+        => ResolveLibrarySkill(nameOrDisplayName, null);
 
+    private Skill? ResolveLibrarySkill(string? nameOrDisplayName, IReadOnlyList<Skill>? librarySkills)
+    {
+        if (string.IsNullOrWhiteSpace(nameOrDisplayName))
+            return null;
+
+        return FindLibrarySkill(librarySkills ?? _dataStore.SkillLibrary.List(), nameOrDisplayName);
+    }
+
+    private static Skill? FindLibrarySkill(IReadOnlyList<Skill> librarySkills, string? nameOrDisplayName)
+    {
+        if (string.IsNullOrWhiteSpace(nameOrDisplayName))
+            return null;
+
+        var text = nameOrDisplayName.Trim();
+        return librarySkills.FirstOrDefault(skill =>
+                   skill.State == SkillState.Ok && string.Equals(skill.Name, text, StringComparison.OrdinalIgnoreCase))
+               ?? librarySkills.FirstOrDefault(skill =>
+                   skill.State == SkillState.Ok && string.Equals(skill.DisplayName, text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The library skills among <paramref name="names"/>, in order and without duplicates.</summary>
+    private List<Skill> ResolveLibrarySkills(IEnumerable<string> names)
+    {
+        var librarySkills = _dataStore.SkillLibrary.List();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var resolved = new List<Skill>();
+        foreach (var name in names)
+        {
+            if (ResolveLibrarySkill(name, librarySkills) is { } skill && seen.Add(skill.Name))
+                resolved.Add(skill);
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// The selected names that are not library skills: Copilot skills from other sources, activated
+    /// per turn through the SDK slash command, plus names that no longer resolve anywhere.
+    /// </summary>
+    private List<string> ExternalSkillNamesOf(IEnumerable<string> names)
+    {
+        var librarySkills = _dataStore.SkillLibrary.List();
+        return names
+            .Where(static name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(name => ResolveLibrarySkill(name, librarySkills) is null
+                           && FindUnusableLibrarySkill(librarySkills, name) is null)
+            .ToList();
+    }
+
+    /// <summary>
+    /// A library skill whose <c>SKILL.md</c> can't be read right now (for example, mid-edit). It stays
+    /// selected so fixing the file brings it back, but it is neither preloaded nor passed to the runtime.
+    /// </summary>
+    private static Skill? FindUnusableLibrarySkill(IReadOnlyList<Skill> librarySkills, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return null;
+
+        var text = name.Trim();
+        return librarySkills.FirstOrDefault(skill =>
+            skill.State != SkillState.Ok && string.Equals(skill.Name, text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool ContainsSkillName(IEnumerable<string> names, string name)
+        => names.Any(existing => string.Equals(existing, name, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// True when the agent may call the runtime's <c>skill</c> tool, so the library can be offered
+    /// to it as a session skill directory and its skills listed by name to sub-agents.
+    /// </summary>
+    internal static bool IsLibrarySkillToolAllowed(LumiAgent? agent)
+        => agent is not { HasToolRestrictions: true }
+           || ToolDisplayHelper.ToRuntimeToolNames(agent.ToolNames).Contains("skill");
     /// <summary>
     /// True once the user has curated the draft composer's MCP selection. A draft has no chat to
     /// record this on, so it is held here until the first send creates one.
@@ -274,16 +352,15 @@ public partial class ChatViewModel
         new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Registers a skill selection without adding a chip (composer already added it).</summary>
-    public void RegisterSkillIdByName(string name)
+    public void RegisterSkillByName(string name)
     {
-        var skill = _dataStore.Data.Skills.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        if (skill is not null)
+        if (ResolveLibrarySkill(name) is { } skill)
         {
-            if (ActiveSkillIds.Contains(skill.Id)) return;
-            ActiveSkillIds.Add(skill.Id);
+            if (ContainsSkillName(ActiveSkillNames, skill.Name)) return;
+            ActiveSkillNames.Add(skill.Name);
             // If added to an existing chat with a session, inject via next message
             if (!IsEditingMessage && CurrentChat?.CopilotSessionId is not null)
-                _pendingSkillInjections.Add(skill.Id);
+                _pendingSkillInjections.Add(skill.Name);
             SyncActiveSkillsToChat();
             return;
         }
@@ -291,13 +368,12 @@ public partial class ChatViewModel
         var externalSkill = GetCapabilities().FindSkill(name);
         if (externalSkill is null
             || externalSkill.Origin.IsLumi
-            || _activeExternalSkillNames.Any(existing =>
-                existing.Equals(externalSkill.Name, StringComparison.OrdinalIgnoreCase)))
+            || ContainsSkillName(ActiveSkillNames, externalSkill.Name))
             return;
 
-        _activeExternalSkillNames.Add(externalSkill.Name);
+        ActiveSkillNames.Add(externalSkill.Name);
         SyncActiveSkillsToChat();
-        // Unlike Lumi-managed skills there is no system-prompt path for file-based Copilot skills,
+        // Unlike library skills there is no system-prompt path for file-based Copilot skills,
         // so queue unconditionally: the next send activates them through the SDK slash command.
         if (!IsEditingMessage)
             _pendingExternalSkillInjections.Add(externalSkill.Name);
@@ -307,33 +383,30 @@ public partial class ChatViewModel
     {
         if (!IsEditingMessage && CurrentChat is not null)
         {
-            CurrentChat.ActiveSkillIds = new List<Guid>(ActiveSkillIds);
-            CurrentChat.ActiveExternalSkillNames = new List<string>(_activeExternalSkillNames);
+            CurrentChat.ActiveSkillNames = new List<string>(ActiveSkillNames);
             QueueSaveChat(CurrentChat, saveIndex: true);
         }
     }
 
     public void RemoveSkillByName(string name)
     {
-        var skill = _dataStore.Data.Skills.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        var changed = false;
-
-        if (skill is not null)
-            changed = ActiveSkillIds.Remove(skill.Id);
-        else if (_activeExternalSkillNames.RemoveAll(existing => existing.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0)
-            changed = true;
+        var skill = ResolveLibrarySkill(name);
+        var changed = (skill is not null
+                       && ActiveSkillNames.RemoveAll(existing => existing.Equals(skill.Name, StringComparison.OrdinalIgnoreCase)) > 0)
+                      | ActiveSkillNames.RemoveAll(existing => existing.Equals(name, StringComparison.OrdinalIgnoreCase)) > 0;
 
         if (!changed)
             return;
 
         var chip = ActiveSkillChips.OfType<StrataTheme.Controls.StrataComposerChip>()
-            .FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            .FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                 || (skill is not null && c.Name.Equals(skill.DisplayName, StringComparison.OrdinalIgnoreCase)));
         if (chip is not null)
             ActiveSkillChips.Remove(chip);
 
         SyncActiveSkillsToChat();
         // Deselecting has to retract the skill's queued one-shot delivery, not just the selection.
-        // Both queues hold work for the NEXT send only: a Lumi-managed id waiting to be inlined into
+        // Both queues hold work for the NEXT send only: a library skill waiting to be inlined into
         // the prompt, or a file-based name waiting for SDK activation. Leaving an entry behind would
         // apply a skill the user just removed. Restoring the pending-subset-of-active invariant here
         // covers both queues from one place, so the two skill systems cannot drift apart again.
@@ -505,16 +578,13 @@ public partial class ChatViewModel
             .Any(chip => chip.Name.Equals(skillReference.Name, StringComparison.OrdinalIgnoreCase));
         if (!alreadyActive)
         {
-            RegisterSkillIdByName(skillReference.Name);
+            RegisterSkillByName(skillReference.Name);
             ActiveSkillChips.Add(new StrataComposerChip(skillReference.Name, skillReference.Glyph));
         }
     }
 
-    /// <summary>Finds a skill by name for display purposes (e.g. fetching icon glyph).</summary>
-    public Skill? FindSkillByName(string name)
-    {
-        return _dataStore.Data.Skills.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-    }
+    /// <summary>Finds a library skill by its name or display name (e.g. for its icon glyph).</summary>
+    public Skill? FindSkillByName(string name) => ResolveLibrarySkill(name);
 
     public SkillReference? FindSkillReferenceByName(string name)
         => FindSkillReferenceByName(name, GetCapabilities());
@@ -526,24 +596,25 @@ public partial class ChatViewModel
 
     private SkillReference? FindSkillReferenceByName(string name, CapabilitySnapshot capabilities)
     {
-        var catalogSkill = capabilities.FindSkill(name);
-        var skill = FindSkillByName(name);
-        if (skill is null && catalogSkill is not null)
-            return CreateExternalSkillReference(catalogSkill);
+        if (ResolveLibrarySkill(name) is { } skill)
+            return CreateLibrarySkillReference(skill);
 
-        skill ??= LumiSkillProvider.FindSkill(_dataStore.Data.Skills, name, capabilities);
-        if (skill is not null)
-        {
-            return new SkillReference
-            {
-                Name = skill.Name,
-                Glyph = skill.IconGlyph,
-                Description = skill.Description
-            };
-        }
-
-        return null;
+        return capabilities.FindSkill(name) is { } catalogSkill
+            ? CreateExternalSkillReference(catalogSkill)
+            : null;
     }
+
+    /// <summary>
+    /// A message/chip reference to a library skill. It carries the display name, which is what the
+    /// transcript and composer show; <see cref="ResolveLibrarySkill(string?)"/> maps it back.
+    /// </summary>
+    private static SkillReference CreateLibrarySkillReference(Skill skill)
+        => new()
+        {
+            Name = skill.DisplayName,
+            Glyph = skill.IconGlyph,
+            Description = skill.Description
+        };
 
     public void AddAttachment(string filePath)
     {

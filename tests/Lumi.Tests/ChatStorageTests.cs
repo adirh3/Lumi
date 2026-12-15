@@ -117,7 +117,7 @@ public sealed class ChatStorageTests : IDisposable
             IsPaused = true,
             CopilotSessionId = "original-session",
             UnfinishedTurn = UnfinishedChatTurn.Autopilot,
-            ActiveSkillIds = [Guid.NewGuid()],
+            ActiveSkillNames = ["code-helper"],
             ActiveMcpServerNames = ["github"],
             HasExplicitMcpServerSelection = true,
             ApprovalMode = ApprovalMode.AskFirst,

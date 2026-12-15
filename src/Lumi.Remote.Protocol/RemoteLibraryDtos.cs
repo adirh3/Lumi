@@ -15,8 +15,16 @@ public sealed class RemoteProject
 
 public sealed class RemoteSkill
 {
-    public Guid Id { get; set; }
+    /// <summary>
+    /// The skill's identity: its folder name, which commands and <see cref="RemoteProtocol.Routes.LibraryItem"/>
+    /// take as the identifier. Hosts before folder-based skills sent the display name here, with a Guid <c>id</c>.
+    /// </summary>
     public string Name { get; set; } = "";
+
+    /// <summary>What the phone shows. Null from a host before folder-based skills; show <see cref="Name"/> then.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DisplayName { get; set; }
+
     public string? Description { get; set; }
     public string? Content { get; set; }
     public string IconGlyph { get; set; } = "⚡";

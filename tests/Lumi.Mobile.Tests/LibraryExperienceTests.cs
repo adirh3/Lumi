@@ -419,7 +419,7 @@ public sealed class LibraryExperienceTests
         library.Apply(new RemoteLibrary
         {
             Projects = [new RemoteProject { Id = Guid.NewGuid(), Name = "Roadmap" }],
-            Skills = [new RemoteSkill { Id = Guid.NewGuid(), Name = "Debugging" }]
+            Skills = [new RemoteSkill { Name = "debugging", DisplayName = "Debugging" }]
         });
         library.SearchText = "Roadmap";
         Assert.Single(library.Entries);
@@ -546,7 +546,7 @@ public sealed class LibraryExperienceTests
         var library = new LibraryViewModel(sink) { Section = LibrarySection.Skills };
         library.Apply(new RemoteLibrary
         {
-            Skills = [new RemoteSkill { Id = Guid.NewGuid(), Name = "Built-in skill", IsBuiltIn = true }],
+            Skills = [new RemoteSkill { Name = "built-in-skill", DisplayName = "Built-in skill", IsBuiltIn = true }],
             McpServers = [new RemoteMcpServer { Id = Guid.NewGuid(), Name = "Tools", ServerType = "local", IsEnabled = true }]
         });
         await RunView(320, 700, library, async (view, window, _) =>
@@ -792,7 +792,7 @@ public sealed class LibraryExperienceTests
         var library = new LibraryViewModel(new LibrarySink()) { Section = LibrarySection.Skills };
         var catalog = new RemoteLibrary
         {
-            Skills = [new RemoteSkill { Id = Guid.NewGuid(), Name = "Review", Description = "Review code" }]
+            Skills = [new RemoteSkill { Name = "review", DisplayName = "Review", Description = "Review code" }]
         };
         library.Apply(catalog);
         var row = library.Entries[0];
@@ -813,7 +813,7 @@ public sealed class LibraryExperienceTests
         {
             Skills = Enumerable.Range(0, 700).Select(index => new RemoteSkill
             {
-                Id = Guid.NewGuid(), Name = $"Skill {index}", Description = "A reusable instruction for your PC."
+                Name = $"skill-{index}", DisplayName = $"Skill {index}", Description = "A reusable instruction for your PC."
             }).ToList(),
             Memories = Enumerable.Range(0, 700).Select(index => new RemoteMemory
             {

@@ -14,10 +14,13 @@ public sealed class CapabilitySharingViewModelTests
     private static DataStore NewStore(AppData? data = null)
         => new(data ?? new AppData { Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false } }, NewTempDir());
 
+    private static Skill AddSkill(DataStore store, string name, string content, string description = "", string? icon = null)
+        => store.SkillLibrary.Create(new SkillDraft(name, description, content, icon));
+
     private static (DataStore Store, LumiAgent Agent) StoreWithResearchLumi()
     {
         var store = NewStore();
-        var skill = new Skill { Name = "Citations", Description = "Cite sources.", Content = "Always cite.", IconGlyph = "🔖" };
+        var skill = AddSkill(store, "Citations", "Always cite.", "Cite sources.", "🔖");
         var server = new McpServer
         {
             Name = "Brave Search",
@@ -30,10 +33,9 @@ public sealed class CapabilitySharingViewModelTests
             Name = "Research Buddy",
             SystemPrompt = "Research carefully.",
             IconGlyph = "🔎",
-            SkillIds = [skill.Id],
+            SkillNames = [skill.Name],
             McpServerIds = [server.Id]
         };
-        store.Data.Skills.Add(skill);
         store.Data.McpServers.Add(server);
         store.Data.Agents.Add(agent);
         return (store, agent);
@@ -63,8 +65,7 @@ public sealed class CapabilitySharingViewModelTests
     {
         var skillsRoot = Path.Combine(NewTempDir(), "skills");
         var store = NewStore();
-        var skill = new Skill { Name = "Word Creator", Description = "Docs.", Content = "Use python-docx." };
-        store.Data.Skills.Add(skill);
+        var skill = AddSkill(store, "Word Creator", "Use python-docx.", "Docs.");
         var sheet = new ShareSheetViewModel(store, () => [new SkillToolTarget("Claude Code", skillsRoot)]);
         try
         {
@@ -96,8 +97,7 @@ public sealed class CapabilitySharingViewModelTests
     {
         var root = NewTempDir();
         var store = NewStore();
-        var skill = new Skill { Name = "Word Creator", Content = "Body" };
-        store.Data.Skills.Add(skill);
+        var skill = AddSkill(store, "Word Creator", "Body");
         var sheet = new ShareSheetViewModel(store, static () => []);
         try
         {
@@ -119,7 +119,7 @@ public sealed class CapabilitySharingViewModelTests
     public void ImportSheet_ReviewThenConfirm_AddsEverythingAndOffersNextSteps()
     {
         var (source, agent) = StoreWithResearchLumi();
-        var text = CapabilityPackWriter.ForLumi(agent, source.Data).Text;
+        var text = CapabilityPackWriter.ForLumi(agent, source).Text;
         var store = NewStore();
         var sheet = new ImportSheetViewModel(store);
         ImportOutcome? raised = null;
@@ -143,12 +143,13 @@ public sealed class CapabilitySharingViewModelTests
         Assert.True(sheet.IsDone);
         Assert.NotNull(raised);
         Assert.Single(store.Data.Agents);
-        Assert.Single(store.Data.Skills);
+        var imported = Assert.Single(store.SkillLibrary.List());
         Assert.False(Assert.Single(store.Data.McpServers).IsEnabled);
         Assert.Equal(
             [NextStepAction.SetUpServer, NextStepAction.ChatWithLumi],
             sheet.NextSteps.Select(step => step.Action));
-        Assert.True(File.Exists(store.GetSkillFilePath("Citations")));
+        Assert.Equal("Citations", imported.DisplayName);
+        Assert.True(File.Exists(imported.FilePath));
     }
 
     [Fact]
@@ -167,8 +168,7 @@ public sealed class CapabilitySharingViewModelTests
     public void ImportSheet_SomethingAlreadyInTheLibraryCannotBeAddedTwice()
     {
         var store = NewStore();
-        var skill = new Skill { Name = "Tone", Content = "Be kind." };
-        store.Data.Skills.Add(skill);
+        var skill = AddSkill(store, "Tone", "Be kind.");
         var sheet = new ImportSheetViewModel(store);
 
         sheet.OpenWithText(CapabilityPackWriter.ForSkill(skill).Text, "Clipboard");
@@ -188,8 +188,8 @@ public sealed class CapabilitySharingViewModelTests
         File.WriteAllText(path, "---\nname: pdf-processing\ndescription: PDFs.\n---\n\nUse pdfplumber.\n");
         var store = NewStore();
         var sheet = new ImportSheetViewModel(store);
-        (SharedCapabilityKind Kind, Guid Id)? opened = null;
-        sheet.OpenItemRequested += (kind, id) => opened = (kind, id);
+        string? opened = null;
+        sheet.OpenSkillRequested += name => opened = name;
         try
         {
             sheet.Open();
@@ -204,8 +204,9 @@ public sealed class CapabilitySharingViewModelTests
             sheet.RunStepCommand.Execute(step);
 
             Assert.False(sheet.IsOpen);
-            Assert.Equal((SharedCapabilityKind.Skill, Assert.Single(store.Data.Skills).Id), opened);
-            Assert.Equal("Pdf Processing", store.Data.Skills[0].Name);
+            var imported = Assert.Single(store.SkillLibrary.List());
+            Assert.Equal(imported.Name, opened);
+            Assert.Equal("Pdf Processing", imported.DisplayName);
         }
         finally
         {
@@ -217,8 +218,7 @@ public sealed class CapabilitySharingViewModelTests
     public void ShareFromTheEditor_FlagsEditsThatAreNotSavedYet()
     {
         var store = NewStore();
-        var skill = new Skill { Name = "Tone", Content = "Be kind." };
-        store.Data.Skills.Add(skill);
+        var skill = AddSkill(store, "Tone", "Be kind.");
         var skills = new SkillsViewModel(store);
         bool? flagged = null;
         skills.ShareRequested += (_, unsaved) => flagged = unsaved;
@@ -241,7 +241,7 @@ public sealed class CapabilitySharingViewModelTests
     public void ImportSheet_SafeBannerMentionsServersThatAreAlreadySetUp()
     {
         var (source, agent) = StoreWithResearchLumi();
-        var text = CapabilityPackWriter.ForLumi(agent, source.Data).Text;
+        var text = CapabilityPackWriter.ForLumi(agent, source).Text;
         var store = NewStore();
         store.Data.McpServers.Add(new McpServer { Name = "brave", Command = "npx", Args = ["-y", "@modelcontextprotocol/server-brave-search"] });
         var sheet = new ImportSheetViewModel(store);
@@ -287,7 +287,7 @@ public sealed class CapabilitySharingViewModelTests
     public void Import_KeepsOpenEditorsAttachedAndTheirEditsInProgress()
     {
         var (store, agent) = StoreWithResearchLumi();
-        var skill = store.Data.Skills.Single();
+        var skill = store.SkillLibrary.List().Single();
         var server = store.Data.McpServers.Single();
         var vm = new MainViewModel(store, TestCopilot.Shared, new UpdateService());
         ClearSelectionOnRebuild(vm);
@@ -300,7 +300,7 @@ public sealed class CapabilitySharingViewModelTests
 
         ImportStandupNotes(vm);
 
-        Assert.Same(skill, vm.SkillsVM.SelectedSkill);
+        Assert.Equal(skill.Name, vm.SkillsVM.SelectedSkill?.Name);
         Assert.True(vm.SkillsVM.IsEditing);
         Assert.Equal("Always cite, with links.", vm.SkillsVM.EditContent);
         Assert.Same(agent, vm.AgentsVM.SelectedAgent);
@@ -310,28 +310,27 @@ public sealed class CapabilitySharingViewModelTests
         Assert.Same(server, vm.McpServersVM.SelectedServer);
 
         vm.SkillsVM.SaveSkillCommand.Execute(null);
-        var saved = Assert.Single(store.Data.Skills, item => item.Name == "Citations");
-        Assert.Equal("Always cite, with links.", saved.Content);
+        Assert.Equal("Always cite, with links.", store.SkillLibrary.ReadInstructions(skill.Name));
     }
 
     [Fact]
     public void Refresh_LeavesAClosedEditorClosedAndShowsWhatIsStored()
     {
         var (store, _) = StoreWithResearchLumi();
-        var skill = store.Data.Skills.Single();
+        var skill = store.SkillLibrary.List().Single();
         var vm = new MainViewModel(store, TestCopilot.Shared, new UpdateService());
         ClearSelectionOnRebuild(vm);
         vm.SkillsVM.SelectedSkill = skill;
         vm.SkillsVM.CancelEditCommand.Execute(null);
 
-        skill.Content = "Changed elsewhere.";
+        store.SkillLibrary.SaveInstructions(skill.Name, "Changed elsewhere.");
         vm.SkillsVM.RefreshFromStore();
 
         Assert.False(vm.SkillsVM.IsEditing);
-        Assert.Same(skill, vm.SkillsVM.SelectedSkill);
+        Assert.Equal(skill.Name, vm.SkillsVM.SelectedSkill?.Name);
 
         vm.SkillsVM.SelectedSkill = null;
-        vm.SkillsVM.SelectedSkill = skill;
+        vm.SkillsVM.SelectedSkill = store.SkillLibrary.Find(skill.Name);
         Assert.Equal("Changed elsewhere.", vm.SkillsVM.EditContent);
     }
 
@@ -339,8 +338,7 @@ public sealed class CapabilitySharingViewModelTests
     public void MainViewModel_RoutesShareAndImportAndRefreshesTheLibraryAfterImport()
     {
         var store = NewStore();
-        var skill = new Skill { Name = "Word Creator", Content = "Body" };
-        store.Data.Skills.Add(skill);
+        var skill = AddSkill(store, "Word Creator", "Body");
         var vm = new MainViewModel(store, TestCopilot.Shared, new UpdateService());
 
         vm.SkillsVM.ShareSkillCommand.Execute(skill);
@@ -352,10 +350,10 @@ public sealed class CapabilitySharingViewModelTests
         vm.ImportVM.LoadText("---\nname: tone-guide\ndescription: Tone.\n---\n\nBe kind.\n", "Clipboard");
         vm.ImportVM.ConfirmCommand.Execute(null);
 
-        Assert.Contains(vm.SkillsVM.Skills, item => item.Name == "Tone Guide");
+        Assert.Contains(vm.SkillsVM.Skills, item => item.DisplayName == "Tone Guide");
         var step = Assert.Single(vm.ImportVM.NextSteps);
         vm.ImportVM.RunStepCommand.Execute(step);
         Assert.Equal(3, vm.SelectedNavIndex);
-        Assert.Equal("Tone Guide", vm.SkillsVM.SelectedSkill?.Name);
+        Assert.Equal("Tone Guide", vm.SkillsVM.SelectedSkill?.DisplayName);
     }
 }

@@ -5,8 +5,15 @@ using Xunit;
 namespace Lumi.Tests;
 
 [Trait("Category", "CoreQA")]
-public sealed class SystemPromptBuilderTests
+public sealed class SystemPromptBuilderTests : IDisposable
 {
+    private readonly TempSkillLibrary _skills = new();
+
+    public void Dispose() => _skills.Dispose();
+
+    private Skill AddSkill(string displayName, string body, string description = "")
+        => new SkillLibrary(_skills.Root).Create(new SkillDraft(displayName, description, body));
+
     [Theory]
     [InlineData("Windows")]
     [InlineData("MacOS")]
@@ -55,22 +62,22 @@ public sealed class SystemPromptBuilderTests
     [Fact]
     public void Skills_LeaveDiscoveryToSdkAndKeepExplicitlySelectedContentPreloaded()
     {
-        var selected = new Skill { Name = "Selected", Content = "SELECTED_SKILL_BODY" };
-        var agentSkill = new Skill { Name = "Assigned", Content = "AGENT_SKILL_BODY" };
-        var lazy = new Skill { Name = "Lazy", Description = "LAZY_SKILL_DESCRIPTION", Content = "LAZY_SKILL_BODY" };
+        var selected = AddSkill("Selected", "SELECTED_SKILL_BODY");
+        var agentSkill = AddSkill("Assigned", "AGENT_SKILL_BODY");
+        var lazy = AddSkill("Lazy", "LAZY_SKILL_BODY", "LAZY_SKILL_DESCRIPTION");
         var prompt = SystemPromptBuilder.Build(
             new UserSettings { Language = "en" },
-            new LumiAgent { Name = "Agent", SkillIds = [agentSkill.Id] },
+            new LumiAgent { Name = "Agent", SkillNames = [agentSkill.Name] },
             project: null,
             allSkills: [selected, agentSkill, lazy],
             activeSkills: [selected],
             memories: []);
 
-        Assert.Contains(selected.Content, prompt);
-        Assert.Contains(agentSkill.Content, prompt);
+        Assert.Contains("SELECTED_SKILL_BODY", prompt);
+        Assert.Contains("AGENT_SKILL_BODY", prompt);
         Assert.Contains("These skills are already loaded", prompt);
-        Assert.DoesNotContain(lazy.Description, prompt);
-        Assert.DoesNotContain(lazy.Content, prompt);
+        Assert.DoesNotContain("LAZY_SKILL_DESCRIPTION", prompt);
+        Assert.DoesNotContain("LAZY_SKILL_BODY", prompt);
         Assert.DoesNotContain("--- Available Skills ---", prompt);
         Assert.DoesNotContain("fetch_skill", prompt);
     }
@@ -96,18 +103,18 @@ public sealed class SystemPromptBuilderTests
     [Fact]
     public void Skills_PreloadEachLinkedAndSelectedSkillOnlyOnce()
     {
-        var shared = new Skill { Name = "Shared", Content = "SHARED_SKILL_BODY" };
-        var linked = new Skill { Name = "Linked", Content = "LINKED_SKILL_BODY" };
-        var selected = new Skill { Name = "Selected", Content = "SELECTED_SKILL_BODY" };
-        var agent = new LumiAgent { Name = "Agent", SkillIds = [shared.Id, linked.Id, shared.Id] };
+        var shared = AddSkill("Shared", "SHARED_SKILL_BODY");
+        var linked = AddSkill("Linked", "LINKED_SKILL_BODY");
+        var selected = AddSkill("Selected", "SELECTED_SKILL_BODY");
+        var agent = new LumiAgent { Name = "Agent", SkillNames = [shared.Name, linked.Name, shared.Name] };
 
         var prompt = SystemPromptBuilder.Build(
             new UserSettings { Language = "en" }, agent, project: null,
             allSkills: [shared, linked, selected],
             activeSkills: [shared, selected, shared, selected], memories: []);
 
-        foreach (var skill in new[] { shared, linked, selected })
-            Assert.Equal(1, prompt.Split(skill.Content, StringSplitOptions.None).Length - 1);
+        foreach (var body in new[] { "SHARED_SKILL_BODY", "LINKED_SKILL_BODY", "SELECTED_SKILL_BODY" })
+            Assert.Equal(1, prompt.Split(body, StringSplitOptions.None).Length - 1);
         Assert.Contains("--- Agent Skills ---", prompt);
         Assert.Contains("--- Active Skills (use these to help the user) ---", prompt);
     }
@@ -115,26 +122,52 @@ public sealed class SystemPromptBuilderTests
     [Fact]
     public void Skills_DeduplicateRepeatedSelectionsWithoutAnAgent()
     {
-        var skill = new Skill { Name = "Selected", Content = "SELECTED_SKILL_BODY" };
+        var skill = AddSkill("Selected", "SELECTED_SKILL_BODY");
         var prompt = SystemPromptBuilder.Build(
             new UserSettings { Language = "en" }, agent: null, project: null,
             allSkills: [skill], activeSkills: [skill, skill], memories: []);
 
-        Assert.Equal(1, prompt.Split(skill.Content, StringSplitOptions.None).Length - 1);
+        Assert.Equal(1, prompt.Split("SELECTED_SKILL_BODY", StringSplitOptions.None).Length - 1);
     }
 
     [Fact]
     public void Skills_KeepDistinctSkillsWithTheSameContent()
     {
-        var first = new Skill { Name = "First", Content = "SHARED_AUTHORED_CONTENT" };
-        var second = new Skill { Name = "Second", Content = first.Content };
+        var first = AddSkill("First", "SHARED_AUTHORED_CONTENT");
+        var second = AddSkill("Second", "SHARED_AUTHORED_CONTENT");
         var prompt = SystemPromptBuilder.Build(
             new UserSettings { Language = "en" }, agent: null, project: null,
             allSkills: [first, second], activeSkills: [first, second], memories: []);
 
         Assert.Contains("### First", prompt);
         Assert.Contains("### Second", prompt);
-        Assert.Equal(2, prompt.Split(first.Content, StringSplitOptions.None).Length - 1);
+        Assert.Equal(2, prompt.Split("SHARED_AUTHORED_CONTENT", StringSplitOptions.None).Length - 1);
+    }
+
+    [Fact]
+    public void PreloadedSkill_UsesTheRuntimeActivationShape()
+    {
+        var plain = AddSkill("Plain Skill", "PLAIN_BODY");
+        var withFiles = AddSkill("Files Skill", "FILES_BODY");
+        Directory.CreateDirectory(Path.Combine(withFiles.FolderPath, "scripts"));
+        File.WriteAllText(Path.Combine(withFiles.FolderPath, "scripts", "run.py"), "print(1)");
+        File.WriteAllText(Path.Combine(withFiles.FolderPath, "reference.md"), "ref");
+
+        var plainText = new System.Text.StringBuilder();
+        SystemPromptBuilder.AppendPreloadedSkill(plainText, plain);
+        var filesText = new System.Text.StringBuilder();
+        SystemPromptBuilder.AppendPreloadedSkill(filesText, withFiles);
+
+        Assert.Equal(
+            $"\n### Plain Skill\nBase directory for this skill: {plain.FolderPath}\n\nPLAIN_BODY\n",
+            plainText.ToString().Replace("\r\n", "\n"));
+        var files = filesText.ToString();
+        Assert.StartsWith($"\n### Files Skill\nBase directory for this skill: {withFiles.FolderPath}\n", files);
+        Assert.Contains("\nAdditional skill files available if needed (use as directed by SKILL.md):\n", files);
+        Assert.Contains($"  - {Path.Combine(withFiles.FolderPath, "scripts", "run.py")}\n", files);
+        Assert.Contains($"  - {Path.Combine(withFiles.FolderPath, "reference.md")}\n", files);
+        Assert.DoesNotContain("SKILL.md\n", files.Replace("(use as directed by SKILL.md):", ""));
+        Assert.EndsWith("\nFILES_BODY\n", files.Replace("\r\n", "\n"));
     }
 
     [Theory]

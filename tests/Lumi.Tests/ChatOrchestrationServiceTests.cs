@@ -37,9 +37,11 @@ public sealed class ChatOrchestrationServiceTests
         return data;
     }
 
-    private static (DataStore Store, ChatSurfaceRegistry Registry, ChatSessionStore SessionStore) CreateEnvironment(AppData data)
+    private static (DataStore Store, ChatSurfaceRegistry Registry, ChatSessionStore SessionStore) CreateEnvironment(
+        AppData data,
+        string? skillsDirectory = null)
     {
-        var store = new DataStore(data);
+        var store = new DataStore(data, skillsDirectory);
         var registry = new ChatSurfaceRegistry();
         var sessionStore = new ChatSessionStore(
             store,
@@ -647,12 +649,12 @@ public sealed class ChatOrchestrationServiceTests
         using var session = HeadlessTestSession.Start();
         var project = new Project { Name = "Ops" };
         var agent = new LumiAgent { Name = "Daily Lumi" };
-        var skill = new Skill { Name = "Web Researcher" };
+        using var skills = new TempSkillLibrary();
         var data = CreateData();
         data.Projects.Add(project);
         data.Agents.Add(agent);
-        data.Skills.Add(skill);
-        var (store, registry, sessionStore) = CreateEnvironment(data);
+        var (store, registry, sessionStore) = CreateEnvironment(data, skills.Root);
+        var skill = store.AddSkill("Web Researcher");
         using (registry)
         using (sessionStore)
         using (var service = new ChatOrchestrationService(store, registry, sessionStore))
@@ -669,7 +671,7 @@ public sealed class ChatOrchestrationServiceTests
             var created = Assert.Single(store.Data.Chats);
             Assert.Equal(project.Id, created.ProjectId);
             Assert.Equal(agent.Id, created.AgentId);
-            Assert.Contains(skill.Id, created.ActiveSkillIds);
+            Assert.Contains(skill.Name, created.ActiveSkillNames);
             Assert.Contains("Ops", result);
             Assert.Contains("Daily Lumi", result);
         }

@@ -184,8 +184,9 @@ internal static class AppDataSnapshotFactory
                      CreatedAt = p.CreatedAt
                  })
                  .ToList(),
-            Skills = source.Skills
-                .Select(static s => new Skill
+            // Skills live in library folders now; data.json keeps the old list untouched for a downgrade.
+            LegacySkills = source.LegacySkills
+                .Select(static s => new LegacySkill
                 {
                     Id = s.Id,
                     Name = s.Name,
@@ -206,7 +207,8 @@ internal static class AppDataSnapshotFactory
                     IconGlyph = a.IconGlyph,
                     IsBuiltIn = a.IsBuiltIn,
                     IsLearningAgent = a.IsLearningAgent,
-                    SkillIds = [..a.SkillIds],
+                    SkillNames = [..a.SkillNames],
+                    LegacySkillIds = [..a.LegacySkillIds],
                     ToolNames = [..a.ToolNames],
                     HasExplicitToolSelection = a.HasExplicitToolSelection,
                     McpServerIds = [..a.McpServerIds],
@@ -479,8 +481,9 @@ internal static class AppDataSnapshotFactory
             SandboxFolders = CloneSandboxFolders(source.SandboxFolders),
             CreatedAt = source.CreatedAt,
             UpdatedAt = source.UpdatedAt,
-            ActiveSkillIds = [..source.ActiveSkillIds],
-            ActiveExternalSkillNames = [..source.ActiveExternalSkillNames],
+            ActiveSkillNames = [..source.ActiveSkillNames],
+            LegacyActiveSkillIds = [..source.LegacyActiveSkillIds],
+            LegacyActiveExternalSkillNames = [..source.LegacyActiveExternalSkillNames],
             ActiveMcpServerNames = [..source.ActiveMcpServerNames],
             HasExplicitMcpServerSelection = source.HasExplicitMcpServerSelection,
             SessionMode = source.SessionMode,

@@ -16,44 +16,52 @@ namespace Lumi.Services.Capabilities;
 /// </summary>
 public static class ExternalCapabilityCopier
 {
-    /// <summary>A new Lumi skill with the skill's instructions and every file it ships with.</summary>
+    /// <summary>
+    /// A new library skill with the skill's <c>SKILL.md</c> and every file its folder holds. The
+    /// copy never takes the original's name, so the two stay distinguishable. Null when the skill
+    /// can't be read or its folder breaks the import rules (too large, links).
+    /// </summary>
     public static Skill? CopySkill(DataStore dataStore, CapabilityDescriptor capability)
     {
         ArgumentNullException.ThrowIfNull(dataStore);
         if (capability.Kind != CapabilityKind.Skill || ReadFile(capability.SourcePath) is not { } text)
             return null;
 
-        var name = capability.Label;
+        var name = capability.Name;
+        var displayName = capability.Label;
         var description = capability.Description ?? "";
         var body = text;
-        if (Frontmatter.TryParse(text, out var frontmatter, out var parsedBody, out _))
+        var parsed = Frontmatter.TryParse(text, out var frontmatter, out var parsedBody, out _);
+        if (parsed)
         {
             name = frontmatter.GetString("name") ?? name;
             description = frontmatter.GetString("description") ?? description;
             body = parsedBody;
         }
 
-        var skill = new Skill
+        if (string.IsNullOrWhiteSpace(displayName))
+            displayName = string.IsNullOrWhiteSpace(name) ? Loc.External_CopyTitle : name;
+
+        // A skill file that sits directly in a skills root (rather than in its own folder) shares
+        // that folder with other skills, so there is nothing that belongs to it alone.
+        var sourceFolder = Path.GetFileName(capability.SourcePath!).Equals(SkillLibrary.SkillFileName, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(Path.GetFullPath(capability.SourcePath!))
+            : null;
+
+        var reserved = new[] { name, capability.Name }.Where(static value => !string.IsNullOrWhiteSpace(value)).Select(static value => value!);
+        try
         {
-            Name = UniqueName(name, dataStore.Data.Skills.Select(static existing => existing.Name)),
-            Description = description.Trim(),
-            Content = body.Trim(),
-            IconGlyph = "⚡",
-        };
-
-        var bundled = CopySupportingFiles(capability.SourcePath!, dataStore.GetSkillBundleDirectory(skill.Id));
-        if (bundled > 0)
-        {
-            skill.Content += $"""
-
-
-                ---
-                Supporting files for this skill (scripts, references, templates) are in `{dataStore.GetSkillBundleDirectory(skill.Id)}`. Resolve relative paths in these instructions against that folder.
-                """;
+            return dataStore.SkillLibrary.Create(
+                new SkillDraft(displayName.Trim(), PackText.SingleLine(description), body.Trim(), SkillLibrary.DefaultIcon, Name: name),
+                reservedNames: reserved,
+                sourceFolder: sourceFolder,
+                sourceSkillFile: parsed ? text : null);
         }
-
-        dataStore.Data.Skills.Add(skill);
-        return skill;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"[Capabilities] Copying skill '{capability.Name}' failed: {ex.Message}");
+            return null;
+        }
     }
 
     /// <summary>A new Lumi with the agent's persona. Copilot tool names do not map to Lumi's, so tools start unrestricted.</summary>
@@ -168,40 +176,6 @@ public static class ExternalCapabilityCopier
         for (var i = 2; existing.Contains(candidate); i++)
             candidate = string.Format(Loc.External_CopyNameNumbered, trimmed, i);
         return candidate;
-    }
-
-    /// <summary>Copies everything next to <c>SKILL.md</c>. Returns how many files were copied.</summary>
-    private static int CopySupportingFiles(string skillFile, string destination)
-    {
-        var folder = Path.GetDirectoryName(skillFile);
-        if (folder is null || !Directory.Exists(folder))
-            return 0;
-
-        // A skill file that sits directly in a skills root (rather than in its own folder) shares
-        // that folder with other skills, so there is nothing that belongs to it alone.
-        if (!Path.GetFileName(skillFile).Equals("SKILL.md", StringComparison.OrdinalIgnoreCase))
-            return 0;
-
-        var copied = 0;
-        try
-        {
-            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-            {
-                if (Path.GetFullPath(file).Equals(Path.GetFullPath(skillFile), StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var target = Path.Combine(destination, Path.GetRelativePath(folder, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(file, target, overwrite: true);
-                copied++;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Debug.WriteLine($"[Capabilities] Copying skill files failed: {ex.Message}");
-        }
-
-        return copied;
     }
 
     private static JsonElement? Resolve(JsonElement root, string? pointer, string name)

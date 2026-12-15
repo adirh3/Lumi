@@ -3413,18 +3413,18 @@ public sealed class RemoteCommandRouterSurfaceTests
             Loc.Load("en");
             const string modelId = "remote-first-turn-model";
             var project = new Project { Name = "Remote project" };
-            var skill = new Skill { Name = "Remote skill", Content = "Use the skill." };
             var agent = new LumiAgent { Name = "Remote agent", SystemPrompt = "Be focused." };
             var mcp = new McpServer { Name = "remote-mcp", IsEnabled = true };
             var data = new AppData
             {
                 Settings = TestSettings(),
                 Projects = [project],
-                Skills = [skill],
                 Agents = [agent],
                 McpServers = [mcp]
             };
-            var dataStore = new DataStore(data);
+            using var skills = new TempSkillLibrary();
+            var dataStore = skills.CreateStore(data);
+            var skill = dataStore.AddSkill("Remote skill", "Use the skill.");
             using var main = new MainViewModel(
                 dataStore,
                 TestCopilot.Shared,
@@ -3459,7 +3459,7 @@ public sealed class RemoteCommandRouterSurfaceTests
                             owner.ResolveSelectedModelForChat(chat)),
                         chat.ProjectId,
                         chat.AgentId,
-                        [.. owner.ActiveSkillIds],
+                        [.. owner.ActiveSkillNames],
                         [.. owner.ActiveMcpServerNames]);
                     return Task.FromResult<string?>("Synthetic post-creation failure.");
                 });
@@ -3473,7 +3473,7 @@ public sealed class RemoteCommandRouterSurfaceTests
                     .With("contextWindowTier", "Long")
                     .With("agent", agent.Name)
                     .With("project", project.Name)
-                    .WithList("addSkills", [skill.Name])
+                    .WithList("addSkills", [skill.DisplayName])
                     .WithList("addMcps", [mcp.Name]),
                 CancellationToken.None);
 
@@ -3488,7 +3488,7 @@ public sealed class RemoteCommandRouterSurfaceTests
             Assert.Equal(ModelContextWindowTiers.LongContext, snapshot.ContextWindowTier);
             Assert.Equal(project.Id, snapshot.ProjectId);
             Assert.Equal(agent.Id, snapshot.AgentId);
-            Assert.Equal([skill.Id], snapshot.SkillIds);
+            Assert.Equal([skill.Name], snapshot.SkillNames);
             Assert.Equal([mcp.Name], snapshot.McpNames);
         });
 
@@ -3806,6 +3806,6 @@ public sealed class RemoteCommandRouterSurfaceTests
         string? ContextWindowTier,
         Guid? ProjectId,
         Guid? AgentId,
-        IReadOnlyList<Guid> SkillIds,
+        IReadOnlyList<string> SkillNames,
         IReadOnlyList<string> McpNames);
 }

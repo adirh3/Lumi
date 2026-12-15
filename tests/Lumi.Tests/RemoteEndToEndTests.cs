@@ -71,7 +71,8 @@ public sealed class RemoteEndToEndTests
         IDesktopPresenceProbe? presence = null,
         WebPushSender? webPush = null,
         ChatStore? chatStore = null,
-        RemoteTailscaleServe? tailscaleServe = null)
+        RemoteTailscaleServe? tailscaleServe = null,
+        Action<DataStore>? seedStore = null)
     {
         using var session = HeadlessTestSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -98,7 +99,7 @@ public sealed class RemoteEndToEndTests
             Rig? rig = null;
             try
             {
-                rig = CreateRig(seed, tailscaleAddressProvider, presence, webPush, chatStore, tailscaleServe);
+                rig = CreateRig(seed, tailscaleAddressProvider, presence, webPush, chatStore, tailscaleServe, seedStore);
                 await body(rig);
             }
             finally
@@ -139,7 +140,8 @@ public sealed class RemoteEndToEndTests
         IDesktopPresenceProbe? presence = null,
         WebPushSender? webPush = null,
         ChatStore? chatStore = null,
-        RemoteTailscaleServe? tailscaleServe = null)
+        RemoteTailscaleServe? tailscaleServe = null,
+        Action<DataStore>? seedStore = null)
     {
         var data = new AppData
         {
@@ -165,6 +167,7 @@ public sealed class RemoteEndToEndTests
         var dataStore = chatStore is null
             ? new DataStore(data, skillsDirectory)
             : new DataStore(data, chatStore, skillsDirectory);
+        seedStore?.Invoke(dataStore);
         var main = new MainViewModel(
             dataStore,
             TestCopilot.Shared,
@@ -783,9 +786,9 @@ public sealed class RemoteEndToEndTests
         });
 
         data.Projects.Add(new Project { Id = Guid.NewGuid(), Name = "Apollo" });
-        data.Skills.Add(new Skill { Id = Guid.NewGuid(), Name = "Deploy", IconGlyph = "🚀" });
         data.Agents.Add(new LumiAgent { Id = Guid.NewGuid(), Name = "Scout", IconGlyph = "🛰" });
-    });
+    },
+    seedStore: store => store.AddSkill("Deploy", iconGlyph: "🚀"));
 
     [Fact]
     public Task OpeningAChatOnThePhoneClearsItsUnreadStateOnTheDesktop() => RunAsync(async rig =>
@@ -1043,10 +1046,10 @@ public sealed class RemoteEndToEndTests
 
         // Back the chip with a real selection, otherwise a pending capability refresh prunes it.
         // Arrange the IDs without save notifications so the chip's CollectionChanged remains the trigger.
-        var skill = rig.DataStore.Data.Skills.Single(skill => skill.Name == "Desk skill");
-        rig.Main.ChatVM.ActiveSkillIds.Add(skill.Id);
-        chat.ActiveSkillIds.Add(skill.Id);
-        rig.Main.ChatVM.ActiveSkillChips.Add(new StrataTheme.Controls.StrataComposerChip(skill.Name));
+        var skill = rig.DataStore.SkillLibrary.List().Single(skill => skill.DisplayName == "Desk skill");
+        rig.Main.ChatVM.ActiveSkillNames.Add(skill.Name);
+        chat.ActiveSkillNames.Add(skill.Name);
+        rig.Main.ChatVM.ActiveSkillChips.Add(new StrataTheme.Controls.StrataComposerChip(skill.DisplayName));
         await WaitAsync(() => rig.Shell.Chat.SkillChips.Any(c => c.Name == "Desk skill"),
             "the skill attached on the PC to reach the phone");
     },
@@ -1054,8 +1057,8 @@ public sealed class RemoteEndToEndTests
     {
         data.Chats.Add(new Chat { Id = Guid.NewGuid(), Title = "Watched", UpdatedAt = DateTimeOffset.Now });
         data.Agents.Add(new LumiAgent { Id = Guid.NewGuid(), Name = "Navigator", IconGlyph = "🧭" });
-        data.Skills.Add(new Skill { Name = "Desk skill", Content = "A real desktop skill for configuration propagation." });
-    });
+    },
+    seedStore: store => store.AddSkill("Desk skill", "A real desktop skill for configuration propagation."));
 
     /// <summary>
     /// A phone opens on an empty surface, so the user reaches the model / agent pickers before any
@@ -2716,7 +2719,6 @@ public sealed class RemoteEndToEndTests
     {
         var projectId = Guid.NewGuid();
         data.Projects.Add(new Project { Id = projectId, Name = "Lumi", Instructions = "Be great" });
-        data.Skills.Add(new Skill { Id = Guid.NewGuid(), Name = "Document Creator", Content = "..." });
         data.Memories.Add(new Memory { Id = Guid.NewGuid(), Key = "Likes", Content = "burgers" });
         var chat = new Chat
         {
@@ -2733,7 +2735,8 @@ public sealed class RemoteEndToEndTests
         });
         chat.MessageCount = chat.Messages.Count;
         data.Chats.Add(chat);
-    });
+    },
+    seedStore: store => store.AddSkill("Document Creator", "..."));
 
     [Fact]
     public Task UncoveringTheDesktopChatAfterPairingLoadsItsFirstTranscript() => RunAsync(async rig =>
@@ -2784,7 +2787,7 @@ public sealed class RemoteEndToEndTests
         rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
         await WaitAsync(() => rig.Shell.Chat.ChatId == chat.Id && !rig.Shell.Chat.IsLoading, "the selected chat");
 
-        rig.DataStore.Data.Skills.Add(new Skill { Name = "Added on the PC", Content = "A new skill." });
+        rig.DataStore.AddSkill("Added on the PC", "A new skill.");
         await rig.DataStore.SaveAsync();
         rig.Shell.ChatList.NewChatCommand.Execute(null);
 
@@ -2974,10 +2977,10 @@ public sealed class RemoteEndToEndTests
         rig.Shell.Library.EditBody = "Do the thing.";
         await rig.Shell.Library.SaveCommand.ExecuteAsync(null);
 
-        await WaitAsync(() => rig.DataStore.Data.Skills.Any(s => s.Name == "Phone skill"),
+        await WaitAsync(() => rig.DataStore.SkillLibrary.Find("phone-skill") is not null,
             "the skill to be created on the desktop");
 
-        Assert.Equal("Do the thing.", rig.DataStore.Data.Skills.First(s => s.Name == "Phone skill").Content);
+        Assert.Equal("Do the thing.", rig.DataStore.SkillLibrary.ReadInstructions("phone-skill"));
 
         // And the change must come back down to the phone without a manual refresh.
         await WaitAsync(() => rig.Shell.Library.Entries.Any(e => e.Name == "Phone skill"),
@@ -2986,10 +2989,10 @@ public sealed class RemoteEndToEndTests
         await rig.Shell.Library.DeleteCommand.ExecuteAsync(
             rig.Shell.Library.Entries.First(e => e.Name == "Phone skill"));
         Assert.True(rig.Shell.Library.IsConfirmingDelete);
-        Assert.Contains(rig.DataStore.Data.Skills, skill => skill.Name == "Phone skill");
+        Assert.NotNull(rig.DataStore.SkillLibrary.Find("phone-skill"));
         await rig.Shell.Library.ConfirmDeleteActionEntryCommand.ExecuteAsync(null);
 
-        await WaitAsync(() => rig.DataStore.Data.Skills.All(s => s.Name != "Phone skill"),
+        await WaitAsync(() => rig.DataStore.SkillLibrary.Find("phone-skill") is null,
             "the skill to be deleted on the desktop");
     });
 
@@ -3008,18 +3011,12 @@ public sealed class RemoteEndToEndTests
         rig.Shell.Library.EditName = "Renamed long mobile skill";
         await rig.Shell.Library.SaveCommand.ExecuteAsync(null);
 
-        var saved = rig.DataStore.Data.Skills.Single(skill => skill.Id.ToString() == entry.Identifier);
-        Assert.Equal("Renamed long mobile skill", saved.Name);
-        Assert.EndsWith("FULL-SUFFIX", saved.Content, StringComparison.Ordinal);
-    }, data =>
-    {
-        data.Skills.Add(new Skill
-        {
-            Name = "Long mobile skill",
-            Description = "Full detail regression",
-            Content = new string('x', 12 * 1024) + "FULL-SUFFIX"
-        });
-    });
+        var saved = Assert.IsType<Skill>(rig.DataStore.SkillLibrary.Find(entry.Identifier));
+        Assert.Equal("Renamed long mobile skill", saved.DisplayName);
+        Assert.EndsWith("FULL-SUFFIX", rig.DataStore.Instructions(saved), StringComparison.Ordinal);
+    },
+    seedStore: store => store.AddSkill(
+        "Long mobile skill", new string('x', 12 * 1024) + "FULL-SUFFIX", "Full detail regression"));
 
     [Fact]
     public Task LibraryEditsFromThePhoneArePushedBackThroughDedicatedLibraryFrames() => RunAsync(async rig =>

@@ -957,10 +957,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private readonly Dictionary<Guid, ChatRuntimeState> _runtimeStates = new();
     /// <summary>Maps chat ID → per-chat BrowserService instance. Created lazily on first browser tool use.</summary>
     private readonly ConcurrentDictionary<Guid, BrowserService> _chatBrowserServices = new();
-    /// <summary>Skills activated mid-chat (after session exists). Consumed on next SendMessage to inject into prompt.</summary>
-    private readonly List<Guid> _pendingSkillInjections = new();
+    /// <summary>Library skills selected mid-chat (after session exists). Consumed on next SendMessage to inject into prompt.</summary>
+    private readonly List<string> _pendingSkillInjections = new();
     /// <summary>
-    /// File-based Copilot skills the user selected but has not sent yet. Unlike Lumi-managed skills
+    /// File-based Copilot skills the user selected but has not sent yet. Unlike library skills
     /// these are never written into the system prompt: they are activated per-turn through the SDK
     /// (<c>session.commands.invoke</c>), which is the same path the Copilot CLI uses for <c>/skill</c>.
     /// Consumed on the next send, because a skill load is a one-shot context injection — once the
@@ -989,8 +989,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private sealed record ComposerEditSnapshot(
         string PromptText,
         List<string> PendingAttachments,
-        List<Guid> ActiveSkillIds,
-        List<string> ActiveExternalSkillNames,
+        List<string> ActiveSkillNames,
         Guid? AgentId,
         string? SdkAgentName,
         string? SelectedModel,
@@ -1000,7 +999,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         string? ChatLastModelUsed,
         string? ChatLastReasoningEffortUsed,
         string? ChatLastContextWindowTierUsed,
-        List<Guid> PendingSkillInjections,
+        List<string> PendingSkillInjections,
         List<string> PendingExternalSkillInjections,
         MessageReply? PendingReply,
         List<MessageComment>? PendingComments,
@@ -1468,8 +1467,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// <summary>Skills currently active for this chat session — shown as chips in the composer.</summary>
     public ObservableCollection<object> ActiveSkillChips { get; } = [];
 
-    /// <summary>Skill IDs active for the current chat.</summary>
-    public List<Guid> ActiveSkillIds { get; } = [];
+    /// <summary>
+    /// Skill names selected for the current chat, in chip order. Library skills (resolved through
+    /// <see cref="SkillLibrary.Find"/>) are preloaded into the system prompt; every other name is a
+    /// Copilot skill activated per turn through the SDK slash command.
+    /// </summary>
+    public List<string> ActiveSkillNames { get; } = [];
 
     /// <summary>MCP servers currently active for this chat session — shown as chips in the composer.</summary>
     public ObservableCollection<object> ActiveMcpChips { get; } = [];
@@ -1727,6 +1730,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // When a session is deleted remotely, detach it so the next send creates a fresh one.
         _copilotService.SessionDeletedRemotely += OnSessionDeletedRemotely;
+
+        // Library skills are folders that can change from Lumi or on disk at any time.
+        _dataStore.SkillLibrary.Changed += OnSkillLibraryChanged;
 
         InitializeMvvmUiState();
         InitializeWorkspace();
@@ -2078,54 +2084,32 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 + $"{(isFollowingTail ? "Following" : "Reading")} • {distanceFromBottom:0} DIP from bottom";
     }
 
-    private List<Skill> ResolveSkillsByIds(IReadOnlyCollection<Guid> skillIds)
-    {
-        if (skillIds.Count == 0)
-            return [];
-
-        var skillsById = _dataStore.Data.Skills.ToDictionary(s => s.Id);
-        var resolvedSkills = new List<Skill>(skillIds.Count);
-        foreach (var skillId in skillIds)
-        {
-            if (skillsById.TryGetValue(skillId, out var skill))
-                resolvedSkills.Add(skill);
-        }
-
-        return resolvedSkills;
-    }
-
-    private List<SkillReference> BuildSkillReferences(IReadOnlyCollection<Guid> skillIds)
-    {
-        return ResolveSkillsByIds(skillIds)
-            .Select(static s => new SkillReference
-            {
-                Name = s.Name,
-                Glyph = s.IconGlyph,
-                Description = s.Description
-            })
-            .ToList();
-    }
-
     /// <summary>
-    /// Builds skill references for a message from both internal skill ids and external
-    /// (file/project-context) skill names, so edited messages can restore the full skill
-    /// selection through the composer.
+    /// Builds the skill references a message records for a skill selection, so edited messages can
+    /// restore it through the composer. Library skills carry their display name; other names are
+    /// Copilot skills described by the capability catalog when it still knows them.
     /// </summary>
-    private List<SkillReference> BuildSkillReferences(
-        IReadOnlyCollection<Guid> skillIds,
-        IReadOnlyCollection<string> externalSkillNames)
+    private List<SkillReference> BuildSkillReferences(IReadOnlyCollection<string> skillNames)
     {
-        var references = BuildSkillReferences(skillIds);
-        if (externalSkillNames.Count == 0)
+        var references = new List<SkillReference>();
+        if (skillNames.Count == 0)
             return references;
 
-        var capabilities = GetCapabilities();
-        foreach (var name in externalSkillNames
+        var librarySkills = _dataStore.SkillLibrary.List();
+        CapabilitySnapshot? capabilities = null;
+        foreach (var name in skillNames
                      .Where(static n => !string.IsNullOrWhiteSpace(n))
                      .Distinct(StringComparer.OrdinalIgnoreCase))
         {
+            if (FindLibrarySkill(librarySkills, name) is { } skill)
+            {
+                references.Add(CreateLibrarySkillReference(skill));
+                continue;
+            }
+
+            capabilities ??= GetCapabilities();
             references.Add(
-                FindSkillReferenceByName(name, capabilities)
+                (capabilities.FindSkill(name) is { } catalogSkill ? CreateExternalSkillReference(catalogSkill) : null)
                 ?? new SkillReference
                 {
                     Name = name,
@@ -2295,8 +2279,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         bool preserveMcpSelection = false,
         ChatMessage? startingMessage = null)
     {
-        var allSkills = _dataStore.Data.Skills;
-        var activeSkills = ResolveSkillsByIds(chat.ActiveSkillIds);
+        var allSkills = _dataStore.SkillLibrary.List().ToList();
+        var activeSkills = ResolveLibrarySkills(chat.ActiveSkillNames);
         var memories = _dataStore.Data.Memories;
         var project = chat.ProjectId.HasValue
             ? _dataStore.Data.Projects.FirstOrDefault(p => p.Id == chat.ProjectId)
@@ -2357,8 +2341,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             ResolveRoutedAgentName(capabilities, sdkAgentName));
 
         var customAgents = BuildCustomAgents(capabilities, agentName);
-        var skillProvider = BuildLumiSkillProvider(activeAgent, capabilities);
-        var customTools = BuildCustomTools(chat.Id, activeAgent, skillProvider);
+        var customTools = BuildCustomTools(chat.Id, activeAgent);
         if (chat.IsCompanion)
             customTools.AddRange(BuildCompanionTools(chat.Id));
 
@@ -2368,9 +2351,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             customTools.Add(BuildAccountImageTool(chat.Id, imageAccount, _dataStore.Data.Settings));
         var imageGeneration = BuildImageGenerationConfig(imagePlan, _dataStore.Data.Settings);
 
-        // The native skill tool reads Lumi skills through the provider and discovers other sources.
-        // Explicitly selected Lumi skills remain preloaded in the prompt.
-        var skillRoots = capabilities.SessionSkillRoots.ToList();
+        // The native skill tool discovers every Copilot skill source, plus Lumi's skill library when
+        // this agent may use that tool. Selected library skills are also preloaded in the prompt.
+        // An unresolved catalog builds the session without discovery; only the library is kept then.
+        var skillRoots = capabilities.IsComplete ? capabilities.SessionSkillRoots.ToList() : new List<string>();
+        var libraryRoot = IsLibrarySkillToolAllowed(activeAgent) ? _dataStore.SkillLibrary.Root : null;
+        if (libraryRoot is not null && !skillRoots.Contains(libraryRoot, CapabilityQuery.DirectoryComparer))
+            skillRoots.Add(libraryRoot);
+        // Preloaded skills point the model at their bundled files, so the sandbox must reach them
+        // even when the library itself is not one of the session's skill directories.
+        IEnumerable<string> skillLibraryReadRoots = libraryRoot is not null
+            ? [libraryRoot]
+            : allSkills
+                .Where(skill => skill.State == SkillState.Ok
+                                && activeAgent?.SkillNames.Contains(skill.Name, StringComparer.OrdinalIgnoreCase) == true)
+                .Concat(activeSkills)
+                .Select(static skill => skill.FolderPath)
+                .Distinct(CapabilityQuery.DirectoryComparer)
+                .ToList();
 
         var selectedModel = ResolveSelectedModelForChat(chat);
         var persistedEffort = ResolvePersistedReasoningEffortForChat(chat, selectedModel);
@@ -2514,7 +2512,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var permissionHandler = BuildApprovalHandler(chat);
         var askLayer = BuildApprovalAskLayer(chat, mcpPlan);
         // The runtime keeps no sandbox across a resume, so every create and resume sends it.
-        var sandbox = await PrepareSessionSandboxAsync(chat, project, workDir, SandboxReadOnlyRoots(capabilities, project), ct);
+        var sandbox = await PrepareSessionSandboxAsync(
+            chat, project, workDir, SandboxReadOnlyRoots(capabilities, project, skillLibraryReadRoots), ct);
 
         // Copilot and BYOK models use the same config shape: sessionModel carries either the
         // provider-qualified BYOK ID (lumi-byok-{endpoint}/{id}) or the Copilot selection token.
@@ -2525,7 +2524,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             var config = SessionConfigBuilder.Build(
                 systemPrompt, sessionModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
                 effort, userInputHandler, permissionHandler, hooks, agentName, contextTier,
-                enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
+                enableCapabilityDiscovery: capabilitiesResolved,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
                 disableGitHubCapi: disableGitHubCapi);
@@ -2543,7 +2542,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             var config = SessionConfigBuilder.BuildForResume(
                 systemPrompt, sessionModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
                 effort, userInputHandler, permissionHandler, hooks, agentName, contextTier,
-                enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
+                enableCapabilityDiscovery: capabilitiesResolved,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
                 disableGitHubCapi: disableGitHubCapi);
@@ -2899,7 +2898,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             // Clear pending state from any previous chat
             _pendingSkillInjections.Clear();
             _pendingExternalSkillInjections.Clear();
-            _activeExternalSkillNames.Clear();
 
             // Restore real runtime state for this session/chat
             var runtime = GetOrCreateRuntimeState(chat.Id);
@@ -2960,13 +2958,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             }
 
             // Restore active skills from chat
-            ActiveSkillIds.Clear();
-            _activeExternalSkillNames.Clear();
+            ActiveSkillNames.Clear();
             ActiveSkillChips.Clear();
-            foreach (var skillId in chat.ActiveSkillIds)
-                ActiveSkillIds.Add(skillId);
-            foreach (var skillName in chat.ActiveExternalSkillNames)
-                _activeExternalSkillNames.Add(skillName);
+            ActiveSkillNames.AddRange(chat.ActiveSkillNames);
             RefreshActiveSkillChipsFromState();
 
             // Restore active MCP servers from chat (default to all available for older chats with no saved selection)
@@ -3100,12 +3094,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// <summary>Resolves the markdown body for a skill chip — internal skills first, then external catalog skills.</summary>
     private string ResolveSkillMarkdown(SkillReference skill)
     {
-        var internalSkill = _dataStore.Data.Skills
-            .FirstOrDefault(s => s.Name.Equals(skill.Name, StringComparison.OrdinalIgnoreCase));
+        var internalSkill = ResolveLibrarySkill(skill.Name);
         if (internalSkill is not null)
         {
-            if (!string.IsNullOrWhiteSpace(internalSkill.Content))
-                return internalSkill.Content;
+            var instructions = SkillLibrary.ReadInstructions(internalSkill);
+            if (!string.IsNullOrWhiteSpace(instructions))
+                return instructions;
             return string.IsNullOrWhiteSpace(internalSkill.DisplayDescription)
                 ? Loc.Chat_SkillHasNoContent
                 : internalSkill.DisplayDescription;
@@ -3186,7 +3180,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         TotalOutputTokens = 0;
         ContextCurrentTokens = 0;
         ContextTokenLimit = 0;
-        ActiveSkillIds.Clear();
+        ActiveSkillNames.Clear();
         ActiveSkillChips.Clear();
         // Clearing the chips raises Reset, which the collection handler treats as user curation.
         // Suppress it: this is teardown, not a choice the user made about the next draft.
@@ -3213,7 +3207,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         _pendingProjectId = null;
         _pendingSkillInjections.Clear();
         _pendingExternalSkillInjections.Clear();
-        _activeExternalSkillNames.Clear();
         StatusText = "";
         ActiveAgent = null;
         RestoreDefaultModelSelection();
@@ -3935,7 +3928,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             ContextWindowTier = hasModelOverride || hasEffortOverride
                 ? ResolveSelectedContextWindowTierForChat(targetChat, modelRoute.SelectionToken)
                 : null,
-            ActiveSkills = BuildSkillReferences(targetChat.ActiveSkillIds, targetChat.ActiveExternalSkillNames),
+            ActiveSkills = BuildSkillReferences(targetChat.ActiveSkillNames),
             RunOptions = runOptions
         };
 
@@ -4117,7 +4110,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 ? await ActivateExternalSkillsAsync(
                     sendSession,
                     targetChat,
-                    targetChat.ActiveExternalSkillNames,
+                    ExternalSkillNamesOf(targetChat.ActiveSkillNames),
                     cts.Token)
                 : string.Empty;
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
@@ -4158,7 +4151,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     skillDirectives = await ActivateExternalSkillsAsync(
                         sendSession,
                         targetChat,
-                        targetChat.ActiveExternalSkillNames,
+                        ExternalSkillNamesOf(targetChat.ActiveSkillNames),
                         cts.Token);
                     sendOptions.Prompt = skillDirectives
                         + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
@@ -4389,8 +4382,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         => new(
             PromptText ?? string.Empty,
             PendingAttachments.ToList(),
-            ActiveSkillIds.ToList(),
-            _activeExternalSkillNames.ToList(),
+            ActiveSkillNames.ToList(),
             ActiveAgent?.Id,
             SelectedSdkAgentName,
             SelectedModel,
@@ -4428,16 +4420,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 .SetEquals(ActiveMcpServerNames))
             return true;
 
-        if (!new HashSet<Guid>(snapshot.ActiveSkillIds).SetEquals(ActiveSkillIds))
+        if (!new HashSet<string>(ResolveLibrarySkills(snapshot.ActiveSkillNames).Select(static skill => skill.Name),
+                    StringComparer.OrdinalIgnoreCase)
+                .SetEquals(ResolveLibrarySkills(ActiveSkillNames).Select(static skill => skill.Name)))
             return true;
 
-        // File-based Copilot skills are deliberately not compared here: they are activated per-turn on
-        // the resend, so changing them needs no session reconfiguration.
+        // Skills from other Copilot sources are deliberately not compared here: they are activated
+        // per-turn on the resend, so changing them needs no session reconfiguration.
 
         // A skill selected before editing can already be active in the composer/chat while still
         // waiting for next-turn prompt injection because the live session predates it. Resume with the
         // updated system prompt so the edited turn receives that skill without replaying the transcript.
-        if (snapshot.PendingSkillInjections.Any(snapshot.ActiveSkillIds.Contains))
+        if (snapshot.PendingSkillInjections.Any(name => ContainsSkillName(snapshot.ActiveSkillNames, name)))
             return true;
 
         return false;
@@ -4457,7 +4451,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         ReplaceReferencedChats(snapshot.ReferencedChats);
         SetDraftRunOptions(snapshot.DraftRunOptions, syncToChat: true);
         ReplacePendingAttachments(snapshot.PendingAttachments);
-        ReplaceActiveSkills(snapshot.ActiveSkillIds, snapshot.ActiveExternalSkillNames, syncToChat: true);
+        ReplaceActiveSkills(snapshot.ActiveSkillNames, syncToChat: true);
         // Restore the visible/persisted selection without treating the draft agent as live routing.
         // The explicit awaited reconciliation in CancelComposerEdit handles the session afterwards.
         ApplyAgentSelection(snapshot.AgentId, snapshot.SdkAgentName, syncToChatAndSession: false);
@@ -4622,17 +4616,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     }
 
     private void ReplaceActiveSkillsFromMessage(ChatMessage message, bool syncToChat)
-    {
-        var (skillIds, externalSkillNames) = ResolveSkillSelectionsFromReferences(message.ActiveSkills);
-        ReplaceActiveSkills(skillIds, externalSkillNames, syncToChat);
-    }
+        => ReplaceActiveSkills(ResolveSkillSelectionsFromReferences(message.ActiveSkills), syncToChat);
 
-    private (List<Guid> SkillIds, List<string> ExternalSkillNames) ResolveSkillSelectionsFromReferences(
-        IEnumerable<SkillReference> skillReferences)
+    /// <summary>
+    /// The skill names a message's references select: the library invocation name for library
+    /// skills (references carry the display name) and the Copilot name for other skills.
+    /// </summary>
+    private List<string> ResolveSkillSelectionsFromReferences(IEnumerable<SkillReference> skillReferences)
     {
-        var skillIds = new List<Guid>();
-        var externalSkillNames = new List<string>();
+        var names = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var librarySkills = _dataStore.SkillLibrary.List();
         CapabilitySnapshot? capabilities = null;
 
         foreach (var skillRef in skillReferences)
@@ -4640,15 +4634,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (string.IsNullOrWhiteSpace(skillRef.Name) || !seen.Add(skillRef.Name))
                 continue;
 
-            var skill = FindSkillByName(skillRef.Name);
-            if (skill is not null)
+            if (ResolveLibrarySkill(skillRef.Name, librarySkills) is { } skill)
             {
-                skillIds.Add(skill.Id);
+                if (!ContainsSkillName(names, skill.Name))
+                    names.Add(skill.Name);
                 continue;
             }
 
             // A name is only a Copilot-owned skill if the capability pipeline still resolves it.
-            // Names matching neither store are dangling references (a Lumi-managed skill deleted
+            // Names matching neither store are dangling references (a library skill deleted
             // after the message was sent, or a repo skill removed from disk); keeping those would
             // put a stale chip in the composer and surface a misleading activation error. Only a
             // resolved snapshot can prove a name is dangling — while discovery is in flight every
@@ -4656,42 +4650,35 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             capabilities ??= GetCapabilities();
             if (capabilities.FindSkill(skillRef.Name) is { } externalSkill)
             {
-                if (!externalSkill.Origin.IsLumi)
-                    externalSkillNames.Add(externalSkill.Name);
+                if (!externalSkill.Origin.IsLumi && !ContainsSkillName(names, externalSkill.Name))
+                    names.Add(externalSkill.Name);
             }
             else if (!capabilities.IsComplete)
             {
-                externalSkillNames.Add(skillRef.Name);
+                names.Add(skillRef.Name);
             }
         }
 
-        return (skillIds, externalSkillNames);
+        return names;
     }
 
-    private void ReplaceActiveSkills(
-        IEnumerable<Guid> skillIds,
-        IEnumerable<string> externalSkillNames,
-        bool syncToChat)
+    private void ReplaceActiveSkills(IEnumerable<string> skillNames, bool syncToChat)
     {
-        ActiveSkillIds.Clear();
+        ActiveSkillNames.Clear();
         ActiveSkillChips.Clear();
-        _activeExternalSkillNames.Clear();
 
-        foreach (var skillId in skillIds.Distinct())
+        var librarySkills = _dataStore.SkillLibrary.List();
+        var capabilities = GetCapabilities();
+        foreach (var name in skillNames.Where(static n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var skill = _dataStore.Data.Skills.FirstOrDefault(s => s.Id == skillId);
-            if (skill is null)
+            if (BuildActiveSkillChip(name, librarySkills, capabilities) is not { } built)
+                continue;
+            var (canonicalName, chip) = built;
+            if (ContainsSkillName(ActiveSkillNames, canonicalName))
                 continue;
 
-            ActiveSkillIds.Add(skill.Id);
-            ActiveSkillChips.Add(new StrataComposerChip(skill.Name, skill.IconGlyph));
-        }
-
-        foreach (var name in externalSkillNames.Where(static n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            _activeExternalSkillNames.Add(name);
-            var reference = FindSkillReferenceByName(name);
-            ActiveSkillChips.Add(new StrataComposerChip(reference?.Name ?? name, reference?.Glyph ?? ExternalSkillGlyph));
+            ActiveSkillNames.Add(canonicalName);
+            ActiveSkillChips.Add(chip);
         }
 
         if (syncToChat)
@@ -4827,7 +4814,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         message.HasAgentSelection = true;
         message.ActiveMcpServerNames = new List<string>(ActiveMcpServerNames);
         message.HasMcpSelection = true;
-        message.ActiveSkills = BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames);
+        message.ActiveSkills = BuildSkillReferences(ActiveSkillNames);
     }
 
     /// <summary>
@@ -4853,8 +4840,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         chat.AgentId = ActiveAgent?.Id;
         chat.SdkAgentName = SelectedSdkAgentName;
-        chat.ActiveSkillIds = new List<Guid>(ActiveSkillIds);
-        chat.ActiveExternalSkillNames = new List<string>(_activeExternalSkillNames);
+        chat.ActiveSkillNames = new List<string>(ActiveSkillNames);
         chat.ActiveMcpServerNames = new List<string>(ActiveMcpServerNames);
         chat.LastModelUsed = SelectedModel;
         ApplyResolvedModelSelectionToChat(chat, selectedReasoningEffort, GetSelectedContextWindowTier());
@@ -4869,9 +4855,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             chat.SdkAgentName = message.SdkAgentName;
         }
 
-        var (skillIds, externalSkillNames) = ResolveSkillSelectionsFromReferences(message.ActiveSkills);
-        chat.ActiveSkillIds = skillIds;
-        chat.ActiveExternalSkillNames = externalSkillNames;
+        chat.ActiveSkillNames = ResolveSkillSelectionsFromReferences(message.ActiveSkills);
 
         if (message.HasMcpSelection)
             chat.ActiveMcpServerNames = new List<string>(message.ActiveMcpServerNames);
@@ -5139,8 +5123,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 Title = BuildProvisionalChatTitle(prompt),
                 AgentId = ActiveAgent?.Id,
                 ProjectId = GetCurrentProject()?.Id,
-                ActiveSkillIds = new List<Guid>(ActiveSkillIds),
-                ActiveExternalSkillNames = new List<string>(_activeExternalSkillNames),
+                ActiveSkillNames = new List<string>(ActiveSkillNames),
                 ActiveMcpServerNames = new List<string>(ActiveMcpServerNames),
                 // Carry the draft's curation state rather than asserting it: a draft whose MCP list
                 // was only auto-populated must keep receiving newly discovered servers, while one
@@ -5228,7 +5211,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 ActiveMcpServerNames = new List<string>(ActiveMcpServerNames),
                 HasMcpSelection = true,
                 Attachments = attachments?.OfType<AttachmentFile>().Select(a => a.Path).ToList() ?? [],
-                ActiveSkills = BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames),
+                ActiveSkills = BuildSkillReferences(ActiveSkillNames),
                 ReplyTo = consumeComposerPrompt ? TakePendingReply(targetChat.Id) : null,
                 Comments = consumeComposerPrompt ? TakePendingComments(targetChat.Id) : null,
                 ReferencedChats = referencedChats,
@@ -6082,20 +6065,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         if (consumePendingSkillInjections && _pendingSkillInjections.Count > 0)
         {
-            var injectedSkills = ResolveSkillsByIds(_pendingSkillInjections);
+            var injectedSkills = ResolveLibrarySkills(_pendingSkillInjections);
             _pendingSkillInjections.Clear();
 
             if (injectedSkills.Count > 0)
             {
                 AppendActivatedSkillsHeader();
                 foreach (var skill in injectedSkills)
-                {
-                    builder.Append("\n### ")
-                        .Append(skill.Name)
-                        .Append('\n')
-                        .Append(skill.Content)
-                        .Append('\n');
-                }
+                    SystemPromptBuilder.AppendPreloadedSkill(builder, skill);
             }
         }
 
@@ -6288,7 +6265,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         bool sessionLostHistory,
         CancellationToken ct)
     {
-        var names = sessionLostHistory ? _activeExternalSkillNames : _pendingExternalSkillInjections;
+        var names = sessionLostHistory ? ExternalSkillNamesOf(ActiveSkillNames) : _pendingExternalSkillInjections;
         if (names.Count == 0)
             return Task.FromResult(string.Empty);
 
@@ -7856,7 +7833,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 ? await ActivateExternalSkillsAsync(
                     _activeSession,
                     CurrentChat,
-                    ResolveSkillSelectionsFromReferences(newUserMsg.ActiveSkills).ExternalSkillNames,
+                    ExternalSkillNamesOf(ResolveSkillSelectionsFromReferences(newUserMsg.ActiveSkills)),
                     cts.Token)
                 : await ActivateTurnExternalSkillsAsync(
                     _activeSession,
@@ -7933,7 +7910,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     skillDirectives = await ActivateExternalSkillsAsync(
                         _activeSession,
                         CurrentChat,
-                        ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills).ExternalSkillNames,
+                        ExternalSkillNamesOf(ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills)),
                         cts.Token);
                     resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
                     if (attachments.Count > 0)

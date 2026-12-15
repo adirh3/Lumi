@@ -73,8 +73,8 @@ public partial class MainViewModel
         0 => new ChatNavigationState(ChatVM.CurrentChat?.Id, SelectedProjectFilter),
         1 => new JobNavigationState(JobsVM.SelectedJob?.Id, JobsVM.IsEditing),
         2 => new ManagementNavigationState(2, ProjectsVM.SelectedProject?.Id, ProjectsVM.IsEditing),
-        3 => new ManagementNavigationState(3, SkillsVM.SelectedSkill?.Id, SkillsVM.IsEditing,
-            SkillsVM.External.NavigationItemKey),
+        3 => new ManagementNavigationState(3, null, SkillsVM.IsEditing,
+            SkillsVM.External.NavigationItemKey, ItemName: SkillsVM.SelectedSkill?.Name),
         4 => new ManagementNavigationState(4, AgentsVM.SelectedAgent?.Id, AgentsVM.IsEditing,
             AgentsVM.External.NavigationItemKey),
         MemoriesNavIndex => new ManagementNavigationState(MemoriesNavIndex, MemoriesVM.SelectedMemory?.Id,
@@ -94,10 +94,10 @@ public partial class MainViewModel
         JobNavigationState { JobId: { } id } => _dataStore.Data.BackgroundJobs.Any(job => job.Id == id),
         ManagementNavigationState { ExternalItemKey: { } key } management =>
             ExternalForPage(management.PageIndex)?.ContainsNavigationItem(key) == true,
+        ManagementNavigationState { PageIndex: 3, ItemName: { } name } => SkillsVM.ContainsSkill(name),
         ManagementNavigationState { ItemId: { } id } management => management.PageIndex switch
         {
             2 => _dataStore.Data.Projects.Any(project => project.Id == id),
-            3 => _dataStore.Data.Skills.Any(skill => skill.Id == id),
             4 => _dataStore.Data.Agents.Any(agent => agent.Id == id),
             MemoriesNavIndex => _dataStore.Data.Memories.Any(memory => memory.Id == id
                 && string.Equals(memory.Status, MemoryStatuses.Active, StringComparison.OrdinalIgnoreCase)),
@@ -174,8 +174,7 @@ public partial class MainViewModel
                     ProjectsVM.OpenById, ProjectsVM.NewProjectCommand, ProjectsVM.CloseDetailCommand);
                 break;
             case 3:
-                RestoreEditor(state, SkillsVM.SelectedSkill?.Id, SkillsVM.IsEditing,
-                    SkillsVM.OpenById, SkillsVM.NewSkillCommand, SkillsVM.CloseDetailCommand);
+                RestoreSkillEditor(state);
                 break;
             case 4:
                 RestoreEditor(state, AgentsVM.SelectedAgent?.Id, AgentsVM.IsEditing,
@@ -193,6 +192,21 @@ public partial class MainViewModel
                     McpServersVM.OpenById, McpServersVM.NewServerCommand, McpServersVM.CloseDetailCommand);
                 break;
         }
+    }
+
+    // Skills live in folders rather than data.json, so history keys them by name.
+    private void RestoreSkillEditor(ManagementNavigationState state)
+    {
+        if (string.Equals(state.ItemName, SkillsVM.SelectedSkill?.Name, StringComparison.OrdinalIgnoreCase)
+            && state.IsEditing == SkillsVM.IsEditing)
+            return;
+
+        if (!state.IsEditing)
+            SkillsVM.CloseDetailCommand.Execute(null);
+        else if (state.ItemName is { } name)
+            SkillsVM.OpenByName(name);
+        else
+            SkillsVM.NewSkillCommand.Execute(null);
     }
 
     private static void RestoreEditor(

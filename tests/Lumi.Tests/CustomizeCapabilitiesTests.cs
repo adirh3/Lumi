@@ -153,7 +153,8 @@ public sealed class CustomizeCapabilitiesTests
             var skillFile = Path.Combine(folder, "SKILL.md");
             File.WriteAllText(skillFile, "---\nname: deploy\ndescription: Ship it\n---\n# Deploy\nRun scripts/run.ps1.");
             File.WriteAllText(Path.Combine(folder, "scripts", "run.ps1"), "Write-Output ok");
-            var store = new DataStore(new AppData { Skills = [new Skill { Name = "deploy" }] }, Path.Combine(root, "skills"));
+            var store = new DataStore(new AppData(), Path.Combine(root, "skills"));
+            store.SkillLibrary.Create(new SkillDraft("deploy", "", "Mine.", Name: "deploy"));
 
             var copy = ExternalCapabilityCopier.CopySkill(store, new CapabilityDescriptor
             {
@@ -165,14 +166,14 @@ public sealed class CustomizeCapabilitiesTests
             });
 
             Assert.NotNull(copy);
-            Assert.Equal("deploy (copy)", copy!.Name);
+            Assert.NotEqual("deploy", copy!.Name);
             Assert.Equal("Ship it", copy.Description);
-            Assert.StartsWith("# Deploy", copy.Content);
-            var bundle = store.GetSkillBundleDirectory(copy.Id);
-            Assert.Contains(bundle, copy.Content);
-            Assert.Equal("Write-Output ok", File.ReadAllText(Path.Combine(bundle, "scripts", "run.ps1")));
-            Assert.False(File.Exists(Path.Combine(bundle, "SKILL.md")));
-            Assert.Contains(copy, store.Data.Skills);
+            Assert.StartsWith("# Deploy", SkillLibrary.ReadInstructions(copy));
+            Assert.Equal(["scripts/run.ps1"], SkillLibrary.ListFiles(copy));
+            Assert.Equal("Write-Output ok", File.ReadAllText(Path.Combine(copy.FolderPath, "scripts", "run.ps1")));
+            Assert.Equal("Mine.", store.SkillLibrary.ReadInstructions("deploy"));
+            Assert.True(File.Exists(Path.Combine(folder, "scripts", "run.ps1")));
+            Assert.Contains(store.SkillLibrary.List(), skill => skill.Name == copy.Name);
         }
         finally
         {

@@ -132,6 +132,10 @@
                       </DockPanel>
                       <StackPanel Spacing="5" Margin="0,12,0,0">
                         <DockPanel>
+                          <Border DockPanel.Dock="Right" Classes="mg-chip warning" Padding="7,1,7,2" Margin="8,0,0,0"
+                                  IsVisible="{Binding IsInvalid}">
+                            <TextBlock Text="{loc:Str Skills_InvalidChip}" FontSize="10.5" />
+                          </Border>
                           <Border DockPanel.Dock="Right" Classes="mg-chip" Padding="7,1,7,2" Margin="8,0,0,0"
                                   IsVisible="{Binding IsBuiltIn}">
                             <TextBlock Text="{loc:Str Mg_BuiltIn}" FontSize="10.5" />
@@ -238,6 +242,7 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6"
                         IsVisible="{Binding !IsNewSkill}">
               <Button x:Name="CopySkillForChatButton" Classes="mg-button"
+                      IsVisible="{Binding !IsInvalidSkill}"
                       Command="{Binding CopySkillForChatCommand}"
                       CommandParameter="{Binding SelectedSkill}"
                       ToolTip.Tip="{loc:Str Share_CopyForChatTooltip}">
@@ -247,6 +252,7 @@
                 </StackPanel>
               </Button>
               <Button x:Name="ShareSkillButton" Classes="mg-button"
+                      IsVisible="{Binding !IsInvalidSkill}"
                       Command="{Binding ShareSkillCommand}"
                       CommandParameter="{Binding SelectedSkill}"
                       ToolTip.Tip="{loc:Str Share_ButtonTooltip}">
@@ -277,9 +283,45 @@
         <ScrollViewer x:Name="SkillDetailScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="40,32,40,120" MaxWidth="900" Spacing="20">
 
+            <!-- A save, delete or file operation failed -->
+            <Border x:Name="SkillErrorBanner" IsVisible="{Binding HasError}" CornerRadius="10"
+                    Background="{DynamicResource Mg.WarningBackground}" Padding="14,10">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="subtle" Padding="4" MinHeight="0" VerticalAlignment="Top"
+                        CornerRadius="{DynamicResource Radius.Full}" Margin="10,0,0,0"
+                        Command="{Binding DismissErrorCommand}" ToolTip.Tip="{loc:Str Skills_DismissError}">
+                  <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
+                </Button>
+                <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" FontSize="12.5"
+                           Foreground="{DynamicResource Brush.WarningDefault}" />
+              </DockPanel>
+            </Border>
+
+            <!-- SKILL.md can't be parsed: the whole file is editable as text -->
+            <Border x:Name="SkillInvalidBanner" IsVisible="{Binding IsInvalidSkill}" CornerRadius="10"
+                    Background="{DynamicResource Mg.WarningBackground}" Padding="14,12">
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="mg-button" VerticalAlignment="Center" Margin="12,0,0,0"
+                        Command="{Binding OpenSkillFolderCommand}" ToolTip.Tip="{Binding SkillFolderPath}">
+                  <StackPanel Orientation="Horizontal" Spacing="7">
+                    <PathIcon Data="{StaticResource Icon.FolderOpen}" />
+                    <TextBlock Text="{loc:Str External_OpenFolder}" />
+                  </StackPanel>
+                </Button>
+                <StackPanel Spacing="3">
+                  <TextBlock Text="{loc:Str Skills_InvalidTitle}" FontWeight="SemiBold" FontSize="13"
+                             Foreground="{DynamicResource Brush.WarningDefault}" />
+                  <TextBlock Text="{Binding InvalidError}" TextWrapping="Wrap" FontSize="12.5"
+                             Foreground="{DynamicResource Brush.TextPrimary}" />
+                  <TextBlock Text="{loc:Str Skills_InvalidHint}" TextWrapping="Wrap" FontSize="12"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </DockPanel>
+            </Border>
             <!-- Hero -->
             <DockPanel>
               <Button x:Name="SkillIconPickerButton" DockPanel.Dock="Left" Classes="mg-tile-button"
+                      IsEnabled="{Binding !IsRawEditor}"
                       Margin="0,0,22,0" ToolTip.Tip="{loc:Str Mg_ChangeIcon}">
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft">
@@ -302,13 +344,32 @@
               </Button>
               <StackPanel Spacing="2" VerticalAlignment="Center">
                 <TextBox x:Name="SkillNameInput" Classes="mg-title-input" Classes.needs-name="{Binding !CanSave}" Text="{Binding EditName}"
+                         IsVisible="{Binding !IsRawEditor}"
                          PlaceholderText="{loc:Str Skills_NamePlaceholder}" />
-                <TextBox Classes="mg-lede-input" Text="{Binding EditDescription}"
+                <TextBox Classes="mg-lede-input" Text="{Binding EditDescription}" IsVisible="{Binding !IsRawEditor}"
                          PlaceholderText="{loc:Str Skills_DescriptionPlaceholder}" />
+                <TextBlock FontSize="24" FontWeight="SemiBold" Text="{Binding DetailTitle}"
+                           Foreground="{DynamicResource Brush.TextPrimary}"
+                           IsVisible="{Binding IsRawEditor}" TextTrimming="CharacterEllipsis" />
                 <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,8,0,0"
                            IsVisible="{Binding !IsNewSkill}">
+                  <Border Classes="mg-chip warning" IsVisible="{Binding IsInvalidSkill}">
+                    <TextBlock Text="{loc:Str Skills_InvalidChip}" />
+                  </Border>
                   <Border Classes="mg-chip accent" IsVisible="{Binding IsBuiltInSkill}">
                     <TextBlock Text="{loc:Str Mg_BuiltIn}" />
+                  </Border>
+                  <Border x:Name="SkillIdentityChip" Classes="mg-chip">
+                    <ToolTip.Tip>
+                      <StackPanel Spacing="4" MaxWidth="420">
+                        <TextBlock Text="{loc:Str Skills_IdentityTooltip}" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding SkillFolderPath}" TextWrapping="Wrap" Opacity="0.7" />
+                      </StackPanel>
+                    </ToolTip.Tip>
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <PathIcon Data="{StaticResource Icon.Folder}" />
+                      <TextBlock Text="{Binding SkillIdentity}" FontFamily="{DynamicResource Font.FamilyMono}" />
+                    </StackPanel>
                   </Border>
                   <Border Classes="mg-chip hue">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -339,7 +400,7 @@
             <Border Classes="mg-section">
               <StackPanel Spacing="14">
                 <DockPanel>
-                  <Border DockPanel.Dock="Right" Classes="mg-segmented" Margin="12,0,0,0">
+                  <Border DockPanel.Dock="Right" Classes="mg-segmented" Margin="12,0,0,0" IsVisible="{Binding !IsRawEditor}">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                       <Button x:Name="SkillPreviewButton" Classes="mg-segment" Classes.selected="{Binding IsPreviewingContent}"
                               Command="{Binding ShowPreviewCommand}">
@@ -362,8 +423,10 @@
                       <PathIcon Data="{StaticResource Icon.Document}" />
                     </Border>
                     <StackPanel Spacing="1">
-                      <TextBlock Classes="mg-section-title" Text="{loc:Str Skills_Instructions}" />
-                      <TextBlock Classes="mg-section-caption" Text="{loc:Str Skills_InstructionsCaption}" />
+                      <TextBlock Classes="mg-section-title" Text="{loc:Str Skills_Instructions}" IsVisible="{Binding !IsRawEditor}" />
+                      <TextBlock Classes="mg-section-caption" Text="{loc:Str Skills_InstructionsCaption}" IsVisible="{Binding !IsRawEditor}" />
+                      <TextBlock Classes="mg-section-title" Text="SKILL.md" IsVisible="{Binding IsRawEditor}" />
+                      <TextBlock Classes="mg-section-caption" Text="{loc:Str Skills_RawCaption}" IsVisible="{Binding IsRawEditor}" />
                     </StackPanel>
                   </DockPanel>
                 </DockPanel>
@@ -398,6 +461,65 @@
                 <TextBox x:Name="SkillContentEditor" Classes="mg-editor" IsVisible="{Binding !IsPreviewingContent}"
                          Text="{Binding EditContent}" MinHeight="320"
                          PlaceholderText="{loc:Str Watermark_SkillInstructions}" />
+              </StackPanel>
+            </Border>
+
+            <!-- Files: everything in the skill's folder besides SKILL.md -->
+            <Border x:Name="SkillFilesSection" Classes="mg-section" IsVisible="{Binding !IsNewSkill}">
+              <StackPanel Spacing="14">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <Button x:Name="OpenSkillFolderButton" Classes="mg-button" Command="{Binding OpenSkillFolderCommand}"
+                            ToolTip.Tip="{Binding SkillFolderPath}">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <PathIcon Data="{StaticResource Icon.FolderOpen}" />
+                        <TextBlock Text="{loc:Str External_OpenFolder}" />
+                      </StackPanel>
+                    </Button>
+                    <Button x:Name="AddSkillFilesButton" Classes="mg-button" Click="OnAddFilesClick"
+                            IsVisible="{Binding CanAddFiles}">
+                      <StackPanel Orientation="Horizontal" Spacing="7">
+                        <PathIcon Data="{StaticResource Icon.Plus}" />
+                        <TextBlock Text="{loc:Str Skills_AddFiles}" />
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                  <DockPanel>
+                    <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                      <PathIcon Data="{StaticResource Icon.Folder}" />
+                    </Border>
+                    <StackPanel Spacing="1">
+                      <TextBlock Classes="mg-section-title" Text="{loc:Str Skills_FilesSection}" />
+                      <TextBlock Classes="mg-section-caption" Text="{loc:Str Skills_FilesCaption}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </DockPanel>
+                </DockPanel>
+                <Border Classes="mg-inset" Padding="14,10" IsVisible="{Binding HasFiles}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Classes="mg-meta" Text="{Binding FilesCountText}" />
+                    <ItemsControl ItemsSource="{Binding SkillFiles}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Spacing="6" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                          <DockPanel>
+                            <PathIcon DockPanel.Dock="Left" Data="{StaticResource Icon.Document}" Width="12" Height="12"
+                                      Margin="0,0,8,0" Foreground="{DynamicResource Brush.TextTertiary}" />
+                            <TextBlock Text="{Binding}" FontFamily="{DynamicResource Font.FamilyMono}" FontSize="12"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding}" />
+                          </DockPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Border>
+                <Border Classes="mg-empty-note" IsVisible="{Binding !HasFiles}">
+                  <TextBlock Classes="mg-section-caption" Text="{loc:Str Skills_NoFiles}" TextWrapping="Wrap" />
+                </Border>
               </StackPanel>
             </Border>
 
@@ -466,6 +588,22 @@
             <Button Classes="subtle mg-button" Content="{Binding DiscardButtonText}" Command="{Binding DiscardChangesCommand}" />
             <Button x:Name="SaveSkillButton" Classes="accent mg-button" Content="{Binding SaveButtonText}"
                     Command="{Binding SaveSkillCommand}" Click="OnSaveClick" />
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- SKILL.md changed on disk while the editor had edits -->
+      <Border x:Name="SkillDiskConflictBar" Classes="mg-floatbar" IsVisible="{Binding HasDiskConflict}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="18">
+          <DockPanel VerticalAlignment="Center">
+            <Ellipse DockPanel.Dock="Left" Classes="mg-dot" Fill="{DynamicResource Brush.WarningDefault}" Margin="0,0,9,0" />
+            <TextBlock Classes="mg-floatbar-text" Text="{loc:Str Skills_DiskChanged}" TextWrapping="Wrap" MaxWidth="420" />
+          </DockPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+            <Button x:Name="ReloadSkillButton" Classes="subtle mg-button" Content="{loc:Str Skills_Reload}"
+                    Command="{Binding ReloadFromDiskCommand}" ToolTip.Tip="{loc:Str Skills_ReloadTooltip}" />
+            <Button x:Name="OverwriteSkillButton" Classes="accent mg-button" Content="{loc:Str Skills_Overwrite}"
+                    Command="{Binding OverwriteDiskChangesCommand}" ToolTip.Tip="{loc:Str Skills_OverwriteTooltip}" />
           </StackPanel>
         </Grid>
       </Border>

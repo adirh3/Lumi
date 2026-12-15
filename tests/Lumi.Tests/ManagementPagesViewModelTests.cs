@@ -136,8 +136,9 @@ public sealed class ManagementPagesViewModelTests : IDisposable
     [Fact]
     public void Skills_EditsShowTheSaveBar_AndDiscardRestoresWhatIsStored()
     {
-        var skill = new Skill { Name = "Tone", Description = "Friendly", Content = "Be kind." };
-        var vm = new SkillsViewModel(Store(new AppData { Skills = [skill] }));
+        var store = Store(new AppData());
+        var skill = store.AddSkill("Tone", "Be kind.", "Friendly");
+        var vm = new SkillsViewModel(store);
 
         vm.SelectedSkill = skill;
         Assert.True(vm.IsEditing);
@@ -152,21 +153,22 @@ public sealed class ManagementPagesViewModelTests : IDisposable
         Assert.Equal("Be kind.", vm.EditContent);
         Assert.False(vm.HasUnsavedChanges);
         Assert.False(vm.ShowSaveBar);
-        Assert.Equal("Be kind.", skill.Content);
+        Assert.Equal("Be kind.", store.Instructions(skill));
     }
 
     [Fact]
     public void Skills_SwitchingItemsOrStartingANewDraftResetsDirtyState()
     {
-        var first = new Skill { Name = "Tone", Content = "Be kind." };
-        var second = new Skill { Name = "Citations", Content = "Cite sources." };
-        var vm = new SkillsViewModel(Store(new AppData { Skills = [first, second] }));
+        var store = Store(new AppData());
+        var first = store.AddSkill("Tone", "Be kind.");
+        var second = store.AddSkill("Citations", "Cite sources.");
+        var vm = new SkillsViewModel(store);
         vm.SelectedSkill = first;
         vm.EditContent = "An unsaved edit";
 
         vm.SelectedSkill = second;
 
-        Assert.Equal(second.Content, vm.EditContent);
+        Assert.Equal("Cite sources.", vm.EditContent);
         Assert.False(vm.HasUnsavedChanges);
         Assert.False(vm.ShowSaveBar);
 
@@ -182,18 +184,22 @@ public sealed class ManagementPagesViewModelTests : IDisposable
     [Fact]
     public void Skills_SaveKeepsTheSkillOpen()
     {
-        var skill = new Skill { Name = "Tone", Content = "Be kind." };
-        var vm = new SkillsViewModel(Store(new AppData { Skills = [skill] }));
+        var store = Store(new AppData());
+        var skill = store.AddSkill("Tone", "Be kind.");
+        var vm = new SkillsViewModel(store);
         vm.SelectedSkill = skill;
 
         vm.EditName = "Tone of voice";
         vm.SaveSkillCommand.Execute(null);
 
-        Assert.Equal("Tone of voice", skill.Name);
+        // Renaming changes the display name only; the folder and invocation name stay.
+        var saved = Assert.Single(store.SkillLibrary.List());
+        Assert.Equal("tone", saved.Name);
+        Assert.Equal("Tone of voice", saved.DisplayName);
         Assert.True(vm.IsEditing);
-        Assert.Same(skill, vm.SelectedSkill);
+        Assert.Equal("tone", vm.SelectedSkill?.Name);
         Assert.False(vm.HasUnsavedChanges);
-        Assert.Contains(vm.SkillCards, card => card.Model == skill && card.Name == "Tone of voice");
+        Assert.Contains(vm.SkillCards, card => card.Model.Name == "tone" && card.Name == "Tone of voice");
     }
 
     [Fact]
@@ -211,8 +217,10 @@ public sealed class ManagementPagesViewModelTests : IDisposable
         vm.EditContent = "Summarise.";
         vm.SaveSkillCommand.Execute(null);
 
-        var created = Assert.Single(store.Data.Skills);
-        Assert.Same(created, vm.SelectedSkill);
+        var created = Assert.Single(store.SkillLibrary.List());
+        Assert.Equal("standup-notes", created.Name);
+        Assert.Equal("Summarise.", store.Instructions(created));
+        Assert.Equal(created.Name, vm.SelectedSkill?.Name);
         Assert.False(vm.IsNewSkill);
         Assert.False(vm.ShowSaveBar);
     }
@@ -220,22 +228,22 @@ public sealed class ManagementPagesViewModelTests : IDisposable
     [Fact]
     public void Skills_DeleteWaitsForConfirmation()
     {
-        var skill = new Skill { Name = "Tone" };
-        var store = Store(new AppData { Skills = [skill] });
+        var store = Store(new AppData());
+        var skill = store.AddSkill("Tone");
         var vm = new SkillsViewModel(store);
         vm.SelectedSkill = skill;
 
         vm.RequestDeleteCommand.Execute(null);
         Assert.True(vm.IsConfirmingDelete);
-        Assert.Contains(skill, store.Data.Skills);
+        Assert.NotNull(store.SkillLibrary.Find(skill.Name));
 
         vm.CancelDeleteCommand.Execute(null);
         Assert.False(vm.IsConfirmingDelete);
-        Assert.Contains(skill, store.Data.Skills);
+        Assert.NotNull(store.SkillLibrary.Find(skill.Name));
 
         vm.RequestDeleteCommand.Execute(null);
         vm.ConfirmDeleteCommand.Execute(null);
-        Assert.DoesNotContain(skill, store.Data.Skills);
+        Assert.Null(store.SkillLibrary.Find(skill.Name));
         Assert.False(vm.IsEditing);
         Assert.Null(vm.SelectedSkill);
     }
@@ -243,9 +251,11 @@ public sealed class ManagementPagesViewModelTests : IDisposable
     [Fact]
     public void Skills_ShowWhichLumisUseThem()
     {
-        var skill = new Skill { Name = "Citations" };
-        var agent = new LumiAgent { Name = "Researcher", IconGlyph = "🔬", SkillIds = [skill.Id] };
-        var vm = new SkillsViewModel(Store(new AppData { Skills = [skill], Agents = [agent] }));
+        var store = Store(new AppData());
+        var skill = store.AddSkill("Citations");
+        var agent = new LumiAgent { Name = "Researcher", IconGlyph = "🔬", SkillNames = [skill.Name] };
+        store.Data.Agents.Add(agent);
+        var vm = new SkillsViewModel(store);
         Guid? opened = null;
         vm.OpenAgentRequested += id => opened = id;
 
@@ -263,8 +273,9 @@ public sealed class ManagementPagesViewModelTests : IDisposable
     [Fact]
     public void Skills_LongInstructionsStartFolded()
     {
-        var skill = new Skill { Name = "Long", Content = string.Join('\n', Enumerable.Range(1, 40).Select(i => $"- step {i}")) };
-        var vm = new SkillsViewModel(Store(new AppData { Skills = [skill] }));
+        var store = Store(new AppData());
+        var skill = store.AddSkill("Long", string.Join('\n', Enumerable.Range(1, 40).Select(i => $"- step {i}")));
+        var vm = new SkillsViewModel(store);
 
         vm.SelectedSkill = skill;
         Assert.True(vm.IsPreviewingContent);
@@ -278,9 +289,10 @@ public sealed class ManagementPagesViewModelTests : IDisposable
     [Fact]
     public void Lumis_ChoiceChangesAreUnsavedEdits_AndDiscardRestoresThem()
     {
-        var skill = new Skill { Name = "Citations" };
         var agent = new LumiAgent { Name = "Researcher" };
-        var vm = new AgentsViewModel(Store(new AppData { Skills = [skill], Agents = [agent] }));
+        var store = Store(new AppData { Agents = [agent] });
+        store.AddSkill("Citations");
+        var vm = new AgentsViewModel(store);
 
         vm.SelectedAgent = agent;
         Assert.False(vm.HasUnsavedChanges);

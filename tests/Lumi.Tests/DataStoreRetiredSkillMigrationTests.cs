@@ -9,22 +9,22 @@ public sealed class DataStoreRetiredSkillMigrationTests
     [Fact]
     public void RemoveRetiredFeatureManagerSkill_RemovesOnlyBuiltInCopies()
     {
-        var customSkill = new Skill
+        var customSkill = new LegacySkill
         {
             Name = "Lumi Feature Manager",
             IsBuiltIn = false
         };
         var data = new AppData
         {
-            Skills =
+            LegacySkills =
             [
-                new Skill
+                new LegacySkill
                 {
                     Name = "Lumi Feature Manager",
                     IsBuiltIn = true
                 },
                 customSkill,
-                new Skill
+                new LegacySkill
                 {
                     Name = "Document Creator",
                     IsBuiltIn = true
@@ -33,11 +33,11 @@ public sealed class DataStoreRetiredSkillMigrationTests
         };
 
         Assert.True(DataStore.RemoveRetiredFeatureManagerSkill(data));
-        Assert.DoesNotContain(data.Skills, skill =>
+        Assert.DoesNotContain(data.LegacySkills, skill =>
             skill.IsBuiltIn
             && skill.Name.Equals("Lumi Feature Manager", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(customSkill, data.Skills);
-        Assert.Contains(data.Skills, skill => skill.Name == "Document Creator");
+        Assert.Contains(customSkill, data.LegacySkills);
+        Assert.Contains(data.LegacySkills, skill => skill.Name == "Document Creator");
         Assert.False(DataStore.RemoveRetiredFeatureManagerSkill(data));
     }
 }

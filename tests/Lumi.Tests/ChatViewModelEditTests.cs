@@ -20,12 +20,6 @@ public sealed class ChatViewModelEditTests
 
         try
         {
-            var skill = new Skill
-            {
-                Id = Guid.NewGuid(),
-                Name = "Review skill",
-                IconGlyph = "R"
-            };
             var agent = new LumiAgent
             {
                 Id = Guid.NewGuid(),
@@ -33,6 +27,13 @@ public sealed class ChatViewModelEditTests
                 IconGlyph = "A"
             };
             var activeMcp = new McpServer { Name = "docs", IsEnabled = true };
+            var appData = new AppData
+            {
+                Settings = new UserSettings { PreferredModel = "gpt-5-mini" },
+                Agents = [agent],
+            };
+            var store = new DataStore(appData, Path.Combine(tempRoot, "skills"));
+            var skill = store.AddSkill("Review skill", iconGlyph: "R");
             var inactiveForMessageMcp = new McpServer { Name = "calendar", IsEnabled = true };
             var message = new ChatMessage
             {
@@ -50,7 +51,7 @@ public sealed class ChatViewModelEditTests
                 [
                     new SkillReference
                     {
-                        Name = skill.Name,
+                        Name = skill.DisplayName,
                         Glyph = skill.IconGlyph,
                         Description = skill.Description
                     }
@@ -65,15 +66,9 @@ public sealed class ChatViewModelEditTests
                 LastModelUsed = "gpt-5-mini",
                 LastContextWindowTierUsed = "default"
             };
-            var appData = new AppData
-            {
-                Settings = new UserSettings { PreferredModel = "gpt-5-mini" },
-                Chats = [chat],
-                Skills = [skill],
-                Agents = [agent],
-                McpServers = [activeMcp, inactiveForMessageMcp]
-            };
-            var viewModel = new ChatViewModel(new DataStore(appData), TestCopilot.Shared)
+            appData.Chats.Add(chat);
+            appData.McpServers.AddRange([activeMcp, inactiveForMessageMcp]);
+            var viewModel = new ChatViewModel(store, TestCopilot.Shared)
             {
                 CurrentChat = chat,
                 PromptText = "Draft before editing"
@@ -90,14 +85,14 @@ public sealed class ChatViewModelEditTests
             Assert.Same(agent, viewModel.ActiveAgent);
             Assert.Equal(agent.Name, viewModel.SelectedAgentName);
             Assert.Equal("claude-sonnet-4.6", viewModel.SelectedModel);
-            Assert.Equal(skill.Id, Assert.Single(viewModel.ActiveSkillIds));
+            Assert.Equal(skill.Name, Assert.Single(viewModel.ActiveSkillNames));
             Assert.Equal(activeMcp.Name, Assert.Single(viewModel.ActiveMcpServerNames));
             Assert.Equal(ModelContextWindowTiers.LongContext, viewModel.GetSelectedContextWindowTier());
 
             // Hydrating a historical turn is composer-only: merely opening Edit must not mutate the
             // persisted chat or route the live session before the user chooses Send.
             Assert.Null(chat.AgentId);
-            Assert.Empty(chat.ActiveSkillIds);
+            Assert.Empty(chat.ActiveSkillNames);
             Assert.Equal(inactiveForMessageMcp.Name, Assert.Single(chat.ActiveMcpServerNames));
             Assert.Equal("gpt-5-mini", chat.LastModelUsed);
             Assert.Equal("default", chat.LastContextWindowTierUsed);
@@ -279,15 +274,16 @@ public sealed class ChatViewModelEditTests
     [Fact]
     public void ComposerSelectionDivergesFromSnapshot_WhenActiveSkillStillNeedsInjection()
     {
-        var skill = new Skill { Id = Guid.NewGuid(), Name = "Skill" };
+        using var skills = new TempSkillLibrary();
         var chat = new Chat
         {
             Id = Guid.NewGuid(),
             CopilotSessionId = "existing-session",
             Messages = [new ChatMessage { Role = "user", Content = "x" }]
         };
-        var appData = new AppData { Chats = [chat], Skills = [skill] };
-        var viewModel = new ChatViewModel(new DataStore(appData), TestCopilot.Shared) { CurrentChat = chat };
+        var store = skills.CreateStore(new AppData { Chats = [chat] });
+        var skill = store.AddSkill("Skill");
+        var viewModel = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
 
         // A pending skill must be included when the rewound session resumes.
         viewModel.AddSkill(skill);

@@ -32,10 +32,22 @@ public sealed record SharedSkill(string Slug, string Name, string Description, s
     public string? License { get; init; }
 
     /// <summary>
-    /// Files that sat next to an imported SKILL.md (scripts/, references/, …). Lumi skills are a single
-    /// document, so these are reported on the receipt instead of being silently dropped.
+    /// Files that sat next to an imported SKILL.md (scripts/, references/, …) when only the document
+    /// itself could be read. Reported on the receipt instead of being silently dropped.
     /// </summary>
     public IReadOnlyList<string> CompanionFiles { get; init; } = [];
+
+    /// <summary>
+    /// The files the skill folder carries besides <c>SKILL.md</c> (from a folder, a <c>.zip</c> or a
+    /// <c>lumi2.</c> code), with relative <c>/</c> paths. Empty for a skill that is only instructions.
+    /// </summary>
+    public IReadOnlyList<SkillBundleFile> Files { get; init; } = [];
+
+    /// <summary>
+    /// The <c>SKILL.md</c> exactly as it arrived, so a skill that brings files keeps front matter
+    /// Lumi doesn't own (<c>allowed-tools</c>, <c>license</c>, …) when it is added.
+    /// </summary>
+    public string? SkillFile { get; init; }
 }
 
 /// <summary>A Lumi (custom agent) as it travels. Skills and MCP servers are referenced by their pack identity.</summary>
@@ -138,8 +150,18 @@ public enum ShareFindingKind
 public sealed record ShareFinding(ShareFindingKind Kind, string ItemName, string Detail);
 
 /// <summary>A ready-to-share pack: the portable text plus what was removed or flagged on the way out.</summary>
+/// <param name="Files">
+/// Set when a skill in the share carries files besides its SKILL.md. Then the share is a folder
+/// rather than a single document: the full set of files a <c>.zip</c> holds (<see cref="FileName"/>
+/// ends in <c>.zip</c>), with <see cref="Text"/> still the document for preview and copy.
+/// </param>
 public sealed record CapabilityShare(
     CapabilityPack Pack,
     string Text,
     string FileName,
-    IReadOnlyList<ShareFinding> Findings);
+    IReadOnlyList<ShareFinding> Findings,
+    IReadOnlyList<SkillBundleFile>? Files = null)
+{
+    /// <summary>True when the share carries files and is saved as a <c>.zip</c>, not as text.</summary>
+    public bool HasFiles => Files is not null;
+}

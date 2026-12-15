@@ -89,13 +89,28 @@ public partial class ImportSheetView : UserControl
             AllowMultiple = false,
             FileTypeFilter =
             [
-                new FilePickerFileType(Loc.Import_FileTypeName) { Patterns = ["*.md", "*.json", "*.txt"] },
+                new FilePickerFileType(Loc.Import_FileTypeName) { Patterns = ["*.md", "*.json", "*.txt", "*.zip"] },
                 FilePickerFileTypes.All
             ]
         });
 
         if (files.Count > 0)
             await _viewModel.LoadStorageItemAsync(files[0]);
+    }
+
+    private async void OnChooseFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (_viewModel is null || TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage)
+            return;
+
+        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = Loc.Import_FolderPickerTitle,
+            AllowMultiple = false
+        });
+
+        if (folders.Count > 0)
+            await _viewModel.LoadStorageItemAsync(folders[0]);
     }
 
     private async void OnPromptBrowseClick(object? sender, RoutedEventArgs e)

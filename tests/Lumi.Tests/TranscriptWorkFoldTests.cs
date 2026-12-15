@@ -839,10 +839,10 @@ public sealed class TranscriptWorkFoldTests
         var store = (DataStore)FormatterServices.GetUninitializedObject(typeof(DataStore));
 #pragma warning restore SYSLIB0050
         var data = new AppData();
-        data.Skills.Add(new Skill { Name = "Code Helper" });
         typeof(DataStore)
             .GetField("_data", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(store, data);
+        store.SetSkillLibrary(SkillTestExtensions.FixedLibrary("transcript-work-fold-skills", "Code Helper"));
         return store;
     }
 }

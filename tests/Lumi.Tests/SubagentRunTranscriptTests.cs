@@ -1105,6 +1105,7 @@ public sealed class SubagentRunTranscriptTests
         typeof(DataStore)
             .GetField("_data", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(store, new AppData());
+        store.SetSkillLibrary(SkillTestExtensions.FixedLibrary("subagent-run-transcript-skills"));
         return store;
     }
 }

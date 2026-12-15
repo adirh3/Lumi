@@ -8,8 +8,15 @@ using Xunit;
 
 namespace Lumi.Tests;
 
-public class GlobalSearchServiceTests
+public class GlobalSearchServiceTests : IDisposable
 {
+    private readonly TempSkillLibrary _skills = new();
+
+    public void Dispose() => _skills.Dispose();
+
+    private Skill NewSkill(string displayName, string description, DateTimeOffset createdAt, string content = "")
+        => new SkillLibrary(_skills.Root).Create(new SkillDraft(displayName, description, content, CreatedAt: createdAt));
+
     private static readonly DateTimeOffset Now = new(2026, 4, 22, 17, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -108,15 +115,9 @@ public class GlobalSearchServiceTests
     [Fact]
     public async Task SearchAsync_PreviewModeSkipsSkillContentUntilFullPass()
     {
-        var skill = new Skill
-        {
-            Name = "Document Creator",
-            Description = "Creates polished user-facing files.",
-            Content = "Can produce Word documents, Excel workbooks, and PowerPoint decks.",
-            CreatedAt = Now.AddDays(-2)
-        };
+        var skill = NewSkill("Document Creator", "Creates polished user-facing files.", Now.AddDays(-2), "Can produce Word documents, Excel workbooks, and PowerPoint decks.");
 
-        var service = CreateService(new AppData { Skills = [skill] });
+        var service = CreateService(new AppData(), skills: [skill]);
 
         var previewResults = await service.SearchAsync("excel", GlobalSearchExecutionMode.Preview);
         Assert.DoesNotContain(previewResults, result => ReferenceEquals(result.Item, skill));
@@ -333,126 +334,84 @@ public class GlobalSearchServiceTests
     [Fact]
     public async Task SearchAsync_FuzzyTypoRanksClosestTitleFirst()
     {
-        var bestSkill = new Skill
-        {
-            Name = "Search Assistant",
-            Description = "Finds the right information fast.",
-            CreatedAt = Now.AddDays(-10)
-        };
+        var bestSkill = NewSkill("Search Assistant", "Finds the right information fast.", Now.AddDays(-10));
 
-        var distractor = new Skill
-        {
-            Name = "Research Assistant",
-            Description = "Helps summarize research notes.",
-            CreatedAt = Now.AddDays(-1)
-        };
+        var distractor = NewSkill("Research Assistant", "Helps summarize research notes.", Now.AddDays(-1));
 
-        var service = CreateService(new AppData { Skills = [bestSkill, distractor] });
+        var service = CreateService(new AppData(), skills: [bestSkill, distractor]);
 
         var results = await service.SearchAsync("serach");
 
-        Assert.Equal(bestSkill.Name, results.First().Title);
+        Assert.Equal(bestSkill.DisplayName, results.First().Title);
     }
 
     [Fact]
     public async Task SearchAsync_CompactQueryMatchesAcrossSeparators()
     {
-        var skill = new Skill
-        {
-            Name = "File Search Service",
-            Description = "Finds files from a workspace.",
-            CreatedAt = Now.AddDays(-3)
-        };
+        var skill = NewSkill("File Search Service", "Finds files from a workspace.", Now.AddDays(-3));
 
-        var service = CreateService(new AppData { Skills = [skill] });
+        var service = CreateService(new AppData(), skills: [skill]);
 
         var results = await service.SearchAsync("filesearch");
 
         var match = Assert.Single(results);
-        Assert.Equal(skill.Name, match.Title);
+        Assert.Equal(skill.DisplayName, match.Title);
     }
 
     [Fact]
     public async Task SearchAsync_AcronymQueryMatchesBetweenSeparators()
     {
-        var best = new Skill
-        {
-            Name = "Log Analytics Workspace",
-            Description = "Azure logs and metrics.",
-            CreatedAt = Now.AddDays(-3)
-        };
+        var best = NewSkill("Log Analytics Workspace", "Azure logs and metrics.", Now.AddDays(-3));
 
-        var loose = new Skill
-        {
-            Name = "Launch Window",
-            Description = "Release timing helper.",
-            CreatedAt = Now.AddDays(-1)
-        };
+        var loose = NewSkill("Launch Window", "Release timing helper.", Now.AddDays(-1));
 
-        var service = CreateService(new AppData { Skills = [loose, best] });
+        var service = CreateService(new AppData(), skills: [loose, best]);
 
         var results = await service.SearchAsync("law");
 
         Assert.NotEmpty(results);
-        Assert.Equal(best.Name, results[0].Title);
+        Assert.Equal(best.DisplayName, results[0].Title);
     }
 
     [Fact]
     public async Task SearchAsync_MidTermTypoMatchesAcrossSeparators()
     {
-        var skill = new Skill
-        {
-            Name = "Log Analytics Workspace",
-            Description = "Azure logs and metrics.",
-            CreatedAt = Now.AddDays(-3)
-        };
+        var skill = NewSkill("Log Analytics Workspace", "Azure logs and metrics.", Now.AddDays(-3));
 
-        var service = CreateService(new AppData { Skills = [skill] });
+        var service = CreateService(new AppData(), skills: [skill]);
 
         var results = await service.SearchAsync("analyticworkspce");
 
         var match = Assert.Single(results);
-        Assert.Equal(skill.Name, match.Title);
+        Assert.Equal(skill.DisplayName, match.Title);
     }
 
     [Fact]
     public async Task SearchAsync_IncompleteWordMatchesLongerContentWord()
     {
-        var skill = new Skill
-        {
-            Name = "Release Assistant",
-            Description = "Helps with launches.",
-            Content = "Prepare deployment checklists, release notes, and rollout comms.",
-            CreatedAt = Now.AddDays(-5)
-        };
+        var skill = NewSkill("Release Assistant", "Helps with launches.", Now.AddDays(-5), "Prepare deployment checklists, release notes, and rollout comms.");
 
-        var service = CreateService(new AppData { Skills = [skill] });
+        var service = CreateService(new AppData(), skills: [skill]);
 
         var results = await service.SearchAsync("deploy");
 
         var match = Assert.Single(results);
-        Assert.Equal(skill.Name, match.Title);
+        Assert.Equal(skill.DisplayName, match.Title);
         Assert.True(match.IsContentMatch);
     }
 
     [Fact]
     public async Task SearchAsync_SkillQueryMatchesTermsAcrossNameAndContent()
     {
-        var skill = new Skill
-        {
-            Name = "Document Creator",
-            Description = "Creates polished user-facing files.",
-            Content = "Can produce Word documents, Excel workbooks, and PowerPoint decks.",
-            CreatedAt = Now.AddDays(-2)
-        };
+        var skill = NewSkill("Document Creator", "Creates polished user-facing files.", Now.AddDays(-2), "Can produce Word documents, Excel workbooks, and PowerPoint decks.");
 
-        var service = CreateService(new AppData { Skills = [skill] });
+        var service = CreateService(new AppData(), skills: [skill]);
 
         var results = await service.SearchAsync("document excel");
 
         var match = Assert.Single(results);
         Assert.Equal(GlobalSearchCategory.Skills, match.Category);
-        Assert.Equal(skill.Name, match.Title);
+        Assert.Equal(skill.DisplayName, match.Title);
         Assert.True(match.IsContentMatch);
     }
 
@@ -480,19 +439,14 @@ public class GlobalSearchServiceTests
     [Fact]
     public async Task SearchAsync_DiacriticsAreIgnoredForSkillNames()
     {
-        var skill = new Skill
-        {
-            Name = "R\u00e9sum\u00e9 Writer",
-            Description = "Drafts professional CV content.",
-            CreatedAt = Now.AddDays(-7)
-        };
+        var skill = NewSkill("R\u00e9sum\u00e9 Writer", "Drafts professional CV content.", Now.AddDays(-7));
 
-        var service = CreateService(new AppData { Skills = [skill] });
+        var service = CreateService(new AppData(), skills: [skill]);
 
         var results = await service.SearchAsync("resume");
 
         var match = Assert.Single(results);
-        Assert.Equal(skill.Name, match.Title);
+        Assert.Equal(skill.DisplayName, match.Title);
     }
 
     [Fact]
@@ -544,8 +498,9 @@ public class GlobalSearchServiceTests
 
     private static GlobalSearchService CreateService(
         AppData data,
-        IReadOnlyDictionary<Guid, ChatSearchSnapshot>? chatSnapshots = null)
-        => SearchTestContent.CreateService(data, chatSnapshots, () => Now);
+        IReadOnlyDictionary<Guid, ChatSearchSnapshot>? chatSnapshots = null,
+        IReadOnlyList<Skill>? skills = null)
+        => SearchTestContent.CreateService(data, chatSnapshots, () => Now, skills);
 
     private sealed class CountingChatContent(IChatContentSearch inner) : IChatContentSearch
     {

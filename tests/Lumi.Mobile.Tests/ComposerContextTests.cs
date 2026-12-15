@@ -29,8 +29,8 @@ public sealed class ComposerContextTests
         ],
         Skills =
         [
-            new() { Id = Guid.NewGuid(), Name = "Debug Expert", IconGlyph = "🐞", Description = "Isolate and fix" },
-            new() { Id = Guid.NewGuid(), Name = "Web Researcher", IconGlyph = "🔎", Description = "Searches the web" }
+            new() { Name = "debug-expert", DisplayName = "Debug Expert", IconGlyph = "🐞", Description = "Isolate and fix" },
+            new() { Name = "web-researcher", DisplayName = "Web Researcher", IconGlyph = "🔎", Description = "Searches the web" }
         ],
         McpServers =
         [

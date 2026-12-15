@@ -68,6 +68,7 @@ public sealed class GlobalSearchService
     private readonly Func<AppData> _getData;
     private readonly Func<DateTimeOffset> _nowProvider;
     private readonly IChatContentSearch? _chatContent;
+    private readonly Func<IReadOnlyList<Skill>> _getSkills;
     private const double UserMessageSearchWeight = 3.0;
     private const double AssistantMessageSearchWeight = 1.0;
 
@@ -141,14 +142,21 @@ public sealed class GlobalSearchService
     ];
 
     /// <param name="chatContent">Finds chats by their messages; without it, chats are found by their titles.</param>
+    /// <param name="getSkills">
+    /// The skill library to search. Defaults to the library of <paramref name="chatContent"/> when it
+    /// is a <see cref="DataStore"/>; otherwise no skills are searched.
+    /// </param>
     public GlobalSearchService(
         Func<AppData> getData,
         IChatContentSearch? chatContent,
-        Func<DateTimeOffset>? nowProvider = null)
+        Func<DateTimeOffset>? nowProvider = null,
+        Func<IReadOnlyList<Skill>>? getSkills = null)
     {
         _getData = getData ?? throw new ArgumentNullException(nameof(getData));
         _chatContent = chatContent;
         _nowProvider = nowProvider ?? (() => DateTimeOffset.Now);
+        _getSkills = getSkills
+                     ?? (chatContent is DataStore dataStore ? dataStore.SkillLibrary.List : static () => []);
     }
 
     /// <summary>
@@ -159,7 +167,7 @@ public sealed class GlobalSearchService
     /// <param name="chats">When set, the only chats searched, chosen before results are ranked and limited.</param>
     public PreparedSearch PrepareSearch(string query, Func<Chat, bool>? chats = null)
     {
-        var snapshot = CaptureSnapshot(_getData(), chats);
+        var snapshot = CaptureSnapshot(_getData(), _getSkills(), chats);
         var trimmedQuery = query?.Trim() ?? "";
 
         if (string.IsNullOrEmpty(trimmedQuery))
@@ -480,18 +488,21 @@ public sealed class GlobalSearchService
             if (!context.InRange(skill.CreatedAt))
                 continue;
 
+            // Searches run off the UI thread, so the instructions are read from disk here.
             var evaluation = SearchEngine.Evaluate(
                 context.TextQuery,
                 IncludeContentFields(context.Mode)
                     ?
                     [
-                        SearchField.Primary(skill.Name, 3.4),
+                        SearchField.Primary(skill.DisplayName, 3.4),
+                        new SearchField(skill.Name, 1.8),
                         new SearchField(skill.DisplayDescription, 1.8),
-                        SearchField.Content(skill.Content, 0.95)
+                        SearchField.Content(SkillLibrary.ReadInstructions(skill), 0.95)
                     ]
                     :
                     [
-                        SearchField.Primary(skill.Name, 3.4),
+                        SearchField.Primary(skill.DisplayName, 3.4),
+                        new SearchField(skill.Name, 1.8),
                         new SearchField(skill.DisplayDescription, 1.8)
                     ]);
 
@@ -501,12 +512,12 @@ public sealed class GlobalSearchService
             results.Add(new GlobalSearchMatch
             {
                 Category = GlobalSearchCategory.Skills,
-                Title = skill.Name,
+                Title = skill.DisplayName,
                 Subtitle = BuildSecondarySubtitle(skill.DisplayDescription, evaluation.BestContentSnippet),
                 NavIndex = 3,
                 Item = skill,
                 Score = evaluation.Score
-                        + GetTitleBonus(skill.Name, context.TextQuery)
+                        + GetTitleBonus(skill.DisplayName, context.TextQuery)
                         + GetRecencyBoost(skill.CreatedAt, multiplier: 0.45),
                 IsContentMatch = evaluation.IsContentMatch,
                 SortTimestamp = skill.CreatedAt
@@ -774,7 +785,7 @@ public sealed class GlobalSearchService
             results.Add(new GlobalSearchMatch
             {
                 Category = GlobalSearchCategory.Skills,
-                Title = skill.Name,
+                Title = skill.DisplayName,
                 Subtitle = skill.DisplayDescription,
                 NavIndex = 3,
                 Item = skill,
@@ -903,7 +914,7 @@ public sealed class GlobalSearchService
             results.Add(new GlobalSearchMatch
             {
                 Category = GlobalSearchCategory.Skills,
-                Title = skill.Name,
+                Title = skill.DisplayName,
                 Subtitle = skill.DisplayDescription,
                 NavIndex = 3,
                 Item = skill,
@@ -1156,7 +1167,7 @@ public sealed class GlobalSearchService
         return builder.ToString().Trim();
     }
 
-    private static SearchSnapshot CaptureSnapshot(AppData data, Func<Chat, bool>? chatFilter)
+    private static SearchSnapshot CaptureSnapshot(AppData data, IReadOnlyList<Skill> librarySkills, Func<Chat, bool>? chatFilter)
     {
         ArgumentNullException.ThrowIfNull(data);
 
@@ -1164,7 +1175,7 @@ public sealed class GlobalSearchService
         if (chatFilter is not null)
             chats = Array.FindAll(chats, chat => chatFilter(chat));
         var projects = data.Projects.ToArray();
-        var skills = data.Skills.ToArray();
+        var skills = librarySkills.ToArray();
         var agents = data.Agents.ToArray();
         var memories = data.Memories.ToArray();
         var servers = data.McpServers.ToArray();
