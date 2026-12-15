@@ -118,7 +118,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotificationAttentionFilterEnabled))]
     private bool _notificationsEnabled;
-    [ObservableProperty] private bool _notifyOnlyWhenAttentionNeeded;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PhoneNotificationsSettingDescription))]
+    private bool _notifyOnlyWhenAttentionNeeded;
     [ObservableProperty] private bool _offerCopiedCapabilities;
 
     // ── Appearance ──

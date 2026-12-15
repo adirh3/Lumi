@@ -14,12 +14,24 @@ public static class NotificationPolicy
     public static bool RequiresDirectAttention(ChatAttentionKind kind, bool replyAwaitsInput = false) =>
         kind != ChatAttentionKind.Reply || replyAwaitsInput;
 
-    public static bool ShouldNotify(UserSettings settings, ChatAttentionKind kind, bool replyAwaitsInput = false) =>
-        !settings.NotifyOnlyWhenAttentionNeeded || RequiresDirectAttention(kind, replyAwaitsInput);
+    public static bool ShouldNotify(
+        UserSettings settings,
+        ChatAttentionKind kind,
+        bool replyAwaitsInput = false,
+        bool isJobAlert = false) =>
+        !settings.NotifyOnlyWhenAttentionNeeded || isJobAlert || RequiresDirectAttention(kind, replyAwaitsInput);
 
-    public static bool ShouldNotifyDesktop(UserSettings settings, ChatAttentionKind kind, bool replyAwaitsInput = false) =>
-        settings.NotificationsEnabled && ShouldNotify(settings, kind, replyAwaitsInput);
+    public static bool ShouldNotifyDesktop(
+        UserSettings settings,
+        ChatAttentionKind kind,
+        bool replyAwaitsInput = false,
+        bool isJobAlert = false) =>
+        settings.NotificationsEnabled && ShouldNotify(settings, kind, replyAwaitsInput, isJobAlert);
 
-    public static bool ShouldNotifyPhone(UserSettings settings, ChatAttentionKind kind, bool replyAwaitsInput = false) =>
-        settings.PhoneNotificationsEnabled && ShouldNotify(settings, kind, replyAwaitsInput);
+    public static bool ShouldNotifyPhone(
+        UserSettings settings,
+        ChatAttentionKind kind,
+        bool replyAwaitsInput = false,
+        bool isJobAlert = false) =>
+        settings.PhoneNotificationsEnabled && ShouldNotify(settings, kind, replyAwaitsInput, isJobAlert);
 }

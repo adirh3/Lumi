@@ -42,6 +42,11 @@ public partial class SettingsViewModel
     public bool IsPhoneNotificationsEnabledModified =>
         PhoneNotificationsEnabled != _defaults.PhoneNotificationsEnabled;
 
+    public string PhoneNotificationsSettingDescription =>
+        NotifyOnlyWhenAttentionNeeded
+            ? Loc.SettingDesc_PhoneNotificationsAttentionOnly
+            : Loc.SettingDesc_PhoneNotifications;
+
     public bool IsPhoneNotificationAwayModified =>
         (SelectedPhoneAwayChoice?.Minutes ?? _defaults.PhoneNotificationAwayMinutes)
         != _defaults.PhoneNotificationAwayMinutes;

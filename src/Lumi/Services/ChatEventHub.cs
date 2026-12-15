@@ -34,7 +34,8 @@ public sealed record ChatAttention(
     Guid ChatId,
     ChatAttentionKind Kind,
     string Text,
-    string? RequestId = null);
+    string? RequestId = null,
+    bool IsJobAlert = false);
 
 public sealed class ChatEventHub
 {

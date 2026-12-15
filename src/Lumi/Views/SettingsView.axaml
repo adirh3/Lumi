@@ -769,7 +769,7 @@
                              IsVisible="{Binding RemoteAccessEnabled}">
         <sc:StrataSetting x:Name="PhoneNotificationsSetting"
                           Header="{loc:Str Setting_PhoneNotifications}"
-                          Description="{loc:Str SettingDesc_PhoneNotifications}"
+                          Description="{Binding PhoneNotificationsSettingDescription}"
                           IsModified="{Binding IsPhoneNotificationsEnabledModified}">
           <ToggleSwitch x:Name="PhoneNotificationsToggle"
                         IsChecked="{Binding PhoneNotificationsEnabled}"
