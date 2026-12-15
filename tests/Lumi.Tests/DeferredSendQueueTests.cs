@@ -2828,6 +2828,8 @@ public sealed partial class DeferredSendQueueTests
             using var rpc = new AbortRpc { EventsReply = eventsReply };
             host.AttachSession(rpc);
             var original = host.AddTranscriptMessage("Say hello.", MessageSteerState.None);
+            var localSends = 0;
+            host.ViewModel.UserMessageSent += () => localSends++;
             host.BeginEdit(original.Message);
             await rpc.EventsRequests.WaitAsync(timeout.Token); // The edit bar's file preview.
 
@@ -2837,6 +2839,7 @@ public sealed partial class DeferredSendQueueTests
             {
                 await rpc.EventsRequests.WaitAsync(timeout.Token); // The resend is reading history for rewind.
                 Assert.Equal("Say hello twice.", Assert.Single(host.Chat.Messages).Content);
+                Assert.Equal(1, localSends);
                 Assert.True(host.ViewModel.IsPreparingEditedResend);
                 Assert.False(host.ViewModel.IsComposerBusy);
                 Assert.Null(host.ViewModel.TryReserveExternalSend(host.Chat.Id));
@@ -3049,6 +3052,8 @@ public sealed partial class DeferredSendQueueTests
         host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
         host.ViewModel.Messages.Add(new ChatMessageViewModel(answer));
         host.ViewModel.PromptText = "Keep this newer draft.";
+        var localSends = 0;
+        host.ViewModel.UserMessageSent += () => localSends++;
 
         var result = await host.ViewModel.StartExternalMessageEditAsync(
             host.Chat, original.Id, "The corrected turn.", "phone", "edit-request", CancellationToken.None)
@@ -3063,6 +3068,7 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal("phone", host.Chat.LastRemoteDeviceId);
         Assert.Equal("edit-request", host.Chat.LastRemoteRequestId);
         Assert.Equal("Keep this newer draft.", host.ViewModel.PromptText);
+        Assert.Equal(0, localSends);
     }
 
     [Fact]

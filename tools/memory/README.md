@@ -157,6 +157,48 @@ Its Fast exits are the ordinary health-check exits: 0 all gates pass, 3 a comple
 failure, 1 incomplete. Fast data cannot be recorded/compared as a Deep baseline. Keep test windows
 visible and at their declared size, and keep referenced files/repositories stable.
 
+## Sealed transcript workloads
+
+Use two **separate** baselines for desktop transcript work. `Everyday` contains five ordinary
+conversations (139 messages); `Huge` contains 61,856 messages in five chats: mixed folded work
+and receipts, varied-height markdown, a huge final exchange, 10,000 companion messages and a
+50,000-message tool-heavy conversation. Preparation writes real SQLite rows outside the
+measured process. Stable chat IDs and content don't guarantee identical SQLite files: **keep the
+original seals**, never regenerate the fixture between branches or open the sealed folder in Lumi.
+
+```powershell
+$root = Join-Path $PWD ("diagnostics\memory\transcript-" + [guid]::NewGuid().ToString('N'))
+foreach ($kind in 'Everyday','Huge') {
+    pwsh tools\memory\Test-LumiMemory.ps1 -PrepareOnly -TranscriptProfile $kind -OutputRoot "$root\$kind"
+    if ($LASTEXITCODE) { throw "Could not prepare $kind" }
+    $snapshot = (Get-Item "$root\$kind\*\profile\Lumi").FullName
+    pwsh tools\memory\Test-LumiMemoryRegression.ps1 -Mode Record -SnapshotPath $snapshot `
+        -Chats 5 -Rounds 3 -SampleSeconds 5 -BaselinePath "$root\$kind.json" -OutputRoot "$root\$kind-record"
+    if ($LASTEXITCODE) { throw "Incomplete calibration: $kind" }
+}
+# On the candidate, with the same absolute $root. Keep both verdicts, even on a budget failure.
+foreach ($kind in 'Everyday','Huge') {
+    pwsh tools\memory\Test-LumiMemoryRegression.ps1 -Mode Compare -BaselinePath "$root\$kind.json" `
+        -OutputRoot "$root\$kind-compare"
+    Write-Host "$kind comparison exit: $LASTEXITCODE"
+}
+```
+
+The transcript profiles require `-Chats 5`. Before warmup they sample `startup` (headed shell
+and local runtime, no chats opened) and `first-five` (all five opened, no management pages yet).
+Both count toward the unchanged budget and comparison, so at most four Deep rounds fit the
+five-run exact test. Each chat replay must track departed transcript controls even when every
+chat's data fits in the idle cache. Controls still mounted are not expected to collect.
+`Huge` then visits 37 stops from the end to the start and back, requiring
+actual covered and drawn content, the intended offset fraction and more distinct stored exchanges
+than fit in the 16-exchange cache. Wait for pending work before the coverage check: a frame
+covered ahead of neighboring reads may be a different band. The harness waits for another draw
+and verifies coverage again when it samples private residency. `Traversal` records these point
+samples are not time averages or a separate statistical verdict. Deep still runs its normal
+warmup, chat/page passes and post-GC owner/retention checks. A single traversal does not by itself
+prove a long-term memory plateau. For the matching Debug measurements, see
+[desktop transcript benchmarks](../../docs/testing.md#desktop-transcript-benchmarks).
+
 ## Repeatable regression baseline
 
 An absolute budget failure is not the same as a new regression. Record today's footprint
@@ -288,6 +330,11 @@ The default suite covers:
 - Chat surface eviction, including message view-models, transcript turns, and realized hosts.
 - Repeated new-chat draft surface replacement.
 - Heavy transcript rebuild replacement.
+- Stable transcript scroll churn: repeated jumps in the same 1,000-turn chat, with rendered
+  stop coverage. Re-entering an evicted region can create new controls; measuring the same
+  settled region must create **zero** turn controls or item hosts. Each stop checks owner
+  identity and bounds, and the post-GC samples track evicted controls, panels, item views and
+  discarded Markdown separately from shells still used at the final stop.
 - Detached chat window open/close lifetime.
 - Glass frost repaints on the debug transcript fixture, with Skia's GPU cache held over budget as in heavy
   use (detects GPU textures orphaned when the compositor disposes a replaced frost; only private bytes show
@@ -318,6 +365,20 @@ report when the configured output location is writable.
 Eviction/replacement scenarios enforce enough work to produce expected-dead references even when a
 smaller `-ActionsPerCycle` value is requested, and fail rather than reporting a vacuous pass if the
 target controls were not realized.
+
+The detached-window scenario waits for covered, rendered content in each tracked window.
+Closing it must release its transcript surface, children and queued layout immediately.
+It logs the duration of `Close` and waits for a frame in the surviving window, not a new,
+untracked window. The recent-window allowance covers only the current cycle: a tracked graph
+still alive after the next full cycle fails the scenario. Check for animations still finishing
+versus permanent native ownership. With a UI Automation client on Windows, look for native
+COM roots through `AutomationNode` and child peers in a runtime GC graph. A plain `gcroot`
+result with no paths is not sufficient. `WindowAutomationLifetime` disconnects only providers
+of the destroyed window, while they can still resolve its HWND. After an Avalonia update, run
+`NativeWindowPlacementTests.ClosingAWindow_DisconnectsOnlyItsOwnAutomationChildren` in its own
+test process, then run the window churn scenario with an active accessibility client.
+For repeated end-to-end traversal
+of the **stored** 50,000-message fixture, see [desktop transcript benchmarks](../../docs/testing.md#desktop-transcript-benchmarks).
 
 ### Persisted chat data and shared history
 
@@ -457,13 +518,13 @@ The fix is only proven when the retaining root is identified and a repeated afte
 ## Transcript UI hangs
 
 For a hang, start with `clrstack -all` and inspect the UI dispatcher's queued callbacks rather than assuming a memory leak.
-An attached subagent `RunTimeline` can temporarily have a zero-height `RunTranscriptScroller` viewport.
-Viewport realization must wait for size/scroll notifications in that state: continually reposting itself at `Loaded`
-priority prevents layout and input from running. The focused regression checks both dispatcher progress at zero height
-and successful realization after the viewport grows:
+`TranscriptViewport` must release controls, pending layout and SQLite demand at zero height.
+Wait for a real resize rather than continually reposting at `Loaded` priority. The focused
+regressions check progress at zero height, restored reading position and a hidden turn
+that later grows to many pages. A sub-agent timeline is a separate physical scroller.
 
 ```powershell
-dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~ZeroHeightViewport_DoesNotStarveDispatcher_AndRealizesAfterResize"
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~TranscriptViewportTests.ZeroViewport"
 ```
 
 ## Privacy warning

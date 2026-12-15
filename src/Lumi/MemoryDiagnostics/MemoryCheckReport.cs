@@ -35,6 +35,13 @@ public sealed record MemoryCheckState(int OpenedChats, int LoadedTails, int Live
     int CachedSurfaces, int MountedTurns, int RealizedHosts, int VisibleControls);
 public sealed record MemoryCheckTiming(string Stage, double Milliseconds);
 
+public sealed record MemoryTraversalStop(double Offset, double Range, long? StoredExchange, long RamBytes)
+{
+    // Visit more disjoint exchanges than the normal history budget, then revisit them in reverse.
+    internal const int Intervals = 18;
+    internal static double Fraction(int step) => Math.Abs(Intervals - step) / (double)Intervals;
+}
+
 public sealed class MemoryCheckPhase
 {
     public required string Id { get; init; }
@@ -81,6 +88,13 @@ public sealed class MemoryCheckReport
     public int LibraryItems { get; set; }
     public int LibraryVisibleItems { get; set; }
     public bool StoredHistoryRendered { get; set; }
+    public List<MemoryTraversalStop> Traversal { get; init; } = [];
+
+    internal static string[] PhaseIds(string kind, int rounds)
+    {
+        var replay = Enumerable.Range(1, rounds).SelectMany(round => new[] { $"chats-{round}", $"after-pages-{round}" });
+        return kind is "transcript-everyday" or "transcript-huge" ? ["startup", "first-five", .. replay] : [.. replay];
+    }
     public List<int> VisitedPages { get; init; } = [];
     public List<int> VisitedSettingsPages { get; init; } = [];
     public double WindowWidth { get; set; }
@@ -103,8 +117,13 @@ public sealed class MemoryCheckReport
         && ProfileChats >= Options.Chats && ProfileMessages > 0 && WindowWidth > 0 && WindowHeight > 0 && RenderScaling > 0
         && VisitedPages.Order().SequenceEqual(Enumerable.Range(1, 9))
         && VisitedSettingsPages.Order().SequenceEqual(new[] { 0, 1, 2, 3, 4, 5, 6, 7, 9, 10 })
-        && Errors.Count == 0 && ExpectedPhases.Count == (Options.Fast ? 2 : Options.Rounds * 2)
-        && ExpectedPhases.Distinct(StringComparer.Ordinal).Count() == ExpectedPhases.Count
+        && Errors.Count == 0 && ExpectedPhases.SequenceEqual(PhaseIds(ProfileKind, Options.Fast ? 1 : Options.Rounds))
+        && (ProfileKind is not ("transcript-everyday" or "transcript-huge") || Options.Chats == 5 && ProfileChats == 5)
+        && (ProfileKind != "transcript-huge" || ProfileMessages >= 60_000 && Traversal.Count == 2 * MemoryTraversalStop.Intervals + 1
+            && Traversal.Select((stop, i) => stop.Range > 0 && stop.RamBytes > 0
+                && Math.Abs(stop.Offset / stop.Range - MemoryTraversalStop.Fraction(i)) < 0.02
+                && (i == 0 || i == Traversal.Count - 1 || stop.StoredExchange.HasValue)).All(valid => valid)
+            && Traversal.Skip(1).Take(MemoryTraversalStop.Intervals).Select(stop => stop.StoredExchange).Distinct().Count() > 16)
         && ExpectedPhases.Order(StringComparer.Ordinal).SequenceEqual(Phases.Select(phase => phase.Id).Order(StringComparer.Ordinal))
         && Phases.All(phase => phase.Samples.Count >= Options.SampleSeconds * 2
             && phase.RenderedFrames > 0
@@ -114,8 +133,8 @@ public sealed class MemoryCheckReport
                 && sample.Machine is { TotalPhysicalBytes: > 0, AvailablePhysicalBytes: >= 0 }
                 && sample.Processes.Any(process => process.Name.Equals("copilot.exe", StringComparison.OrdinalIgnoreCase))
                 && sample.Processes.All(process => process.PrivateBytes > 0 && process.WorkingSetBytes > 0 && process.PrivateWorkingSetBytes >= 0))
-            && phase.State.OpenedChats == Options.Chats && phase.State.MountedTurns > 0
-            && phase.State.RealizedHosts > 0 && phase.State.VisibleControls > 0)
+            && phase.State.VisibleControls > 0 && (phase.Id == "startup" ? phase.State.OpenedChats == 0
+                : phase.State.OpenedChats == Options.Chats && phase.State.MountedTurns > 0 && phase.State.RealizedHosts > 0))
         && RetentionCycles.Count == (Options.Fast ? 1 : Options.Rounds + 1)
         && RetentionCycles.Select(cycle => cycle.Cycle).SequenceEqual(Enumerable.Range(0, Options.Fast ? 1 : Options.Rounds + 1))
         && RetentionCycles.All(cycle => cycle.TrackedCount > 0 && cycle.ManagedBytes > 0
@@ -183,6 +202,9 @@ public sealed class MemoryCheckReport
             if (phase.Samples.Count > 0 && phase.Samples[0].Runtime is { } first && phase.Samples[^1].Runtime is { } last)
                 text.AppendLine($"    window allocations {MiB(last.AllocatedBytes - first.AllocatedBytes):0.0} MiB; Gen2 {first.Gen2}->{last.Gen2}; GC commitment {MiB(first.CommittedBytes):0.0}->{MiB(last.CommittedBytes):0.0} MiB; machine memory load {phase.Samples[0].Machine?.MemoryLoadPercent}->{phase.Samples[^1].Machine?.MemoryLoadPercent}%");
         }
+        if (Traversal.Count > 0)
+            text.AppendLine($"  Traversal: {Traversal.Count} stops; private resident start {MiB(Traversal[0].RamBytes):0.0} MiB, " +
+                $"max sampled {MiB(Traversal.Max(stop => stop.RamBytes)):0.0}, end {MiB(Traversal[^1].RamBytes):0.0} (point samples, not budget windows).");
         foreach (var cycle in RetentionCycles)
         {
             text.AppendLine($"  retention {cycle.Cycle}: live managed {MiB(cycle.ManagedBytes):0.0} MiB; GC committed {MiB(cycle.CommittedBytes):0.0} MiB; process committed {MiB(cycle.PrivateBytes):0.0} MiB; expected-dead objects retained {cycle.RetainedCount}/{cycle.TrackedCount}");

@@ -403,6 +403,217 @@ resumed history in the live test; the missing metadata alone does not establish
 that this continuation fails. Google may list a model unavailable to a project:
 in the earlier free-tier check `gemini-2.5-flash` returned 404 for new users.
 
+## Desktop transcript benchmarks
+
+### Document geometry
+
+`TranscriptDocument` is a per-surface DIP index, not a scroll controller. A stored exchange
+occupies one band until hydrated. Its turns, like live turns, have individual slots; an edit
+or roll elsewhere must not replace them. Eviction keeps only the aggregate height. Fixed
+height and soft wraps sum separately, so changing the column width invalidates measured
+status without scanning the document. Estimates are not proof that content is visible.
+Capture a reading anchor from the visible, actually shown turns **before** a batch, and
+restore it once after the batch; the decision whether to follow the tail is outside the index.
+At exactly zero, Home keeps the origin even if a later exchange finishes first. Once the
+reader moves a fraction of a DIP, a real visible row again takes precedence.
+Keep the logical offset fractional. With layout rounding on, snap the band's translation
+once at the reading area. Rounding each turn separately at half a pixel can alternate
+the gaps between 7 and 9 instead of 8. Check actual adjacent bounds
+(`HalfPixelScroll_MovesMeasuredTurnsTogetherWithoutChangingTheirSpacing`), not just the index.
+
+`TranscriptViewport` is the direct logical child of the desktop shell's native scroll presenter.
+Its offsets and **full** viewport are in DIPs; only paging subtracts floating chrome. Each attached
+window has its own `TranscriptSurface`, index, measurements, controls and reveal. The shared
+`TranscriptHistory` reads SQLite exchanges demanded by any window; `TranscriptTurns` contains
+built exchanges and live turns, not the visual membership. Check `TranscriptViewport.Realized`
+for mounted controls and `ShowsContent` for completed turns. Each `TranscriptTurnControl`
+is the item panel, not a cache on the model. A sub-agent run uses its own turn control
+inside a physical scroller. Layout prioritizes the reading area between the floating controls.
+It can yield between items and parsed Markdown groups behind the opening reveal, off screen
+or during a cold stored-page replacement, never publishing a partial turn's height. The
+4 ms work slice (16 ms for a replacement screen) limits **starting** work: an individual
+template, table or interactive block can still take longer. `LUMI_TRANSCRIPT_DEBUG=1` reports
+slow slices and whether a row is still being prepared, alongside the exchange timings;
+keep tracing off for matched runs. While dragging the logical
+viewport's thumb, check the actual message and pointer positions: a change above the reader
+**must** change the raw offset by the same amount. The rail retains the grabbed geometry until
+release and applies further movement relative to the compensated offset. After release only the
+thumb eases back to the current geometry; the content must not move.
+
+`Offset` records the latest input synchronously. For a move of at least a readable page
+whose middle isn't already mounted, the panel takes the newest destination behind pending
+input, not a queue of views the pointer has passed. If the render thread hasn't processed
+the previous replacement, the same ticket takes the latest position at the next animation
+pulse before layout. A processed composition batch isn't proof of a draw. History changes
+cannot promote that work ahead of input. `LayoutOffset` describes the band actually laid out.
+If the new reading area is entirely in SQLite, the panel keeps the previous screen until real
+data arrives or a read fails. Don't count it as an arrival: wait for `HasPendingOffset` to
+clear and measure coverage.
+Changing chat or losing the viewport releases pending work. A semantic jump explicitly
+requests its turn, and a jump within an already measured long answer needs no new band.
+
+The viewport requests history out to 0.65 screens on either side. It builds ahead in the
+direction of movement (0.40 screens, 0.04 behind), and still measures retained rows behind
+the reader. A departing idle message can supply an attached shell for a matching incoming
+row **in the same window**. Across layout slices, each departing shell needs a specific
+unbuilt match; there is no detached pool. Compare `Turn`, `GetHostedItem` and the bound
+text, not only control identities. A transfer must not carry over Markdown, a source card,
+selection, copy feedback or open work. The UI harness reports transfers separately from
+new controls. The first measure of a transferred row must use the incoming body's height,
+even before Avalonia's next layout pass. Fenced code is selectable immediately and can
+receive colors later, without moving the selection.
+
+### Reader intent and navigation
+
+`ChatScrollPolicy.Generation` identifies the latest reader action in a window. A changed native
+offset cancels a jump immediately; layout compensation and a nested scroller consuming the input
+do not. Only reaching the actual end or explicitly going to latest resumes following. The
+physical `StrataChatShell` path still has its own bottom tolerance. Verify sub-DIP motion with
+`IsFollowingTail`, `HasNewContent` and `CurrentDistanceFromBottom`, not a scrollbar's rounded
+edge flag.
+
+Keyboard steps and the rail both address a `TranscriptTarget` (a turn or a stored exchange,
+optionally naming a card). They, message links, quotes, form sources, search and Workspace use
+`ChatView.TranscriptNavigation` to realize the destination, open any folds, bring it through
+nested clips and place the message, card or matching line. The ticket covers the SQLite read
+too: rapidly selecting different destinations shares the viewport's two-read limit and skips
+abandoned work without canceling another window. Check the final visual Y, not just the offset.
+Ctrl+F keeps cumulative hit counts per stored exchange; scrolling in and out of results doesn't
+rebuild the hit list. In My Lumi, check that sent bubbles match and hidden cues and progress do not.
+
+The index records which subtrees contain messages, receipts or cards. A dense rail coalesces
+overlapping marks for drawing only. `DenseRail_AnUndrawnMessageCanStillBePreviewedAndClicked`
+checks an actual pick between painted ticks, and the 50,000-row document test measures index
+work. For selection, hold the mouse still at either edge of the **uncovered** viewport. An
+inner clip should scroll first, selected text should remain copyable after scrolling far away,
+and Escape should release off-band controls without a further scroll.
+
+```powershell
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj -c Debug --filter 'FullyQualifiedName~TranscriptDocumentTests|FullyQualifiedName~TranscriptViewportTests|FullyQualifiedName~ChatViewScrollBehaviorTests|FullyQualifiedName~ChatViewReplyWiringTests|FullyQualifiedName~UserMessageNavigationTests|FullyQualifiedName~CompanionHistorySearch_|FullyQualifiedName~TailRoll_MovesOlderExchangesIntoHistory' --logger 'console;verbosity=detailed'
+dotnet test Strata\tests\StrataTheme.Tests\StrataTheme.Tests.csproj --filter 'FullyQualifiedName~StrataChatShell|FullyQualifiedName~ChatScrollPolicy|FullyQualifiedName~StrataTextSelection|FullyQualifiedName~StrataTranscriptRail|FullyQualifiedName~StrataMarkdownReattachRebuild'
+```
+
+The independent list and range oracles check randomized splices, position lookups and
+resizes. The Debug tests also bound tree visits (search steps and aggregate repairs) for
+1,000 and 50,000 exchanges and repeated ordered tail rolls. They measure index work,
+not frame timing, native resource release or the cost of creating views.
+
+### Sealed profiles
+
+[Prepare and keep both sealed profiles](../tools/memory/README.md#sealed-transcript-workloads).
+Build Debug once per revision (`dotnet build src\Lumi\Lumi.csproj -c Debug`) and archive its
+**whole** output directory, including Strata and native dependencies. Use the same machine,
+screen, scale, theme, build configuration and flags. Run one headed workload at a time.
+Example from the repository root in a fresh PowerShell session, with `$root` from preparation:
+
+```powershell
+$exe = (Get-Item src\Lumi\bin\Debug\*\win-x64\Lumi.exe).FullName
+function Measure-History($kind, $label, [string[]]$options) {
+    $snapshot = (Get-Item "$root\$kind\*\profile\Lumi").FullName
+    $run = Join-Path $root ("$label-" + [guid]::NewGuid().ToString('N'))
+    pwsh tools\memory\Test-LumiMemory.ps1 -PrepareOnly -SnapshotPath $snapshot -OutputRoot $run
+    if ($LASTEXITCODE) { throw 'Snapshot validation failed' }
+    $env:LUMI_APPDATA_DIR = (Get-Item "$run\*\profile").FullName
+    $env:COPILOT_HOME = Join-Path $env:LUMI_APPDATA_DIR 'Lumi\copilot-home'
+    & $exe --no-background-jobs --history-harness --history-label $label --history-output "$run\report.json" @options | Out-Host
+    if ($LASTEXITCODE) { throw "Check $run\report.json (exit $LASTEXITCODE)" }
+}
+Measure-History Everyday fidelity-small @('--history-fidelity','--history-top','5')
+Measure-History Huge fidelity-large @('--history-fidelity','--history-top','5')
+$ids = '00000000-0005-0001-0000-000000000001,00000000-0004-0001-0000-000000000001,00000000-0002-0001-0000-000000000001'
+Measure-History Huge page @('--history-chats',$ids,'--history-scroll-steps','4')
+Measure-History Huge retention @('--history-chats',$ids.Split(',')[0],'--history-scroll-steps','260','--history-passes','3')
+Measure-History Huge strokes @('--history-chats',$ids,'--history-touchpad','--history-gestures','3')
+Measure-History Huge continuous @('--history-chats',$ids,'--history-continuous','--history-gestures','3')
+foreach ($streams in 0,3) {
+    $env:LUMI_APPDATA_DIR = Join-Path $root ("ui-$streams-" + [guid]::NewGuid().ToString('N'))
+    $env:COPILOT_HOME = Join-Path $env:LUMI_APPDATA_DIR 'Lumi\copilot-home'
+    & $exe --no-background-jobs --ui-perf-harness --ui-perf-filter 'chat-open,chat-switch,transcript-scroll' `
+        --ui-perf-running-chats $streams --ui-perf-output "$env:LUMI_APPDATA_DIR\report.json" | Out-Host
+    if ($LASTEXITCODE) { throw "UI run failed: $LASTEXITCODE" }
+}
+# Opt-in only. Compare identical filter, order and streams on both builds.
+$env:LUMI_APPDATA_DIR = Join-Path $root ("frames-" + [guid]::NewGuid().ToString('N'))
+$env:COPILOT_HOME = Join-Path $env:LUMI_APPDATA_DIR 'Lumi\copilot-home'
+& $exe --no-background-jobs --ui-perf-harness --ui-perf-filter 'chat-open,transcript-scroll,transcript-frames' `
+    --ui-perf-iterations 3 --ui-perf-warmup 1 --ui-perf-running-chats 3 `
+    --ui-perf-output "$env:LUMI_APPDATA_DIR\report.json" | Out-Host
+if ($LASTEXITCODE) { throw "Frame run failed: $LASTEXITCODE" }
+```
+
+- History compares every stored exchange, including opened folds, and the live tail with a
+  whole-chat build. It includes content digests, receipts, timestamps, tool results, sources,
+  companion bubble grouping/reactions, the Agents index and Workspace rows. In fidelity mode
+  the on-demand side passes through the geometry index: a cold outline plus the live tail,
+  expanding and releasing one exchange at a time. `indexedTurns` counts checked builder turns;
+  each nonempty band must resolve by its midpoint, and eviction must release the slots without
+  moving the extent. This checks the projection, not pixel equivalence. `differentLines`
+  counts all mismatched positions, not just the first one reported. A semantic mismatch
+  exits 3; a failed index invariant or missing evidence exits 1.
+- For timing, `openMs` is dispatcher readiness; `openSettledMs` requires the latest viewport
+  covered, full transcript opacity and a rendered composition batch. Coverage is the union of populated turn bands,
+  clipped to the reading area, allowing normal spacing and short documents. Missing rows,
+  placeholders and unmeasurable geometry aren't content. At most 2% may remain empty at a
+  settled stop (five-second deadline). This is geometry, not a test of glyphs or scanout.
+- Page runs take up to six 0.85-viewport steps per `--history-scroll-steps` unit **per direction**.
+  Inspect `reachedEdge`; a bounded sample isn't an end-to-end traversal. Compare `samplesOver50Ms`
+  and `stallMs` together with `distanceDip` (offset changes, excluding layout compensation),
+  steps and viewport height. Dispatcher starvation isn't input latency. `--history-passes N`
+  (2–10, pages only) keeps each chat open for N complete round trips and fails if either
+  edge isn't reached. Each entry in `passes` has both directions and their post-GC samples:
+  compare mounted/active hosts, hydrated messages and exchanges, cold exchanges retaining
+  a seed (`coldSeeds` should be zero), and managed and private commitment after warmup.
+  These samples aren't natural-use RAM; use the sealed memory checks for that.
+- Strokes use 120 Hz synthetic wheel reports with a pause for content. Continuous mode sends
+  the same strokes without pauses and measures fill once per direction. A previous page
+  still on screen during a seek isn't blank, but only the requested offset counts as filled.
+  Check actual against
+  requested travel (the legacy `Px` fields are DIPs), `unfilled`, blank share, input delay,
+  callback intervals and long gaps. On a physical monitor, verify the active refresh rate
+  and add e.g. `--history-refresh-hz 60` to both arms. This fixes the scoring interval;
+  `observedFrameMs` is still recorded and still rejects throttling. Keep the display session,
+  other visible windows and machine load comparable. Compare `motionMs` and `motionFrames`
+  with `droppedFrames` (an estimate from callback gaps, not measured scanout). For each
+  callback gap over 50 ms, `longFrames` reports its start, duration, reports due, how many
+  of those were handled before the gap ended and their worst input delay. A callback gap
+  need not be a blocked input queue. `hitTargetChanges` counts changes beneath the simulated
+  pointer, **not** native hover restyles. `messageHoverEntriesDuringScroll` counts actual
+  message pointer entries during motion; `unmutedHoverEntriesDuringScroll` counts those
+  without both hover and tooltip suppression. Zero entries means no native hover coverage.
+  `MovingViewport_ReusesOnlyOffscreenShellsAndQuietsHoverOnNewRows` drives a real pointer
+  over the message template in the headless host. A throttled run has no valid dropped-frame, hitch or
+  smoothness score. Even unthrottled RDP callbacks aren't evidence of physical 60/120 Hz cadence.
+- The UI harness uses its own seeded workload. Chat opens and both switches in a pair include
+  rendered coverage; scroll actions reset to the end before timing. Compare like-for-like
+  `window`, `transcriptReadiness`, running chat counts and completed iterations, not historical
+  reports that timed placeholder movement. Keep failures and raw data local.
+
+### Interpreting transcript frames
+
+The opt-in category adds `transcriptFrames` per measured iteration. A tiny non-interactive
+adorner records an immutable layout sample on the UI thread and timestamps it when the
+renderer executes the draw operation. This is not physical display presentation. Compare
+the unpaced 12-jump burst (`frames-roundtrip`) with `frames-landings`, which waits for an
+actual covered draw at **each** endpoint. The burst can legitimately skip obsolete targets;
+the second workload cannot. `frames-scrub` feeds 96 independently timed positions at 120 Hz,
+reversing halfway. `frames-live` scrolls while the displayed Markdown streams and completes;
+it checks the rendered text, neighboring message identity, actions and unseen-content state.
+Both paced cases require covered intermediate draws in both halves. Missing input observations
+or a missing final covered draw fail the run.
+
+- `input` times an Input-priority marker following each unpaced movement, or the delay from
+  the scheduled report to its handler for paced motion. The original Background probe remains
+  a **starvation** metric: work at Input priority can keep it waiting for an entire gesture.
+- `drawGaps` measures time between draws including the first wait. `drawnTargets` counts
+  distinct requests that reached layout and drew. `coveredTargets` and `coveredGaps` require
+  fresh destinations within the 2% coverage limit, not repeat draws of the same position.
+  `firstDraw` and `firstCovered` time the corresponding delivered requests from when they were
+  due. `finalFillMs` is the last request's time to its first covered draw.
+- `missingContentMs` integrates the fraction actually empty over the time that frame remained
+  on screen. `offTargetDraws` and `offTargetMs` separately identify samples still showing
+  previous geometry. A stale but filled screen is neither a blank screen nor a successful
+  landing. These measures can overlap; don't add them.
+
 ## Real headed workflows
 
 The Debug responsiveness harness (`dotnet run --project src\Lumi\Lumi.csproj -- --ui-perf-harness --ui-perf-filter navigation`)

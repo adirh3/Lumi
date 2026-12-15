@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
@@ -315,27 +316,41 @@ public sealed class MobileSharingTests
         };
         desktop.Transcript = new RemoteTranscript { ChatId = id, Title = "Chosen chat", Revision = 1 };
         desktop.Start();
-        await using var shell = NewShell();
-        shell.ReceiveShare(new MobileShareRequest("Shared text", [File("report.txt", [4, 5, 6])]));
-        shell.Connect.ManualAddress = desktop.BaseUrl;
-        await shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
-        shell.Connect.PairingCode = "123456";
-        await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
-        await WaitUntilAsync(() => shell.ChatList.Groups.Count > 0);
-        Assert.Null(desktop.UploadedBytes);
-        Assert.DoesNotContain(desktop.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
-        shell.OpenListedChatCommand.Execute(shell.ChatList.Groups[0].Chats[0]);
-        await WaitUntilAsync(() => !shell.Chat.IsLoading && !shell.Chat.IsUploading && shell.Chat.HasAttachments);
-        Assert.Equal(id, shell.Chat.ChatId);
-        Assert.Equal("Shared text", shell.Chat.PromptText);
-        Assert.Equal(new byte[] { 4, 5, 6 }, desktop.UploadedBytes);
-        Assert.DoesNotContain(desktop.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
-        shell.Chat.PromptText += "\nMy instructions";
-        await shell.Chat.SendCommand.ExecuteAsync(null);
-        var sent = Assert.Single(desktop.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
-        Assert.Equal(id.ToString(), sent.Get("chatId"));
-        Assert.Contains("My instructions", sent.Get("message"));
-        Assert.Contains(desktop.UploadedPath!, sent.Get("message"));
+        using var session = HeadlessMobileSession.Start();
+        ExceptionDispatchInfo? failure = null;
+        await session.Dispatch(async () =>
+        {
+            try
+            {
+                // Use the app's dispatcher for both list updates and selection.
+                await using var shell = new MobileShellViewModel(store: session.NewStore());
+                shell.ReceiveShare(new MobileShareRequest("Shared text", [File("report.txt", [4, 5, 6])]));
+                shell.Connect.ManualAddress = desktop.BaseUrl;
+                await shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
+                shell.Connect.PairingCode = "123456";
+                await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
+                await WaitUntilAsync(() => shell.ChatList.FindChat(id) is not null);
+                Assert.Null(desktop.UploadedBytes);
+                Assert.DoesNotContain(desktop.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+                shell.OpenListedChatCommand.Execute(shell.ChatList.FindChat(id));
+                await WaitUntilAsync(() => !shell.Chat.IsLoading && !shell.Chat.IsUploading && shell.Chat.HasAttachments);
+                Assert.Equal(id, shell.Chat.ChatId);
+                Assert.Equal("Shared text", shell.Chat.PromptText);
+                Assert.Equal(new byte[] { 4, 5, 6 }, desktop.UploadedBytes);
+                Assert.DoesNotContain(desktop.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+                shell.Chat.PromptText += "\nMy instructions";
+                await shell.Chat.SendCommand.ExecuteAsync(null);
+                var sent = Assert.Single(desktop.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+                Assert.Equal(id.ToString(), sent.Get("chatId"));
+                Assert.Contains("My instructions", sent.Get("message"));
+                Assert.Contains(desktop.UploadedPath!, sent.Get("message"));
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+        }, CancellationToken.None);
+        failure?.Throw();
     }
 
     private static MobileShellViewModel NewShell() =>

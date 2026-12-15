@@ -12,10 +12,21 @@ using StrataTheme.Controls;
 namespace Lumi.ViewModels;
 
 /// <summary>
-/// What a transcript rail mark lands: a turn's user message (no item), or the item that shows a receipt,
-/// question, form or approval. While its exchange is only in storage, the turn is the exchange's placeholder.
+/// An exact turn or a stored exchange, optionally narrowed to one receipt, question, form or approval.
+/// Rail marks retain only the exchange for stored targets, never an evictable turn.
 /// </summary>
-internal sealed record TranscriptRailTarget(TranscriptTurn Turn, string? ItemId);
+internal sealed record TranscriptTarget
+{
+    public TranscriptTurn? Turn { get; }
+    public TranscriptHistorySegment? Segment { get; }
+    public string? ItemId { get; }
+
+    public TranscriptTarget(TranscriptTurn turn, string? itemId = null) => (Turn, ItemId) = (turn, itemId);
+    public TranscriptTarget(TranscriptHistorySegment segment, string? itemId = null) => (Segment, ItemId) = (segment, itemId);
+
+    public static TranscriptTarget Mark(TranscriptTurn turn, string? itemId = null)
+        => turn.HistorySegment is { } segment ? new(segment, itemId) : new(turn, itemId);
+}
 
 /// <summary>
 /// What the transcript rail shows: the user's messages and receipts of the forms they submitted, previewed
@@ -50,7 +61,30 @@ internal static class TranscriptRailMarks
     /// <summary>An input mark of an older exchange that is only in storage: where it is, and the item that shows it once built.</summary>
     internal sealed record StoredInputMark(long Seq, string ItemId, InputMark Mark);
 
-    /// <summary>The user's message a turn shows or stands in for, or null for any other turn.</summary>
+    internal static TranscriptLandmark Kinds(TranscriptHistorySegment segment)
+    {
+        var kinds = segment.StartsWithUserMessage ? TranscriptLandmark.User : default;
+        foreach (var input in segment.RailInputs)
+            kinds |= input.Mark.Kind == StrataTranscriptMarkKind.Card ? TranscriptLandmark.Card : TranscriptLandmark.Receipt;
+        return kinds;
+    }
+
+    internal static TranscriptLandmark Kinds(TranscriptTurn turn)
+    {
+        var kinds = TranscriptLandmark.None;
+        foreach (var item in turn.Items)
+        {
+            if (IsUserMessage(item)) kinds |= TranscriptLandmark.User;
+            else if (item is InteractionReceiptItem) kinds |= TranscriptLandmark.Receipt;
+            else if (item is QuestionItem or ApprovalItem or InputRequestItem) kinds |= TranscriptLandmark.Card;
+            else if (item is TurnSummaryItem summary && (summary.DeferredRailInputs.Count != 0
+                || summary.InnerItems.Any(static child => child is QuestionItem or ApprovalItem or InputRequestItem)))
+                kinds |= TranscriptLandmark.Card;
+        }
+        return kinds;
+    }
+
+    /// <summary>The user's message a turn shows, or null for any other turn.</summary>
     internal static UserMessageMark? Describe(TranscriptTurn turn)
     {
         foreach (var item in turn.Items)
@@ -75,9 +109,7 @@ internal static class TranscriptRailMarks
             }
         }
 
-        return ChatViewModel.StandsInForUserMessage(turn) && turn.HistorySegment is TranscriptHistorySegment segment
-            ? new UserMessageMark(Preview(segment.FirstMessageStart), segment.FirstMessageAt)
-            : null;
+        return null;
     }
 
     /// <summary>An item that shows one of the user's own messages: a user message, or one of the user's bubbles in My Lumi.</summary>

@@ -115,11 +115,9 @@
     <StreamGeometry x:Key="Icon.Star">M12 2.6l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17l-5.7 3.1 1.2-6.4-4.7-4.4 6.4-.8L12 2.6z</StreamGeometry>
     <StreamGeometry x:Key="Icon.Shield">M12 2l8 3v6.2c0 5-3.4 9.4-8 10.8-4.6-1.4-8-5.8-8-10.8V5l8-3zm0 2.1L6 6.4v4.8c0 3.9 2.5 7.4 6 8.7 3.5-1.3 6-4.8 6-8.7V6.4l-6-2.3zm-1 4.4h2v5h-2v-5zm0 6.5h2v2h-2v-2z</StreamGeometry>
     <StreamGeometry x:Key="Icon.External">M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42L17.59 5H14V3zM5 5h6v2H6v11h11v-5h2v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z</StreamGeometry>
-  </Window.Resources>
-
-  <Window.Styles>
-    <!-- Static owner/part gates keep sidebar helpers off the transcript. Keep their class conditions
-         as well: they preserve trigger priority and state changes in both the bar and collapsed rail. -->
+    <!-- Attach the sidebar's rules only to its own branch. A named ancestor alone
+         would still make Avalonia test every selector against each new transcript child. -->
+    <Styles x:Key="Sidebar.Styles">
     <!-- ── Customize section rows: the Library facet row, with the section's hue on its glyph ── -->
     <Style Selector="Border#SidebarBorder Button.customize-section PathIcon.section-icon">
       <Setter Property="Width" Value="14" />
@@ -162,19 +160,6 @@
     </Style>
     <Style Selector="Border#SidebarBorder PathIcon.mg-side-chevron.open">
       <Setter Property="RenderTransform" Value="rotate(90deg)" />
-    </Style>
-
-    <!-- Sidebar ListBox: transparent, borderless, blends in -->
-    <Style Selector="Border#SidebarBorder ListBox.sidebar-list, ListBox#ChatTagsList.sidebar-list">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Margin" Value="0" />
-    </Style>
-    <Style Selector="Border#SidebarBorder ListBox.sidebar-list ListBoxItem, ListBox#ChatTagsList.sidebar-list ListBoxItem">
-      <Setter Property="Padding" Value="12,7" />
-      <Setter Property="Margin" Value="1,0" />
-      <Setter Property="MinHeight" Value="0" />
     </Style>
 
     <!-- ── Settings sidebar: facet rows like Customize's, each with its page's hue ── -->
@@ -432,6 +417,9 @@
     <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem:pointerover PathIcon.chat-row-pin, Border#SidebarBorder ListBox.chat-list ListBoxItem:selected PathIcon.chat-row-pin">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
+    </Styles>
+
+    <Styles x:Key="Navigation.PillStyles">
     <!-- Only the pill frosts the chats beneath it; the surrounding sidebar stays clear. -->
     <Style Selector="Border#NavPill.nav-pill">
       <Setter Property="CornerRadius" Value="20" />
@@ -451,6 +439,9 @@
       <Setter Property="BoxShadow" Value="0 4 16 0 #28000000" />
     </Style>
 
+    </Styles>
+
+    <Styles x:Key="Sidebar.NavigationStyles">
     <!-- ── Search: the sidebar's field for the palette, a quiet row like New Chat below it: no fill or border
          until hovered. Hovering washes it and tips the glass, unless animations are off. ── -->
     <Style Selector="Button#SidebarSearchButton.sidebar-search">
@@ -634,17 +625,6 @@
       <Setter Property="RenderTransform" Value="translateX(0px)" />
     </Style>
 
-    <!-- Something is happening behind this place: a job running, an update waiting. -->
-    <Style Selector="Border#SidebarBorder Border.nav-live-dot, #SidebarRail Border.nav-live-dot">
-      <Setter Property="Width" Value="7" />
-      <Setter Property="Height" Value="7" />
-      <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Top" />
-      <Setter Property="Margin" Value="0,-2,-3,0" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-    </Style>
     <Style Selector="Border#SidebarBorder Button.project-pill">
       <Setter Property="Padding" Value="10,4" />
       <Setter Property="MinHeight" Value="0" />
@@ -1145,6 +1125,32 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
+    </Styles>
+  </Window.Resources>
+
+  <Window.Styles>
+    <!-- Rules shared with controls outside the sidebar, including the tag menu and collapsed rail. -->
+    <Style Selector="Border#SidebarBorder ListBox.sidebar-list, ListBox#ChatTagsList.sidebar-list">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="Border#SidebarBorder ListBox.sidebar-list ListBoxItem, ListBox#ChatTagsList.sidebar-list ListBoxItem">
+      <Setter Property="Padding" Value="12,7" />
+      <Setter Property="Margin" Value="1,0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.nav-live-dot, #SidebarRail Border.nav-live-dot">
+      <Setter Property="Width" Value="7" />
+      <Setter Property="Height" Value="7" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Margin" Value="0,-2,-3,0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
     <Style Selector="Border#PillBusyDot">
       <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
       <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
@@ -1221,7 +1227,7 @@
 
     <!-- ── My Lumi's row: a person above the chats, laid out like a messaging app's list — a face, the name
          and time, the last message and an unread dot — and lit like a chat row, with the selected pipe. ── -->
-    <Style Selector="Button.my-lumi-row">
+    <Style Selector="#SidebarBorder Button.my-lumi-row">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="8,7,10,7" />
       <Setter Property="MinHeight" Value="0" />
@@ -1257,32 +1263,32 @@
         </ControlTemplate>
       </Setter>
     </Style>
-    <Style Selector="Button.my-lumi-row:pointerover">
+    <Style Selector="#SidebarBorder Button.my-lumi-row:pointerover">
       <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     </Style>
-    <Style Selector="Button.my-lumi-row:pressed, Button.my-lumi-row.active">
+    <Style Selector="#SidebarBorder Button.my-lumi-row:pressed, #SidebarBorder Button.my-lumi-row.active">
       <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
     </Style>
-    <Style Selector="Button.my-lumi-row.active /template/ Border#PART_RowPipe">
+    <Style Selector="#SidebarBorder Button.my-lumi-row.active /template/ Border#PART_RowPipe">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="TextBlock.my-lumi-row-name">
+    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-name">
       <Setter Property="FontSize" Value="13.5" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
-    <Style Selector="TextBlock.my-lumi-row-preview">
+    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-preview">
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="TextBlock.my-lumi-row-preview.unread">
+    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-preview.unread">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
-    <Style Selector="TextBlock.my-lumi-row-time">
+    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-time">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="TextBlock.my-lumi-row-time.unread">
+    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-time.unread">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
@@ -1294,14 +1300,14 @@
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border.my-lumi-invite Button.my-lumi-row">
+    <Style Selector="Border#MyLumiInvite.my-lumi-invite Button.my-lumi-row">
       <Setter Property="Padding" Value="8,8,28,8" />
       <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
     </Style>
-    <Style Selector="Border.my-lumi-invite Button.my-lumi-row:pointerover">
+    <Style Selector="Border#MyLumiInvite.my-lumi-invite Button.my-lumi-row:pointerover">
       <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     </Style>
-    <Style Selector="Button.my-lumi-invite-close">
+    <Style Selector="Button#MyLumiInviteDismiss.my-lumi-invite-close">
       <Setter Property="Width" Value="22" />
       <Setter Property="Height" Value="22" />
       <Setter Property="Padding" Value="0" />
@@ -1751,6 +1757,10 @@
       <!-- ═══ ALWAYS-VISIBLE LEFT SIDEBAR ═══ -->
       <Border x:Name="SidebarBorder" DockPanel.Dock="Left" Width="280" ClipToBounds="True"
               TextOptions.TextRenderingMode="Antialias">
+        <Border.Styles>
+          <StaticResource ResourceKey="Sidebar.Styles" />
+          <StaticResource ResourceKey="Sidebar.NavigationStyles" />
+        </Border.Styles>
         <Panel>
         <DockPanel>
 
@@ -3439,6 +3449,9 @@
         </DockPanel>
 
         <Panel x:Name="SidebarNav" VerticalAlignment="Bottom">
+          <Panel.Styles>
+            <StaticResource ResourceKey="Navigation.PillStyles" />
+          </Panel.Styles>
           <!-- The active place wears its name; moving between places slides the label across. -->
           <Border x:Name="NavPillHost" Margin="12,4,12,12" ClipToBounds="False">
             <Panel x:Name="NavPillMaterial" HorizontalAlignment="Center">

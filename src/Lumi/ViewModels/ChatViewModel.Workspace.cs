@@ -8,6 +8,7 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
+using Lumi.Models;
 using Lumi.Services;
 using StrataTheme.Controls;
 
@@ -52,8 +53,8 @@ public partial class ChatViewModel
     // which is quadratic and froze the UI for many seconds when opening very large chats.
     private readonly Dictionary<string, string> _activitySeedToTurnId = new(StringComparer.Ordinal);
 
-    private static readonly string[] TurnSeedPrefixes = { "turn:tool:", "turn:question:", "turn:message:" };
-    private static readonly string[] ItemSeedPrefixes = { "tool:", "subagent:", "question:", "message:error:" };
+    private static readonly string[] TurnSeedPrefixes = { "turn:tool:", "turn:question:", "turn:message:", "turn:companion:" };
+    private static readonly string[] ItemSeedPrefixes = { "tool:", "subagent:", "question:", "input:", "message:error:" };
 
     // ── Overview sections (newest first) ──
     public WorkspaceSection<SubagentToolCallItem> WorkspaceAgents { get; } = new(WorkspaceCategory.Agents, 2,
@@ -655,15 +656,18 @@ public partial class ChatViewModel
 
             // Questions render under a `question:{QuestionId}` stable id, so seed with QuestionId
             // first; regular tool calls fall back to ToolCallId, then the message id.
-            var seed = !string.IsNullOrEmpty(message.QuestionId) ? message.QuestionId
-                : !string.IsNullOrEmpty(message.ToolCallId) ? message.ToolCallId
-                : message.Id.ToString();
-            if (_activitySeedToTurnId.TryGetValue(seed, out var turnStableId))
-                return turnStableId;
+            var seed = ActivitySeed(message);
+            if (_activitySeedToTurnId.ContainsKey(seed))
+                return StoredJumpTarget(message.Id, seed);
         }
 
         return null;
     }
+
+    private static string ActivitySeed(ChatMessage message) => message.ToolName == "ask_input" ? message.Id.ToString()
+        : !string.IsNullOrEmpty(message.QuestionId) ? message.QuestionId
+        : !string.IsNullOrEmpty(message.ToolCallId) ? message.ToolCallId
+        : message.Id.ToString();
 
     /// <summary>
     /// Builds the reverse map from activity <c>seed</c> to the owning turn's <see cref="TranscriptTurn.StableId"/>.
@@ -676,45 +680,37 @@ public partial class ChatViewModel
     {
         _activitySeedToTurnId.Clear();
 
-        foreach (var turn in TranscriptTurns)
-        {
-            var turnStableId = turn.StableId;
-            RegisterSeeds(turnStableId, TurnSeedPrefixes, turnStableId);
-
-            foreach (var item in turn.Items)
-            {
-                RegisterSeeds(item.StableId, ItemSeedPrefixes, turnStableId);
-
-                switch (item)
-                {
-                    case ToolGroupItem group:
-                        foreach (var toolCall in group.ToolCalls)
-                            RegisterSeeds(toolCall.StableId, ItemSeedPrefixes, turnStableId);
-                        break;
-                    case SingleToolItem single:
-                        RegisterSeeds(single.Inner.StableId, ItemSeedPrefixes, turnStableId);
-                        break;
-                }
-            }
-        }
+        foreach (var turn in WorkspaceTurns())
+            foreach (var (seed, _) in ActivityTargets(turn))
+                _activitySeedToTurnId.TryAdd(seed, turn.StableId);
     }
 
-    /// <summary>
-    /// If <paramref name="stableId"/> starts with one of the activity <paramref name="prefixes"/>, records the
-    /// remainder (the seed) as owned by <paramref name="turnStableId"/>, keeping the first owner seen.
-    /// </summary>
-    private void RegisterSeeds(string? stableId, string[] prefixes, string turnStableId)
-    {
-        if (string.IsNullOrEmpty(stableId))
-            return;
+    internal readonly record struct WorkspaceDestination(TranscriptTurn Turn, TranscriptItem? Item = null, ToolCallItemBase? Step = null);
 
-        foreach (var prefix in prefixes)
+    // The step and its turn can share a seed. Prefer the step so a jump opens both
+    // its enclosing summary and its tool group, without keeping either alive in the panel.
+    private static IEnumerable<(string Seed, WorkspaceDestination Destination)> ActivityTargets(TranscriptTurn turn)
+    {
+        foreach (var item in turn.EnumerateItems())
         {
-            if (stableId.Length > prefix.Length && stableId.StartsWith(prefix, StringComparison.Ordinal))
+            if (item is ToolGroupItem group)
             {
-                _activitySeedToTurnId.TryAdd(stableId.Substring(prefix.Length), turnStableId);
-                return;
+                foreach (var tool in group.ToolCalls)
+                    if (Seed(tool.StableId, ItemSeedPrefixes) is { } toolSeed)
+                        yield return (toolSeed, new(turn, group, group.IsSingleTool ? null : tool));
             }
+            else if (Seed(item is SingleToolItem single ? single.Inner.StableId : item.StableId, ItemSeedPrefixes) is { } seed)
+                yield return (seed, new(turn, item));
+        }
+        if (Seed(turn.StableId, TurnSeedPrefixes) is { } turnSeed)
+            yield return (turnSeed, new(turn));
+
+        static string? Seed(string id, string[] prefixes)
+        {
+            foreach (var prefix in prefixes)
+                if (id.Length > prefix.Length && id.StartsWith(prefix, StringComparison.Ordinal))
+                    return id[prefix.Length..];
+            return null;
         }
     }
 
