@@ -49,6 +49,7 @@ public partial class ChatView : UserControl
     private StrataChatShell? _chatShell;
     private StrataChatComposer? _composer;
     private ComposerPromptCompletion? _promptCompletion;
+    private ComposerPromptHistory? _promptHistory;
     private Panel? _composerSpacer;
     private Panel? _dropOverlay;
     private ItemsControl? _transcript;
@@ -277,6 +278,7 @@ public partial class ChatView : UserControl
         AddHandler(KeyDownEvent, OnCommentEditorKeyDown, RoutingStrategies.Tunnel);
         AddHandler(LostFocusEvent, OnCommentEditorLostFocus);
         AddHandler(KeyDownEvent, OnTranscriptScrollKeyDown, RoutingStrategies.Bubble);
+        AddHandler(KeyDownEvent, OnComposerArrowKeyDown, RoutingStrategies.Bubble);
         AddHandler(KeyDownEvent, OnComposerReplyKeyDown, RoutingStrategies.Bubble);
         InitializeQueuedSends();
         SizeChanged += OnChatViewSizeChanged;
@@ -384,6 +386,7 @@ public partial class ChatView : UserControl
     {
         base.OnDataContextChanged(e);
         _promptCompletion?.Reset();
+        _promptHistory?.Reset();
         UnsubscribeMountedTurns();
         UnsubscribeFromViewModel();
         ResetSearchState();
@@ -432,8 +435,15 @@ public partial class ChatView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         if (_composer is { } composer)
+        {
             _promptCompletion = new ComposerPromptCompletion(composer, (prefix, token) =>
                 DataContext is ChatViewModel vm ? vm.FindPromptCompletionAsync(prefix, token) : Task.FromResult<string?>(null));
+            _promptHistory = new ComposerPromptHistory(composer,
+                () => DataContext is ChatViewModel vm ? vm.GetLoadedComposerPrompts() : [],
+                token => DataContext is ChatViewModel vm
+                    ? vm.GetComposerPromptHistoryAsync(token)
+                    : Task.FromResult<IReadOnlyList<string>>([]));
+        }
         AttachChatNavigation(TopLevel.GetTopLevel(this));
         Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
         UpdateLaunchpadActivation();
@@ -443,6 +453,8 @@ public partial class ChatView : UserControl
     {
         _promptCompletion?.Dispose();
         _promptCompletion = null;
+        _promptHistory?.Dispose();
+        _promptHistory = null;
         AttachChatNavigation(null);
         DetachTranscriptScrollViewer();
         UnsubscribeMountedTurns();
@@ -786,13 +798,11 @@ public partial class ChatView : UserControl
 
     private void OnChatReadingKeyDown(object? sender, KeyEventArgs e)
     {
-        if (_transcriptScrollViewer is not { } viewer
-            || _subscribedVm is not { IsChatVisible: true, IsLoadingChat: false }
-            || _chatNavigationKeySource is MainWindow { CanNavigateChatsWithKeyboard: false }
+        if (!CanReadChatWithKeyboard()
             || e.Key is not (Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End))
             return;
 
-        var transcriptFocused = ReferenceEquals(e.Source, viewer);
+        var transcriptFocused = ReferenceEquals(e.Source, _transcriptScrollViewer);
         var composer = e.Source is TextBox { Name: "PART_Input" } input
             && ReferenceEquals(input.FindAncestorOfType<StrataChatComposer>(), _composer) ? input : null;
         if (!transcriptFocused && composer is null)
@@ -804,7 +814,8 @@ public partial class ChatView : UserControl
 
         switch (e.Key)
         {
-            case Key.Up or Key.Down when plain && (transcriptFocused || emptyComposer):
+            // From the message box, plain ↑/↓ go to prompt history first; OnComposerArrowKeyDown scrolls otherwise.
+            case Key.Up or Key.Down when plain && transcriptFocused:
                 ScrollTranscriptByKeyboard(e);
                 break;
 
@@ -822,6 +833,21 @@ public partial class ChatView : UserControl
                 e.Handled = true;
                 break;
         }
+    }
+
+    private bool CanReadChatWithKeyboard() =>
+        _transcriptScrollViewer is not null
+        && _subscribedVm is { IsChatVisible: true, IsLoadingChat: false }
+        && _chatNavigationKeySource is not MainWindow { CanNavigateChatsWithKeyboard: false };
+
+    /// <summary>Plain ↑/↓ in an empty message box scroll the conversation when prompt history left them unused.</summary>
+    private void OnComposerArrowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!e.Handled && e.KeyModifiers == KeyModifiers.None && e.Key is (Key.Up or Key.Down)
+            && e.Source is TextBox { Name: "PART_Input" } input && string.IsNullOrEmpty(input.Text)
+            && ReferenceEquals(input.FindAncestorOfType<StrataChatComposer>(), _composer)
+            && CanReadChatWithKeyboard())
+            ScrollTranscriptByKeyboard(e);
     }
 
     private void OnTranscriptScrollKeyDown(object? sender, KeyEventArgs e)
@@ -1072,7 +1098,10 @@ public partial class ChatView : UserControl
             var currentChat = _subscribedVm?.CurrentChat;
             var chatReferenceChanged = !ReferenceEquals(currentChat, _lastObservedCurrentChat);
             if (chatReferenceChanged)
+            {
                 _promptCompletion?.Reset();
+                _promptHistory?.Reset();
+            }
             _lastObservedCurrentChat = currentChat;
 
             if (chatReferenceChanged)

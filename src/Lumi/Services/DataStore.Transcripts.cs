@@ -1646,15 +1646,31 @@ public partial class DataStore
             return null;
 
         // Capture live UI-owned tails only on a cache miss. Stored history is read off the UI thread.
-        var history = await GetSuggestionHistoryAsync(() => _data.Chats
-            .Where(static chat => chat.Messages.Count > 0)
-            .ToDictionary(static chat => chat.Id,
-                static chat => (IReadOnlyList<ChatMessage>)chat.Messages
-                    .Where(static message => message.Role == "user").ToArray()), allowStale: false)
+        var history = await GetSuggestionHistoryAsync(SnapshotLoadedUserPrompts, allowStale: false)
             .WaitAsync(cancellationToken);
         var chatIds = _data.Chats.Where(chat => chat.ProjectId == projectId).Select(chat => chat.Id).ToHashSet();
         return PromptCompletion.Find(history, chatIds, prefix);
     }
+
+    /// <summary>The prompts ↑ recalls into an empty composer: the chat's own, then the rest of its project's.
+    /// Unlike the suggestion history, short prompts such as "Continue" stay.</summary>
+    internal async Task<IReadOnlyList<string>> GetPromptRecallHistoryAsync(
+        Guid? chatId, Guid? projectId, CancellationToken cancellationToken)
+    {
+        var loaded = SnapshotLoadedUserPrompts();
+        var chatIds = _data.Chats.Where(chat => chat.ProjectId == projectId).Select(chat => chat.Id).ToHashSet();
+        var history = await Task.Run(
+            () => GetUserPromptHistoryAsync(SuggestionHistoryScanLimit, loaded, cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
+        return PromptRecall.Order(history, chatId, chatIds);
+    }
+
+    /// <summary>The user messages of the transcripts in memory; take it on the UI thread, which owns them.</summary>
+    private Dictionary<Guid, IReadOnlyList<ChatMessage>> SnapshotLoadedUserPrompts() => _data.Chats
+        .Where(static chat => chat.Messages.Count > 0)
+        .ToDictionary(static chat => chat.Id,
+            static chat => (IReadOnlyList<ChatMessage>)chat.Messages
+                .Where(static message => message.Role == "user").ToArray());
 
     /// <summary>
     /// Returns the newest user-authored prompts across chats for personalized follow-up suggestions:

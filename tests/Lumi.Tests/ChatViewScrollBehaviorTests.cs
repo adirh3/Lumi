@@ -1186,8 +1186,23 @@ public sealed class ChatViewScrollBehaviorTests
                 input.RaiseEvent(up);
                 await PumpAsync();
 
+                // ↑ first brings back the newest prompt; ↓ past it empties the box, and only then do the arrows scroll.
                 Assert.True(up.Handled);
-                Assert.True(scrollViewer.Offset.Y < beforeUp);
+                Assert.Equal(chat.Messages.Last(message => message.Role == "user").Content, viewModel.PromptText);
+                Assert.InRange(Math.Abs(scrollViewer.Offset.Y - beforeUp), 0, 0.5);
+
+                var leaveHistory = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Down,
+                    KeyModifiers = KeyModifiers.None,
+                };
+                input.RaiseEvent(leaveHistory);
+                await PumpAsync();
+
+                Assert.True(leaveHistory.Handled);
+                Assert.Equal("", input.Text);
+                Assert.InRange(Math.Abs(scrollViewer.Offset.Y - beforeUp), 0, 0.5);
 
                 var beforeDown = scrollViewer.Offset.Y;
                 var down = new KeyEventArgs

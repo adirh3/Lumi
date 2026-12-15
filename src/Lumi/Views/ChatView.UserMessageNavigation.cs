@@ -18,8 +18,8 @@ namespace Lumi.Views;
 /// exchange that is only in storage is built first. The transcript rail lands the messages it maps the
 /// same way.
 /// It applies when nothing is focused, from the transcript,
-/// or from an empty composer (matching plain ↑/↓ scrolling the transcript from an empty composer);
-/// other focused controls and typing keep the keys.
+/// or from an empty composer, where plain ↑ recalls earlier prompts first (see ComposerPromptHistory)
+/// and plain ↑/↓ otherwise scroll the transcript; other focused controls and typing keep the keys.
 /// </summary>
 public partial class ChatView
 {
