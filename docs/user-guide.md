@@ -1839,8 +1839,9 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   phone. Android's own generated replies are left out, so the suggestions are Lumi's. In the web app on
   Android, the first two are buttons; picking one opens Lumi on the chat with it in the composer
   and sends it as soon as the chat has loaded (changing it first keeps it from going, and a draft
-  you left in that chat stays as it is instead). Safari's notifications have no buttons, so on
-  iPhone and iPad a tap opens the chat.
+  you left in that chat stays as it is instead); if the chat can't load, it stays in the composer
+  for you to send. Safari's notifications have no buttons, so on iPhone and iPad a tap opens the
+  chat.
 - **In the Android app.** There is no cloud service: while notifications are on, the app keeps
   one quiet connection to the PC over the same private link (Tailscale or local Wi-Fi), as
   Android's remote-messaging foreground service with a silent **Connected to** notice you can

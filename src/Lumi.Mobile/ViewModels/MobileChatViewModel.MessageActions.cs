@@ -52,8 +52,9 @@ public sealed partial class MobileChatViewModel
         _ => null
     };
 
-    /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu leads with reactions.</summary>
-    public bool CanReactToSelectedMessage => SelectedMessage is CompanionBubbleItemViewModel { CanReact: true };
+    /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu leads with reactions, once the desktop confirms it.</summary>
+    public bool CanReactToSelectedMessage =>
+        SelectedMessage is CompanionBubbleItemViewModel { CanReact: true } && !IsConfirmingTranscript;
 
     /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu offers Reply, as a messaging app's does.</summary>
     public bool CanReplyToSelectedMessage => SelectedMessage is CompanionBubbleItemViewModel && ReplyTarget(SelectedMessage) is not null;

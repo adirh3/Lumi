@@ -339,7 +339,8 @@ public sealed partial class MobileChatViewModel
 
     private async void ReactToBubble(CompanionBubbleItemViewModel bubble, string emoji)
     {
-        if (!bubble.CanReact || bubble.MessageId is not { } messageId || ChatId == Guid.Empty)
+        // A bubble the desktop has not confirmed may be gone once it does: it takes no reaction until then.
+        if (!bubble.CanReact || bubble.MessageId is not { } messageId || ChatId == Guid.Empty || IsConfirmingTranscript)
             return;
 
         // A reaction belongs to the message and shows under its last bubble, as the PC shows it.

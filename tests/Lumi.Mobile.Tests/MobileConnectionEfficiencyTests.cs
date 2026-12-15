@@ -747,6 +747,175 @@ public sealed class MobileConnectionEfficiencyTests
     }
 
     [Fact]
+    public async Task ASuggestionPickedInANotificationGoesOnlyOnceTheDesktopConfirmsItsChat()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        reads.Chats[second] = ("v-second", "Second");
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = reads.Answer
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+
+        // The suggestion waits in the composer while the chat it names is read before its subscription.
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.SubscriptionAnswer = () => subscribed.Task;
+        var early = reads.Hold(second, known: null);
+        shell.SendFromNotification(second, "Ship it");
+        await WaitUntilAsync(() => reads.Of(second).Length == 1);
+        Assert.Equal("Ship it", shell.Chat.PromptText);
+
+        // That read shows the chat, unconfirmed: nothing goes on its account.
+        early.SetResult(UnreadTranscript(second, null, "v-second", "Second"));
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        await Task.Delay(100);
+        Assert.DoesNotContain(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("Ship it", shell.Chat.PromptText);
+
+        // Once the desktop confirms the chat, the suggestion goes, once.
+        subscribed.SetResult();
+        await WaitUntilAsync(() => desktop.Commands.Any(command => command.Action == RemoteProtocol.Actions.SendMessage));
+        var sent = Assert.Single(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("Ship it", sent.Get("message"));
+        Assert.Equal(second.ToString(), sent.Get("chatId"));
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+    }
+
+    [Fact]
+    public async Task ASuggestionPickedInANotificationStaysADraftWhenTheDesktopCannotConfirmItsChat()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        reads.Chats[second] = ("v-second", "Second");
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = reads.Answer
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.SubscriptionAnswer = () => subscribed.Task;
+        var confirmation = reads.Hold(second, known: "v-second");
+        shell.SendFromNotification(second, "Ship it");
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && shell.Chat.IsConfirmingTranscript);
+
+        // The desktop cannot confirm the chat: its turns go, and the suggestion stays in the composer.
+        subscribed.SetResult();
+        await WaitUntilAsync(() => reads.Of(second).Length == 2);
+        confirmation.SetResult(Transcript(first, "v-first", "First"));
+        await WaitUntilAsync(() => !string.IsNullOrEmpty(shell.Chat.TranscriptErrorText));
+        await Task.Delay(100);
+        Assert.Empty(shell.Chat.Turns);
+        Assert.DoesNotContain(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("Ship it", shell.Chat.PromptText);
+
+        // Nor does it go once a later read shows the chat: it is the user's to send now.
+        desktop.Push(RemoteProtocol.Events.TranscriptInvalidated, JsonSerializer.Serialize(
+            new RemoteTranscriptInvalidated { ChatId = second, Revision = 2 },
+            RemoteJsonContext.Default.RemoteTranscriptInvalidated));
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && MarksOf(desktop, second).Length == 1);
+        await Task.Delay(100);
+        Assert.DoesNotContain(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("Ship it", shell.Chat.PromptText);
+        Assert.True(shell.Chat.SendCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ASuggestionPickedInANotificationStaysADraftWhenItsChatAlreadyFailedToLoad()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        reads.Chats[second] = ("v-second", "Second");
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = reads.Answer
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+
+        // The tap opens the chat before the browser hands over the suggestion it carries, and the
+        // desktop cannot confirm that chat in between.
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.SubscriptionAnswer = () => subscribed.Task;
+        var confirmation = reads.Hold(second, known: "v-second");
+        shell.OpenChatFromNotification(second, null);
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && shell.Chat.IsConfirmingTranscript);
+        subscribed.SetResult();
+        await WaitUntilAsync(() => reads.Of(second).Length == 2);
+        confirmation.SetResult(Transcript(first, "v-first", "First"));
+        await WaitUntilAsync(() => !string.IsNullOrEmpty(shell.Chat.TranscriptErrorText));
+        Assert.False(shell.Chat.IsLoading);
+
+        // The suggestion then arrives: nothing showed its chat, so it stays in the composer.
+        shell.SendFromNotification(second, "Ship it");
+        await Task.Delay(100);
+        Assert.DoesNotContain(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("Ship it", shell.Chat.PromptText);
+
+        // Nor does it go once a later read shows the chat: it is the user's to send now.
+        desktop.Push(RemoteProtocol.Events.TranscriptInvalidated, JsonSerializer.Serialize(
+            new RemoteTranscriptInvalidated { ChatId = second, Revision = 2 },
+            RemoteJsonContext.Default.RemoteTranscriptInvalidated));
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && MarksOf(desktop, second).Length == 1);
+        await Task.Delay(100);
+        Assert.DoesNotContain(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("Ship it", shell.Chat.PromptText);
+        Assert.True(shell.Chat.SendCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task ASuggestionPickedInANotificationStillGoesWhenOnlyARefreshOfItsShownChatFailed()
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            TranscriptResponder = reads.Answer
+        };
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading && !shell.Chat.IsConfirmingTranscript);
+
+        // A refresh of the confirmed chat fails: its error shows over the turns it already showed.
+        desktop.TranscriptResponder = (_, _) => Task.FromResult(Transcript(second, "v-second", "Second"));
+        desktop.Push(RemoteProtocol.Events.TranscriptInvalidated, JsonSerializer.Serialize(
+            new RemoteTranscriptInvalidated { ChatId = first, Revision = 2 },
+            RemoteJsonContext.Default.RemoteTranscriptInvalidated));
+        await WaitUntilAsync(() => !string.IsNullOrEmpty(shell.Chat.TranscriptErrorText));
+        Assert.Equal("First", AnswerText(shell));
+
+        // The chat was read and confirmed, so a suggestion picked for it goes as before.
+        shell.SendFromNotification(first, "Ship it");
+        await WaitUntilAsync(() => desktop.Commands.Any(command => command.Action == RemoteProtocol.Actions.SendMessage));
+        var sent = Assert.Single(desktop.Commands, command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal("Ship it", sent.Get("message"));
+        Assert.Equal(first.ToString(), sent.Get("chatId"));
+    }
+
+    [Fact]
     public async Task InvalidationsDuringTheInitialReadShowHistoryBeforeTheCatchUpReadFinishes()
     {
         using var temp = new TempDirectory();

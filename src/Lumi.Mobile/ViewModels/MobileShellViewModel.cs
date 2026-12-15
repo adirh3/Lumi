@@ -3971,6 +3971,8 @@ public sealed partial class MobileShellViewModel :
                         if (request.PrecedesSubscription)
                             return;
 
+                        // A reply picked in a notification goes only once a read shows the chat: it stays a draft.
+                        KeepNotificationSendAsDraft(request.ChatId);
                         // Turns the desktop never confirmed are not left to act on once it cannot be read.
                         Chat.DiscardUnconfirmedTranscript();
                         Chat.TranscriptErrorText = error;
@@ -4011,9 +4013,11 @@ public sealed partial class MobileShellViewModel :
                     {
                         ApplyTranscriptNavigation(request, transcript);
                         Chat.ApplyTranscript(transcript, request.StatusVersion, request.CopilotUsageVersion);
-                        Chat.IsLoading = false;
                         // What was read before the subscription is shown, unconfirmed, until a read after it lands.
+                        // It is marked so before loading ends: what waits for the chat to load, as a reply picked in a
+                        // notification, never goes on its account.
                         Chat.IsConfirmingTranscript = request.PrecedesSubscription;
+                        Chat.IsLoading = false;
                         if (!request.PrecedesSubscription
                             && CanReadChatTranscript
                             && request.StatusVersion == Chat.StatusVersion

@@ -703,8 +703,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>
     /// The chat shows a read made while its event subscription was on its way, which the desktop has not confirmed
-    /// yet. It is shown at once, but it neither sends, answers, edits nor pages until a read made after the
-    /// subscription confirms what it shows: the chat may have moved on in between.
+    /// yet. It is shown at once, but it neither sends, answers, edits, reacts nor pages until a read made after
+    /// the subscription confirms what it shows: the chat may have moved on in between.
     /// </summary>
     internal bool IsConfirmingTranscript
     {
@@ -716,6 +716,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             NotifySendCommandsCanExecuteChanged();
             OnPropertyChanged(nameof(CanSubmitInteractions));
             OnPropertyChanged(nameof(CanEditSelectedMessage));
+            OnPropertyChanged(nameof(CanReactToSelectedMessage));
             OnPropertyChanged(nameof(CanAnswerRequests));
             OnPropertyChanged(nameof(CanNavigateTranscript));
         }
