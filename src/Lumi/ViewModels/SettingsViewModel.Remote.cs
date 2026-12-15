@@ -39,6 +39,7 @@ public partial class SettingsViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsMobileExperienceSectionVisible))]
     [NotifyPropertyChangedFor(nameof(IsDevTunnelSetupVisible))]
+    [NotifyPropertyChangedFor(nameof(IsNotificationAttentionFilterEnabled))]
     private bool _remoteAccessEnabled;
     [ObservableProperty] private bool _useLocalNetworkForMobile;
     [ObservableProperty]

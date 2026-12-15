@@ -2211,6 +2211,8 @@
   "SettingDesc_MinimizeToTray": "Keep Lumi running in the system tray when the window is closed",
   "Setting_EnableNotifications": "Enable Notifications",
   "SettingDesc_EnableNotifications": "Show desktop notifications for completed tasks and questions that need answers",
+  "Setting_NotifyOnlyWhenAttentionNeeded": "Only notify when you're needed",
+  "SettingDesc_NotifyOnlyWhenAttentionNeeded": "Skip notifications for finished replies and only alert you when a chat needs your attention, input, or approval",
   "Setting_OfferCopiedCapabilities": "Detect Copied Capabilities",
   "SettingDesc_OfferCopiedCapabilities": "When you switch back to Lumi or open Import, look on the clipboard for something to import and offer a preview. Nothing is added without your OK.",
   "Setting_GlobalHotkey": "Global Hotkey",

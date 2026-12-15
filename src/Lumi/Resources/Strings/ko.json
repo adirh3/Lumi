@@ -2174,6 +2174,8 @@
   "SettingDesc_MinimizeToTray": "창을 닫아도 시스템 트레이에서 계속 실행해요",
   "Setting_EnableNotifications": "알림 켜기",
   "SettingDesc_EnableNotifications": "완료된 작업과 답변이 필요한 질문을 데스크톱 알림으로 표시해요",
+  "Setting_NotifyOnlyWhenAttentionNeeded": "확인이 필요할 때만 알림",
+  "SettingDesc_NotifyOnlyWhenAttentionNeeded": "완료된 답변 알림은 건너뛰고, 채팅에서 직접 입력이나 승인이 필요할 때만 알려줘요",
   "Setting_OfferCopiedCapabilities": "복사한 기능 감지",
   "SettingDesc_OfferCopiedCapabilities": "Lumi로 돌아오거나 가져오기를 열 때 클립보드에서 가져올 항목을 찾아 미리 보기를 제안해요. 확인 없이 추가하지 않아요.",
   "Setting_GlobalHotkey": "전역 단축키",

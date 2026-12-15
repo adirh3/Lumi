@@ -2174,6 +2174,8 @@
   "SettingDesc_MinimizeToTray": "关闭窗口后，让 Lumi 在系统托盘中继续运行",
   "Setting_EnableNotifications": "启用通知",
   "SettingDesc_EnableNotifications": "在任务完成或有问题需要回答时显示桌面通知",
+  "Setting_NotifyOnlyWhenAttentionNeeded": "仅在需要你时通知",
+  "SettingDesc_NotifyOnlyWhenAttentionNeeded": "跳过已完成回复的通知，仅在聊天需要你的关注、输入或批准时提醒",
   "Setting_OfferCopiedCapabilities": "检测已复制的能力",
   "SettingDesc_OfferCopiedCapabilities": "切回 Lumi 或打开导入时，检查剪贴板中可导入的内容并提供预览。未经你同意，不会添加任何内容。",
   "Setting_GlobalHotkey": "全局快捷键",

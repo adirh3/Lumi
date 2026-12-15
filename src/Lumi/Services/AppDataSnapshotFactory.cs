@@ -31,6 +31,7 @@ internal static class AppDataSnapshotFactory
                 MinimizeToTray = settings.MinimizeToTray,
                 GlobalHotkey = settings.GlobalHotkey,
                 NotificationsEnabled = settings.NotificationsEnabled,
+                NotifyOnlyWhenAttentionNeeded = settings.NotifyOnlyWhenAttentionNeeded,
                 OfferCopiedCapabilities = settings.OfferCopiedCapabilities,
                 DismissedUpdateBannerToken = settings.DismissedUpdateBannerToken,
                 IncludePrereleases = settings.IncludePrereleases,

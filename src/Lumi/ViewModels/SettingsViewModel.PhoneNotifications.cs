@@ -21,6 +21,7 @@ public partial class SettingsViewModel
 {
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPhoneNotificationsEnabledModified))]
+    [NotifyPropertyChangedFor(nameof(IsNotificationAttentionFilterEnabled))]
     [NotifyCanExecuteChangedFor(nameof(SendTestPhoneNotificationCommand))]
     private bool _phoneNotificationsEnabled;
 

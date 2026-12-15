@@ -2425,6 +2425,12 @@ public class UserSettings
     public bool NotificationsEnabled { get; set; } = true;
 
     /// <summary>
+    /// When true, suppress desktop and phone notifications for routine finished replies and notify
+    /// only when a chat directly requires user input or approval.
+    /// </summary>
+    public bool NotifyOnlyWhenAttentionNeeded { get; set; }
+
+    /// <summary>
     /// Look on the clipboard for something to import when Lumi is activated (Lumi codes and packs) or
     /// the Import sheet opens, and offer a preview. Off by default on macOS, which can warn the user
     /// whenever an app reads the clipboard on its own.

@@ -339,11 +339,18 @@ internal sealed class PhoneNotificationCenter : IDisposable
         if (_dataStore.Data.Chats.FirstOrDefault(chat => chat.Id == attention.ChatId) is not { } chat)
             return;
 
+        if (!NotificationPolicy.ShouldNotifyPhone(_dataStore.Data.Settings, attention.Kind, chat.ReplyAwaitsInput))
+        {
+            if (attention.Kind == ChatAttentionKind.Reply && _items.TryGetValue(ReplyKey(chat.Id), out var stale))
+                Take(stale, dismiss: true);
+            return;
+        }
+
         var notification = Build(chat, attention);
         if (_items.TryGetValue(notification.Id, out var previous))
             Take(previous, dismiss: true);
 
-        var item = new Item(notification, attention.Kind, _time.GetUtcNow(), chat.HasUnreadMessages)
+        var item = new Item(notification, attention.Kind, _time.GetUtcNow(), chat.HasUnreadMessages, chat.ReplyAwaitsInput)
         {
             AwaitsSuggestions = attention.Kind == ChatAttentionKind.Reply && _dataStore.Data.Settings.SuggestFollowUps
         };
@@ -429,6 +436,16 @@ internal sealed class PhoneNotificationCenter : IDisposable
             foreach (var item in _items.Values.ToList())
                 Take(item, dismiss: true);
             return;
+        }
+
+        if (_dataStore.Data.Settings.NotifyOnlyWhenAttentionNeeded)
+        {
+            foreach (var item in _items.Values
+                         .Where(item => !NotificationPolicy.RequiresDirectAttention(item.Kind, item.ReplyAwaitsInput))
+                         .ToList())
+            {
+                Take(item, dismiss: true);
+            }
         }
 
         Evaluate();
@@ -742,7 +759,8 @@ internal sealed class PhoneNotificationCenter : IDisposable
         RemoteNotification notification,
         ChatAttentionKind kind,
         DateTimeOffset raisedAt,
-        bool wasUnread)
+        bool wasUnread,
+        bool replyAwaitsInput)
     {
         public RemoteNotification Notification { get; } = notification;
         public ChatAttentionKind Kind { get; } = kind;
@@ -750,6 +768,9 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
         /// <summary>The chat was marked unread when this happened, so reading it settles it.</summary>
         public bool WasUnread { get; } = wasUnread;
+
+        /// <summary>Whether a finished reply awaits structured user input (form or results).</summary>
+        public bool ReplyAwaitsInput { get; } = replyAwaitsInput;
 
         /// <summary>A finished reply whose follow-up suggestions are still being written.</summary>
         public bool AwaitsSuggestions { get; set; }

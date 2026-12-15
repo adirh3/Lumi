@@ -448,6 +448,7 @@ public partial class SettingsView : UserControl, IDisposable
         [Loc.Setting_MinimizeToTray] = vm => vm.RevertMinimizeToTrayCommand.Execute(null),
         [Loc.Setting_GlobalHotkey] = vm => vm.RevertGlobalHotkeyCommand.Execute(null),
         [Loc.Setting_EnableNotifications] = vm => vm.RevertNotificationsEnabledCommand.Execute(null),
+        ["NotifyOnlyWhenAttentionNeededSetting"] = vm => vm.RevertNotifyOnlyWhenAttentionNeededCommand.Execute(null),
         [Loc.Setting_OfferCopiedCapabilities] = vm => vm.RevertOfferCopiedCapabilitiesCommand.Execute(null),
         ["IncludePrereleasesSetting"] = vm => vm.RevertIncludePrereleasesCommand.Execute(null),
         [Loc.Setting_Theme] = vm => vm.RevertThemeCommand.Execute(null),

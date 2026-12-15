@@ -2174,6 +2174,8 @@
   "SettingDesc_MinimizeToTray": "Mantener Lumi en la bandeja del sistema al cerrar la ventana",
   "Setting_EnableNotifications": "Activar notificaciones",
   "SettingDesc_EnableNotifications": "Mostrar notificaciones de escritorio para tareas completadas y preguntas que necesitan respuesta",
+  "Setting_NotifyOnlyWhenAttentionNeeded": "Notificar solo cuando te necesiten",
+  "SettingDesc_NotifyOnlyWhenAttentionNeeded": "Omitir notificaciones de respuestas terminadas y avisar solo cuando un chat requiera tu atención, respuesta o aprobación",
   "Setting_OfferCopiedCapabilities": "Detectar capacidades copiadas",
   "SettingDesc_OfferCopiedCapabilities": "Al volver a Lumi o abrir Importar, buscar en el portapapeles elementos que importar y ofrecer una vista previa. No se añade nada sin tu aprobación.",
   "Setting_GlobalHotkey": "Atajo global",

@@ -2174,6 +2174,8 @@
   "SettingDesc_MinimizeToTray": "إبقاء Lumi قيد التشغيل في علبة النظام عند إغلاق النافذة",
   "Setting_EnableNotifications": "تفعيل الإشعارات",
   "SettingDesc_EnableNotifications": "إظهار إشعارات سطح المكتب للمهام المكتملة والأسئلة التي تحتاج إجابات",
+  "Setting_NotifyOnlyWhenAttentionNeeded": "الإشعار فقط عند الحاجة إليك",
+  "SettingDesc_NotifyOnlyWhenAttentionNeeded": "تخطي إشعارات الردود المكتملة والتنبيه فقط عندما تحتاج المحادثة إلى انتباهك أو إدخالك أو موافقتك",
   "Setting_OfferCopiedCapabilities": "اكتشاف القدرات المنسوخة",
   "SettingDesc_OfferCopiedCapabilities": "عند العودة إلى Lumi أو فتح الاستيراد، ابحث في الحافظة عما يمكن استيراده واعرض معاينة. لا يُضاف شيء دون موافقتك.",
   "Setting_GlobalHotkey": "اختصار عام",

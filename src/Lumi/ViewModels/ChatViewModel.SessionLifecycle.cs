@@ -1186,7 +1186,7 @@ public partial class ChatViewModel
                 && InteractiveResponseState.FindInputTitle(LatestAnswerText(chat)) is not null;
             if (!DesktopPresence.IsViewingChat(chat.Id, _dataStore.Data.Settings.PhoneNotificationAwayMinutes))
                 chat.HasUnreadMessages = true;
-            if (_dataStore.Data.Settings.NotificationsEnabled)
+            if (NotificationPolicy.ShouldNotifyDesktop(_dataStore.Data.Settings, ChatAttentionKind.Reply, chat.ReplyAwaitsInput))
             {
                 var body = string.IsNullOrWhiteSpace(chat.Title)
                     ? Loc.Notification_ResponseReady

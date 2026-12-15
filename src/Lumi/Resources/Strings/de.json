@@ -2174,6 +2174,8 @@
   "SettingDesc_MinimizeToTray": "Lumi beim Schließen des Fensters im Infobereich weiterlaufen lassen",
   "Setting_EnableNotifications": "Benachrichtigungen aktivieren",
   "SettingDesc_EnableNotifications": "Desktop-Benachrichtigungen für fertige Aufgaben und offene Fragen anzeigen",
+  "Setting_NotifyOnlyWhenAttentionNeeded": "Nur benachrichtigen, wenn du gebraucht wirst",
+  "SettingDesc_NotifyOnlyWhenAttentionNeeded": "Benachrichtigungen für fertige Antworten überspringen und nur melden, wenn ein Chat deine Aufmerksamkeit, Eingabe oder Freigabe braucht",
   "Setting_OfferCopiedCapabilities": "Kopierte Erweiterungen erkennen",
   "SettingDesc_OfferCopiedCapabilities": "Beim Wechsel zu Lumi oder Öffnen von Importieren die Zwischenablage nach importierbaren Inhalten prüfen und eine Vorschau anbieten. Ohne dein OK wird nichts hinzugefügt.",
   "Setting_GlobalHotkey": "Globales Tastenkürzel",
