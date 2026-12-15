@@ -26,7 +26,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 - **Comments** — Note several parts of an answer at once: select words in Lumi's reply and choose **Comment** beside **Reply**, then write your note right there (**Enter** saves, **Shift+Enter** starts a new line, **Esc** cancels). Commented words stay highlighted; click them to change or remove the note. Your comments gather above the message box as "2 comments · Sent with your next message", where you can change any of them in place, remove one, clear them all or click an excerpt to jump back to it. They all go with your next message, even when you type nothing else
 - **Glass composer** — The composer is a floating glass card over a pane of clear frost the width of the conversation: messages blur softly as they slide beneath it, and nothing else changes as you scroll. No tinted band switches on, nothing peeks out beside it, and Lumi's glow always shines through. Focusing it draws Lumi's Strata line under what you write. **+** holds everything a message can bring in: files and photos, your three most recent chats (or **All chats**), skills, agents, connectors and a project. **Skills** and **Connectors** stay one click away beside it. **+ → Agents** lists your agents; the one you choose answers and shows as a chip. The microphone beside send dictates, and the send button stops Lumi while it works. Chats you bring in are read when you send (their recent messages) and show as pills on your message that open the chat; type `#` for chats and files, `/` for skills or `@` for agents without leaving the keyboard
 - **Agents** — Create custom agent personas with their own system prompts, skills, and tools
-- **Skills** — Reusable capability definitions in markdown that teach the assistant new abilities
+- **Skills** — Reusable skill folders (a `SKILL.md` plus any scripts or files it uses) that teach the assistant new abilities
 - **Customize & Discover** — One place to set up agents, skills, connectors (MCP servers) and projects, plus Discover: browse and install GitHub Copilot plugins from plugin marketplaces and add connectors from MCP registries
 - **Sharing** — Share reusable prompts, skills, agents and MCP servers as readable files or compact chat codes; preview what travels, personalize prompts for your own setup, and review capabilities before importing
 - **Projects** — Organize chats with custom instructions that shape Lumi's behavior; switch between them from the project switcher at the top of the chat list and set them up in Customize → Projects. Coding projects can optionally update their default branch once daily, including nested submodules at the exact commits recorded by the project (not their latest branch tips). Uncommitted files, staged submodule changes, and unrecorded local submodule commits block automatic updates; already-current branches can still initialize or repair their submodule checkouts
@@ -633,6 +633,19 @@ removes the plugin. New chats load installed plugins automatically, and plugin M
 other servers Copilot discovers. With the default connector selection, a first message includes connectors
 discovered during session startup, even if the composer's list is still loading.
 
+**Your skills are folders.** Each skill you create or import lives in its own folder under Lumi's
+`skills` folder (`%APPDATA%\Lumi\skills` on Windows): a standard Agent Skills `SKILL.md`, plus any
+scripts, templates or reference files it uses. The folder is the skill. Edit `SKILL.md` in any editor or
+drop files beside it, and the next chat uses them; edits made in Lumi reach open chats right away. The
+skill editor's **Files** section lists the folder's files, opens the folder and adds files, and if
+`SKILL.md` changed on disk while you were editing, saving offers **Reload** or **Overwrite**. Renaming a
+skill changes only its display name, so the Lumis and chats that use it keep working. A skill whose
+`SKILL.md` can't be read is flagged with the reason, and a deleted skill stays in `skills\.deleted` for
+30 days. Any skill, including one from a plugin or your GitHub Copilot folder, can be linked to a Lumi; a
+linked skill whose folder is gone shows as **Not found** until it's restored. The first time this version
+starts, it moves your existing skills into folders and keeps every Lumi's and chat's choices, after
+saving a copy of the previous data as `data.json.pre-skill-folders.bak`.
+
 The runtime describes skills to the model only up to a character budget and lists the rest by name alone,
 so Lumi raises that budget (`SKILL_CHAR_BUDGET`, 40,000 characters
 unless you set your own) to keep a large plugin from hiding every skill installed after it. Lumi declines
@@ -708,16 +721,21 @@ address is refused rather than saved over the real value.
 **Share** (editor header, or right-click an item) opens a card with a receipt of what leaves the
 computer. A skill is shared as a standard Agent Skills `SKILL.md` (slug `name`, Lumi's display name
 and icon under `metadata`), so it works in Claude Code, Codex, Cursor and Gemini CLI; **Send to**
-installs it as `<skills folder>/<name>/SKILL.md` for those tools when they are present, and
-**Save to folder** writes the same layout anywhere (for example a repo's `.github/skills`). An agent or
+installs it as `<skills folder>/<name>/` for those tools when they are present, and **Save to folder**
+writes the same layout anywhere (for example a repo's `.github/skills`). A skill with files beside its
+`SKILL.md` travels whole: Send to and Save to folder copy the entire folder, **Save as file** writes a
+`.zip`, and its Lumi code starts with `lumi2.` and carries every file. An agent or
 MCP server becomes a `*.lumi.md` capability pack: readable markdown whose tagged code blocks carry the
-agent, its skills and its MCP servers (as a standard `mcpServers` config).
+agent, its skills and its MCP servers (as a standard `mcpServers` config); a pack that includes a skill
+with files is saved as a `.zip`.
 
 Secrets never travel: environment variable and header values are left out (only their names are
 shared), and credentials inlined into arguments or URLs are replaced with `<REDACTED>`. **Import**
 (sidebar, empty state, or drop a file on the Skills, Agents or Connectors page) accepts Lumi packs,
-any `SKILL.md` or skill folder, and MCP JSON from Claude Desktop, VS Code or a README. It shows a
-receipt first — the exact commands and URLs, the keys you will need to add, and anything reused or
+any `SKILL.md`, a skill folder or `.zip` (**Choose folder…** picks a folder), and MCP JSON from Claude
+Desktop, VS Code or a README. It shows a
+receipt first — the exact commands and URLs, the keys you will need to add, the files a skill brings
+(flagged when they include scripts), and anything reused or
 renamed — and adds nothing until you confirm. Imported MCP servers arrive turned off with empty
 values, invisible characters that could hide instructions are removed, and existing items are never
 overwritten.
