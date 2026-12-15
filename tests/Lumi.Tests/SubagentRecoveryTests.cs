@@ -1,6 +1,5 @@
 using Lumi.Models;
 using Lumi.Services;
-using Lumi.ViewModels;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -49,26 +48,6 @@ public sealed class SubagentRecoveryTests
     }
 
     [Fact]
-    public async Task FindsAFastReplacementByAgentIdWhenItsNativeCallIdWasNotSaved()
-    {
-        var sessionId = Guid.NewGuid().ToString();
-        var directory = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", sessionId));
-        await File.WriteAllTextAsync(Path.Combine(directory.FullName, "events.jsonl"), """
-            {"type":"subagent.completed","agentId":"old","data":{"toolCallId":"card","cancelled":true}}
-            {"type":"subagent.completed","agentId":"replacement","data":{"toolCallId":"replacement-call"}}
-            """);
-        var card = new ChatMessage
-        {
-            ToolCallId = "card",
-            ToolStatus = "Interrupted",
-            Content = new SubagentRunReference(sessionId, "replacement", WasResumed: true).InPayload("{}"),
-        };
-        var run = Assert.Single(await SubagentRecovery.FindAsync([card], sessionId)).Value;
-        Assert.Equal("Completed", run.Status);
-        Assert.Equal("replacement", run.AgentId);
-    }
-
-    [Fact]
     public async Task ABlockedLegacyLookupDoesNotReadAnotherSessionsLog()
     {
         var call = Guid.NewGuid().ToString();
@@ -84,8 +63,9 @@ public sealed class SubagentRecoveryTests
             Content = new SubagentRunReference(otherSession, "fixture", call).InPayload("{}"),
         };
 
-        Assert.Empty(await SubagentRecovery.FindAsync([legacy], savedSession));
-        Assert.Equal("Completed", (await SubagentRecovery.FindAsync([owned], savedSession))[call].Status);
+        var chat = new Chat { CopilotSessionId = savedSession };
+        Assert.Empty(await SubagentRecovery.FindOnOpenAsync(chat, [legacy], savedSession));
+        Assert.Equal("Completed", (await SubagentRecovery.FindOnOpenAsync(chat, [owned], savedSession))[call].Status);
     }
 
     [Fact]
@@ -104,40 +84,12 @@ public sealed class SubagentRecoveryTests
         var original = Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value;
         Assert.Null(original.Status);
         Assert.Same(original, Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value);
-        Assert.NotSame(original, Assert.Single(await SubagentRecovery.FindAsync([card], sessionId)).Value);
-
-        // The card survived a replacement, but the cached replay belongs to the first native attempt.
-        card.Content = new SubagentRunReference(sessionId, "second", "native-second").InPayload("{}");
-        Assert.Empty(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId));
         await File.AppendAllTextAsync(log, """
-            {"type":"subagent.completed","agentId":"second","data":{"toolCallId":"native-second"}}
+            {"type":"subagent.completed","agentId":"first","data":{"toolCallId":"native-first"}}
             """ + "\n");
 
         var updated = Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value;
-        Assert.Equal("second", updated.AgentId);
+        Assert.Equal("first", updated.AgentId);
         Assert.Equal("Completed", updated.Status);
-    }
-
-    [Fact]
-    public void ReplacementGetsTheAssignmentAndRecordedOutcomesWithoutPrivateReasoning()
-    {
-        var entries = SubagentRunLog.Serialize(
-        [
-            new(SubagentRunEntryKind.Reasoning, "reasoning trace", DateTimeOffset.UnixEpoch),
-            new(SubagentRunEntryKind.Assistant, "Deployment finished", DateTimeOffset.UnixEpoch),
-        ]);
-        var prompt = ChatViewModel.BuildSubagentContinuationPrompt(
-            SubagentPayload.Empty with { Prompt = "Deploy and validate the fixture.", EntriesJson = entries },
-            [new ChatMessage
-            {
-                ToolName = "powershell", Author = "Validate fixture", ParentToolCallId = "root",
-                ToolStatus = "Stopped", ToolOutput = "Validation was not recorded",
-            }]);
-
-        Assert.Contains("Deploy and validate the fixture.", prompt);
-        Assert.Contains("Deployment finished", prompt);
-        Assert.Contains("Validate fixture [Stopped]: Validation was not recorded", prompt);
-        Assert.Contains("Verify outcomes against the current state before repeating any action", prompt);
-        Assert.DoesNotContain("reasoning trace", prompt);
     }
 }

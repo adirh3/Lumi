@@ -946,8 +946,7 @@ public partial class ChatViewModel
         foreach (var message in chat.Messages)
         {
             if ((parentToolCallId is not null && message.ParentToolCallId != parentToolCallId)
-                || (!includeInputRequests && message.ToolName is "ask_question" or "ask_input")
-                || (parentToolCallId is null && !includeInputRequests && IsResumedSubagent(message)))
+                || (!includeInputRequests && message.ToolName is "ask_question" or "ask_input"))
                 continue;
             DateTimeOffset shellStartedAt = default;
             var isRunningShell = message.ToolCallId is { } toolCallId
@@ -1041,7 +1040,6 @@ public partial class ChatViewModel
     /// </summary>
     private Task TrackSessionRelease(Guid chatId, CopilotSession session)
     {
-        SettleDetachedResumedAgents(session.SessionId);
         var proxyLease = DetachMcpProxyLease(session);
         var releaseTask = DisposeReleasedSessionAsync(session, proxyLease);
         if (proxyLease is not null)

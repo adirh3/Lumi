@@ -2273,7 +2273,8 @@ public sealed class ChatStorageTests : IDisposable
             for (var wait = 0; wait < 500 && listed.Prompt is null; wait++)
                 await Task.Delay(10);
             Assert.Equal("Validate the fixture before proceeding.", listed.Prompt);
-            Assert.Equal(cancelled, listed.CanResume);
+            Assert.Equal(cancelled ? Lumi.Localization.Loc.Subagent_StatusStopped : Lumi.Localization.Loc.Subagent_StatusDone,
+                listed.StatusText);
             if (!autoSave)
             {
                 var untouched = await store.ReadDescendantsAsync(storedChat.Id, old.ToolCallId!);
@@ -2313,97 +2314,57 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
-    public async Task ResumingAnOlderRunRefreshesTheAlreadyBuiltInlineCard()
+    public async Task ReopeningWithNoAgentOutcomeShowsUnknownWithoutStartingAnything()
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
         {
-            var dataStore = OpenDataStore(out _);
-            var original = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 1);
-            var run = original.Messages.Single(message => message.ToolCallId == "call-0-0");
-            run.ToolName = "agent:general-purpose";
-            run.ToolStatus = "Stopped";
-            run.Content = """{"agent_type":"general-purpose","prompt":"Return the fixture marker."}""";
-            original.CopilotSessionId = Guid.NewGuid().ToString();
-            await dataStore.SaveChatAsync(original);
+            var store = OpenDataStore(out _);
+            var original = CreateChat(store, exchanges: 1, toolsPerExchange: 1);
+            var sessionId = original.CopilotSessionId = Guid.NewGuid().ToString();
+            var work = original.Messages.Single(message => message.ToolCallId == "call-0-0");
+            work.ToolName = "agent:general-purpose";
+            work.ToolStatus = "InProgress";
+            work.Content = new SubagentRunReference(sessionId, "agent", work.ToolCallId).InPayload("{}");
+            await store.SaveChatAsync(original);
             CloseStores();
 
-            var reopened = OpenDataStore(out _);
-            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            var reopened = OpenDataStore(out var database);
             var chat = Assert.Single(reopened.Data.Chats);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
             await vm.LoadChatAsync(chat);
-            var segment = vm.TranscriptHistory.Segments[0];
-            await vm.TranscriptHistory.EnsureHydratedAsync(segment);
-            var shown = vm.TranscriptHistory.HydratedMessages.Single(message => message.Id == run.Id);
-            var inline = vm.TranscriptHistory.FindBuiltSubagentRun(shown.StorageSeq, run.ToolCallId!);
-            Assert.NotNull(inline);
-            Assert.False(inline.IsCompleted);
-
-            for (var i = 0; i < 500 && vm.AllSubagentRuns().Count == 0; i++)
+            var run = Assert.Single(vm.AllSubagentRuns());
+            Assert.Empty(ChatViewModel.SetInProgressSubagentStatuses(chat, "Completed"));
+            var unknown = Lumi.Localization.Loc.Get("Subagent_StatusUnknown");
+            for (var wait = 0; wait < 500 && run.StatusText != unknown; wait++)
                 await Task.Delay(10);
-            var listed = Assert.Single(vm.AllSubagentRuns());
-            vm.OpenSubagentRunCommand.Execute(listed);
-            for (var i = 0; i < 500 && !listed.CanResume; i++)
-                await Task.Delay(10);
-            Assert.True(listed.CanResume);
-            var stateDir = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", original.CopilotSessionId!));
-            await File.WriteAllTextAsync(Path.Combine(stateDir.FullName, "events.jsonl"),
-                """{"type":"subagent.completed","agentId":"finished","data":{"toolCallId":"call-0-0"}}""");
 
-            await vm.ResumeSubagentCommand.ExecuteAsync(listed);
-
-            Assert.True(listed.IsCompleted);
-            Assert.Same(inline, vm.TranscriptHistory.FindBuiltSubagentRun(shown.StorageSeq, run.ToolCallId!));
-            Assert.True(inline.IsCompleted);
-        }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task DesktopStopCancelsPendingAgentResumeButNotAnOrdinarySendReservation()
-    {
-        using var session = HeadlessTestSession.Start();
-        await session.Dispatch(async () =>
-        {
-            var dataStore = OpenDataStore(out _);
-            var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 0);
-            using var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
-            await vm.LoadChatAsync(chat);
-            using (var resume = vm.TryReserveExternalSend(chat.Id, isSubagentResume: true))
+            Assert.Equal(unknown, run.StatusText);
+            Assert.False(run.IsInProgress);
+            Assert.False(vm.IsSessionActive);
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            string? savedStatus = null;
+            for (var wait = 0; wait < 500 && savedStatus != "Unknown"; wait++)
             {
-                Assert.NotNull(resume);
-                Assert.Null(await vm.TryStopGenerationAsync());
-                Assert.True(resume.IsCancellationRequested);
+                savedStatus = Assert.Single(await database.ReadDescendantsAsync(chat.Id, work.ToolCallId!)).ToolStatus;
+                await Task.Delay(10);
             }
+            Assert.Equal("Unknown", savedStatus);
 
-            using var send = vm.TryReserveExternalSend(chat.Id);
-            Assert.NotNull(send);
-            Assert.Null(await vm.TryStopGenerationAsync());
-            Assert.False(send.IsCancellationRequested);
+            var log = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", sessionId));
+            await File.WriteAllTextAsync(Path.Combine(log.FullName, "events.jsonl"),
+                """{"type":"subagent.completed","agentId":"agent","data":{"toolCallId":"call-0-0","cancelled":true}}""");
+            vm.Dispose();
+            CloseStores();
+            var freshStore = OpenDataStore(out _);
+            using var freshView = new ChatViewModel(freshStore, TestCopilot.Shared);
+            await freshView.LoadChatAsync(Assert.Single(freshStore.Data.Chats));
+            for (var wait = 0; wait < 500 && !freshView.AllSubagentRuns().Any(item =>
+                     item.StatusText == Lumi.Localization.Loc.Subagent_StatusStopped); wait++)
+                await Task.Delay(10);
+            Assert.Equal(Lumi.Localization.Loc.Subagent_StatusStopped, Assert.Single(freshView.AllSubagentRuns()).StatusText);
+            Assert.False(freshView.IsSessionActive);
         }, CancellationToken.None);
-    }
-
-    [Fact]
-    public async Task ResumedOlderAgentRemainsAttachedDuringTranscriptEviction()
-    {
-        var dataStore = OpenDataStore(out _);
-        var original = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 2);
-        await dataStore.SaveChatAsync(original);
-        CloseStores();
-        var reopened = OpenDataStore(out var store);
-        var chat = Assert.Single(reopened.Data.Chats);
-        await reopened.LoadChatMessagesAsync(chat);
-        const string callId = "call-0-0";
-        var card = Assert.Single(await reopened.ReadChatToolDescendantsAsync(chat, callId));
-        Assert.Same(card, reopened.PinHistoryMessage(chat, card));
-        reopened.DetachHistoryMessages(chat, [card]);
-        Assert.Same(card, Assert.Single(await reopened.ReadChatToolDescendantsAsync(chat, callId)));
-
-        card.ToolStatus = "Stopped";
-        reopened.UnpinHistoryMessage(chat, card);
-        await reopened.SaveChatAsync(chat);
-        reopened.DetachHistoryMessages(chat, [card]);
-        Assert.NotSame(card, Assert.Single(await reopened.ReadChatToolDescendantsAsync(chat, callId)));
-        Assert.Equal("Stopped", Assert.Single(await store.ReadDescendantsAsync(chat.Id, callId)).ToolStatus);
     }
 
     [Fact]

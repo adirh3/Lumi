@@ -118,6 +118,7 @@ public partial class ChatViewModel
     private ObservableCollection<SubagentFilterChip>? _subagentFilterChips;
     private SubagentIndexSection? _runningSubagentSection;
     private SubagentIndexSection? _finishedSubagentSection;
+    private SubagentIndexSection? _otherSubagentSection;
 
     /// <summary>Every run in index order (running first, then newest first), before filtering.</summary>
     private IReadOnlyList<SubagentToolCallItem> _orderedSubagentRuns = [];
@@ -141,10 +142,12 @@ public partial class ChatViewModel
     /// <summary>The open run has nothing to show and isn't working on anything either.</summary>
     public bool ShowSubagentRunEmptyState => !HasSubagentRunContent && SelectedSubagentRun is { IsInProgress: false, IsDetailReleased: false };
 
-    /// <summary>Header badge text: how many agents are running, or how many finished.</summary>
+    /// <summary>Header badge text: how many agents are running, finished, or listed without a confirmed outcome.</summary>
     public string SubagentRunsSummary => RunningSubagentCount > 0
         ? string.Format(Loc.Subagent_RunningOfTotal, RunningSubagentCount, SubagentRunCount)
-        : string.Format(Loc.Subagent_AllFinished, SubagentRunCount);
+        : _subagentIndexSignature.Unsettled > 0
+            ? ManagementText.Count(SubagentRunCount, Loc.External_LumisOne, Loc.External_LumisMany)
+            : string.Format(Loc.Subagent_AllFinished, SubagentRunCount);
 
     /// <summary>The run page can step to a neighbouring run.</summary>
     public bool HasSubagentRunPager => SelectedSubagentRun is not null && PagedSubagentRuns.Count > 1;
@@ -235,7 +238,6 @@ public partial class ChatViewModel
     {
         if (oldValue is not null)
         {
-            oldValue.IsResumePending = false;
             oldValue.RunContentChanged -= OnSubagentRunContentChanged;
             oldValue.Activities.CollectionChanged -= OnSubagentRunActivitiesChanged;
             if (oldValue.KeepsDetailInStorage)
@@ -248,7 +250,6 @@ public partial class ChatViewModel
 
         if (newValue is not null)
         {
-            RefreshPendingSubagentResume(newValue);
             newValue.RunContentChanged += OnSubagentRunContentChanged;
             newValue.Activities.CollectionChanged += OnSubagentRunActivitiesChanged;
         }
@@ -340,16 +341,7 @@ public partial class ChatViewModel
         if (_storedRunMessages is { } stored
             && ReferenceEquals(stored.Chat, CurrentChat)
             && string.Equals(stored.ToolCallId, toolCallId, StringComparison.Ordinal))
-        {
-            if (!run.WasResumed)
-                return stored.Messages;
-            var known = stored.Messages.Select(vm => vm.Message.Id).ToHashSet();
-            var calls = stored.Messages.Select(vm => vm.Message.ToolCallId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            var liveSteps = DataStore.CollectDescendants(Messages.Select(vm => vm.Message).ToList(), calls)
-                .Select(message => message.Id).ToHashSet();
-            return stored.Messages.Concat(Messages.Where(vm => liveSteps.Contains(vm.Message.Id)
-                && !known.Contains(vm.Message.Id))).ToList();
-        }
+            return stored.Messages;
 
         _ = LoadStoredRunMessagesAsync(toolCallId);
         return null;
@@ -409,9 +401,14 @@ public partial class ChatViewModel
     private void RefreshSubagentRunState()
     {
         var runs = AllSubagentRuns();
-        int running = 0, failed = 0, stopped = 0;
+        int running = 0, failed = 0, stopped = 0, unsettled = 0;
         foreach (var run in runs)
         {
+            if (run.IsOutcomeUnsettled)
+            {
+                unsettled++;
+                continue;
+            }
             switch (run.Status)
             {
                 case StrataAiToolCallStatus.InProgress: running++; break;
@@ -433,7 +430,7 @@ public partial class ChatViewModel
         // each row follows its own run's text and progress. An active Workspace search is the
         // exception: it matches run titles, which change as agents work.
         var signature = new SubagentIndexSignature(
-            runs.Count, running, failed, stopped,
+            runs.Count, running, failed, stopped, unsettled,
             runs.Count > 0 ? runs[0] : null,
             runs.Count > 0 ? runs[^1] : null);
         if (signature == _subagentIndexSignature
@@ -443,7 +440,13 @@ public partial class ChatViewModel
             return;
         }
 
+        var summaryChanged = _subagentIndexSignature.Unsettled != unsettled;
         _subagentIndexSignature = signature;
+        if (summaryChanged)
+        {
+            OnPropertyChanged(nameof(SubagentRunsSummary));
+            OnPropertyChanged(nameof(WorkspaceToggleToolTip));
+        }
         _orderedSubagentRuns = OrderSubagentRuns(runs);
         RefreshWorkspaceAgents(_orderedSubagentRuns);
         RefreshHeaderRunningAgents(_orderedSubagentRuns);
@@ -459,6 +462,7 @@ public partial class ChatViewModel
         int Running,
         int Failed,
         int Stopped,
+        int Unsettled,
         SubagentToolCallItem? First,
         SubagentToolCallItem? Last);
 
@@ -488,7 +492,7 @@ public partial class ChatViewModel
         SubagentRunFilter.Running => run.Status == StrataAiToolCallStatus.InProgress,
         SubagentRunFilter.Done => run.Status == StrataAiToolCallStatus.Completed,
         SubagentRunFilter.Failed => run.Status == StrataAiToolCallStatus.Failed,
-        SubagentRunFilter.Stopped => run.Status == StrataAiToolCallStatus.Stopped,
+        SubagentRunFilter.Stopped => run.Status == StrataAiToolCallStatus.Stopped && !run.IsOutcomeUnsettled,
         _ => true,
     };
 
@@ -518,6 +522,8 @@ public partial class ChatViewModel
         int running = 0, done = 0, failed = 0, stopped = 0;
         foreach (var run in ordered)
         {
+            if (run.IsOutcomeUnsettled)
+                continue;
             switch (run.Status)
             {
                 case StrataAiToolCallStatus.InProgress: running++; break;
@@ -539,7 +545,9 @@ public partial class ChatViewModel
             };
         }
 
-        var statesPresent = (running > 0 ? 1 : 0) + (done > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (stopped > 0 ? 1 : 0);
+        var hasUnsettled = _subagentIndexSignature.Unsettled > 0;
+        var statesPresent = (running > 0 ? 1 : 0) + (done > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (stopped > 0 ? 1 : 0)
+            + (hasUnsettled ? 1 : 0);
         ShowSubagentFilters = statesPresent > 1;
 
         // A filter whose runs are all gone (the last running agent finished) falls back to everything;
@@ -566,17 +574,19 @@ public partial class ChatViewModel
             _pageAcrossAllRuns = true;
 
         var rows = new List<object>(visible.Count + 2);
-        var finished = visible.Count - (filter == SubagentRunFilter.All ? running : 0);
-        if (filter == SubagentRunFilter.All && running > 0 && finished > 0)
+        var notRunning = visible.Count - running;
+        if (filter == SubagentRunFilter.All && running > 0 && notRunning > 0)
         {
             _runningSubagentSection ??= new SubagentIndexSection(Loc.Subagent_SectionRunning, isLive: true);
-            _finishedSubagentSection ??= new SubagentIndexSection(Loc.Subagent_SectionFinished, isLive: false);
+            var otherSection = hasUnsettled
+                ? _otherSubagentSection ??= new SubagentIndexSection(Loc.Workspace_Agents, isLive: false)
+                : _finishedSubagentSection ??= new SubagentIndexSection(Loc.Subagent_SectionFinished, isLive: false);
             _runningSubagentSection.Count = running;
-            _finishedSubagentSection.Count = finished;
+            otherSection.Count = notRunning;
 
             rows.Add(_runningSubagentSection);
             rows.AddRange(visible.Take(running));
-            rows.Add(_finishedSubagentSection);
+            rows.Add(otherSection);
             rows.AddRange(visible.Skip(running));
         }
         else

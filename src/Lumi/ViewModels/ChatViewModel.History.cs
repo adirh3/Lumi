@@ -45,8 +45,6 @@ public partial class ChatViewModel
                 CopyCompanionText))
         {
             JobRunRows = () => _jobRunRows,
-            IsSubagentStatusUnverified = message => _unverifiedSubagents.Contains(message.Id),
-            IsForkedChat = () => CurrentChat?.ForkedFromChatId is not null,
         };
 
     /// <summary>True when <paramref name="message"/> belongs to the chat's stored history, before its live tail.</summary>

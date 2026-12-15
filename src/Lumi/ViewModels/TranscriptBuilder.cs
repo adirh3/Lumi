@@ -127,8 +127,6 @@ public partial class TranscriptBuilder
     /// over the whole chat, since a later run can replace a row. Any other quiet run's wake shows nothing.
     /// </summary>
     internal Func<IReadOnlyDictionary<Guid, JobRunRow>>? JobRunRows { get; set; }
-    internal Func<ChatMessage, bool>? IsSubagentStatusUnverified { get; set; }
-    internal Func<bool>? IsForkedChat { get; set; }
     private readonly HashSet<string> _shownSkillNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SkillReference> _invokedSkills = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _shownLinkedChatKeys = new(StringComparer.Ordinal);
@@ -630,12 +628,12 @@ public partial class TranscriptBuilder
         {
             "Completed" => StrataAiToolCallStatus.Completed,
             "Failed" => StrataAiToolCallStatus.Failed,
-            "Stopped" or "Interrupted" or "Idle" => StrataAiToolCallStatus.Stopped,
+            "Stopped" or "Interrupted" or "Idle" or "Unknown" => StrataAiToolCallStatus.Stopped,
             _ => StrataAiToolCallStatus.InProgress
         };
 
     private static bool IsTerminalToolStatus(string? status)
-        => status is "Completed" or "Failed" or "Stopped" or "Interrupted" or "Idle";
+        => status is "Completed" or "Failed" or "Stopped" or "Interrupted" or "Idle" or "Unknown";
 
     // A rebuilt live card still needs its completion; a stored exchange is only a snapshot.
     private bool FollowsToolUpdates(StrataAiToolCallStatus status)
@@ -1451,9 +1449,7 @@ public partial class TranscriptBuilder
         var toolCallId = msgVm.Message.ToolCallId;
 
         var displayName = ToolDisplayHelper.GetSubagentDisplayName(msgVm.ToolName ?? "", msgVm.Content, msgVm.Author);
-        var subagent = new SubagentToolCallItem(displayName,
-            IsSubagentStatusUnverified?.Invoke(msgVm.Message) == true ? StrataAiToolCallStatus.Stopped : initialStatus,
-            $"subagent:{toolStableIdSeed}")
+        var subagent = new SubagentToolCallItem(displayName, initialStatus, $"subagent:{toolStableIdSeed}")
         {
             OpenRunAction = _openSubagentRunAction,
             ToolCallId = toolCallId,
@@ -1484,11 +1480,8 @@ public partial class TranscriptBuilder
                 if (args.PropertyName != nameof(ChatMessageViewModel.ToolStatus))
                     return;
 
-                var unverified = IsSubagentStatusUnverified?.Invoke(msgVm.Message) == true;
-                subagent.Status = unverified
-                    ? StrataAiToolCallStatus.Stopped : MapToolStatus(msgVm.ToolStatus);
-                subagent.UpdateRecoveryState(msgVm.ToolStatus, SubagentPayload.Parse(msgVm.Content, withDetail: false).Run,
-                    unverified, IsForkedChat?.Invoke() == true);
+                subagent.Status = MapToolStatus(msgVm.ToolStatus);
+                subagent.UpdateReportedStatus(msgVm.ToolStatus);
                 subagent.ErrorText = FailureReason(msgVm.Message);
                 if (subagent.Status is not StrataAiToolCallStatus.InProgress)
                     subagent.DurationMs = msgVm.Message.ToolDurationMs ?? 0;
@@ -1545,15 +1538,13 @@ public partial class TranscriptBuilder
 
     internal void RefreshSubagentStatus(SubagentToolCallItem run, ChatMessage message, bool includeDetail = false)
     {
-        var unverified = IsSubagentStatusUnverified?.Invoke(message) == true;
-        var payload = SubagentPayload.Parse(message.Content, withDetail: includeDetail);
-        run.UpdateRecoveryState(message.ToolStatus, payload.Run, unverified, IsForkedChat?.Invoke() == true);
-        run.Status = unverified ? StrataAiToolCallStatus.Stopped : MapToolStatus(message.ToolStatus);
+        run.UpdateReportedStatus(message.ToolStatus);
+        run.Status = MapToolStatus(message.ToolStatus);
         run.StartedAt = message.ToolStartedAt ?? message.Timestamp;
         run.DurationMs = message.ToolDurationMs ?? 0;
         run.ErrorText = FailureReason(message);
         if (includeDetail)
-            run.ApplyDetail(payload);
+            run.ApplyDetail(SubagentPayload.Parse(message.Content));
         UpdateSubagentState(run);
     }
 
@@ -1631,8 +1622,7 @@ public partial class TranscriptBuilder
         subagent.ModelDisplayName = ChatViewModel.FormatModelDisplay(modelId);
 
         subagent.StartedAt = message.ToolStartedAt ?? message.Timestamp;
-        subagent.UpdateRecoveryState(message.ToolStatus, payload.Run, IsSubagentStatusUnverified?.Invoke(message) == true,
-            IsForkedChat?.Invoke() == true);
+        subagent.UpdateReportedStatus(message.ToolStatus);
         subagent.DurationMs = message.ToolDurationMs ?? 0;
         subagent.ErrorText = FailureReason(message);
         if (KeepsRunDetailInStorage)

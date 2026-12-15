@@ -92,7 +92,7 @@ public readonly record struct SubagentPayload(
 }
 
 internal sealed record SubagentRunReference(string? SessionId = null, string? AgentId = null, string? ToolCallId = null,
-    bool WasResumed = false, Guid? RuntimeInstance = null, bool IsHistoricalCopy = false)
+    bool IsHistoricalCopy = false)
 {
     internal string InPayload(string content)
     {
@@ -106,7 +106,7 @@ internal sealed record SubagentRunReference(string? SessionId = null, string? Ag
         }
         catch (JsonException)
         {
-            // A malformed legacy payload has no recoverable assignment.
+            // A malformed legacy payload cannot hold the session identity.
         }
         return content;
     }

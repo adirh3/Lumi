@@ -43,7 +43,6 @@ internal sealed class ChatTranscriptState
 
     public HashSet<long> PersistedTailSeqs { get; set; } = [];
     public Dictionary<long, ChatMessage> AttachedHistory { get; } = [];
-    public HashSet<ChatMessage> PinnedHistory { get; } = [];
 }
 
 /// <summary>A chat's tail position: messages before <see cref="TailStartSeq"/> are only in storage.</summary>
@@ -1015,30 +1014,6 @@ public partial class DataStore
         }
     }
 
-    internal ChatMessage PinHistoryMessage(Chat chat, ChatMessage message)
-    {
-        if (_chatStore is null)
-            return message;
-        var state = GetTranscriptState(chat.Id);
-        lock (state)
-        {
-            if (message.StorageSeq > 0 && message.StorageSeq < state.TailStartSeq)
-                message = state.AttachedHistory.TryGetValue(message.StorageSeq, out var attached)
-                    ? attached : state.AttachedHistory[message.StorageSeq] = message;
-            state.PinnedHistory.Add(message);
-            return message;
-        }
-    }
-
-    internal void UnpinHistoryMessage(Chat chat, ChatMessage message)
-    {
-        if (_chatStore is null)
-            return;
-        var state = GetTranscriptState(chat.Id);
-        lock (state)
-            state.PinnedHistory.Remove(message);
-    }
-
     internal ChatMessage? FindAttachedHistoryMessage(Chat chat, long seq)
     {
         var state = GetTranscriptState(chat.Id);
@@ -1051,7 +1026,6 @@ public partial class DataStore
     /// stays attached — the chat keeps the edit, and a later read of its exchange returns it — and is
     /// saved now when chats are saved automatically; a later detach releases it once saved. An app's
     /// message stays attached while the chat is loaded (see <see cref="GetAppMessages"/>).
-    /// A resumed sub-agent still writes to its original row even while its exchange is offscreen.
     /// </summary>
     internal void DetachHistoryMessages(Chat chat, IEnumerable<ChatMessage> messages)
     {
@@ -1065,7 +1039,7 @@ public partial class DataStore
             foreach (var message in messages)
             {
                 if (!state.AttachedHistory.TryGetValue(message.StorageSeq, out var attached) || !ReferenceEquals(attached, message)
-                    || message.EmbeddedApp is not null || state.PinnedHistory.Contains(message))
+                    || message.EmbeddedApp is not null)
                     continue;
                 if (message.HasUnpersistedChanges)
                     hasUnsavedEdits = true;

@@ -50,6 +50,28 @@ public sealed class SubagentIndexTests
     }
 
     [Fact]
+    public void Index_DoesNotCountUnknownOrWaitingRunsAsStoppedOrFinished()
+    {
+        Loc.Load("en");
+        using var vm = CreateViewModel(
+            Agent("a1", "Stopped", "Stopped"),
+            Agent("a2", "Unknown", "Unverified"),
+            Agent("a3", "Idle", "Waiting"),
+            Agent("a4", "InProgress", "Running"));
+
+        Assert.Equal("Agents", Assert.IsType<SubagentIndexSection>(vm.SubagentIndexRows[2]).Title);
+        var running = vm.Messages.Single(message => message.Message.ToolCallId == "a4");
+        running.Message.ToolStatus = "Completed";
+        running.NotifyToolStatusChanged();
+
+        Assert.Equal("4 agents", vm.SubagentRunsSummary);
+        var stopped = vm.SubagentFilterChips.Single(chip => chip.Filter == SubagentRunFilter.Stopped);
+        Assert.Equal(1, stopped.Count);
+        stopped.SelectCommand.Execute(null);
+        Assert.Equal("Stopped", Run(Assert.Single(vm.SubagentIndexRows)).Title);
+    }
+
+    [Fact]
     public void Filters_OfferTheStatusesPresentAndFallBackWhenTheirRunsAreGone()
     {
         Loc.Load("en");

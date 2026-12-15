@@ -64,30 +64,6 @@ public sealed class ByokSubagentIntegrationTests
         {
             inference.Begin(sol.ModelId);
             await VerifyDelegation(resumed);
-
-            var rootMessages = (await resumed.GetEventsAsync(ct)).OfType<UserMessageEvent>()
-                .Count(evt => ChatViewModel.IsRootAgentEvent(evt));
-            inference.Begin(sol.ModelId, delegateFromRoot: false);
-            var started = await resumed.Rpc.Tasks.StartAgentAsync("general-purpose",
-                "Return the synthetic child marker.", "Direct continuation", "Continue the synthetic task", cancellationToken: ct);
-            Assert.False(string.IsNullOrWhiteSpace(started.AgentId));
-            await resumed.Rpc.Tasks.WaitForPendingAsync(ct);
-            var tasks = await resumed.Rpc.Tasks.ListAsync(ct);
-            var direct = Assert.Single(tasks.Tasks.OfType<Microsoft.Copilot.Rpc.TaskInfoAgent>(),
-                task => task.Id == started.AgentId);
-            var events = await resumed.GetEventsAsync(ct);
-            var directStarts = events.OfType<SubagentStartedEvent>()
-                .Where(evt => evt.AgentId == started.AgentId).ToArray();
-            Assert.True(directStarts.Length > 0,
-                $"No direct start event; registry status={direct.Status}, toolCallId={direct.ToolCallId}");
-            Assert.Equal(direct.ToolCallId, directStarts[0].Data.ToolCallId);
-            Assert.Equal(Microsoft.Copilot.Rpc.TaskStatus.Idle, direct.Status);
-            var followUp = await resumed.Rpc.Tasks.SendMessageAsync(started.AgentId, "Continue the fixture.", cancellationToken: ct);
-            Assert.True(followUp.Sent, followUp.Error);
-            await resumed.Rpc.Tasks.WaitForPendingAsync(ct);
-            Assert.Equal(2, inference.Requests.Count(request => request.AgentId == started.AgentId));
-            Assert.Equal(rootMessages, (await resumed.GetEventsAsync(ct)).OfType<UserMessageEvent>()
-                .Count(evt => ChatViewModel.IsRootAgentEvent(evt)));
         }
 
         sol.IsEnabled = false;
@@ -132,15 +108,13 @@ public sealed class ByokSubagentIntegrationTests
     private sealed class DelegatingInference : CopilotRequestHandler
     {
         private int _rootRequests;
-        private bool _delegateFromRoot;
         private string _requestedModel = "";
-        public ConcurrentQueue<(bool IsChild, string? Model, string[] ToolResults, string? AgentId)> Requests { get; } = new();
+        public ConcurrentQueue<(bool IsChild, string? Model, string[] ToolResults)> Requests { get; } = new();
 
-        public void Begin(string requestedModel, bool delegateFromRoot = true)
+        public void Begin(string requestedModel)
         {
             _rootRequests = 0;
             _requestedModel = requestedModel;
-            _delegateFromRoot = delegateFromRoot;
             Requests.Clear();
         }
 
@@ -153,8 +127,8 @@ public sealed class ByokSubagentIntegrationTests
             var isChild = !string.IsNullOrEmpty(context.ParentAgentId);
             Requests.Enqueue((isChild, model, body.RootElement.GetProperty("input").EnumerateArray()
                 .Where(item => item.TryGetProperty("type", out var type) && type.GetString() == "function_call_output")
-                .Select(item => item.GetRawText()).ToArray(), context.AgentId));
-            var delegateTask = _delegateFromRoot && !isChild && Interlocked.Increment(ref _rootRequests) == 1;
+                .Select(item => item.GetRawText()).ToArray()));
+            var delegateTask = !isChild && Interlocked.Increment(ref _rootRequests) == 1;
             var id = Guid.NewGuid().ToString("N");
             var text = isChild ? "CHILD_COMPLETE" : "DELEGATION_COMPLETE";
             var item = delegateTask

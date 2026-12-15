@@ -54,6 +54,7 @@ public sealed class RemoteWorkTimelineTests
 
     [Theory]
     [InlineData("Interrupted", false, "Stopped")]
+    [InlineData("Unknown", false, "Stopped")]
     [InlineData("Idle", false, "Stopped")]
     [InlineData("Interrupted", true, "InProgress")]
     public void UnfinishedAgentUsesTheSameStateInThePhoneGroupAndItsDetails(

@@ -1570,7 +1570,7 @@ internal static class RemoteProjector
             ? "InProgress"
             : message.ToolStatus switch
             {
-                "Interrupted" or "Idle" => "Stopped",
+                "Interrupted" or "Idle" or "Unknown" => "Stopped",
                 { } status => status,
                 _ => "Completed",
             };

@@ -32,19 +32,11 @@ internal static class SubagentRecovery
 
     private static readonly ConditionalWeakTable<Chat, ConcurrentDictionary<string, LogReplay>> OpenedLogs = new();
 
-    internal static Task<Dictionary<string, Run>> FindOnOpenAsync(
-        Chat chat, IEnumerable<ChatMessage> messages, string? currentSessionId, CancellationToken ct = default)
-        => FindCoreAsync(messages, currentSessionId, ct, chat);
-
-    internal static Task<Dictionary<string, Run>> FindAsync(
+    internal static async Task<Dictionary<string, Run>> FindOnOpenAsync(Chat chat,
         IEnumerable<ChatMessage> messages, string? currentSessionId, CancellationToken ct = default)
-        => FindCoreAsync(messages, currentSessionId, ct, openedChat: null);
-
-    private static async Task<Dictionary<string, Run>> FindCoreAsync(
-        IEnumerable<ChatMessage> messages, string? currentSessionId, CancellationToken ct, Chat? openedChat)
     {
         var pending = messages
-            .Where(message => message.ToolStatus is "InProgress" or "Stopped" or "Interrupted" or "Idle"
+            .Where(message => message.ToolStatus is "InProgress" or "Interrupted" or "Idle" or "Unknown"
                 && message.ToolCallId is { Length: > 0 })
             .GroupBy(message => message.ToolCallId!, StringComparer.Ordinal)
             .Select(group => group.First())
@@ -64,8 +56,7 @@ internal static class SubagentRecovery
 
             var path = Path.Combine(DataStore.CopilotConfigDir, "session-state", id, "events.jsonl");
             // Live or unverified runs still need a fresh read of their owner's log.
-            var cache = openedChat is not null && group.All(candidate => candidate.Interrupted)
-                ? OpenedLogs.GetOrCreateValue(openedChat) : null;
+            var cache = group.All(candidate => candidate.Interrupted) ? OpenedLogs.GetOrCreateValue(chat) : null;
             var attempts = group.ToDictionary(candidate => candidate.CallId, candidate => candidate.Reference,
                 StringComparer.Ordinal);
             var runs = await FindInLogAsync(path, id, attempts, cache, ct).ConfigureAwait(false);

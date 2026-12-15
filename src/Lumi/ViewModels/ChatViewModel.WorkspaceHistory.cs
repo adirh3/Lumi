@@ -49,7 +49,6 @@ public partial class ChatViewModel
         var load = _workspaceHistoryLoad;
         _workspaceHistoryLoad = null;
         load?.Cancel();
-        _unverifiedSubagents.Clear();
         _workspaceHistory = null;
         _workspaceHistoryReleased = false;
     }
