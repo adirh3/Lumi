@@ -21,6 +21,7 @@ using Lumi.Services;
 using Lumi.UiPerf;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 
 namespace Lumi.MemoryDiagnostics;
@@ -55,7 +56,8 @@ internal sealed partial class MemoryStressHarness
 
     private sealed record SurfaceReferenceBatch(
         WeakReference<ChatViewModel> Owner,
-        IReadOnlyList<TrackedReference> References);
+        IReadOnlyList<TrackedReference> References,
+        WeakReference? Host);
 
     private sealed record MemoryScenario(
         string Id,
@@ -311,9 +313,12 @@ internal sealed partial class MemoryStressHarness
 
             for (var cycle = 1; cycle <= _options.Cycles; cycle++)
             {
+                var previousCount = references.Count;
                 references.AddRange(await scenario.RunCycleAsync(cycle));
                 var sample = await CaptureAfterGcAsync(cycle, references);
                 samples.Cycles.Add(sample);
+                if (scenario.Id == "detached-chat-window" && references.Take(previousCount).Any(r => r.Reference.IsAlive))
+                    throw new InvalidOperationException("A closed window graph survived a subsequent full cycle of new windows.");
                 Console.WriteLine(
                     $"[memory]   cycle {cycle,2}: managed={ToMiB(sample.ManagedBytes),7:n1} MiB " +
                     $"heap={ToMiB(sample.HeapSizeBytes),7:n1} MiB " +
@@ -417,21 +422,29 @@ internal sealed partial class MemoryStressHarness
         // markdown/code regions and measure renderer high-water growth rather than repeated-work leaks.
         var random = new Random(9100);
         var beforeDiagnostics = TranscriptTurnControl.CaptureDiagnostics();
+        var references = new List<TrackedReference>();
+        var viewport = await OnUiAsync(() => new TranscriptViewportProbe(scrollViewer));
+        var actions = Math.Max(2, _options.ActionsPerCycle);
 
-        for (var action = 0; action < _options.ActionsPerCycle; action++)
+        for (var action = 0; action < actions; action++)
         {
             await OnUiAsync(() =>
             {
                 var maxOffset = Math.Max(0d, scrollViewer.Extent.Height - scrollViewer.Viewport.Height);
-                scrollViewer.Offset = scrollViewer.Offset.WithY(maxOffset * random.NextDouble());
+                TranscriptViewportProbe.MoveTo(scrollViewer, maxOffset * random.NextDouble());
             });
             await DrainAsync(DispatcherPriority.Render);
 
-            if (action % 4 == 3)
-                await SettleStoppedTranscriptViewportAsync();
+            if (action != 0 && action % 4 != 3 && action != actions - 1) continue;
+            await viewport.WaitForContentAsync();
+            await SettleStoppedTranscriptViewportAsync();
+            await OnUiAsync(() => CheckStableBand((TranscriptViewport)scrollViewer.Content!, references));
         }
 
-        await SettleStoppedTranscriptViewportAsync();
+        // A shell transferred to the last stop is intentionally live. Everything
+        // else we saw at the earlier stops, including discarded payloads, must die.
+        await OnUiAsync(() => references.RemoveAll(reference =>
+            reference.Reference.Target is Visual owner && scrollViewer.IsVisualAncestorOf(owner)));
         var diagnostics = TranscriptTurnControl.CaptureDiagnostics();
         var createdControls = diagnostics.ControlCreateCount - beforeDiagnostics.ControlCreateCount;
         var createdItemHosts = diagnostics.ItemHostCreateCount - beforeDiagnostics.ItemHostCreateCount;
@@ -439,25 +452,39 @@ internal sealed partial class MemoryStressHarness
             $"[memory][transcript] cycle={cycle} controls+={createdControls} " +
             $"itemHosts+={createdItemHosts} " +
             $"activeHosts={diagnostics.ActiveRealizedHostCount} peakHosts={diagnostics.PeakActiveRealizedHostCount}");
-        if (cycle > 0 && createdControls != 0)
-        {
-            throw new InvalidOperationException(
-                $"Stable transcript created {createdControls} turn controls during measured cycle {cycle}; expected zero.");
-        }
+        return RequireTrackedReferences("stable transcript eviction", references);
+    }
 
-        if (cycle > 0 && createdItemHosts != 0)
-        {
-            throw new InvalidOperationException(
-                $"Stable transcript created {createdItemHosts} item hosts during repeated measured cycle {cycle}; expected zero.");
-        }
+    private static void CheckStableBand(TranscriptViewport panel, List<TrackedReference> references)
+    {
+        // Re-entering a previously evicted band requires new views. Re-measuring
+        // the very same band must create none, even for heterogeneous templates.
+        var before = TranscriptTurnControl.CaptureDiagnostics();
+        panel.InvalidateMeasure();
+        panel.UpdateLayout();
+        var after = TranscriptTurnControl.CaptureDiagnostics();
+        if (before.ControlCreateCount != after.ControlCreateCount || before.ItemHostCreateCount != after.ItemHostCreateCount)
+            throw new InvalidOperationException("A stationary transcript rebuilt turn controls or item hosts.");
+        if (after.ActiveRealizedHostCount > 160 || panel.Children.Count is 0 or > 160)
+            throw new InvalidOperationException($"Expected 1-160 hosts, got {panel.Children.Count} here, {after.ActiveRealizedHostCount} active.");
 
-        if (diagnostics.ActiveRealizedHostCount > 160)
+        foreach (var row in panel.Realized)
         {
-            throw new InvalidOperationException(
-                $"Stable transcript retained {diagnostics.ActiveRealizedHostCount} realized hosts; expected at most 160.");
+            if (row.Turn is not { } turn || panel.Find(turn) != row || !row.ShowsContent
+                || row.Children.Count != turn.Items.Count || row.Bounds.Bottom < -panel.Bounds.Height
+                || row.Bounds.Top > 2 * panel.Bounds.Height)
+                throw new InvalidOperationException("A settled turn has no matching owner or is outside the viewport and runway.");
+            references.Add(new("scroll-control", new(row)));
+            for (var i = 0; i < row.Children.Count; i++)
+            {
+                var child = row.Children[i];
+                if (TranscriptTurnControl.GetHostedItem(child) != turn.Items[i] || child.DataContext != turn.Items[i])
+                    throw new InvalidOperationException($"Incorrect item host for {turn.Items[i].StableId}.");
+                references.Add(new($"scroll-item:{child.GetType().Name}", new(child)));
+            }
+            foreach (var markdown in row.GetVisualDescendants().OfType<StrataMarkdown>())
+                references.Add(new("scroll-markdown", new(markdown)));
         }
-
-        return Array.Empty<TrackedReference>();
     }
 
     private async Task<IReadOnlyList<TrackedReference>> RunDetachedWindowChurnCycleAsync(
@@ -470,23 +497,26 @@ internal sealed partial class MemoryStressHarness
         for (var action = 0; action < actions; action++)
         {
             DetachedChatWindowHost? host = await OpenProductionChatWindowAsync(chatId);
-            await DrainAsync(DispatcherPriority.Render);
-            await Task.Delay(25);
+            await WaitForDetachedContentAsync(host);
             references.AddRange(await CloseProductionChatWindowAsync(host));
             host = null;
             await DrainAsync(DispatcherPriority.Background);
         }
 
-        // Avalonia can keep the most recently closed TopLevel reachable until another TopLevel takes
-        // its place in dispatcher/platform bookkeeping. Close one untracked sentinel so that bounded
-        // framework tail reference cannot masquerade as one leaked window per scenario.
-        DetachedChatWindowHost? sentinel = await OpenProductionChatWindowAsync(chatId);
-        await DrainAsync(DispatcherPriority.Render);
-        _ = await CloseProductionChatWindowAsync(sentinel);
-        sentinel = null;
-        await DrainAsync(DispatcherPriority.Background);
+        // Check every window we opened, including the last. Wait for a real frame on
+        // the surviving window rather than opening an unobserved replacement.
+        await WaitCheckRenderAsync();
 
         return references;
+    }
+
+    private static async Task WaitForDetachedContentAsync(DetachedChatWindowHost host)
+    {
+        await DrainAsync(DispatcherPriority.Loaded);
+        var probe = await OnUiAsync(() => new TranscriptViewportProbe(
+            host.Workspace?.ChatView?.FindControl<StrataChatShell>("ChatShell")?.TranscriptScrollViewer
+            ?? throw new InvalidOperationException("The detached transcript has no viewer.")));
+        await probe.WaitForContentAsync(requireEnd: true);
     }
 
     private async Task<IReadOnlyList<TrackedReference>> RunGlassRepaintCycleAsync(int cycle)
@@ -622,15 +652,12 @@ internal sealed partial class MemoryStressHarness
         if (surface.Messages.FirstOrDefault() is { } message)
             references.Add(new TrackedReference("message-view-model", new WeakReference(message)));
 
-        if (surface.MountedTranscriptTurns.LastOrDefault(
-                static turn => turn.RealizedItemsHost is not null) is { } turn)
-        {
+        var host = FindViewport(surface)?.Realized.LastOrDefault(static control => control.ShowsContent);
+        if (host?.Turn is { } turn)
             references.Add(new TrackedReference("transcript-turn", new WeakReference(turn)));
-            if (turn.RealizedItemsHost is { } host)
-                references.Add(new TrackedReference("transcript-host", new WeakReference(host)));
-        }
 
-        return new SurfaceReferenceBatch(new WeakReference<ChatViewModel>(surface), references);
+        return new SurfaceReferenceBatch(new WeakReference<ChatViewModel>(surface), references,
+            host is null ? null : new WeakReference(host));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -644,8 +671,13 @@ internal sealed partial class MemoryStressHarness
 
         foreach (var candidate in candidates)
         {
-            if (!candidate.Owner.TryGetTarget(out var surface) || !liveSurfaces.Contains(surface))
+            var evicted = !candidate.Owner.TryGetTarget(out var surface) || !liveSurfaces.Contains(surface);
+            if (evicted)
                 references.AddRange(candidate.References);
+            // The cache owns data, not the controls that showed it.
+            if (candidate.Host is { } host && (evicted || host.Target is not TranscriptTurnControl control
+                || !control.IsAttachedToVisualTree()))
+                references.Add(new TrackedReference("transcript-host", host));
         }
 
         return references;
@@ -656,12 +688,13 @@ internal sealed partial class MemoryStressHarness
     {
         var references = new List<TrackedReference>();
         var realizedHostCount = 0;
-        foreach (var turn in surface.MountedTranscriptTurns.TakeLast(16))
+        var viewport = FindViewport(surface);
+        foreach (var turn in surface.TranscriptTurns.Where(static turn => turn.HistorySegment is null).TakeLast(16))
         {
             references.Add(new TrackedReference("replaced-transcript-turn", new WeakReference(turn)));
             foreach (var item in turn.Items.Take(4))
                 references.Add(new TrackedReference("replaced-transcript-item", new WeakReference(item)));
-            if (turn.RealizedItemsHost is { } host)
+            if (viewport?.Find(turn) is { ShowsContent: true } host)
             {
                 references.Add(new TrackedReference("replaced-transcript-host", new WeakReference(host)));
                 realizedHostCount++;
@@ -680,11 +713,10 @@ internal sealed partial class MemoryStressHarness
         for (var attempt = 0; attempt < 20; attempt++)
         {
             await DrainAsync(DispatcherPriority.Loaded);
-            await OnUiAsync(() => TranscriptRealizationScheduler.Instance.FlushAll());
             await DrainAsync(DispatcherPriority.Render);
 
             var hasRealizedHost = await OnUiAsync(() =>
-                surface.MountedTranscriptTurns.Any(static turn => turn.RealizedItemsHost is not null));
+                FindViewport(surface)?.Realized.Any(static control => control.ShowsContent && control.Children.Count > 0) == true);
             if (hasRealizedHost)
                 return;
 
@@ -795,7 +827,12 @@ internal sealed partial class MemoryStressHarness
         if (workspace.ChatView is { } chatView)
             references.Add(new TrackedReference("closed-chat-view", new WeakReference(chatView)));
 
+        var viewport = workspace.ChatView?.FindControl<TranscriptViewport>("Transcript");
+        var start = Stopwatch.GetTimestamp();
         window.Close();
+        Console.WriteLine($"[memory][window] close={Stopwatch.GetElapsedTime(start).TotalMilliseconds:0.00} ms");
+        if (viewport is { Surface: not null } or { Children.Count: > 0 } or { HasPendingWork: true })
+            throw new InvalidOperationException("Closing a chat window did not release its transcript surface, views and pending layout.");
         host.Window = null;
         host.ViewModel = null;
         host.Workspace = null;
@@ -804,6 +841,13 @@ internal sealed partial class MemoryStressHarness
 
     private Task OpenChatAsync(Guid chatId)
         => OnUiAsync(async () => await _mainVm.OpenChatByIdAsync(chatId));
+
+    private static TranscriptViewport? FindViewport(ChatViewModel surface)
+        => Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
+            ? desktop.Windows.Where(static window => window.IsVisible)
+                .SelectMany(static window => window.GetVisualDescendants()).OfType<TranscriptViewport>()
+                .FirstOrDefault(view => ReferenceEquals(view.DataContext, surface))
+            : null;
 
     private static ScrollViewer? FindTranscriptScrollViewer()
     {
@@ -834,12 +878,12 @@ internal sealed partial class MemoryStressHarness
 
     private static async Task SettleStoppedTranscriptViewportAsync()
     {
-        await Task.Delay(TranscriptItemsControl.ScrollIdleRealizationDelay + TimeSpan.FromMilliseconds(30));
-        for (var attempt = 0; attempt < 20; attempt++)
+        await DrainAsync(DispatcherPriority.Loaded);
+        var deadline = Environment.TickCount64 + 5000;
+        while (await OnUiAsync(() => FindTranscriptScrollViewer()?.Content is TranscriptViewport { HasPendingWork: true }))
         {
-            await DrainAsync(DispatcherPriority.Background);
-            if (!TranscriptRealizationScheduler.Instance.HasPendingWork)
-                break;
+            if (Environment.TickCount64 >= deadline) throw new TimeoutException("Transcript did not settle.");
+            await Task.Delay(8);
         }
 
         await DrainAsync(DispatcherPriority.Render);

@@ -200,18 +200,19 @@ public sealed class MemoryStressReport
             $" Gate: retained objects above scenario allowance, or managed growth > {MiB(MaxManagedGrowthBytes):n1} MiB " +
             $"with slope > {MiB(MaxManagedSlopeBytesPerCycle):n1} MiB/cycle,");
         sb.AppendLine(
-            $"       or private (native/GPU) growth > {MiB(MaxPrivateGrowthBytes):n1} MiB " +
+            $"       or private commitment growth > {MiB(MaxPrivateGrowthBytes):n1} MiB " +
             $"with slope > {MiB(MaxPrivateSlopeBytesPerCycle):n1} MiB/cycle");
         sb.AppendLine(rule);
         sb.AppendLine();
-        sb.AppendLine($"   {"RESULT",-7} {"retained",10} {"managed",11} {"slope/cycle",13} {"private",11}  scenario");
+        sb.AppendLine($"   {"RESULT",-7} {"live/tracked",12} {"limit",5} {"managed",11} {"slope/cycle",13} {"private",11}  scenario");
         sb.AppendLine($"   {new string('-', 74)}");
 
         foreach (var scenario in Scenarios)
         {
             sb.AppendLine(
                 $"   {(scenario.Failed ? "FAIL" : "PASS"),-7} " +
-                $"{scenario.FinalRetainedCount,5}/{scenario.AllowedRetainedCount,-4} " +
+                $"{scenario.FinalRetainedCount,5}/{scenario.Cycles.LastOrDefault()?.TrackedCount ?? 0,-6} " +
+                $"{scenario.AllowedRetainedCount,5} " +
                 $"{SignedMiB(scenario.ManagedGrowthBytes),11} " +
                 $"{SignedMiB(scenario.ManagedSlopeBytesPerCycle),13} " +
                 $"{SignedMiB(scenario.PrivateGrowthBytes),11}  {scenario.DisplayName}");
@@ -230,10 +231,13 @@ public sealed class MemoryStressReport
 
             if (scenario.PrivateGrowthFailed)
             {
+                var cycles = scenario.Cycles;
                 sb.AppendLine(
-                    $"           native leak: private grew {SignedMiB(scenario.PrivateGrowthBytes)} " +
-                    $"({SignedMiB(scenario.PrivateSlopeBytesPerCycle)}/cycle) while the managed heap stayed flat " +
-                    "- suspect GPU/native surfaces (for example a BitmapCache or other offscreen render target).");
+                    $"           private commitment: {SignedMiB(scenario.PrivateGrowthBytes)} " +
+                    $"({SignedMiB(scenario.PrivateSlopeBytesPerCycle)}/cycle); peak {MiB(cycles.Max(c => c.PrivateBytes)):n1} MiB, " +
+                    $"GC commitment {SignedMiB(cycles[^1].CommittedBytes - cycles[0].CommittedBytes)}, " +
+                    $"working set {SignedMiB(cycles[^1].WorkingSetBytes - cycles[0].WorkingSetBytes)}. " +
+                    "Investigate the allocation source; commitment alone does not identify a leak.");
             }
         }
 

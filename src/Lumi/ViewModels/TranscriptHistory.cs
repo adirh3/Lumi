@@ -7,7 +7,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.MyLumi;
@@ -34,29 +33,15 @@ public sealed record TranscriptSeed(
 /// <summary>A tool call of an earlier exchange: its id, its parent's, and whether it is a sub-agent run.</summary>
 public sealed record EarlierToolCall(string ToolCallId, string? ParentToolCallId, bool IsRun);
 
-/// <summary>Stands in for a stored exchange that is not built, reserving the space it will take.</summary>
-public sealed partial class HistoryPlaceholderItem : TranscriptItem
-{
-    [ObservableProperty] private double _height;
-
-    public HistoryPlaceholderItem(string stableId, double height)
-        : base(stableId)
-    {
-        _height = height;
-    }
-}
-
 /// <summary>One stored exchange of the open chat: a user message and everything up to the next one.</summary>
 internal sealed class TranscriptHistorySegment
 {
     public required long StartSeq { get; init; }
     public required long EndSeq { get; init; }
 
-    /// <summary>User messages before this exchange: the builder's exchange counter at its start.</summary>
-    public required int ExchangeIndex { get; init; }
+    public TranscriptHeight Estimate { get; init; }
+    public TranscriptRange Range => new(StartSeq, EndSeq);
 
-    public required TranscriptTurn Placeholder { get; init; }
-    public required HistoryPlaceholderItem PlaceholderItem { get; init; }
     public bool IsFirst { get; init; }
 
     /// <summary>
@@ -67,7 +52,7 @@ internal sealed class TranscriptHistorySegment
 
     /// <summary>
     /// How the exchange's first message begins (at most <see cref="ChatStore.OutlineTextStartLength"/>
-    /// characters) and when it was sent: what the transcript rail previews while only the placeholder shows.
+    /// characters) and when it was sent: what the transcript rail previews before hydration.
     /// </summary>
     public string? FirstMessageStart { get; init; }
 
@@ -76,11 +61,11 @@ internal sealed class TranscriptHistorySegment
 
     /// <summary>
     /// The exchange's receipts, questions and forms in order, from storage: what the transcript rail maps
-    /// for it while only the placeholder shows.
+    /// for it before hydration.
     /// </summary>
     public IReadOnlyList<TranscriptRailMarks.StoredInputMark> RailInputs { get; init; } = [];
 
-    /// <summary>The built turns while hydrated (possibly none), or null while only the placeholder shows.</summary>
+    /// <summary>The built turns while hydrated (possibly none), or null for a cold range.</summary>
     public List<TranscriptTurn>? Turns { get; set; }
 
     /// <summary>The messages its build read while hydrated: all of them but the steps of its runs (see <see cref="HistoryExchangeRows"/>).</summary>
@@ -95,47 +80,58 @@ internal sealed class TranscriptHistorySegment
     /// <summary>Steps this exchange's runs took after it, while hydrated (see <see cref="TranscriptSeed.EarlierToolCalls"/>).</summary>
     public List<ChatMessage>? LaterRunSteps { get; set; }
 
-    /// <summary>The runs of earlier exchanges this exchange's steps continue, once read.</summary>
-    public IReadOnlyList<EarlierToolCall>? EarlierToolCalls { get; set; }
-
+    /// <summary>Context needed to reopen folded work, only while building or hydrated.</summary>
     public TranscriptSeed? Seed { get; set; }
     public bool IsLoading { get; set; }
     public long LastActiveTick { get; set; }
 
-    /// <summary>Set while something waits for this exchange to be built (a jump to one of its messages).</summary>
-    public TaskCompletionSource? Waiter { get; set; }
+    // Several windows may be awaiting the same read. One changing its mind must not
+    // cancel the other, and a cold outline should pay nothing for readers it never has.
+    private sealed class PendingRead
+    {
+        public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public List<Func<bool>> Readers { get; } = [];
+    }
+
+    private PendingRead? _pending;
+    public bool HasWaiter => _pending is not null;
 
     /// <summary>History rows the reader opened; restored when the exchange is built again.</summary>
-    public HashSet<string> ExpandedSummaries { get; } = new(StringComparer.Ordinal);
+    public HashSet<string>? ExpandedSummaries { get; set; }
 
-    /// <summary>The heights the exchange's turns were measured at when it was released, by turn.</summary>
-    public Dictionary<string, double>? TurnHeights { get; set; }
+    public int Viewers { get; set; }
 
     /// <summary>Collapsed rows whose steps are being built because the reader opened them.</summary>
-    public HashSet<string> PendingRestores { get; } = new(StringComparer.Ordinal);
+    public HashSet<string>? PendingRestores { get; set; }
 
     public bool IsHydrated => Turns is not null;
     public int HydratedMessageCount => (Messages?.Count ?? 0) + (LaterRunSteps?.Count ?? 0);
-    public IReadOnlyList<TranscriptTurn> CurrentTurns => Turns ?? (IReadOnlyList<TranscriptTurn>)[Placeholder];
-    public bool IsVisible => CurrentTurns.Any(static turn => turn.IsViewportActive);
+    public bool IsVisible => Viewers > 0 || Turns?.Any(static turn => turn.IsViewportActive) == true;
 
     /// <summary>On screen (or near it), or awaited by a jump: worth reading and building.</summary>
-    public bool IsWanted => Waiter is not null || IsVisible;
+    public bool IsWanted => IsVisible || _pending?.Readers.Exists(static current => current()) == true;
+
+    public Task WaitForBuild(Func<bool>? current)
+    {
+        var pending = _pending ??= new PendingRead();
+        pending.Readers.Add(current ?? (static () => true));
+        return pending.Ready.Task;
+    }
 
     public void ReleaseWaiter()
     {
-        var waiter = Waiter;
-        Waiter = null;
-        waiter?.TrySetResult();
+        var pending = _pending;
+        _pending = null;
+        pending?.Ready.TrySetResult();
     }
 }
 
 /// <summary>
 /// The stored history of the open chat, shown on demand. The chat's live tail is built by the chat's
-/// own transcript builder; everything before it stays in the database. Each older exchange appears
-/// as a placeholder that reserves its height; when the reader scrolls near it, its messages are read
-/// and built — with a builder seeded by what earlier exchanges showed, so it reads exactly as before —
-/// and swapped in. The steps its runs took are left in storage (see <see cref="HistoryExchangeRows"/>):
+/// own transcript builder; everything before it stays in the database. Each window reserves an indexed
+/// band per older exchange. When any window needs one, its messages are read and built with a builder
+/// seeded by what earlier exchanges showed. Windows receive the range change, not a shared view or height.
+/// The steps its runs took are left in storage (see <see cref="HistoryExchangeRows"/>):
 /// a run's card shows without them, and its page reads them when it opens. Exchanges the reader left
 /// behind are released again under a budget, so memory follows what is on screen rather than the
 /// chat's length. Collapsed "worked for" rows of older exchanges keep only what they show; their
@@ -153,10 +149,6 @@ internal sealed class TranscriptHistory
     /// </summary>
     internal const long ChatStartSeq = long.MinValue + 1;
 
-    /// <summary>True when <paramref name="turn"/> stands in for an older exchange that is not built.</summary>
-    internal static bool IsPlaceholder(TranscriptTurn turn)
-        => turn.HistorySegment is TranscriptHistorySegment segment && ReferenceEquals(turn, segment.Placeholder);
-
     private const int MaxConcurrentReads = 2;
     private const double BuildSliceMs = 8;
     private static readonly TimeSpan BuildSliceInterval = TimeSpan.FromMilliseconds(1);
@@ -165,6 +157,7 @@ internal sealed class TranscriptHistory
     private readonly Func<TranscriptBuilder> _createBuilder;
     private readonly Action<IReadOnlyList<TranscriptTurn>> _turnsHydrated;
     private readonly List<TranscriptHistorySegment> _segments = [];
+    private readonly HashSet<TranscriptHistorySegment> _hydrated = [];
     private readonly HashSet<TranscriptHistorySegment> _wanted = [];
     private readonly List<ExchangeBuild> _builds = [];
     private Chat? _chat;
@@ -189,21 +182,24 @@ internal sealed class TranscriptHistory
         _turnsHydrated = turnsHydrated;
     }
 
-    /// <summary>Raised after exchanges were built or released (diagnostics, view bookkeeping).</summary>
-    public event Action? Changed;
+    /// <summary>All promoted turns have their new owners, before any can be evicted.</summary>
+    public event Action? TailRolled;
+    internal enum Mutation { Hydrate, Evict, Roll, Remove, ReadFailed }
+    public event Action<TranscriptHistorySegment, Mutation>? ExchangeChanged;
 
     public Chat? Chat => _chat;
+    internal int Generation => _generation;
     public bool HasHistory => _segments.Count > 0;
     public IReadOnlyList<TranscriptHistorySegment> Segments => _segments;
-    public int HydratedSegmentCount => _segments.Count(static segment => segment.IsHydrated);
-    public int HydratedMessageCount => _segments.Sum(static segment => segment.HydratedMessageCount);
+    public int HydratedSegmentCount => _hydrated.Count;
+    public int HydratedMessageCount => _hydrated.Sum(static segment => segment.HydratedMessageCount);
 
     /// <summary>True while an exchange the reader reached is still being read or built.</summary>
     public bool HasPendingWork => _wanted.Count > 0 || _activeReads > 0 || _builds.Count > 0;
 
     /// <summary>
     /// Reads the outline of the chat's stored history (positions of its conversation messages,
-    /// from an index) and the few facts later exchanges need, and lays out one placeholder per
+    /// from an index) and the few facts later exchanges need, and lays out one summary per
     /// exchange. Call after the chat's tail is loaded. Returns false when there is no history.
     /// </summary>
     public async Task<bool> LoadAsync(Chat chat, ForkOrigin? forkOrigin, CancellationToken cancellationToken)
@@ -263,18 +259,15 @@ internal sealed class TranscriptHistory
             .ToList();
 
     /// <summary>
-    /// Puts the history (each exchange's built turns, or its placeholder) at the start of a freshly
-    /// built live transcript. Built exchanges are reused as they are, keeping their realized views.
+    /// Only built exchanges enter the live builder's collection. Cold ranges stay in the outline.
     /// </summary>
     public void InsertInto(ObservableCollection<TranscriptTurn> turns)
     {
         _target = turns;
         var index = 0;
-        foreach (var segment in _segments)
-        {
-            foreach (var turn in segment.CurrentTurns)
+        foreach (var segment in _hydrated.OrderBy(static s => s.StartSeq))
+            foreach (var turn in segment.Turns!)
                 turns.Insert(index++, turn);
-        }
     }
 
     /// <summary>Drops every exchange and cancels pending loads (chat switch, clear).</summary>
@@ -289,6 +282,7 @@ internal sealed class TranscriptHistory
         }
 
         _segments.Clear();
+        _hydrated.Clear();
         _wanted.Clear();
         foreach (var build in _builds)
             build.Abandoned?.Invoke();
@@ -320,26 +314,24 @@ internal sealed class TranscriptHistory
                 _dataStore.DetachHistoryMessages(_chat, messages);
             _wanted.Remove(segment);
             _segments.RemoveAt(i);
+            _hydrated.Remove(segment);
+            ExchangeChanged?.Invoke(segment, Mutation.Remove);
             segment.ReleaseWaiter();
         }
 
         _tailStartSeq = Math.Min(_tailStartSeq, cutSeq);
         // What the cut conversation showed no longer seeds what follows.
         _facts = _facts.Before(cutSeq);
-        Changed?.Invoke();
     }
 
-    /// <summary>Releases every built exchange (a surface that is no longer shown keeps placeholders only).</summary>
+    /// <summary>Release built exchanges and finish any queued navigation before dropping demand.</summary>
     public void ReleaseAll()
     {
-        foreach (var segment in _segments)
-        {
-            if (segment.IsHydrated)
-                Dehydrate(segment);
-        }
+        foreach (var segment in _hydrated.ToArray())
+            Dehydrate(segment);
 
+        foreach (var segment in _wanted) segment.ReleaseWaiter();
         _wanted.Clear();
-        Changed?.Invoke();
     }
 
     /// <summary>
@@ -387,19 +379,12 @@ internal sealed class TranscriptHistory
             var isFirst = _segments.Count == 0;
             var startSeq = isFirst && messages[0].Role != "user" ? ChatStartSeq : messages[0].StorageSeq;
             var endSeq = e + 1 < exchanges.Count ? exchanges[e + 1].Messages[0].StorageSeq : tailStartSeq;
-            var height = turns.Sum(static turn => turn.MeasuredHeight > 0 ? turn.MeasuredHeight : TranscriptLayoutMetrics.MinimumEstimatedTurnHeight)
-                         + Math.Max(0, turns.Count - 1) * TranscriptLayoutMetrics.TurnSpacing;
-            var key = $"history:{(startSeq == ChatStartSeq ? "start" : startSeq.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
-            var item = new HistoryPlaceholderItem(key, height);
-            var placeholder = new TranscriptTurn("turn:" + key) { MeasuredHeight = height };
-            placeholder.Items.Add(item);
+            var height = turns.Aggregate(default(TranscriptHeight), static (sum, turn) => sum + TranscriptEstimates.Turn(turn).Height);
             var segment = new TranscriptHistorySegment
             {
                 StartSeq = startSeq,
                 EndSeq = endSeq,
-                ExchangeIndex = _facts.ExchangeIndexAt(startSeq),
-                Placeholder = placeholder,
-                PlaceholderItem = item,
+                Estimate = height + new TranscriptHeight(Math.Max(0, turns.Count - 1) * TranscriptLayoutMetrics.TurnSpacing),
                 IsFirst = isFirst,
                 StartsWithUserMessage = StartsWithUsersOwnMessage(
                     messages[0].Role, messages[0].Author, messages[0].Content, messages[0].InteractionReceipt is not null),
@@ -414,17 +399,16 @@ internal sealed class TranscriptHistory
                 LaterRunSteps = [],
                 LastActiveTick = ++_tick,
             };
-            Own(placeholder, segment);
             foreach (var turn in turns)
                 Own(turn, segment);
             _segments.Add(segment);
+            _hydrated.Add(segment);
+            ExchangeChanged?.Invoke(segment, Mutation.Roll);
         }
 
         _tailStartSeq = tailStartSeq;
-        // Search adopts the turns' new owners before the budget releases any of them.
-        Changed?.Invoke();
+        TailRolled?.Invoke();
         EnforceBudget(justBuilt: null);
-        Changed?.Invoke();
     }
 
     /// <summary>
@@ -478,16 +462,24 @@ internal sealed class TranscriptHistory
     // the UI thread in short slices between frames, like the realization of turns, so an exchange of
     // thousands of messages never stalls scrolling; and turns are swapped in only from those slices.
 
-    private void OnTurnViewportActivity(TranscriptTurn turn, bool isActive)
+    internal void Enter(TranscriptHistorySegment segment)
     {
-        if (!isActive || turn.HistorySegment is not TranscriptHistorySegment segment || !_segments.Contains(segment))
-            return;
-
+        segment.Viewers++;
         segment.LastActiveTick = ++_tick;
         if (!segment.IsHydrated && !segment.IsLoading)
         {
             _wanted.Add(segment);
             QueuePump();
+        }
+    }
+
+    internal void Leave(TranscriptHistorySegment segment)
+    {
+        if (--segment.Viewers == 0)
+        {
+            if (!segment.HasWaiter) _wanted.Remove(segment);
+            if (segment.IsHydrated && (HydratedSegmentCount > SegmentLimit || HydratedMessageCount > MaxHydratedMessages))
+                QueuePump();
         }
     }
 
@@ -502,61 +494,74 @@ internal sealed class TranscriptHistory
     private void PumpLoads()
     {
         _pumpQueued = false;
+        EnforceBudget(justBuilt: null);
         while (_activeReads < MaxConcurrentReads && _wanted.Count > 0)
         {
-            // The exchange the reader reached most recently first; ones scrolled past are skipped.
-            var next = _wanted.MaxBy(static segment => segment.LastActiveTick)!;
+            // Explicit destinations first, then the newest viewport demand.
+            var next = _wanted.MaxBy(static segment => (segment.HasWaiter, segment.LastActiveTick))!;
             _wanted.Remove(next);
-            if (next.IsHydrated || next.IsLoading || !next.IsVisible || !_segments.Contains(next))
+            if (!Contains(next) || !next.IsWanted || next.IsHydrated)
+            {
+                next.ReleaseWaiter();
                 continue;
-            _ = LoadAsync(next);
+            }
+            if (!next.IsLoading) _ = LoadAsync(next);
         }
     }
 
     /// <summary>
-    /// Builds an exchange now (a jump to one of its messages), whether or not it is on screen. Returns
-    /// once its turns are laid out, so a caller can bring them into view.
+    /// Requests an exchange even when it isn't on screen. Jumps share the viewport's
+    /// read limit and the exchange build. Layout belongs to the requesting window.
     /// </summary>
-    public async Task<IReadOnlyList<TranscriptTurn>?> EnsureHydratedAsync(TranscriptHistorySegment segment)
+    public async Task<IReadOnlyList<TranscriptTurn>?> EnsureHydratedAsync(TranscriptHistorySegment segment, Func<bool>? current = null)
     {
-        if (!_segments.Contains(segment))
+        if (!Contains(segment) || current?.Invoke() == false)
             return null;
         segment.LastActiveTick = ++_tick;
         if (segment.IsHydrated)
             return segment.Turns;
 
-        segment.Waiter ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var waiter = segment.Waiter.Task;
+        var ready = segment.WaitForBuild(current);
         if (!segment.IsLoading)
-            _ = LoadAsync(segment);
-        await waiter.ConfigureAwait(true);
-        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
-        return segment.Turns;
+        {
+            _wanted.Add(segment);
+            QueuePump();
+        }
+        await ready.ConfigureAwait(true);
+        return current?.Invoke() == false || !Contains(segment) ? null : segment.Turns;
     }
 
     /// <summary>The exchange holding a stored position, or null when it is part of the live tail.</summary>
     public TranscriptHistorySegment? FindSegment(long seq)
     {
-        foreach (var segment in _segments)
+        var low = 0;
+        var high = _segments.Count;
+        while (low < high)
         {
-            if (seq >= segment.StartSeq && seq < segment.EndSeq)
-                return segment;
+            var middle = (low + high) / 2;
+            var segment = _segments[middle];
+            if (seq < segment.StartSeq) high = middle;
+            else if (seq >= segment.EndSeq) low = middle + 1;
+            else return segment;
         }
-
         return null;
     }
+
+    internal bool Contains(TranscriptHistorySegment segment) => ReferenceEquals(FindSegment(segment.StartSeq), segment);
+
+    internal bool IsPending(TranscriptHistorySegment segment) => segment.IsLoading || _wanted.Contains(segment);
 
     /// <summary>
     /// Finds a message of the stored history, building its exchange so it can be shown: from a built
     /// exchange first, otherwise by its stored position.
     /// </summary>
-    public async Task<(ChatMessage Message, IReadOnlyList<TranscriptTurn> Turns)?> RevealMessageAsync(Guid messageId)
+    public async Task<(ChatMessage Message, IReadOnlyList<TranscriptTurn> Turns)?> RevealMessageAsync(Guid messageId, Func<bool>? current)
     {
         var chat = _chat;
         if (chat is null || _segments.Count == 0)
             return null;
 
-        foreach (var segment in _segments)
+        foreach (var segment in _hydrated)
         {
             if (segment.Messages?.FirstOrDefault(message => message.Id == messageId) is { } built)
                 return (built, segment.Turns!);
@@ -566,14 +571,14 @@ internal sealed class TranscriptHistory
         if (stored is null || !ReferenceEquals(chat, _chat) || FindSegment(stored.StorageSeq) is not { } owner)
             return null;
 
-        var turns = await EnsureHydratedAsync(owner).ConfigureAwait(true);
+        var turns = await EnsureHydratedAsync(owner, current).ConfigureAwait(true);
         var message = owner.Messages?.FirstOrDefault(candidate => candidate.Id == messageId);
         return turns is null || message is null ? null : (message, turns);
     }
 
     /// <summary>Messages of built exchanges, for lookups that must find the object the transcript shows.</summary>
     public IEnumerable<ChatMessage> HydratedMessages
-        => _segments.Where(static segment => segment.Messages is not null).SelectMany(static segment => segment.Messages!);
+        => _hydrated.OrderBy(static segment => segment.StartSeq).SelectMany(static segment => segment.Messages!);
 
     private async Task LoadAsync(TranscriptHistorySegment segment)
     {
@@ -589,8 +594,6 @@ internal sealed class TranscriptHistory
         {
             read = await _dataStore.ReadHistoryExchangeAsync(chat, segment.StartSeq, segment.EndSeq, HistoryExchangeRows.Pick)
                 .ConfigureAwait(true);
-            // A background run can span exchanges: steps of an earlier run seen here belong to it.
-            segment.EarlierToolCalls ??= ToEarlierToolCalls(read.Outline.EarlierToolCalls);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -607,16 +610,21 @@ internal sealed class TranscriptHistory
 
         if (generation != _generation)
             return;
-        if (read is null || !_segments.Contains(segment) || segment.IsHydrated || !segment.IsWanted)
+        if (read is null || !Contains(segment) || segment.IsHydrated || !segment.IsWanted)
         {
             segment.IsLoading = false;
-            if (read is null || !_segments.Contains(segment) || segment.IsHydrated)
-                segment.ReleaseWaiter();
+            segment.ReleaseWaiter();
+            if (read is null && segment.IsVisible && Contains(segment))
+                ExchangeChanged?.Invoke(segment, Mutation.ReadFailed);
             return;
         }
 
         // An exchange that was cut off by a crash shows its work as stopped, as the tail does. Its
         // messages are saved once they are part of the transcript.
+        segment.Seed = _facts.SeedBefore(segment.StartSeq) with
+        {
+            EarlierToolCalls = ToEarlierToolCalls(read.Outline.EarlierToolCalls),
+        };
         var settled = InteractionHistory.SettleInterrupted(read.Messages);
         InteractionHistory.SettleInterrupted(read.LaterRunSteps);
         StartBuild(
@@ -639,7 +647,7 @@ internal sealed class TranscriptHistory
         Action<ExchangeBuild, List<TranscriptTurn>> complete,
         Action? abandoned = null)
     {
-        segment.Seed ??= _facts.SeedBefore(segment.StartSeq) with { EarlierToolCalls = segment.EarlierToolCalls ?? [] };
+        segment.Seed ??= _facts.SeedBefore(segment.StartSeq);
         var builder = _createBuilder();
         // The exchange is laid out for its own chat, whatever the surface shows while it builds.
         builder.IsCompanionChat = _chat?.IsCompanion == true;
@@ -699,9 +707,9 @@ internal sealed class TranscriptHistory
                 build.Abandoned?.Invoke();
                 if (!build.IsRestore)
                 {
+                    build.Segment.Seed = null;
                     build.Segment.IsLoading = false;
-                    if (!_segments.Contains(build.Segment))
-                        build.Segment.ReleaseWaiter();
+                    build.Segment.ReleaseWaiter();
                 }
 
                 continue;
@@ -717,7 +725,7 @@ internal sealed class TranscriptHistory
     private bool IsStillNeeded(ExchangeBuild build)
     {
         var segment = build.Segment;
-        if (build.Generation != _generation || !_segments.Contains(segment))
+        if (build.Generation != _generation || !Contains(segment))
             return false;
         return build.IsRestore ? segment.IsHydrated : !segment.IsHydrated && segment.IsWanted;
     }
@@ -727,9 +735,9 @@ internal sealed class TranscriptHistory
         var segment = build.Segment;
         segment.IsLoading = false;
         var target = _target;
-        var index = target?.IndexOf(segment.Placeholder) ?? -1;
-        if (_chat is not { } chat || target is null || index < 0)
+        if (_chat is not { } chat || target is null || !Contains(segment))
         {
+            segment.Seed = null;
             segment.ReleaseWaiter();
             return;
         }
@@ -741,27 +749,27 @@ internal sealed class TranscriptHistory
             _ = _dataStore.SaveChatAsync(chat);
         Compact(segment, turns);
 
+        // The prefix is ordered by storage position and bounded by the hydration budget.
+        var index = 0;
+        while (index < target.Count && target[index].HistorySegment is TranscriptHistorySegment before
+            && before.StartSeq < segment.StartSeq)
+            index++;
         foreach (var turn in turns)
         {
             Own(turn, segment);
-            // Turns shown before keep their measured height, so the exchange takes the space it took.
-            if (segment.TurnHeights is { } heights && heights.TryGetValue(turn.StableId, out var height))
-                turn.MeasuredHeight = height;
+            target.Insert(index++, turn);
         }
 
-        target.RemoveAt(index);
-        for (var i = 0; i < turns.Count; i++)
-            target.Insert(index + i, turns[i]);
-
+        _hydrated.Add(segment);
         segment.Turns = turns;
         segment.Messages = build.Messages;
         segment.OmittedBefore = build.OmittedBefore;
         segment.LaterRunSteps = build.LaterSteps;
         _turnsHydrated(turns);
+        ExchangeChanged?.Invoke(segment, Mutation.Hydrate);
         EnforceBudget(segment);
         segment.ReleaseWaiter();
         TranscriptHistoryDiagnostics.RecordHydration(build.Messages.Count, build.BuildMs, stopwatch.Elapsed.TotalMilliseconds);
-        Changed?.Invoke();
     }
 
     // Collapsed history rows keep only what they show; their steps are built again when opened.
@@ -774,7 +782,7 @@ internal sealed class TranscriptHistory
                 if (item is not TurnSummaryItem { InnerItems.Count: > 0 } summary)
                     continue;
 
-                if (segment.ExpandedSummaries.Contains(summary.StableId))
+                if (segment.ExpandedSummaries?.Contains(summary.StableId) == true)
                 {
                     summary.IsExpanded = true;
                     continue;
@@ -790,13 +798,14 @@ internal sealed class TranscriptHistory
     // the row's steps over; the row shows them a few frames later.
     private void RestoreSummary(TranscriptHistorySegment segment, TurnSummaryItem summary)
     {
-        if (segment.Messages is not { } messages || !segment.PendingRestores.Add(summary.StableId))
-            return;
+        if (segment.Messages is not { } messages) return;
+        var restoring = segment.PendingRestores ??= new(StringComparer.Ordinal);
+        if (!restoring.Add(summary.StableId)) return;
 
-        segment.ExpandedSummaries.Add(summary.StableId);
+        (segment.ExpandedSummaries ??= new(StringComparer.Ordinal)).Add(summary.StableId);
         StartBuild(segment, messages, segment.LaterRunSteps ?? [], segment.OmittedBefore, settled: false, isRestore: true, (_, turns) =>
         {
-            segment.PendingRestores.Remove(summary.StableId);
+            restoring.Remove(summary.StableId);
             if (segment.Turns is not { } shown || !shown.Any(turn => turn.Items.Contains(summary)))
                 return;
 
@@ -806,7 +815,7 @@ internal sealed class TranscriptHistory
                 .FirstOrDefault(candidate => candidate.StableId == summary.StableId);
             summary.RestoreDeferredItems(rebuilt?.InnerItems.ToList() ?? []);
             rebuilt?.InnerItems.Clear();
-        }, abandoned: () => segment.PendingRestores.Remove(summary.StableId));
+        }, abandoned: () => restoring.Remove(summary.StableId));
     }
 
     /// <summary>
@@ -850,7 +859,7 @@ internal sealed class TranscriptHistory
 
     /// <summary>The built exchange holding a message, or null.</summary>
     public TranscriptHistorySegment? FindHydratedSegment(Guid messageId)
-        => _segments.FirstOrDefault(segment => segment.Messages?.Any(message => message.Id == messageId) == true);
+        => _hydrated.FirstOrDefault(segment => segment.Messages?.Any(message => message.Id == messageId) == true);
 
     /// <summary>An exchange's messages being built into turns, a slice at a time.</summary>
     private sealed class ExchangeBuild(
@@ -930,52 +939,24 @@ internal sealed class TranscriptHistory
     }
     private void Dehydrate(TranscriptHistorySegment segment)
     {
-        if (segment.Turns is not { } turns || _target is not { } target)
+        if (segment.Turns is not { } turns || _target is null)
             return;
 
-        var height = 0d;
-        var measured = 0;
-        var turnHeights = new Dictionary<string, double>(turns.Count, StringComparer.Ordinal);
         foreach (var turn in turns)
         {
-            if (turn.MeasuredHeight > 0)
-            {
-                height += turn.MeasuredHeight;
-                measured++;
-                turnHeights[turn.StableId] = turn.MeasuredHeight;
-            }
-
             foreach (var item in turn.Items)
             {
                 if (item is TurnSummaryItem { IsExpanded: true } summary)
-                    segment.ExpandedSummaries.Add(summary.StableId);
+                    (segment.ExpandedSummaries ??= new(StringComparer.Ordinal)).Add(summary.StableId);
                 else if (item is TurnSummaryItem collapsed)
-                    segment.ExpandedSummaries.Remove(collapsed.StableId);
+                    segment.ExpandedSummaries?.Remove(collapsed.StableId);
             }
         }
 
-        if (measured == turns.Count && turns.Count > 0)
-        {
-            height += (turns.Count - 1) * TranscriptLayoutMetrics.TurnSpacing;
-            segment.PlaceholderItem.Height = height;
-            segment.Placeholder.MeasuredHeight = height;
-        }
-
-        segment.TurnHeights = turnHeights.Count > 0 ? turnHeights : null;
-
-        var index = turns.Count > 0 ? target.IndexOf(turns[0]) : -1;
-        if (index >= 0)
-        {
-            foreach (var turn in turns)
-                target.Remove(turn);
-            target.Insert(index, segment.Placeholder);
-        }
-
-        foreach (var turn in turns)
-        {
-            turn.ViewportActivityChanged = null;
-            turn.HistorySegment = null;
-        }
+        _hydrated.Remove(segment);
+        RemoveFromTarget(segment);
+        ExchangeChanged?.Invoke(segment, Mutation.Evict);
+        foreach (var turn in turns) turn.HistorySegment = null;
 
         if (_chat is not null && segment.Messages is { } messages)
             _dataStore.DetachHistoryMessages(_chat, messages);
@@ -983,41 +964,34 @@ internal sealed class TranscriptHistory
         segment.Messages = null;
         segment.OmittedBefore = null;
         segment.LaterRunSteps = null;
-        segment.PendingRestores.Clear();
+        segment.Seed = null;
+        segment.PendingRestores = null;
         TranscriptHistoryDiagnostics.RecordDehydration();
     }
 
+    private int SegmentLimit => _chat?.IsCompanion == true ? MaxHydratedCompanionSegments : MaxHydratedSegments;
+
     private void EnforceBudget(TranscriptHistorySegment? justBuilt)
     {
-        // My Lumi's exchanges are a message or two each: its messages are the budget, not its exchanges.
-        var maxSegments = _chat?.IsCompanion == true ? MaxHydratedCompanionSegments : MaxHydratedSegments;
-        while (HydratedMessageCount > MaxHydratedMessages || HydratedSegmentCount > maxSegments)
+        while (HydratedMessageCount > MaxHydratedMessages || HydratedSegmentCount > SegmentLimit)
         {
-            var victim = _segments
-                .Where(segment => segment.IsHydrated
-                                  && segment.Turns!.Count > 0
-                                  && !ReferenceEquals(segment, justBuilt)
-                                  && !segment.IsVisible)
+            var victim = _hydrated.Where(segment => !ReferenceEquals(segment, justBuilt) && !segment.IsWanted)
                 .MinBy(static segment => segment.LastActiveTick);
-            if (victim is null)
-                break;
+            if (victim is null) break;
             Dehydrate(victim);
         }
     }
 
     private void RemoveFromTarget(TranscriptHistorySegment segment)
     {
-        if (_target is not { } target)
+        if (_target is not { } target || segment.Turns is not { Count: > 0 } turns)
             return;
-        foreach (var turn in segment.CurrentTurns)
-            target.Remove(turn);
+        var index = target.IndexOf(turns[0]);
+        if (index >= 0)
+            for (var i = 0; i < turns.Count; i++) target.RemoveAt(index);
     }
 
-    private void Own(TranscriptTurn turn, TranscriptHistorySegment segment)
-    {
-        turn.HistorySegment = segment;
-        turn.ViewportActivityChanged = OnTurnViewportActivity;
-    }
+    private static void Own(TranscriptTurn turn, TranscriptHistorySegment segment) => turn.HistorySegment = segment;
 
     // ── Layout ──────────────────────────────────────────────────────────────
 
@@ -1030,67 +1004,31 @@ internal sealed class TranscriptHistory
             .OrderBy(static input => input.Seq)
             .ToList();
         var nextInput = 0;
-        // A quiet job run is not an exchange of its own: it folds into the one before it, whose build
-        // skips it, unless it is its job's status row (JobRunVisibility).
         _historyJobRuns = JobRunVisibility.Entries(outline).ToList();
         var rows = _chat is { IsCompanion: false } chat ? JobRunRowsWith(chat.Messages) : [];
         _historyJobRunRows = rows.Keys.Where(_historyJobRuns.Select(static entry => entry.Id).ToHashSet().Contains).ToHashSet();
-        var inQuietRun = JobRunVisibility.QuietMask(outline, static entry => entry.Role, static entry => entry.JobRun);
-        var starts = new List<int>();
-        for (var i = 0; i < outline.Count; i++)
+        foreach (var (first, summary) in TranscriptEstimates.History(outline, tailStartSeq, _chat?.IsCompanion == true, _historyJobRunRows))
         {
-            if (outline[i].Role == "user"
-                && (!inQuietRun[i] || starts.Count == 0 || _historyJobRunRows.Contains(outline[i].Id)))
-            {
-                starts.Add(i);
-            }
-        }
-
-        // Conversation before the first user message (rare) is an exchange of its own.
-        if (outline.Count > 0 && (starts.Count == 0 || starts[0] > 0))
-            starts.Insert(0, 0);
-
-        for (var s = 0; s < starts.Count; s++)
-        {
-            var first = starts[s];
-            var last = s + 1 < starts.Count ? starts[s + 1] : outline.Count;
-            var startSeq = s == 0 && outline[first].Role != "user" ? ChatStartSeq : outline[first].Seq;
-            var endSeq = s + 1 < starts.Count ? outline[starts[s + 1]].Seq : tailStartSeq;
-            var entries = Enumerable.Range(first, last - first)
-                .Where(index => !inQuietRun[index])
-                .Select(index => outline[index])
-                .ToList();
-            var height = inQuietRun[first]
-                ? QuietJobRunHeight
-                : _chat?.IsCompanion == true
-                ? CompanionLayoutEstimate.Exchange(entries, s > 0 ? outline[starts[s - 1]].Timestamp : null)
-                : EstimateHeight(entries, startSeq == ChatStartSeq ? 1 : startSeq, endSeq);
-            var key = $"history:{(startSeq == ChatStartSeq ? "start" : startSeq.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
-            var item = new HistoryPlaceholderItem(key, height);
-            var placeholder = new TranscriptTurn("turn:" + key) { MeasuredHeight = height };
-            placeholder.Items.Add(item);
-            var railInputs = new List<TranscriptRailMarks.StoredInputMark>();
+            var (startSeq, endSeq) = summary.Range;
+            List<TranscriptRailMarks.StoredInputMark>? railInputs = null;
             if (TranscriptRailMarks.Describe(outline[first]) is { } receipt)
-                railInputs.Add(receipt);
+                railInputs = [receipt];
             while (nextInput < inputs.Count && inputs[nextInput].Seq < startSeq)
                 nextInput++;
             while (nextInput < inputs.Count && inputs[nextInput].Seq < endSeq)
-                railInputs.Add(inputs[nextInput++]);
+                (railInputs ??= []).Add(inputs[nextInput++]);
             var segment = new TranscriptHistorySegment
             {
                 StartSeq = startSeq,
                 EndSeq = endSeq,
-                ExchangeIndex = _facts.ExchangeIndexAt(startSeq),
-                Placeholder = placeholder,
-                PlaceholderItem = item,
-                IsFirst = s == 0,
+                Estimate = summary.Height,
+                IsFirst = first == 0,
                 StartsWithUserMessage = StartsWithUsersOwnMessage(
                     outline[first].Role, outline[first].Author, outline[first].TextStart, outline[first].IsReceipt),
                 FirstMessageStart = outline[first].TextStart,
                 FirstMessageAt = outline[first].Timestamp,
-                RailInputs = railInputs,
+                RailInputs = railInputs is null ? [] : railInputs,
             };
-            Own(placeholder, segment);
             _segments.Add(segment);
         }
     }
@@ -1100,9 +1038,6 @@ internal sealed class TranscriptHistory
     private bool StartsWithUsersOwnMessage(string role, string? author, string? text, bool isReceipt)
         => TranscriptBuilder.ShowsAsUserMessage(role, author, text, isReceipt)
            && (_chat?.IsCompanion != true || CompanionText.IsUsersOwnMessage(author, text));
-
-    /// <summary>The height of a job's status line, or of a quiet run that shows nothing.</summary>
-    private const double QuietJobRunHeight = 72d;
 
     // The stored history's user messages as the job-run rule reads them, and which of them its layout
     // drew as status rows.
@@ -1134,36 +1069,6 @@ internal sealed class TranscriptHistory
 
         return count != _historyJobRunRows.Count;
     }
-
-    /// <summary>
-    /// A first guess at an exchange's height from its outline: the user's message, a "worked for" row
-    /// when there was work between the conversation messages, and the final answer. Replaced by the
-    /// measured height once the exchange has been shown.
-    /// </summary>
-    internal static double EstimateHeight(IReadOnlyList<ChatOutlineEntry> entries, long startSeq, long endSeq)
-    {
-        const double lineHeight = 22d;
-        var height = 0d;
-        var turns = 0;
-        var user = entries.FirstOrDefault(static entry => entry.Role == "user");
-        if (user.Role is not null)
-        {
-            height += 56 + Math.Min(12, Math.Ceiling(user.TextLength / 80d)) * lineHeight;
-            turns++;
-        }
-
-        var assistants = entries.Where(static entry => entry.Role is "assistant" or "error").ToList();
-        var hasWork = endSeq - startSeq > entries.Count || assistants.Count > 1;
-        if (hasWork || assistants.Count > 0)
-            turns++;
-        if (hasWork)
-            height += 48;
-        if (assistants.Count > 0)
-            height += 40 + Math.Min(160, Math.Ceiling(assistants[^1].TextLength / 90d)) * lineHeight;
-
-        height += Math.Max(0, turns - 1) * TranscriptLayoutMetrics.TurnSpacing;
-        return Math.Max(TranscriptLayoutMetrics.MinimumEstimatedTurnHeight, height);
-    }
 }
 
 /// <summary>
@@ -1172,7 +1077,7 @@ internal sealed class TranscriptHistory
 /// </summary>
 internal static class TranscriptHistoryDiagnostics
 {
-    private static readonly bool TraceToConsole =
+    internal static readonly bool TraceToConsole =
         string.Equals(Environment.GetEnvironmentVariable("LUMI_TRANSCRIPT_DEBUG"), "1", StringComparison.Ordinal);
 
     private static readonly object Sync = new();
@@ -1241,13 +1146,15 @@ internal sealed class TranscriptHistoryFacts
     private TranscriptHistoryFacts(
         long[] userSeqs,
         DateTimeOffset[] userTimes,
-        List<(long, string)> skills,
-        List<(long, string)> deliverables)
+        List<(long Seq, string Name)> skills,
+        List<(long Seq, string Path)> deliverables)
     {
         _userSeqs = userSeqs;
         _userTimes = userTimes;
-        _skills = skills;
-        _deliverables = deliverables;
+        // Both sources are oldest first. Only the first occurrence can affect a later
+        // exchange, even when the same active skill is recorded on thousands of messages.
+        _skills = skills.Count < 2 ? skills : skills.DistinctBy(static s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        _deliverables = deliverables.Count < 2 ? deliverables : deliverables.DistinctBy(static d => d.Path, PathComparer).ToList();
     }
 
     public static TranscriptHistoryFacts Create(IReadOnlyList<ChatOutlineEntry> outline, IReadOnlyList<ChatMessage> factRows)
@@ -1320,7 +1227,7 @@ internal sealed class TranscriptHistoryFacts
     }
 
     /// <summary>User messages strictly before <paramref name="seq"/>.</summary>
-    public int ExchangeIndexAt(long seq)
+    private int ExchangeIndexAt(long seq)
     {
         var index = Array.BinarySearch(_userSeqs, seq);
         return index >= 0 ? index : ~index;
@@ -1331,15 +1238,15 @@ internal sealed class TranscriptHistoryFacts
         var skills = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (skillSeq, name) in _skills)
         {
-            if (skillSeq < seq)
-                skills.Add(name);
+            if (skillSeq >= seq) break;
+            skills.Add(name);
         }
 
         var files = new Dictionary<string, int>(PathComparer);
         foreach (var (fileSeq, path) in _deliverables)
         {
-            if (fileSeq < seq)
-                files.TryAdd(path, ExchangeIndexAt(fileSeq));
+            if (fileSeq >= seq) break;
+            files.Add(path, ExchangeIndexAt(fileSeq));
         }
 
         var exchange = ExchangeIndexAt(seq);

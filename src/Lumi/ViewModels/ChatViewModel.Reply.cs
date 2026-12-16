@@ -137,13 +137,13 @@ public partial class ChatViewModel
         return reply;
     }
 
-    partial void OnPendingReplyChanged(MessageReply? value) => UpdateReplySourceHighlight();
+    partial void OnPendingReplyChanged(MessageReply? value) => UpdateReplySourceHighlight(TranscriptTurns);
 
     /// <summary>Keeps the replied-to message visibly marked while its reply is being composed.</summary>
-    private void UpdateReplySourceHighlight()
+    private void UpdateReplySourceHighlight(IEnumerable<TranscriptTurn> turns)
     {
         var sourceId = PendingReply?.MessageId;
-        foreach (var assistant in TranscriptTurns
+        foreach (var assistant in turns
                      .SelectMany(static turn => turn.EnumerateItems())
                      .OfType<AssistantMessageItem>())
         {

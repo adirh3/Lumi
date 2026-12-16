@@ -2,23 +2,22 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Threading;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
+using StrataTheme.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
 
-// Regression coverage for the idle-transcript memory leak: a pool of idle-cached chat surfaces used
-// to keep the full rendered transcript (hundreds of live StrataChatMessage / markdown controls) for
-// EVERY cached chat at once. ChatSessionStore now sheds the realized transcript controls of surfaces
-// that fall deeper than MaxRealizedIdleSurfaces in the idle LRU, keeping only their lightweight
-// view-models. These tests run headless because the stand-in realized hosts are real Avalonia panels.
 [Collection("Headless UI")]
 public sealed class IdleSurfaceControlSheddingTests
 {
     [Fact]
-    public async Task DeepIdleCachedSurfaces_ShedRealizedTranscriptControls_WhileActiveAndNewestIdleKeepThem()
+    public async Task EvenTheNewestIdleSurface_ReleasesVisualsAndCanReopenTheSameTurns()
     {
         using var session = HeadlessTestSession.Start();
 
@@ -39,53 +38,53 @@ public sealed class IdleSurfaceControlSheddingTests
                 TestCopilot.Shared,
                 registry,
                 LoadTranscript,
-                // Large idle cache so nothing is evicted/disposed: this isolates control shedding
-                // (keeping the surface + its view-models alive) from surface eviction.
                 maxIdleCachedSurfaces: 8);
 
-            // Acquire, realize, and release A. As the only (newest) idle surface it is spared, so its
-            // built transcript stays hot for an instant switch-back.
-            var surfaceA = await sessionStore.AcquireChatAsync(chatA);
-            SeedRealizedHosts(surfaceA);
-            sessionStore.Release(surfaceA);
-            Assert.True(HasAnyRealizedHost(surfaceA));
+            var viewport = new TranscriptViewport();
+            var window = new Window { Width = 600, Height = 480, Content = new StrataChatShell { Transcript = viewport } };
+            window.DataTemplates.Add(new FuncDataTemplate<TranscriptItem>((_, _) => new Border { Height = 70 }));
+            window.Show();
+            try
+            {
+                var surface = await ShowAsync(chatA);
+                var first = viewport.Realized.First();
+                var turn = first.Turn!;
+                foreach (var next in new[] { chatB, chatC, chatA })
+                {
+                    var old = viewport.Realized.ToArray();
+                    var previous = (ChatViewModel)viewport.DataContext!;
+                    sessionStore.Release(previous);
+                    await ShowAsync(next);
+                    Assert.All(old, row => Assert.Empty(row.Children));
+                    Assert.All(previous.TranscriptTurns, t => Assert.False(t.IsViewportActive));
+                }
+                Assert.Same(surface, viewport.DataContext);
+                Assert.Same(turn, viewport.Realized.First().Turn);
+                Assert.NotSame(first, viewport.Find(turn));
+                Assert.True(turn.IsViewportActive);
+            }
+            finally { window.Close(); }
 
-            // Acquire, realize, and release B. A is now a deeper idle surface -> its controls are shed;
-            // B is the newest idle surface -> spared.
-            var surfaceB = await sessionStore.AcquireChatAsync(chatB);
-            SeedRealizedHosts(surfaceB);
-            sessionStore.Release(surfaceB);
-
-            Assert.NotSame(surfaceA, surfaceB);
-            Assert.False(HasAnyRealizedHost(surfaceA));
-            Assert.True(HasAnyRealizedHost(surfaceB));
-
-            // Acquire and realize C but keep it ACTIVE (hosted). The active surface is never idle, so
-            // it always retains its realized controls.
-            var surfaceC = await sessionStore.AcquireChatAsync(chatC);
-            SeedRealizedHosts(surfaceC);
-            Assert.True(HasAnyRealizedHost(surfaceC));
-
-            // Releasing C makes it the newest idle surface (spared) and pushes B deeper -> B is shed.
-            sessionStore.Release(surfaceC);
-            Assert.False(HasAnyRealizedHost(surfaceA));
-            Assert.False(HasAnyRealizedHost(surfaceB));
-            Assert.True(HasAnyRealizedHost(surfaceC));
-
-            // Switching back to A re-acquires it: the surface (and its view-models) survived, so it is
-            // ready to re-realize its transcript from the same turns instead of being rebuilt from
-            // scratch or showing a blank transcript.
-            var reacquiredA = await sessionStore.AcquireChatAsync(chatA);
-            Assert.Same(surfaceA, reacquiredA);
-            Assert.NotEmpty(reacquiredA.MountedTranscriptTurns);
+            async Task<ChatViewModel> ShowAsync(Chat chat)
+            {
+                var current = await sessionStore.AcquireChatAsync(chat);
+                viewport.DataContext = current;
+                for (var attempt = 0; attempt < 30; attempt++)
+                {
+                    await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                    if (!viewport.HasPendingWork) break;
+                }
+                Assert.False(viewport.HasPendingWork);
+                Assert.NotEmpty(viewport.Children);
+                Assert.All(viewport.Realized, row => Assert.NotEmpty(row.Children));
+                return current;
+            }
         }, CancellationToken.None);
     }
 
     private static Task LoadTranscript(ChatViewModel surface, Chat chat)
     {
-        // Minimal, reliable stand-in for ChatViewModel.LoadChatAsync's message pump: populate the
-        // display message list from the chat and build the transcript, so the surface has mounted
-        // turns to realize — without depending on the DataStore/session async load pipeline.
         surface.CurrentChat = chat;
         surface.Messages.Clear();
         foreach (var message in chat.Messages)
@@ -101,17 +100,4 @@ public sealed class IdleSurfaceControlSheddingTests
         chat.Messages.Add(new ChatMessage { Role = "assistant", Content = $"answer in {title}" });
         return chat;
     }
-
-    private static void SeedRealizedHosts(ChatViewModel surface)
-    {
-        // Stand in for "this surface's mounted turns have realized (built) their controls" — the heavy
-        // state the fix must shed for deep-idle surfaces.
-        var turns = surface.MountedTranscriptTurns;
-        Assert.NotEmpty(turns);
-        foreach (var turn in turns)
-            turn.RealizedItemsHost = new StackPanel();
-    }
-
-    private static bool HasAnyRealizedHost(ChatViewModel surface)
-        => surface.MountedTranscriptTurns.Any(turn => turn.RealizedItemsHost is not null);
 }

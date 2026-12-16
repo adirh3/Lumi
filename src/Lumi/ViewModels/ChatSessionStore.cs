@@ -19,12 +19,8 @@ public sealed class ChatSessionStore : IDisposable
     // Every cached surface is a recently used parallel-work chat, so keep its Copilot session warm.
     // The surface LRU is the hard process bound: the ninth idle chat evicts and destroys the oldest.
 
-    // How many idle-cached surfaces keep their realized transcript controls. Beyond this many, cached
-    // surfaces are kept as lightweight view-models only — their built Avalonia control subtrees are
-    // shed — so a deep pool of idle chats doesn't retain hundreds of live controls each. Keeping the
-    // most-recently-used idle surface fully realized makes toggling between the current and previous
-    // chat instant; the active (hosted) surface is never idle-cached, so it is never shed.
-    private const int MaxRealizedIdleSurfaces = 1;
+    // Keep the most recent chat's hydrated data for quick switch-back. No idle surface owns views.
+    private const int MaxHydratedIdleSurfaces = 1;
 
     private readonly DataStore _dataStore;
     private readonly CopilotService _copilotService;
@@ -700,7 +696,7 @@ public sealed class ChatSessionStore : IDisposable
             AddToIdleCache(surface);
             TrimIdleCache();
             TrimWarmIdleSessions();
-            ShedDeepIdleRealizedControls();
+            ReleaseDeepIdleHistory();
             return;
         }
 
@@ -760,23 +756,11 @@ public sealed class ChatSessionStore : IDisposable
             surface.ReleaseIdleCachedChatRuntime();
     }
 
-    // Release the realized transcript controls of idle-cached surfaces deeper than the most-recently
-    // used ones. _idleSurfacesLru is ordered oldest-first (AddToIdleCache appends the newest at the
-    // tail), so the newest MaxRealizedIdleSurfaces surfaces stay fully realized for instant
-    // switch-back and everything older is shed down to its view-models. Releasing an already-shed
-    // surface is a cheap no-op, so re-running this on every cache insert is safe.
-    private void ShedDeepIdleRealizedControls()
+    private void ReleaseDeepIdleHistory()
     {
-        var shedCount = _idleSurfacesLru.Count - MaxRealizedIdleSurfaces;
-        if (shedCount <= 0)
-            return;
-
-        var node = _idleSurfacesLru.First;
-        for (var i = 0; i < shedCount && node is not null; i++)
-        {
-            node.Value.ReleaseRealizedTranscriptControls();
-            node = node.Next;
-        }
+        var count = _idleSurfacesLru.Count - MaxHydratedIdleSurfaces;
+        for (var node = _idleSurfacesLru.First; count > 0 && node is not null; node = node.Next, count--)
+            node.Value.ReleaseIdleHistory();
     }
 
     private void ThrowIfDisposed()

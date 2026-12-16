@@ -139,7 +139,7 @@ public class ChatUnreadIndicatorTests
         await session.Dispatch(async () =>
         {
             var visible = new Chat { Title = "Visible" };
-            var background = new Chat { Title = "Background" };
+            var background = new Chat { Title = "Background", HasUnreadMessages = true };
             var store = CreateDataStore(visible, background);
             using var registry = new ChatSurfaceRegistry();
             using var sessionStore = new ChatSessionStore(store, TestCopilot.Shared, registry);
@@ -149,6 +149,7 @@ public class ChatUnreadIndicatorTests
             Assert.Equal(background.Id, backgroundSurface.CurrentChat?.Id);
             Assert.False(backgroundSurface.IsDisplayedSurface);
             Assert.False(backgroundSurface.IsChatOnScreen(background.Id));
+            Assert.True(background.HasUnreadMessages);
         }, CancellationToken.None);
     }
 

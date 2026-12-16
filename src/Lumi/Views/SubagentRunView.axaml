@@ -643,18 +643,18 @@
                            Foreground="{DynamicResource Brush.TextTertiary}" />
 
                 <!-- The chat's own turn control: one definition of how a transcript renders. -->
-                <vm:TranscriptItemsControl
+                <lc:SubagentRunTimeline
                     x:Name="RunTimeline"
                     ItemsSource="{Binding $parent[UserControl].((vm:ChatViewModel)DataContext).SubagentRunTurns}">
-                  <vm:TranscriptItemsControl.ItemTemplate>
+                  <lc:SubagentRunTimeline.ItemTemplate>
                     <DataTemplate DataType="vm:TranscriptTurn">
-                      <vm:TranscriptTurnControl Turn="{Binding}" />
+                      <lc:TranscriptTurnControl Turn="{Binding}" />
                     </DataTemplate>
-                  </vm:TranscriptItemsControl.ItemTemplate>
-                  <vm:TranscriptItemsControl.ItemsPanel>
+                  </lc:SubagentRunTimeline.ItemTemplate>
+                  <lc:SubagentRunTimeline.ItemsPanel>
                     <ItemsPanelTemplate><StackPanel Spacing="12" /></ItemsPanelTemplate>
-                  </vm:TranscriptItemsControl.ItemsPanel>
-                </vm:TranscriptItemsControl>
+                  </lc:SubagentRunTimeline.ItemsPanel>
+                </lc:SubagentRunTimeline>
 
                 <sc:StrataTypingIndicator IsVisible="{Binding IsInProgress}"
                                           Label="{loc:Str Subagent_Working}"

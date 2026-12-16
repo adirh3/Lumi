@@ -15,12 +15,15 @@ public sealed class HistoryHarnessOptions
     public IReadOnlyList<Guid> ChatIds => _chatIds;
     public int TopChats { get; private set; } = 4;
     public int ScrollSteps { get; private set; } = 80;
+    public int Passes { get; private set; } = 1;
 
     /// <summary>
     /// Scrolls with touchpad gestures instead of page steps (<c>--history-touchpad</c>), measuring frames,
     /// input delay and how much of the viewport is still empty (TouchpadScroll).
     /// </summary>
     public bool Touchpad { get; private set; }
+    public bool Continuous { get; private set; }
+    public double? RefreshHz { get; private set; }
     public int Gestures { get; private set; } = 20;
     public int OpenTimeoutSeconds { get; private set; } = 180;
     public bool KeepOpen { get; private set; }
@@ -56,7 +59,7 @@ public sealed class HistoryHarnessOptions
     public static HistoryHarnessOptions Parse(IReadOnlyList<string>? args)
     {
         var options = new HistoryHarnessOptions();
-        if (args is null)
+        if (args is null || !args.Any(IsFlag))
             return options;
 
         for (var i = 0; i < args.Count; i++)
@@ -73,10 +76,11 @@ public sealed class HistoryHarnessOptions
             switch (arg.ToLowerInvariant())
             {
                 case "--history-chats":
-                    foreach (var token in (Next() ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    foreach (var token in (Next() ?? "").Split(',', StringSplitOptions.TrimEntries))
                     {
-                        if (Guid.TryParse(token, out var id))
-                            options._chatIds.Add(id);
+                        if (!Guid.TryParse(token, out var id) || id == Guid.Empty || options._chatIds.Contains(id))
+                            throw new ArgumentException("--history-chats needs distinct, valid chat IDs.");
+                        options._chatIds.Add(id);
                     }
                     break;
                 case "--history-top":
@@ -87,8 +91,23 @@ public sealed class HistoryHarnessOptions
                     if (int.TryParse(Next(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var steps))
                         options.ScrollSteps = Math.Clamp(steps, 1, 2000);
                     break;
+                case "--history-passes":
+                    if (!int.TryParse(Next(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var passes)
+                        || passes is < 1 or > 10)
+                        throw new ArgumentException("--history-passes needs a count from 1 to 10.");
+                    options.Passes = passes;
+                    break;
+                case "--history-continuous":
+                    options.Continuous = true;
+                    goto case "--history-touchpad";
                 case "--history-touchpad":
                     options.Touchpad = true;
+                    break;
+                case "--history-refresh-hz":
+                    if (!double.TryParse(Next(), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var hz)
+                        || !double.IsFinite(hz) || hz is < 30 or > 500)
+                        throw new ArgumentException("--history-refresh-hz needs the display's refresh rate in Hz (30 to 500).");
+                    options.RefreshHz = hz;
                     break;
                 case "--history-gestures":
                     if (int.TryParse(Next(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var gestures))
@@ -123,6 +142,10 @@ public sealed class HistoryHarnessOptions
             }
         }
 
+        if (options.Passes > 1 && (options.Touchpad || options.CheckFidelity || options.MeasureCosts || options.VerifyMigration))
+            throw new ArgumentException("Repeated passes require the history page-scroll workload.");
+        if (options.RefreshHz is not null && (!options.Touchpad || options.CheckFidelity || options.MeasureCosts || options.VerifyMigration))
+            throw new ArgumentException("--history-refresh-hz requires a touchpad or continuous motion workload.");
         return options;
     }
 }

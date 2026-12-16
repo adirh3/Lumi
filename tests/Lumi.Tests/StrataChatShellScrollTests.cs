@@ -79,7 +79,7 @@ public sealed class StrataChatShellScrollTests
 
             Assert.True(shell.HasNewContent);
 
-            shell.ScrollToEnd();
+            shell.NotifyTranscriptContentChanged();
             await PumpAsync();
 
             Assert.InRange(Math.Abs(scrollViewer.Offset.Y - readerOffset), 0, 1.5);

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
@@ -26,13 +25,9 @@ public partial class ChatView
     private const double UserMessageLandingSlack = 12;
 
     private TopLevel? _chatNavigationKeySource;
-    private TranscriptTurn? _userNavTarget;
-    private double _userNavLandingOffset = double.NaN;
+    private TranscriptTarget? _userNavTarget;
+    private long _userNavGeneration;
     private bool _userNavInFlight;
-    private int _userNavVersion;
-
-    /// <summary>Where a jump lands a user message: the shell's reading line (see <see cref="StrataChatShell.ReadingLineGap"/>).</summary>
-    private double UserMessageLandingInset => _chatShell?.ReadingLineInset ?? 64;
 
     /// <summary>Returns -1/+1 for the previous/next user message shortcut, or 0 when the key is not one.</summary>
     internal static int GetUserMessageNavigationDirection(Key key, KeyModifiers modifiers, bool isMac)
@@ -52,56 +47,23 @@ public partial class ChatView
     /// <summary>
     /// Picks the user turn to land on. <paramref name="anchorIndex"/> is the turn at the landing line;
     /// when its top is already above that line the reader is partway through it, so "previous" first
-    /// returns to that turn's own start before stepping further back. Returns -1 when there is none.
+    /// returns to that turn's own start before stepping further back. Returns null when there is none.
     /// </summary>
-    internal static int FindUserMessageTarget(
-        IReadOnlyList<bool> isUserTurn,
-        int anchorIndex,
-        bool anchorStartsAboveLandingLine,
-        int direction)
+    internal static TranscriptDocument.Row? FindUserMessageTarget(TranscriptDocument document,
+        int anchorIndex, bool anchorStartsAboveLandingLine, int direction)
     {
-        if (isUserTurn.Count == 0 || direction == 0)
-            return -1;
-
-        anchorIndex = Math.Clamp(anchorIndex, 0, isUserTurn.Count - 1);
-        if (direction < 0)
-        {
-            for (var i = anchorStartsAboveLandingLine ? anchorIndex : anchorIndex - 1; i >= 0; i--)
-            {
-                if (isUserTurn[i])
-                    return i;
-            }
-
-            return -1;
-        }
-
-        for (var i = anchorIndex + 1; i < isUserTurn.Count; i++)
-        {
-            if (isUserTurn[i])
-                return i;
-        }
-
-        return -1;
+        var first = direction < 0 && anchorStartsAboveLandingLine ? anchorIndex : anchorIndex + direction;
+        return document.FindLandmark(first, direction, TranscriptLandmark.User);
     }
 
-    // An older exchange that is only in storage stands in for the user message it starts with.
     private static bool IsUserTurn(TranscriptTurn turn)
-        => turn.Items.Any(TranscriptRailMarks.IsUserMessage) || ChatViewModel.StandsInForUserMessage(turn);
+        => turn.Items.Any(TranscriptRailMarks.IsUserMessage);
 
     private void ResetUserMessageNavigation()
     {
-        _userNavVersion++;
         _userNavTarget = null;
-        _userNavLandingOffset = double.NaN;
+        _userNavGeneration = -1;
         _userNavInFlight = false;
-    }
-
-    /// <summary>Where a realized turn's message (or the turn itself) is in the transcript's viewport: what a jump lands.</summary>
-    private double? GetLandingY(TranscriptTurn turn)
-    {
-        var control = FindRealizedTurnControl(turn.StableId);
-        var landing = (Control?)control?.GetVisualDescendants().OfType<StrataChatMessage>().FirstOrDefault() ?? control;
-        return _transcriptScrollViewer is { } viewer && landing?.TranslatePoint(default, viewer) is { } point ? point.Y : null;
     }
 
     private void AttachChatNavigation(TopLevel? topLevel)
@@ -118,15 +80,13 @@ public partial class ChatView
 
     private void OnChatNavigationKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled || !IsEffectivelyVisible)
+        if (e.Handled || !IsEffectivelyVisible || _chatNavigationKeySource is MainWindow { CanNavigateChatsWithKeyboard: false }
+            || _subscribedVm is not { IsChatVisible: true, IsLoadingChat: false })
             return;
 
-        if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.PageUp or Key.PageDown
-            && IsWindowWithoutFocusedControl(e.Source)
-            && _chatNavigationKeySource is not MainWindow { CanNavigateChatsWithKeyboard: false }
-            && _subscribedVm is { IsChatVisible: true, IsLoadingChat: false })
+        if (e.KeyModifiers == KeyModifiers.None && IsWindowWithoutFocusedControl(e.Source))
         {
-            PageTranscriptByKeyboard(e);
+            OnChatReadingKeyDown(sender, e);
             if (e.Handled)
                 TryFocusTranscript();
             return;
@@ -171,139 +131,63 @@ public partial class ChatView
 
     private async Task NavigateUserMessageAsync(int direction)
     {
-        if (_subscribedVm is not { } vm || _chatShell is null || _transcriptScrollViewer is null)
+        if (_subscribedVm is null || _chatShell is null || _transcriptScrollViewer is null)
             return;
 
-        var turns = vm.TranscriptTurns;
-        if (!TryResolveUserNavigationAnchor(turns, out var anchorIndex, out var anchorStartsAbove))
+        if (_transcript?.Surface is not { } surface || !TryResolveUserNavigationAnchor(surface, out var anchorIndex, out var anchorStartsAbove))
             return;
 
-        var isUserTurn = turns.Select(IsUserTurn).ToArray();
-        var targetIndex = FindUserMessageTarget(isUserTurn, anchorIndex, anchorStartsAbove, direction);
-        var version = ++_userNavVersion;
-        if (targetIndex < 0)
+        if (FindUserMessageTarget(surface.Document, anchorIndex, anchorStartsAbove, direction) is not { } target)
         {
-            _userNavTarget = null;
-            _userNavInFlight = false;
             if (direction > 0 && !_chatShell.IsFollowingTail)
                 JumpToLatest(focusComposer: false);
+            else if (!_userNavInFlight)
+                ResetUserMessageNavigation();
             return;
         }
 
-        var turn = turns[targetIndex];
-        await LandOnUserTurnAsync(vm, turn, version);
+        if (surface.Address(target) is { } address)
+            await JumpToTargetAsync(address);
     }
 
-    /// <summary>
-    /// Lands a user turn the reader picked on the transcript rail, exactly as Ctrl+↑/↓ lands one, so
-    /// the keys then continue from it.
-    /// </summary>
-    private Task JumpToUserTurnAsync(TranscriptTurn turn)
-    {
-        if (_subscribedVm is not { } vm || _chatShell is null || _transcriptScrollViewer is null)
-            return Task.CompletedTask;
+    private Task JumpToTargetAsync(TranscriptTarget target) => BeginJump() is { } jump
+        ? LandOnTargetAsync(jump, target) : Task.CompletedTask;
 
-        return LandOnUserTurnAsync(vm, turn, ++_userNavVersion);
-    }
-
-    /// <summary>
-    /// Lands a user turn's message just below the header and glows it; an older exchange that is only in
-    /// storage is built first.
-    /// </summary>
-    private async Task LandOnUserTurnAsync(ChatViewModel vm, TranscriptTurn turn, int version)
+    private async Task LandOnTargetAsync(TranscriptJump jump, TranscriptTarget target)
     {
-        _userNavTarget = turn;
+        _userNavTarget = target;
+        _userNavGeneration = jump.Generation;
         _userNavInFlight = true;
         try
         {
-            if (ChatViewModel.StandsInForUserMessage(turn))
+            IReadOnlyList<TranscriptTurn> turns;
+            if (target.Segment is { } segment)
             {
-                // Build the exchange first, then land on its user message.
-                var built = await vm.BuildHistoryExchangeAsync(turn);
-                if (version != _userNavVersion || built?.FirstOrDefault(IsUserTurn) is not { } userTurn)
-                    return;
-
-                turn = userTurn;
-                _userNavTarget = turn;
+                var built = target.ItemId is null
+                    ? await jump.Model.TranscriptHistory.EnsureHydratedAsync(segment, () => jump.Current)
+                    : await jump.Model.BuildExchangeWithFoldedStepsAsync(segment, () => jump.Current);
+                if (built is null || !jump.Current) return;
+                turns = built;
             }
+            else turns = [target.Turn!];
 
-            var control = await EnsureTurnRealizedAsync(turn, settleContent: false);
-            if (version != _userNavVersion || control is null || _chatShell is null || _transcriptScrollViewer is null)
+            if (target.ItemId is { } itemId)
+            {
+                if (FindRailInput(turns, itemId) is not { } found) return;
+                _userNavTarget = new(found.Turn);
+                if (await jump.RealizeAsync(found.Turn, found.Item) is { } view && await jump.LandAsync(view))
+                    FlashMessage(FlashTargetOf(view));
                 return;
-
-            var message = control.GetVisualDescendants().OfType<StrataChatMessage>().FirstOrDefault();
-            // Glow in the same frame as the first scroll, not after the corrections below.
-            if (message is not null)
-                FlashMessage(message);
-
-            await LandOnReadingLineAsync(vm, version, () => GetLandingY(turn));
+            }
+            if (turns.FirstOrDefault(IsUserTurn) is not { } turn) return;
+            _userNavTarget = new(turn);
+            if (await jump.RealizeAsync(turn) is not { } control) return;
+            var message = MessageIn(control) ?? control;
+            if (await jump.LandAsync(message)) FlashMessage(message);
         }
         finally
         {
-            if (version == _userNavVersion)
-                _userNavInFlight = false;
-        }
-    }
-
-    /// <summary>
-    /// Scrolls what <paramref name="getLandingY"/> finds (its top in the transcript's viewport) onto the
-    /// reading line, and records where the jump left the transcript so Ctrl+↑/↓ go on from it. Returns
-    /// false when a newer jump took over, or the target is gone.
-    /// </summary>
-    private async Task<bool> LandOnReadingLineAsync(ChatViewModel vm, int version, Func<double?> getLandingY)
-    {
-        if (_chatShell is null)
-            return false;
-
-        // Realizing the target and its neighbours re-measures them, shifting the target after the
-        // first scroll; re-measure and correct until it settles on the landing line. Older exchanges
-        // around the target are read and built once the viewport realizes them, re-measuring what is
-        // above it again: realize the viewport now, wait for them, then land once more.
-        _chatShell.PreserveViewport();
-        if (!await LandAsync())
-            return false;
-        if (vm.HasTranscriptHistory)
-        {
-            (_transcript as TranscriptItemsControl)?.RealizeCurrentViewportNow();
-            for (var wait = 0; wait < 40 && (vm.TranscriptHistory.HasPendingWork || TranscriptRealizationScheduler.Instance.HasPendingWork); wait++)
-            {
-                await Task.Delay(16);
-                if (version != _userNavVersion)
-                    return false;
-            }
-
-            if (!await LandAsync())
-                return false;
-        }
-
-        if (_chatShell is null)
-            return false;
-        _userNavLandingOffset = _chatShell.VerticalOffset;
-        return true;
-
-        async Task<bool> LandAsync()
-        {
-            for (var attempt = 0; attempt < 4; attempt++)
-            {
-                // Realizing again replaces the turn's controls, so find the target each time.
-                if (_chatShell is null || getLandingY() is not { } y)
-                    return false;
-
-                var before = _chatShell.VerticalOffset;
-                var desired = Math.Max(0, before + y - UserMessageLandingInset);
-                if (Math.Abs(desired - before) < 1)
-                    break;
-
-                _chatShell.ScrollToVerticalOffset(desired);
-                if (Math.Abs(_chatShell.VerticalOffset - before) < 1)
-                    break; // clamped at an edge
-
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Loaded);
-                if (version != _userNavVersion)
-                    return false;
-            }
-
-            return true;
+            if (_userNavGeneration == jump.Generation) _userNavInFlight = false;
         }
     }
 
@@ -312,49 +196,30 @@ public partial class ChatView
     /// is still where that jump left it (or the jump is still realizing), so landings clamped at the
     /// top or bottom of the transcript never trap the reader on the same message.
     /// </summary>
-    private bool TryResolveUserNavigationAnchor(IList<TranscriptTurn> turns, out int anchorIndex, out bool anchorStartsAbove)
+    private bool TryResolveUserNavigationAnchor(TranscriptSurface turns, out int anchorIndex, out bool anchorStartsAbove)
     {
         anchorIndex = -1;
         anchorStartsAbove = false;
-        if (_chatShell is null || _transcriptScrollViewer is null || turns.Count == 0)
+        if (_chatShell is null || _transcript is null || turns.Document.Count == 0)
             return false;
 
-        if (_userNavTarget is { } last
-            && (_userNavInFlight || Math.Abs(_chatShell.VerticalOffset - _userNavLandingOffset) < 1))
+        if (_userNavTarget is { } last && _chatShell.ScrollGeneration == _userNavGeneration
+            && turns.IndexOf(last) is { } lastIndex)
         {
-            var lastIndex = turns.IndexOf(last);
-            if (lastIndex >= 0)
-            {
-                anchorIndex = lastIndex;
-                return true;
-            }
+            anchorIndex = lastIndex;
+            return true;
         }
 
-        // The realized panel's child order is not guaranteed to be index order, so take the
-        // top-most turn still crossing the landing line.
-        TranscriptTurnControl? anchor = null;
-        var anchorTop = double.PositiveInfinity;
-        foreach (var control in EnumerateRealizedTurnControls())
-        {
-            if (control.Turn is null || control.TranslatePoint(default, _transcriptScrollViewer) is not { } point)
-                continue;
-
-            if (point.Y + control.Bounds.Height <= UserMessageLandingInset || point.Y >= anchorTop)
-                continue;
-
-            anchor = control;
-            anchorTop = point.Y;
-        }
-
-        if (anchor?.Turn is null)
-            return false;
-
-        anchorIndex = turns.IndexOf(anchor.Turn);
-        // The reader is partway through the turn when what a jump lands — its message — starts above
-        // the landing line by more than the few pixels layout settles after a jump. A jump puts the
-        // message, not the turn's edge, on the line, and older exchanges built above it move the scroll
-        // offset, so this is where repeated presses resume.
-        anchorStartsAbove = (GetLandingY(anchor.Turn) ?? anchorTop) < UserMessageLandingInset - UserMessageLandingSlack;
-        return anchorIndex >= 0;
+        // Offset already reflects the latest input even if the last frame's controls are
+        // still attached. Read only the bubble's inset within the indexed turn.
+        var line = _transcript.Offset.Y + _chatShell.ReadingLineInset - _transcript.ContentTop;
+        if (turns.Document.AtOffset(line) is not { } row) return false;
+        anchorIndex = row.Index;
+        var top = row.Top;
+        if (row.Slot is { } slot && _transcript.Find(turns[slot]) is { } control
+            && MessageIn(control)?.TranslatePoint(default, control) is { } point)
+            top += point.Y;
+        anchorStartsAbove = top < line - UserMessageLandingSlack;
+        return true;
     }
 }
