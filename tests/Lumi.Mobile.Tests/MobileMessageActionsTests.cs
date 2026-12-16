@@ -180,8 +180,10 @@ public sealed class MobileMessageActionsTests
 
             var copy = Named<Button>(view, "PART_CopyQuoteButton");
             Assert.True(copy.Bounds.Width >= 48 && copy.Bounds.Height >= 48);
-            var label = Assert.Single(copy.GetVisualDescendants().OfType<TextBlock>());
-            Assert.Equal("Copy", label.Text);
+            var chip = Named<Panel>(copy, "PART_Chip");
+            Assert.Equal(26, chip.Bounds.Width, precision: 1);
+            Assert.Equal(26, chip.Bounds.Height, precision: 1);
+            Assert.Equal("Copy", AutomationProperties.GetName(copy));
 
             var clipboard = window.Clipboard!;
             await clipboard.SetTextAsync("Previous clipboard contents");
@@ -196,7 +198,8 @@ public sealed class MobileMessageActionsTests
             window.TouchEnd(window.TouchBegin(end), end);
             Pump(window);
             Assert.Equal("Hi team,\nThanks for reviewing.", await clipboard.TryGetTextAsync());
-            Assert.Equal("Copied!", label.Text);
+            Assert.Contains("copied", copy.Classes);
+            Assert.Equal("Copied!", AutomationProperties.GetName(copy));
         });
 
     [Fact]
