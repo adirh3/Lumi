@@ -74,6 +74,22 @@ public sealed partial class ProjectPickViewModel : ObservableObject
     public required string Name { get; init; }
 }
 
+/// <summary>A custom tag chip shown in Search so the user can filter conversations by tag.</summary>
+public sealed partial class ChatTagFilterItemViewModel : ObservableObject
+{
+    [ObservableProperty] private bool _isSelected;
+
+    public required Guid Id { get; init; }
+
+    public required string Name { get; init; }
+
+    public required string Color { get; init; }
+
+    public IBrush ColorBrush => ChatTagBrushes.FromHex(Color);
+
+    public IBrush SubtleBrush => ChatTagBrushes.FromHex(Color, subtle: true);
+}
+
 /// <summary>
 /// The new-chat greeting split around the user's name, so the name can wear the accent as it does on
 /// the desktop's launchpad. A greeting that does not contain the name stays whole in <see cref="Lead"/>.
@@ -183,6 +199,7 @@ public sealed partial class MobileShellViewModel :
     private enum SnapshotSource
     {
         ManualRefresh,
+        CatalogsRefresh,
         Bootstrap,
         CatalogEvent
     }
@@ -377,6 +394,7 @@ public sealed partial class MobileShellViewModel :
         ChatList.ChatRemoved += OnChatRemoved;
         ChatList.Rebuilt += RefreshOpenChatFamily;
         SearchChatList.ChatActivated += OnSearchResultActivated;
+        SearchChatList.PropertyChanged += OnSearchChatListPropertyChanged;
         Client.StreamFrameReceived += OnFrameReceived;
         Client.StateChanged += OnClientStateChanged;
 
@@ -611,6 +629,11 @@ public sealed partial class MobileShellViewModel :
     public ObservableCollection<ProjectPickViewModel> Projects { get; } = [];
 
     public bool HasProjects => Projects.Count > 0;
+
+    /// <summary>Custom chat tags configured on the desktop, offered as filter chips in Search.</summary>
+    public ObservableCollection<ChatTagFilterItemViewModel> ChatTags { get; } = [];
+
+    public bool HasChatTags => ChatTags.Count > 0;
 
     // ── Chat action sheet ────────────────────────────────────────────────────────────────────
 
@@ -1024,12 +1047,72 @@ public sealed partial class MobileShellViewModel :
         SyncProjectSelection();
     }
 
+    private void SyncChatTags(IReadOnlyList<RemoteChatTag> tags)
+    {
+        var changed = ChatTags.Count != tags.Count;
+        if (!changed)
+        {
+            for (var i = 0; i < tags.Count; i++)
+            {
+                if (ChatTags[i].Id == tags[i].Id
+                    && string.Equals(ChatTags[i].Name, tags[i].Name, StringComparison.Ordinal)
+                    && string.Equals(ChatTags[i].Color, tags[i].Color, StringComparison.Ordinal))
+                    continue;
+                changed = true;
+                break;
+            }
+        }
+
+        if (changed)
+        {
+            ChatTags.Clear();
+            foreach (var tag in tags)
+                ChatTags.Add(new ChatTagFilterItemViewModel { Id = tag.Id, Name = tag.Name, Color = tag.Color });
+
+            OnPropertyChanged(nameof(HasChatTags));
+        }
+
+        SyncChatTagSelection();
+    }
+
+    private void SyncChatTagSelection()
+    {
+        var activeTagId = SearchChatList.TagFilterId;
+        foreach (var tag in ChatTags)
+            tag.IsSelected = tag.Id == activeTagId;
+    }
+
+    private void OnSearchChatListPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ChatListViewModel.TagFilterId))
+            SyncChatTagSelection();
+    }
+
+    [RelayCommand]
+    private void ToggleSearchTagFilter(ChatTagFilterItemViewModel? tag)
+    {
+        if (tag is null)
+            return;
+
+        SearchChatList.TagFilterId = SearchChatList.TagFilterId == tag.Id ? null : tag.Id;
+    }
+
     private void ApplyLibrary(RemoteLibrary library, bool reconcileSelections = true, bool catalogOnly = false)
     {
         if (!catalogOnly || !_hasFullLibrary)
             Library.Apply(library);
         _hasFullLibrary |= !catalogOnly;
         SyncProjects(library.Projects);
+        SyncChatTags(library.ChatTags);
+        ChatList.ReconcileChatTags(library.ChatTags);
+        SearchChatList.ReconcileChatTags(library.ChatTags);
+        if (_adoptedChatSummary is not null)
+        {
+            var tagsById = new Dictionary<Guid, RemoteChatTag>(library.ChatTags.Count);
+            foreach (var tag in library.ChatTags)
+                tagsById[tag.Id] = tag;
+            ChatListViewModel.ReconcileTag(_adoptedChatSummary, tagsById);
+        }
         Chat.ApplyLibraryCatalogs(library, reconcileSelections);
 
         if (reconcileSelections
@@ -1037,6 +1120,12 @@ public sealed partial class MobileShellViewModel :
             && !library.Projects.Any(project => project.Id == activeProjectId))
         {
             ActiveProjectId = null;
+        }
+
+        if (SearchChatList.TagFilterId is { } activeTagId
+            && !library.ChatTags.Any(tag => tag.Id == activeTagId))
+        {
+            SearchChatList.TagFilterId = null;
         }
 
     }
@@ -1430,10 +1519,19 @@ public sealed partial class MobileShellViewModel :
     private void OpenSearch()
     {
         var previous = CaptureNavigation();
-        SearchChatList.ProjectFilterId = ChatList.ProjectFilterId;
-        SearchChatList.SearchText = "";
+        SearchChatList.ResetFilters(projectFilterId: ChatList.ProjectFilterId);
+        SyncChatTagSelection();
         SearchChatList.Apply(ChatList.SnapshotLoadedGroups());
-        Page = MobilePage.Search;
+        if (Page == MobilePage.Search)
+        {
+            _ = SearchChatList.RefreshFromServerAsync();
+            if (IsConnected)
+                _ = RefreshSnapshotAsync(catalogsOnly: true);
+        }
+        else
+        {
+            Page = MobilePage.Search;
+        }
         IsDrawerOpen = false;
         RememberNavigation(previous);
     }
@@ -2167,7 +2265,11 @@ public sealed partial class MobileShellViewModel :
         if (value == MobilePage.Library && !_isOpeningAtLaunch)
             _ = RefreshSnapshotAsync();
         if (value == MobilePage.Search)
+        {
             _ = SearchChatList.RefreshFromServerAsync();
+            if (!_isOpeningAtLaunch && IsConnected)
+                _ = RefreshSnapshotAsync(catalogsOnly: true);
+        }
         if (value == MobilePage.Settings)
             ConnectionDiagnostics = Client.Stats.Snapshot().Summary;
         QueueResumeSave();
@@ -2861,7 +2963,7 @@ public sealed partial class MobileShellViewModel :
             : null,
         IncludeChatList = IsDrawerVisible || Page == MobilePage.Search ||
                           Chat.GetPendingSendReconciliations().Any(send => send.ChatId == Guid.Empty),
-        IncludeLibrary = Page == MobilePage.Library,
+        IncludeLibrary = Page is MobilePage.Library or MobilePage.Search,
         CompactTranscript = Client.SupportsCompactTranscript,
         IsForeground = _isApplicationActive,
         StreamIntervalMs = RemoteProtocol.MobileStreamIntervalMs,
@@ -2948,17 +3050,16 @@ public sealed partial class MobileShellViewModel :
         IsConnectionOffline = false;
         IsDisconnectConfirmationOpen = false;
         _canAdoptDesktopActiveChat = true;
+        ChatList.ResetFilters();
+        SearchChatList.ResetFilters();
         ActiveProjectId = null;
         ResetTranscriptNavigation();
         Chat.ResetHostState();
         ApplyNewChatExperience(null);
         ChatList.SelectedChatId = Guid.Empty;
         ChatList.Apply([]);
-        ChatList.SearchText = "";
         SearchChatList.SelectedChatId = Guid.Empty;
         SearchChatList.Apply([]);
-        SearchChatList.SearchText = "";
-        SearchChatList.ProjectFilterId = null;
         ApplyLibrary(new RemoteLibrary(), reconcileSelections: false);
         _hasFullLibrary = false;
         Library.ResetHostState();
@@ -3069,8 +3170,8 @@ public sealed partial class MobileShellViewModel :
             using var request = CreateConnectionRequest();
             RemoteSnapshot? snapshot;
             // The response may be older than chat-list pushes that land while it travels.
-            var chatListReadStartedAt = ChatList.BeginFirstPageRead();
-            var chatListReadHandedOff = false;
+            var chatListReadStartedAt = catalogsOnly ? 0L : ChatList.BeginFirstPageRead();
+            var chatListReadHandedOff = catalogsOnly;
             try
             {
                 try
@@ -3081,6 +3182,7 @@ public sealed partial class MobileShellViewModel :
                     if (catalogsOnly)
                     {
                         scope.IncludeChatList = false;
+                        scope.IncludeLibrary = false;
                         scope.IncludeLaunchpad = false;
                     }
                     snapshot = await Client.GetSnapshotAsync(GetKnownSnapshotSections(), request.Token, scope);
@@ -3101,13 +3203,16 @@ public sealed partial class MobileShellViewModel :
                         if (generation == Volatile.Read(ref _connectionGeneration)
                             && requestVersion == Volatile.Read(ref _snapshotRefreshVersion))
                         {
-                            ApplySnapshot(snapshot, SnapshotSource.ManualRefresh);
+                            ApplySnapshot(
+                                snapshot,
+                                catalogsOnly ? SnapshotSource.CatalogsRefresh : SnapshotSource.ManualRefresh);
                             applied = true;
                         }
                     }
                     finally
                     {
-                        ChatList.EndFirstPageRead(chatListReadStartedAt, applied);
+                        if (!catalogsOnly)
+                            ChatList.EndFirstPageRead(chatListReadStartedAt, applied);
                     }
                 });
             }
@@ -3153,7 +3258,7 @@ public sealed partial class MobileShellViewModel :
     /// reported unchanged. Null means the section is not applied at all.
     /// </summary>
     private (RemoteChatPage? Chats, bool ChatsChanged, RemoteLibrary? Library, bool LibraryChanged, RemoteSettings Settings, bool SettingsChanged)
-        ResolveSnapshotSections(RemoteSnapshot snapshot)
+        ResolveSnapshotSections(RemoteSnapshot snapshot, bool ignoreChats = false)
     {
         var unchanged = snapshot.UnchangedSections ?? [];
         lock (_sectionCacheSync)
@@ -3164,7 +3269,7 @@ public sealed partial class MobileShellViewModel :
             var libraryChanged = false;
             if (!snapshot.IsPartial)
             {
-                if (!snapshot.ChatsOmitted)
+                if (!ignoreChats && !snapshot.ChatsOmitted)
                     chats = Resolve(
                         RemoteProtocol.SnapshotSections.Chats,
                         snapshot.Chats,
@@ -3221,7 +3326,8 @@ public sealed partial class MobileShellViewModel :
             !Chat.HasChat &&
             !Chat.HasStagedBlankState;
         var didAdoptDesktopChat = false;
-        var (chats, chatsChanged, library, libraryChanged, settings, settingsChanged) = ResolveSnapshotSections(snapshot);
+        var (chats, chatsChanged, library, libraryChanged, settings, settingsChanged) =
+            ResolveSnapshotSections(snapshot, ignoreChats: source == SnapshotSource.CatalogsRefresh);
 
         // Exactly one snapshot gets to choose the launch surface. Reconnects and later catalog
         // refreshes are data updates, not navigation commands.
@@ -3416,8 +3522,10 @@ public sealed partial class MobileShellViewModel :
         string? preview,
         bool isNewChat = false)
     {
-        // A chat opened from search may be older than any page the list loaded: its row keeps its family.
-        var summary = _adoptedChatSummary?.Id == chatId ? _adoptedChatSummary : null;
+        // A chat opened from search may be older than any page the list loaded: its row keeps its family,
+        // while a chat already in ChatList uses its live row so tag edits and removals stay authoritative.
+        var summary = ChatList.FindLoadedChat(chatId)
+            ?? (_adoptedChatSummary?.Id == chatId ? _adoptedChatSummary : null);
         ChatList.PromoteChat(new RemoteChat
         {
             Id = chatId,
@@ -3425,6 +3533,9 @@ public sealed partial class MobileShellViewModel :
             Preview = preview,
             ProjectId = Guid.TryParse(Chat.ProjectValue, out var projectId) ? projectId : null,
             ProjectName = Chat.ProjectName,
+            TagId = summary?.TagId,
+            TagName = summary?.TagName,
+            TagColor = summary?.TagColor,
             AgentId = Guid.TryParse(Chat.AgentValue, out var agentId) ? agentId : null,
             AgentName = Chat.AgentName,
             AgentGlyph = Chat.AgentGlyph,
@@ -4245,6 +4356,12 @@ public sealed partial class MobileShellViewModel :
                     {
                         foreach (var removedChatId in page.RemovedChatIds)
                             OnChatRemoved(removedChatId);
+                        if (_adoptedChatSummary is { } adopted
+                            && page.Groups.SelectMany(group => group.Chats)
+                                .FirstOrDefault(chat => chat.Id == adopted.Id) is { } updatedAdopted)
+                        {
+                            _adoptedChatSummary = updatedAdopted;
+                        }
                         UpdateSendReconciliationCandidates(page);
                         // Pushes update rows in place; filtered lists and search results only
                         // refresh the rows they show, instead of downloading the list again.
@@ -4577,11 +4694,20 @@ public sealed partial class MobileShellViewModel :
 
     public Task RefreshCatalogsAsync() => RefreshSnapshotAsync();
 
+    public Task<RemoteChatPage?> GetChatPageAsync(
+        int offset,
+        int limit,
+        string? query,
+        Guid? projectId,
+        CancellationToken cancellationToken) =>
+        GetChatPageAsync(offset, limit, query, projectId, tagId: null, cancellationToken);
+
     public async Task<RemoteChatPage?> GetChatPageAsync(
         int offset,
         int limit,
         string? query,
         Guid? projectId,
+        Guid? tagId,
         CancellationToken cancellationToken)
     {
         using var connectionRequest = CreateConnectionRequest();
@@ -4590,7 +4716,7 @@ public sealed partial class MobileShellViewModel :
             cancellationToken);
         try
         {
-            return await Client.GetChatsAsync(offset, limit, query, projectId, linked.Token);
+            return await Client.GetChatsAsync(offset, limit, query, projectId, linked.Token, tagId);
         }
         catch (OperationCanceledException) when (
             connectionRequest.IsCancellationRequested
@@ -4720,6 +4846,7 @@ public sealed partial class MobileShellViewModel :
         }
 
         ChatList.Dispose();
+        SearchChatList.PropertyChanged -= OnSearchChatListPropertyChanged;
         SearchChatList.Dispose();
         MyLumiDraft?.Dispose();
         _myLumiPhoto?.Dispose();

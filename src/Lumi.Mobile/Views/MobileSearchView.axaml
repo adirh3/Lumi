@@ -92,7 +92,7 @@
           <Button x:Name="ClearSearchButton" Grid.Column="2" Classes="chat-header-action floating-action"
                   Margin="6,0,0,0"
                   AutomationProperties.Name="{loc:Str ClearSearch}"
-                  IsVisible="{Binding SearchChatList.HasSearchQuery}"
+                  IsVisible="{Binding SearchChatList.HasActiveFilter}"
                   Command="{Binding SearchChatList.ClearSearchCommand}">
             <PathIcon Width="20" Height="20"
                       Data="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
@@ -134,6 +134,43 @@
               </Grid>
             </Border>
 
+            <ScrollViewer x:Name="SearchTagFilterBar"
+                          HorizontalScrollBarVisibility="Hidden"
+                          VerticalScrollBarVisibility="Disabled"
+                          Margin="0,0,0,4"
+                          IsVisible="{Binding HasChatTags}">
+              <ItemsControl x:Name="SearchTagFilters" ItemsSource="{Binding ChatTags}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:ChatTagFilterItemViewModel">
+                    <ToggleButton Classes="search-tag-filter"
+                                  IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                  AutomationProperties.Name="{Binding Name}"
+                                  Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).ToggleSearchTagFilterCommand}"
+                                  CommandParameter="{Binding}">
+                      <Border Classes="search-tag-filter-surface">
+                        <Panel>
+                          <Border Classes="search-tag-filter-tint"
+                                  Background="{Binding SubtleBrush}"
+                                  BorderBrush="{Binding ColorBrush}"
+                                  IsVisible="{Binding IsSelected}"
+                                  IsHitTestVisible="False" />
+                          <StackPanel Orientation="Horizontal" Spacing="6" Margin="11,0" VerticalAlignment="Center">
+                            <Border Classes="chat-tag-dot" Background="{Binding ColorBrush}" />
+                            <TextBlock Text="{Binding Name}" Classes="search-tag-filter-label" />
+                          </StackPanel>
+                        </Panel>
+                      </Border>
+                    </ToggleButton>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+
             <TextBlock x:Name="SearchResultsLabel" Text="{Binding SearchChatList.ResultsLabel}"
                        Classes="muted" Margin="12,4,12,8" />
             <ProgressBar IsIndeterminate="True" Height="3" Margin="4,0,4,12"
@@ -157,7 +194,7 @@
               <TextBlock Text="{Binding SearchChatList.EmptyDescription}" Classes="supporting"
                          TextAlignment="Center" />
               <Button Classes="touch subtle" Content="{loc:Str ClearSearch}"
-                      IsVisible="{Binding SearchChatList.HasSearchQuery}"
+                      IsVisible="{Binding SearchChatList.HasActiveFilter}"
                       Command="{Binding SearchChatList.ClearSearchCommand}"
                       HorizontalAlignment="Center" Margin="0,8,0,0" />
             </StackPanel>
@@ -198,6 +235,7 @@
                           <MultiBinding Converter="{x:Static BoolConverters.Or}">
                             <Binding Path="IsRunning" />
                             <Binding Path="IsSubChat" />
+                            <Binding Path="HasTag" />
                             <Binding Path="HasProject" />
                             <Binding Path="Preview" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
                           </MultiBinding>
@@ -210,6 +248,14 @@
                           <StackPanel Orientation="Horizontal" Spacing="4">
                             <PathIcon Data="{DynamicResource Mobile.Icon.SubChat}" />
                             <TextBlock Text="{Binding ParentChatTitle}" />
+                          </StackPanel>
+                        </Border>
+                        <Border x:Name="SearchChatTagBadge" DockPanel.Dock="Left" Classes="chat-tag-chip" Margin="0,0,6,0"
+                                Background="{Binding TagSubtleBrush}"
+                                IsVisible="{Binding HasTag}">
+                          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <Border Classes="chat-tag-dot" Background="{Binding TagBrush}" />
+                            <TextBlock Text="{Binding TagName}" />
                           </StackPanel>
                         </Border>
                         <Border DockPanel.Dock="Left" Classes="project-chip" Margin="0,0,6,0"

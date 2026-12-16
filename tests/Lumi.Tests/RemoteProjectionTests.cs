@@ -1609,4 +1609,93 @@ public sealed class RemoteProjectionTests
             runningBackgroundToolCallIds: null, status);
         Assert.NotEqual(v1, v2);
     }
+
+    [Fact]
+    public void ChatTags_ProjectOnChatsAndLibraryAndIgnoreDanglingIds()
+    {
+        var workTag = new ChatTag { Name = "Work", Color = "#35C2A8" };
+        var taggedChat = new Chat { Title = "Sprint planning", TagId = workTag.Id };
+        var untaggedChat = new Chat { Title = "Lunch ideas" };
+        var danglingChat = new Chat { Title = "Orphan tag", TagId = Guid.NewGuid() };
+        var data = new AppData
+        {
+            ChatTags = [workTag],
+            Chats = [taggedChat, untaggedChat, danglingChat],
+            Memories = [new Memory { Key = "pref", Content = "concise" }]
+        };
+        var store = new DataStore(data);
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            initializeCopilotOnStartup: false);
+
+        var page = RemoteProjector.BuildChatPage(store, main, 0, 50, null, null);
+        var projected = page.Groups.SelectMany(group => group.Chats).ToDictionary(chat => chat.Id);
+
+        Assert.Equal(workTag.Id, projected[taggedChat.Id].TagId);
+        Assert.Equal("Work", projected[taggedChat.Id].TagName);
+        Assert.Equal("#35C2A8", projected[taggedChat.Id].TagColor);
+
+        Assert.Null(projected[untaggedChat.Id].TagId);
+        Assert.Null(projected[untaggedChat.Id].TagName);
+        Assert.Null(projected[untaggedChat.Id].TagColor);
+
+        Assert.Null(projected[danglingChat.Id].TagId);
+        Assert.Null(projected[danglingChat.Id].TagName);
+        Assert.Null(projected[danglingChat.Id].TagColor);
+
+        var fullLibrary = RemoteProjector.BuildLibrary(store, catalogOnly: false);
+        var fullTag = Assert.Single(fullLibrary.ChatTags);
+        Assert.Equal(workTag.Id, fullTag.Id);
+        Assert.Equal("Work", fullTag.Name);
+        Assert.Equal("#35C2A8", fullTag.Color);
+        Assert.Single(fullLibrary.Memories);
+
+        var catalogLibrary = RemoteProjector.BuildLibrary(store, catalogOnly: true);
+        var catalogTag = Assert.Single(catalogLibrary.ChatTags);
+        Assert.Equal(workTag.Id, catalogTag.Id);
+        Assert.Equal("Work", catalogTag.Name);
+        Assert.Equal("#35C2A8", catalogTag.Color);
+        Assert.Empty(catalogLibrary.Memories);
+    }
+
+    [Fact]
+    public void ChatPage_FiltersByTagIdMatchesTagNameAndFlattensSubChats()
+    {
+        var urgentTag = new ChatTag { Name = "Urgent", Color = "#FB7185" };
+        var personalTag = new ChatTag { Name = "Personal", Color = "#60A5FA" };
+        var companion = new Chat { Title = "My Lumi", IsCompanion = true, TagId = urgentTag.Id };
+        var parent = new Chat { Title = "Release prep" };
+        var taggedSubChat = new Chat { Title = "Hotfix PR", ParentChatId = parent.Id, TagId = urgentTag.Id };
+        var directUrgent = new Chat { Title = "Incident review", TagId = urgentTag.Id };
+        var personalChat = new Chat { Title = "Weekend trip", TagId = personalTag.Id };
+        var data = new AppData
+        {
+            ChatTags = [urgentTag, personalTag],
+            Chats = [companion, parent, taggedSubChat, directUrgent, personalChat]
+        };
+        data.Settings.MyLumi.Enabled = true;
+        data.Settings.MyLumi.ChatId = companion.Id;
+        var store = new DataStore(data);
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            initializeCopilotOnStartup: false);
+
+        // Query matches tag name case-insensitively.
+        var byQuery = RemoteProjector.BuildChatPage(store, main, 0, 50, "pers", null);
+        Assert.Equal(personalChat.Id, Assert.Single(byQuery.Groups.SelectMany(group => group.Chats)).Id);
+
+        // Tag filter excludes companion, flattens tagged sub-chats, and stamps TagId on the page.
+        var byTag = RemoteProjector.BuildChatPage(store, main, 0, 50, null, null, urgentTag.Id);
+        var byTagIds = byTag.Groups.SelectMany(group => group.Chats).Select(chat => chat.Id).ToHashSet();
+        Assert.Equal(urgentTag.Id, byTag.TagId);
+        Assert.Equal(2, byTag.TotalCount);
+        Assert.Equal([directUrgent.Id, taggedSubChat.Id], byTagIds);
+
+        // Combined query + tag filter intersects both predicates.
+        var combined = RemoteProjector.BuildChatPage(store, main, 0, 50, "hotfix", null, urgentTag.Id);
+        Assert.Equal(taggedSubChat.Id, Assert.Single(combined.Groups.SelectMany(group => group.Chats)).Id);
+
+        // Unknown tag ID returns empty page.
+        var unknown = RemoteProjector.BuildChatPage(store, main, 0, 50, null, null, Guid.NewGuid());
+        Assert.Equal(0, unknown.TotalCount);
+        Assert.Empty(unknown.Groups);
+    }
 }

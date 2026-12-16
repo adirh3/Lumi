@@ -22,6 +22,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
     private int _eventRequestCount;
     private int _snapshotRequestCount;
     private int _transcriptRequestCount;
+    private int _chatRequestCount;
 
     private Task? _loop;
     private UdpClient? _discovery;
@@ -85,6 +86,12 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
 
     public int TranscriptRequestCount => Volatile.Read(ref _transcriptRequestCount);
 
+    public int ChatRequestCount => Volatile.Read(ref _chatRequestCount);
+
+    public string? LastSnapshotQuery { get; private set; }
+
+    public RemoteEventSubscription? LastSubscription { get; private set; }
+
     /// <summary>
     /// Binds and starts serving.
     ///
@@ -129,6 +136,9 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
         await _subscriberGate.WaitAsync();
         try
         {
+            if (eventName == RemoteProtocol.Events.Library && LastSubscription?.IncludeLibrary != true)
+                return;
+
             foreach (var writer in _subscribers.ToList())
             {
                 try
@@ -224,12 +234,14 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
         {
             case RemoteProtocol.Routes.Snapshot:
                 Interlocked.Increment(ref _snapshotRequestCount);
+                LastSnapshotQuery = context.Request.Url?.Query;
                 Snapshot.Capabilities = [.. Capabilities];
                 await WriteJsonAsync(context,
                     JsonSerializer.Serialize(Snapshot, RemoteJsonContext.Default.RemoteSnapshot));
                 return;
 
             case RemoteProtocol.Routes.Chats:
+                Interlocked.Increment(ref _chatRequestCount);
                 ChatRequestStarted?.TrySetResult();
                 if (ReleaseChatResponse is { } release)
                     await release.Task;
@@ -373,6 +385,25 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
             }
 
             case RemoteProtocol.Routes.Subscription:
+                using (var subReader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
+                {
+                    var subJson = await subReader.ReadToEndAsync(_cts.Token);
+                    if (!string.IsNullOrWhiteSpace(subJson))
+                    {
+                        var updatedSubscription = JsonSerializer.Deserialize(
+                            subJson,
+                            RemoteJsonContext.Default.RemoteEventSubscription);
+                        await _subscriberGate.WaitAsync(_cts.Token);
+                        try
+                        {
+                            LastSubscription = updatedSubscription;
+                        }
+                        finally
+                        {
+                            _subscriberGate.Release();
+                        }
+                    }
+                }
                 await WriteJsonAsync(context, "{}");
                 return;
 
@@ -401,21 +432,31 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
 
     private async Task ServeEventsAsync(HttpListenerContext context)
     {
+        var eventQuery = context.Request.QueryString;
+        var subscription = new RemoteEventSubscription
+        {
+            IncludeChatList = string.Equals(eventQuery["chats"], "true", StringComparison.OrdinalIgnoreCase),
+            IncludeLibrary = string.Equals(eventQuery["library"], "true", StringComparison.OrdinalIgnoreCase),
+            IncludeLaunchpad = string.Equals(eventQuery["launchpad"], "true", StringComparison.OrdinalIgnoreCase),
+            ScopedPayloads = string.Equals(eventQuery["scoped"], "true", StringComparison.OrdinalIgnoreCase),
+            LoadUnfilteredChatList = string.Equals(eventQuery["loadChats"], "true", StringComparison.OrdinalIgnoreCase)
+        };
+
         context.Response.StatusCode = 200;
         context.Response.ContentType = "text/event-stream";
         context.Response.SendChunked = true;
 
         var writer = new StreamWriter(context.Response.OutputStream, new UTF8Encoding(false)) { AutoFlush = false };
 
-        Snapshot.Capabilities = [.. Capabilities];
-        await writer.WriteAsync(new RemoteEventFrame(
-            RemoteProtocol.Events.Snapshot,
-            JsonSerializer.Serialize(Snapshot, RemoteJsonContext.Default.RemoteSnapshot)).ToWire());
-        await writer.FlushAsync();
-
         await _subscriberGate.WaitAsync();
         try
         {
+            LastSubscription = subscription;
+            Snapshot.Capabilities = [.. Capabilities];
+            await writer.WriteAsync(new RemoteEventFrame(
+                RemoteProtocol.Events.Snapshot,
+                JsonSerializer.Serialize(Snapshot, RemoteJsonContext.Default.RemoteSnapshot)).ToWire());
+            await writer.FlushAsync();
             _subscribers.Add(writer);
         }
         finally
@@ -485,6 +526,9 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
         var projectId = Guid.TryParse(request.QueryString["projectId"], out var parsedProjectId)
             ? parsedProjectId
             : (Guid?)null;
+        var tagId = Guid.TryParse(request.QueryString["tagId"], out var parsedTagId)
+            ? parsedTagId
+            : (Guid?)null;
         var offset = int.TryParse(request.QueryString["offset"], out var parsedOffset)
             ? Math.Max(0, parsedOffset)
             : 0;
@@ -495,11 +539,13 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
         var matching = (ChatCatalog ?? Snapshot.Chats.Groups)
             .SelectMany(group => group.Chats.Select(chat => (group.Label, Chat: chat)))
             .Where(item => projectId is null || item.Chat.ProjectId == projectId)
+            .Where(item => tagId is null || item.Chat.TagId == tagId)
             .Where(item =>
                 string.IsNullOrWhiteSpace(query)
                 || item.Chat.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
                 || (item.Chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
-                || (item.Chat.ProjectName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+                || (item.Chat.ProjectName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (item.Chat.TagName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
             .ToList();
         var pageItems = matching.Skip(offset).Take(limit).ToList();
         var groups = pageItems
@@ -518,6 +564,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
             HasMore = offset + pageItems.Count < matching.Count,
             Query = query,
             ProjectId = projectId,
+            TagId = tagId,
             Groups = groups
         };
     }

@@ -328,10 +328,11 @@
                         Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
                         CommandParameter="{Binding}">
                   <!-- The desktop's row: a dot while Lumi works (pulsing) or a reply waits, the title, and a
-                       quiet pin. When a chat last moved is the date group's job, not the row's. -->
-                  <Grid ColumnDefinitions="Auto,*,Auto">
+                       quiet pin, plus its custom tag pill on the second line when tagged. When a chat last moved
+                       is the date group's job, not the row's. -->
+                  <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto">
                     <!-- The open chat: the desktop's slim accent pipe at the row's leading edge. -->
-                    <Border x:Name="ChatRowMarker" Grid.ColumnSpan="3" Classes="row-marker chat-pipe" Margin="-11,0,0,0"
+                    <Border x:Name="ChatRowMarker" Grid.RowSpan="2" Grid.ColumnSpan="3" Classes="row-marker chat-pipe" Margin="-11,0,0,0"
                             IsVisible="{Binding IsSelected}" />
                     <Border x:Name="ChatRowDot" Classes="chat-row-dot" IsHitTestVisible="False"
                             Classes.needs-you="{Binding StateDotNeedsYou}"
@@ -371,6 +372,15 @@
                         </Border>
                       </Button>
                     </StackPanel>
+                    <Border x:Name="ChatTagBadge" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                            Classes="chat-tag-chip" Margin="0,4,0,0" HorizontalAlignment="Left"
+                            Background="{Binding TagSubtleBrush}"
+                            IsVisible="{Binding HasTag}">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Border Classes="chat-tag-dot" Background="{Binding TagBrush}" />
+                        <TextBlock Text="{Binding TagName}" />
+                      </StackPanel>
+                    </Border>
                   </Grid>
                 </Button>
               </Panel>

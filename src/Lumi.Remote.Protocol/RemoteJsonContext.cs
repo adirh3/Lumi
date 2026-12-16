@@ -66,4 +66,6 @@ namespace Lumi.Remote.Protocol;
 [JsonSerializable(typeof(RemoteChatListState))]
 [JsonSerializable(typeof(List<RemoteChatGroup>))]
 [JsonSerializable(typeof(List<RemoteChat>))]
+[JsonSerializable(typeof(RemoteChatTag))]
+[JsonSerializable(typeof(List<RemoteChatTag>))]
 public sealed partial class RemoteJsonContext : JsonSerializerContext;

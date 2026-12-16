@@ -342,7 +342,10 @@ internal sealed class RemoteEventHub : IDisposable
         Companion = chat.Companion,
         ParentChatId = chat.ParentChatId,
         ParentChatTitle = chat.ParentChatTitle,
-        SubChatCount = chat.SubChatCount
+        SubChatCount = chat.SubChatCount,
+        TagId = chat.TagId,
+        TagName = chat.TagName,
+        TagColor = chat.TagColor
     };
 
     private static bool HaveSameRows(
@@ -427,8 +430,10 @@ internal sealed class RemoteEventHub : IDisposable
         _main.ChatEvents.AttentionResolved += OnAttentionResolved;
         _dataStore.ChatContentChanged += OnChatContentChanged;
         _dataStore.IndexSaved += OnLibraryChanged;
+        _dataStore.ChatTagCatalogChanged += OnChatTagCatalogChanged;
         _publishedFavoriteModels = FavoriteModelsSignature();
         _publishedNeedsYou = NeedsYouSignature();
+        SnapshotChatRowStates();
 
         ReconcileSurfaces();
 
@@ -450,6 +455,7 @@ internal sealed class RemoteEventHub : IDisposable
         _main.ChatEvents.AttentionResolved -= OnAttentionResolved;
         _dataStore.ChatContentChanged -= OnChatContentChanged;
         _dataStore.IndexSaved -= OnLibraryChanged;
+        _dataStore.ChatTagCatalogChanged -= OnChatTagCatalogChanged;
 
         foreach (var observer in _surfaceObservers.Values.ToList())
             DetachSurface(observer);
@@ -807,7 +813,17 @@ internal sealed class RemoteEventHub : IDisposable
     private void OnTranscriptRebuilt(SurfaceObserver observer) =>
         MarkTranscriptDirty(observer.Surface.CurrentChat?.Id);
 
-    private void OnLibraryChanged() => MarkLibraryDirty();
+    private void OnLibraryChanged()
+    {
+        MarkLibraryDirty();
+        MarkChatListDirtyIfAnyRowChanged();
+    }
+
+    private void OnChatTagCatalogChanged(Guid _, object? __)
+    {
+        MarkLibraryDirty();
+        MarkChatListDirtyIfAnyRowChanged();
+    }
 
     /// <summary>
     /// Queues a library broadcast. Three unrelated paths can change the library and none of them knows
@@ -913,12 +929,62 @@ internal sealed class RemoteEventHub : IDisposable
             return;
         }
 
-        var state = BuildChatRowState(chat);
+        var state = BuildChatRowState(chat, BuildTagMap());
         if (!_chatRowStates.TryGetValue(id, out var previous) || previous != state)
         {
             _chatRowStates[id] = state;
             MarkChatsDirty();
         }
+    }
+
+    private void MarkChatListDirtyIfAnyRowChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(MarkChatListDirtyIfAnyRowChanged);
+            return;
+        }
+
+        if (!HasChatListSubscriber())
+            return;
+
+        var tags = BuildTagMap();
+        var chats = _dataStore.Data.Chats;
+        var changed = chats.Count != _chatRowStates.Count;
+        if (!changed)
+        {
+            foreach (var chat in chats)
+            {
+                if (!_chatRowStates.TryGetValue(chat.Id, out var previous)
+                    || previous != BuildChatRowState(chat, tags))
+                {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        if (!changed)
+            return;
+
+        SnapshotChatRowStates(tags);
+        MarkChatsDirty();
+    }
+
+    private void SnapshotChatRowStates(IReadOnlyDictionary<Guid, ChatTag>? tags = null)
+    {
+        tags ??= BuildTagMap();
+        _chatRowStates.Clear();
+        foreach (var chat in _dataStore.Data.Chats)
+            _chatRowStates[chat.Id] = BuildChatRowState(chat, tags);
+    }
+
+    private Dictionary<Guid, ChatTag> BuildTagMap()
+    {
+        var tags = new Dictionary<Guid, ChatTag>(_dataStore.Data.ChatTags.Count);
+        foreach (var tag in _dataStore.Data.ChatTags)
+            tags.TryAdd(tag.Id, tag);
+        return tags;
     }
 
     private void MarkChatsDirty()
@@ -927,15 +993,24 @@ internal sealed class RemoteEventHub : IDisposable
             _chatsDirty = true;
     }
 
-    private static ChatRowState BuildChatRowState(Chat chat) => new(
-        chat.Title,
-        chat.UpdatedAt,
-        chat.ProjectId,
-        chat.AgentId,
-        chat.IsPinned,
-        chat.HasUnreadMessages,
-        chat.LastModelUsed,
-        chat.ParentChatId);
+    private static ChatRowState BuildChatRowState(Chat chat, IReadOnlyDictionary<Guid, ChatTag> tags)
+    {
+        var tag = chat.TagId is { } tagId && tags.TryGetValue(tagId, out var resolved)
+            ? resolved
+            : null;
+        return new(
+            chat.Title,
+            chat.UpdatedAt,
+            chat.ProjectId,
+            chat.AgentId,
+            chat.IsPinned,
+            chat.HasUnreadMessages,
+            chat.LastModelUsed,
+            chat.ParentChatId,
+            tag?.Id,
+            tag?.Name,
+            tag?.Color);
+    }
 
     private void MarkStatusDirty(Guid? chatId)
     {
@@ -982,8 +1057,7 @@ internal sealed class RemoteEventHub : IDisposable
                     limit: RemoteProtocol.ChatPageSize,
                     query: null,
                     projectId: null);
-                foreach (var chat in _dataStore.Data.Chats)
-                    _chatRowStates[chat.Id] = BuildChatRowState(chat);
+                SnapshotChatRowStates();
                 page.RemovedChatIds = [.. _deletedChatIds];
                 var pageJson = JsonSerializer.Serialize(page, RemoteJsonContext.Default.RemoteChatPage);
                 var fullFrame = new RemoteEventFrame(RemoteProtocol.Events.Chats, pageJson);
@@ -1235,7 +1309,10 @@ internal sealed class RemoteEventHub : IDisposable
         bool IsPinned,
         bool HasUnreadMessages,
         string? LastModelUsed,
-        Guid? ParentChatId);
+        Guid? ParentChatId,
+        Guid? TagId,
+        string? TagName,
+        string? TagColor);
 
     public void Dispose()
     {
