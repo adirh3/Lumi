@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -46,6 +47,9 @@ public sealed partial class ChatOrchestrationService : IDisposable
     // between the busy-check and StartRun so two concurrent sends to the same chat can't both proceed.
     // Only ever touched on the UI thread (inside InvokeUiAsync bodies), so a plain set is safe.
     private readonly HashSet<Guid> _starting = [];
+    // Chats whose orchestrated send is still preparing/submitting before the SDK dispatch returns.
+    // Cleared as soon as submission finishes so project moves are allowed while waiting for the turn.
+    private readonly ConcurrentDictionary<Guid, byte> _submitting = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<ChatViewModel, Chat, string, string, string?, string?, ChatRunOptions, CancellationToken, Task>? _sendOverride;
     private bool _isDisposed;
@@ -259,7 +263,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 // preparation, and the managed send still owns submission until its SDK call returns.
                 var wasSubChat = chat.IsSubChat;
                 List<Chat> moving = [chat, .. _dataStore.GetSubChats(chat.Id)];
-                if (moving.Any(member => _starting.Contains(member.Id) || _runs.ContainsKey(member.Id))
+                if (moving.Any(member => _starting.Contains(member.Id) || _submitting.ContainsKey(member.Id))
                     || !_sessionStore.TryMoveChatToProject(chat, destination?.Id))
                     return (Changed: false, Message: "The chat is preparing a message. Wait until it starts before moving the chat.");
 
@@ -996,6 +1000,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         var projectDirectory = _dataStore.Data.Projects.FirstOrDefault(project => project.Id == projectId)?.WorkingDirectory;
         var task = RunCoreAsync(executor, reservation, chat, message, author, modelOverride, effortOverride,
             runOptions, projectId, projectDirectory, onTurnStarted, onAccepted, _lifetimeCts.Token);
+        _submitting[chat.Id] = 0;
         _runs[chat.Id] = new OrchestrationRun(_now(), executor, task);
         return task;
     }
@@ -1031,10 +1036,36 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 await send(executor, chat, message, author, modelOverride, effortOverride, runOptions, token).ConfigureAwait(true);
             }
             else
-                await executor.SendExternalMessageAsync(chat, message, author, token, modelOverride, effortOverride,
-                    onAccepted: onAccepted,
-                    reservationToken: reservation.Token, reservedProjectId: projectId, reservedProjectDirectory: projectDirectory,
-                    runOptions: runOptions, onTurnStarted: onTurnStarted).ConfigureAwait(true);
+                await WaitForExternalTurnCompletionAsync(
+                    chat,
+                    executor.ChatEvents,
+                    isStillBusy: () => executor.IsAssistantBusy(chat.Id),
+                    dispatchAsync: markTurnStarted => executor.SendExternalMessageAsync(
+                        chat,
+                        message,
+                        author,
+                        token,
+                        modelOverride,
+                        effortOverride,
+                        onAccepted: onAccepted,
+                        reservationToken: reservation.Token,
+                        reservedProjectId: projectId,
+                        reservedProjectDirectory: projectDirectory,
+                        runOptions: runOptions,
+                        onTurnStarted: () =>
+                        {
+                            markTurnStarted();
+                            onTurnStarted?.Invoke();
+                        }),
+                    token,
+                    executorState: executor,
+                    isSwitchingModel: () => executor.IsSwitchingModelForChat(chat.Id),
+                    subscribeModelSwitchChanged: handler =>
+                    {
+                        executor.ModelSwitchStateChanged += handler;
+                        return () => executor.ModelSwitchStateChanged -= handler;
+                    },
+                    onDispatched: () => _submitting.TryRemove(chat.Id, out _)).ConfigureAwait(true);
             return null;
         }
         catch (OperationCanceledException)
@@ -1048,10 +1079,119 @@ public sealed partial class ChatOrchestrationService : IDisposable
         }
         finally
         {
+            _submitting.TryRemove(chat.Id, out _);
             reservation.Dispose();
             _sessionStore.Release(executor);
             _runs.TryRemove(chat.Id, out _);
             RaiseChatsChanged();
+        }
+    }
+
+    internal static bool IsTerminalTurnLifecycleEvent(string eventType)
+        => string.Equals(eventType, ChatLifecycleEventTypes.Idle, StringComparison.Ordinal)
+           || string.Equals(eventType, ChatLifecycleEventTypes.Error, StringComparison.Ordinal)
+           || string.Equals(eventType, ChatLifecycleEventTypes.Aborted, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Dispatches an external turn and waits until that turn reaches a terminal state (Idle, Error,
+    /// Aborted, or runtime settlement without a lifecycle event such as pausing or session cleanup)
+    /// instead of returning as soon as <c>session.SendAsync</c> accepts the prompt. Keeps orchestration
+    /// runs, busy state, and <c>wait=true</c> aligned with the real turn.
+    /// </summary>
+    internal static async Task WaitForExternalTurnCompletionAsync(
+        Chat chat,
+        ChatEventHub chatEvents,
+        Func<bool> isStillBusy,
+        Func<Action, Task> dispatchAsync,
+        CancellationToken token,
+        INotifyPropertyChanged? executorState = null,
+        Func<bool>? isSwitchingModel = null,
+        Func<Action<Guid>, Action>? subscribeModelSwitchChanged = null,
+        Action? onDispatched = null)
+    {
+        var turnStarted = false;
+        var dispatchFinished = false;
+        var turnCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        bool IsSettledWithoutLifecycleEvent()
+            => !chat.IsRunning
+               && !chat.IsPausePending
+               && !isStillBusy()
+               && !(isSwitchingModel?.Invoke() ?? false)
+               && (chat.IsPaused || !chat.IsSessionActive);
+
+        void TryCompleteIfSettled()
+        {
+            if (Volatile.Read(ref dispatchFinished)
+                && Volatile.Read(ref turnStarted)
+                && IsSettledWithoutLifecycleEvent())
+            {
+                turnCompleted.TrySetResult(true);
+            }
+        }
+
+        void OnLifecycleEvent(ChatLifecycleEvent evt)
+        {
+            if (evt.ChatId != chat.Id || !Volatile.Read(ref turnStarted))
+                return;
+
+            if (IsTerminalTurnLifecycleEvent(evt.EventType))
+                turnCompleted.TrySetResult(true);
+        }
+
+        void OnChatPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(e.PropertyName)
+                || e.PropertyName is nameof(Chat.IsRunning)
+                    or nameof(Chat.IsPaused)
+                    or nameof(Chat.IsPausePending)
+                    or nameof(Chat.IsSessionActive))
+            {
+                TryCompleteIfSettled();
+            }
+        }
+
+        void OnExecutorPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(e.PropertyName)
+                || e.PropertyName is nameof(ChatViewModel.IsBusy) or nameof(ChatViewModel.IsStreaming))
+            {
+                TryCompleteIfSettled();
+            }
+        }
+
+        void OnModelSwitchStateChanged(Guid changedChatId)
+        {
+            if (changedChatId == chat.Id)
+                TryCompleteIfSettled();
+        }
+
+        chatEvents.EventPublished += OnLifecycleEvent;
+        chat.PropertyChanged += OnChatPropertyChanged;
+        if (executorState is not null)
+            executorState.PropertyChanged += OnExecutorPropertyChanged;
+        var unsubscribeModelSwitch = subscribeModelSwitchChanged?.Invoke(OnModelSwitchStateChanged);
+        try
+        {
+            await dispatchAsync(() => Volatile.Write(ref turnStarted, true)).ConfigureAwait(true);
+            Volatile.Write(ref dispatchFinished, true);
+            onDispatched?.Invoke();
+
+            if (!Volatile.Read(ref turnStarted) || turnCompleted.Task.IsCompleted)
+                return;
+
+            if (IsSettledWithoutLifecycleEvent())
+                return;
+
+            await turnCompleted.Task.WaitAsync(token).ConfigureAwait(true);
+        }
+        finally
+        {
+            chatEvents.EventPublished -= OnLifecycleEvent;
+            chat.PropertyChanged -= OnChatPropertyChanged;
+            if (executorState is not null)
+                executorState.PropertyChanged -= OnExecutorPropertyChanged;
+            unsubscribeModelSwitch?.Invoke();
         }
     }
 
@@ -1307,6 +1447,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         try { _lifetimeCts.Cancel(); }
         catch (ObjectDisposedException) { }
         _lifetimeCts.Dispose();
+        _submitting.Clear();
         _runs.Clear();
     }
 
