@@ -405,6 +405,70 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         Assert.Null(Row(chat, "gpt-6-luna").Cost);
     }
 
+    [Fact]
+    public void PrimaryAccountAliasRowsAreNotTreatedAsCopilotFusion()
+    {
+        var sink = new PinSink(supportsModelPins: true);
+        var qualifiedLuna = "ghcp:github%3Aprimary:gpt-6-luna";
+        var qualifiedFusionBalance = "ghcp:github%3Aprimary:auto:balance";
+        var qualifiedFusionHigh = "ghcp:github%3Aprimary:auto:hydrafusion";
+        var chat = OpenSheet(sink, new RemoteSettings
+        {
+            PreferredModel = qualifiedLuna,
+            AvailableModels = [qualifiedFusionBalance, qualifiedLuna],
+            ModelOptions =
+            [
+                new RemoteModelOption
+                {
+                    Model = qualifiedFusionBalance,
+                    DisplayName = "Copilot Fusion",
+                    ProviderName = "GitHub Copilot · @primary",
+                    Account = "GitHub Copilot · @primary",
+                    IsFusion = true,
+                    SelectionAliases = [qualifiedFusionBalance, qualifiedFusionHigh, "auto:balance", "auto:hydrafusion"]
+                },
+                new RemoteModelOption
+                {
+                    Model = qualifiedLuna,
+                    DisplayName = "GPT 6 Luna",
+                    ProviderName = "GitHub Copilot · @primary",
+                    Account = "GitHub Copilot · @primary",
+                    IsFusion = false,
+                    SelectionAliases = ["gpt-6-luna"]
+                }
+            ],
+            ModelReasoningEfforts =
+            [
+                $"{qualifiedFusionBalance}=Standard,High",
+                $"{qualifiedFusionHigh}=Standard,High",
+                $"{qualifiedLuna}=Low,Medium,High"
+            ],
+            ModelDefaults =
+            [
+                new RemoteModelDefaults { Model = qualifiedFusionBalance, Quality = "Standard" },
+                new RemoteModelDefaults { Model = qualifiedFusionHigh, Quality = "High" },
+                new RemoteModelDefaults { Model = "auto:balance", Quality = "Standard" },
+                new RemoteModelDefaults { Model = "auto:hydrafusion", Quality = "High" },
+                new RemoteModelDefaults { Model = qualifiedLuna, Quality = "High" }
+            ]
+        });
+
+        Assert.Equal(1, Row(chat, qualifiedFusionBalance).SortPriority);
+        Assert.Equal(0, Row(chat, qualifiedLuna).SortPriority);
+        Assert.NotEqual(chat.EffortNameOf(qualifiedFusionBalance), chat.EffortNameOf(qualifiedLuna));
+
+        chat.Reset(Guid.NewGuid(), "Primary chat", qualifiedLuna);
+        chat.Quality = "Medium";
+        Assert.Equal("Medium", chat.Quality);
+        Assert.Equal(qualifiedLuna, chat.Model);
+        Assert.Equal(qualifiedLuna, chat.ModelAtQuality(qualifiedLuna, "Medium"));
+
+        // Picking a Fusion tier keeps the qualified primary account token instead of the legacy bare alias.
+        chat.Model = qualifiedFusionBalance;
+        chat.Quality = "High";
+        Assert.Equal(qualifiedFusionHigh, chat.Model);
+    }
+
     /// <summary>
     /// The rendered sheet on a phone: every target is a fingertip, effort and context stay docked in
     /// view below a list longer than the sheet, a real tap on a pin pins without choosing the model,
@@ -523,6 +587,26 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         Assert.False(shell.Chat.HasPendingConfiguration);
         return Task.CompletedTask;
     });
+
+    [Theory]
+    [InlineData("effort")]
+    [InlineData("context")]
+    public void ADefaultModelChangeKeepsTheModelOfAnExplicitBlankDraftChoice(string choice)
+    {
+        var chat = OpenSheet(new PinSink(), Catalog());
+        if (choice == "effort")
+            chat.PickQualityCommand.Execute("high");
+        else
+            chat.PickContextTierCommand.Execute("Long");
+
+        var changed = Catalog();
+        changed.PreferredModel = "claude-sonnet-5";
+        chat.ApplyCatalogs(changed);
+
+        Assert.Equal("gpt-6.1-sol", chat.Model);
+        Assert.Equal(choice == "effort" ? "high" : "Long",
+            choice == "effort" ? chat.Quality : chat.ContextWindowTier);
+    }
 
     [Fact]
     public Task LargeCatalogVirtualizesAcrossProvidersAndItsLastModelRemainsTouchReachable() =>

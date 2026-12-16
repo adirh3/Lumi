@@ -12,6 +12,8 @@ public sealed partial class ChatWindowViewModel : ObservableObject, IDisposable
     private bool _isDisposed;
     private Chat? _renamingChat;
     private Chat? _pendingDeleteChat;
+    /// <summary>How many sub-chats the open delete confirmation named.</summary>
+    private int _pendingDeleteSubChatCount;
 
     public ChatWindowViewModel(ChatViewModel chatVM, MainViewModel? chatActions = null)
     {
@@ -31,8 +33,13 @@ public sealed partial class ChatWindowViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenDialog))]
     private bool _isWorktreeDeleteDialogOpen;
+    [ObservableProperty] private string _worktreeDeleteMessage = Loc.Dialog_DeleteWorktreeMessage;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasOpenDialog))]
+    private bool _isSubChatDeleteDialogOpen;
+    [ObservableProperty] private string _subChatDeleteMessage = "";
 
-    public bool HasOpenDialog => IsRenaming || IsWorktreeDeleteDialogOpen;
+    public bool HasOpenDialog => IsRenaming || IsWorktreeDeleteDialogOpen || IsSubChatDeleteDialogOpen;
 
     [RelayCommand]
     private void StartRenameChat(Chat? chat)
@@ -63,23 +70,47 @@ public sealed partial class ChatWindowViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task DeleteChat(Chat? chat)
     {
-        if (chat is null || ChatActions is not { } actions || actions.IsChatFirstTurnReserved(chat.Id))
+        if (chat is null || ChatActions is not { } actions || actions.IsDeleteFamilyReserved(chat))
             return;
 
         if (actions.NeedsWorktreeDeleteConfirmation(chat))
         {
             _pendingDeleteChat = chat;
+            _pendingDeleteSubChatCount = actions.DataStore.GetSubChats(chat.Id).Count;
+            WorktreeDeleteMessage = actions.FormatWorktreeDeleteMessage(chat);
             IsWorktreeDeleteDialogOpen = true;
+        }
+        else if (actions.NeedsSubChatDeleteConfirmation(chat))
+        {
+            _pendingDeleteChat = chat;
+            _pendingDeleteSubChatCount = actions.DataStore.GetSubChats(chat.Id).Count;
+            SubChatDeleteMessage = actions.FormatSubChatDeleteMessage(chat);
+            IsSubChatDeleteDialogOpen = true;
         }
         else
             await actions.DeleteChatKeepingWorktreeAsync(chat);
+    }
+
+    /// <summary>
+    /// As in the main window, a family that changed while its delete confirmation was open is asked about again,
+    /// as it is now, so a delete never takes more sub-chats than its confirmation named.
+    /// </summary>
+    private async Task<bool> AskAgainIfFamilyChangedAsync(Chat chat, MainViewModel actions)
+    {
+        if (actions.DataStore.GetSubChats(chat.Id).Count == _pendingDeleteSubChatCount)
+            return false;
+
+        IsWorktreeDeleteDialogOpen = false;
+        IsSubChatDeleteDialogOpen = false;
+        await DeleteChat(chat);
+        return true;
     }
 
     [RelayCommand]
     private async Task ConfirmDeleteWithWorktree()
     {
         if (_pendingDeleteChat is not { } chat || ChatActions is not { } actions
-            || actions.IsChatFirstTurnReserved(chat.Id))
+            || actions.IsDeleteFamilyReserved(chat) || await AskAgainIfFamilyChangedAsync(chat, actions))
             return;
         CancelDeleteWorktreeDialog();
         await actions.DeleteChatWithWorktreeAsync(chat);
@@ -89,7 +120,7 @@ public sealed partial class ChatWindowViewModel : ObservableObject, IDisposable
     private async Task ConfirmDeleteWithoutWorktree()
     {
         if (_pendingDeleteChat is not { } chat || ChatActions is not { } actions
-            || actions.IsChatFirstTurnReserved(chat.Id))
+            || actions.IsDeleteFamilyReserved(chat) || await AskAgainIfFamilyChangedAsync(chat, actions))
             return;
         CancelDeleteWorktreeDialog();
         await actions.DeleteChatKeepingWorktreeAsync(chat);
@@ -100,6 +131,31 @@ public sealed partial class ChatWindowViewModel : ObservableObject, IDisposable
     {
         _pendingDeleteChat = null;
         IsWorktreeDeleteDialogOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task ConfirmDeleteSubChats()
+    {
+        if (_pendingDeleteChat is not { } chat || ChatActions is not { } actions
+            || actions.IsDeleteFamilyReserved(chat) || await AskAgainIfFamilyChangedAsync(chat, actions))
+            return;
+        CancelDeleteSubChatsDialog();
+        await actions.DeleteChatKeepingWorktreeAsync(chat);
+    }
+
+    [RelayCommand]
+    private void CancelDeleteSubChatsDialog()
+    {
+        _pendingDeleteChat = null;
+        IsSubChatDeleteDialogOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task CreateSubChat(Chat? chat)
+    {
+        ShowMainWindow?.Invoke();
+        if (ChatActions is { } actions)
+            await actions.CreateSubChatCommand.ExecuteAsync(chat);
     }
 
     [RelayCommand]

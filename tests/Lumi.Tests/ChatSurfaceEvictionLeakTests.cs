@@ -6,9 +6,14 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
+using Lumi.Views;
+using Lumi.Views.Controls;
+using StrataTheme.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -30,6 +35,67 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class ChatSurfaceEvictionLeakTests
 {
+    [Fact]
+    public async Task ReboundBubble_LetsItsOldAnswerAndRichContentCollectWhileTheShellStaysOpen()
+    {
+        using var session = HeadlessTestSession.Start();
+        Window window = null!;
+        Dictionary<string, WeakReference> old = [];
+        await session.Dispatch(() =>
+        {
+            window = new Window { Width = 700, Height = 500 };
+            old = ShowAndTransferBubble(window);
+        }, CancellationToken.None);
+        try
+        {
+            await DrainUntilCollectedAsync(session, () => old.Values.All(r => !r.IsAlive));
+            Assert.Empty(old.Where(pair => pair.Value.IsAlive).Select(pair => pair.Key));
+            await session.Dispatch(() =>
+            {
+                var row = Assert.IsType<TranscriptTurnControl>(window.Content);
+                Assert.True(row.ShowsContent);
+                Assert.Equal("Current", row.Turn!.StableId);
+            }, CancellationToken.None);
+        }
+        finally { await session.Dispatch(window.Close, CancellationToken.None); }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Dictionary<string, WeakReference> ShowAndTransferBubble(Window window)
+    {
+        var source = new ChatMessageViewModel(new ChatMessage
+        {
+            Role = "assistant",
+            Content = "**Old**\n\n```csharp\npublic class Old {}\n```\n\n" +
+                      "```checklist\n{\"id\":\"pack\",\"title\":\"Pack\",\"items\":[{\"id\":\"a\",\"label\":\"Passport\"}]}\n```"
+        });
+        var item = new AssistantMessageItem(source, false);
+        var reasoning = new ReasoningItem(new(new ChatMessage { Role = "reasoning", Content = "Old reasoning" }), false);
+        var turn = new TranscriptTurn("Old") { Items = { reasoning, item } };
+        var row = new TranscriptTurnControl { Turn = turn, DataContext = turn };
+        foreach (var template in new ChatView().DataTemplates) row.DataTemplates.Add(template);
+        window.Content = row;
+        window.Show();
+        window.UpdateLayout();
+        var children = row.GetVisualDescendants();
+        var bubble = Assert.Single(children.OfType<StrataChatMessage>());
+        var references = new Dictionary<string, WeakReference>
+        {
+            ["turn"] = new(turn),
+            ["item"] = new(item),
+            ["source"] = new(source),
+            ["reasoning"] = new(Assert.Single(children.OfType<StrataThink>())),
+            ["markdown"] = new(Assert.Single(children.OfType<StrataMarkdown>())),
+            ["code"] = new(Assert.Single(children.OfType<StrataCodeBlock>())),
+            ["interaction"] = new(Assert.Single(children.OfType<StrataInteractiveBlock>())),
+        };
+        var replacement = new AssistantMessageItem(new(new ChatMessage { Role = "assistant", Content = "Current" }), false);
+        Assert.True(row.TryRebind(new TranscriptTurn("Current") { Items = { replacement } }));
+        window.UpdateLayout();
+        Assert.Same(bubble, Assert.Single(row.GetVisualDescendants().OfType<StrataChatMessage>()));
+        return references;
+    }
+
     [Fact]
     public async Task EvictedPersistedChat_UnloadsMessageModels_AndReloadsUnchangedHistory()
     {

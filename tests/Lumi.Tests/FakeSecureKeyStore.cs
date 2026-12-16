@@ -20,9 +20,10 @@ internal sealed class FakeSecureKeyStore : ISecureKeyStore
     public int DeleteCallCount { get; private set; }
     public Exception? SetException { get; set; }
     public Exception? DeleteException { get; set; }
+    public Func<string, Task<string?>>? ReadOverride { get; init; }
 
     public Task<string?> GetAsync(string key)
-        => Task.FromResult(_store.TryGetValue(key, out var v) ? v : null);
+        => ReadOverride?.Invoke(key) ?? Task.FromResult(_store.TryGetValue(key, out var v) ? v : null);
 
     public Task SetAsync(string key, string? secret)
     {

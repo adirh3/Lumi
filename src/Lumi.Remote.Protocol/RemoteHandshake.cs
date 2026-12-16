@@ -158,6 +158,18 @@ public sealed class RemoteCommand
     public Dictionary<string, string?> Arguments { get; set; } = new();
     public RemoteChatReference[]? ChatReferences { get; set; }
 
+    /// <summary>
+    /// The answer this message replies to, or the words of it the user selected
+    /// (<see cref="RemoteProtocol.Capabilities.RepliesCommentsV1"/>).
+    /// </summary>
+    public RemoteMessageReply? ReplyTo { get; set; }
+
+    /// <summary>
+    /// Comments on parts of earlier answers that go with this message, in the order the model reads them. A message
+    /// that carries comments may have no words of its own.
+    /// </summary>
+    public RemoteMessageComment[]? Comments { get; set; }
+
     public RemoteCommand() { }
 
     public RemoteCommand(string action)
@@ -203,6 +215,40 @@ public sealed class RemoteCommand
 /// <summary>A selected chat's stable ID and the visible text the composer inserted.</summary>
 public sealed record RemoteChatReference(Guid ChatId, string InlineText);
 
+/// <summary>
+/// The answer a message replies to: the words of it the user selected (<see cref="IsSelection"/>), or the opening of
+/// the whole answer.
+/// </summary>
+public sealed class RemoteMessageReply
+{
+    /// <summary>The answer's message.</summary>
+    public Guid MessageId { get; set; }
+
+    public string Quote { get; set; } = "";
+
+    /// <summary>True when <see cref="Quote"/> is words the user selected rather than the whole answer (raw markdown).</summary>
+    public bool IsSelection { get; set; }
+
+    /// <summary>Who wrote the answer, as the transcript names them (Lumi, or an agent); null for Lumi.</summary>
+    public string? Author { get; set; }
+}
+
+/// <summary>A comment on words of an answer: the words, and what the user wrote about them.</summary>
+public sealed class RemoteMessageComment
+{
+    /// <summary>The answer's message.</summary>
+    public Guid MessageId { get; set; }
+
+    /// <summary>The words the comment is about.</summary>
+    public string Quote { get; set; } = "";
+
+    /// <summary>What the user wrote; empty when the comment only points at the words.</summary>
+    public string Text { get; set; } = "";
+
+    /// <summary>Who wrote the answer; null for Lumi.</summary>
+    public string? Author { get; set; }
+}
+
 /// <summary>Uniform response for every <c>/lumi/command</c> call.</summary>
 public sealed class RemoteCommandResult
 {
@@ -221,6 +267,15 @@ public sealed class RemoteCommandResult
     public bool IsOutcomeUnknown { get; set; }
     /// <summary>Set when the command created or targeted a chat.</summary>
     public Guid? ChatId { get; set; }
+    /// <summary>Every chat a delete removed: the chat, and a parent's sub-chats with it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<Guid>? RemovedChatIds { get; set; }
+    /// <summary>
+    /// A delete refused because the chat's sub-chats aren't the ones the phone counted: how many it has now,
+    /// so the phone's confirmation can say so, and take them, even while its list is out of date.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SubChatCount { get; set; }
     /// <summary>The resulting state of a read acknowledgement, including when it leaves a chat unread.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? HasUnreadMessages { get; set; }
@@ -240,6 +295,13 @@ public sealed class RemoteCommandResult
     /// <summary>The saved agent after an agent configure, including a refusal during a desktop edit.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteAgentSelection? AgentSelection { get; set; }
+
+    /// <summary>The PC's speech model, for <see cref="RemoteProtocol.Actions.VoiceStatus"/> and its download.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteVoiceState? Voice { get; set; }
+
+    /// <summary>The saved companion setup after <see cref="RemoteProtocol.Actions.ConfigureMyLumi"/>.</summary>
+    public RemoteMyLumiSettings? MyLumi { get; set; }
 }
 
 /// <summary>Where an uploaded file landed on the PC, so a message can point Lumi at it.</summary>

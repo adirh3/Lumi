@@ -81,6 +81,11 @@ public partial class MainViewModel
     /// <summary>Cap on rows rendered in the unread drawer; the rest are summarized by a "+N more" line.</summary>
     private const int UnreadListLimit = 8;
 
+    internal bool IsChatPageUncovered => IsOnboarded && SelectedNavIndex == 0
+        && RenamingChat is null && !IsWorktreeDeleteDialogOpen && !IsSubChatDeleteDialogOpen
+        && !ChatTagsVM.IsDialogOpen && !ShareVM.IsOpen && !ImportVM.IsOpen
+        && !SearchOverlayVM.IsOpen && !WhatsNewVM.IsOpen && !MyLumi.IsSetupOpen;
+
     public ObservableCollection<UnreadChatEntry> UnreadChats { get; } = [];
 
     [ObservableProperty] private int _unreadChatCount;
@@ -106,7 +111,7 @@ public partial class MainViewModel
     [ObservableProperty] private bool _isUnreadPanelOpen;
 
     /// <summary>
-    /// Set while a chat is being revealed from the unread inbox. Switching
+    /// Set while a chat is being revealed. Switching
     /// <see cref="SelectedProjectFilter"/> normally auto-opens that project's most recent chat,
     /// which would race with (and win over) the chat the user actually clicked.
     /// </summary>
@@ -284,10 +289,10 @@ public partial class MainViewModel
             return;
 
         SubscribeChatRunningState();
-        if (fromMobile && isUnread)
-            chat.MarkUnreadFromMobile();
+        if (isUnread)
+            chat.MarkUnread(fromMobile);
         else
-            chat.HasUnreadMessages = isUnread;
+            chat.HasUnreadMessages = false;
     }
 
     [RelayCommand]
@@ -301,13 +306,11 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// Opens <paramref name="chat"/> and makes it visible in the sidebar by moving the project
-    /// filter to the chat's own project first. Without the filter move the chat would open while
-    /// its sidebar row stayed filtered out, so the list would appear to have no selection.
+    /// Opens <paramref name="chat"/> and changes the project filter only if it hides the chat.
     /// </summary>
     public async Task<bool> RevealChatAsync(Chat chat)
     {
-        if (SelectedProjectFilter != chat.ProjectId)
+        if (IsOutsideProjectFilter(chat.ProjectId))
         {
             _isRevealingChat = true;
             try

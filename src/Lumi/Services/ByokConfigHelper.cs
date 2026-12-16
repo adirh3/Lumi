@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
 using Lumi.Localization;
@@ -14,17 +16,78 @@ public sealed record SessionModelRoute(
     string? SelectionToken,
     string? WireModelId,
     ByokModel? ByokModel,
-    ProviderConfig? Provider,
+    ByokEndpoint? Endpoint,
     bool IsInvalidByok)
 {
-    public bool IsByok => Provider is not null;
+    public bool IsByok => Endpoint is not null && ByokModel is not null;
+
+    public string? ProviderName => ByokModel is { } model
+        ? ByokConfigHelper.GetSessionProviderName(model.EndpointId)
+        : null;
 
     public string? SessionModelId
-        => Provider is null
+        => !IsByok
             ? CopilotModelCatalog.GetWireModelId(SelectionToken)
-            : ByokModel is { } model
-                ? $"{ByokConfigHelper.SessionProviderName}/{model.Id}"
-                : null;
+            : $"{ProviderName}/{ByokModel!.Id}";
+
+    internal async Task<ProviderConfig?> BuildProviderConfigAsync(ISecureKeyStore? keyStore = null, CancellationToken ct = default)
+        => Endpoint is null
+            ? null
+            : await ByokConfigHelper.BuildProviderConfigAsync(
+                ByokConfigHelper.CloneEndpoint(Endpoint), ByokModel, keyStore, ct).ConfigureAwait(false);
+
+    public bool HasSameProviderAs(SessionModelRoute other)
+        => !IsInvalidByok && !other.IsInvalidByok
+           && string.Equals(ProviderName, other.ProviderName, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Compares a runtime-reported model/provider pair against this route without confusing
+    /// colliding wire model IDs across providers (e.g. Copilot's <c>gpt-5.4</c> vs BYOK's <c>gpt-5.4</c>).
+    /// </summary>
+    public bool MatchesRuntimeModel(string? reportedModelId, string? reportedProviderId = null)
+    {
+        if (string.IsNullOrWhiteSpace(reportedModelId))
+            return false;
+
+        if (IsByok && ByokModel is { } byokModel)
+        {
+            if (string.Equals(reportedModelId, SessionModelId, StringComparison.OrdinalIgnoreCase))
+                return string.IsNullOrWhiteSpace(reportedProviderId)
+                       || string.Equals(reportedProviderId, ProviderName, StringComparison.Ordinal);
+
+            if (!string.IsNullOrWhiteSpace(reportedProviderId))
+                return string.Equals(reportedProviderId, ProviderName, StringComparison.Ordinal)
+                       && (string.Equals(reportedModelId, WireModelId, StringComparison.OrdinalIgnoreCase)
+                           || string.Equals(reportedModelId, byokModel.Id, StringComparison.OrdinalIgnoreCase));
+
+            return false;
+        }
+
+        if (ByokConfigHelper.IsByokProviderName(reportedProviderId)
+            || ByokConfigHelper.TryParseSessionModelId(reportedModelId, out _, out _))
+            return false;
+
+        return string.Equals(reportedModelId, SessionModelId, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>
+/// All enabled, valid BYOK providers and models registered into a Copilot session so any
+/// configured account can be selected in-place without recreating the session.
+/// </summary>
+public sealed record ByokSessionCatalog(
+    IReadOnlyList<NamedProviderConfig> Providers,
+    IReadOnlyList<ProviderModelConfig> Models,
+    IReadOnlyList<ByokModel> RegisteredModels)
+{
+    public static readonly ByokSessionCatalog Empty = new([], [], []);
+
+    public bool ContainsModel(string? providerName, string? modelId)
+        => !string.IsNullOrWhiteSpace(providerName)
+           && !string.IsNullOrWhiteSpace(modelId)
+           && Models.Any(m =>
+               string.Equals(m.Provider, providerName, StringComparison.Ordinal)
+               && string.Equals(m.Id, modelId, StringComparison.Ordinal));
 }
 
 public enum ByokTokenLimitWarningKind
@@ -57,7 +120,77 @@ public static class ByokConfigHelper
 {
     /// <summary>Prefix for all BYOK picker tokens.</summary>
     public const string TokenPrefix = "byok:";
+    /// <summary>Fallback provider name for standalone single-provider configs (e.g. lightweight verification).</summary>
     internal const string SessionProviderName = "lumi-byok";
+    /// <summary>Per-endpoint provider prefix so multiple BYOK endpoints coexist in one Copilot session.</summary>
+    internal const string SessionProviderPrefix = "lumi-byok-";
+
+    internal static string GetSessionProviderName(string? endpointId)
+    {
+        if (string.IsNullOrWhiteSpace(endpointId))
+            return SessionProviderName;
+        var safe = endpointId.Trim().Replace('/', '-');
+        return string.IsNullOrEmpty(safe) ? SessionProviderName : SessionProviderPrefix + safe;
+    }
+
+    internal static string GetSessionModelId(ByokModel model)
+        => $"{GetSessionProviderName(model.EndpointId)}/{model.Id}";
+
+    internal static bool IsByokProviderName(string? providerName)
+        => string.Equals(providerName, SessionProviderName, StringComparison.Ordinal)
+           || providerName?.StartsWith(SessionProviderPrefix, StringComparison.Ordinal) == true;
+
+    /// <summary>
+    /// Parses a provider-qualified BYOK session model ID (<c>lumi-byok-{endpointId}/{modelId}</c>
+    /// or standalone <c>lumi-byok/{modelId}</c>) into its provider name and model entry ID.
+    /// </summary>
+    internal static bool TryParseSessionModelId(string? sessionModelId, out string providerName, out string modelId)
+    {
+        providerName = string.Empty;
+        modelId = string.Empty;
+        if (string.IsNullOrWhiteSpace(sessionModelId))
+            return false;
+
+        var slash = sessionModelId.IndexOf('/');
+        if (slash <= 0 || slash == sessionModelId.Length - 1)
+            return false;
+
+        var provider = sessionModelId[..slash];
+        if (!IsByokProviderName(provider))
+            return false;
+
+        providerName = provider;
+        modelId = sessionModelId[(slash + 1)..];
+        return true;
+    }
+
+    /// <summary>
+    /// Resolves a runtime-reported BYOK model/provider pair to its canonical <c>byok:{id}</c>
+    /// picker token, or <c>null</c> when the reported model does not belong to a BYOK provider.
+    /// </summary>
+    internal static string? TryResolveByokTokenFromRuntime(
+        UserSettings settings,
+        string? reportedModelId,
+        string? reportedProviderId)
+    {
+        if (string.IsNullOrWhiteSpace(reportedModelId))
+            return null;
+
+        if (TryParseSessionModelId(reportedModelId, out _, out var parsedModelId))
+            return TokenPrefix + parsedModelId;
+
+        if (!IsByokProviderName(reportedProviderId))
+            return null;
+
+        var matchingModels = settings.ByokModels
+            .Where(m => m.IsEnabled
+                        && string.Equals(GetSessionProviderName(m.EndpointId), reportedProviderId, StringComparison.Ordinal)
+                        && (string.Equals(m.Id, reportedModelId, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(m.ModelId, reportedModelId, StringComparison.OrdinalIgnoreCase)))
+            .Take(2)
+            .ToArray();
+        return matchingModels is [var match] ? BuildModelToken(match) : null;
+    }
 
     /// <summary>Fallback environment variable when an endpoint's <see cref="ByokEndpoint.ApiKeyEnvVar"/> is blank.</summary>
     public const string FallbackApiKeyEnvVar = "LUMI_BYOK_API_KEY";
@@ -169,7 +302,7 @@ public static class ByokConfigHelper
     /// Coerces a token/rate limit into a clean positive value or <c>null</c>. Values &lt;= 0
     /// become <c>null</c> ("inherit the default / unlimited"); values are left intact otherwise.
     /// </summary>
-    private static int? NormalizePositiveTokenLimit(int? value)
+    internal static int? NormalizePositiveTokenLimit(int? value)
         => value is <= 0 ? null : value;
 
     /// <summary>
@@ -293,7 +426,12 @@ public static class ByokConfigHelper
     /// to actually return its key; when <c>null</c> that mode degrades to environment variables.
     /// </param>
     public static string? ResolveApiKey(ByokEndpoint endpoint, ISecureKeyStore? keyStore = null)
+        => ResolveApiKeyAsync(endpoint, keyStore, CancellationToken.None).GetAwaiter().GetResult();
+
+    private static async Task<string?> ResolveApiKeyAsync(
+        ByokEndpoint endpoint, ISecureKeyStore? keyStore, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         if (endpoint.CredentialExpiresAt is { } expiresAt && expiresAt <= DateTimeOffset.UtcNow)
             throw new InvalidOperationException(Lumi.Localization.Loc.Get("EasyConnect_Expired"));
         if (endpoint.ApiKeyMode == ByokApiKeyMode.None)
@@ -308,8 +446,9 @@ public static class ByokConfigHelper
         if (endpoint.ApiKeyMode == ByokApiKeyMode.CredentialStore
             && keyStore is { IsSupported: true })
         {
-            var storedKey = Task.Run(() => keyStore.GetAsync(SecureKeyStoreFactory.EndpointKey(endpoint.Id)))
-                .GetAwaiter().GetResult();
+            // Windows Credential Manager reads synchronously even though the store returns a Task.
+            var key = SecureKeyStoreFactory.EndpointKey(endpoint.Id);
+            var storedKey = await Task.Run(() => keyStore.GetAsync(key), ct).WaitAsync(ct).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(storedKey))
                 return storedKey;
         }
@@ -377,7 +516,7 @@ public static class ByokConfigHelper
             var endpoint = validEndpoints.FirstOrDefault(e => e.Id == candidate.EndpointId);
             if (endpoint is null) continue;
             if (ValidateModel(candidate, endpoint) is not null) continue;
-            list.Add(WithFoundryModelDefaults(m, endpoint));
+            list.Add(WithProviderModelDefaults(m, endpoint));
         }
         return list;
     }
@@ -398,40 +537,127 @@ public static class ByokConfigHelper
             .Select(NormalizeModelCopy)
             .Where(model => !string.IsNullOrWhiteSpace(model.Id) && !model.Id.Contains('/')
                 && ValidateModel(model, endpoint) is null)
-            .Select(model => WithFoundryModelDefaults(model, endpoint))
+            .Select(model => WithProviderModelDefaults(model, endpoint))
             .DistinctBy(model => model.Id, StringComparer.Ordinal)
             .OrderBy(model => model.Id, StringComparer.Ordinal)
             .ToArray();
     }
 
-    internal static bool SessionEndpointModelsChanged(
-        UserSettings settings, string endpointId, IReadOnlyList<ByokModel> registered)
-        => !GetSessionEndpointModels(settings, endpointId).Select(Registration).SequenceEqual(registered.Select(Registration));
+    /// <summary>
+    /// Builds the full multi-provider catalog across every enabled, valid BYOK endpoint so a
+    /// single Copilot session can switch models across endpoints without teardown or replay.
+    /// Failures on unselected endpoints are skipped; the selected endpoint's error reaches the caller.
+    /// </summary>
+    internal static async Task<ByokSessionCatalog> BuildSessionCatalogAsync(
+        UserSettings settings,
+        ISecureKeyStore? keyStore = null,
+        string? activeModelToken = null,
+        string? activeContextTier = null,
+        CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        TryParseModelToken(activeModelToken, out var activeModelEntryId);
 
-    private static (string Id, string ModelId, string Name, int? Prompt, int? Output, int? Context, bool Reasoning)
-        Registration(ByokModel model)
-        => (model.Id, model.ModelId, model.DisplayName, model.MaxPromptTokens, model.MaxOutputTokens,
-            model.DefaultContextWindowTokens, model.SupportsReasoningEffort);
+        // Account settings can change on the UI thread while credentials are being read.
+        var endpoints = settings.ByokEndpoints
+            .Where(static e => e.IsEnabled && !string.IsNullOrWhiteSpace(e.Id))
+            .OrderBy(static e => e.Id, StringComparer.Ordinal)
+            .Select(e => (Endpoint: e, Models: GetSessionEndpointModels(settings, e.Id)))
+            .Where(static entry => entry.Models.Count > 0)
+            .Select(static entry => (Endpoint: CloneEndpoint(entry.Endpoint), entry.Models))
+            .ToArray();
 
-    internal static string? ResolveSubagentModel(IReadOnlyList<ByokModel> endpointModels, string? requested)
+        var providers = new List<NamedProviderConfig>();
+        var models = new List<ProviderModelConfig>();
+        var registeredModels = new List<ByokModel>();
+        var seenProviders = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (endpoint, endpointModels) in endpoints)
+        {
+            ct.ThrowIfCancellationRequested();
+            var providerName = GetSessionProviderName(endpoint.Id);
+            if (!seenProviders.Add(providerName))
+                continue;
+
+            ProviderConfig providerConfig;
+            try
+            {
+                providerConfig = await BuildProviderConfigAsync(endpoint, keyStore: keyStore, ct: ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is (InvalidOperationException or TimeoutException or ArgumentException)
+                                       && !endpointModels.Any(model => model.Id == activeModelEntryId))
+            {
+                Trace.TraceWarning("[BYOK] Could not register endpoint {0} ({1}).", endpoint.Id, ex.GetType().Name);
+                continue;
+            }
+
+            if (!HasValidByokUrl(providerConfig))
+                continue;
+
+            providers.Add(SessionConfigBuilder.CreateNamedProvider(providerConfig, providerName));
+
+            foreach (var model in endpointModels)
+            {
+                var isActive = activeModelEntryId is not null
+                    && string.Equals(model.Id, activeModelEntryId, StringComparison.Ordinal);
+                var capabilities = BuildModelCapabilitiesOverride(model, isActive ? activeContextTier : null);
+                var contextWindow = SessionConfigBuilder.ResolveMaxContextWindowTokens(capabilities);
+                var maxOutputTokens = NormalizePositiveTokenLimit(model.MaxOutputTokens);
+                models.Add(new ProviderModelConfig
+                {
+                    Provider = providerName,
+                    Id = model.Id,
+                    ModelId = model.ModelId,
+                    WireModel = model.ModelId,
+                    Name = model.DisplayName,
+                    MaxPromptTokens = SessionConfigBuilder.ResolveEffectiveMaxPromptTokens(
+                        NormalizePositiveTokenLimit(model.MaxPromptTokens), contextWindow, maxOutputTokens),
+                    MaxContextWindowTokens = contextWindow,
+                    MaxOutputTokens = maxOutputTokens,
+                    Capabilities = capabilities
+                });
+                registeredModels.Add(model);
+            }
+        }
+
+        return providers.Count == 0
+            ? ByokSessionCatalog.Empty
+            : new ByokSessionCatalog(providers, models, registeredModels);
+    }
+
+    /// <summary>
+    /// Resolves a subagent model request to its registered BYOK session ID.
+    /// Explicit <c>byok:{id}</c> tokens always resolve. Bare aliases must be unique and must not
+    /// conflict with the Copilot catalog. Without that catalog, only BYOK-only sessions allow them.
+    /// </summary>
+    internal static string? ResolveSubagentModel(
+        IReadOnlyList<ByokModel> registeredModels,
+        string? requested,
+        bool allowBareAliases = true,
+        IReadOnlySet<string>? copilotModelNames = null)
     {
         if (string.IsNullOrWhiteSpace(requested))
             return null;
 
         var name = requested.Trim();
-        if (name.StartsWith(SessionProviderName + "/", StringComparison.Ordinal))
+        if (TryParseSessionModelId(name, out _, out _))
             return null;
 
         if (TryParseModelToken(name, out var entryId))
-            return endpointModels.Any(model => model.Id == entryId) ? $"{SessionProviderName}/{entryId}" : null;
+            return registeredModels.FirstOrDefault(model => model.Id == entryId) is { } tokenMatch
+                ? GetSessionModelId(tokenMatch)
+                : null;
 
-        var matches = endpointModels.Where(model =>
+        if (copilotModelNames?.Contains(name) ?? !allowBareAliases)
+            return null;
+
+        var matches = registeredModels.Where(model =>
             string.Equals(model.ModelId, name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         if (matches.Length == 0)
-            matches = endpointModels.Where(model =>
+            matches = registeredModels.Where(model =>
                 string.Equals(model.DisplayName, name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
 
-        return matches is [var match] ? $"{SessionProviderName}/{match.Id}" : null;
+        return matches is [var match] ? GetSessionModelId(match) : null;
     }
 
     /// <summary>
@@ -445,7 +671,12 @@ public static class ByokConfigHelper
     /// <c>null</c> limits are left unset, preserving the provider/SDK default behavior.
     /// </summary>
     public static ProviderConfig BuildProviderConfig(ByokEndpoint endpoint, ByokModel? model = null, ISecureKeyStore? keyStore = null)
+        => BuildProviderConfigAsync(endpoint, model, keyStore).GetAwaiter().GetResult();
+
+    internal static async Task<ProviderConfig> BuildProviderConfigAsync(
+        ByokEndpoint endpoint, ByokModel? model = null, ISecureKeyStore? keyStore = null, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         NormalizeEndpoint(endpoint);
         var validationError = ValidateEndpoint(endpoint);
         if (validationError is not null)
@@ -467,12 +698,12 @@ public static class ByokConfigHelper
         // re-read the environment and could, in principle, race if the env var changed between
         // the two calls — leaving the Authorization header and the api-key header disagreeing.
         var identity = endpoint.FoundryIdentity is not null ? FoundryEntraCredential.For(endpoint) : null;
-        var resolvedKey = identity is null ? ResolveApiKey(endpoint, keyStore) : null;
 
         // Coerce the model's advanced limits through the same normalizer so a stray <=0 value
         // (e.g. from a hand-edited data.json) never reaches the SDK as an invalid cap.
         var maxOutputTokens = model is null ? null : NormalizePositiveTokenLimit(model.MaxOutputTokens);
         var maxPromptTokens = model is null ? null : NormalizePositiveTokenLimit(model.MaxPromptTokens);
+        var resolvedKey = identity is null ? await ResolveApiKeyAsync(endpoint, keyStore, ct).ConfigureAwait(false) : null;
 
         var pc = new ProviderConfig
         {
@@ -576,7 +807,7 @@ public static class ByokConfigHelper
         return true;
     }
 
-    private static ByokEndpoint CloneEndpoint(ByokEndpoint endpoint)
+    internal static ByokEndpoint CloneEndpoint(ByokEndpoint endpoint)
         => new()
         {
             Id = endpoint.Id,
@@ -607,6 +838,7 @@ public static class ByokConfigHelper
             DisplayName = model.DisplayName,
             IsEnabled = model.IsEnabled,
             SupportsReasoningEffort = model.SupportsReasoningEffort,
+            SupportsVision = model.SupportsVision,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,
@@ -616,6 +848,18 @@ public static class ByokConfigHelper
             MaxPromptTokens = model.MaxPromptTokens,
             MaxRequestsPerMinute = model.MaxRequestsPerMinute,
         };
+
+    internal static ByokModel WithProviderModelDefaults(ByokModel model, ByokEndpoint? endpoint)
+    {
+        var effective = WithFoundryModelDefaults(model, endpoint);
+        // Saved ChatGPT plan models from before input_modalities discovery still accept images.
+        if (IsChatGptEndpoint(endpoint) && effective.SupportsVision is null)
+        {
+            effective = CloneModel(effective);
+            effective.SupportsVision = true;
+        }
+        return effective;
+    }
 
     internal static ByokModel WithFoundryModelDefaults(ByokModel model, ByokEndpoint? endpoint)
     {
@@ -647,7 +891,7 @@ public static class ByokConfigHelper
         return effective;
     }
 
-    private static ByokModel NormalizeModelCopy(ByokModel model)
+    internal static ByokModel NormalizeModelCopy(ByokModel model)
     {
         var copy = CloneModel(model);
         NormalizeModel(copy);
@@ -668,8 +912,12 @@ public static class ByokConfigHelper
                 StringComparison.OrdinalIgnoreCase)
             ? normalized.LongContextWindowTokens
             : normalized.DefaultContextWindowTokens;
-        var supports = normalized.SupportsReasoningEffort
-            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideSupports { ReasoningEffort = true }
+        var supports = normalized.SupportsReasoningEffort || normalized.SupportsVision == true
+            ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideSupports
+            {
+                ReasoningEffort = normalized.SupportsReasoningEffort ? true : null,
+                Vision = normalized.SupportsVision == true ? true : null
+            }
             : null;
         var limits = maxContextWindowTokens is > 0
             ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideLimits
@@ -736,84 +984,6 @@ public static class ByokConfigHelper
                 tokenBudget,
                 contextWindow));
         }
-    }
-
-    /// <summary>
-    /// Computes a stable, comparable signature for a <see cref="ProviderConfig"/> that
-    /// captures every field the SDK uses to route requests. Two provider configs are
-    /// routing-equivalent when their signatures match; a mismatch means a request made
-    /// against the old session would be sent to a different endpoint and must NOT happen.
-    /// Returns <c>null</c> when <paramref name="provider"/> is <c>null</c> (no BYOK).
-    /// The ApiKey/BearerToken values are hashed (not stored in cleartext) so the signature
-    /// is safe to log for diagnostics.
-    /// </summary>
-    public static string? BuildProviderSignature(
-        ProviderConfig? provider,
-        ByokModel? model = null)
-    {
-        if (provider is null) return null;
-
-        // A ChatGPT connection is served by Lumi's loopback bridge, whose port and key change with
-        // every launch. Resuming passes the current ones, so they must not make a chat's session look
-        // bound to another provider: the bridge route's connection id stands in for both.
-        var bridged = ChatGptPlanBridge.TryGetBridgedEndpoint(provider.BaseUrl, out var bridgedEndpoint);
-        var apiKeyHash = bridged ? "" : HashOpaqueSecret(provider.ApiKey);
-        var bearerTokenHash = BearerSignature(provider.BearerToken, provider.BearerTokenProvider);
-        var azureApiVersion = provider.Azure?.ApiVersion?.Trim() ?? "";
-        var headers = provider.Headers is null
-            ? ""
-            : string.Join("&",
-                provider.Headers
-                    .OrderBy(kv => kv.Key, StringComparer.Ordinal)
-                    .Select(kv => $"{kv.Key}={HashOpaqueSecret(kv.Value)}"));
-
-        // Token limits are part of the routing contract: changing them must invalidate any
-        // cached session so the next request is created/resumed with the new caps baked into
-        // the baked-in ProviderConfig. Without this, raising MaxOutputTokens would silently keep
-        // using the old (smaller) cap until the session was recreated for an unrelated reason.
-        var maxOutputTokens = provider.MaxOutputTokens?.ToString() ?? "";
-        var maxPromptTokens = provider.MaxPromptTokens?.ToString() ?? "";
-
-        var signature = string.Join(
-            "|",
-            provider.Type?.Trim() ?? "",
-            bridged ? $"chatgpt-bridge:{bridgedEndpoint}" : provider.BaseUrl?.Trim() ?? "",
-            provider.WireApi?.Trim() ?? "",
-            apiKeyHash,
-            bearerTokenHash,
-            azureApiVersion,
-            headers,
-            $"out={maxOutputTokens}",
-            $"in={maxPromptTokens}");
-
-        if (model is null)
-            return signature;
-
-        var normalizedModel = NormalizeModelCopy(model);
-        if (!normalizedModel.SupportsReasoningEffort
-            && normalizedModel.DefaultContextWindowTokens is not > 0
-            && normalizedModel.LongContextWindowTokens is not > 0)
-        {
-            return signature;
-        }
-
-        static string EncodeSignatureValue(string? value)
-            => value is null ? "-" : $"{value.Length}:{value}";
-
-        var supportedEfforts = normalizedModel.SupportsReasoningEffort
-            ? normalizedModel.SupportedReasoningEfforts
-            : [];
-        var supportedEffortSignature = string.Concat(
-            supportedEfforts.Select(static effort => $"{effort.Length}:{effort}"));
-        var modelCapabilitiesSignature = string.Join(
-            ";",
-            $"reasoning={normalizedModel.SupportsReasoningEffort}",
-            $"efforts={supportedEfforts.Count}:{supportedEffortSignature}",
-            $"default={EncodeSignatureValue(normalizedModel.SupportsReasoningEffort ? normalizedModel.DefaultReasoningEffort : null)}",
-            $"defaultContext={normalizedModel.DefaultContextWindowTokens?.ToString(CultureInfo.InvariantCulture) ?? "-"}",
-            $"longContext={normalizedModel.LongContextWindowTokens?.ToString(CultureInfo.InvariantCulture) ?? "-"}");
-
-        return $"{signature}|capabilities={modelCapabilitiesSignature}";
     }
 
     internal static string? BuildSessionProviderSignature(
@@ -894,13 +1064,13 @@ public static class ByokConfigHelper
         if (ValidateModel(foundModel, foundEndpoint) is not null)
             return false;
 
-        model = WithFoundryModelDefaults(foundModel, foundEndpoint);
+        model = WithProviderModelDefaults(foundModel, foundEndpoint);
         endpoint = foundEndpoint;
         actualModelId = foundModel.ModelId;
         return true;
     }
 
-    /// <summary>Returns true when an SDK-reported model id matches the selected BYOK model's wire id.</summary>
+    /// <summary>Returns true when an SDK-reported model id matches the selected BYOK model's wire or session id.</summary>
     public static bool MatchesWireModelId(
         UserSettings settings,
         string? selectedModel,
@@ -911,10 +1081,8 @@ public static class ByokConfigHelper
             return false;
 
         return string.Equals(wireModelId, reportedModelId, StringComparison.Ordinal)
-            || string.Equals(
-                SessionProviderName + "/" + model!.Id,
-                reportedModelId,
-                StringComparison.Ordinal);
+            || string.Equals(GetSessionModelId(model!), reportedModelId, StringComparison.Ordinal)
+            || string.Equals(SessionProviderName + "/" + model!.Id, reportedModelId, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -941,13 +1109,14 @@ public static class ByokConfigHelper
         return BuildProviderConfig(endpoint!, model, keyStore);
     }
 
+    /// <summary>
+    /// Pure metadata lookup from picker selection token to BYOK model + endpoint (or Copilot wire ID).
+    /// Performs no credential-store I/O and starts no bridges; call
+    /// <see cref="SessionModelRoute.BuildProviderConfigAsync"/> only when creating a standalone provider config.
+    /// </summary>
     public static SessionModelRoute ResolveSessionModelRoute(
         UserSettings settings,
-        string? selectedModel,
-        string? persistedSessionId = null,
-        string? persistedProviderSignature = null,
-        ISecureKeyStore? keyStore = null,
-        bool allowLegacyByWireId = false)
+        string? selectedModel)
     {
         if (IsByokModel(selectedModel))
         {
@@ -958,49 +1127,11 @@ public static class ByokConfigHelper
                 BuildModelToken(model!),
                 wireModelId,
                 model,
-                BuildProviderConfig(endpoint!, model, keyStore),
+                endpoint,
                 IsInvalidByok: false);
         }
 
-        var hasLegacyEvidence = allowLegacyByWireId
-            && !string.IsNullOrWhiteSpace(persistedSessionId)
-            && !string.IsNullOrWhiteSpace(persistedProviderSignature);
-        if (!hasLegacyEvidence)
-            return new(selectedModel, CopilotModelCatalog.GetWireModelId(selectedModel), null, null, IsInvalidByok: false);
-
-        var candidates = new List<(ByokModel Model, ProviderConfig Provider)>();
-        foreach (var model in settings.ByokModels.Where(model =>
-                     model.IsEnabled
-                     && string.Equals(model.ModelId, selectedModel, StringComparison.Ordinal)))
-        {
-            var endpoint = FindEndpoint(settings, model.EndpointId);
-            if (endpoint is null || !endpoint.IsEnabled)
-                continue;
-
-            NormalizeModel(model);
-            NormalizeEndpoint(endpoint);
-            if (ValidateEndpoint(endpoint) is not null || ValidateModel(model, endpoint) is not null)
-                continue;
-
-            candidates.Add((WithFoundryModelDefaults(model, endpoint), BuildProviderConfig(endpoint, model, keyStore)));
-        }
-
-        if (candidates.Count != 1
-            || !string.Equals(
-                BuildProviderSignature(candidates[0].Provider),
-                persistedProviderSignature,
-                StringComparison.Ordinal))
-        {
-            return new(selectedModel, null, null, null, IsInvalidByok: true);
-        }
-
-        var legacy = candidates[0];
-        return new(
-            BuildModelToken(legacy.Model),
-            legacy.Model.ModelId,
-            legacy.Model,
-            legacy.Provider,
-            IsInvalidByok: false);
+        return new(selectedModel, CopilotModelCatalog.GetWireModelId(selectedModel), null, null, IsInvalidByok: false);
     }
 
     /// <summary>
@@ -1091,8 +1222,8 @@ public static class ByokConfigHelper
 
     /// <summary>
     /// Computes a short, non-reversible hash of an opaque secret (API key, bearer token,
-    /// or header value). Used by <see cref="BuildProviderSignature"/> so the signature
-    /// stays stable across key edits and is safe to log.
+    /// or header value). Used by <see cref="BuildSessionProviderSignature"/> so lightweight
+    /// helper signatures stay stable across key edits without exposing secrets.
     /// </summary>
     private static string BearerSignature(string? token, Func<ProviderTokenArgs, Task<string>>? callback)
         => callback?.Target is FoundryEntraCredential foundry
@@ -1102,11 +1233,7 @@ public static class ByokConfigHelper
     private static string HashOpaqueSecret(string? secret)
     {
         if (string.IsNullOrEmpty(secret)) return "";
-        // Static HashData avoids allocating/ disposing a SHA256 instance per call. This runs on
-        // every model selection and chat load (BuildProviderSignature hashes ApiKey, BearerToken,
-        // and every header value), so the cheaper path is worth it.
         var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(secret));
-        // 8 hex chars (~32 bits) is plenty for a routing-equivalence check.
         return Convert.ToHexString(bytes, 0, 4).ToLowerInvariant();
     }
 }

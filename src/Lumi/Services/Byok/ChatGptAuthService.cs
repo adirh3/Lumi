@@ -407,11 +407,26 @@ public sealed class ChatGptAuthService : IDisposable
                         reported.Add(effort);
             var efforts = EffortOrder.Where(reported.Contains).ToArray();
             var defaultEffort = GetString(item, "default_reasoning_level");
+            bool? supportsVision = null;
+            if (item.TryGetProperty("input_modalities", out var modalities) && modalities.ValueKind == JsonValueKind.Array)
+            {
+                supportsVision = false;
+                foreach (var modality in modalities.EnumerateArray())
+                {
+                    if (modality.ValueKind == JsonValueKind.String
+                        && string.Equals(modality.GetString(), "image", StringComparison.OrdinalIgnoreCase))
+                    {
+                        supportsVision = true;
+                        break;
+                    }
+                }
+            }
             result.Add(new ProviderModel(slug, GetString(item, "display_name") is { Length: > 0 } name ? name : slug,
                 context, SupportsTools: true, IsFree: false,
                 SupportedReasoningEfforts: efforts.Length > 0 ? efforts : null,
                 DefaultReasoningEffort: efforts.FirstOrDefault(effort =>
-                    string.Equals(effort, defaultEffort, StringComparison.OrdinalIgnoreCase))));
+                    string.Equals(effort, defaultEffort, StringComparison.OrdinalIgnoreCase)),
+                SupportsVision: supportsVision));
         }
         return result;
     }

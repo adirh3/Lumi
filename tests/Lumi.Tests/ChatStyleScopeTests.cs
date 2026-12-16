@@ -55,6 +55,43 @@ public sealed class ChatStyleScopeTests
     });
 
     [Fact]
+    public Task OrdinaryPrompt_BuildsEditAndSteerDetailsOnlyWhenRequested() => WithWindowAsync(async (window, chat) =>
+    {
+        var model = Assert.IsType<ChatViewModel>(chat.DataContext);
+        var conversation = new Chat { Title = "Message details" };
+        conversation.Messages.AddRange([
+            new ChatMessage { Role = "user", Content = "Show the daily totals" },
+            new ChatMessage { Role = "reasoning", Content = "Read both columns." },
+            new ChatMessage { Role = "assistant", Content = "**Totals**\n\n| Day | Count |\n|---|---|\n| Mon | 20 |\n\n```csharp\nreturn 20;\n```" }
+        ]);
+        await model.LoadChatAsync(conversation);
+        var panel = chat.FindControl<TranscriptViewport>("Transcript")!;
+        await RenderUntilAsync(window, () => !chat.IsChatSurfaceLoading && !panel.HasPendingWork);
+        var prompt = panel.GetVisualDescendants().OfType<StrataChatMessage>().Single(m => m.Role == StrataChatRole.User);
+        var user = Assert.IsType<UserMessageItem>(prompt.DataContext);
+        var parts = panel.GetVisualDescendants().OfType<Control>();
+        Assert.DoesNotContain(parts, c => c.Name is "EditSourceMarker" or "SteerBadge" or "SteerSendNow" or "PART_EditBox");
+
+        user.UpdateEditState(user.Message.Id, isBusy: false);
+        Pump(window);
+        Assert.True(parts.Single(c => c.Name == "EditSourceMarker").IsEffectivelyVisible);
+        user.UpdateEditState(null, isBusy: false);
+        user.Source.SteerState = MessageSteerState.Steering;
+        Pump(window);
+        Assert.DoesNotContain(parts, c => c.Name == "EditSourceMarker" && c.IsEffectivelyVisible);
+        var send = Assert.IsType<Button>(parts.Single(c => c.Name == "SteerSendNow"));
+        Assert.True(send.IsEffectivelyVisible);
+        Assert.Same(user.SendNowCommand, send.Command);
+        var badge = Assert.IsType<Border>(parts.Single(c => c.Name == "SteerBadge"));
+        Assert.Contains("steering", badge.Classes);
+        user.Source.SteerState = MessageSteerState.Steered;
+        Pump(window);
+        Assert.False(send.IsEffectivelyVisible);
+        Assert.Contains("delivered", badge.Classes);
+        Assert.Same(user, prompt.DataContext);
+    });
+
+    [Fact]
     public Task TranscriptDetailsStayWithTheirPartsAndKeepTheirPresentation() => WithWindow((window, chat) =>
     {
         var foreignText = new TextBlock { Text = "Unrelated output", Classes = { "console-text" } };
@@ -205,11 +242,8 @@ public sealed class ChatStyleScopeTests
         {
             Role = "user", Author = "Lumi Job - Style check", Content = "A scheduled wake.",
         }), showTimestamps: false));
-        var transcript = chat.FindControl<TranscriptItemsControl>("Transcript")!;
-        transcript.ItemsSource = new[] { turn };
-        Pump(window);
-        foreach (var host in transcript.GetVisualDescendants().OfType<TranscriptTurnControl>())
-            host.IsViewportManaged = false;
+        var transcript = chat.FindControl<TranscriptViewport>("Transcript")!;
+        Assert.IsType<ChatViewModel>(chat.DataContext).TranscriptTurns.Add(turn);
         Pump(window);
         var card = transcript.GetVisualDescendants().OfType<Border>()
             .Single(control => control.Classes.Contains("job-wake"));

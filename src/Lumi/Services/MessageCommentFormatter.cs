@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.Services;
 
@@ -43,7 +44,7 @@ public static class MessageCommentFormatter
         => MessageReplyFormatter.NormalizeQuote(text, MaxCommentLength);
 
     /// <summary>One line of a comment's excerpt, for the composer and the transcript.</summary>
-    public static string BuildQuotePreview(MessageComment comment, int maxLength = 160)
+    public static string BuildQuotePreview(MessageComment comment, int maxLength = QuotePreview.CommentLength)
         => MessageReplyFormatter.BuildSelectionPreview(comment.Quote, maxLength);
 
     /// <summary>

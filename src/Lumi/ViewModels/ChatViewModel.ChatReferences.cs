@@ -125,6 +125,24 @@ public partial class ChatViewModel
     private List<ChatReference>? TakeReferencedChats(Guid chatId, string prompt)
         => CurrentChat?.Id == chatId ? TakeReferencedChats(prompt) : null;
 
+    /// <summary>
+    /// A sub-chat's first message brings its parent chat in, so the model reads what the sub-chat continues,
+    /// whoever sends it: a phone, a job or another chat's agent. (The composer offers it as a chip instead.)
+    /// The parent comes first, also when the message names it itself, so other chats can't use up the room
+    /// referenced transcripts get before the parent's is read.
+    /// </summary>
+    private List<ChatReference>? WithParentOnFirstMessage(Chat chat, List<ChatReference>? references)
+    {
+        if (_dataStore.FindChat(chat.ParentChatId) is not { } parent
+            || chat.Messages.Count > 0
+            || _dataStore.HasStoredMessages(chat.Id))
+            return references;
+
+        var named = references?.Find(reference => reference.ChatId == parent.Id);
+        var others = references?.Where(reference => reference.ChatId != parent.Id) ?? [];
+        return [named ?? new ChatReference { ChatId = parent.Id, Title = parent.Title }, .. others];
+    }
+
     /// <summary>Shows <paramref name="references"/> as the composer's chats, as editing a message does.</summary>
     private void ReplaceReferencedChats(IEnumerable<ChatReference>? references)
     {

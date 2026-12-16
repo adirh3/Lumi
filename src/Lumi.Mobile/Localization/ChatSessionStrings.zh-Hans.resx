@@ -28,8 +28,6 @@
   <data name="MessageEditPending" xml:space="preserve"><value>请等此消息发送到电脑后再编辑。</value></data>
   <data name="MessageEditFailed" xml:space="preserve"><value>无法编辑消息。你的更改仍保留在这里。</value></data>
   <data name="CopyMessageFailed" xml:space="preserve"><value>无法复制消息。</value></data>
-  <data name="CopySelection" xml:space="preserve"><value>复制所选文本</value></data>
-  <data name="NoTextSelected" xml:space="preserve"><value>请选择要复制的文本。</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>已就绪 · 有后台活动</value>
   </data>
@@ -111,6 +109,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>删除聊天</value></data>
   <data name="ChatName" xml:space="preserve"><value>聊天名称</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>此对话将从手机和计算机中删除。此操作无法撤销。</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>新建子对话</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>移至顶层</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>{0} 的子对话</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>显示子对话</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>隐藏子对话</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>此对话及其子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>此对话及其 {0} 个子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="PinChat" xml:space="preserve"><value>置顶聊天</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>取消置顶聊天</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>删除此聊天？</value></data>
@@ -627,7 +632,6 @@
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi 无法启动：{0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>浏览器已停止显示 Lumi。重新加载以恢复连接。</value></data>
   <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi 意外停止了。你可以返回聊天列表而不重新打开此界面，也可以重新加载以重试。</value></data>
-  <data name="MessageText" xml:space="preserve"><value>消息文本</value></data>
   <data name="TextInput" xml:space="preserve"><value>文本输入</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>正在刷新网页应用...</value></data>
   <data name="WebUpdateInstallFailed" xml:space="preserve"><value>无法安装网页应用更新。</value></data>
@@ -848,4 +852,97 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>停止当前操作</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>可在电脑上的 Lumi 中更改它的名字、头像和风格。</value></data>
+  <data name="Dictate" xml:space="preserve"><value>听写</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>完成听写</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>放弃录音</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>滑动取消</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>正在聆听…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>正在启动…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>正在转写…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>设置语音输入</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>你的电脑会用自己的语音模型把你说的话转成文字。Lumi 只需将它下载到电脑一次（{0} MB）。</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>在你的电脑上转写，而不是在云端</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>支持 99 种语言</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>下载到电脑</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>正在设置语音输入…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>已下载到电脑 {0} / {1} MB</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>可以关闭此窗口，下载会在电脑上继续进行。</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>取消下载</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>语音输入已就绪</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>按住麦克风说话，说完松开。或者点按开始，再点按一次结束。</value></data>
+  <data name="GotIt" xml:space="preserve"><value>知道了</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>无法设置语音输入</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>下载到电脑的过程已停止。请检查电脑的网络连接后重试。没有保存任何内容。</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>允许使用麦克风</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi 需要麦克风才能听到你说话。请在设置中允许，然后再次点按麦克风。</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>已允许麦克风。按住即可说话，或点按开始和结束。</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi 无法启动麦克风。可能有其他应用正在使用它。</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi 在此设备上找不到麦克风。</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>无法连接到你的电脑。请稍后重试。</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>这台电脑不支持语音输入。</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>无法连接到你的电脑完成转写。你的录音已保留。</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>没听清。请靠近手机一点再试一次。</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi 只听到了静音。请检查麦克风是否已静音。</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>你的电脑正在处理另一段听写。请稍后重试。</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>语音输入已停止。你的草稿是安全的。</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>语音输入已停止：{0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>关闭</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>聊天默认设置</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>默认 AI 模型</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>模型处理强度</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>这些偏好设置也会应用到你的电脑。</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>新聊天</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>回复</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>回复长度</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>后续提问建议</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>请重新连接电脑以更改设置。</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>正在保存到电脑…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>无法保存设置，请重试。</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>简洁</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>详细</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>不可用</value></data>
+  <data name="Reply" xml:space="preserve"><value>回复</value></data>
+  <data name="ReplyToAnswer" xml:space="preserve"><value>回复此回答</value></data>
+  <data name="ReplyingTo" xml:space="preserve"><value>正在回复 {0}</value></data>
+  <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
+  <data name="CancelReply" xml:space="preserve"><value>取消回复</value></data>
+  <data name="ReplyPlaceholder" xml:space="preserve"><value>询问这部分内容…</value></data>
+  <data name="CommentAction" xml:space="preserve"><value>评论</value></data>
+  <data name="CommentSheetTitle" xml:space="preserve"><value>评论</value></data>
+  <data name="EditComment" xml:space="preserve"><value>编辑评论</value></data>
+  <data name="CommentPlaceholder" xml:space="preserve"><value>添加评论…</value></data>
+  <data name="CommentRemove" xml:space="preserve"><value>移除</value></data>
+  <data name="CommentRemoveNamed" xml:space="preserve"><value>移除评论</value></data>
+  <data name="CommentsOne" xml:space="preserve"><value>1 条评论</value></data>
+  <data name="CommentsMany" xml:space="preserve"><value>{0} 条评论</value></data>
+  <data name="CommentsHint" xml:space="preserve"><value>将随下一条消息发送</value></data>
+  <data name="CommentsClear" xml:space="preserve"><value>全部清除</value></data>
+  <data name="CommentsPlaceholder" xml:space="preserve"><value>添加消息，或直接发送你的评论…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>我的 Lumi</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>认识我的 Lumi</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>一个专属于你、随时可以发消息的 Lumi</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>以后再说</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>编辑我的 Lumi</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>为我选个名字、一张脸和说话方式。之后随时都能改。</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>打个招呼</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>头像</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi 标志</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>选择照片</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>它的后续提醒会暂停，你们的对话会保留到你再次开启它</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>它能使用 Lumi 的全部能力（聊天、项目、标签和记忆），凡是你的审批设置要求确认的操作，它仍会先征求你的同意。</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>嗨！我是 {0} 😊 有事随时发给我，剩下的交给我。</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>哟，{0} 前来报到 🫡 今天搞点什么？</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>你好，我是 {0}。需要什么直接发我。</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>你好，我是 {0}。随时为你效劳。</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>紫罗兰</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>天蓝</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>薄荷绿</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>日落</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>玫瑰粉</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>青柠绿</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>无法使用这张照片。请尝试较小的图片、JPEG 或 PNG。</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>没有匹配的模型</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>{0}的说话方式</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>{0}聊天时使用的模型。速度快的模型能让聊天更流畅。</value></data>
 </root>

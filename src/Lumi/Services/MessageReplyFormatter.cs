@@ -1,7 +1,7 @@
 using System;
 using System.Text;
-using System.Text.RegularExpressions;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.Services;
 
@@ -10,7 +10,7 @@ namespace Lumi.Services;
 /// composer and the transcript, and frames a reply for the model so it knows exactly which part of
 /// its earlier answer the user is asking about.
 /// </summary>
-public static partial class MessageReplyFormatter
+public static class MessageReplyFormatter
 {
     /// <summary>Longest selected excerpt kept; a selection is precisely what the user is asking about.</summary>
     public const int MaxSelectionQuoteLength = 4000;
@@ -21,9 +21,8 @@ public static partial class MessageReplyFormatter
     /// </summary>
     public const int MaxMessageQuoteLength = 600;
 
-    private const int PreviewLength = 280;
+    private const int PreviewLength = QuotePreview.ReplyLength;
     private const int TranscriptPreviewLength = 160;
-    private const int WordBoundaryLookback = 40;
 
     /// <summary>Builds a reply to <paramref name="messageId"/>, or null when there is nothing to quote.</summary>
     public static MessageReply? Create(Guid messageId, string? text, bool isSelection, string? author)
@@ -106,50 +105,12 @@ public static partial class MessageReplyFormatter
             ? ""
             : $"(replying to: \"{BuildPreview(reply.Quote, reply.IsSelection, TranscriptPreviewLength)}\") ";
 
-    private static string BuildPreview(string quote, bool isSelection, int maxLength)
-    {
-        // A selection is already rendered text; a whole-message quote is raw markdown.
-        var text = isSelection ? quote : StripMarkdown(quote);
-        return Truncate(Whitespace().Replace(text, " ").Trim(), maxLength);
-    }
-
     /// <summary>Removes markdown markers (fences, links, list/heading prefixes, emphasis) for plain previews.</summary>
-    internal static string StripMarkdown(string markdown)
-    {
-        var text = CodeFence().Replace(markdown, "");
-        text = Image().Replace(text, "$1");
-        text = Link().Replace(text, "$1");
-        text = LinePrefix().Replace(text, "");
-        return EmphasisMarker().Replace(text, "");
-    }
+    internal static string StripMarkdown(string markdown) => QuotePreview.StripMarkdown(markdown);
 
-    private static string Truncate(string text, int maxLength)
-    {
-        if (text.Length <= maxLength)
-            return text;
+    private static string Truncate(string text, int maxLength) => QuotePreview.Truncate(text, maxLength);
 
-        var limit = Math.Max(1, maxLength - 1);
-        var lookback = Math.Min(WordBoundaryLookback, limit);
-        var boundary = text.LastIndexOfAny([' ', '\n', '\t'], limit - 1, lookback);
-        var cut = boundary > 0 ? boundary : limit;
-        return text[..cut].TrimEnd() + "…";
-    }
-
-    [GeneratedRegex(@"\s+")]
-    private static partial Regex Whitespace();
-
-    [GeneratedRegex(@"^[ \t]*(```|~~~).*$", RegexOptions.Multiline)]
-    private static partial Regex CodeFence();
-
-    [GeneratedRegex(@"!\[([^\]]*)\]\([^)]*\)")]
-    private static partial Regex Image();
-
-    [GeneratedRegex(@"\[([^\]]+)\]\([^)]*\)")]
-    private static partial Regex Link();
-
-    [GeneratedRegex(@"^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(\[[ xX]\][ \t]+)?|\d+[.)][ \t]+)", RegexOptions.Multiline)]
-    private static partial Regex LinePrefix();
-
-    [GeneratedRegex(@"\*\*|__|~~|`")]
-    private static partial Regex EmphasisMarker();
+    // A selection is already rendered text; a whole-message quote is raw markdown. The phone shows quotes by the same rule.
+    private static string BuildPreview(string quote, bool isSelection, int maxLength)
+        => QuotePreview.Build(quote, isSelection, maxLength);
 }

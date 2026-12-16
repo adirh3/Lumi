@@ -627,8 +627,8 @@ public sealed class MyLumiTests
         Assert.InRange(Size("Bold picks"), 118, 134);
         // A turn not shown yet reserves what its bubbles will take, not an ordinary turn's 72 or more.
         Assert.All(turns, turn => Assert.Equal(
-            CompanionLayoutEstimate.Turn(turn.Items), TranscriptPageWeightEstimator.EstimateTurnHeight(turn, 56)));
-        Assert.True(TranscriptPageWeightEstimator.EstimateTurnHeight(turns[1], 56) < TranscriptLayoutMetrics.MinimumEstimatedTurnHeight);
+            CompanionLayoutEstimate.Turn(turn.Items), TranscriptEstimates.Turn(turn).Height.AtReferenceWidth));
+        Assert.True(TranscriptEstimates.Turn(turns[1]).Height.AtReferenceWidth < TranscriptLayoutMetrics.MinimumEstimatedTurnHeight);
 
         // A stored exchange of a short question and answer, its hidden steps between them, reserves about what
         // it will measure, not a long answer's room. The outline reads only how the user's messages start.
@@ -640,7 +640,7 @@ public sealed class MyLumiTests
         ];
         Assert.InRange(CompanionLayoutEstimate.Exchange(exchange, previousExchangeAt: at.AddMinutes(-2)), 80, 100);
         Assert.InRange(CompanionLayoutEstimate.Exchange(exchange, previousExchangeAt: at.AddHours(-2)), 115, 135);
-        Assert.True(TranscriptHistory.EstimateHeight(exchange, 10, 15) > 140);
+        Assert.True(TranscriptEstimates.Exchange(exchange, 10, 15).AtReferenceWidth > 140);
     }
 
     [Fact]
@@ -699,7 +699,7 @@ public sealed class MyLumiTests
             // A message queued behind the reply it came during shows as not sent when its turn comes, never as sending forever.
             var queued = (ChatMessage)typeof(ChatViewModel)
                 .GetMethod("QueueBusySendPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(vm, [chat.Id, "and the pharmacy?", null, null, null, ChatRunOptions.None, null])!;
+                .Invoke(vm, [chat.Id, "and the pharmacy?", null, null, null, ChatRunOptions.None, null, null, null])!;
             await (Task)typeof(ChatViewModel)
                 .GetMethod("DrainQueuedBusySendAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(vm, [chat.Id, false])!;

@@ -1333,14 +1333,17 @@ public sealed class MobileShellViewTests
         });
     }
 
-    [Fact]
-    public async Task OpeningAProjectChat_DoesNotChangeTheProjectFilter()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpeningAProjectChat_DoesNotChangeTheProjectFilter(bool openViaLink)
     {
         await Run((shell, window) =>
         {
             Pair(shell);
             Layout(window, shell, 412, 892);
             var chatId = Guid.NewGuid();
+            var projectId = Guid.NewGuid();
             shell.ChatList.Apply(
             [
                 new RemoteChatGroup
@@ -1352,6 +1355,7 @@ public sealed class MobileShellViewTests
                         {
                             Id = chatId,
                             Title = "Apollo chat",
+                            ProjectId = projectId,
                             ProjectName = "Apollo",
                             LastModelUsed = "claude-opus-5"
                         }
@@ -1359,16 +1363,21 @@ public sealed class MobileShellViewTests
                 }
             ]);
 
-            shell.ChatList.OpenChatCommand.Execute(
-                shell.ChatList.Groups.SelectMany(group => group.Chats).Single());
+            if (openViaLink)
+                new MobileChatLinkHandler(shell).Open(new LumiChatLink(chatId).ToString(), new StrataMarkdown());
+            else
+                shell.ChatList.OpenChatCommand.Execute(
+                    shell.ChatList.Groups.SelectMany(group => group.Chats).Single());
             shell.Chat.ApplyStatus(new RemoteChatStatus
             {
                 ChatId = chatId,
+                ProjectId = projectId,
                 ProjectName = "Apollo",
                 Model = "claude-opus-5"
             });
 
-            Assert.Null(shell.ActiveProject);
+            Assert.Equal(chatId, shell.Chat.ChatId);
+            Assert.Null(shell.ActiveProjectId);
             Assert.Null(shell.ChatList.ProjectFilterId);
             Assert.Equal("claude-opus-5", shell.Chat.Model);
         });
@@ -1959,7 +1968,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task TranscriptSelectionUsesNativeActionsWithoutPersistentCopyButtons()
+    public async Task AnswersSelectInPlace_AndBubblesOpenTheirMenu_WithoutPersistentCopyButtons()
     {
         await Run((shell, window) =>
         {
@@ -2004,44 +2013,48 @@ public sealed class MobileShellViewTests
             var selectableBlocks = chatSurface.GetVisualDescendants()
                 .OfType<SelectableTextBlock>()
                 .ToArray();
+            // The user's bubble opens its menu on a long press, whose Select text then selects it in place.
             var userText = Assert.Single(
                 selectableBlocks,
                 block => block.Text == "Selectable user text");
             var userBubble = userText.FindAncestorOfType<StrataChatMessage>()!;
-            Assert.True(NativeTextSelection.GetIsEnabled(userBubble));
-            Assert.Equal("Selectable user text", NativeTextSelection.GetText(userBubble));
+            Assert.True(MessageLongPress.GetIsEnabled(userBubble));
             Assert.True(userBubble.GetValue(InputElement.IsHoldingEnabledProperty));
-            Assert.NotNull(NativeTextSelection.GetCommand(userBubble));
+            Assert.NotNull(MessageLongPress.GetCommand(userBubble));
             Assert.True(userText.FontSize >= 14);
-            Assert.Contains(
+
+            // An answer selects its words in place: a long press picks a word, with Reply and Comment after Copy.
+            var assistantText = Assert.Single(
                 selectableBlocks,
-                block => block.Text == "Selectable assistant text");
+                block => StrataTextSelection.GetSelectableText(block) == "Selectable assistant text");
             var assistantMarkdown = Assert.Single(
                 chatSurface.GetVisualDescendants().OfType<StrataMarkdown>());
-            Assert.True(NativeTextSelection.GetIsEnabled(assistantMarkdown));
-            Assert.Equal("Selectable assistant text", NativeTextSelection.GetText(assistantMarkdown));
-            Assert.True(assistantMarkdown.GetValue(InputElement.IsHoldingEnabledProperty));
-            Assert.NotNull(NativeTextSelection.GetCommand(assistantMarkdown));
+            Assert.False(MessageLongPress.GetIsEnabled(assistantMarkdown));
+            Assert.True(StrataTextSelection.GetIsLongPressSelectionEnabled(assistantText));
+            Assert.False(assistantText.GetValue(InputElement.IsHoldingEnabledProperty));
+            var actions = StrataTextSelection.GetTouchActions(assistantText)!;
+            Assert.Equal([shell.Chat.ReplyToSelectionCommand, shell.Chat.CommentOnSelectionCommand],
+                actions.Select(action => action.Command));
         });
     }
 
     [Fact]
-    public void NativeSelectionGestureTargetIsConsumedOnce()
+    public void AMessageLongPressOpensItsActionsOnce()
     {
-        MobilePlatformServices.ArmTextSelectionGesture("answer text");
-        Assert.True(MobilePlatformServices.IsTextSelectionGestureActive());
+        var opened = 0;
+        MobilePlatformServices.ArmMessageLongPress(() => opened++);
+        Assert.True(MobilePlatformServices.IsMessageLongPressActive());
 
-        Assert.Equal(
-            "answer text",
-            MobilePlatformServices.TakeTextSelectionGesture());
-        Assert.True(MobilePlatformServices.IsTextSelectionGestureActive());
-        Assert.Null(MobilePlatformServices.TakeTextSelectionGesture());
+        Assert.True(MobilePlatformServices.PresentMessageLongPress());
+        Assert.False(MobilePlatformServices.PresentMessageLongPress());
+        Assert.Equal(1, opened);
+        Assert.True(MobilePlatformServices.IsMessageLongPressActive());
 
-        MobilePlatformServices.ArmTextSelectionGesture("discarded");
-        Assert.True(MobilePlatformServices.IsTextSelectionGestureActive());
-        MobilePlatformServices.ClearTextSelectionGesture();
-        Assert.False(MobilePlatformServices.IsTextSelectionGestureActive());
-        Assert.Null(MobilePlatformServices.TakeTextSelectionGesture());
+        MobilePlatformServices.ArmMessageLongPress(() => opened++);
+        MobilePlatformServices.ClearMessageLongPress();
+        Assert.False(MobilePlatformServices.IsMessageLongPressActive());
+        Assert.False(MobilePlatformServices.PresentMessageLongPress());
+        Assert.Equal(1, opened);
     }
 
     /// <summary>
@@ -3781,6 +3794,37 @@ public sealed class MobileShellViewTests
             }
         });
     }
+
+    /// <summary>
+    /// What floats over the composer, such as a dictation's notice, lifts the setups with it: they sit on the notice
+    /// rather than sliding under it, and settle back onto the composer once it's gone.
+    /// </summary>
+    [Fact]
+    public Task NewChatWelcome_PutsTheSetupsOnANoticeOverTheComposer() => RunAsync(async (shell, window) =>
+    {
+        Pair(shell);
+        shell.IsSidebarCollapsed = true;
+        Layout(window, shell, 412, 892);
+        ApplyDesktopWelcome(shell);
+        Pump(window);
+        await Task.Delay(400);
+        Pump(window);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        await SettleFramesAsync(window);
+        var resting = BoundsIn(Named(window, "WelcomeSetupsHost"), window);
+
+        shell.Chat.VoiceNotice = "Lumi can't find a microphone on this device.";
+        await SettleFramesAsync(window);
+        var notice = BoundsIn(Named(window, "VoiceNoticeBar"), window);
+        var setups = BoundsIn(Named(window, "WelcomeSetupsHost"), window);
+        Assert.True(notice.Height >= 44, $"notice {notice}");
+        Assert.InRange(notice.Top - setups.Bottom, 0, 24);
+
+        shell.Chat.VoiceNotice = null;
+        await SettleFramesAsync(window);
+        var settled = BoundsIn(Named(window, "WelcomeSetupsHost"), window);
+        Assert.InRange(Math.Abs(settled.Bottom - resting.Bottom), 0, 0.5);
+    });
 
     /// <summary>
     /// However wide the composer, the starters row never outgrows it: the lit starter's capsule, wider for its ⋯, and the

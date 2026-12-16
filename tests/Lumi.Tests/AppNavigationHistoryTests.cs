@@ -438,6 +438,45 @@ public sealed class AppNavigationHistoryTests
         Assert.Equal(data.Projects[0].Id, vm.SelectedProjectFilter);
     });
 
+    [Fact]
+    public Task ChatLink_KeepsAllProjectsAndTargetsTheLinkedMessage() => Run(async (vm, data) =>
+    {
+        var source = data.Chats[0];
+        var target = data.Chats[1];
+        var message = Assert.Single(target.Messages);
+        Assert.True(await vm.OpenChatByIdAsync(source.Id));
+
+        Assert.True(await vm.OpenChatLinkAsync(target.Id, message.Id));
+
+        Assert.Equal(target.Id, vm.ActiveChatId);
+        Assert.Equal(message.Id, vm.ChatVM.TakePendingMessageJump());
+        Assert.Null(vm.SelectedProjectFilter);
+        Assert.Contains(source, vm.ChatGroups.SelectMany(group => group.Chats));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LaunchpadStarter_ChangesTheDraftWithoutNarrowingAllProjects(bool startFiltered) => Run(async (vm, data) =>
+    {
+        var original = new Project { Name = "Another project" };
+        data.Projects.Add(original);
+        if (startFiltered)
+            vm.SelectProjectFilterCommand.Execute(original);
+
+        var target = data.Projects[0];
+        var setup = new LaunchpadSetupSpec(target.Id, null, false, null, null);
+        await vm.ChatVM.ToggleLaunchpadSetupAsync(setup, isActive: false);
+
+        Assert.Equal(target.Id, vm.ChatVM.GetLaunchpadDraftSetup()?.ProjectId);
+        Assert.Equal(startFiltered ? target.Id : null, vm.SelectedProjectFilter);
+
+        await vm.ChatVM.ToggleLaunchpadSetupAsync(setup, isActive: true);
+
+        Assert.Equal(startFiltered ? original.Id : null, vm.ChatVM.GetLaunchpadDraftSetup()?.ProjectId);
+        Assert.Equal(startFiltered ? original.Id : null, vm.SelectedProjectFilter);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
+using Lumi.Models;
 using Lumi.Services;
 
 namespace Lumi.ViewModels;
@@ -17,6 +18,7 @@ namespace Lumi.ViewModels;
 public partial class GitHubLoginViewModel : ObservableObject
 {
     private readonly CopilotService _copilotService;
+    private readonly DataStore? _store;
     private CancellationTokenSource? _signInCts;
     private int _authStateVersion;
 
@@ -38,9 +40,14 @@ public partial class GitHubLoginViewModel : ObservableObject
     /// <summary>Raised when IsAuthenticated changes (for parent VMs to react).</summary>
     public event Action<bool>? AuthenticationChanged;
 
-    public GitHubLoginViewModel(CopilotService copilotService)
+    public GitHubLoginViewModel(CopilotService copilotService) : this(copilotService, null)
+    {
+    }
+
+    internal GitHubLoginViewModel(CopilotService copilotService, DataStore? store)
     {
         _copilotService = copilotService;
+        _store = store;
     }
 
     partial void OnIsAuthenticatedChanged(bool value) => AuthenticationChanged?.Invoke(value);
@@ -74,9 +81,14 @@ public partial class GitHubLoginViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SignIn()
+    private Task SignIn() => SignInAsync(addAccount: false);
+
+    [RelayCommand]
+    private Task AddAccount() => SignInAsync(addAccount: true);
+
+    private async Task SignInAsync(bool addAccount)
     {
-        if (IsSigningIn || IsAuthenticated) return;
+        if (IsSigningIn || (IsAuthenticated && !addAccount)) return;
 
         _authStateVersion++;
         IsSigningIn = true;
@@ -90,21 +102,32 @@ public partial class GitHubLoginViewModel : ObservableObject
 
         try
         {
-            var result = await _copilotService.SignInAsync(
-                onDeviceCode: (code, url) =>
+            void ShowDeviceCode(string code, string url)
+            {
+                Dispatcher.UIThread.Post(() =>
                 {
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (!ReferenceEquals(_signInCts, signInCts)
-                            || signInCts.IsCancellationRequested || !IsSigningIn)
-                            return;
+                    if (!ReferenceEquals(_signInCts, signInCts)
+                        || signInCts.IsCancellationRequested || !IsSigningIn)
+                        return;
 
-                        DeviceCode = code;
-                        VerificationUrl = url;
-                        HasDeviceCode = true;
-                    });
-                },
-                ct: signInCts.Token);
+                    DeviceCode = code;
+                    VerificationUrl = url;
+                    HasDeviceCode = true;
+                });
+            }
+
+            var adding = addAccount && IsAuthenticated;
+            CopilotPrimaryAccount? primaryBeforeAdd = null;
+            if (adding && _store?.Data.Settings.CopilotPrimaryAccount is null)
+            {
+                var catalog = await _copilotService.GetModelCatalogAsync(signInCts.Token);
+                if (catalog.Accounts.FirstOrDefault(account => account.Id == catalog.DefaultAccountId) is { } primary)
+                    primaryBeforeAdd = new CopilotPrimaryAccount(primary.Id, primary.Login, primary.Host);
+            }
+
+            var result = adding
+                ? await _copilotService.AddGitHubAccountAsync(ShowDeviceCode, signInCts.Token, primaryBeforeAdd)
+                : await _copilotService.SignInAsync(ShowDeviceCode, signInCts.Token);
 
             if (result != CopilotSignInResult.Success)
             {
@@ -115,6 +138,9 @@ public partial class GitHubLoginViewModel : ObservableObject
                 };
                 return;
             }
+
+            if (adding && _store is not null && primaryBeforeAdd is not null)
+                await _store.SaveAsync();
 
             await RefreshAsync();
 
@@ -178,6 +204,9 @@ public partial class GitHubLoginViewModel : ObservableObject
             _authStateVersion++;
             IsAuthenticated = false;
             GitHubLogin = "";
+            if (_store is not null)
+                await _store.SaveAsync();
+            await RefreshAsync();
         }
         catch (Exception ex)
         {

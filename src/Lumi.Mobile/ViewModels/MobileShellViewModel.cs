@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using Avalonia;
@@ -50,7 +51,8 @@ public enum SettingsSection
     Appearance,
     Connection,
     Notifications,
-    About
+    About,
+    ChatDefaults
 }
 
 public enum WebAppUpdateState
@@ -210,6 +212,8 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(ShowConnectionBanner))]
     [NotifyPropertyChangedFor(nameof(ConnectionBannerText))]
     [NotifyPropertyChangedFor(nameof(ConnectionStateLabel))]
+    [NotifyPropertyChangedFor(nameof(CanEditChatDefaults))]
+    [NotifyPropertyChangedFor(nameof(CanEditMyLumi))]
     private bool _isConnected;
 
     /// <summary>
@@ -349,7 +353,7 @@ public sealed partial class MobileShellViewModel :
         Theme = Enum.TryParse<ThemePreference>(_settings.Theme, ignoreCase: true, out var theme) ? theme : ThemePreference.System;
         LoadAppearance();
 
-        ChatList = new ChatListViewModel(this);
+        ChatList = new ChatListViewModel(this, showCompanionShortcut: true);
         SearchChatList = new ChatListViewModel(this);
         Chat = new MobileChatViewModel(this, _post);
         Library = new LibraryViewModel(this);
@@ -371,7 +375,8 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.ChatActivated += OnChatActivated;
         ChatList.ChatRemoved += OnChatRemoved;
-        SearchChatList.ChatActivated += OnChatActivated;
+        ChatList.Rebuilt += RefreshOpenChatFamily;
+        SearchChatList.ChatActivated += OnSearchResultActivated;
         Client.StreamFrameReceived += OnFrameReceived;
         Client.StateChanged += OnClientStateChanged;
 
@@ -389,6 +394,8 @@ public sealed partial class MobileShellViewModel :
             {
                 OnPropertyChanged(nameof(CanManageOpenChat));
                 OnPropertyChanged(nameof(CanGoBack));
+                OnPropertyChanged(nameof(ShowsSetupsUpdateNote));
+                RefreshOpenChatFamily();
             }
             if (e.PropertyName is nameof(MobileChatViewModel.ChatId) or nameof(MobileChatViewModel.HasUnreadMessages))
                 OnPropertyChanged(nameof(ShowOpenChatReadStateAction));
@@ -404,6 +411,8 @@ public sealed partial class MobileShellViewModel :
             {
                 OnPropertyChanged(nameof(CanPinOpenChat));
                 OnPropertyChanged(nameof(OpenChatPinLabel));
+                OnPropertyChanged(nameof(CanStartSubChatFromOpenChat));
+                RefreshOpenChatFamily();
             }
             if (e.PropertyName is nameof(MobileChatViewModel.HasChat)
                 or nameof(MobileChatViewModel.IsWorking)
@@ -432,6 +441,9 @@ public sealed partial class MobileShellViewModel :
 
             if (e.PropertyName is nameof(MobileChatViewModel.IsEmpty))
                 OnPropertyChanged(nameof(IsWelcomeVisible));
+
+            if (e.PropertyName is nameof(MobileChatViewModel.IsCompanion))
+                OnPropertyChanged(nameof(ShowsMyLumiChatState));
 
             if (e.PropertyName is nameof(MobileChatViewModel.HasOpenSheet))
             {
@@ -581,6 +593,7 @@ public sealed partial class MobileShellViewModel :
     public bool SupportsMessageEditing => Client.SupportsMessageEditing;
     public bool SupportsRunOptions => Client.SupportsRunOptions;
     public bool SupportsChatReferences => Client.SupportsChatReferences;
+    public bool SupportsRepliesAndComments => Client.SupportsRepliesAndComments;
 
     public ILumiDiscoveryClient Discovery { get; }
 
@@ -612,10 +625,16 @@ public sealed partial class MobileShellViewModel :
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanManageActionChat))]
+    [NotifyPropertyChangedFor(nameof(CanStartSubChatFromActionChat))]
+    [NotifyPropertyChangedFor(nameof(CanPromoteActionChat))]
+    [NotifyPropertyChangedFor(nameof(CanPinActionChat))]
+    [NotifyPropertyChangedFor(nameof(ShowsRenameActionChat))]
     [NotifyCanExecuteChangedFor(nameof(PinActionChatCommand))]
     [NotifyCanExecuteChangedFor(nameof(SetActionChatReadStateCommand))]
     [NotifyCanExecuteChangedFor(nameof(DeleteActionChatCommand))]
     [NotifyCanExecuteChangedFor(nameof(RenameActionChatCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartSubChatFromActionChatCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PromoteActionChatCommand))]
     private ChatListItemViewModel? _actionChat;
 
     [ObservableProperty]
@@ -632,6 +651,12 @@ public sealed partial class MobileShellViewModel :
     [NotifyCanExecuteChangedFor(nameof(ConfirmDeleteActionChatCommand))]
     private bool _isConfirmingChatDelete;
 
+    /// <summary>What the delete confirmation says goes with the chat: a parent's sub-chats, as many as it counted.</summary>
+    [ObservableProperty] private string _chatDeleteWarning = "";
+
+    /// <summary>The sub-chats <see cref="ChatDeleteWarning"/> counted, which the delete asks the PC to take.</summary>
+    private int _confirmedSubChatCount;
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveChatNameCommand))]
     private string _chatNameDraft = "";
@@ -646,6 +671,8 @@ public sealed partial class MobileShellViewModel :
     [NotifyCanExecuteChangedFor(nameof(RenameActionChatCommand))]
     [NotifyCanExecuteChangedFor(nameof(SaveChatNameCommand))]
     [NotifyCanExecuteChangedFor(nameof(ConfirmDeleteActionChatCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StartSubChatFromActionChatCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PromoteActionChatCommand))]
     [NotifyPropertyChangedFor(nameof(CanApplyWebAppUpdate))]
     [NotifyCanExecuteChangedFor(nameof(ApplyWebAppUpdateCommand))]
     [NotifyCanExecuteChangedFor(nameof(ConfirmWebAppUpdateCommand))]
@@ -661,6 +688,10 @@ public sealed partial class MobileShellViewModel :
     public bool ShowChatActionList => !IsRenamingChat && !IsConfirmingChatDelete;
 
     public bool CanManageActionChat => ActionChat is not null && !IsChatActionBusy;
+
+    public bool ShowsRenameActionChat => ActionChat is { IsCompanion: false };
+
+    private bool CanRenameActionChat => ShowsRenameActionChat && !IsChatActionBusy;
 
     private bool CanSaveChatName => CanManageActionChat && IsRenamingChat
         && !string.IsNullOrWhiteSpace(ChatNameDraft);
@@ -709,7 +740,24 @@ public sealed partial class MobileShellViewModel :
     private void DeleteActionChat()
     {
         ChatActionError = null;
+        CountWhatDeleteTakes();
         IsConfirmingChatDelete = true;
+    }
+
+    /// <summary>
+    /// Counts the sub-chats deleting the chat takes now (<paramref name="subChatCount"/> when the PC said, else the
+    /// row's), and says so. Live updates don't change what an open confirmation says: the delete takes what the user
+    /// read, and a sub-chat started since has the PC refuse it.
+    /// </summary>
+    private void CountWhatDeleteTakes(int? subChatCount = null)
+    {
+        _confirmedSubChatCount = subChatCount ?? ActionChat?.SubChatCount ?? 0;
+        ChatDeleteWarning = _confirmedSubChatCount switch
+        {
+            <= 0 => Strings.Get("DeleteChatWarning"),
+            1 => Strings.Get("DeleteChatWithSubChatWarning"),
+            var count => Strings.Get("DeleteChatWithSubChatsWarning", count)
+        };
     }
 
     [RelayCommand(CanExecute = nameof(CanConfirmChatDelete))]
@@ -718,22 +766,38 @@ public sealed partial class MobileShellViewModel :
         if (ActionChat is not { } chat)
             return;
 
-        if (await RunChatActionAsync(new RemoteCommand(RemoteProtocol.Actions.DeleteChat)
-                .With("chatId", chat.Id.ToString())))
+        var command = new RemoteCommand(RemoteProtocol.Actions.DeleteChat).With("chatId", chat.Id.ToString());
+        // A parent goes with the sub-chats the confirmation counted, none included; the PC refuses if they changed.
+        if (SupportsSubChats)
+            command.With("subChatCount", _confirmedSubChatCount.ToString(CultureInfo.InvariantCulture));
+        if (await SendChatActionAsync(command) is not { } result)
+            return;
+        if (!result.Ok)
         {
-            IsChatActionsOpen = false;
-            // A list that is not on screen hears of the deletion only when it reloads, so the open chat
-            // leaves at once, as on the desktop, and a single pane returns to the list.
-            var wasOpen = Chat.ChatId == chat.Id;
-            OnChatRemoved(chat.Id);
-            if (wasOpen && !CanDockDrawer)
-                ShowHome();
+            // Beside the error, the confirmation says what the PC holds now, though the list may not show it yet:
+            // confirming again deletes that.
+            CountWhatDeleteTakes(result.SubChatCount);
+            return;
         }
+
+        IsChatActionsOpen = false;
+        // The PC names each chat it deleted, a parent's sub-chats with it (one from before sub-chats, only the chat).
+        // A list that is not on screen hears of the deletion only when it reloads, so the open chat leaves at once,
+        // as on the desktop, and a single pane returns to the list.
+        List<Guid> removed = result.RemovedChatIds is { Count: > 0 } ids ? ids : [chat.Id];
+        var wasOpen = removed.Contains(Chat.ChatId);
+        foreach (var removedChatId in removed)
+            OnChatRemoved(removedChatId);
+        if (wasOpen && !CanDockDrawer)
+            ShowHome();
     }
 
-    [RelayCommand(CanExecute = nameof(CanManageActionChat))]
+    [RelayCommand(CanExecute = nameof(CanRenameActionChat))]
     private void RenameActionChat()
     {
+        if (!CanRenameActionChat)
+            return;
+
         IsDrawerOpen = false;
         ChatActionError = null;
         ChatNameDraft = ActionChatTitle;
@@ -766,6 +830,13 @@ public sealed partial class MobileShellViewModel :
     }
 
     private async Task<bool> RunChatActionAsync(RemoteCommand command, Guid? readStateChatId = null)
+        => await SendChatActionAsync(command, readStateChatId) is { Ok: true };
+
+    /// <summary>
+    /// Runs an action from the chat actions sheet, which shows its progress and its error. The PC's result, or null
+    /// once the sheet has moved on (closed, another chat, another connection).
+    /// </summary>
+    private async Task<RemoteCommandResult?> SendChatActionAsync(RemoteCommand command, Guid? readStateChatId = null)
     {
         var version = _chatActionsVersion;
         var connection = Volatile.Read(ref _connectionGeneration);
@@ -778,11 +849,11 @@ public sealed partial class MobileShellViewModel :
                 : await SendCommandAsync(command);
             if (version != _chatActionsVersion || !IsChatActionsOpen
                 || connection != Volatile.Read(ref _connectionGeneration))
-                return false;
+                return null;
 
             if (!result.Ok)
                 ChatActionError = result.Error ?? Strings.Get("ActionIncomplete");
-            return result.Ok;
+            return result;
         }
         finally
         {
@@ -1002,6 +1073,8 @@ public sealed partial class MobileShellViewModel :
                 && !IsChatActionsOpen
                 && !IsRenamingChat
                 && !IsDisconnectConfirmationOpen
+                && !IsChatDefaultSheetOpen
+                && !IsMyLumiSetupOpen
                 && !IsWebAppUpdateConfirmationOpen));
 
     internal bool PrepareWebAppRestart()
@@ -1197,13 +1270,17 @@ public sealed partial class MobileShellViewModel :
     public bool ShowOpenChatReadStateAction =>
         SupportsChatReadState && CanManageOpenChat && Chat.HasUnreadMessages.HasValue;
 
+    /// <summary>
+    /// The open chat's summary when the list's loaded pages may not hold it: the PC's open chat the phone adopted on
+    /// connecting, or a search result it opened.
+    /// </summary>
     private RemoteChat? _adoptedChatSummary;
 
     private RemoteChat? OpenChatSummary => ChatList.FindLoadedChat(Chat.ChatId)
         ?? (_adoptedChatSummary?.Id == Chat.ChatId ? _adoptedChatSummary : null);
 
-    /// <summary>Pinning is offered when the phone knows whether the open chat is pinned.</summary>
-    public bool CanPinOpenChat => CanManageOpenChat && OpenChatSummary is not null;
+    /// <summary>Pinning is offered when the phone knows whether the open chat is pinned. A sub-chat stays under its parent.</summary>
+    public bool CanPinOpenChat => CanManageOpenChat && OpenChatSummary is { ParentChatId: null };
 
     public string OpenChatPinLabel =>
         CanManageOpenChat && OpenChatSummary is { IsPinned: true }
@@ -1326,10 +1403,15 @@ public sealed partial class MobileShellViewModel :
             .With("chatId", chatId.ToString()).With("isUnread", isUnread.ToString());
     }
 
-    private void NotifyChatReadStateCapability()
+    private void NotifyChatCapabilities()
     {
         OnPropertyChanged(nameof(SupportsChatReadState));
         OnPropertyChanged(nameof(ShowOpenChatReadStateAction));
+        OnPropertyChanged(nameof(SupportsSubChats));
+        OnPropertyChanged(nameof(CanStartSubChatFromActionChat));
+        OnPropertyChanged(nameof(CanPromoteActionChat));
+        OnPropertyChanged(nameof(CanStartSubChatFromOpenChat));
+        OnPropertyChanged(nameof(CanPromoteOpenChat));
     }
 
     partial void OnUserNameChanged(string value)
@@ -1518,6 +1600,8 @@ public sealed partial class MobileShellViewModel :
         !IsProjectPickerOpen &&
         !IsLaunchpadSurfaceOpen &&
         !IsDisconnectConfirmationOpen &&
+        !IsChatDefaultSheetOpen &&
+        !IsMyLumiSetupOpen &&
         (Page != MobilePage.Chat || (!Chat.HasOpenSheet && !Chat.HasSidePanelOpen && !Chat.IsFilePreviewOpen)) &&
         (Page != MobilePage.Library || !Library.HasOpenSurface);
 
@@ -1654,7 +1738,8 @@ public sealed partial class MobileShellViewModel :
     [RelayCommand]
     private void OpenSettingsSection(string? section)
     {
-        if (Enum.TryParse<SettingsSection>(section, ignoreCase: true, out var parsed))
+        if (Enum.TryParse<SettingsSection>(section, ignoreCase: true, out var parsed)
+            && (parsed != SettingsSection.ChatDefaults || HasChatDefaults))
             SettingsSection = parsed;
     }
 
@@ -1673,17 +1758,22 @@ public sealed partial class MobileShellViewModel :
 
     public bool IsNotificationsSectionVisible => VisibleSettingsSection == SettingsSection.Notifications;
 
+    public bool IsChatDefaultsSectionVisible => VisibleSettingsSection == SettingsSection.ChatDefaults;
+
     public string SettingsDetailTitle => VisibleSettingsSection switch
     {
         SettingsSection.Appearance => Strings.Get("Appearance"),
         SettingsSection.Connection => Strings.Get("Connection"),
         SettingsSection.Notifications => Strings.Get("Notifications"),
         SettingsSection.About => Strings.Get("About"),
+        SettingsSection.ChatDefaults => Strings.Get("ChatDefaults"),
         _ => Strings.Get("Settings")
     };
 
     partial void OnSettingsSectionChanged(SettingsSection value)
     {
+        IsChatDefaultSheetOpen = false;
+        ChatDefaultError = "";
         NotifySettingsSectionChanged();
         QueueResumeSave();
     }
@@ -1696,6 +1786,7 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(IsConnectionSectionVisible));
         OnPropertyChanged(nameof(IsNotificationsSectionVisible));
         OnPropertyChanged(nameof(IsAboutSectionVisible));
+        OnPropertyChanged(nameof(IsChatDefaultsSectionVisible));
         OnPropertyChanged(nameof(SettingsDetailTitle));
         if (IsNotificationsSectionVisible)
             RefreshNotificationState();
@@ -1949,6 +2040,18 @@ public sealed partial class MobileShellViewModel :
             return;
         }
 
+        if (IsChatDefaultSheetOpen)
+        {
+            IsChatDefaultSheetOpen = false;
+            return;
+        }
+
+        if (IsMyLumiSetupOpen)
+        {
+            CloseMyLumiSetup();
+            return;
+        }
+
         if (IsChatActionsOpen)
         {
             if (IsRenamingChat || IsConfirmingChatDelete)
@@ -2011,6 +2114,8 @@ public sealed partial class MobileShellViewModel :
         (!IsPaired && Connect.IsCodeStep) ||
         IsWebAppUpdateConfirmationOpen ||
         IsDisconnectConfirmationOpen ||
+        IsChatDefaultSheetOpen ||
+        IsMyLumiSetupOpen ||
         IsChatActionsOpen ||
         IsProjectPickerOpen ||
         IsLaunchpadSurfaceOpen ||
@@ -2025,11 +2130,17 @@ public sealed partial class MobileShellViewModel :
         IsWebAppInstallPromptOpen = false;
         IsWebAppUpdateConfirmationOpen = false;
         IsDisconnectConfirmationOpen = false;
+        IsChatDefaultSheetOpen = false;
+        IsMyLumiSetupOpen = false;
         IsProjectPickerOpen = false;
         CloseLaunchpadSheets();
         // A preview belongs to the chat it was opened from; another page leaves it behind.
         if (value != MobilePage.Chat)
+        {
             Chat.CloseFilePreviewCommand.Execute(null);
+            // The page covers the composer: a recording finishes, and its words land in their draft.
+            Chat.FinishVoiceForLeaving();
+        }
         var previousPage = _lastObservedPage;
         _lastObservedPage = value;
         OnPropertyChanged(nameof(IsChatPage));
@@ -2066,6 +2177,9 @@ public sealed partial class MobileShellViewModel :
     {
         if (value && Page == MobilePage.Chat)
             _pageHistory.Clear();
+        // The chat list over the chat, rather than docked beside it, hides the composer as leaving the chat does.
+        if (value && !CanDockDrawer)
+            Chat.FinishVoiceForLeaving();
         OnPropertyChanged(nameof(IsNavigationOpen));
         OnPropertyChanged(nameof(NavigationToggleLabel));
         OnPropertyChanged(nameof(IsDrawerOverlay));
@@ -2456,6 +2570,8 @@ public sealed partial class MobileShellViewModel :
 
     public async Task NotifyApplicationDeactivatedAsync()
     {
+        // The microphone closes with the app, and what was said still lands in its draft.
+        Chat.FinishVoiceInBackground();
         SaveResumeState();
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         _isApplicationActive = false;
@@ -2752,7 +2868,8 @@ public sealed partial class MobileShellViewModel :
         CompactStatus = true,
         ChatRowPatches = true,
         ScopedPayloads = Client.SupportsScopedPayloads,
-        LoadUnfilteredChatList = LoadsUnfilteredListFromStream,
+        // Even in a project, opening the drawer primes My Lumi from the all-chats feed.
+        LoadUnfilteredChatList = Client.SupportsScopedPayloads && IsDrawerVisible,
         IncludeLaunchpad = Page == MobilePage.Chat && !Chat.HasChat && !IsDrawerOverlay,
         IsChatCovered = IsTranscriptCovered,
         TranscriptInterest = !Client.SupportsScopedPayloads
@@ -2823,6 +2940,8 @@ public sealed partial class MobileShellViewModel :
         _readWatermarks.Clear();
         _pageHistory.Clear();
         ClearSnapshotSections();
+        ApplyChatDefaults(null);
+        ResetMyLumiSetup();
         Client.Stats.Reset();
         // A new PC starts a fresh retry streak instead of inheriting the previous PC's give-up.
         _connection.RetryNow();
@@ -3096,7 +3215,7 @@ public sealed partial class MobileShellViewModel :
 
     private void ApplySnapshot(RemoteSnapshot snapshot, SnapshotSource source)
     {
-        NotifyChatReadStateCapability();
+        NotifyChatCapabilities();
         var shouldAdoptDesktopChat =
             _canAdoptDesktopActiveChat &&
             !Chat.HasChat &&
@@ -3135,7 +3254,10 @@ public sealed partial class MobileShellViewModel :
                 if (string.IsNullOrWhiteSpace(ChatList.SearchText) && ChatList.ProjectFilterId is null)
                     ChatList.Apply(chats);
                 else
+                {
+                    ChatList.ApplyCompanionPage(chats);
                     _ = ChatList.RefreshFromServerAsync();
+                }
             }
             if (Page == MobilePage.Search && chatsChanged)
                 _ = SearchChatList.RefreshFromServerAsync();
@@ -3145,6 +3267,8 @@ public sealed partial class MobileShellViewModel :
         if (settingsChanged)
         {
             Chat.ApplyCatalogs(settings);
+            ApplyChatDefaults(Client.SupportsChatDefaults ? settings : null);
+            ApplyMyLumiCatalog(settings);
             if (!Client.SupportsScopedPayloads || settings.NewChat is not null)
                 ApplyNewChatExperience(settings.NewChat);
         }
@@ -3165,6 +3289,7 @@ public sealed partial class MobileShellViewModel :
             _adoptedChatSummary = activeChat;
             ResetTranscriptNavigation();
             Chat.Reset(activeChatId, activeChat?.Title ?? Strings.Get("Chat"), activeChat?.LastModelUsed);
+            PresentKnownCompanion(activeChatId, activeChat);
             Chat.IsLoading = true;
             ChatList.SelectedChatId = activeChatId;
             didAdoptDesktopChat = true;
@@ -3279,11 +3404,20 @@ public sealed partial class MobileShellViewModel :
         _ = ActivateChatAsync(chatId, title, model);
     }
 
+    /// <summary>A result may be older than any page the list loaded, so the open chat keeps its summary, parent and all.</summary>
+    private void OnSearchResultActivated(Guid chatId, string title, string? model)
+    {
+        _adoptedChatSummary = SearchChatList.FindLoadedChat(chatId);
+        OnChatActivated(chatId, title, model);
+    }
+
     private void PromoteActiveChat(
         Guid chatId,
         string? preview,
         bool isNewChat = false)
     {
+        // A chat opened from search may be older than any page the list loaded: its row keeps its family.
+        var summary = _adoptedChatSummary?.Id == chatId ? _adoptedChatSummary : null;
         ChatList.PromoteChat(new RemoteChat
         {
             Id = chatId,
@@ -3299,7 +3433,10 @@ public sealed partial class MobileShellViewModel :
             IsRunning = true,
             IsSessionActive = true,
             HasUnreadMessages = Chat.ChatId == chatId && Chat.HasUnreadMessages == true,
-            LastModelUsed = Chat.Model
+            LastModelUsed = Chat.Model,
+            ParentChatId = summary?.ParentChatId,
+            ParentChatTitle = summary?.ParentChatTitle,
+            SubChatCount = summary?.SubChatCount ?? 0
         }, isNewChat);
     }
 
@@ -3322,7 +3459,16 @@ public sealed partial class MobileShellViewModel :
         _canAdoptDesktopActiveChat = false;
         if (chatId != Guid.Empty && Chat.ChatId == chatId)
         {
+            // The fresh read below owns this reopen, not a refresh started before the tap.
+            // Keep an explicit history navigation in progress on its chosen page.
+            lock (_transcriptRefreshSync)
+            {
+                if (!HasUserNavigationLocked())
+                    _transcriptRequestVersion++;
+            }
             _mobileUnreadToAcknowledge = Guid.Empty;
+            // A chat restored at launch is laid out as My Lumi once its row says it is.
+            PresentKnownCompanion(chatId);
             ShowActivatedChat(ownsSubscription: true);
             if (rememberPage)
                 RememberNavigation(previous);
@@ -3336,6 +3482,7 @@ public sealed partial class MobileShellViewModel :
         var activation = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
         Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty, restoreBlankDraft: restoreBlankDraft);
+        PresentKnownCompanion(chatId);
         if (TakeRecoveryDraft(chatId) is { } draft)
         {
             Chat.PromptText = draft.Prompt;
@@ -3388,6 +3535,7 @@ public sealed partial class MobileShellViewModel :
             _chatActivationOwnsSubscription = ownsSubscription;
             try
             {
+                IsMyLumiSetupOpen = false;
                 Page = MobilePage.Chat;
                 IsDrawerOpen = false;
             }
@@ -3408,8 +3556,14 @@ public sealed partial class MobileShellViewModel :
 
     private bool CanReadChatTranscript => IsChatTranscriptVisible && !Chat.IsLoading;
 
-    private async Task MarkChatReadAsync(RemoteChatStatus status, Guid chatId, int messageCount)
+    private async Task MarkChatReadAsync(RemoteChatStatus status, TranscriptRefreshRequest request, int messageCount)
     {
+        if (!CanReadChatTranscript)
+            return;
+
+        var chatId = request.ChatId;
+        // Bind a deliberate reopen to the first visible transcript, even when a status push
+        // overtook it. A later background refresh must not take a different mark.
         var mark = status.MobileUnreadMark;
         if (mark is null)
             _mobileUnreadToAcknowledge = null;
@@ -3421,6 +3575,11 @@ public sealed partial class MobileShellViewModel :
             return;
         }
 
+        // A delayed status can describe an earlier read. Only an exact mark is safe to
+        // acknowledge across that race: the desktop checks both its ID and the message count.
+        if (request.StatusVersion != Chat.StatusVersion && (mark is null || !Client.SupportsChatReadState))
+            return;
+
         var hasUnreadMessages = status.HasUnreadMessages;
         if (hasUnreadMessages == false
             || (hasUnreadMessages is null
@@ -3430,7 +3589,6 @@ public sealed partial class MobileShellViewModel :
 
         var connection = Volatile.Read(ref _connectionGeneration);
         var surface = _transcriptSurfaceGeneration;
-        var statusVersion = Chat.StatusVersion;
         try
         {
             var command = new RemoteCommand(RemoteProtocol.Actions.OpenChat)
@@ -3453,7 +3611,7 @@ public sealed partial class MobileShellViewModel :
                 if (hasUnreadMessages is null)
                     _readWatermarks[chatId] = messageCount;
                 // Do not clear a newer desktop read-state update that arrived during the request.
-                if (Chat.StatusVersion == statusVersion && CanReadChatTranscript
+                if (Chat.StatusVersion == request.StatusVersion && CanReadChatTranscript
                     && Chat.IsLatestWindow && Chat.ReadThroughMessageCount <= messageCount)
                 {
                     if (result.HasUnreadMessages.HasValue)
@@ -3784,12 +3942,8 @@ public sealed partial class MobileShellViewModel :
                         }
 
                         Chat.IsLoading = false;
-                        if (!queueFullRefresh
-                            && CanReadChatTranscript
-                            && request.StatusVersion == Chat.StatusVersion)
-                        {
-                            _ = MarkChatReadAsync(transcript.Status, transcript.ChatId, Chat.ReadThroughMessageCount);
-                        }
+                        if (!queueFullRefresh)
+                            _ = MarkChatReadAsync(transcript.Status, request, Chat.ReadThroughMessageCount);
 
                         ReplayHeldDeltas(request.ChatId, heldWatermark);
                     }
@@ -3798,11 +3952,9 @@ public sealed partial class MobileShellViewModel :
                         ApplyTranscriptNavigation(request, transcript);
                         Chat.ApplyTranscript(transcript, request.StatusVersion, request.CopilotUsageVersion);
                         Chat.IsLoading = false;
-                        if (CanReadChatTranscript
-                            && request.StatusVersion == Chat.StatusVersion
-                            && transcript.IsLatestWindow)
+                        if (transcript.IsLatestWindow)
                         {
-                            _ = MarkChatReadAsync(transcript.Status, transcript.ChatId,
+                            _ = MarkChatReadAsync(transcript.Status, request,
                                 transcript.ReadThroughMessageCount ?? transcript.TotalRawMessageCount);
                         }
 
@@ -4027,7 +4179,8 @@ public sealed partial class MobileShellViewModel :
         PostForConnection(generation, () =>
         {
             Chat.RefreshInteractiveCapabilities();
-            NotifyChatReadStateCapability();
+            Chat.RefreshReplyCapabilities();
+            NotifyChatCapabilities();
             ConnectionMessage = message;
             IsGatewaySignInRequired = state == RemoteLinkState.GatewaySignInRequired;
 
@@ -4095,7 +4248,13 @@ public sealed partial class MobileShellViewModel :
                         UpdateSendReconciliationCandidates(page);
                         // Pushes update rows in place; filtered lists and search results only
                         // refresh the rows they show, instead of downloading the list again.
-                        ChatList.ApplyLive(page, replace: page.ReplaceFirstPage && LoadsUnfilteredListFromStream);
+                        var replace = page.ReplaceFirstPage && LoadsUnfilteredListFromStream;
+                        ChatList.ApplyLive(page, replace: replace);
+                        // Opening the drawer switches off transcript status pushes. Its first page
+                        // can be the only confirmation of a read-state change during that handoff.
+                        if (replace && IsDrawerOverlay && ChatList.FindLoadedChat(Chat.ChatId) is { } covered
+                            && Chat.HasUnreadMessages != covered.HasUnreadMessages)
+                            ApplyReadState(covered.Id, covered.HasUnreadMessages);
                         if (Page == MobilePage.Search)
                             SearchChatList.ApplyLive(page);
                     });
@@ -4562,6 +4721,8 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.Dispose();
         SearchChatList.Dispose();
+        MyLumiDraft?.Dispose();
+        _myLumiPhoto?.Dispose();
         DisposeNotifications();
         _connection.Dispose();
         await Client.DisposeAsync();

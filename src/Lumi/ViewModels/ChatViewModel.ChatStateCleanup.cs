@@ -155,7 +155,6 @@ public partial class ChatViewModel
             _capabilityCatalog.Dispose();
         _copilotService.Reconnected -= OnCopilotReconnected;
         _copilotService.SessionDeletedRemotely -= OnSessionDeletedRemotely;
-        _transcriptWindow.PropertyChanged -= OnTranscriptWindowPropertyChanged;
 
         // Detach the title-tracking subscription from the chat model. The chat outlives this surface
         // (it stays in DataStore.Data.Chats and MainViewModel keeps a running-state PropertyChanged
@@ -216,42 +215,26 @@ public partial class ChatViewModel
         CancelContextWindowOperations();
     }
 
-    /// <summary>
-    /// Sheds this surface's realized transcript controls — the built StrataChatMessage / markdown /
-    /// tool-call subtrees cached on each mounted turn — while keeping the surface's view-models and
-    /// paging state intact. Called by <see cref="ChatSessionStore"/> for chats that are cached but no
-    /// longer visible, so a pool of idle surfaces doesn't retain hundreds of live Avalonia controls
-    /// each. The transcript re-realizes from its items through the normal frame-budgeted path the next
-    /// time the surface is shown, so switching back stays smooth and never shows a blank transcript.
-    /// </summary>
-    internal void ReleaseRealizedTranscriptControls()
+    /// <summary>Drop hydrated exchanges and older Workspace rows, not the outline or live tail.</summary>
+    internal void ReleaseIdleHistory()
     {
         if (_isDisposed)
             return;
 
-        // Mutating the cached hosts touches Avalonia controls, so it must run on the UI thread.
-        // Surface caching happens during UI-thread navigation; guard defensively in case a caller
-        // reaches here off-thread (e.g. a background streaming path releasing an idle surface).
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(ReleaseRealizedTranscriptControls);
+            Dispatcher.UIThread.Post(ReleaseIdleHistory);
             return;
         }
 
-        _transcriptWindow.ReleaseRealizedHosts("surface-idle");
-        // Older exchanges go back to storage too; their placeholders keep the measured heights, so
-        // the reader's place survives a switch back. So do the Workspace's rows of them, which are
-        // read again when the surface is shown.
-        if (HasTranscriptHistory)
+        if (!HasTranscriptHistory) return;
+        _history.ReleaseAll();
+        if (_workspaceHistory is not null)
         {
-            _history.ReleaseAll();
-            if (_workspaceHistory is not null)
-            {
-                ResetWorkspaceHistory();
-                RebuildWorkspacePanel();
-                RefreshSubagentRunState();
-                _workspaceHistoryReleased = true;
-            }
+            ResetWorkspaceHistory();
+            RebuildWorkspacePanel();
+            RefreshSubagentRunState();
+            _workspaceHistoryReleased = true;
         }
     }
 
@@ -356,14 +339,16 @@ public partial class ChatViewModel
         string? authorOverride = null,
         string? remoteRequestId = null,
         ChatRunOptions runOptions = ChatRunOptions.None,
-        List<ChatReference>? referencedChats = null)
+        List<ChatReference>? referencedChats = null,
+        MessageReply? replyTo = null,
+        List<MessageComment>? comments = null)
     {
-        if (existing is null && string.IsNullOrWhiteSpace(prompt) && !(authorOverride is null && HasPendingCommentsFor(chatId)))
+        if (existing is null && string.IsNullOrWhiteSpace(prompt) && !CarriesComments(chatId, authorOverride, comments))
             return null;
 
         var message = existing ?? CreateQueuedBusySend(
             chatId, prompt, authorOverride, remoteRequestId: remoteRequestId, runOptions: runOptions,
-            referencedChats: referencedChats);
+            referencedChats: referencedChats, replyTo: replyTo, comments: comments);
         if (message is null)
             return null;
 
@@ -401,7 +386,9 @@ public partial class ChatViewModel
         IReadOnlyCollection<string>? explicitAttachmentPaths = null,
         string? remoteRequestId = null,
         ChatRunOptions runOptions = ChatRunOptions.None,
-        List<ChatReference>? referencedChats = null)
+        List<ChatReference>? referencedChats = null,
+        MessageReply? replyTo = null,
+        List<MessageComment>? comments = null)
     {
         var chat = CurrentChat?.Id == chatId
             ? CurrentChat
@@ -409,7 +396,8 @@ public partial class ChatViewModel
         if (chat is null)
             return null;
 
-        var message = BuildQueuedSend(chat, prompt, authorOverride, explicitAttachmentPaths, runOptions, referencedChats);
+        var message = BuildQueuedSend(chat, prompt, authorOverride, explicitAttachmentPaths, runOptions, referencedChats,
+            replyTo, comments);
         if (message is not null)
         {
             message.RemoteRequestId = remoteRequestId;
@@ -420,7 +408,8 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Captures a send that has to wait — its text with the composer's attachments, skills, agent, reply, comments and
-    /// the chats it brings in — without showing it yet.
+    /// the chats it brings in — without showing it yet. A send from elsewhere (a phone, another chat) brings its own
+    /// reply, comments and chats instead of the composer's.
     /// </summary>
     private ChatMessage? BuildQueuedSend(
         Chat chat,
@@ -428,12 +417,14 @@ public partial class ChatViewModel
         string? authorOverride = null,
         IReadOnlyCollection<string>? explicitAttachmentPaths = null,
         ChatRunOptions runOptions = ChatRunOptions.None,
-        List<ChatReference>? referencedChats = null)
+        List<ChatReference>? referencedChats = null,
+        MessageReply? replyTo = null,
+        List<MessageComment>? comments = null)
     {
         // Composer sends carry no author override (remote and orchestrated ones always do), so only they take the
         // composer's pending reply, comments and the chats it brings in. Comments can go without any text.
         var takesComposerContext = authorOverride is null;
-        if (string.IsNullOrWhiteSpace(prompt) && !(takesComposerContext && HasPendingCommentsFor(chat.Id)))
+        if (string.IsNullOrWhiteSpace(prompt) && !CarriesComments(chat.Id, authorOverride, comments))
             return null;
 
         var chatId = chat.Id;
@@ -454,8 +445,8 @@ public partial class ChatViewModel
             SteerDelivery = MessageSteerState.Queued,
             IsPendingPausedSend = chat.IsPaused,
             CanSendNowWhenQueued = IsChatRuntimeActive(chatId) && !chat.IsPaused,
-            ReplyTo = takesComposerContext ? TakePendingReply(chatId) : null,
-            Comments = takesComposerContext ? TakePendingComments(chatId) : null,
+            ReplyTo = takesComposerContext ? TakePendingReply(chatId) : replyTo,
+            Comments = takesComposerContext ? TakePendingComments(chatId) : comments is { Count: > 0 } ? comments : null,
             ReferencedChats = takesComposerContext ? TakeReferencedChats(chatId, prompt) : referencedChats,
             RunOptions = runOptions
         };
@@ -1362,7 +1353,6 @@ public partial class ChatViewModel
 
             // Only the native runtime goes cold: keep the displayed transcript, draft and saved ID.
             ReleaseSessionResources(chatId, cancelActiveRequest: false);
-            _sessionProviderSignatures.Remove(chatId);
             _sessionMcpPlans.Remove(chatId);
             if (_activeSession is null)
                 ClearActiveSessionState();

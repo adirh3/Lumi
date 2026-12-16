@@ -21,6 +21,7 @@ param(
     [ValidateRange(1, 8192)][int]$MaxManagedMiB = 200,
     [string]$ProfilePath,
     [string]$SnapshotPath,
+    [ValidateSet('Everyday','Huge')][string]$TranscriptProfile,
     [switch]$PrepareOnly,
     [ValidateRange(0,1024)][int]$InjectRetainedMiB = 0,
     [string]$ReferenceExecutable,
@@ -73,6 +74,9 @@ try {
     }
     if ($Mode -eq 'Fast' -and $PSBoundParameters.ContainsKey('Rounds')) { throw '-Rounds belongs to Deep mode; Fast executes one complete coverage pass.' }
     if ($ProfilePath -and $SnapshotPath) { throw 'Use -ProfilePath or -SnapshotPath, not both.' }
+    if ($TranscriptProfile -and (-not $PrepareOnly -or $ProfilePath -or $SnapshotPath -or $Policy -ne 'Strict')) {
+        throw 'Use -TranscriptProfile only with -PrepareOnly and without another profile or CI policy.'
+    }
     if ($ReferenceExecutable) {
         $ReferenceExecutable = [IO.Path]::GetFullPath($ReferenceExecutable)
         if (-not $ExpectedApplicationSha256 -or $ExpectedApplicationSha256.Length -ne 64 `
@@ -118,6 +122,10 @@ try {
         if ($SnapshotPath) {
             $prepare.StartInfo.ArgumentList.Add('--memory-check-snapshot')
             $prepare.StartInfo.ArgumentList.Add([IO.Path]::GetFullPath($SnapshotPath))
+        }
+        if ($TranscriptProfile) {
+            $prepare.StartInfo.ArgumentList.Add('--memory-check-transcript')
+            $prepare.StartInfo.ArgumentList.Add($TranscriptProfile)
         }
         if (-not $prepare.Start()) { throw 'Could not start profile preparation.' }
         $preparationOutput = $prepare.StandardOutput.ReadToEndAsync()
@@ -192,6 +200,9 @@ try {
     $report = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
     $measuredRounds = if ($Mode -eq 'Fast') { 1 } else { $Rounds }
     $expected = @(1..$measuredRounds | ForEach-Object { "chats-$_"; "after-pages-$_" } | Sort-Object -CaseSensitive)
+    if ($manifest.Kind -in 'transcript-everyday','transcript-huge') {
+        $expected = @(($expected + 'startup' + 'first-five') | Sort-Object -CaseSensitive)
+    }
     $actual = @($report.Phases | ForEach-Object Id | Sort-Object -CaseSensitive)
     $schema = if ($Mode -eq 'Fast') { 3 } else { 2 }
     $valid = $report.SchemaVersion -eq $schema -and $report.ProcessId -eq $process.Id `

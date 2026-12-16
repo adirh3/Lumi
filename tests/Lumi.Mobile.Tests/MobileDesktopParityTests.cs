@@ -396,7 +396,7 @@ public sealed class MobileDesktopParityTests
         Assert.Equal("High", shell.Chat.Quality);
         Assert.True(shell.Chat.UseWorktree);
         Assert.True(setup.IsSelected);
-        Assert.Equal(projectId, shell.ActiveProjectId);
+        Assert.Null(shell.ChatList.ProjectFilterId);
         lock (host.ReceivedCommands)
             Assert.DoesNotContain(host.ReceivedCommands, command =>
                 command.Action is RemoteProtocol.Actions.CreateChat or RemoteProtocol.Actions.SendMessage);
@@ -405,6 +405,7 @@ public sealed class MobileDesktopParityTests
         {
             var send = Assert.Single(host.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.SendMessage);
             Assert.True(send.GetBool("useChatSetup"));
+            Assert.Equal(projectId.ToString(), send.Get("projectId"));
             Assert.Equal("High", send.Get("quality"));
             Assert.True(send.GetBool("worktree"));
         }
@@ -490,7 +491,7 @@ public sealed class MobileDesktopParityTests
 
     /// <summary>
     /// As on the desktop, tapping the applied setup puts back the draft it replaced: its project, agent,
-    /// model, effort and checkout, and the chat list's project, with nothing of the setup left for the
+    /// model, effort and checkout, without narrowing All projects or leaving anything for the
     /// first message to carry. Setups tried on in turn keep the first draft to come back to, the
     /// composer's own project survives the chat list's, and the prompt stays.
     /// </summary>
@@ -531,7 +532,8 @@ public sealed class MobileDesktopParityTests
         Assert.False(shell.Chat.HasPendingConfiguration);
         shell.UseStartSetupCommand.Execute(lumiSetup);
         Assert.True(lumiSetup.IsSelected);
-        Assert.Equal(lumi.Id, shell.ActiveProjectId);
+        Assert.Equal(lumi.Id.ToString(), shell.Chat.ProjectValue);
+        Assert.Null(shell.ActiveProjectId);
         shell.UseStartSetupCommand.Execute(lumiSetup);
         Assert.False(lumiSetup.IsSelected);
         Assert.Equal(untouched, Draft(shell));

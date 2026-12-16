@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
@@ -54,15 +55,35 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// The current chat's breadcrumb back to its source, or null when it was not created by
-    /// duplicating or forking.
+    /// The current chat's breadcrumb back to its source, or null when it is neither a sub-chat nor
+    /// created by duplicating or forking.
     /// </summary>
-    private ForkOrigin? GetCurrentForkOrigin() => GetForkOrigin(CurrentChat);
+    private ForkOrigin? GetCurrentForkOrigin() => GetChatOrigin(CurrentChat);
 
-    internal static ForkOrigin? GetForkOrigin(Chat? chat)
-        => chat?.ForkedFromChatId is Guid originId
+    private ForkOrigin? GetChatOrigin(Chat? chat) => GetForkOrigin(chat, _dataStore.Data.Chats);
+
+    /// <summary>
+    /// The open chat left its family: the "Sub-chat of" link that leads its transcript goes, in the stored
+    /// history as well as the live tail.
+    /// </summary>
+    internal void RefreshChatOrigin()
+    {
+        _history.SetForkOrigin(GetCurrentForkOrigin());
+        RebuildTranscriptAndHistory();
+    }
+
+    internal static ForkOrigin? GetForkOrigin(Chat? chat, IReadOnlyList<Chat>? allChats = null)
+    {
+        if (chat?.ParentChatId is Guid parentId)
+        {
+            var parentTitle = allChats?.FirstOrDefault(candidate => candidate.Id == parentId)?.Title;
+            return new ForkOrigin(parentId, parentTitle, FromMessage: false, IsSubChat: true);
+        }
+
+        return chat?.ForkedFromChatId is Guid originId
             ? new ForkOrigin(originId, chat.ForkedFromTitle, chat.ForkedFromMessage)
             : null;
+    }
 
     /// <summary>
     /// Describes how a chat surface relates to a server session that is about to be forked.

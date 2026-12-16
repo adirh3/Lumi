@@ -129,7 +129,37 @@ public partial class ChatViewModel
             || (ByokConfigHelper.IsByokModel(turnModelId)
                 && ByokConfigHelper.MatchesWireModelId(_dataStore.Data.Settings, turnModelId, reportedModel))
             ? turnModelId
-            : reportedModel;
+            : CopilotAccountSelection.AccountOf(turnModelId) is { } account
+                ? CopilotAccountSelection.For(account, reportedModel) : reportedModel;
+
+    private string? ResolveSessionEventModel(
+        Chat chat,
+        string? reportedModel,
+        string? reportedProviderId,
+        AutoTier? autoTier)
+    {
+        var chatSelection = ResolveSelectedModelForChat(chat);
+        if (string.IsNullOrWhiteSpace(reportedModel))
+            return chatSelection;
+
+        if (ByokConfigHelper.IsByokModel(chatSelection)
+            && ResolveModelRouteForChat(chatSelection).MatchesRuntimeModel(reportedModel, reportedProviderId))
+        {
+            return chatSelection;
+        }
+
+        if (ByokConfigHelper.TryResolveByokTokenFromRuntime(_dataStore.Data.Settings, reportedModel, reportedProviderId) is { } byokToken)
+            return byokToken;
+
+        if (CopilotModelCatalog.IsAutoTierSelection(chatSelection)
+            && CopilotModelCatalog.IsAutoSelection(reportedModel)
+            && autoTier is null)
+        {
+            return chatSelection;
+        }
+
+        return CopilotModelCatalog.GetSessionModelSelection(reportedModel, autoTier);
+    }
 
     internal static string? ResetTurnModelIdForTurnStartEcho(bool isTurnStartEcho, string? currentTurnModelId)
         => isTurnStartEcho ? null : currentTurnModelId;
@@ -151,6 +181,18 @@ public partial class ChatViewModel
         return string.IsNullOrWhiteSpace(existingContent) ? null : existingContent;
     }
 
+    internal static bool ShouldIgnoreSessionWarning(SessionWarningEvent warn)
+        => string.Equals(warn.Data.WarningType, "telemetry", StringComparison.OrdinalIgnoreCase)
+            || (warn.Data.WarningType == "image_limit"
+                && warn.Data.Remediation is null
+                && string.IsNullOrWhiteSpace(warn.Data.Url));
+
+    internal static bool IsManagedPolicyPausedWarning(SessionWarningEvent warn)
+        => string.Equals(warn.Data.WarningType, "managed_plugins", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(warn.Data.Message)
+            && (warn.Data.Message.Contains("remain paused", StringComparison.OrdinalIgnoreCase)
+                || warn.Data.Message.Contains("could not be applied", StringComparison.OrdinalIgnoreCase));
+
     internal static bool ShouldDeferAssistantMessageEvent(
         string? finalEventContent, string? phase, bool? ephemeral = null)
         => ephemeral == true
@@ -163,7 +205,11 @@ public partial class ChatViewModel
             "[Chat] Auto tier switch failed ({0}): requested={1}, effective={2}",
             failure.Reason, failure.RequestedAutoTier, failure.EffectiveAutoTier);
         var effectiveModel = CopilotModelCatalog.GetSessionModelSelection("auto", failure.EffectiveAutoTier)!;
+        var account = CopilotAccountSelection.AccountOf(runtime.ActiveModelId);
+        if (account is not null)
+            effectiveModel = CopilotAccountSelection.For(account, effectiveModel);
         if (CopilotModelCatalog.IsAutoSelection(chat.LastModelUsed)
+            && CopilotAccountSelection.AccountOf(chat.LastModelUsed) == account
             && CopilotModelCatalog.GetAutoTier(chat.LastModelUsed)?.Value == failure.RequestedAutoTier?.Value)
         {
             chat.LastModelUsed = effectiveModel;
@@ -407,6 +453,15 @@ public partial class ChatViewModel
         ChatMessage? streamingMsg = null;
         ChatMessage? reasoningMsg = null;
         string? turnModelId = null;
+
+        string? AccountModel(string? model)
+        {
+            if (string.IsNullOrWhiteSpace(model) || ByokConfigHelper.IsByokModel(model))
+                return model;
+            var native = CopilotAccountSelection.ModelOf(model)!;
+            return _copilotService.GetAppliedAccountId(session) is { } account
+                ? CopilotAccountSelection.For(account, native) : native;
+        }
         var agentName = chat.AgentId.HasValue
             ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)?.Name ?? Loc.Author_Lumi
             : Loc.Author_Lumi;
@@ -1221,7 +1276,7 @@ public partial class ChatViewModel
                         // it was interrupted ("Switch now").
                         if (startsContinuation)
                             turnModelId = null;
-                        turnModelId = CaptureTurnModelId(turnModelId, ResolveSelectedModelForChat(chat));
+                        turnModelId = CaptureTurnModelId(turnModelId, AccountModel(ResolveSelectedModelForChat(chat)));
                         MarkRuntimeActive(runtime, Loc.Status_Thinking);
                         if (IsAuthoritativeSession() && isTopLevelTurnStart)
                         {
@@ -2313,20 +2368,79 @@ public partial class ChatViewModel
                     break;
 
                 case SessionWarningEvent warn:
-                    if (warn.Data.WarningType == "image_limit"
-                        && warn.Data.Remediation is null
-                        && string.IsNullOrWhiteSpace(warn.Data.Url))
+                    if (ShouldIgnoreSessionWarning(warn))
                     {
                         System.Diagnostics.Trace.TraceInformation(
-                            "[Chat] Automatic image pruning (not shown): {0}",
+                            "[Chat] Session warning ({0}, not shown): {1}",
+                            warn.Data.WarningType,
                             warn.Data.Message);
                         break;
                     }
 
+                    var pausedByPolicy = IsManagedPolicyPausedWarning(warn);
                     Dispatcher.UIThread.Post(() =>
                     {
+                    var wasDisplayed = IsDisplayedSession();
+                    if (pausedByPolicy)
+                    {
+                        if (!IsAuthoritativeSession())
+                            return;
+
+                        // When Copilot latches a managed-policy failure, queued turns remain paused on this
+                        // in-memory handle forever. Release the handle (keeping CopilotSessionId for clean
+                        // resume on the next send) and settle an active turn so the chat never stays stuck.
+                        var hadActiveTurn = runtime.IsBusy || runtime.HasActiveTurnWork;
+                        if (hadActiveTurn)
+                        {
+                            runtime.StatusText = string.Format(Loc.Status_Warning, warn.Data.WarningType);
+                            ClearPendingTurnTracking(chat.Id);
+                            assistantStream.CancelPending();
+                            reasoningStream.CancelPending();
+                            ResetSubagentOutputState();
+                            MarkRuntimeTerminal(runtime, runtime.StatusText);
+                            MarkTurnAttended(chat.Id);
+                            PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.Error, warn.Data.Message);
+                            ResolvePendingSteersAsFailed(chat.Id);
+                            FailQueuedBusySends(chat.Id);
+                            if (wasDisplayed)
+                            {
+                                _transcriptBuilder.HideTypingIndicator();
+                                _transcriptBuilder.CloseCurrentToolGroup();
+                                _transcriptBuilder.CollapseCompletedBlocksInCurrentTurn();
+                                _transcriptBuilder.FlushPendingFileEdits();
+                                IsBusy = runtime.IsBusy;
+                                IsStreaming = runtime.IsStreaming;
+                            }
+                        }
+
+                        ReleaseSessionResources(chat.Id, cancelActiveRequest: false);
+                        if (!hadActiveTurn)
+                        {
+                            System.Diagnostics.Trace.TraceInformation(
+                                "[Chat] Released idle session handle after managed-policy warning: {0}",
+                                warn.Data.Message);
+                            return;
+                        }
+
+                        var policyWarnMsg = new ChatMessage
+                        {
+                            Role = "system",
+                            Author = Loc.Author_Warning,
+                            Content = warn.Data.Message
+                        };
+                        chat.Messages.Add(policyWarnMsg);
+                        QueueSaveChat(chat, saveIndex: false, releaseIfInactive: CurrentChat?.Id != chat.Id);
+                        if (wasDisplayed || CurrentChat?.Id == chat.Id)
+                        {
+                            StatusText = runtime.StatusText;
+                            Messages.Add(new ChatMessageViewModel(policyWarnMsg));
+                            ScrollToEndRequested?.Invoke();
+                        }
+                        return;
+                    }
+
                     runtime.StatusText = string.Format(Loc.Status_Warning, warn.Data.WarningType);
-                    if (IsDisplayedSession())
+                    if (wasDisplayed)
                     {
                         StatusText = runtime.StatusText;
                         // Surface the warning as a visible chat message
@@ -2778,30 +2892,22 @@ public partial class ChatViewModel
                     {
                     if (!IsAuthoritativeSession())
                         return;
-                    var effectiveModel = !string.IsNullOrWhiteSpace(start.Data.SelectedModel)
-                        ? start.Data.SelectedModel
-                        : ResolveSelectedModelForChat(chat);
-                    // Native events report the wire model, not the selected BYOK or Auto-tier token.
-                    var chatModelStart = ResolveSelectedModelForChat(chat);
-                    if (!string.IsNullOrWhiteSpace(chatModelStart)
-                        && (ByokConfigHelper.IsByokModel(chatModelStart)
-                            || CopilotModelCatalog.IsAutoTierSelection(chatModelStart))
-                        && !string.Equals(chatModelStart, effectiveModel, StringComparison.Ordinal))
-                    {
-                        effectiveModel = chatModelStart;
-                    }
+                    var selection = AccountModel(ResolveSessionEventModel(
+                        chat, start.Data.SelectedModel, start.Data.ProviderId, start.Data.AutoTier));
                     var canExposeModel = !_dataStore.Data.Settings.UseBYOKOnly
-                        || ByokConfigHelper.IsByokModel(effectiveModel);
-                    if (IsDisplayedSession() && canExposeModel && !string.IsNullOrWhiteSpace(effectiveModel) && !AvailableModels.Contains(effectiveModel))
-                        AvailableModels.Add(effectiveModel);
+                        || ByokConfigHelper.IsByokModel(selection);
+                    if (IsDisplayedSession() && canExposeModel && !string.IsNullOrWhiteSpace(selection)
+                        && !AvailableModels.Contains(selection))
+                        AvailableModels.Add(selection);
 
                     ApplySessionModelState(
                         chat,
                         runtime,
-                        CopilotModelCatalog.GetSessionModelSelection(effectiveModel, start.Data.AutoTier),
+                        selection,
                         start.Data.ReasoningEffort,
                         start.Data.ContextTier,
-                        IsDisplayedSession());
+                        IsDisplayedSession(),
+                        start.Data.ProviderId);
 
                     QueueModelSelectionSave(chat);
                     });
@@ -2831,29 +2937,22 @@ public partial class ChatViewModel
                     {
                     if (!IsAuthoritativeSession())
                         return;
-                    var effectiveModel = !string.IsNullOrWhiteSpace(resume.Data.SelectedModel)
-                        ? resume.Data.SelectedModel
-                        : ResolveSelectedModelForChat(chat);
-                    var chatModelResume = ResolveSelectedModelForChat(chat);
-                    if (!string.IsNullOrWhiteSpace(chatModelResume)
-                        && (ByokConfigHelper.IsByokModel(chatModelResume)
-                            || CopilotModelCatalog.IsAutoTierSelection(chatModelResume))
-                        && !string.Equals(chatModelResume, effectiveModel, StringComparison.Ordinal))
-                    {
-                        effectiveModel = chatModelResume;
-                    }
+                    var selection = AccountModel(ResolveSessionEventModel(
+                        chat, resume.Data.SelectedModel, resume.Data.ProviderId, resume.Data.AutoTier));
                     var canExposeModel = !_dataStore.Data.Settings.UseBYOKOnly
-                        || ByokConfigHelper.IsByokModel(effectiveModel);
-                    if (IsDisplayedSession() && canExposeModel && !string.IsNullOrWhiteSpace(effectiveModel) && !AvailableModels.Contains(effectiveModel))
-                        AvailableModels.Add(effectiveModel);
+                        || ByokConfigHelper.IsByokModel(selection);
+                    if (IsDisplayedSession() && canExposeModel && !string.IsNullOrWhiteSpace(selection)
+                        && !AvailableModels.Contains(selection))
+                        AvailableModels.Add(selection);
 
                     ApplySessionModelState(
                         chat,
                         runtime,
-                        CopilotModelCatalog.GetSessionModelSelection(effectiveModel, resume.Data.AutoTier),
+                        selection,
                         resume.Data.ReasoningEffort,
                         resume.Data.ContextTier,
-                        IsDisplayedSession());
+                        IsDisplayedSession(),
+                        resume.Data.ProviderId);
 
                     runtime.StatusText = "";
                     if (IsDisplayedSession())
@@ -2869,20 +2968,28 @@ public partial class ChatViewModel
                     if (!IsAuthoritativeSession())
                         return;
                     var newModel = modelChange.Data.NewModel;
+                    var newProviderId = modelChange.Data.ProviderId;
                     if (!string.IsNullOrWhiteSpace(newModel))
                     {
-                        // Keep runtime ids out of the picker; use the wire id only for matching and switch confirmation.
+                        // Keep runtime ids out of the picker; match provider + model id so colliding
+                        // wire names across Copilot and BYOK cannot confirm the wrong selection.
                         var chatModelChange = ResolveSelectedModelForChat(chat);
-                        var selection = CopilotModelCatalog.GetSessionModelSelection(newModel, modelChange.Data.AutoTier);
-                        if (ByokConfigHelper.IsByokModel(chatModelChange))
+                        var selection = AccountModel(ResolveSessionEventModel(chat, newModel, newProviderId, modelChange.Data.AutoTier));
+                        if (ByokConfigHelper.IsByokModel(chatModelChange)
+                            && !ResolveModelRouteForChat(chatModelChange).MatchesRuntimeModel(newModel, newProviderId))
                         {
-                            if (!ByokConfigHelper.MatchesWireModelId(_dataStore.Data.Settings, chatModelChange, newModel))
-                                return;
-                            selection = chatModelChange;
+                            return;
+                        }
+                        if (!ByokConfigHelper.IsByokModel(chatModelChange)
+                            && ByokConfigHelper.IsByokProviderName(newProviderId)
+                            && !ByokConfigHelper.IsByokModel(selection))
+                        {
+                            return;
                         }
                         var canExposeModel = !_dataStore.Data.Settings.UseBYOKOnly
                             || ByokConfigHelper.IsByokModel(selection);
-                        var pickerModel = ByokConfigHelper.IsByokModel(selection) ? selection! : newModel;
+                        var pickerModel = ByokConfigHelper.IsByokModel(selection) || CopilotAccountSelection.IsQualified(selection)
+                            ? selection! : newModel;
                         if (IsDisplayedSession() && canExposeModel && !AvailableModels.Contains(pickerModel))
                             AvailableModels.Add(pickerModel);
                         ApplySessionModelState(
@@ -2891,8 +2998,9 @@ public partial class ChatViewModel
                             selection,
                             modelChange.Data.ReasoningEffort,
                             modelChange.Data.ContextTier,
-                            IsDisplayedSession());
-                        ConfirmModelSwitch(chat, runtime, newModel);
+                            IsDisplayedSession(),
+                            newProviderId);
+                        ConfirmModelSwitch(chat, runtime, session, newModel, newProviderId);
                     }
 
                     QueueModelSelectionSave(chat);
@@ -2909,8 +3017,8 @@ public partial class ChatViewModel
                             && CopilotModelCatalog.GetAutoTier(turnModelId)?.Value
                                 == tierFailure.Data.RequestedAutoTier?.Value)
                         {
-                            turnModelId = CopilotModelCatalog.GetSessionModelSelection(
-                                "auto", tierFailure.Data.EffectiveAutoTier);
+                            turnModelId = AccountModel(CopilotModelCatalog.GetSessionModelSelection(
+                                "auto", tierFailure.Data.EffectiveAutoTier));
                             if (streamingMsg is not null)
                                 streamingMsg.Model = turnModelId;
                         }

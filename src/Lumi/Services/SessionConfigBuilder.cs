@@ -97,7 +97,8 @@ public sealed class LightweightSessionOptions
         ModelCapabilitiesOverride? modelCapabilities = null,
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
-        IReadOnlyList<ByokModel>? byokEndpointModels = null)
+        ByokSessionCatalog? byokCatalog = null,
+        bool disableGitHubCapi = false)
     {
         var config = new CreateSessionOptions
         {
@@ -107,7 +108,7 @@ public sealed class LightweightSessionOptions
             ConfigDirectory = GetDefaultConfigDir(),
             EnableConfigDiscovery = enableCapabilityDiscovery && EnableSdkConfigDiscovery,
             Inference = CreateInferenceOptions(model, reasoningEffort, contextTier, provider, providerModelId,
-                modelCapabilities, byokEndpointModels),
+                modelCapabilities, byokCatalog),
             Events = new SessionEventOptions { Streaming = true },
             Filesystem = new CreateSessionFilesystemOptions { TrackFileChanges = true },
             State = new SessionStateOptions
@@ -116,7 +117,7 @@ public sealed class LightweightSessionOptions
                 InfiniteSessions = new InfiniteSessionConfig { Enabled = true }
             },
             Permissions = new SessionPermissionOptions { OnRequest = onPermission ?? PermissionHandler.ApproveAll },
-            GitHub = CreateGitHubOptions(model, provider),
+            GitHub = CreateGitHubOptions(model, provider, disableGitHubCapi, hasCatalog: byokCatalog is not null),
             Skills = new SessionSkillOptions { Provider = skillProvider },
             Tools = new SessionToolOptions { ExcludedTools = ExcludedBuiltInTools() },
             Mcp = new SessionMcpOptions
@@ -171,7 +172,8 @@ public sealed class LightweightSessionOptions
         ModelCapabilitiesOverride? modelCapabilities = null,
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
-        IReadOnlyList<ByokModel>? byokEndpointModels = null)
+        ByokSessionCatalog? byokCatalog = null,
+        bool disableGitHubCapi = false)
     {
         var config = new ResumeSessionOptions
         {
@@ -182,7 +184,7 @@ public sealed class LightweightSessionOptions
             ConfigDirectory = GetDefaultConfigDir(),
             EnableConfigDiscovery = enableCapabilityDiscovery && EnableSdkConfigDiscovery,
             Inference = CreateInferenceOptions(model, reasoningEffort, contextTier, provider, providerModelId,
-                modelCapabilities, byokEndpointModels),
+                modelCapabilities, byokCatalog),
             Events = new SessionEventOptions { Streaming = true },
             Filesystem = new SessionFilesystemOptions { TrackFileChanges = true },
             State = new SessionStateOptions
@@ -191,7 +193,7 @@ public sealed class LightweightSessionOptions
                 InfiniteSessions = new InfiniteSessionConfig { Enabled = true }
             },
             Permissions = new SessionPermissionOptions { OnRequest = onPermission ?? PermissionHandler.ApproveAll },
-            GitHub = CreateGitHubOptions(model, provider),
+            GitHub = CreateGitHubOptions(model, provider, disableGitHubCapi, hasCatalog: byokCatalog is not null),
             Skills = new SessionSkillOptions { Provider = skillProvider },
             Tools = new SessionToolOptions { ExcludedTools = ExcludedBuiltInTools() },
             Mcp = new SessionMcpOptions
@@ -222,25 +224,18 @@ public sealed class LightweightSessionOptions
     /// Builds the bare <see cref="ResumeSessionOptions"/> of a handle resumed only to read a session (to
     /// fork it, or to see which files an edit can put back): no prompt, tools or connectors, and no
     /// capability discovery, which would start every discovered MCP server for a handle thrown away at once.
-    /// Copilot resumes leave the model unset so an unavailable model from an older turn cannot block the read.
+    /// The model is left unset so an unavailable model from an older turn cannot block the read.
     /// </summary>
-    /// <param name="provider">
-    /// The account the session's chat uses. Without one, a profile that uses only its own accounts
-    /// refuses the resume.
-    /// </param>
     public static ResumeSessionOptions BuildForReadOnlyResume(
-        Microsoft.Copilot.ProviderConfig? provider = null,
-        string? providerModelId = null,
-        string? wireModelId = null,
-        ModelCapabilitiesOverride? modelCapabilities = null)
+        ByokSessionCatalog? byokCatalog = null,
+        bool disableGitHubCapi = false)
         => BuildForResume(
-            systemPrompt: null,
-            model: provider is null ? null : wireModelId ?? provider.WireModel ?? provider.ModelId,
+            systemPrompt: null, model: null,
             workingDirectory: null, mcpPlan: null,
             skillDirectories: null, customAgents: null, tools: null, reasoningEffort: null,
             userInputHandler: null, onPermission: null, hooks: null,
-            provider: provider, enableCapabilityDiscovery: false,
-            providerModelId: providerModelId, modelCapabilities: modelCapabilities);
+            enableCapabilityDiscovery: false,
+            byokCatalog: byokCatalog, disableGitHubCapi: disableGitHubCapi);
 
     /// <summary>
     /// Builds a lightweight single-purpose <see cref="CreateSessionOptions"/> for helper flows.
@@ -302,43 +297,25 @@ public sealed class LightweightSessionOptions
         string? wireModel,
         ProviderConfig provider,
         string? providerModelId,
-        ModelCapabilitiesOverride? capabilities)
+        ModelCapabilitiesOverride? capabilities,
+        string? providerEndpointId = null)
     {
+        var providerName = ByokConfigHelper.GetSessionProviderName(providerEndpointId);
         config.Inference ??= new SessionInferenceOptions();
         config.GitHub ??= new SessionGitHubOptions();
-        config.Model = SessionModelId(wireModel, provider, providerModelId);
-        config.Inference.Providers = [CreateNamedProvider(provider)];
-        config.Inference.Models = [CreateProviderModel(provider, wireModel, providerModelId, capabilities)];
+        config.Model = SessionModelId(wireModel, provider, providerModelId, providerName);
+        config.Inference.Providers = [CreateNamedProvider(provider, providerName)];
+        config.Inference.Models = [CreateProviderModel(provider, wireModel, providerModelId, capabilities, providerName)];
         config.Inference.Capabilities = null;
         config.GitHub.Capi = new Microsoft.Copilot.CapiSessionOptions { Enabled = false };
-    }
-
-    internal static async Task EnsureProviderModelRegisteredAsync(
-        CopilotSession session,
-        SessionModelRoute route,
-        ModelCapabilitiesOverride? capabilities,
-        CancellationToken cancellationToken)
-    {
-        if (route.Provider is null || route.ByokModel is null || route.SessionModelId is not { } sessionModelId)
-            return;
-
-        var catalog = await session.Rpc.Model.ListAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (catalog.List.Any(model =>
-                model.TryGetProperty("id", out var id)
-                && string.Equals(id.GetString(), sessionModelId, StringComparison.Ordinal)))
-            return;
-
-        await session.Rpc.Provider.AddAsync(
-            models: [CreateProviderModelRpc(
-                route.Provider, route.WireModelId, route.ByokModel.Id, capabilities)],
-            cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     internal static SetModelOptions CreateSetModelOptions(
         string? selection,
         string? reasoningEffort,
         string? contextTier,
-        ModelCapabilitiesOverride? capabilities = null)
+        ModelCapabilitiesOverride? capabilities = null,
+        ByokModel? byokModel = null)
     {
 #pragma warning disable GHCP001 // Switch the Auto model and its advertised routing preference atomically.
         return new SetModelOptions
@@ -346,11 +323,38 @@ public sealed class LightweightSessionOptions
             ReasoningEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort,
             ReasoningSummary = DefaultReasoningSummary,
             ContextTier = CreateContextTier(contextTier),
-            ModelCapabilities = capabilities,
+            ModelCapabilities = WithEffectivePromptTokens(capabilities, byokModel),
             AutoTier = CopilotModelCatalog.GetAutoTier(selection),
-            ResetAutoTier = string.Equals(selection, "auto", StringComparison.Ordinal)
+            ResetAutoTier = CopilotAccountSelection.ModelOf(selection) == "auto"
         };
 #pragma warning restore GHCP001
+    }
+
+    private static ModelCapabilitiesOverride? WithEffectivePromptTokens(
+        ModelCapabilitiesOverride? capabilities,
+        ByokModel? byokModel)
+    {
+        if (capabilities is null || byokModel is null)
+            return capabilities;
+
+        var maxPrompt = ResolveEffectiveMaxPromptTokens(
+            byokModel.MaxPromptTokens,
+            ResolveMaxContextWindowTokens(capabilities),
+            byokModel.MaxOutputTokens);
+        if (maxPrompt is null)
+            return capabilities;
+
+        return new ModelCapabilitiesOverride
+        {
+            Supports = capabilities.Supports,
+            Limits = new ModelCapabilitiesOverrideLimits
+            {
+                MaxContextWindowTokens = capabilities.Limits?.MaxContextWindowTokens,
+                MaxPromptTokens = maxPrompt,
+                MaxOutputTokens = capabilities.Limits?.MaxOutputTokens,
+                Vision = capabilities.Limits?.Vision
+            }
+        };
     }
 
     /// <summary>
@@ -551,59 +555,80 @@ public sealed class LightweightSessionOptions
         ProviderConfig? provider,
         string? providerModelId,
         ModelCapabilitiesOverride? modelCapabilities,
-        IReadOnlyList<ByokModel>? byokEndpointModels = null)
+        ByokSessionCatalog? byokCatalog = null)
     {
         var inference = new SessionInferenceOptions
         {
             ReasoningEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort,
             ContextTier = CreateContextTier(contextTier),
-            Capabilities = provider is null ? modelCapabilities : null
+            Capabilities = provider is null && byokCatalog is null ? modelCapabilities : null
         };
+
+        if (byokCatalog is not null)
+        {
+            if (byokCatalog.Providers.Count > 0)
+                inference.Providers = byokCatalog.Providers.ToList();
+            if (byokCatalog.Models.Count > 0)
+                inference.Models = byokCatalog.Models.ToList();
+            return inference;
+        }
+
         if (provider is not null)
         {
-            inference.Providers = [CreateNamedProvider(provider)];
-            var selected = CreateProviderModel(provider, model, providerModelId, modelCapabilities);
-            inference.Models = [selected];
-            if (byokEndpointModels is not null)
-            {
-                foreach (var sibling in byokEndpointModels)
-                {
-                    if (sibling.Id == selected.Id)
-                        continue;
-
-                    inference.Models.Add(new Microsoft.Copilot.ProviderModelConfig
-                    {
-                        Provider = selected.Provider,
-                        Id = sibling.Id,
-                        ModelId = sibling.ModelId,
-                        WireModel = sibling.ModelId,
-                        Name = sibling.DisplayName,
-                        MaxPromptTokens = sibling.MaxPromptTokens,
-                        MaxOutputTokens = sibling.MaxOutputTokens,
-                        Capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(sibling, contextTier: null)
-                    });
-                }
-            }
+            var providerName = ByokConfigHelper.SessionProviderName;
+            inference.Providers = [CreateNamedProvider(provider, providerName)];
+            inference.Models = [CreateProviderModel(provider, model, providerModelId, modelCapabilities, providerName)];
         }
 
         return inference;
     }
 
-    private static SessionGitHubOptions CreateGitHubOptions(string? model, ProviderConfig? provider)
-        => new()
+    private static SessionGitHubOptions CreateGitHubOptions(
+        string? model,
+        ProviderConfig? provider,
+        bool disableGitHubCapi = false,
+        bool hasCatalog = false)
+    {
+        Microsoft.Copilot.CapiSessionOptions? capi;
+        if (disableGitHubCapi || (provider is not null && !hasCatalog))
         {
-            Capi = provider is null
-                ? CopilotModelCatalog.CreateCapiOptions(model)
-                : new Microsoft.Copilot.CapiSessionOptions { Enabled = false },
+            capi = new Microsoft.Copilot.CapiSessionOptions { Enabled = false };
+        }
+        else if (hasCatalog)
+        {
+            // Explicitly set Enabled=true on multi-provider chat sessions so resuming a session
+            // originally created with UseBYOKOnly=true re-enables CAPI once the toggle is turned off.
+            var copilotSelection = provider is null
+                && !ByokConfigHelper.TryParseSessionModelId(model, out _, out _)
+                && !CopilotAccountSelection.IsQualified(model)
+                ? model
+                : null;
+            capi = CopilotModelCatalog.CreateCapiOptions(copilotSelection)
+                ?? new Microsoft.Copilot.CapiSessionOptions();
+            capi.Enabled = true;
+        }
+        else
+        {
+            capi = CopilotAccountSelection.IsQualified(model) ? null : CopilotModelCatalog.CreateCapiOptions(model);
+        }
+
+        return new()
+        {
+            Capi = capi,
             TelemetryEnabled = false
         };
+    }
 
-    private static string? SessionModelId(string? model, ProviderConfig? provider, string? providerModelId)
+    private static string? SessionModelId(
+        string? model,
+        ProviderConfig? provider,
+        string? providerModelId,
+        string? providerName = null)
     {
         if (provider is null)
-            return CopilotModelCatalog.GetWireModelId(model);
+            return CopilotAccountSelection.IsQualified(model) ? model : CopilotModelCatalog.GetWireModelId(model);
 
-        return $"{ByokConfigHelper.SessionProviderName}/{GetProviderModelId(provider, model, providerModelId)}";
+        return $"{providerName ?? ByokConfigHelper.SessionProviderName}/{GetProviderModelId(provider, model, providerModelId)}";
     }
 
     private static string GetProviderModelId(ProviderConfig provider, string? model, string? providerModelId)
@@ -614,10 +639,12 @@ public sealed class LightweightSessionOptions
         return string.IsNullOrWhiteSpace(id) || id.Contains('/') ? "selected" : id;
     }
 
-    private static Microsoft.Copilot.NamedProviderConfig CreateNamedProvider(ProviderConfig provider)
+    internal static Microsoft.Copilot.NamedProviderConfig CreateNamedProvider(
+        ProviderConfig provider,
+        string providerName)
         => new()
         {
-            Name = ByokConfigHelper.SessionProviderName,
+            Name = providerName,
             Type = provider.Type,
             WireApi = provider.WireApi,
             BaseUrl = provider.BaseUrl,
@@ -632,36 +659,43 @@ public sealed class LightweightSessionOptions
         ProviderConfig provider,
         string? model,
         string? providerModelId,
-        ModelCapabilitiesOverride? capabilities)
-        => new()
+        ModelCapabilitiesOverride? capabilities,
+        string providerName)
+    {
+        var contextWindow = ResolveMaxContextWindowTokens(capabilities);
+        return new()
         {
-            Provider = ByokConfigHelper.SessionProviderName,
+            Provider = providerName,
             Id = GetProviderModelId(provider, model, providerModelId),
             ModelId = provider.ModelId ?? model,
             WireModel = provider.WireModel ?? model,
             Name = model,
-            MaxPromptTokens = provider.MaxPromptTokens,
+            MaxPromptTokens = ResolveEffectiveMaxPromptTokens(
+                provider.MaxPromptTokens, contextWindow, provider.MaxOutputTokens),
+            MaxContextWindowTokens = contextWindow,
             MaxOutputTokens = provider.MaxOutputTokens,
             Capabilities = capabilities
         };
+    }
 
-    private static Microsoft.Copilot.Rpc.ProviderModelConfig CreateProviderModelRpc(
-        ProviderConfig provider,
-        string? model,
-        string? providerModelId,
-        ModelCapabilitiesOverride? capabilities)
+    internal static int? ResolveMaxContextWindowTokens(ModelCapabilitiesOverride? capabilities)
+        => capabilities?.Limits?.MaxContextWindowTokens is > 0 and <= int.MaxValue and var limit
+            ? (int)limit
+            : null;
+
+    // Without an explicit MaxPromptTokens, the runtime defaults BYOK models to 128K even when a
+    // larger MaxContextWindowTokens is declared, triggering premature compaction.
+    internal static int? ResolveEffectiveMaxPromptTokens(
+        int? explicitMaxPromptTokens,
+        int? maxContextWindowTokens,
+        int? maxOutputTokens)
     {
-        var definition = CreateProviderModel(provider, model, providerModelId, capabilities);
-        return new Microsoft.Copilot.Rpc.ProviderModelConfig
-        {
-            Provider = definition.Provider,
-            Id = definition.Id,
-            ModelId = definition.ModelId,
-            WireModel = definition.WireModel,
-            Name = definition.Name,
-            MaxPromptTokens = definition.MaxPromptTokens,
-            MaxOutputTokens = definition.MaxOutputTokens,
-            Capabilities = definition.Capabilities
-        };
+        if (explicitMaxPromptTokens is > 0)
+            return explicitMaxPromptTokens;
+        if (maxContextWindowTokens is not > 0)
+            return null;
+        return maxOutputTokens is > 0 && maxOutputTokens.Value < maxContextWindowTokens.Value
+            ? maxContextWindowTokens.Value - maxOutputTokens.Value
+            : maxContextWindowTokens.Value;
     }
 }

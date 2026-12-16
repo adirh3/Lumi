@@ -83,6 +83,9 @@ public sealed class RemoteSettings
     public bool ShowToolCalls { get; set; } = true;
     public bool ShowReasoning { get; set; } = true;
     public bool ShowTimestamps { get; set; }
+    public string? ResponseDetail { get; set; }
+    public bool? SuggestFollowUps { get; set; }
+    public List<string> DefaultModelChoices { get; set; } = [];
 
     /// <summary>True when the desktop restricts chats to the user's own accounts (disabling Copilot-only features like Research).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -137,6 +140,9 @@ public sealed class RemoteSettings
     /// a PC that cannot push to browsers.
     /// </summary>
     public string? WebPushKey { get; set; }
+
+    /// <summary>The companion's editable setup. Null on PCs without <see cref="RemoteProtocol.Capabilities.CompanionSetupV1"/>.</summary>
+    public RemoteMyLumiSettings? MyLumi { get; set; }
 }
 
 public sealed class RemoteNewChatExperience
@@ -399,6 +405,9 @@ public sealed class RemoteModelOption
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsPinned { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsFusion { get; set; }
 
     /// <summary>Premium-request multiplier ("1×", "0.33×", "Included"); null when the catalog reports none.</summary>
     public string? Cost { get; set; }

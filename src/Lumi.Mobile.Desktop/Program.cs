@@ -58,6 +58,8 @@ public static class Program
         }
         var device = ReadOption(args, "--device");
         var host = ReadOption(args, "--host");
+        // Dictation records this PC's microphone, or with --voice-file plays a 16 kHz mono WAV as if it were spoken.
+        MobilePlatformServices.VoiceRecorder = new SimulatorVoiceRecorder(ReadOption(args, "--voice-file"));
 #if DEBUG
         var interactiveProfile = ReadOption(args, "--interactive-controls");
         var popupPreview = args.Contains("--popup-preview");

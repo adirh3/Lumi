@@ -546,6 +546,7 @@ public partial class ChatViewModel
     {
         OnPropertyChanged(nameof(HeaderModelText));
         OnPropertyChanged(nameof(ModelPlanNote));
+        OnPropertyChanged(nameof(ShowsCopilotCreditUsage));
         if (!_suppressModelSelectionSideEffects && !IsEditingMessage
             && !string.IsNullOrWhiteSpace(value)
             && CurrentChat is { Messages.Count: 0 } emptyChat
@@ -606,23 +607,11 @@ public partial class ChatViewModel
 
         if (CurrentChat is { } chat)
         {
-            // Detect provider-route change using the authoritative persisted signature.
-            // Null = GitHub default backend; non-null = BYOK endpoint. Different values
-            // mean the existing session would route to the wrong backend and must be recreated.
-            var previousSignature = chat.SessionProviderSignature;
-            var selectedRoute = ResolveModelRouteForChat(value, chat);
-            var newSignature = ByokConfigHelper.BuildProviderSignature(selectedRoute.Provider, selectedRoute.ByokModel);
-
             chat.LastModelUsed = value;
             chat.LastReasoningEffortUsed = reasoningEffort;
             if (contextTier is not null)
                 chat.LastContextWindowTierUsed = contextTier;
-
-            if (!string.IsNullOrWhiteSpace(chat.CopilotSessionId)
-                && !string.Equals(previousSignature, newSignature, StringComparison.Ordinal))
-            {
-                InvalidateCurrentSessionForModelSwitch();
-            }
+            OnPropertyChanged(nameof(ShowsCopilotCreditUsage));
         }
 
         QueueModelSelectionSave();
@@ -716,26 +705,22 @@ public partial class ChatViewModel
         if (string.IsNullOrWhiteSpace(modelId))
             return true;
 
-        // Switching a live session's model only swaps the model id inside the existing session — it does
-        // NOT touch the Provider config (BaseUrl, Type, WireApi, ApiKey, Headers). If the new
-        // model resolves to a different BYOK endpoint, switching would route the new
-        // model's id through the OLD endpoint and fail (or worse, leak the previous endpoint's
-        // auth header to the new provider). Detect this mismatch here and force a session
-        // recreation on the next SendMessage instead.
-        var modelRoute = ResolveModelRouteForChat(modelId, chat);
-        if (modelRoute.IsInvalidByok || string.IsNullOrWhiteSpace(modelRoute.SessionModelId))
+        var modelRoute = ResolveModelRouteForChat(modelId);
+        if (modelRoute.IsInvalidByok || string.IsNullOrWhiteSpace(modelRoute.SessionModelId)
+            || (_dataStore.Data.Settings.UseBYOKOnly && !modelRoute.IsByok))
         {
-            InvalidateSessionForModelSwitch(chat);
             return false;
         }
 
-        var newSignature = ByokConfigHelper.BuildProviderSignature(modelRoute.Provider, modelRoute.ByokModel);
-        if (!string.Equals(newSignature, _sessionProviderSignatures.GetValueOrDefault(chat.Id), StringComparison.Ordinal))
+        // If a session refresh is already pending (for example UseBYOKOnly or BYOK accounts
+        // changed in Settings while a turn is running) or the selected BYOK model wasn't registered
+        // when this session opened, let the next turn's same-ID resume apply the updated catalog.
+        var missingFromCatalog = modelRoute.IsByok
+            && _runtimeStates.TryGetValue(chat.Id, out var currentRuntime)
+            && currentRuntime.RegisteredByokModelIds is { } registered
+            && !registered.Contains(modelRoute.ByokModel!.Id);
+        if (HasPendingSessionRefresh(chat.Id) || missingFromCatalog)
         {
-            // The provider check already forces a new session on Send. Keep an unfinished reply
-            // resumable if the user switches back to its original provider before sending.
-            if (chat.UnfinishedTurn == UnfinishedChatTurn.None)
-                InvalidateSessionForModelSwitch(chat);
             try
             {
                 await WaitForSessionRebuildAsync(chat, modelRoute.SessionModelId, modelId, selectionToken);
@@ -771,15 +756,15 @@ public partial class ChatViewModel
             try
             {
                 // While a turn runs, the runtime queues a new model until the reply ends.
-                await SwitchSessionModelAsync(
+                return await SwitchSessionModelAsync(
                     chat,
                     session,
                     modelRoute,
                     SessionConfigBuilder.CreateSetModelOptions(
                         modelRoute.SelectionToken, reasoningEffort, contextTier,
-                        ByokConfigHelper.BuildModelCapabilitiesOverride(modelRoute.ByokModel, contextTier)),
+                        ByokConfigHelper.BuildModelCapabilitiesOverride(modelRoute.ByokModel, contextTier),
+                        modelRoute.ByokModel),
                     selectionToken);
-                return true;
             }
             catch (OperationCanceledException) when (selectionToken.IsCancellationRequested)
             {
@@ -793,11 +778,24 @@ public partial class ChatViewModel
                 // checks the saved choice again and won't submit against a different model.
                 return false;
             }
+            catch (CopilotAccountUnavailableException ex)
+            {
+                System.Diagnostics.Trace.TraceWarning("[Chat] {0}", ex.Message);
+                return false;
+            }
+            catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex))
+            {
+                // The CLI latched a policy failure on this in-memory handle while switching accounts;
+                // drop only the cached handle so the next send resumes the same session on the target account.
+                System.Diagnostics.Trace.TraceWarning("[Chat] Evicting session handle after managed-policy race: {0}", ex.Message);
+                InvalidateLocalSessionCache(chat);
+                return false;
+            }
             catch (Exception ex)
             {
-                // The live session cannot apply this selection. Keep the existing recreation fallback.
+                // The live session cannot apply this selection; refresh it via same-ID resume on next turn.
                 System.Diagnostics.Trace.TraceWarning("[Chat] Model switch failed: {0}", ex.Message);
-                InvalidateSessionForModelSwitch(chat);
+                InvalidateSessionConfiguration(chat);
                 return false;
             }
         }
@@ -807,24 +805,6 @@ public partial class ChatViewModel
             if (_runtimeStates.TryGetValue(chat.Id, out var runtime))
                 runtime.LastSessionActivityUtc = DateTimeOffset.UtcNow;
         }
-    }
-
-    /// <summary>
-    /// Marks the current chat's session for recreation so the next <c>SendMessage</c> will route
-    /// to the new endpoint instead of the cached one. Mirrors how feature changes (agent, skills,
-    /// MCP) invalidate sessions today.
-    /// </summary>
-    private void InvalidateCurrentSessionForModelSwitch()
-    {
-        if (CurrentChat is { } chat)
-            InvalidateSessionForModelSwitch(chat);
-    }
-
-    private void InvalidateSessionForModelSwitch(Chat chat)
-    {
-        _pendingSessionInvalidations.Add(chat.Id);
-        if (CurrentChat?.Id == chat.Id)
-            StatusText = Loc.Status_Reconnecting;
     }
 
     private List<AIFunction> BuildUIAutomationTools(Guid chatId)
@@ -1844,7 +1824,8 @@ public partial class ChatViewModel
                 [Description("For answer: copy the id of the live question from status for the same chat.")] string? questionId = null,
                 [Description("For answer: the answer text, or the exact label for a single choice. Free text must be allowed by the question.")] string? answer = null,
                 [Description("For answer: exact option labels from status. Send multiple labels only for a multi-select question.")] string[]? choices = null,
-                [Description("For edit: remove the chat from its project. Do not combine with project.")] bool clearProject = false) =>
+                [Description("For edit: remove the chat from its project. Do not combine with project.")] bool clearProject = false,
+                [Description("For 'create': when true, create this chat as a sub-chat nested under the current chat, in its project, inheriting its agent, model and worktree unless overridden, and referencing the parent chat's context on the initial message. Use for focused subtasks belonging to this conversation; omit for an independent top-level chat.")] bool subChat = false) =>
             {
                 var svc = OrchestrationService;
                 if (svc is null)
@@ -1886,7 +1867,8 @@ public partial class ChatViewModel
                     answer: answer,
                     choices: choices,
                     clearProject: clearProject,
-                    onTurnStarted: followRun);
+                    onTurnStarted: followRun,
+                    subChat: subChat);
 
                 if (linkedId is Guid lid)
                     StampLinkedChat(chatId, "manage_chats", lid, linkedTitle);

@@ -177,45 +177,14 @@ internal static class RemoteMarkdownImageFiles
             _ => "application/octet-stream"
         };
 
+    internal static bool HasImageExtension(string path) => SupportedExtensions.Contains(Path.GetExtension(path));
+
     internal static bool TryResolveLocalPath(string target, out string path)
     {
-        path = "";
-        try
-        {
-            string candidate;
-            if (Uri.TryCreate(target, UriKind.Absolute, out var uri))
-            {
-                if (!uri.IsFile || uri.IsUnc || !string.IsNullOrEmpty(uri.Host))
-                    return false;
-                candidate = uri.LocalPath;
-            }
-            else
-            {
-                candidate = target;
-            }
-
-            if (!Path.IsPathFullyQualified(candidate))
-                return false;
-            var fullPath = Path.GetFullPath(candidate);
-            if (OperatingSystem.IsWindows()
-                    ? fullPath.StartsWith(@"\\", StringComparison.Ordinal)
-                      || fullPath.StartsWith("//", StringComparison.Ordinal)
-                      || fullPath.StartsWith(@"\\?\", StringComparison.Ordinal)
-                      || fullPath.StartsWith(@"\\.\", StringComparison.Ordinal)
-                    : fullPath.StartsWith("//", StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            if (!SupportedExtensions.Contains(Path.GetExtension(fullPath)))
-                return false;
-
-            path = fullPath;
+        if (RemoteAttachmentFiles.TryResolveLocalPath(target, out path) && HasImageExtension(path))
             return true;
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException)
-        {
-            return false;
-        }
+
+        path = "";
+        return false;
     }
 }

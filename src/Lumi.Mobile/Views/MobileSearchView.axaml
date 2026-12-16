@@ -197,12 +197,21 @@
                         <DockPanel.IsVisible>
                           <MultiBinding Converter="{x:Static BoolConverters.Or}">
                             <Binding Path="IsRunning" />
+                            <Binding Path="IsSubChat" />
                             <Binding Path="HasProject" />
                             <Binding Path="Preview" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
                           </MultiBinding>
                         </DockPanel.IsVisible>
                         <TextBlock DockPanel.Dock="Left" Classes="conversation-working" Text="{loc:Str Working}"
                                    Margin="0,0,8,0" IsVisible="{Binding IsRunning}" />
+                        <Border DockPanel.Dock="Left" Classes="subchat-chip" Margin="0,0,8,0"
+                                IsVisible="{Binding IsSubChat}"
+                                AutomationProperties.Name="{Binding ParentChatTitle, StringFormat={loc:Str SubChatOf}}">
+                          <StackPanel Orientation="Horizontal" Spacing="4">
+                            <PathIcon Data="{DynamicResource Mobile.Icon.SubChat}" />
+                            <TextBlock Text="{Binding ParentChatTitle}" />
+                          </StackPanel>
+                        </Border>
                         <Border DockPanel.Dock="Left" Classes="project-chip" Margin="0,0,6,0"
                                 IsVisible="{Binding HasProject}">
                           <StackPanel Orientation="Horizontal" Spacing="4">

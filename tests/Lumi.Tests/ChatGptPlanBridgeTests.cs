@@ -25,8 +25,10 @@ public sealed class ChatGptPlanBridgeTests
         var source = JsonNode.Parse("""
             {"model":"gpt-5.5","store":true,"stream":false,"max_output_tokens":100,"temperature":0.2,"top_p":1,
              "previous_response_id":"resp_1","metadata":{"a":"b"},"user":"u","truncation":"auto",
-             "prompt_cache_key":"key","instructions":"Be brief.","reasoning":{"effort":"high"},
-             "input":[{"type":"message","role":"system","content":"Rules"},{"role":"user","content":"Hi"}],
+             "prompt_cache_key":"key","prompt_cache_options":{"ttl":"30m"},"instructions":"Be brief.","reasoning":{"effort":"high"},
+             "input":[{"type":"message","role":"system","content":"Rules"},
+                      {"type":"configuration_update","reasoning":{"effort":"low"}},
+                      {"role":"user","content":"Hi"}],
              "tools":[{"type":"function","name":"read"},{"type":"image_generation"},{"type":"web_search"}]}
             """)!.AsObject();
 
@@ -34,10 +36,11 @@ public sealed class ChatGptPlanBridgeTests
 
         Assert.False(body["store"]!.GetValue<bool>());
         Assert.True(body["stream"]!.GetValue<bool>());
-        foreach (var field in new[] { "max_output_tokens", "temperature", "top_p", "previous_response_id", "metadata", "user", "truncation" })
+        foreach (var field in new[] { "max_output_tokens", "temperature", "top_p", "previous_response_id", "metadata", "user", "truncation", "prompt_cache_options" })
             Assert.False(body.ContainsKey(field), field);
         Assert.Equal("key", body["prompt_cache_key"]!.GetValue<string>());
         Assert.Equal("Be brief.", body["instructions"]!.GetValue<string>());
+        Assert.Equal(2, body["input"]!.AsArray().Count);
         Assert.Equal("developer", body["input"]![0]!["role"]!.GetValue<string>());
         Assert.Equal("user", body["input"]![1]!["role"]!.GetValue<string>());
         Assert.Equal(["read", null], body["tools"]!.AsArray().Select(tool => tool!["name"]?.GetValue<string>()));
@@ -208,6 +211,71 @@ public sealed class ChatGptPlanBridgeTests
     }
 
     [Fact]
+    public async Task Bridge_SendsSessionAffinityAndTurnStateHeadersForPromptCaching()
+    {
+        await using var harness = new Harness();
+        var config = harness.Connect("ep1", seed: true);
+        harness.Respond = attempt =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(Harness.Events, Encoding.UTF8, "text/event-stream")
+            };
+            if (attempt == 1)
+                response.Headers.Add(ChatGptPlanBridge.TurnStateHeader, "ts-turn-1");
+            return response;
+        };
+
+        const string body = """{"model":"gpt-6.2-sol","prompt_cache_key":"sess_abc","input":[]}""";
+        using var r1 = await harness.PostAsync(config, body, headers: new() { ["x-initiator"] = "user" });
+        using var r2 = await harness.PostAsync(config, body, headers: new() { ["x-initiator"] = "agent" });
+        using var r3 = await harness.PostAsync(config, body, headers: new() { ["x-initiator"] = "agent" });
+        using var r4 = await harness.PostAsync(config, body, headers: new() { ["x-initiator"] = "user" });
+        using var r5 = await harness.PostAsync(config, """{"model":"gpt-6.2-sol","input":[]}""");
+        using var r6 = await harness.PostAsync(config, """{"model":"gpt-6.2-sol","prompt_cache_key":"bad\r\nkey","input":[]}""");
+
+        Assert.All(new[] { r1, r2, r3, r4, r5, r6 }, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+        var sent = harness.Upstream.ToList();
+        Assert.Equal(6, sent.Count);
+        foreach (var req in sent.Take(4))
+        {
+            Assert.Equal("sess_abc", req.SessionId);
+            Assert.Equal("sess_abc", req.ThreadId);
+            Assert.Equal("sess_abc", req.ClientRequestId);
+        }
+        Assert.Null(sent[0].TurnState);
+        Assert.Equal("ts-turn-1", sent[1].TurnState);
+        Assert.Equal("ts-turn-1", sent[2].TurnState);
+        Assert.Null(sent[3].TurnState);
+        Assert.Null(sent[4].SessionId);
+        Assert.Null(sent[4].TurnState);
+        Assert.Null(sent[5].SessionId);
+    }
+
+    [Fact]
+    public async Task Bridge_CompressesLargePayloadsWithZstdAndLeavesSmallOnesPlain()
+    {
+        await using var harness = new Harness();
+        var config = harness.Connect("ep1", seed: true);
+        var largeText = new string('a', ChatGptPlanBridge.CompressionThresholdBytes + 8 * 1024);
+
+        using var small = await harness.PostAsync(config, """{"model":"gpt-6.2-sol","input":"Hi"}""");
+        using var large = await harness.PostAsync(config, "{\"model\":\"gpt-6.2-sol\",\"input\":\"" + largeText + "\"}");
+
+        Assert.Equal(HttpStatusCode.OK, small.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, large.StatusCode);
+        var sent = harness.Upstream.ToList();
+        Assert.Equal(2, sent.Count);
+        Assert.Null(sent[0].ContentEncoding);
+        Assert.Equal("zstd", sent[1].ContentEncoding);
+        Assert.True(sent[1].RawBytes!.Length < ChatGptPlanBridge.CompressionThresholdBytes);
+        using var decompressor = new ZstdSharp.Decompressor();
+        var roundTripped = Encoding.UTF8.GetString(decompressor.Unwrap(sent[1].RawBytes));
+        var parsed = JsonNode.Parse(roundTripped)!;
+        Assert.Equal(largeText, parsed["input"]![0]!["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task Bridge_ExplainsAnUnknownRefusalWithChatGptsOwnWords()
     {
         Loc.Load("en");
@@ -225,14 +293,16 @@ public sealed class ChatGptPlanBridgeTests
         Assert.Null(harness.Bridge.TakeFailure("ep1"));
     }
 
-    [Fact]
-    public async Task Bridge_WordsAReachedPlanLimitAndAsksNotToRetry()
+    [Theory]
+    [InlineData("subscription_sharing_usage_limit_exceeded")]
+    [InlineData("subscription_sharing_workplace_individual_usage_limit_exceeded")]
+    public async Task Bridge_WordsAReachedPlanLimitAndAsksNotToRetry(string code)
     {
         Loc.Load("en");
         await using var harness = new Harness();
         var config = harness.Connect("ep1", seed: true);
         harness.Respond = _ => FakeChatGpt.Json(
-            """{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"limit"}}""", HttpStatusCode.TooManyRequests);
+            "{\"error\":{\"code\":\"" + code + "\",\"message\":\"limit\"}}", HttpStatusCode.TooManyRequests);
 
         using var response = await harness.PostAsync(config, """{"model":"gpt-5.5","input":[]}""");
 
@@ -240,7 +310,7 @@ public sealed class ChatGptPlanBridgeTests
         Assert.Equal("false", response.Headers.GetValues("x-should-retry").Single());
         var error = JsonNode.Parse(await response.Content.ReadAsStringAsync())!["error"]!;
         Assert.Equal(Loc.Get("ChatGpt_UsageLimit"), error["message"]!.GetValue<string>());
-        Assert.Equal("subscription_sharing_usage_limit_exceeded", error["code"]!.GetValue<string>());
+        Assert.Equal(code, error["code"]!.GetValue<string>());
     }
 
     [Fact]
@@ -371,7 +441,10 @@ public sealed class ChatGptPlanBridgeTests
         public ConcurrentQueue<Sent> Upstream { get; } = new();
         public Func<int, HttpResponseMessage?>? Respond { get; set; }
 
-        public sealed record Sent(string Url, string? Authorization, string Body, bool LiteHeader);
+        public sealed record Sent(
+            string Url, string? Authorization, string Body, bool LiteHeader,
+            string? SessionId = null, string? ThreadId = null, string? ClientRequestId = null, string? TurnState = null,
+            string? ContentEncoding = null, byte[]? RawBytes = null);
 
         public Microsoft.Copilot.ProviderConfig Connect(string id, bool seed, bool stored = false)
         {
@@ -390,13 +463,16 @@ public sealed class ChatGptPlanBridgeTests
         }
 
         public async Task<HttpResponseMessage> PostAsync(Microsoft.Copilot.ProviderConfig config, string body,
-            string? key = null, string path = "/responses")
+            string? key = null, string path = "/responses", Dictionary<string, string>? headers = null)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, config.BaseUrl + path)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json")
             };
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key ?? config.ApiKey);
+            if (headers is not null)
+                foreach (var (name, value) in headers)
+                    request.Headers.Add(name, value);
             return await _client.SendAsync(request);
         }
 
@@ -413,9 +489,19 @@ public sealed class ChatGptPlanBridgeTests
         {
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
+                static string? Header(HttpRequestMessage req, string name)
+                    => req.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
+                var rawBytes = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
+                var encoding = request.Content.Headers.ContentEncoding.FirstOrDefault();
                 owner.Upstream.Enqueue(new Sent(request.RequestUri!.AbsoluteUri, request.Headers.Authorization?.ToString(),
-                    await request.Content!.ReadAsStringAsync(cancellationToken),
-                    request.Headers.TryGetValues(ChatGptPlanBridge.ResponsesLiteHeader, out var lite) && lite.Single() == "true"));
+                    encoding is null ? Encoding.UTF8.GetString(rawBytes) : "",
+                    Header(request, ChatGptPlanBridge.ResponsesLiteHeader) == "true",
+                    Header(request, ChatGptPlanBridge.SessionIdHeader),
+                    Header(request, ChatGptPlanBridge.ThreadIdHeader),
+                    Header(request, ChatGptPlanBridge.ClientRequestIdHeader),
+                    Header(request, ChatGptPlanBridge.TurnStateHeader),
+                    encoding,
+                    rawBytes));
                 return owner.Respond?.Invoke(Interlocked.Increment(ref owner._attempts))
                     ?? new HttpResponseMessage(HttpStatusCode.OK)
                     {

@@ -90,15 +90,6 @@ public static class PdfPreviewLimits
     public const int MaxPixelWidth = 2048;
 }
 
-public interface ITextSelectionPresenter
-{
-    bool IsAvailable => true;
-
-    void Show(string text);
-
-    void Dismiss();
-}
-
 /// <summary>Hands text to the platform's share sheet. Hosts without one leave Share hidden.</summary>
 public interface ITextShareService
 {
@@ -152,6 +143,56 @@ public interface IPhotoCapture
     /// </summary>
     Task<CapturedPhoto?> TakePhotoAsync();
 }
+
+/// <summary>Whether Lumi may record from the microphone, once the platform was asked.</summary>
+public enum MicrophoneAccess
+{
+    Allowed,
+
+    /// <summary>Allowed just now, in the platform's prompt: the user's attention was on the prompt, not on talking.</summary>
+    AllowedNow,
+
+    /// <summary>Refused; only the platform's settings can allow it now.</summary>
+    Denied
+}
+
+/// <summary>
+/// The microphone, for dictation the PC turns into text: 16 kHz mono 16-bit PCM (<see cref="Remote.Protocol.RemoteVoice"/>),
+/// what the PC's speech model hears. The Android app records with Android's speech source, the web app with the
+/// browser's microphone. Hosts without one leave the composer's microphone hidden.
+/// </summary>
+public interface IVoiceRecorder
+{
+    /// <summary>The device has a microphone Lumi can record from here.</summary>
+    bool IsAvailable { get; }
+
+    /// <summary>Asks for the microphone where the platform asks first.</summary>
+    Task<MicrophoneAccess> RequestAccessAsync();
+
+    /// <summary>Lumi can open the platform's settings where the microphone is allowed.</summary>
+    bool CanOpenSettings => false;
+
+    void OpenSettings()
+    {
+    }
+
+    /// <summary>
+    /// Opens the microphone. Audio arrives on any thread, in pieces of a few dozen milliseconds (each valid only during
+    /// the call, so a recorder can reuse its buffer), until the recording is disposed; disposing it closes the
+    /// microphone once everything it heard has arrived. Throws when the microphone can't be opened:
+    /// <see cref="UnauthorizedAccessException"/> when the platform refuses it, <see cref="NoMicrophoneException"/>
+    /// when there's none to record from.
+    /// </summary>
+    Task<IAsyncDisposable> StartAsync(Action<ReadOnlyMemory<byte>> onAudio, CancellationToken cancellationToken);
+
+    /// <summary>A short tap felt in the hand as recording starts, or as a held recording is slid away.</summary>
+    void Tap()
+    {
+    }
+}
+
+/// <summary>The device has no microphone to record from, as a computer without one, or over Remote Desktop.</summary>
+public sealed class NoMicrophoneException(string message) : Exception(message);
 
 /// <summary>A kind of notification the user can turn off on its own in the platform's settings.</summary>
 public enum PhoneNotificationChannel
@@ -404,10 +445,9 @@ internal interface INativeComposerEditorFactory
 
 public static class MobilePlatformServices
 {
-    private static readonly object TextSelectionGestureSync = new();
-    private static string? _armedTextSelection;
-    private static Action? _armedTextSelectionAction;
-    private static bool _isTextSelectionGestureActive;
+    private static readonly object MessageLongPressSync = new();
+    private static Action? _armedMessageLongPress;
+    private static bool _isMessageLongPressActive;
 
     public static IProducedFileOpener ProducedFileOpener { get; set; } =
         new DefaultProducedFileOpener();
@@ -421,16 +461,22 @@ public static class MobilePlatformServices
     /// <summary>A host that can play audio and video in the preview; elsewhere they open in another app.</summary>
     public static IMediaPreviewPlayer? MediaPreviewPlayer { get; set; }
 
-    public static ITextSelectionPresenter TextSelectionPresenter { get; set; } =
-        new DefaultTextSelectionPresenter();
-
     public static ITextShareService TextShare { get; set; } = new DefaultTextShareService();
+
+    /// <summary>
+    /// The platform's tick for a long press that did something: a message's menu, or words selected in place. Null
+    /// where there is none.
+    /// </summary>
+    public static Action? LongPressFeedback { get; set; }
 
     /// <summary>
     /// The camera, for a photo taken straight into a message: the Android app's, or a mobile browser's in the
     /// web app.
     /// </summary>
     public static IPhotoCapture PhotoCapture { get; set; } = new DefaultPhotoCapture();
+
+    /// <summary>The microphone, for dictation: the Android app's, or a browser's in the web app.</summary>
+    public static IVoiceRecorder VoiceRecorder { get; set; } = new DefaultVoiceRecorder();
 
     public static IPhoneNotificationPlatform Notifications { get; set; } = new DefaultPhoneNotificationPlatform();
 
@@ -457,13 +503,6 @@ public static class MobilePlatformServices
     internal static INativeComposerEditorFactory NativeComposerEditorFactory { get; set; } =
         new DefaultNativeComposerEditorFactory();
 
-    public static void ResetTextSelectionPresenter(
-        ITextSelectionPresenter? expected = null)
-    {
-        if (expected is null || ReferenceEquals(TextSelectionPresenter, expected))
-            TextSelectionPresenter = new DefaultTextSelectionPresenter();
-    }
-
     internal static void ResetTextInputOverlayPresenter(
         INativeTextInputOverlayPresenter? expected = null)
     {
@@ -478,61 +517,45 @@ public static class MobilePlatformServices
             NativeComposerEditorFactory = new DefaultNativeComposerEditorFactory();
     }
 
-    internal static void ArmTextSelectionGesture(string text, Action? present = null)
+    /// <summary>
+    /// A touch went down on a message: if the platform's long-press detector fires before it lifts, the message's
+    /// actions open (<paramref name="present"/>).
+    /// </summary>
+    internal static void ArmMessageLongPress(Action present)
     {
-        lock (TextSelectionGestureSync)
+        lock (MessageLongPressSync)
         {
-            _armedTextSelection = text;
-            _armedTextSelectionAction = present;
-            _isTextSelectionGestureActive = true;
+            _armedMessageLongPress = present;
+            _isMessageLongPressActive = true;
         }
     }
 
-    internal static string? TakeTextSelectionGesture()
+    /// <summary>The platform detected a long press: opens the armed message's actions, if a message was pressed.</summary>
+    internal static bool PresentMessageLongPress()
     {
-        lock (TextSelectionGestureSync)
-        {
-            var text = _armedTextSelection;
-            _armedTextSelection = null;
-            _armedTextSelectionAction = null;
-            return text;
-        }
-    }
-
-    internal static bool PresentTextSelectionGesture()
-    {
-        string? text;
         Action? present;
-        lock (TextSelectionGestureSync)
+        lock (MessageLongPressSync)
         {
-            text = _armedTextSelection;
-            present = _armedTextSelectionAction;
-            _armedTextSelection = null;
-            _armedTextSelectionAction = null;
+            present = _armedMessageLongPress;
+            _armedMessageLongPress = null;
         }
 
-        if (present is not null)
-            present();
-        else if (!string.IsNullOrWhiteSpace(text))
-            TextSelectionPresenter.Show(text);
-        else
-            return false;
-        return true;
+        present?.Invoke();
+        return present is not null;
     }
 
-    internal static bool IsTextSelectionGestureActive()
+    internal static bool IsMessageLongPressActive()
     {
-        lock (TextSelectionGestureSync)
-            return _isTextSelectionGestureActive;
+        lock (MessageLongPressSync)
+            return _isMessageLongPressActive;
     }
 
-    internal static void ClearTextSelectionGesture()
+    internal static void ClearMessageLongPress()
     {
-        lock (TextSelectionGestureSync)
+        lock (MessageLongPressSync)
         {
-            _armedTextSelection = null;
-            _armedTextSelectionAction = null;
-            _isTextSelectionGestureActive = false;
+            _armedMessageLongPress = null;
+            _isMessageLongPressActive = false;
         }
     }
 }
@@ -615,19 +638,6 @@ internal sealed class DefaultPdfPreviewRenderer : IPdfPreviewRenderer
         throw new PlatformNotSupportedException("This platform has no PDF renderer.");
 }
 
-internal sealed class DefaultTextSelectionPresenter : ITextSelectionPresenter
-{
-    public bool IsAvailable => false;
-
-    public void Show(string text)
-    {
-    }
-
-    public void Dismiss()
-    {
-    }
-}
-
 internal sealed class DefaultTextShareService : ITextShareService
 {
     public bool IsAvailable => false;
@@ -640,6 +650,16 @@ internal sealed class DefaultPhotoCapture : IPhotoCapture
     public bool IsAvailable => false;
 
     public Task<CapturedPhoto?> TakePhotoAsync() => Task.FromResult<CapturedPhoto?>(null);
+}
+
+internal sealed class DefaultVoiceRecorder : IVoiceRecorder
+{
+    public bool IsAvailable => false;
+
+    public Task<MicrophoneAccess> RequestAccessAsync() => Task.FromResult(MicrophoneAccess.Denied);
+
+    public Task<IAsyncDisposable> StartAsync(Action<ReadOnlyMemory<byte>> onAudio, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("This device has no microphone Lumi can record from.");
 }
 
 internal sealed class DefaultPhoneNotificationPlatform : IPhoneNotificationPlatform

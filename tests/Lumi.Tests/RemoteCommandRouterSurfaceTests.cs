@@ -7,6 +7,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.MyLumi;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
 using Xunit;
@@ -16,6 +17,94 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class RemoteCommandRouterSurfaceTests
 {
+    [Fact]
+    public Task PhoneChatDefaultsUseDesktopSettingsWithoutChangingAnExistingChat() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        settings.PreferredModel = "gpt-6-luna";
+        var chat = new Chat { LastModelUsed = "gpt-6-luna", Messages = [new() { Role = "user", Content = "Existing" }] };
+        var retired = new Chat { LastModelUsed = "retired-historical-model" };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat, retired] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var models = CopilotModelCatalog.BuildModels(CopilotModelCatalogTests.NativeCatalog());
+        var ids = models.Select(model => model.Id).ToArray();
+        main.ChatVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateAvailableModels([.. ids]);
+        main.ChatVM.ApplyAvailableModels(ids, settings.PreferredModel);
+        await main.OpenChatByIdAsync(retired.Id);
+        var router = new RemoteCommandRouter(store, main);
+        Task<RemoteCommandResult> Set(string field, string value, string? model = null) =>
+            router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.SetChatDefault)
+                .With("setting", field).With("value", value).With("model", model), CancellationToken.None);
+
+        Assert.Contains("retired-historical-model", main.ChatVM.AvailableModels);
+        var snapshot = RemoteProjector.BuildSnapshot(store, main, [.. main.ChatVM.AvailableModels],
+            includeChatList: false, includeLibrary: false, scoped: true);
+        Assert.DoesNotContain("retired-historical-model", snapshot.Settings.DefaultModelChoices);
+        Assert.False((await Set("model", "retired-historical-model")).Ok);
+        Assert.False((await Set("responseDetail", "99")).Ok);
+        Assert.False((await Set("suggestFollowUps", "not-a-bool")).Ok);
+        Assert.Equal("gpt-6-luna", settings.PreferredModel);
+        Assert.Equal(ResponseDetailLevel.Balanced, settings.ResponseDetail);
+        Assert.True(settings.SuggestFollowUps);
+
+        var subChat = Assert.IsType<Chat>(await main.AddSubChatAsync(chat));
+        Assert.Empty(subChat.Messages);
+        await main.OpenChatByIdAsync(subChat.Id);
+        Assert.True((await Set("model", "auto:balance")).Ok);
+        Assert.False((await Set("quality", "Max", "gpt-6-luna")).Ok);
+        Assert.False((await Set("quality", "Unsupported", "auto:balance")).Ok);
+        Assert.True((await Set("quality", "Max", "auto:balance")).Ok);
+        Assert.True((await Set("responseDetail", "Concise")).Ok);
+        Assert.True((await Set("suggestFollowUps", "false")).Ok);
+
+        var projected = RemoteProjector.BuildSettings(store, ids, main.ChatVM, includeNewChat: false);
+        Assert.Equal("auto:hydrafusion-max", projected.PreferredModel);
+        Assert.Equal("Concise", projected.ResponseDetail);
+        Assert.False(projected.SuggestFollowUps);
+        Assert.Same(subChat, main.ChatVM.CurrentChat);
+        Assert.Equal("gpt-6-luna", main.ChatVM.SelectedModel);
+        Assert.Equal("gpt-6-luna", subChat.LastModelUsed);
+
+        var created = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.CreateChat)
+            .With("open", "false"), CancellationToken.None);
+        Assert.True(created.Ok, created.Error);
+        Assert.Equal("auto:hydrafusion-max", store.Data.Chats.Single(item => item.Id == created.ChatId).LastModelUsed);
+    });
+
+    [Fact]
+    public Task PhoneCanSetTheDefaultEffortToTheAccountModelsOwnDefault() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        settings.PreferredModel = "gpt-6-luna";
+        settings.ReasoningEffort = "high";
+        var store = new DataStore(new AppData { Settings = settings });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        const string model = "byok:effort-fixture";
+        List<ModelInfo> models =
+        [
+            new() { Id = model, SupportedReasoningEfforts = ["low", "high"], DefaultReasoningEffort = "low" }
+        ];
+        main.ChatVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateModelCapabilities(models);
+        main.SettingsVM.UpdateAvailableModels([model]);
+        main.SettingsVM.PreferredModel = model;
+        Assert.Equal("Low", main.SettingsVM.SelectedQuality);
+        Assert.Equal("high", settings.ReasoningEffort);
+
+        var result = await new RemoteCommandRouter(store, main).ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SetChatDefault)
+                .With("setting", "quality").With("model", model).With("value", "Low"), CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.Equal("low", settings.ReasoningEffort);
+        var projected = RemoteProjector.BuildSettings(store, [model], main.ChatVM, includeNewChat: false);
+        Assert.Equal("Low", Assert.Single(projected.ModelDefaults).Quality);
+    });
+
     [Theory]
     [InlineData(null)]
     [InlineData("not-a-guid")]
@@ -104,6 +193,207 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.False(edited.Ok);
         Assert.Same(earlier, Assert.Single(chat.Messages));
         Assert.Equal("earlier", earlier.Content);
+    });
+
+    [Fact]
+    public Task ThePhoneMeetsEditsAndReenablesTheSameMyLumiWithoutMovingTheDesktop() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        // No account on this isolated PC. The greeting cannot start a real Copilot request.
+        settings.UseBYOKOnly = true;
+        var desktopChat = new Chat { Title = "Desktop work", Messages = [new() { Role = "user", Content = "Working" }] };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [desktopChat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        await main.OpenChatByIdAsync(desktopChat.Id);
+        main.ChatVM.PromptText = "Keep this";
+        var router = new RemoteCommandRouter(store, main);
+        try
+        {
+            Assert.False(RemoteProjector.BuildMyLumiSettings(store).IsEnabled);
+            var dismissed = await Send("dismiss_invite");
+            Assert.True(dismissed.MyLumi?.IsInviteDismissed);
+            var met = await Send("meet", command => command.With("name", " Nova ")
+                .With("manner", "playful").With("glyph", "🦊").With("color", "sunset"));
+            Assert.True(met.Ok, met.Error);
+            var companion = Assert.Single(store.Data.Chats.Where(chat => chat.IsCompanion));
+            Assert.Equal(companion.Id, met.ChatId);
+            Assert.Null(companion.ProjectId);
+            Assert.Equal("Nova", companion.Title);
+            Assert.Same(desktopChat, main.ChatVM.CurrentChat);
+            Assert.Equal("Keep this", main.ChatVM.PromptText);
+
+            var repeated = await Send("meet", command => command.With("name", "Not a second profile"));
+            Assert.Equal(companion.Id, repeated.ChatId);
+            Assert.Equal("Nova", repeated.MyLumi?.Profile.Name);
+
+            main.SettingsVM.UpdateAvailableModels(["gpt-6-luna"]);
+            var renamed = await Send("edit", command => command.With("name", "Pixel")
+                .With("manner", "crisp").With("model", "gpt-6-luna"));
+            Assert.True(renamed.Ok, renamed.Error);
+            Assert.Equal("Pixel", companion.Title);
+            Assert.Equal("gpt-6-luna", main.SettingsVM.MyLumiModel);
+            Assert.Equal("gpt-6-luna", companion.LastModelUsed);
+            Assert.Equal("crisp", RemoteProjector.BuildMyLumiSettings(store).Profile.Personality);
+
+            var job = new BackgroundJob { ChatId = companion.Id, IsEnabled = true };
+            store.Data.BackgroundJobs.Add(job);
+            main.MyLumi.EditProfileCommand.Execute(null);
+            main.MyLumi.Draft.Name = "Stale desktop draft";
+            var off = await Send("turn_off");
+            Assert.False(off.MyLumi?.IsEnabled);
+            Assert.False(job.IsEnabled);
+            Assert.False(main.MyLumi.IsSetupOpen);
+            await main.MyLumi.ConfirmSetupCommand.ExecuteAsync(null);
+            Assert.False(settings.MyLumi.Enabled);
+            Assert.False(job.IsEnabled);
+            Assert.False((await Send("edit", command => command.With("name", "Stale draft"))).Ok);
+
+            var back = await Send("meet");
+            Assert.True(back.MyLumi?.IsEnabled);
+            Assert.True(job.IsEnabled);
+            Assert.Equal(companion.Id, back.ChatId);
+            Assert.Equal("Pixel", back.MyLumi?.Profile.Name);
+            Assert.Same(companion, Assert.Single(store.Data.Chats.Where(chat => chat.IsCompanion)));
+            Assert.Same(desktopChat, main.ChatVM.CurrentChat);
+
+            await main.OpenChatByIdAsync(companion.Id);
+            Assert.Equal("gpt-6-luna", main.ChatVM.SelectedModel);
+            Assert.Empty(settings.PreferredModel);
+            var defaultModel = await Send("edit", command => command.With("model", ""));
+            Assert.True(defaultModel.Ok, defaultModel.Error);
+            Assert.Null(defaultModel.MyLumi?.Model);
+            Assert.Null(companion.LastModelUsed);
+            Assert.Null(main.ChatVM.ResolveSelectedModelForChat(companion));
+        }
+        finally
+        {
+            MyLumiProfile.Current.Load(new MyLumiSettings());
+        }
+
+        Task<RemoteCommandResult> Send(string operation, Func<RemoteCommand, RemoteCommand>? draft = null)
+        {
+            var command = new RemoteCommand(RemoteProtocol.Actions.ConfigureMyLumi).With("operation", operation);
+            return router.ExecuteAsync(draft?.Invoke(command) ?? command, CancellationToken.None);
+        }
+    });
+
+    [Fact]
+    public Task ClearingChatsDoesNotAdvertiseADeletedMyLumiAndTheSavedProfileCanMeetAgain() => RunAsync(async () =>
+    {
+        var chat = new Chat { Title = "Pixel", IsCompanion = true };
+        var settings = TestSettings();
+        settings.UseBYOKOnly = true; // The replacement chat cannot start a real Copilot request.
+        settings.MyLumi = new MyLumiSettings { Enabled = true, ChatId = chat.Id, Name = "Pixel" };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var router = new RemoteCommandRouter(store, main);
+        try
+        {
+            main.SettingsVM.RequestDangerActionCommand.Execute(SettingsViewModel.DangerClearChats);
+            main.SettingsVM.ConfirmDangerActionCommand.Execute(null);
+            Assert.Empty(store.Data.Chats);
+
+            var snapshot = RemoteProjector.BuildSnapshot(store, main, [], includeChatList: false,
+                includeLibrary: false, scoped: true);
+            var setup = Assert.IsType<RemoteMyLumiSettings>(snapshot.Settings.MyLumi);
+            Assert.Null(setup.ChatId);
+            Assert.False(setup.IsEnabled);
+            Assert.False(setup.IsInviteDismissed);
+            Assert.Equal("Pixel", setup.Profile.Name);
+            Assert.False((await Send("edit")).Ok);
+            Assert.Empty(store.Data.Chats);
+
+            var met = await Send("meet");
+            Assert.True(met.Ok, met.Error);
+            var replacement = Assert.Single(store.Data.Chats);
+            Assert.NotEqual(chat.Id, replacement.Id);
+            Assert.True(replacement.IsCompanion);
+            Assert.Equal(replacement.Id, met.ChatId);
+            Assert.Equal("Pixel", replacement.Title);
+        }
+        finally
+        {
+            MyLumiProfile.Current.Load(new MyLumiSettings());
+        }
+
+        Task<RemoteCommandResult> Send(string operation) => router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.ConfigureMyLumi).With("operation", operation),
+            CancellationToken.None);
+    });
+
+    [Fact]
+    public Task MyLumiPhotoFromThePhoneIsBoundedAndResolvesNoPathFromTheRequest() => RunAsync(async () =>
+    {
+        var chat = new Chat { Title = "Pixel", IsCompanion = true };
+        var settings = TestSettings();
+        settings.MyLumi = new MyLumiSettings { Enabled = true, ChatId = chat.Id, Name = "Pixel" };
+        var store = new DataStore(new AppData { Settings = settings, Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var router = new RemoteCommandRouter(store, main);
+        using var pixels = new SkiaSharp.SKBitmap(320, 240);
+        pixels.Erase(SkiaSharp.SKColors.CornflowerBlue);
+        using var png = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        using var source = png.AsStream();
+        var thumbnail = Assert.IsType<byte[]>(MyLumiPhoto.CreateThumbnail(source));
+        using var preview = new MemoryStream(thumbnail, writable: false);
+        Assert.True(MyLumiPhoto.IsThumbnail(preview));
+        preview.Position = 0;
+        Assert.NotNull(MyLumiPhoto.CreateThumbnail(preview, fromWire: true));
+        string? savedPath = null;
+        try
+        {
+            using var oversized = pixels.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 82);
+            var rejected = await SendAsync(Edit().With("name", "Do not save")
+                .With("photo", Convert.ToBase64String(oversized.ToArray())));
+            Assert.False(rejected.Ok);
+            Assert.Equal("Pixel", chat.Title);
+            Assert.Null(settings.MyLumi.AvatarImagePath);
+
+            var accepted = await SendAsync(Edit().With("photo", Convert.ToBase64String(thumbnail)));
+            Assert.True(accepted.Ok, accepted.Error);
+            savedPath = settings.MyLumi.AvatarImagePath;
+            Assert.True(File.Exists(savedPath));
+            var wire = RemoteProjector.BuildMyLumiSettings(store);
+            var encoded = Assert.IsType<byte[]>(wire.Photo);
+            Assert.InRange(encoded.Length, 1, RemoteMyLumiSettings.PhotoBytesLimit);
+            using var decoded = SkiaSharp.SKBitmap.Decode(encoded);
+            Assert.Equal(RemoteMyLumiSettings.PhotoPixels, decoded.Width);
+            Assert.Equal(decoded.Width, decoded.Height);
+            var json = System.Text.Json.JsonSerializer.Serialize(wire, RemoteJsonContext.Default.RemoteMyLumiSettings);
+            Assert.DoesNotContain("my-lumi-avatar", json);
+
+            main.MyLumi.EditProfileCommand.Execute(null);
+            main.MyLumi.Draft.Name = "Nova";
+            var replaced = await SendAsync(Edit().With("glyph", "🦊"));
+            Assert.Equal("🦊", replaced.MyLumi?.Profile.Glyph);
+            Assert.Null(replaced.MyLumi?.Photo);
+            Assert.True(File.Exists(savedPath)); // The open editor still previews it.
+            await main.MyLumi.ConfirmSetupCommand.ExecuteAsync(null);
+            Assert.Equal("Nova", chat.Title);
+            Assert.Equal("🦊", settings.MyLumi.AvatarGlyph);
+            Assert.Null(RemoteProjector.BuildMyLumiSettings(store).Photo);
+            Assert.False(File.Exists(savedPath));
+
+            main.MyLumi.EditProfileCommand.Execute(null);
+            main.MyLumi.ChooseGlyphCommand.Execute(main.MyLumi.Glyphs.Single(glyph => glyph.Id == "🐱"));
+            Assert.True((await SendAsync(Edit().With("name", "Mika").With("manner", "playful"))).Ok);
+            await main.MyLumi.ConfirmSetupCommand.ExecuteAsync(null);
+            Assert.Equal("Mika", chat.Title);
+            Assert.Equal("playful", settings.MyLumi.Personality);
+            Assert.Equal("🐱", settings.MyLumi.AvatarGlyph);
+        }
+        finally
+        {
+            MyLumiProfile.Current.Load(new MyLumiSettings());
+            if (savedPath is not null && File.Exists(savedPath))
+                File.Delete(savedPath);
+        }
+
+        RemoteCommand Edit() => new RemoteCommand(RemoteProtocol.Actions.ConfigureMyLumi).With("operation", "edit");
+        Task<RemoteCommandResult> SendAsync(RemoteCommand command) => router.ExecuteAsync(command, CancellationToken.None);
     });
 
     [Fact]
@@ -1031,6 +1321,13 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.True((await Execute(Acknowledge(firstMark))).HasUnreadMessages == true);
         Assert.False((await Execute(Acknowledge(secondMark))).HasUnreadMessages);
         Assert.False(chat.HasUnreadMessages);
+
+        // A phone already showing this chat can still have a read in flight when the PC marks it unread.
+        var delayedRead = Acknowledge();
+        main.MarkChatUnreadCommand.Execute(chat);
+        Assert.True((await Execute(delayedRead)).HasUnreadMessages);
+        var desktopMark = Assert.IsType<Guid>(chat.MobileUnreadMark);
+        Assert.False((await Execute(Acknowledge(desktopMark))).HasUnreadMessages);
     });
 
     [Fact]
@@ -2308,10 +2605,10 @@ public sealed class RemoteCommandRouterSurfaceTests
         rig.DataStore.Data.Settings.ByokEndpoints.Add(endpoint);
         rig.DataStore.Data.Settings.ByokModels.Add(model);
         var runtime = MarkBackgroundActive(rig.DetachedSurface, rig.DetachedChat);
+        runtime.ActiveModelId = rig.DetachedSurface.SelectedModel;
         rig.DetachedChat.CopilotSessionId = "public-provider-session";
-        rig.DetachedChat.SessionProviderSignature = null;
         if (!automaticSteering)
-            GetPrivateField<HashSet<Guid>>(rig.DetachedSurface, "_pendingSessionReconfigurations")
+            GetPrivateField<HashSet<Guid>>(rig.DetachedSurface, "_pendingSessionInvalidations")
                 .Add(rig.DetachedChat.Id);
         if (automaticSteering)
         {
@@ -2339,7 +2636,6 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal(privateSelection, rig.DetachedSurface.ResolveSelectedModelForChat(rig.DetachedChat));
         Assert.Equal(privateSelection, rig.DetachedChat.LastModelUsed);
         Assert.Equal("public-provider-session", rig.DetachedChat.CopilotSessionId);
-        Assert.Null(rig.DetachedChat.SessionProviderSignature);
         Assert.True(runtime.HasPendingBackgroundWork);
         var queued = Assert.Single(GetPrivateField<Dictionary<Guid, List<ChatMessage>>>(
             rig.DetachedSurface, "_queuedBusySendPrompts")[rig.DetachedChat.Id]);
@@ -2628,6 +2924,81 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal("desktop draft", owner.PromptText);
 
         Assert.False(RemoteProjector.CanEditQueuedMessage(message));
+    });
+
+    [Fact]
+    public Task MobileMessagesCarryTheirOwnReplyAndComments_NotTheDesktopComposers() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var owner = rig.DetachedSurface;
+        MarkBusy(owner, rig.DetachedChat);
+        owner.IsBusy = true;
+        var answer = Guid.NewGuid();
+        var desktopReply = new MessageReply { MessageId = answer, Quote = "desktop quote", IsSelection = true };
+        owner.PendingReply = desktopReply;
+        owner.AddComment(answer, "desktop words", "desktop note", null);
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+        RemoteCommand Queue(string requestId, string? prompt, RemoteMessageReply? reply, params RemoteMessageComment[] comments)
+        {
+            var command = new RemoteCommand(RemoteProtocol.Actions.QueueMessage)
+            {
+                RequestId = requestId,
+                ReplyTo = reply,
+                Comments = comments.Length > 0 ? comments : null
+            }.With("chatId", rig.DetachedChat.Id.ToString());
+            return prompt is null ? command : command.With("message", prompt);
+        }
+
+        // A reply or comment that quotes nothing, or names no answer, is turned down; so are words with nothing to say.
+        foreach (var invalid in new[]
+                 {
+                     Queue("blank-quote", "hi", new RemoteMessageReply { MessageId = answer, Quote = " \u2005 " }),
+                     Queue("no-answer", "hi", null, new RemoteMessageComment { Quote = "words" }),
+                     Queue("too-many", "hi", null, Enumerable.Range(0, RemoteProtocol.MobileCommentCountLimit + 1)
+                         .Select(index => new RemoteMessageComment { MessageId = answer, Quote = $"part {index}" }).ToArray()),
+                     Queue("nothing", null, null)
+                 })
+        {
+            Assert.False((await router.ExecuteAsync(invalid, CancellationToken.None)).Ok);
+        }
+        Assert.Empty(owner.GetWaitingSends(rig.DetachedChat.Id));
+
+        var replied = await router.ExecuteAsync(Queue("reply", "Why this?", new RemoteMessageReply
+        {
+            MessageId = answer, Quote = "  phone words\r\n", IsSelection = true, Author = "Coding Lumi"
+        }), CancellationToken.None);
+        Assert.True(replied.Ok, replied.Error);
+        // Comments go without words, as from the desktop's composer.
+        var commented = await router.ExecuteAsync(Queue("comments", null, null,
+            new RemoteMessageComment { MessageId = answer, Quote = "phone part", Text = " Expand " }), CancellationToken.None);
+        Assert.True(commented.Ok, commented.Error);
+
+        var waiting = owner.GetWaitingSends(rig.DetachedChat.Id);
+        Assert.Equal(2, waiting.Count);
+        var reply = waiting[0].ReplyTo!;
+        Assert.Equal((answer, "phone words", true, "Coding Lumi"), (reply.MessageId, reply.Quote, reply.IsSelection, reply.Author));
+        Assert.Null(waiting[0].Comments);
+        Assert.Equal("", waiting[1].Content);
+        var comment = Assert.Single(waiting[1].Comments!);
+        Assert.Equal((answer, "phone part", "Expand"), (comment.MessageId, comment.Quote, comment.Text));
+        Assert.Null(waiting[1].ReplyTo);
+
+        // The desktop's own draft keeps its reply and comment for its own next message.
+        Assert.Same(desktopReply, owner.PendingReply);
+        Assert.Equal("desktop note", Assert.Single(owner.PendingComments).Text);
+
+        // A steer that has to wait for the live turn carries them too.
+        var steered = await router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SendMessage)
+            {
+                RequestId = "steer",
+                Comments = [new RemoteMessageComment { MessageId = answer, Quote = "steered part", Text = "Shorter" }]
+            }.With("chatId", rig.DetachedChat.Id.ToString()).With("steer", "true"),
+            CancellationToken.None);
+        Assert.True(steered.Ok, steered.Error);
+        var steer = rig.DetachedChat.Messages.Last(message => message.RemoteRequestId == "steer");
+        Assert.Equal("steered part", Assert.Single(steer.Comments!).Quote);
+        Assert.Same(desktopReply, owner.PendingReply);
     });
 
     [Fact]

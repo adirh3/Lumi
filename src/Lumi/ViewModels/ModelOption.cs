@@ -22,7 +22,11 @@ public sealed record ModelOptionMetadata(
     bool SupportsVision,
     bool SupportsReasoning,
     bool RequiresOptIn,
-    string? DisplayName = null);
+    string? DisplayName = null)
+{
+    internal string? AccountGroup { get; init; }
+    internal string? DefaultAccountAlias { get; init; }
+}
 
 /// <summary>
 /// One row in the composer's model picker: the model id plus the metadata the row renders as badges,
@@ -45,7 +49,8 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
 
     public IReadOnlyList<string> SelectionAliases { get; private set; } = [];
 
-    public int SortPriority => SelectionAliases.Count > 0 ? 1 : 0;
+    internal bool IsFusion => CopilotModelCatalog.IsAutoTierSelection(Id) && SelectionAliases.Count > 0;
+    public int SortPriority => IsFusion ? 1 : 0;
 
     internal void UpdateSelectionAliases(IReadOnlyList<string> aliases)
     {
@@ -95,10 +100,14 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
     public bool HasCostBadge => CostBadge is not null;
 
     /// <summary>
-    /// Connected-account name shown after a pinned BYOK model's name: the Pinned group hides the
-    /// account heading, and Copilot models need no qualifier.
+    /// The Pinned group hides account headings, so qualify any model that belongs to a specific
+    /// BYOK account or a disambiguated Copilot account (single-account Copilot rows stay bare).
     /// </summary>
-    public string? PinnedProviderSuffix => IsPinned && ByokConfigHelper.IsByokModel(Id) && !string.IsNullOrWhiteSpace(ProviderName)
+    public string? PinnedProviderSuffix => IsPinned
+        && !string.IsNullOrWhiteSpace(ProviderName)
+        && (ByokConfigHelper.IsByokModel(Id)
+            || (CopilotAccountSelection.IsQualified(Id)
+                && !string.Equals(ProviderName, Localization.Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal)))
         ? "  " + ProviderName
         : null;
 
@@ -145,14 +154,16 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
     /// live catalog refresh updates badges without replacing (and re-rendering) the row.</summary>
     public void Apply(ModelOptionMetadata metadata, UserSettings? settings = null)
     {
-        DisplayName = SelectionAliases.Count > 0 ? Localization.Loc.Get("ModelPicker_Fusion")
+        DisplayName = IsFusion ? Localization.Loc.Get("ModelPicker_Fusion")
             : CopilotModelCatalog.FormatAutoTierName(Id, metadata.DisplayName)
             ?? ChatViewModel.FormatModelDisplay(Id) ?? Id;
-        if (settings is not null && ByokConfigHelper.IsByokModel(Id))
+        if (CopilotAccountSelection.IsQualified(Id))
+            ProviderName = metadata.AccountGroup ?? Localization.Loc.Get("CopilotAccount_UnavailableGroup");
+        else if (settings is not null && ByokConfigHelper.IsByokModel(Id))
         {
             var model = settings.ByokModels.FirstOrDefault(model => ByokConfigHelper.BuildModelToken(model) == Id);
             var endpoint = settings.ByokEndpoints.FirstOrDefault(endpoint => endpoint.Id == model?.EndpointId);
-            ProviderName = endpoint?.Name;
+            ProviderName = endpoint is null ? null : ModelOptionCatalog.PickerAccountName(endpoint, settings);
             if (model is not null)
                 DisplayName = ModelOptionCatalog.GetByokDisplayName(model, endpoint);
         }
@@ -200,15 +211,31 @@ public static class ModelOptionCatalog
             CopilotModelCatalog.IsAutoTierSelection(model.Id) ? model.Name : null);
     }
 
-    public static Dictionary<string, ModelOptionMetadata> BuildMetadata(IEnumerable<ModelInfo> models)
+    public static Dictionary<string, ModelOptionMetadata> BuildMetadata(IEnumerable<ModelInfo> models,
+        IReadOnlyList<CopilotAccountInfo>? accounts = null, string? defaultAccountId = null)
     {
+        // An ambient CI or GitHub CLI identity can offer models without being in the saved-account list.
+        var qualifyCopilotAccounts = accounts is { Count: > 1 }
+            || (accounts is { Count: 1 } && defaultAccountId is null
+                && models.Any(model => !string.IsNullOrWhiteSpace(model.Id)
+                    && !CopilotAccountSelection.IsQualified(model.Id) && !ByokConfigHelper.IsByokModel(model.Id)));
         var metadata = new Dictionary<string, ModelOptionMetadata>(StringComparer.OrdinalIgnoreCase);
         foreach (var model in models)
         {
             if (string.IsNullOrWhiteSpace(model.Id))
                 continue;
 
-            metadata[model.Id] = Describe(model);
+            var facts = Describe(model);
+            if (CopilotAccountSelection.AccountOf(model.Id) is { } accountId
+                && accounts?.FirstOrDefault(account => account.Id == accountId) is { } account)
+            {
+                facts = facts with
+                {
+                    AccountGroup = qualifyCopilotAccounts ? account.PickerGroup : Localization.Loc.Get("EasyConnect_GitHubName"),
+                    DefaultAccountAlias = accountId == defaultAccountId ? CopilotAccountSelection.ModelOf(model.Id) : null,
+                };
+            }
+            metadata[model.Id] = facts;
         }
 
         return metadata;
@@ -226,6 +253,15 @@ public static class ModelOptionCatalog
             ? name[originalPrefix.Length..] : name;
     }
 
+    internal static string AccountName(ByokEndpoint endpoint)
+        => ByokConfigHelper.IsChatGptEndpoint(endpoint) && endpoint.Name == "ChatGPT"
+            && endpoint.Account?.Email is { Length: > 0 } email
+                ? $"{endpoint.Name} · {email}" : endpoint.Name;
+
+    internal static string PickerAccountName(ByokEndpoint endpoint, UserSettings settings)
+        => ByokConfigHelper.IsChatGptEndpoint(endpoint) && settings.ByokEndpoints.Count(ByokConfigHelper.IsChatGptEndpoint) == 1
+            ? "ChatGPT" : AccountName(endpoint);
+
     /// <summary>Updates provider labels, badges and pin order without replacing existing row instances.</summary>
     public static void SyncOptions(
         ObservableCollection<ModelOption> target, IEnumerable<string> modelIds, UserSettings settings,
@@ -233,14 +269,31 @@ public static class ModelOptionCatalog
         bool backgroundChoices = false)
     {
         var ids = modelIds.Distinct(StringComparer.Ordinal).ToList();
-        var tiers = CopilotModelCatalog.GetAutoTierSelections(ids.Where(metadata.ContainsKey));
-        var fusion = CopilotModelCatalog.DefaultAutoTierSelection(tiers);
-        var aliases = fusion is null ? [] : tiers.Concat(backgroundChoices ? [] : new[] { "auto" }).ToArray();
-        var displayedIds = fusion is null ? ids
-            : ids.Where(id => !tiers.Contains(id, StringComparer.Ordinal)
-                && (backgroundChoices || id != "auto")).Prepend(fusion).ToList();
-        var favorites = settings.FavoriteModelIds?.Select(id =>
-            aliases.Contains(id, StringComparer.Ordinal) ? fusion! : id);
+        var representedBy = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in ids)
+            if (metadata.TryGetValue(id, out var facts) && facts.DefaultAccountAlias is { } legacy
+                && !(backgroundChoices && legacy == UserSettings.AutomaticBackgroundModel))
+                representedBy[legacy] = id;
+
+        var displayedIds = ids.Where(id => !representedBy.ContainsKey(id)).ToList();
+        var fusionRows = new List<string>();
+        foreach (var group in displayedIds.Where(metadata.ContainsKey).GroupBy(CopilotAccountSelection.AccountOf).ToArray())
+        {
+            var tiers = CopilotModelCatalog.GetAutoTierSelections(group);
+            if (CopilotModelCatalog.DefaultAutoTierSelection(tiers) is not { } fusion)
+                continue;
+            fusionRows.Add(fusion);
+            foreach (var tier in tiers)
+                representedBy[tier] = fusion;
+            if (!backgroundChoices || group.Key is not null)
+                representedBy[group.Key is { } account ? CopilotAccountSelection.For(account, "auto") : "auto"] = fusion;
+        }
+
+        string Representative(string id)
+            => representedBy.TryGetValue(id, out var row) ? representedBy.GetValueOrDefault(row, row) : id;
+        var aliases = representedBy.Keys.ToLookup(Representative, StringComparer.Ordinal);
+        displayedIds = fusionRows.Concat(displayedIds.Where(id => !representedBy.ContainsKey(id))).ToList();
+        var favorites = settings.FavoriteModelIds?.Select(Representative);
         var ordered = OrderPinnedFirst(displayedIds, favorites);
         var pinned = new HashSet<string>(favorites ?? [], StringComparer.Ordinal);
         var existing = target.ToDictionary(static option => option.Id, StringComparer.Ordinal);
@@ -252,7 +305,10 @@ public static class ModelOptionCatalog
         {
             var id = ordered[index];
             var option = existing.TryGetValue(id, out var current) ? current : new ModelOption(id);
-            option.UpdateSelectionAliases(id == fusion ? aliases : []);
+            var idQualified = CopilotAccountSelection.IsQualified(id);
+            option.UpdateSelectionAliases(aliases[id]
+                .OrderByDescending(alias => CopilotAccountSelection.IsQualified(alias) == idQualified)
+                .ToArray());
             option.Apply(metadata.TryGetValue(id, out var facts) ? facts : UnknownMetadata, settings);
             if (backgroundChoices && id == UserSettings.AutomaticBackgroundModel)
             {

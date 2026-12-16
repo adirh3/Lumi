@@ -49,11 +49,9 @@ public partial class ChatViewModel
     {
         ClearEditFileRewind();
         // The edit is sent with the model the composer has for it: the edited message's own, unless another is
-        // picked while editing (see OnSelectedModelChanged). The chat's last model may be on another account.
+        // picked while editing (see OnSelectedModelChanged).
         if (chat.CopilotSessionId is not { Length: > 0 } sessionId
-            || !EditResumesSession(
-                chat, SelectedModel, out var provider, out var providerModelId,
-                out var wireModelId, out var providerModelCapabilities))
+            || !EditResumesSession(chat, SelectedModel))
         {
             return;
         }
@@ -67,9 +65,7 @@ public partial class ChatViewModel
             try
             {
                 var userMessagesBefore = await _dataStore.CountUserMessagesBeforeAsync(chat, message);
-                var read = ReadFilesToPutBackAsync(
-                    chat, sessionId, provider, providerModelId, wireModelId,
-                    providerModelCapabilities, userMessagesBefore, ct);
+                var read = ReadFilesToPutBackAsync(chat, sessionId, userMessagesBefore, ct);
                 if (await Task.WhenAny(read, Task.Delay(EditRewindCheckingDelay, ct)) != read
                     && ReferenceEquals(_editRewindCts, cts))
                 {
@@ -108,8 +104,7 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Which files going back to the turn after <paramref name="userMessagesBefore"/> user messages would
-    /// put back, or null when the session can't say. <paramref name="provider"/> is the account the edit
-    /// resumes the session with (see <see cref="EditResumesSession"/>).
+    /// put back, or null when the session can't say.
     /// </summary>
     /// <remarks>
     /// A session that isn't live is read through a bare handle, as a fork reads it: a full resume
@@ -119,10 +114,6 @@ public partial class ChatViewModel
     private async Task<RewindFilesPreview?> ReadFilesToPutBackAsync(
         Chat chat,
         string sessionId,
-        ProviderConfig? provider,
-        string? providerModelId,
-        string? wireModelId,
-        Microsoft.Copilot.Rpc.ModelCapabilitiesOverride? providerModelCapabilities,
         int userMessagesBefore,
         CancellationToken ct)
     {
@@ -137,8 +128,7 @@ public partial class ChatViewModel
                 return null;
         }
 
-        var read = _copilotService.UseResumedSessionReadOnlyAsync(
-            sessionId, PreviewAsync, ct, provider, providerModelId, wireModelId, providerModelCapabilities);
+        var read = _copilotService.UseResumedSessionReadOnlyAsync(sessionId, PreviewAsync, ct);
         // The bare handle is released when the read ends. Tracked as a pending release, it keeps this
         // surface from resuming the chat's own session (a send, say) while the handle is still out.
         TrackPendingSessionRelease(chat.Id, read.ContinueWith(
@@ -155,40 +145,21 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Whether an edit sent with <paramref name="model"/> goes back in the chat's saved session, and the
-    /// account it resumes the session with. A send resumes the session only with the account the session
-    /// was made with (<c>EnsureSessionAsync</c>), and only while nothing has queued a new session for the
-    /// chat (a model of another account picked since, or an error the session can't recover from, which
-    /// <c>ConsumePendingSessionInvalidation</c> acts on first); otherwise it starts a new session, which has
-    /// nothing to put back.
+    /// Whether an edit sent with <paramref name="model"/> goes back in the chat's saved session.
+    /// Any valid model allowed by the current account policy resumes the same session unless a full
+    /// session rebuild is already pending.
     /// </summary>
-    private bool EditResumesSession(
-        Chat chat,
-        string? model,
-        out ProviderConfig? provider,
-        out string? providerModelId,
-        out string? wireModelId,
-        out Microsoft.Copilot.Rpc.ModelCapabilitiesOverride? providerModelCapabilities)
+    private bool EditResumesSession(Chat chat, string? model)
     {
-        var route = ResolveModelRouteForChat(model, chat, allowLegacyByWireId: true);
-        provider = route.Provider;
-        providerModelId = route.ByokModel?.Id;
-        wireModelId = route.WireModelId;
-        providerModelCapabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(
-            route.ByokModel, chat.LastContextWindowTierUsed);
+        var route = ResolveModelRouteForChat(model);
         return !_pendingSessionInvalidations.Contains(chat.Id)
             && !route.IsInvalidByok
-            && (!_dataStore.Data.Settings.UseBYOKOnly || route.IsByok)
-            && string.Equals(
-                chat.SessionProviderSignature,
-                ByokConfigHelper.BuildProviderSignature(route.Provider, route.ByokModel),
-                StringComparison.Ordinal);
+            && (!_dataStore.Data.Settings.UseBYOKOnly || route.IsByok);
     }
 
     /// <summary>
     /// A model picked while editing is the one the edit is sent with. When it moves the edit into or out
-    /// of the chat's session, the bar's offer follows; another model on the same account keeps the offer,
-    /// and the person's choice in it.
+    /// of the chat's session, the bar's offer follows.
     /// </summary>
     partial void OnSelectedModelChanged(string? oldValue, string? newValue)
     {
@@ -197,8 +168,7 @@ public partial class ChatViewModel
             && !_suppressModelSelectionSideEffects
             && CurrentChat is { } chat
             && _editingUserMessage is { } message
-            && EditResumesSession(chat, oldValue, out _, out _, out _, out _)
-                != EditResumesSession(chat, newValue, out _, out _, out _, out _))
+            && EditResumesSession(chat, oldValue) != EditResumesSession(chat, newValue))
         {
             OfferEditFileRewind(chat, message);
         }

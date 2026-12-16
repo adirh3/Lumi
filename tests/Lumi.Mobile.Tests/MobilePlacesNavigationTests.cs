@@ -951,7 +951,7 @@ public sealed class MobilePlacesNavigationTests
                 Pump(window);
                 var row = view.GetVisualDescendants().OfType<MobileDrawerView>().Single()
                     .GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.DataContext is ChatListItemViewModel);
+                    .Single(button => button.Classes.Contains("drawer-conversation"));
                 row.RaiseEvent(new ContextRequestedEventArgs());
                 Pump(window);
                 Assert.True(shell.IsChatActionsOpen);

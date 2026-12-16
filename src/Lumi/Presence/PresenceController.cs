@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Models;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 
 namespace Lumi.Presence;
@@ -74,7 +75,7 @@ public sealed class PresenceController : IDisposable
 
     // Focus-target controls, found lazily in the host's visual tree (no production hooks needed).
     private Border? _welcomeOrb;
-    private ItemsControl? _transcript;
+    private TranscriptViewport? _transcript;
     private readonly System.Collections.Generic.Dictionary<string, Control> _namedControls = new();
 
     // The companion pool's current normalized island anchor (null when merged into the chat).
@@ -1208,14 +1209,9 @@ public sealed class PresenceController : IDisposable
     {
         if (_transcript is null || !_transcript.IsAttachedToVisualTree())
         {
-            _transcript = _host.GetVisualDescendants()
-                .OfType<ItemsControl>()
-                .FirstOrDefault(c => c.Name == "Transcript");
+            _transcript = _host.GetVisualDescendants().OfType<TranscriptViewport>().FirstOrDefault();
         }
 
-        var host = _transcript?.ItemsPanelRoot;
-        return host is null
-            ? Enumerable.Empty<TranscriptTurnControl>()
-            : host.GetVisualDescendants().OfType<TranscriptTurnControl>();
+        return _transcript?.Realized ?? [];
     }
 }

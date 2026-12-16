@@ -84,6 +84,9 @@ public partial class ChatViewModel
         catch { /* best effort — the next session is still built from the persisted selection */ }
     }
 
+    /// <summary>Raised when the composer moved the open chat to another project, so its family follows it.</summary>
+    public event Action<Chat>? ChatProjectChanged;
+
     /// <summary>Assigns a project to the current (or next) chat. Called when a project filter is active.</summary>
     public void SetProjectId(Guid projectId)
     {
@@ -97,6 +100,8 @@ public partial class ChatViewModel
 
             var changed = CurrentChat.ProjectId != projectId;
             CurrentChat.ProjectId = projectId;
+            if (changed)
+                ChatProjectChanged?.Invoke(CurrentChat);
             QueueSaveChat(CurrentChat, saveIndex: true);
             if (changed)
                 OnPropertyChanged(nameof(CurrentChat));
@@ -161,6 +166,8 @@ public partial class ChatViewModel
 
             var changed = CurrentChat.ProjectId is not null;
             CurrentChat.ProjectId = null;
+            if (changed)
+                ChatProjectChanged?.Invoke(CurrentChat);
             QueueSaveChat(CurrentChat, saveIndex: true);
             if (changed)
                 OnPropertyChanged(nameof(CurrentChat));

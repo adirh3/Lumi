@@ -335,6 +335,17 @@
             <!-- The chat's own actions, as on the desktop's header and sidebar menu. -->
             <StackPanel x:Name="RunSettingsChatActions" IsVisible="{Binding CanManageOpenChat}" Margin="0,8,0,0">
               <TextBlock Text="{loc:Str Chat}" Classes="sheet-label" />
+              <!-- A sub-chat leads with its parent, as the desktop's transcript does; a tap opens it. -->
+              <Button x:Name="RunSettingsParentChatButton" Classes="sheet-item"
+                      IsVisible="{Binding IsOpenChatSubChat}"
+                      Command="{Binding OpenParentChatCommand}">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+                  <TextBlock Grid.Column="1" Text="{Binding OpenChatParentLabel}" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis" />
+                  <PathIcon Grid.Column="2" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
+                </Grid>
+              </Button>
               <Button x:Name="OpenChatReadStateButton" Classes="sheet-item"
                       IsVisible="{Binding ShowOpenChatReadStateAction}"
                       IsEnabled="{Binding IsConnected}"
@@ -363,6 +374,22 @@
                   <TextBlock Grid.Column="1" Text="{loc:Str RenameChat}" VerticalAlignment="Center" />
                 </Grid>
               </Button>
+              <Button x:Name="RunSettingsNewSubChatButton" Classes="sheet-item"
+                      IsVisible="{Binding CanStartSubChatFromOpenChat}"
+                      Command="{Binding StartSubChatFromOpenChatCommand}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+                  <TextBlock Grid.Column="1" Text="{loc:Str NewSubChat}" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
+              <Button x:Name="RunSettingsMoveToTopLevelButton" Classes="sheet-item"
+                      IsVisible="{Binding CanPromoteOpenChat}"
+                      Command="{Binding PromoteOpenChatCommand}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.MoveUpLeft}" />
+                  <TextBlock Grid.Column="1" Text="{loc:Str MoveToTopLevel}" VerticalAlignment="Center" />
+                </Grid>
+              </Button>
               <Button x:Name="RunSettingsDeleteButton" Classes="sheet-item destructive"
                       Command="{Binding DeleteOpenChatCommand}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
@@ -377,8 +404,7 @@
         </Border>
       </sc:StrataBottomSheet>
 
-      <!-- My Lumi's card, as a messaging app shows who you're talking to: its face, its name, how it's doing and
-           how it talks. Its name, face and manner are set up on the PC; while it works, it can be stopped here. -->
+      <!-- My Lumi's little contact card, where the PC can't be asked to change it: an older PC, or none in reach. -->
       <sc:StrataBottomSheet x:Name="CompanionCardSheet"
                             Classes="safe-area"
                             IsOpen="{Binding Chat.IsCompanionCardOpen, Mode=TwoWay}">
@@ -412,7 +438,7 @@
                                        Presence="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
                                        IsVisible="{Binding UsesGlyph}" />
                       <sc:StrataAvatar Width="96" Height="96"
-                                       Source="{x:Static views:LumiAppIcon.Image}"
+                                       Source="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).MyLumiMarkOrPhoto}"
                                        Presence="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
                                        IsVisible="{Binding UsesMark}" />
                     </Panel>
@@ -438,13 +464,23 @@
                 </StackPanel>
               </Grid>
             </Border>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="22,12,22,0">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="22,12,22,0"
+                  IsVisible="{Binding !CanSetUpMyLumi}">
               <sc:StrataLineIcon Width="15" Height="15" VerticalAlignment="Top" Margin="0,2,0,0"
                                  Foreground="{DynamicResource Brush.TextTertiary}"
                                  Data="{x:Static sc:StrataIcons.Monitor}" />
               <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardSetOnPc}" Classes="muted"
                          FontSize="{DynamicResource Font.SizeCaption}" TextWrapping="Wrap" />
             </Grid>
+
+            <Button x:Name="CompanionCardEditButton" Classes="sheet-item" Margin="8,12,8,0"
+                    IsVisible="{Binding CanSetUpMyLumi}" IsEnabled="{Binding CanEditMyLumi}"
+                    Command="{Binding OpenMyLumiSetupCommand}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <sc:StrataLineIcon Classes="sheet-leading" Data="{x:Static sc:StrataIcons.Pencil}" />
+                <TextBlock Grid.Column="1" Text="{loc:Str CompanionEdit}" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
 
             <ContentControl x:Name="CompanionCardCopilotUsage" Margin="16,12,16,0"
                             IsVisible="{Binding Chat.ShowsCopilotUsage}" Content="{Binding Chat}"
@@ -671,6 +707,20 @@
       </sc:StrataBottomSheet>
     </Panel>
 
+    <!-- My Lumi's sheet rises over the content pane from wherever it opens: its chat's header, the drawer's
+         invite or Settings. It stays mounted, so a closing sheet finishes its motion. -->
+    <Panel x:Name="MyLumiSheetOverlay"
+           Width="{Binding #ConversationFrame.Bounds.Width}"
+           Height="{Binding UsableContentHeight}"
+           HorizontalAlignment="Right" VerticalAlignment="Top">
+      <sc:StrataBottomSheet x:Name="MyLumiSheet"
+                            Classes="safe-area"
+                            IsOpen="{Binding IsMyLumiSetupOpen, Mode=TwoWay}"
+                            AutomationProperties.Name="{Binding MyLumiSetupTitle}">
+        <views:MobileMyLumiSetupView x:Name="MyLumiSetup" />
+      </sc:StrataBottomSheet>
+    </Panel>
+
     <sc:StrataBottomSheet x:Name="ProjectPickerSheet"
                           Classes="safe-area"
                           SheetMargin="{Binding ProjectPickerSheetMargin}"
@@ -746,6 +796,7 @@
             </ContentControl.ContentTemplate>
           </ContentControl>
           <Button x:Name="SheetPinButton" Classes="sheet-item"
+                  IsVisible="{Binding CanPinActionChat}"
                   Command="{Binding PinActionChatCommand}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
               <PathIcon Classes="sheet-leading"
@@ -755,11 +806,31 @@
           </Button>
 
           <Button x:Name="SheetRenameButton" Classes="sheet-item"
+                  IsVisible="{Binding ShowsRenameActionChat}"
                   Command="{Binding RenameActionChatCommand}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
               <PathIcon Classes="sheet-leading"
                         Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM5.92 19H5v-.92l9.06-9.06.92.92L5.92 19zM20.71 5.63l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83a1 1 0 0 0 0-1.41z" />
               <TextBlock Grid.Column="1" Text="{loc:Str RenameChat}" VerticalAlignment="Center" />
+            </Grid>
+          </Button>
+
+          <!-- Sub-chats, as the desktop's menu offers them: a new one in this chat's family, or out of it. -->
+          <Button x:Name="SheetNewSubChatButton" Classes="sheet-item"
+                  IsVisible="{Binding CanStartSubChatFromActionChat}"
+                  Command="{Binding StartSubChatFromActionChatCommand}">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+              <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+              <TextBlock Grid.Column="1" Text="{loc:Str NewSubChat}" VerticalAlignment="Center" />
+            </Grid>
+          </Button>
+
+          <Button x:Name="SheetMoveToTopLevelButton" Classes="sheet-item"
+                  IsVisible="{Binding CanPromoteActionChat}"
+                  Command="{Binding PromoteActionChatCommand}">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+              <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.MoveUpLeft}" />
+              <TextBlock Grid.Column="1" Text="{loc:Str MoveToTopLevel}" VerticalAlignment="Center" />
             </Grid>
           </Button>
 
@@ -790,7 +861,7 @@
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsConfirmingChatDelete}" Margin="16,0,16,8" Spacing="18">
-            <TextBlock Text="{loc:Str DeleteChatWarning}"
+            <TextBlock x:Name="ChatDeleteWarning" Text="{Binding ChatDeleteWarning}"
                        Classes="sheet-body" Margin="8,0" />
             <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
               <Button x:Name="CancelChatDeleteButton" Classes="sheet-action" Content="{loc:Str Cancel}"

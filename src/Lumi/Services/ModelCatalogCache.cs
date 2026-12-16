@@ -10,7 +10,11 @@ public sealed record ModelCatalogSnapshot(
     IReadOnlyList<ModelInfo> Models,
     ModelContextWindowCatalog ContextWindows,
     string? DefaultAutoTier = null,
-    CopilotImageModel? ImageModel = null);
+    CopilotImageModel? ImageModel = null)
+{
+    public IReadOnlyList<CopilotAccountInfo> Accounts { get; init; } = [];
+    public string? DefaultAccountId { get; init; }
+}
 
 /// <summary>The image model GitHub Copilot's native <c>image_generation</c> tool uses for this account.</summary>
 public sealed record CopilotImageModel(string Id, string Name);
@@ -30,6 +34,7 @@ public sealed class ModelCatalogCache
 
     private readonly Func<CancellationToken, Task<ModelCatalogSnapshot>> _fetch;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Lock _stateLock = new();
 
     private ModelCatalogSnapshot? _snapshot;
     private long _loadedAtTicks;
@@ -49,20 +54,45 @@ public sealed class ModelCatalogCache
         new Dictionary<string, ModelContextWindowLimits>(StringComparer.OrdinalIgnoreCase));
 
     /// <summary>The catalog already fetched, without fetching one.</summary>
-    public ModelCatalogSnapshot? Cached => _snapshot;
+    public ModelCatalogSnapshot? Cached
+    {
+        get { lock (_stateLock) return _snapshot; }
+    }
 
     public async Task<List<ModelInfo>> GetModelsAsync(CancellationToken ct = default)
         => (await GetSnapshotAsync(ct).ConfigureAwait(false)).Models.ToList();
 
     public async Task<ModelCatalogSnapshot> GetSnapshotAsync(CancellationToken ct = default)
     {
-        if (_snapshot is null)
+        while (true)
         {
-            _snapshot = await _fetch(ct).ConfigureAwait(false);
-            Stamp();
-        }
+            long generation;
+            lock (_stateLock)
+            {
+                if (_snapshot is { } cached)
+                    return cached;
+                generation = _generation;
+            }
 
-        return _snapshot;
+            var snapshot = await _fetch(ct).ConfigureAwait(false);
+            lock (_stateLock)
+            {
+                if (_generation != generation)
+                    continue;
+                var current = _snapshot ??= snapshot;
+                _loadedAtTicks = Stopwatch.GetTimestamp();
+                return current;
+            }
+        }
+    }
+
+    /// <summary>Account changes replace the catalog without waiting for a refresh of the old credentials.</summary>
+    internal async Task<ModelCatalogSnapshot> ReloadAsync(CancellationToken ct)
+    {
+        Invalidate();
+        var snapshot = await GetSnapshotAsync(ct).ConfigureAwait(false);
+        Changed?.Invoke(snapshot);
+        return snapshot;
     }
 
     public async Task<ModelContextWindowCatalog> GetContextWindowsAsync(CancellationToken ct = default)
@@ -104,19 +134,26 @@ public sealed class ModelCatalogCache
             if (!force && !IsStale)
                 return false;
 
-            var generation = Interlocked.Read(ref _generation);
+            long generation;
+            lock (_stateLock)
+                generation = _generation;
+
             var snapshot = await _fetch(ct).ConfigureAwait(false);
 
-            // A reconnect or explicit invalidation during the fetch already discarded the catalog;
-            // committing this now-stale read would resurrect it.
-            if (Interlocked.Read(ref _generation) != generation)
-                return false;
+            string previousSignature;
+            lock (_stateLock)
+            {
+                // A reconnect or explicit invalidation during the fetch already discarded the catalog;
+                // committing this now-stale read would resurrect it.
+                if (_generation != generation)
+                    return false;
 
-            var previousSignature = CurrentSignature;
-            _snapshot = snapshot;
-            Stamp();
+                previousSignature = _snapshot is { } previous ? BuildSignature(previous) : string.Empty;
+                _snapshot = snapshot;
+                _loadedAtTicks = Stopwatch.GetTimestamp();
+            }
 
-            var signature = BuildSignature(snapshot.Models, snapshot.ContextWindows, snapshot.DefaultAutoTier) + "|image:" + snapshot.ImageModel?.Id;
+            var signature = BuildSignature(snapshot);
             if (string.Equals(previousSignature, signature, StringComparison.Ordinal))
                 return false;
 
@@ -141,30 +178,31 @@ public sealed class ModelCatalogCache
     /// <summary>Drops the cached catalog and marks any refresh already in flight as stale.</summary>
     public void Invalidate()
     {
-        _snapshot = null;
-        Interlocked.Exchange(ref _loadedAtTicks, 0);
-        Interlocked.Increment(ref _generation);
+        lock (_stateLock)
+        {
+            _snapshot = null;
+            _loadedAtTicks = 0;
+            _generation++;
+        }
     }
 
     private bool IsStale
     {
         get
         {
-            if (_snapshot is null)
-                return true;
-
-            var loadedAt = Interlocked.Read(ref _loadedAtTicks);
-            return loadedAt == 0 || Stopwatch.GetElapsedTime(loadedAt) >= Freshness;
+            lock (_stateLock)
+            {
+                return _snapshot is null
+                    || _loadedAtTicks == 0
+                    || Stopwatch.GetElapsedTime(_loadedAtTicks) >= Freshness;
+            }
         }
     }
 
-    /// <summary>Fingerprint of the currently cached catalog, or empty when nothing is cached yet.</summary>
-    private string CurrentSignature
-        => _snapshot is { } snapshot
-            ? BuildSignature(snapshot.Models, snapshot.ContextWindows, snapshot.DefaultAutoTier) + "|image:" + snapshot.ImageModel?.Id
-            : string.Empty;
-
-    private void Stamp() => Interlocked.Exchange(ref _loadedAtTicks, Stopwatch.GetTimestamp());
+    private static string BuildSignature(ModelCatalogSnapshot snapshot)
+        => BuildSignature(snapshot.Models, snapshot.ContextWindows, snapshot.DefaultAutoTier)
+            + "|image:" + snapshot.ImageModel?.Id + "|account:" + snapshot.DefaultAccountId
+            + string.Concat(snapshot.Accounts.Select(account => $"|{account.Id}:{account.Login}:{account.Host}"));
 
     /// <summary>
     /// Builds a stable, order-independent fingerprint of everything Lumi's UI derives from the model

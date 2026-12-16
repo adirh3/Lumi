@@ -239,6 +239,28 @@ public sealed class MobileLaunchpadTests
         Assert.Single(shell.StartSetups, setup => setup.IsSelected);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Starter_SwitchesAnActiveFilterOnlyBetweenProjectsAndRestoresTheDraft(bool projectless)
+    {
+        await using var shell = ShellWithLaunchpad();
+        var travel = new ProjectPickViewModel { Id = TravelId, Name = "Travel" };
+        shell.Projects.Add(travel);
+        shell.SelectProjectCommand.Execute(travel);
+        var starter = shell.StartSetups.Single(setup => setup.Title == (projectless ? "Just chat" : "UI dev"));
+
+        shell.UseStartSetupCommand.Execute(starter);
+
+        Assert.Equal(projectless ? null : LumiId.ToString(), shell.Chat.ProjectValue);
+        Assert.Equal(projectless ? TravelId : LumiId, shell.ChatList.ProjectFilterId);
+
+        shell.UseStartSetupCommand.Execute(starter);
+
+        Assert.Equal(TravelId.ToString(), shell.Chat.ProjectValue);
+        Assert.Equal(TravelId, shell.ChatList.ProjectFilterId);
+    }
+
     /// <summary>
     /// A draft no starter fits (a project picked in the composer) shows where it starts, dashed, with a pin, and the new
     /// starter sheet starts from it: the starter's sheet for one not kept yet, its place among every place it can choose.

@@ -61,7 +61,9 @@ function host({ canShare = true, shareError, canPlay = () => 'maybe' } = {}) {
         setTimeout(callback) { timers.push(callback); },
         fetch() { throw new Error('Local file actions must not fetch after the tap.'); }
     });
-    vm.runInContext(source.replace(/^export /gm, ''), context);
+    vm.runInContext(source
+        .replace(/^export /gm, '')
+        .replace('import.meta.url', '"https://lumi.test/app/browserHost.js"'), context);
     return { context, blobs, revoked, clicked, shared, timers, calls };
 }
 

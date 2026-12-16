@@ -182,13 +182,6 @@ internal sealed class BrowserProducedFileOpener : IProducedFileOpener
     }
 }
 
-internal sealed class BrowserTextSelectionPresenter : ITextSelectionPresenter
-{
-    public void Show(string text) => BrowserInterop.ShowTextSelection(text);
-
-    public void Dismiss() => BrowserInterop.DismissTextSelection();
-}
-
 internal sealed class BrowserNativeTextInputOverlayPresenter : INativeTextInputOverlayPresenter
 {
     private readonly Dictionary<int, Session> _sessions = [];
@@ -699,12 +692,6 @@ internal static partial class BrowserInterop
     [JSImport("setPickWithCamera", "./browserHost.js")]
     internal static partial void SetPickWithCamera(bool value);
 
-    [JSImport("showTextSelection", "./browserHost.js")]
-    internal static partial void ShowTextSelection(string text);
-
-    [JSImport("dismissTextSelection", "./browserHost.js")]
-    internal static partial void DismissTextSelection();
-
     [JSImport("showNativeTextInput", "./browserHost.js")]
     internal static partial void ShowNativeTextInput(
         int id,
@@ -862,4 +849,30 @@ internal static partial class BrowserInterop
     [JSExport]
     internal static Task MediaPreviewFailed(int id) =>
         BrowserUiThread.InvokeAsync(() => BrowserMediaPreview.Fail(id));
+
+    [JSImport("getMicrophoneSupport", "./browserHost.js")]
+    internal static partial string GetMicrophoneSupport();
+
+    [JSImport("getMicrophonePermission", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+    internal static partial Task<string> GetMicrophonePermission();
+
+    [JSImport("requestMicrophone", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+    internal static partial Task<string> RequestMicrophone();
+
+    [JSImport("startMicrophone", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Promise<JSType.String>>]
+    internal static partial Task<string> StartMicrophone(int id);
+
+    [JSImport("stopMicrophone", "./browserHost.js")]
+    [return: JSMarshalAs<JSType.Promise<JSType.Void>>]
+    internal static partial Task StopMicrophone(int id);
+
+    [JSImport("vibrate", "./browserHost.js")]
+    internal static partial void Vibrate(int milliseconds);
+
+    /// <summary>What a recording heard, as 16 kHz mono 16-bit PCM; any thread can take it.</summary>
+    [JSExport]
+    internal static void MicrophoneAudio(int id, byte[] pcm) => BrowserVoiceRecorder.Deliver(id, pcm);
 }

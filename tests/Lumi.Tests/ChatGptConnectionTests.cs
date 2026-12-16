@@ -47,27 +47,29 @@ public sealed class ChatGptConnectionTests
         Assert.Equal(9000, provider.MaxPromptTokens);
         Assert.NotEqual("stored-refresh-token", provider.ApiKey);
         Assert.Null(provider.Headers);
-        Assert.Equal(ByokConfigHelper.BuildProviderSignature(provider),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint, model, keys)));
     }
 
     [Fact]
-    public void ProviderSignature_OutlivesTheBridgesPortAndKeyButNotOtherLoopbackProviders()
+    public async Task ResolveSessionModelRoute_DoesNotThrowOrStartBridgeForExpiredChatGptEndpoint()
     {
-        static ProviderConfig Provider(string baseUrl, string key)
-            => new() { Type = "openai", WireApi = "responses", BaseUrl = baseUrl, ApiKey = key };
-        static string? Signature(ProviderConfig provider) => ByokConfigHelper.BuildProviderSignature(provider);
+        var endpoint = ChatGptEndpoint("expired-plan");
+        endpoint.CredentialExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var model = new ByokModel { Id = "gpt-plan", EndpointId = endpoint.Id, ModelId = "gpt-5.4", DisplayName = "GPT-5.4" };
+        var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [model] };
 
-        // A later launch serves the same connection from another port with another key.
-        Assert.Equal(Signature(Provider("http://127.0.0.1:50001/chatgpt/plan/v1", "launch-1")),
-            Signature(Provider("http://127.0.0.1:50002/chatgpt/plan/v1", "launch-2")));
-        Assert.NotEqual(Signature(Provider("http://127.0.0.1:50001/chatgpt/plan/v1", "launch-1")),
-            Signature(Provider("http://127.0.0.1:50001/chatgpt/other/v1", "launch-1")));
-        // A local server's address and key still define where a session's requests go.
-        Assert.NotEqual(Signature(Provider("http://127.0.0.1:11434/v1", "key-1")),
-            Signature(Provider("http://127.0.0.1:11434/v1", "key-2")));
-        Assert.NotEqual(Signature(Provider("http://127.0.0.1:11434/v1", "key-1")),
-            Signature(Provider("http://127.0.0.1:11435/v1", "key-1")));
+        // Pure metadata resolution succeeds without starting the loopback bridge or throwing on expiry.
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(model));
+        Assert.True(route.IsByok);
+        Assert.False(route.IsInvalidByok);
+        Assert.Equal("lumi-byok-expired-plan/gpt-plan", route.SessionModelId);
+
+        // Building an actual provider config still rejects the expired sign-in cleanly.
+        var keys = new FakeSecureKeyStore();
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => route.BuildProviderConfigAsync(keys));
+        Assert.Empty((await ByokConfigHelper.BuildSessionCatalogAsync(settings, keys)).Providers);
+        var selectedError = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ByokConfigHelper.BuildSessionCatalogAsync(settings, keys, activeModelToken: route.SelectionToken));
+        Assert.Equal(error.Message, selectedError.Message);
     }
 
     [Fact]
@@ -94,6 +96,91 @@ public sealed class ChatGptConnectionTests
         var account = Assert.Single(snapshot.Settings.ByokEndpoints).Account!;
         Assert.NotSame(source.Settings.ByokEndpoints[0].Account, account);
         Assert.Equal(("oaiapp_test", "user-123", "ada@example.com"), (account.ClientId, account.Subject, account.Email));
+    }
+
+    [Fact]
+    public async Task Catalog_ReadsVisionModalitiesAndDefaultsSavedChatGptModelsToVisionAndFullContext()
+    {
+        using var json = System.Text.Json.JsonDocument.Parse("""
+            {"models":[
+              {"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","context_window":500000,"input_modalities":["text","image"]},
+              {"slug":"text-only","display_name":"Text Only","visibility":"list","context_window":128000,"input_modalities":["text"]},
+              {"slug":"legacy","display_name":"Legacy","visibility":"list","context_window":272000}
+            ]}
+            """);
+        var parsed = ChatGptAuthService.ParseModels(json.RootElement);
+        Assert.Equal([true, false, null], parsed.Select(m => m.SupportsVision));
+
+        var endpoint = ChatGptEndpoint("plan-cap");
+        var saved = new ByokModel
+        {
+            Id = "m1", EndpointId = endpoint.Id, ModelId = "gpt-6.2-sol", DisplayName = "GPT-6.2-Sol",
+            DefaultContextWindowTokens = 500_000, SupportsReasoningEffort = true
+        };
+        var textOnly = new ByokModel
+        {
+            Id = "m2", EndpointId = endpoint.Id, ModelId = "text-only", DisplayName = "Text Only",
+            DefaultContextWindowTokens = 128_000, SupportsVision = false
+        };
+        var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [saved, textOnly] };
+        var keys = new FakeSecureKeyStore();
+
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(saved));
+        Assert.True(route.ByokModel!.SupportsVision);
+        var caps = ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null);
+        Assert.True(caps?.Supports?.Vision);
+        Assert.Equal(500_000, caps?.Limits?.MaxContextWindowTokens);
+
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, keys, activeModelToken: route.SelectionToken);
+        var config = SessionConfigBuilder.Build(null, route.SessionModelId, null, null, [], [], [], null, null, null, null,
+            byokCatalog: catalog, disableGitHubCapi: true);
+        var primary = Assert.Single(config.Inference.Models!, m => m.Id == saved.Id);
+        Assert.Equal(500_000, primary.MaxContextWindowTokens);
+        Assert.Equal(500_000, primary.MaxPromptTokens);
+        Assert.True(primary.Capabilities?.Supports?.Vision);
+
+        var sibling = Assert.Single(config.Inference.Models!, m => m.Id == textOnly.Id);
+        Assert.Equal(128_000, sibling.MaxContextWindowTokens);
+        Assert.Equal(128_000, sibling.MaxPromptTokens);
+        Assert.Null(sibling.Capabilities?.Supports?.Vision);
+
+        var snapshot = AppDataSnapshotFactory.CreateIndexSnapshot(new AppData { Settings = settings });
+        Assert.Equal(false, snapshot.Settings.ByokModels.Single(m => m.Id == textOnly.Id).SupportsVision);
+    }
+
+    [Fact]
+    public void SetModelOptions_UpdatesEffectiveMaxPromptTokensAcrossByokContextTiers()
+    {
+        var model = new ByokModel
+        {
+            Id = "astra",
+            ModelId = "gpt-6.2-astra",
+            DisplayName = "Astra",
+            DefaultContextWindowTokens = 272_000,
+            LongContextWindowTokens = 922_000,
+            SupportsReasoningEffort = true,
+            SupportsVision = true
+        };
+
+        var defaultOpts = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.Default,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.Default), model);
+        var longOpts = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.LongContext,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.LongContext), model);
+
+        Assert.Equal(272_000, defaultOpts.ModelCapabilities?.Limits?.MaxPromptTokens);
+        Assert.Equal(272_000, defaultOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
+        Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxPromptTokens);
+        Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
+        Assert.True(longOpts.ModelCapabilities?.Supports?.Vision);
+
+        // Explicit MaxPromptTokens still wins over the derived context window.
+        model.MaxPromptTokens = 100_000;
+        var capped = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.LongContext,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.LongContext), model);
+        Assert.Equal(100_000, capped.ModelCapabilities?.Limits?.MaxPromptTokens);
     }
 
     internal static ByokEndpoint ChatGptEndpoint(string id) => new()

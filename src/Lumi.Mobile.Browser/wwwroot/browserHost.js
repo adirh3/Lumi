@@ -40,7 +40,6 @@ function writeGraphicsRecoveryCount(count) {
 }
 
 function showReconnectingSplash() {
-    dismissTextSelection();
     for (const input of nativeTextInputs.values()) {
         input.blur();
         input.disabled = true;
@@ -60,7 +59,6 @@ function showReconnectingSplash() {
 export function showBrowserRecovery(message) {
     browserRecoveryActive = true;
     pendingGraphicsRecovery = false;
-    dismissTextSelection();
     for (const input of nativeTextInputs.values()) {
         input.blur();
         input.disabled = true;
@@ -476,7 +474,6 @@ export function configureFilePickerCancellation({ StorageProvider }) {
     };
 }
 
-let selectionDialog;
 let nativeTextInputChanged;
 let nativeTextInputKeyPressed;
 let nativeTextInputFocusChanged;
@@ -572,40 +569,6 @@ document.addEventListener('pointerdown', event => {
     // captures the previous marked-text snapshot.
     publishNativeTextInput(activeNativeTextInputId, input);
 }, true);
-
-export function showTextSelection(text) {
-    if (browserRecoveryActive)
-        return;
-    dismissTextSelection();
-    selectionDialog = document.createElement('dialog');
-    selectionDialog.className = 'lumi-selection-dialog';
-    const editor = document.createElement('textarea');
-    editor.readOnly = true;
-    editor.value = text;
-    editor.setAttribute('aria-label', uiText('MessageText', 'Message text'));
-    editor.setAttribute('dir', 'auto');
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = uiText('Done', 'Done');
-    close.addEventListener('click', dismissTextSelection);
-    selectionDialog.append(editor, close);
-    selectionDialog.addEventListener('cancel', event => {
-        event.preventDefault();
-        dismissTextSelection();
-    });
-    document.body.appendChild(selectionDialog);
-    selectionDialog.showModal();
-    editor.focus();
-    editor.select();
-}
-
-export function dismissTextSelection() {
-    if (!selectionDialog)
-        return;
-    selectionDialog.close();
-    selectionDialog.remove();
-    selectionDialog = undefined;
-}
 
 function applyInputClip(input, x, y, width, height, clipX, clipY, clipWidth, clipHeight) {
     const top = Math.max(0, clipY - y);
@@ -1023,3 +986,155 @@ export function configureViewportInsets(callback) {
     publish();
 }
 export function getPerformanceTime() { return performance.now(); }
+
+// ── Dictation ────────────────────────────────────────────────────────────────────────────────────
+// The composer's microphone records 16 kHz mono 16-bit PCM, what the PC's speech model hears. Browsers offer the
+// microphone only on a secure (HTTPS) address, and ask for it the first time it opens.
+
+const voiceSampleRate = 16000;
+const microphones = new Map();
+let microphoneAudio = null;
+
+export function configureMicrophone(onAudio) {
+    microphoneAudio = onAudio;
+}
+
+export function getMicrophoneSupport() {
+    if (typeof window === 'undefined')
+        return 'unsupported';
+    if (!window.isSecureContext)
+        return 'insecure';
+    return navigator.mediaDevices?.getUserMedia && typeof AudioWorkletNode === 'function'
+        ? 'supported'
+        : 'unsupported';
+}
+
+// "granted", "denied", "prompt", or "unknown" where the browser can't say before the microphone opens.
+export async function getMicrophonePermission() {
+    try {
+        return (await navigator.permissions.query({ name: 'microphone' })).state;
+    } catch {
+        return 'unknown';
+    }
+}
+
+// Opens and closes the microphone once, so the browser asks for it now rather than while the user talks.
+export async function requestMicrophone() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        for (const track of stream.getTracks())
+            track.stop();
+        return 'granted';
+    } catch (error) {
+        return error?.name === 'NotAllowedError' || error?.name === 'SecurityError' ? 'denied' : 'error';
+    }
+}
+
+// Opens the microphone for recording `id`: "" once it records, or the reason it couldn't.
+export async function startMicrophone(id) {
+    let stream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        });
+    } catch (error) {
+        return error?.name || 'Error';
+    }
+
+    const context = new AudioContext();
+    const recording = {
+        stream,
+        context,
+        node: null,
+        // Each 16 kHz sample is the mean of the input samples it covers, which keeps the higher sounds of speech
+        // from folding down into the words.
+        step: context.sampleRate / voiceSampleRate,
+        consumed: 0,
+        boundary: context.sampleRate / voiceSampleRate,
+        sum: 0,
+        count: 0,
+        flushed: null
+    };
+    try {
+        await context.audioWorklet.addModule(new URL('./voiceCapture.js', import.meta.url));
+        const source = context.createMediaStreamSource(stream);
+        const node = new AudioWorkletNode(context, 'lumi-voice-capture', {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            outputChannelCount: [1]
+        });
+        node.port.onmessage = event => {
+            if (event.data === 'flushed')
+                recording.flushed?.();
+            else
+                deliverMicrophoneAudio(id, recording, event.data);
+        };
+        source.connect(node);
+        // Silent: the capture writes nothing, but some browsers only run a node the speakers pull.
+        node.connect(context.destination);
+        recording.node = node;
+        if (context.state === 'suspended')
+            await context.resume();
+    } catch (error) {
+        closeMicrophone(recording);
+        return error?.name || 'Error';
+    }
+
+    microphones.set(id, recording);
+    return '';
+}
+
+function deliverMicrophoneAudio(id, recording, samples) {
+    const pcm = new Int16Array(Math.ceil(samples.length / recording.step) + 1);
+    let written = 0;
+    for (let i = 0; i < samples.length; i++) {
+        recording.sum += samples[i];
+        recording.count++;
+        recording.consumed++;
+        if (recording.consumed >= recording.boundary) {
+            const value = Math.max(-1, Math.min(1, recording.sum / recording.count));
+            pcm[written++] = value < 0 ? value * 0x8000 : value * 0x7fff;
+            recording.sum = 0;
+            recording.count = 0;
+            recording.boundary += recording.step;
+        }
+    }
+    if (written > 0)
+        microphoneAudio?.(id, new Uint8Array(pcm.buffer, 0, written * 2));
+}
+
+// Closes recording `id` once everything it heard has reached the app.
+export async function stopMicrophone(id) {
+    const recording = microphones.get(id);
+    if (!recording)
+        return;
+    microphones.delete(id);
+    if (recording.node) {
+        await new Promise(resolve => {
+            const timeout = setTimeout(resolve, 500);
+            recording.flushed = () => {
+                clearTimeout(timeout);
+                resolve();
+            };
+            recording.node.port.postMessage('flush');
+        });
+    }
+    closeMicrophone(recording);
+}
+
+function closeMicrophone(recording) {
+    for (const track of recording.stream.getTracks())
+        track.stop();
+    try {
+        recording.node?.disconnect();
+    } catch {
+    }
+    void recording.context.close().catch(() => { });
+}
+
+export function vibrate(milliseconds) {
+    try {
+        navigator.vibrate?.(milliseconds);
+    } catch {
+    }
+}

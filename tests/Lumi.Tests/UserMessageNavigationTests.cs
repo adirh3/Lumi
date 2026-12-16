@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using Lumi.ViewModels;
 using Lumi.Views;
 using Xunit;
 
@@ -38,13 +39,16 @@ public sealed class UserMessageNavigationTests
     [InlineData(6, true, 1, -1)]
     public void FindTarget_StepsBetweenUserTurns(int anchor, bool anchorAbove, int direction, int expected)
     {
-        Assert.Equal(expected, ChatView.FindUserMessageTarget(Turns, anchor, anchorAbove, direction));
+        var document = new TranscriptDocument();
+        document.SpliceTail(0, 0, Turns.Select((user, i) => new TranscriptTurnEstimate($"turn:{i}", new(80),
+            user ? TranscriptLandmark.User : TranscriptLandmark.None)).ToArray());
+        Assert.Equal(expected, ChatView.FindUserMessageTarget(document, anchor, anchorAbove, direction)?.Index ?? -1);
     }
 
     [Fact]
     public void FindTarget_EmptyTranscript_ReturnsNone()
     {
-        Assert.Equal(-1, ChatView.FindUserMessageTarget([], 0, false, 1));
-        Assert.Equal(-1, ChatView.FindUserMessageTarget([], 0, false, -1));
+        Assert.Null(ChatView.FindUserMessageTarget(new TranscriptDocument(), 0, false, 1));
+        Assert.Null(ChatView.FindUserMessageTarget(new TranscriptDocument(), 0, false, -1));
     }
 }
