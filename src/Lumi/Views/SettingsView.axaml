@@ -233,6 +233,15 @@
                           IsModified="{Binding IsNotificationsEnabledModified}">
           <ToggleSwitch IsChecked="{Binding NotificationsEnabled}" />
         </sc:StrataSetting>
+        <sc:StrataSetting x:Name="NotifyOnlyWhenAttentionNeededSetting"
+                          Header="{loc:Str Setting_NotifyOnlyWhenAttentionNeeded}"
+                          Description="{loc:Str SettingDesc_NotifyOnlyWhenAttentionNeeded}"
+                          IsEnabled="{Binding IsNotificationAttentionFilterEnabled}"
+                          IsModified="{Binding IsNotifyOnlyWhenAttentionNeededModified}">
+          <ToggleSwitch x:Name="NotifyOnlyWhenAttentionNeededToggle"
+                        IsChecked="{Binding NotifyOnlyWhenAttentionNeeded}"
+                        AutomationProperties.Name="{loc:Str Setting_NotifyOnlyWhenAttentionNeeded}" />
+        </sc:StrataSetting>
       </sc:StrataSettingGroup>
 
       <sc:StrataSettingGroup Header="{loc:Str SettingsGroup_Keyboard}" Description="{loc:Str SettingsGroupDesc_Keyboard}"
@@ -760,7 +769,7 @@
                              IsVisible="{Binding RemoteAccessEnabled}">
         <sc:StrataSetting x:Name="PhoneNotificationsSetting"
                           Header="{loc:Str Setting_PhoneNotifications}"
-                          Description="{loc:Str SettingDesc_PhoneNotifications}"
+                          Description="{Binding PhoneNotificationsSettingDescription}"
                           IsModified="{Binding IsPhoneNotificationsEnabledModified}">
           <ToggleSwitch x:Name="PhoneNotificationsToggle"
                         IsChecked="{Binding PhoneNotificationsEnabled}"

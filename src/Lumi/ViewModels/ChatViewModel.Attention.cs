@@ -82,7 +82,7 @@ public partial class ChatViewModel
         // A job run that needs the user is news.
         NotifyJobRunNeedsUser(attention.ChatId);
         _chatEvents.PublishAttention(attention);
-        if (!_dataStore.Data.Settings.NotificationsEnabled)
+        if (!NotificationPolicy.ShouldNotifyDesktop(_dataStore.Data.Settings, attention.Kind))
             return;
 
         var chatTitle = _dataStore.Data.Chats.FirstOrDefault(c => c.Id == attention.ChatId)?.Title;

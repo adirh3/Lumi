@@ -99,6 +99,7 @@ public sealed class GlobalSearchService
         new(nameof(Loc.Setting_StartMinimized), nameof(Loc.Settings_General), 1),
         new(nameof(Loc.Setting_MinimizeToTray), nameof(Loc.Settings_General), 1),
         new(nameof(Loc.Setting_EnableNotifications), nameof(Loc.Settings_General), 1),
+        new(nameof(Loc.Setting_NotifyOnlyWhenAttentionNeeded), nameof(Loc.Settings_General), 1),
         new(nameof(Loc.Setting_OfferCopiedCapabilities), nameof(Loc.Settings_General), 1),
         new(nameof(Loc.Setting_GlobalHotkey), nameof(Loc.Settings_General), 1),
         new(nameof(Loc.Setting_KeyboardShortcuts), nameof(Loc.Settings_General), 1),

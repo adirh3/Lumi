@@ -115,7 +115,12 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _startMinimized;
     [ObservableProperty] private bool _minimizeToTray;
     [ObservableProperty] private string _globalHotkey;
-    [ObservableProperty] private bool _notificationsEnabled;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNotificationAttentionFilterEnabled))]
+    private bool _notificationsEnabled;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PhoneNotificationsSettingDescription))]
+    private bool _notifyOnlyWhenAttentionNeeded;
     [ObservableProperty] private bool _offerCopiedCapabilities;
 
     // ── Appearance ──
@@ -742,6 +747,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _minimizeToTray = s.MinimizeToTray;
         _globalHotkey = s.GlobalHotkey;
         _notificationsEnabled = s.NotificationsEnabled;
+        _notifyOnlyWhenAttentionNeeded = s.NotifyOnlyWhenAttentionNeeded;
         _offerCopiedCapabilities = s.OfferCopiedCapabilities;
 
         // Appearance
@@ -1130,6 +1136,13 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             app.UpdateGlobalHotkey(value);
     }
     partial void OnNotificationsEnabledChanged(bool value) { _dataStore.Data.Settings.NotificationsEnabled = value; Save(); NotifyModified(); }
+    partial void OnNotifyOnlyWhenAttentionNeededChanged(bool value)
+    {
+        _dataStore.Data.Settings.NotifyOnlyWhenAttentionNeeded = value;
+        Save();
+        _remoteServer?.PhoneNotificationSettingsChanged();
+        NotifyModified();
+    }
     partial void OnOfferCopiedCapabilitiesChanged(bool value) { _dataStore.Data.Settings.OfferCopiedCapabilities = value; Save(); NotifyModified(); }
     private async Task DismissPrereleaseOfferAsync()
     {
@@ -2329,7 +2342,11 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public bool IsStartMinimizedModified => StartMinimized != _defaults.StartMinimized;
     public bool IsMinimizeToTrayModified => MinimizeToTray != _defaults.MinimizeToTray;
     public bool IsGlobalHotkeyModified => GlobalHotkey != _defaults.GlobalHotkey;
+    public bool IsNotificationAttentionFilterEnabled =>
+        NotificationsEnabled || (RemoteAccessEnabled && PhoneNotificationsEnabled);
+
     public bool IsNotificationsEnabledModified => NotificationsEnabled != _defaults.NotificationsEnabled;
+    public bool IsNotifyOnlyWhenAttentionNeededModified => NotifyOnlyWhenAttentionNeeded != _defaults.NotifyOnlyWhenAttentionNeeded;
     public bool IsOfferCopiedCapabilitiesModified => OfferCopiedCapabilities != _defaults.OfferCopiedCapabilities;
     public bool IsIncludePrereleasesModified => IncludePrereleases != _defaults.IncludePrereleases;
     public bool IsThemeModified => IsDarkTheme != _defaults.IsDarkTheme || FollowSystemTheme != _defaults.FollowSystemTheme;
@@ -2371,6 +2388,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsMinimizeToTrayModified));
         OnPropertyChanged(nameof(IsGlobalHotkeyModified));
         OnPropertyChanged(nameof(IsNotificationsEnabledModified));
+        OnPropertyChanged(nameof(IsNotifyOnlyWhenAttentionNeededModified));
         OnPropertyChanged(nameof(IsOfferCopiedCapabilitiesModified));
         OnPropertyChanged(nameof(IsThemeModified));
         OnPropertyChanged(nameof(IsAccentColorModified));
@@ -2429,6 +2447,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand] private void RevertMinimizeToTray() => MinimizeToTray = _defaults.MinimizeToTray;
     [RelayCommand] private void RevertGlobalHotkey() => GlobalHotkey = _defaults.GlobalHotkey;
     [RelayCommand] private void RevertNotificationsEnabled() => NotificationsEnabled = _defaults.NotificationsEnabled;
+    [RelayCommand] private void RevertNotifyOnlyWhenAttentionNeeded() => NotifyOnlyWhenAttentionNeeded = _defaults.NotifyOnlyWhenAttentionNeeded;
     [RelayCommand] private void RevertOfferCopiedCapabilities() => OfferCopiedCapabilities = _defaults.OfferCopiedCapabilities;
     [RelayCommand]
     private void RevertIncludePrereleases() => IncludePrereleases = _defaults.IncludePrereleases;
@@ -2631,6 +2650,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         MinimizeToTray = defaults.MinimizeToTray;
         GlobalHotkey = defaults.GlobalHotkey;
         NotificationsEnabled = defaults.NotificationsEnabled;
+        NotifyOnlyWhenAttentionNeeded = defaults.NotifyOnlyWhenAttentionNeeded;
         PhoneNotificationsEnabled = defaults.PhoneNotificationsEnabled;
         SelectedPhoneAwayChoice = AwayChoiceFor(defaults.PhoneNotificationAwayMinutes);
         OfferCopiedCapabilities = defaults.OfferCopiedCapabilities;

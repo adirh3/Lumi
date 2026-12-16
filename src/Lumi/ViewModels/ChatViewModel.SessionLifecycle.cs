@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -123,6 +124,16 @@ public partial class ChatViewModel
 
     internal static string? CaptureTurnModelId(string? currentTurnModelId, string? selectedModelId)
         => currentTurnModelId ?? selectedModelId;
+
+    /// <summary>
+    /// True when the chat's latest user turn was triggered by a background job wake (reminder,
+    /// watcher, or notified job run) rather than an ordinary user or orchestrator message.
+    /// </summary>
+    internal static bool IsJobWakeReply(Chat chat)
+    {
+        var lastUser = chat.Messages.LastOrDefault(static message => message.Role == "user");
+        return lastUser is not null && RemoteJobWake.IsJobWake(lastUser.Author, lastUser.Content);
+    }
 
     private string? ResolveReportedReplyModel(string? turnModelId, string? reportedModel)
         => string.IsNullOrWhiteSpace(reportedModel)
@@ -1184,9 +1195,11 @@ public partial class ChatViewModel
 
             chat.ReplyAwaitsInput = !aborted && !stoppedByUser
                 && InteractiveResponseState.FindInputTitle(LatestAnswerText(chat)) is not null;
+            var isJobAlert = !stoppedByUser && IsJobWakeReply(chat);
             if (!DesktopPresence.IsViewingChat(chat.Id, _dataStore.Data.Settings.PhoneNotificationAwayMinutes))
                 chat.HasUnreadMessages = true;
-            if (_dataStore.Data.Settings.NotificationsEnabled)
+            if (NotificationPolicy.ShouldNotifyDesktop(
+                    _dataStore.Data.Settings, ChatAttentionKind.Reply, chat.ReplyAwaitsInput, isJobAlert))
             {
                 var body = string.IsNullOrWhiteSpace(chat.Title)
                     ? Loc.Notification_ResponseReady
@@ -1199,7 +1212,8 @@ public partial class ChatViewModel
                 _chatEvents.PublishAttention(new ChatAttention(
                     chat.Id,
                     ChatAttentionKind.Reply,
-                    LatestAnswerText(chat) ?? ""));
+                    LatestAnswerText(chat) ?? "",
+                    IsJobAlert: isJobAlert));
             }
             QueueChatCompletionFollowUps(chat);
         }

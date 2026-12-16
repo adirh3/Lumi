@@ -21,6 +21,7 @@ public partial class SettingsViewModel
 {
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPhoneNotificationsEnabledModified))]
+    [NotifyPropertyChangedFor(nameof(IsNotificationAttentionFilterEnabled))]
     [NotifyCanExecuteChangedFor(nameof(SendTestPhoneNotificationCommand))]
     private bool _phoneNotificationsEnabled;
 
@@ -40,6 +41,11 @@ public partial class SettingsViewModel
 
     public bool IsPhoneNotificationsEnabledModified =>
         PhoneNotificationsEnabled != _defaults.PhoneNotificationsEnabled;
+
+    public string PhoneNotificationsSettingDescription =>
+        NotifyOnlyWhenAttentionNeeded
+            ? Loc.SettingDesc_PhoneNotificationsAttentionOnly
+            : Loc.SettingDesc_PhoneNotifications;
 
     public bool IsPhoneNotificationAwayModified =>
         (SelectedPhoneAwayChoice?.Minutes ?? _defaults.PhoneNotificationAwayMinutes)

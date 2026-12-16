@@ -339,13 +339,29 @@ internal sealed class PhoneNotificationCenter : IDisposable
         if (_dataStore.Data.Chats.FirstOrDefault(chat => chat.Id == attention.ChatId) is not { } chat)
             return;
 
+        if (!NotificationPolicy.ShouldNotifyPhone(
+                _dataStore.Data.Settings, attention.Kind, chat.ReplyAwaitsInput, attention.IsJobAlert))
+        {
+            if (attention.Kind == ChatAttentionKind.Reply && _items.TryGetValue(ReplyKey(chat.Id), out var stale))
+                Take(stale, dismiss: true);
+            return;
+        }
+
         var notification = Build(chat, attention);
         if (_items.TryGetValue(notification.Id, out var previous))
             Take(previous, dismiss: true);
 
-        var item = new Item(notification, attention.Kind, _time.GetUtcNow(), chat.HasUnreadMessages)
+        var item = new Item(
+            notification,
+            attention.Kind,
+            _time.GetUtcNow(),
+            chat.HasUnreadMessages,
+            chat.ReplyAwaitsInput,
+            attention.IsJobAlert)
         {
-            AwaitsSuggestions = attention.Kind == ChatAttentionKind.Reply && _dataStore.Data.Settings.SuggestFollowUps
+            AwaitsSuggestions = attention.Kind == ChatAttentionKind.Reply
+                && !chat.ReplyAwaitsInput
+                && _dataStore.Data.Settings.SuggestFollowUps
         };
         _items[notification.Id] = item;
         Evaluate();
@@ -429,6 +445,17 @@ internal sealed class PhoneNotificationCenter : IDisposable
             foreach (var item in _items.Values.ToList())
                 Take(item, dismiss: true);
             return;
+        }
+
+        if (_dataStore.Data.Settings.NotifyOnlyWhenAttentionNeeded)
+        {
+            foreach (var item in _items.Values
+                         .Where(item => !NotificationPolicy.ShouldNotify(
+                             _dataStore.Data.Settings, item.Kind, item.ReplyAwaitsInput, item.IsJobAlert))
+                         .ToList())
+            {
+                Take(item, dismiss: true);
+            }
         }
 
         Evaluate();
@@ -697,6 +724,12 @@ internal sealed class PhoneNotificationCenter : IDisposable
         var agent = chat.AgentId is { } agentId
             ? _dataStore.Data.Agents.FirstOrDefault(candidate => candidate.Id == agentId)?.Name
             : null;
+        var isInputReply = attention.Kind == ChatAttentionKind.Reply && chat.ReplyAwaitsInput;
+        var inputTitle = isInputReply
+            ? PhoneNotificationText.Line(
+                InteractiveResponseState.FindInputTitle(attention.Text),
+                RemoteProtocol.MobileNotificationTextLimit)
+            : "";
         var notification = new RemoteNotification
         {
             Id = attention.Kind == ChatAttentionKind.Reply
@@ -707,6 +740,7 @@ internal sealed class PhoneNotificationCenter : IDisposable
                 ChatAttentionKind.Question => RemoteProtocol.NotificationKinds.Question,
                 ChatAttentionKind.Input => RemoteProtocol.NotificationKinds.Input,
                 ChatAttentionKind.Approval => RemoteProtocol.NotificationKinds.Approval,
+                _ when isInputReply => RemoteProtocol.NotificationKinds.Input,
                 _ => RemoteProtocol.NotificationKinds.Reply
             },
             ChatId = chat.Id,
@@ -714,7 +748,9 @@ internal sealed class PhoneNotificationCenter : IDisposable
                 string.IsNullOrWhiteSpace(chat.Title) ? Loc.Get("Sidebar_NewChat") : chat.Title,
                 RemoteProtocol.MobileNotificationTitleLimit),
             AgentName = agent is null ? null : PhoneNotificationText.Line(agent, RemoteProtocol.MobileNotificationTitleLimit),
-            Text = PhoneNotificationText.FromMarkdown(attention.Text),
+            Text = string.IsNullOrEmpty(inputTitle)
+                ? PhoneNotificationText.FromMarkdown(attention.Text)
+                : inputTitle,
             CreatedAt = _time.GetUtcNow()
         };
 
@@ -742,7 +778,9 @@ internal sealed class PhoneNotificationCenter : IDisposable
         RemoteNotification notification,
         ChatAttentionKind kind,
         DateTimeOffset raisedAt,
-        bool wasUnread)
+        bool wasUnread,
+        bool replyAwaitsInput,
+        bool isJobAlert)
     {
         public RemoteNotification Notification { get; } = notification;
         public ChatAttentionKind Kind { get; } = kind;
@@ -750,6 +788,12 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
         /// <summary>The chat was marked unread when this happened, so reading it settles it.</summary>
         public bool WasUnread { get; } = wasUnread;
+
+        /// <summary>Whether a finished reply awaits structured user input (form or results).</summary>
+        public bool ReplyAwaitsInput { get; } = replyAwaitsInput;
+
+        /// <summary>Whether the reply came from a background job wake (reminder, watcher, or notified job run).</summary>
+        public bool IsJobAlert { get; } = isJobAlert;
 
         /// <summary>A finished reply whose follow-up suggestions are still being written.</summary>
         public bool AwaitsSuggestions { get; set; }
