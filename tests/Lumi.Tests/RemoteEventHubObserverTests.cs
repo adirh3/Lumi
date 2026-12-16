@@ -260,7 +260,7 @@ public sealed class RemoteEventHubObserverTests
             chat.HasUnreadMessages = true;
             var desktopChat = Chat("Desktop chat");
             desktopChat.CopilotSessionId = "own-account-session";
-            desktopChat.SessionProviderSignature = "own-account";
+            desktopChat.LastModelUsed = "byok:own-account";
             var store = new DataStore(new AppData
             {
                 Chats = [chat, desktopChat],
@@ -316,7 +316,7 @@ public sealed class RemoteEventHubObserverTests
                 Assert.Same(desktopChat, main.ChatVM.CurrentChat);
                 Assert.InRange(Encoding.UTF8.GetByteCount(frame), 1, 160);
 
-                chat.SessionProviderSignature = "own-account";
+                chat.LastModelUsed = "byok:own-account";
                 Assert.Equal(update.Usage, RemoteProjector.BuildStatus(store, main.ChatVM, chat).CopilotUsage);
                 Assert.DoesNotContain("copilotUsage", JsonSerializer.Serialize(
                     RemoteProjector.BuildStatus(store, main.ChatVM, desktopChat), RemoteJsonContext.Default.RemoteChatStatus));

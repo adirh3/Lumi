@@ -1321,6 +1321,13 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.True((await Execute(Acknowledge(firstMark))).HasUnreadMessages == true);
         Assert.False((await Execute(Acknowledge(secondMark))).HasUnreadMessages);
         Assert.False(chat.HasUnreadMessages);
+
+        // A phone already showing this chat can still have a read in flight when the PC marks it unread.
+        var delayedRead = Acknowledge();
+        main.MarkChatUnreadCommand.Execute(chat);
+        Assert.True((await Execute(delayedRead)).HasUnreadMessages);
+        var desktopMark = Assert.IsType<Guid>(chat.MobileUnreadMark);
+        Assert.False((await Execute(Acknowledge(desktopMark))).HasUnreadMessages);
     });
 
     [Fact]
@@ -2598,10 +2605,10 @@ public sealed class RemoteCommandRouterSurfaceTests
         rig.DataStore.Data.Settings.ByokEndpoints.Add(endpoint);
         rig.DataStore.Data.Settings.ByokModels.Add(model);
         var runtime = MarkBackgroundActive(rig.DetachedSurface, rig.DetachedChat);
+        runtime.ActiveModelId = rig.DetachedSurface.SelectedModel;
         rig.DetachedChat.CopilotSessionId = "public-provider-session";
-        rig.DetachedChat.SessionProviderSignature = null;
         if (!automaticSteering)
-            GetPrivateField<HashSet<Guid>>(rig.DetachedSurface, "_pendingSessionReconfigurations")
+            GetPrivateField<HashSet<Guid>>(rig.DetachedSurface, "_pendingSessionInvalidations")
                 .Add(rig.DetachedChat.Id);
         if (automaticSteering)
         {
@@ -2629,7 +2636,6 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal(privateSelection, rig.DetachedSurface.ResolveSelectedModelForChat(rig.DetachedChat));
         Assert.Equal(privateSelection, rig.DetachedChat.LastModelUsed);
         Assert.Equal("public-provider-session", rig.DetachedChat.CopilotSessionId);
-        Assert.Null(rig.DetachedChat.SessionProviderSignature);
         Assert.True(runtime.HasPendingBackgroundWork);
         var queued = Assert.Single(GetPrivateField<Dictionary<Guid, List<ChatMessage>>>(
             rig.DetachedSurface, "_queuedBusySendPrompts")[rig.DetachedChat.Id]);

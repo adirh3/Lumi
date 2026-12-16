@@ -79,9 +79,11 @@ public sealed class ProgressiveItemsControl : ItemsControl
     /// Shows the list through <paramref name="item"/>, building it under the same budget while yielding
     /// to the window between steps. Returns once the item is shown, or the list has left the tree.
     /// </summary>
-    internal async Task ShowThroughAsync(object item)
+    internal Task ShowThroughAsync(object item) => ShowThroughAsync(item, static () => true);
+
+    internal async Task ShowThroughAsync(object item, Func<bool> stillWanted)
     {
-        while (_isAttached && Source is { } source && source.IndexOf(item) is var index and >= 0 && index >= _shown.Count)
+        while (_isAttached && stillWanted() && Source is { } source && source.IndexOf(item) is var index and >= 0 && index >= _shown.Count)
         {
             FillWithinBudget(index);
             await Task.Delay(1);

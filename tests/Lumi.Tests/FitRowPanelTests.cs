@@ -111,7 +111,7 @@ public sealed class FitRowPanelTests
                 try
                 {
                     await viewModel.LoadChatAsync(chat);
-                    await WaitUntilAsync(() => !viewModel.IsChatSurfaceLoading);
+                    await WaitUntilAsync(() => !view.IsChatSurfaceLoading);
                     var row = view.FindControl<FitRowPanel>("SuggestionChipsRow");
                     Assert.NotNull(row);
                     var chips = row.Children.OfType<Button>().ToArray();

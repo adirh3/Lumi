@@ -155,7 +155,6 @@ public partial class ChatViewModel
             _capabilityCatalog.Dispose();
         _copilotService.Reconnected -= OnCopilotReconnected;
         _copilotService.SessionDeletedRemotely -= OnSessionDeletedRemotely;
-        _transcriptWindow.PropertyChanged -= OnTranscriptWindowPropertyChanged;
 
         // Detach the title-tracking subscription from the chat model. The chat outlives this surface
         // (it stays in DataStore.Data.Chats and MainViewModel keeps a running-state PropertyChanged
@@ -216,42 +215,26 @@ public partial class ChatViewModel
         CancelContextWindowOperations();
     }
 
-    /// <summary>
-    /// Sheds this surface's realized transcript controls — the built StrataChatMessage / markdown /
-    /// tool-call subtrees cached on each mounted turn — while keeping the surface's view-models and
-    /// paging state intact. Called by <see cref="ChatSessionStore"/> for chats that are cached but no
-    /// longer visible, so a pool of idle surfaces doesn't retain hundreds of live Avalonia controls
-    /// each. The transcript re-realizes from its items through the normal frame-budgeted path the next
-    /// time the surface is shown, so switching back stays smooth and never shows a blank transcript.
-    /// </summary>
-    internal void ReleaseRealizedTranscriptControls()
+    /// <summary>Drop hydrated exchanges and older Workspace rows, not the outline or live tail.</summary>
+    internal void ReleaseIdleHistory()
     {
         if (_isDisposed)
             return;
 
-        // Mutating the cached hosts touches Avalonia controls, so it must run on the UI thread.
-        // Surface caching happens during UI-thread navigation; guard defensively in case a caller
-        // reaches here off-thread (e.g. a background streaming path releasing an idle surface).
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(ReleaseRealizedTranscriptControls);
+            Dispatcher.UIThread.Post(ReleaseIdleHistory);
             return;
         }
 
-        _transcriptWindow.ReleaseRealizedHosts("surface-idle");
-        // Older exchanges go back to storage too; their placeholders keep the measured heights, so
-        // the reader's place survives a switch back. So do the Workspace's rows of them, which are
-        // read again when the surface is shown.
-        if (HasTranscriptHistory)
+        if (!HasTranscriptHistory) return;
+        _history.ReleaseAll();
+        if (_workspaceHistory is not null)
         {
-            _history.ReleaseAll();
-            if (_workspaceHistory is not null)
-            {
-                ResetWorkspaceHistory();
-                RebuildWorkspacePanel();
-                RefreshSubagentRunState();
-                _workspaceHistoryReleased = true;
-            }
+            ResetWorkspaceHistory();
+            RebuildWorkspacePanel();
+            RefreshSubagentRunState();
+            _workspaceHistoryReleased = true;
         }
     }
 
@@ -1370,7 +1353,6 @@ public partial class ChatViewModel
 
             // Only the native runtime goes cold: keep the displayed transcript, draft and saved ID.
             ReleaseSessionResources(chatId, cancelActiveRequest: false);
-            _sessionProviderSignatures.Remove(chatId);
             _sessionMcpPlans.Remove(chatId);
             if (_activeSession is null)
                 ClearActiveSessionState();

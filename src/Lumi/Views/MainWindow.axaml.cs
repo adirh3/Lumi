@@ -370,7 +370,7 @@ public partial class MainWindow : DpiAwareWindow
             WireCapabilityDropTarget(_sidebarPanels[index]);
         }
 
-        ObserveTranscriptInput(() => CanNavigateChatsWithKeyboard && _chatView?.IsEffectivelyVisible == true);
+        ObserveTranscriptInput(() => _chatView?.IsEffectivelyVisible == true);
         AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
 
         WireNavHoverEvents();
@@ -1019,19 +1019,7 @@ public partial class MainWindow : DpiAwareWindow
 
     }
 
-    internal bool CanNavigateChatsWithKeyboard => DataContext is MainViewModel
-    {
-        IsOnboarded: true,
-        SelectedNavIndex: 0,
-        RenamingChat: null,
-        IsWorktreeDeleteDialogOpen: false,
-        IsSubChatDeleteDialogOpen: false,
-        ChatTagsVM.IsDialogOpen: false,
-        ShareVM.IsOpen: false,
-        ImportVM.IsOpen: false,
-        SearchOverlayVM.IsOpen: false,
-        WhatsNewVM.IsOpen: false
-    };
+    internal bool CanNavigateChatsWithKeyboard => DataContext is MainViewModel { IsChatPageUncovered: true };
 
     private bool CanHandleHistoryNavigationInput(MainViewModel vm, object? source)
     {

@@ -19,6 +19,7 @@ public sealed record MemoryCheckOptions
     public long MaxManagedBytes { get; init; } = 200 * 1024L * 1024;
     public string? SourceProfile { get; init; }
     public string? SnapshotProfile { get; init; }
+    public string? TranscriptProfile { get; init; }
     public bool PrepareOnly { get; init; }
     public string? PreparedFingerprint { get; init; }
     public string? EvaluationFile { get; init; }
@@ -53,6 +54,7 @@ public sealed record MemoryCheckOptions
                 "--memory-check-max-managed-mib" => options with { MaxManagedBytes = Number(1, 8192) * 1024L * 1024 },
                 "--memory-check-profile" => options with { SourceProfile = Path.GetFullPath(value) },
                 "--memory-check-snapshot" => options with { SnapshotProfile = Path.GetFullPath(value) },
+                "--memory-check-transcript" => options with { TranscriptProfile = value.ToLowerInvariant() },
                 "--memory-check-prepare-only" => options with { PrepareOnly = bool.TryParse(value, out var prepare) ? prepare : throw new ArgumentException($"{flag} requires true or false.") },
                 "--memory-check-prepared" => options with { PreparedFingerprint = value },
                 "--memory-check-evaluate" => options with { EvaluationFile = Path.GetFullPath(value) },
@@ -69,6 +71,9 @@ public sealed record MemoryCheckOptions
         }
         if (options.SourceProfile is not null && options.SnapshotProfile is not null)
             throw new ArgumentException("Use a live source profile or a frozen snapshot, not both.");
+        if (options.TranscriptProfile is not null && (!options.PrepareOnly || options.CiGuardrails || options.SourceProfile is not null
+            || options.SnapshotProfile is not null || options.TranscriptProfile is not ("everyday" or "huge")))
+            throw new ArgumentException("Use a transcript fixture (everyday or huge) only for separate preparation, without another profile.");
         if (options.CiGuardrails)
         {
             if (!options.Fast)

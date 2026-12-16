@@ -20,7 +20,7 @@ namespace Lumi.ViewModels;
 /// </summary>
 public partial class ChatViewModel
 {
-    /// <summary>Jump targets of rows from older exchanges: <c>stored:{messageId:N}:{seed}</c>.</summary>
+    /// <summary>Stable targets for activities and older user messages: <c>stored:{messageId:N}:{seed}</c>.</summary>
     private const string StoredJumpPrefix = "stored:";
 
     /// <summary>The steps the panel lists besides file edits, which come as what they changed.</summary>
@@ -51,7 +51,7 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Reads back the Workspace's rows of older exchanges after an idle cached surface released them
-    /// (see <see cref="ReleaseRealizedTranscriptControls"/>), when the surface is shown again.
+    /// (see <see cref="ReleaseIdleHistory"/>), when the surface is shown again.
     /// </summary>
     internal void RestoreReleasedHistorySnapshots()
     {
@@ -164,11 +164,7 @@ public partial class ChatViewModel
                 return;
             }
 
-            // Questions render under their question id, tool steps under their call id.
-            var seed = !string.IsNullOrEmpty(message.QuestionId) ? message.QuestionId
-                : !string.IsNullOrEmpty(message.ToolCallId) ? message.ToolCallId
-                : message.Id.ToString();
-            rows.Activities.Add(new WorkspaceHistoryActivity(kind, title, StoredJumpTarget(message.Id, seed)));
+            rows.Activities.Add(new WorkspaceHistoryActivity(kind, title, StoredJumpTarget(message.Id, ActivitySeed(message))));
         }
 
         // File edits take their place among the messages: each belongs to the exchange its position is in.
@@ -424,31 +420,43 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Resolves a Workspace jump to a row of an older exchange: builds that exchange (and the folded
-    /// steps of its collapsed rows) and returns the turn that shows the row's step, or the exchange's
-    /// first turn when the step has no row of its own.
+    /// Resolves the step when the row is clicked, not when the panel was built: a live
+    /// exchange may have folded or rolled into storage since then.
     /// </summary>
-    private async Task<TranscriptTurn?> ResolveStoredJumpAsync(string target)
+    internal async Task<WorkspaceDestination?> ResolveWorkspaceJumpAsync(string target, Func<bool> current)
     {
+        if (!target.StartsWith(StoredJumpPrefix, StringComparison.Ordinal))
+        {
+            if (TranscriptTurns.FirstOrDefault(turn => turn.StableId == target) is { } live)
+                return new(live);
+            const string prefix = "turn:message:";
+            if (!target.StartsWith(prefix, StringComparison.Ordinal)
+                || !Guid.TryParse(target.AsSpan(prefix.Length), out var id)
+                || !await EnsureMessageInTranscriptAsync(id, current: current).ConfigureAwait(true))
+                return null;
+            return TranscriptTurns.FirstOrDefault(turn => turn.StableId == target) is { } built ? new(built) : null;
+        }
+
         var parts = target[StoredJumpPrefix.Length..].Split(':', 2);
         if (!Guid.TryParseExact(parts[0], "N", out var messageId)
-            || !await EnsureMessageInTranscriptAsync(messageId, includeFoldedSteps: true).ConfigureAwait(true))
+            || !await EnsureMessageInTranscriptAsync(messageId, includeFoldedSteps: true, current).ConfigureAwait(true))
         {
             return null;
         }
 
-        BuildActivitySeedIndex();
-        string[] seeds = parts.Length > 1 ? [parts[1], messageId.ToString()] : [messageId.ToString()];
-        foreach (var seed in seeds)
+        var stored = _history.FindHydratedSegment(messageId)?.Turns;
+        var messageSeed = messageId.ToString();
+        var wanted = parts.Length > 1 ? parts[1] : messageSeed;
+        WorkspaceDestination? fallback = stored?.FirstOrDefault() is { } first ? new(first) : null;
+        foreach (var turn in stored ?? WorkspaceTurns())
         {
-            if (_activitySeedToTurnId.TryGetValue(seed, out var turnId)
-                && TranscriptTurns.FirstOrDefault(turn => turn.StableId == turnId) is { } turn)
+            foreach (var (seed, destination) in ActivityTargets(turn))
             {
-                return turn;
+                if (seed == wanted) return destination;
+                if (seed == messageSeed) fallback = destination;
             }
         }
-
-        return _history.FindHydratedSegment(messageId)?.Turns?.FirstOrDefault();
+        return fallback;
     }
 }
 

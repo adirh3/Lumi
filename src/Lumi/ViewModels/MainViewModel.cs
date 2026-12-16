@@ -659,7 +659,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             else if (args.PropertyName == nameof(SettingsViewModel.UseBYOKOnly))
             {
                 InjectByokModels();
-                _chatSessionStore.ApplyToSurfaces(static surface => surface.RefreshComposerRunOptions());
+                _chatSessionStore.ApplyToSurfaces(static surface => surface.OnUseByokOnlyChanged());
             }
             else if (args.PropertyName == nameof(SettingsViewModel.EnableDailyBriefs))
             {
@@ -1757,7 +1757,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>"New chat" on a project: the draft joins it without narrowing All projects.</summary>
     private void StartChatInProject(Project project)
     {
-        NewChat();
+        OpenNewChat(restoreDraftProject: true);
         SetStarterProject(project.Id);
     }
 
@@ -2270,7 +2270,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void NewChat() => OpenNewChat(restoreDraftProject: true);
+    private void NewChat()
+    {
+        // The button can be invoked without a pointer press, or after a reply arrived during the click.
+        if (IsChatPageUncovered)
+            ChatVM.CurrentChat?.AcknowledgeUnreadReply();
+        OpenNewChat(restoreDraftProject: true);
+    }
 
     private void OpenNewChat(bool restoreDraftProject)
     {
@@ -2815,10 +2821,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (!string.IsNullOrWhiteSpace(forkedSessionId))
             {
                 fork.CopilotSessionId = forkedSessionId;
-                // The forked session was created under the source's provider configuration, so it
-                // carries the same signature; without it the fork would look stale and be recreated.
-                fork.SessionProviderSignature = chat.SessionProviderSignature;
-                if (fork.SessionProviderSignature is null)
+                if (!_dataStore.Data.Settings.UseBYOKOnly
+                    && (chat.CopilotCreditUsage is not null || !ByokConfigHelper.IsByokModel(chat.LastModelUsed)))
                     fork.CopilotCreditUsage = new(forkedSessionId, InheritedNanoAiu: null);
             }
 
@@ -3412,7 +3416,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         // No existing chat for this project (or clearing filter) — start a new chat.
-        NewChat();
+        OpenNewChat(restoreDraftProject: true);
     }
 
     /// <summary>

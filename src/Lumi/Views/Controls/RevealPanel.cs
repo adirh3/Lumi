@@ -81,8 +81,6 @@ public sealed class RevealPanel : Decorator
             return;
         }
 
-        // The chat stops following its tail, so the content moves what lies below it, not the row.
-        this.FindAncestorOfType<StrataChatShell>()?.PreserveViewport();
         _motionFrom = _reveal;
         _motionTo = target;
         _motionDurationMs = (IsOpen ? OpenDurationMs : CloseDurationMs) * Math.Max(0.4, Math.Abs(target - _motionFrom));

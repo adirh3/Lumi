@@ -182,6 +182,85 @@ public sealed class CopilotAccountsIntegrationTests
     }
 
     [Fact]
+    public async Task MultiProviderCatalog_BindsGitHubAccountModelsAndSkipsBindingForByokModels()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var runtime = new AccountRuntime { WorkSaved = true, AllowModelOnCreate = true };
+        await runtime.StartAsync(ct);
+        await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+        var copilot = TestCopilot.Shared;
+
+        var endpoint = new ByokEndpoint
+        {
+            Id = "own-ep", Name = "Own account", ProviderType = "openai", BaseUrl = "https://own.example/v1",
+            WireApi = "responses", ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+        };
+        var byokModel = new ByokModel
+        {
+            Id = "own-model", EndpointId = endpoint.Id, ModelId = "gpt-wire", DisplayName = "Own Model", IsEnabled = true
+        };
+        var settings = new UserSettings
+        {
+            PreferredModel = AccountRuntime.SharedModel,
+            CopilotPrimaryAccount = new CopilotPrimaryAccount("github:personal", "personal", "https://github.com"),
+            ByokEndpoints = [endpoint],
+            ByokModels = [byokModel],
+        };
+        copilot.SetSettingsProvider(() => settings);
+        try
+        {
+            _ = await copilot.GetModelCatalogAsync(ct);
+            var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, ct: ct);
+            var workModel = CopilotAccountSelection.For("github:work", AccountRuntime.SharedModel);
+            var byokSessionModel = ByokConfigHelper.GetSessionModelId(byokModel);
+
+            // Opening on a qualified GitHub account with a populated BYOK catalog must still bind the account.
+            var workConfig = SessionConfigBuilder.Build(
+                null, workModel, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: false);
+            var workSession = await copilot.CreateSessionAsync(workConfig, ct);
+            Assert.True(copilot.HasTrackedAccount(workSession));
+            Assert.Equal("github:work", copilot.GetAppliedAccountId(workSession));
+            await workSession.SendAsync(new MessageOptions { Prompt = "work-with-catalog" }, ct);
+            Assert.Equal(("github:work", AccountRuntime.SharedModel), runtime.Sent["work-with-catalog"]);
+
+            // Resuming on a qualified GitHub account must keep explicit Capi.Enabled=true so a session
+            // created under BYOK-only mode re-enables Copilot inference.
+            await copilot.ReleaseSessionAsync(workSession);
+            var resumeConfig = SessionConfigBuilder.BuildForResume(
+                null, workModel, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: false);
+            var resumed = await copilot.ResumeSessionAsync(workSession.SessionId, resumeConfig, ct);
+            Assert.True(runtime.LastResumeCapiEnabled);
+            Assert.Equal("github:work", copilot.GetAppliedAccountId(resumed));
+            await copilot.ReleaseSessionAsync(resumed);
+
+            // Opening on a BYOK model must NOT run GitHub account binding even when multiple GitHub accounts exist.
+            runtime.SessionOps.Clear();
+            var byokConfig = SessionConfigBuilder.Build(
+                null, byokSessionModel, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: false);
+            var byokSession = await copilot.CreateSessionAsync(byokConfig, ct);
+            Assert.False(copilot.HasTrackedAccount(byokSession));
+            Assert.Empty(runtime.SessionOps);
+            Assert.Equal(byokSessionModel, runtime.LastCreatedModel);
+            // An untracked BYOK-started session may sit on any ambient GitHub account, so switching to
+            // any GitHub account model (including the primary) must be treated as an account change.
+            var personalModel = CopilotAccountSelection.For("github:personal", AccountRuntime.SharedModel);
+            Assert.True(copilot.WouldChangeGitHubAccount(byokSession, personalModel));
+            Assert.True(copilot.WouldChangeGitHubAccount(byokSession, AccountRuntime.SharedModel));
+            Assert.True(copilot.WouldChangeGitHubAccount(byokSession, workModel));
+            Assert.False(copilot.WouldChangeGitHubAccount(byokSession, ByokConfigHelper.BuildModelToken(byokModel)));
+            await copilot.ReleaseSessionAsync(byokSession);
+        }
+        finally
+        {
+            copilot.SetSettingsProvider(null);
+        }
+    }
+
+    [Fact]
     public void SessionModelSelectionPreservesAccountPrefixForFusionTiers()
     {
         var qualifiedAuto = CopilotAccountSelection.For("github:work", "auto");
@@ -280,6 +359,10 @@ public sealed class CopilotAccountsIntegrationTests
         public int CreatedSessions { get; private set; }
         public bool IgnoreAccountSwitch { get; set; }
         public bool FailNextAwaitApplied { get; set; }
+        public bool AllowModelOnCreate { get; set; }
+        public bool WorkSaved { get => _workSaved; set => _workSaved = value; }
+        public string? LastCreatedModel { get; private set; }
+        public bool? LastResumeCapiEnabled { get; private set; }
         public ConcurrentQueue<string> QuotaAccountIds { get; } = new();
         public List<string> SessionOps { get; } = [];
         private string _ambientAccount = "github:personal";
@@ -385,17 +468,22 @@ public sealed class CopilotAccountsIntegrationTests
         [JsonRpcMethod("session.create", UseSingleObjectParameterDeserialization = true)]
         public object Create(Dictionary<string, object> request)
         {
-            Assert.False(request.TryGetValue("model", out var model) && model is not null);
+            var model = request.TryGetValue("model", out var rawModel) ? rawModel as string : null;
+            if (!AllowModelOnCreate)
+                Assert.Null(model);
+            LastCreatedModel = model;
             CreatedSessions++;
             var id = (string)request["sessionId"];
-            _sessions[id] = (_ambientAccount, SharedModel);
+            _sessions[id] = (_ambientAccount, model ?? SharedModel);
             return new { sessionId = id };
         }
 
         [JsonRpcMethod("session.resume", UseSingleObjectParameterDeserialization = true)]
-        public object Resume(Dictionary<string, object> request)
+        public object Resume(Newtonsoft.Json.Linq.JObject request)
         {
-            var id = (string)request["sessionId"];
+            LastResumeCapiEnabled = (bool?)request.SelectToken("github.capi.enabled")
+                ?? (bool?)request.SelectToken("capi.enabled");
+            var id = (string)request["sessionId"]!;
             _sessions[id] = (_ambientAccount, SharedModel);
             return new { sessionId = id };
         }

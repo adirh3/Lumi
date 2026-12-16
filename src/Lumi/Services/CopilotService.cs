@@ -818,15 +818,19 @@ public partial class CopilotService : IAsyncDisposable
     public async Task<CopilotSession> CreateSessionAsync(CreateSessionOptions config, CancellationToken ct = default)
     {
         if (_client is null) throw new InvalidOperationException("Not connected");
-        ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
+        ThrowIfByokOnlyWithoutProvider(HasValidByokOnlyConfig(config));
         var toolCalling = ApplyProgrammaticToolCalling(config);
         var client = _client;
-        var session = AccountBoundSelection(config, HasByokProvider(config)) is { } selection
+        var session = AccountBoundSelection(config, IsByokSessionModel(config)) is { } selection
             ? await OpenOnGitHubAccountAsync(config, selection, () => client.CreateSessionAsync(config, ct), isResume: false, ct)
             : await client.CreateSessionAsync(config, ct);
         _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);
         return session;
     }
+
+    private static bool IsByokSessionModel(SessionOptionsBase config)
+        => config.GitHub.Capi?.Enabled == false
+            || ByokConfigHelper.TryParseSessionModelId(config.Model, out _, out _);
 
     private bool ProgrammaticToolCallingEnabled => _settingsProvider?.Invoke()?.EnableProgrammaticToolCalling == true;
 
@@ -955,18 +959,18 @@ public partial class CopilotService : IAsyncDisposable
                 : options.Model;
             var route = ByokConfigHelper.ResolveSessionModelRoute(
                 _settingsProvider?.Invoke() ?? new UserSettings(),
-                selectedModel,
-                keyStore: _secureKeyStore);
+                selectedModel);
             if (route.IsInvalidByok)
                 throw new InvalidOperationException("The model chosen for this AI feature is missing, disabled, or invalid. Update it in Settings → AI Features.");
-            if (route.Provider is { } provider)
+            if (await route.BuildProviderConfigAsync(_secureKeyStore, ct).ConfigureAwait(false) is { } provider)
             {
                 SessionConfigBuilder.ApplyProviderRouting(
                     config,
                     route.WireModelId,
                     provider,
                     route.ByokModel?.Id,
-                    ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null));
+                    ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null),
+                    providerEndpointId: route.ByokModel?.EndpointId);
             }
             else
             {
@@ -977,7 +981,7 @@ public partial class CopilotService : IAsyncDisposable
             byokModel = route.ByokModel;
         }
 
-        ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
+        ThrowIfByokOnlyWithoutProvider(HasValidByokOnlyConfig(config));
         await ByokRateLimiter.AcquireSendSlotAsync(
             byokModel?.Id, byokModel?.MaxRequestsPerMinute, ct).ConfigureAwait(false);
         ApplyProgrammaticToolCalling(config);
@@ -995,11 +999,31 @@ public partial class CopilotService : IAsyncDisposable
             config.Inference.Capabilities?.Supports?.ReasoningEffort,
             config.Tools.ProgrammaticToolCalling?.Enabled == true);
 
-    private static bool HasByokProvider(CreateSessionOptions config)
-        => config.Inference.Providers?.Any(static provider => !string.IsNullOrWhiteSpace(provider.BaseUrl)) == true;
+    private static bool HasValidByokOnlyConfig(SessionOptionsBase config, bool allowEmptyModel)
+    {
+        if (config.GitHub.Capi?.Enabled != false)
+            return false;
 
-    private static bool HasByokProvider(ResumeSessionOptions config)
-        => config.Inference.Providers?.Any(static provider => !string.IsNullOrWhiteSpace(provider.BaseUrl)) == true;
+        var validProviders = config.Inference.Providers?
+            .Where(static p => !string.IsNullOrWhiteSpace(p.Name) && !string.IsNullOrWhiteSpace(p.BaseUrl))
+            .Select(static p => p.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        if (validProviders is not { Count: > 0 })
+            return false;
+
+        if (string.IsNullOrWhiteSpace(config.Model))
+            return allowEmptyModel;
+
+        return config.Inference.Models?.Any(m =>
+            validProviders.Contains(m.Provider)
+            && string.Equals($"{m.Provider}/{m.Id}", config.Model, StringComparison.Ordinal)) == true;
+    }
+
+    private static bool HasValidByokOnlyConfig(CreateSessionOptions config)
+        => HasValidByokOnlyConfig(config, allowEmptyModel: false);
+
+    private static bool HasValidByokOnlyConfig(ResumeSessionOptions config)
+        => HasValidByokOnlyConfig(config, allowEmptyModel: true);
 
     /// <summary>Runs a one-shot helper and deletes its transient session even when the operation fails.</summary>
     public async Task<TResult> UseLightweightSessionAsync<TResult>(
@@ -1055,26 +1079,23 @@ public partial class CopilotService : IAsyncDisposable
     /// released on the way out, which reaps the session's host process. Releasing never deletes the
     /// session's persisted data, so the chat can always be resumed again normally afterwards.</para>
     ///
-    /// <para><paramref name="provider"/> is the account the session's chat uses. Without one, a
-    /// profile that uses only its own accounts refuses the resume.</para>
     /// </remarks>
     public async Task<TResult?> UseResumedSessionReadOnlyAsync<TResult>(
         string sessionId,
         Func<CopilotSession, CancellationToken, Task<TResult?>> operation,
-        CancellationToken ct = default,
-        ProviderConfig? provider = null,
-        string? providerModelId = null,
-        string? wireModelId = null,
-        Microsoft.Copilot.Rpc.ModelCapabilitiesOverride? modelCapabilities = null)
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
         if (_client is null || string.IsNullOrWhiteSpace(sessionId) || !SessionStateExists(sessionId))
             return default;
 
+        var settings = _settingsProvider?.Invoke();
         // A bare read-only resume must stay cheap (it runs under a short budget), so it carries no
         // prompt, tools or connectors and skips capability discovery.
+        var byokCatalog = settings is null ? null : await ByokConfigHelper.BuildSessionCatalogAsync(settings, _secureKeyStore, ct: ct);
         var config = SessionConfigBuilder.BuildForReadOnlyResume(
-            provider, providerModelId, wireModelId, modelCapabilities);
+            byokCatalog: byokCatalog,
+            disableGitHubCapi: settings?.UseBYOKOnly == true);
 
         // Deliberately NOT ConfigureAwait(false): the release in the finally must run on the same
         // (UI) thread as the resume, or it publishes into the pending-release registry off-thread
@@ -1135,10 +1156,10 @@ public partial class CopilotService : IAsyncDisposable
         // exact server session, wait for that destroy to complete before resuming, otherwise the
         // late destroy could reap the session we are about to hand back live.
         await AwaitPendingReleaseAsync(sessionId, ct);
-        ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
+        ThrowIfByokOnlyWithoutProvider(HasValidByokOnlyConfig(config));
         var toolCalling = ApplyProgrammaticToolCalling(config);
         var client = RequireClient();
-        var session = AccountBoundSelection(config, HasByokProvider(config)) is { } selection
+        var session = AccountBoundSelection(config, IsByokSessionModel(config)) is { } selection
             ? await OpenOnGitHubAccountAsync(config, selection, () => client.ResumeSessionAsync(sessionId, config, ct), isResume: true, ct)
             : await client.ResumeSessionAsync(sessionId, config, ct);
         _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);

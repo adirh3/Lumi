@@ -125,9 +125,9 @@ public sealed partial class DeferredSendQueueTests
             await TestCopilot.Shared.ConnectAsync();
             using var host = DeferredSendHost.Create();
             using var rpc = new AbortRpc();
-            host.Chat.LastModelUsed = AddOwnAccount(host, out var signature);
+            host.Chat.LastModelUsed = AddOwnAccount(host);
             host.AttachSession(rpc);
-            host.RecordProviderSignature(signature);
+            host.RecordCatalogState();
             host.MarkRuntimeBusy();
             var other = new Chat { LastModelUsed = RunningModel };
             host.DataStore.Data.Chats.Add(other);
@@ -136,7 +136,7 @@ public sealed partial class DeferredSendQueueTests
             await host.ViewModel.LoadChatAsync(host.Chat);
 
             Assert.Same(host.Chat, host.ViewModel.CurrentChat);
-            Assert.True(host.IsProviderConsistent(rpc.Session));
+            Assert.True(host.IsSessionReadyForUse());
         }, CancellationToken.None);
     }
 
@@ -482,7 +482,7 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
-    public async Task ModelOnAnotherEndpointPickedMidReply_TakesOverWithTheNextMessage_WithoutSwitchNow()
+    public async Task ModelOnAnotherEndpointPickedMidReply_QueuesInSameSession_WithSwitchNow()
     {
         await TestCopilot.Shared.ConnectAsync();
         using var host = DeferredSendHost.Create();
@@ -496,7 +496,32 @@ public sealed partial class DeferredSendQueueTests
         var model = new ByokModel { Id = "m1", EndpointId = "e1", ModelId = "local-model", DisplayName = "Local", IsEnabled = true };
         settings.ByokModels.Add(model);
 
-        // A session can't move to another endpoint, so only the next message's session can use the pick.
+        // Multi-provider sessions switch across endpoints in place, so the pick queues on the running
+        // session and offers Switch now just like any same-provider model change.
+        Assert.True(await host.PickModelAsync(ByokConfigHelper.BuildModelToken(model)));
+
+        Assert.Equal([ByokConfigHelper.GetSessionModelId(model)], rpc.QueuedModelSwitches);
+        Assert.False(host.Runtime.PendingModelSwitch!.NeedsNewSession);
+        Assert.Equal(ModelSwitchNotice.Pending, host.ViewModel.ModelSwitchNotice);
+        Assert.True(host.ViewModel.CanSwitchModelNow);
+    }
+
+    [Fact]
+    public async Task ModelPickedMidReplyWithPendingSessionRefresh_TakesOverWithTheNextMessage_WithoutSwitchNow()
+    {
+        await TestCopilot.Shared.ConnectAsync();
+        using var host = DeferredSendHost.Create();
+        using var rpc = StartWorkingTurn(host);
+        var settings = host.DataStore.Data.Settings;
+        settings.ByokEndpoints.Add(new ByokEndpoint
+        {
+            Id = "e1", Name = "Local", ProviderType = "openai", BaseUrl = "https://api.example.com/v1",
+            WireApi = "completions", ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+        });
+        var model = new ByokModel { Id = "m1", EndpointId = "e1", ModelId = "local-model", DisplayName = "Local", IsEnabled = true };
+        settings.ByokModels.Add(model);
+        host.QueueSessionRefresh(sameSession: true);
+
         Assert.False(await host.PickModelAsync(ByokConfigHelper.BuildModelToken(model)));
 
         Assert.Empty(rpc.Operations);
@@ -558,7 +583,7 @@ public sealed partial class DeferredSendQueueTests
             host.Chat.LastModelUsed = selection;
             host.ViewModel.ApplyAvailableModels([selection], selection);
 
-            var runtimeId = $"{ByokConfigHelper.SessionProviderName}/{model.Id}";
+            var runtimeId = ByokConfigHelper.GetSessionModelId(model);
             host.Runtime.PendingModelSwitch = new PendingModelSwitch(runtimeId, []);
             rpc.Emit(new SessionModelChangeEvent
             {
@@ -570,6 +595,132 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(selection, host.Runtime.ActiveModelId);
             Assert.Equal(selection, host.Chat.LastModelUsed);
             Assert.Null(host.Runtime.PendingModelSwitch);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CollidingWireModelId_SwitchFromCopilotToByok_ActuallySwitchesInsteadOfStayingOnCopilot()
+    {
+        await TestCopilot.Shared.ConnectAsync();
+        using var host = DeferredSendHost.Create();
+        using var rpc = StartWorkingTurn(host);
+        // Live session is running Copilot's "gpt-5.4" (RunningModel = "gpt-5.4").
+        rpc.LiveModel = RunningModel;
+        var settings = host.DataStore.Data.Settings;
+        settings.ByokEndpoints.Add(new ByokEndpoint
+        {
+            Id = "openai", Name = "OpenAI", ProviderType = "openai", BaseUrl = "https://api.openai.example/v1",
+            WireApi = "responses", ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+        });
+        // BYOK model has the EXACT same wire ModelId as the live Copilot model.
+        var byokModel = new ByokModel
+        {
+            Id = "oa-54", EndpointId = "openai", ModelId = RunningModel, DisplayName = "OpenAI " + RunningModel, IsEnabled = true
+        };
+        settings.ByokModels.Add(byokModel);
+        var byokToken = ByokConfigHelper.BuildModelToken(byokModel);
+
+        Assert.True(await host.PickModelAsync(byokToken));
+        Assert.Equal([ByokConfigHelper.GetSessionModelId(byokModel)], rpc.QueuedModelSwitches);
+
+        // "Switch now" aborts the Copilot turn and calls PrepareSessionModelForTurnAsync; it must NOT
+        // treat bare Copilot LiveModel as already matching the BYOK model.
+        await host.ViewModel.SwitchModelNowCommand.ExecuteAsync(null);
+
+        Assert.Equal(ByokConfigHelper.GetSessionModelId(byokModel), rpc.LiveModel);
+    }
+
+    [Fact]
+    public async Task MidReplyCrossProviderPick_QueuesSteerInsteadOfSendingToPreviousProvider()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = StartWorkingTurn(host);
+            host.Runtime.ActiveModelId = RunningModel;
+            var settings = host.DataStore.Data.Settings;
+            settings.ByokEndpoints.Add(new ByokEndpoint
+            {
+                Id = "private-ep", Name = "Private", ProviderType = "openai", BaseUrl = "https://private.example/v1",
+                WireApi = "completions", ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+            });
+            var privateModel = new ByokModel
+            {
+                Id = "priv-1", EndpointId = "private-ep", ModelId = "private-wire", DisplayName = "Private", IsEnabled = true
+            };
+            settings.ByokModels.Add(privateModel);
+
+            // Pick private BYOK model mid-reply while Copilot turn is still running.
+            Assert.True(await host.PickModelAsync(ByokConfigHelper.BuildModelToken(privateModel)));
+            Assert.NotNull(host.Runtime.PendingModelSwitch);
+
+            // Steering must queue for the next turn rather than send into the running Copilot turn.
+            var result = await host.ViewModel.SteerActiveTurnAsync(
+                host.Chat, "Keep this private", consumeComposerPrompt: false);
+
+            Assert.Equal(ChatViewModel.SteerResult.Queued, result);
+            Assert.Equal(0, rpc.SendCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionResumeEvent_WithByokRuntimeId_DoesNotLeakRawRuntimeIdIntoAvailableModels()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = StartWorkingTurn(host, subscribe: true);
+            host.Chat.LastModelUsed = RunningModel;
+            host.ViewModel.ApplyModelSelection(RunningModel, reasoningEffort: null);
+            host.ViewModel.ApplyAvailableModels([RunningModel], RunningModel);
+
+            rpc.Emit(new SessionResumeEvent
+            {
+                Data = new SessionResumeData { ResumeTime = DateTimeOffset.UtcNow, EventCount = 1, SelectedModel = "lumi-byok-ep1/m1" }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.DoesNotContain("lumi-byok-ep1/m1", host.ViewModel.AvailableModels);
+            Assert.Contains("byok:m1", host.ViewModel.AvailableModels);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SessionResumeEvent_WithCollidingCopilotWireModel_DoesNotCorruptActiveModelToByok()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = StartWorkingTurn(host, subscribe: true);
+            var settings = host.DataStore.Data.Settings;
+            settings.ByokEndpoints.Add(new ByokEndpoint
+            {
+                Id = "openai", Name = "OpenAI", ProviderType = "openai", BaseUrl = "https://api.openai.example/v1",
+                WireApi = "responses", ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+            });
+            var byokModel = new ByokModel
+            {
+                Id = "oa-54", EndpointId = "openai", ModelId = RunningModel, DisplayName = "OpenAI " + RunningModel, IsEnabled = true
+            };
+            settings.ByokModels.Add(byokModel);
+            var byokToken = ByokConfigHelper.BuildModelToken(byokModel);
+            host.Chat.LastModelUsed = byokToken;
+            host.ViewModel.ApplyModelSelection(byokToken, reasoningEffort: null);
+
+            // Runtime reports Copilot's bare RunningModel (no BYOK ProviderId): ActiveModelId must stay Copilot, not byok:oa-54.
+            rpc.Emit(new SessionResumeEvent
+            {
+                Data = new SessionResumeData { ResumeTime = DateTimeOffset.UtcNow, EventCount = 1, SelectedModel = RunningModel }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(RunningModel, host.Runtime.ActiveModelId);
         }, CancellationToken.None);
     }
 
@@ -740,6 +891,8 @@ public sealed partial class DeferredSendQueueTests
             };
         }
 
+        public TaskCompletionSource QueueItemRemoved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         [JsonRpcMethod("session.queue.removeAt", UseSingleObjectParameterDeserialization = true)]
         public object RemoveQueueItem(Dictionary<string, object> request)
         {
@@ -747,6 +900,7 @@ public sealed partial class DeferredSendQueueTests
             var id = Assert.IsType<string>(request["id"]);
             if (_queuedModelSwitches.RemoveAll(item => item.Id == id) == 0)
                 throw new LocalRpcException($"unknown queue item id '{id}'");
+            QueueItemRemoved.TrySetResult();
             return new { removed = true };
         }
 

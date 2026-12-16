@@ -96,8 +96,9 @@ internal static class CopilotModelCatalog
                 ? CopilotAccountSelection.For(account, selection)
                 : selection;
         }
-        return model?.StartsWith(ByokConfigHelper.SessionProviderName + "/", StringComparison.Ordinal) == true
-            ? ByokConfigHelper.TokenPrefix + model[(ByokConfigHelper.SessionProviderName.Length + 1)..]
+
+        return ByokConfigHelper.TryParseSessionModelId(model, out _, out var byokModelId)
+            ? ByokConfigHelper.TokenPrefix + byokModelId
             : model;
     }
 

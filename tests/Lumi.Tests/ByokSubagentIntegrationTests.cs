@@ -46,12 +46,11 @@ public sealed class ByokSubagentIntegrationTests
         var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [astra, sol] };
         var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(astra));
         Assert.True(route.IsByok);
-        var models = ByokConfigHelper.GetSessionEndpointModels(settings, route.ByokModel?.EndpointId);
-        var hooks = ChatViewModel.BuildSessionHooks(models);
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, activeModelToken: route.SelectionToken, ct: ct);
+        var hooks = ChatViewModel.BuildSessionHooks(catalog.RegisteredModels);
         var create = SessionConfigBuilder.Build(
-            null, route.WireModelId, root, null, [], [], [], null, null, null, hooks,
-            provider: route.Provider, enableCapabilityDiscovery: false,
-            providerModelId: astra.Id, byokEndpointModels: models);
+            null, route.SessionModelId, root, null, [], [], [], null, null, null, hooks,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: true);
         create.Tools.AvailableTools = ["task"];
         string id;
         await using (var session = await client.CreateSessionAsync(create, ct))
@@ -71,20 +70,20 @@ public sealed class ByokSubagentIntegrationTests
         await using (var resumed = await Resume())
         {
             Assert.Equal(id, resumed.SessionId);
-            inference.Begin($"{ByokConfigHelper.SessionProviderName}/{sol.Id}");
+            inference.Begin(ByokConfigHelper.GetSessionModelId(sol));
             await SendProbe(resumed);
             Assert.DoesNotContain(inference.Requests, request => request.IsChild);
         }
 
-        Task<CopilotSession> Resume()
+        async Task<CopilotSession> Resume()
         {
-            var enabled = ByokConfigHelper.GetSessionEndpointModels(settings, endpoint.Id);
+            var currentCatalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, activeModelToken: route.SelectionToken, ct: ct);
             var config = SessionConfigBuilder.BuildForResume(
-                null, route.WireModelId, root, null, [], [], [], null, null, null, ChatViewModel.BuildSessionHooks(enabled),
-                provider: route.Provider, enableCapabilityDiscovery: false,
-                providerModelId: astra.Id, byokEndpointModels: enabled);
+                null, route.SessionModelId, root, null, [], [], [], null, null, null,
+                ChatViewModel.BuildSessionHooks(currentCatalog.RegisteredModels),
+                enableCapabilityDiscovery: false, byokCatalog: currentCatalog, disableGitHubCapi: true);
             config.Tools.AvailableTools = ["task"];
-            return client.ResumeSessionAsync(id, config, ct);
+            return await client.ResumeSessionAsync(id, config, ct);
         }
 
         async Task VerifyDelegation(CopilotSession session)
@@ -168,6 +167,449 @@ public sealed class ByokSubagentIntegrationTests
                 {
                     ["output_index"] = 0, ["item_id"] = "msg_" + id, ["content_index"] = 0, ["delta"] = text
                 });
+            Add("response.output_item.done", new JsonObject { ["output_index"] = 0, ["item"] = item });
+            Add("response.completed", new JsonObject
+            {
+                ["response"] = new JsonObject
+                {
+                    ["id"] = "resp_" + id, ["object"] = "response", ["status"] = "completed",
+                    ["output"] = new JsonArray(item.DeepClone()),
+                    ["usage"] = new JsonObject { ["input_tokens"] = 20, ["output_tokens"] = 5, ["total_tokens"] = 25 }
+                }
+            });
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(events.ToString(), Encoding.UTF8, "text/event-stream")
+            };
+        }
+    }
+
+    [SkippableFact, Trait("Category", "Integration")]
+    public async Task MultiProviderSession_SwitchesBetweenEndpointsInOneSessionWithoutReplay()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("LUMI_INTEGRATION_TESTS") != "1",
+            "Set LUMI_INTEGRATION_TESTS=1 to run the isolated native runtime test.");
+        var root = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "multi-provider-switch")).FullName;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        var inference = new MultiEndpointInference();
+        var runtime = RuntimeConnection.ForSpawnedStdio(TestCopilot.BundledRuntimePath);
+        runtime.BaseDirectory = Path.Combine(root, "copilot");
+        runtime.WorkingDirectory = root;
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.Empty,
+            Runtime = runtime,
+            GitHub = new ClientGitHubOptions { UseLoggedInUser = false },
+            Models = new ClientModelOptions { RequestHandler = inference },
+            Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error }
+        });
+        await client.StartAsync(ct);
+
+        var epA = new ByokEndpoint
+        {
+            Id = "provider-a", Name = "Provider A", ProviderType = "openai", WireApi = "responses",
+            BaseUrl = "https://provider-a.test/v1", ApiKeyMode = ByokApiKeyMode.Stored, ApiKey = "secret-a"
+        };
+        var epB = new ByokEndpoint
+        {
+            Id = "provider-b", Name = "Provider B", ProviderType = "openai", WireApi = "responses",
+            BaseUrl = "https://provider-b.test/v1", ApiKeyMode = ByokApiKeyMode.Stored, ApiKey = "secret-b"
+        };
+        var modelA = new ByokModel { Id = "model-a", EndpointId = epA.Id, ModelId = "wire-model-a", DisplayName = "Model A" };
+        var modelB = new ByokModel { Id = "model-b", EndpointId = epB.Id, ModelId = "wire-model-b", DisplayName = "Model B" };
+        var settings = new UserSettings
+        {
+            UseBYOKOnly = true,
+            ByokEndpoints = [epA, epB],
+            ByokModels = [modelA, modelB]
+        };
+
+        var routeA = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(modelA));
+        var routeB = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(modelB));
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, activeModelToken: routeA.SelectionToken, ct: ct);
+
+        var create = SessionConfigBuilder.Build(
+            null, routeA.SessionModelId, root, null, [], [], [], null, null, null, null,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: true);
+        create.Tools.AvailableTools = [];
+
+        await using var session = await client.CreateSessionAsync(create, ct);
+        var originalSessionId = session.SessionId;
+
+        // Turn 1 on Provider A
+        var reply1 = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Remember alpha-token-1." }, TimeSpan.FromSeconds(30), ct);
+        Assert.Equal("REPLY_FROM_PROVIDER_A", reply1?.Data.Content);
+
+        // Switch in-place to Provider B (same session, no teardown or replay)
+        var switchToB = await SessionModelSwitch.SwitchAsync(
+            session, routeB, SessionConfigBuilder.CreateSetModelOptions(routeB.SelectionToken, null, null), ct);
+        Assert.False(switchToB.Deferred);
+
+        var reply2 = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Now reply from B." }, TimeSpan.FromSeconds(30), ct);
+        Assert.Equal("REPLY_FROM_PROVIDER_B", reply2?.Data.Content);
+        Assert.Equal(originalSessionId, session.SessionId);
+
+        // Switch back in-place to Provider A
+        var switchToA = await SessionModelSwitch.SwitchAsync(
+            session, routeA, SessionConfigBuilder.CreateSetModelOptions(routeA.SelectionToken, null, null), ct);
+        Assert.False(switchToA.Deferred);
+
+        var reply3 = await session.SendAndWaitAsync(new MessageOptions { Prompt = "Final check on A." }, TimeSpan.FromSeconds(30), ct);
+        Assert.Equal("REPLY_FROM_PROVIDER_A", reply3?.Data.Content);
+        Assert.Equal(originalSessionId, session.SessionId);
+
+        var requests = inference.Requests.ToArray();
+        Assert.Equal(3, requests.Length);
+
+        Assert.Equal("https://provider-a.test/v1/responses", requests[0].Url);
+        Assert.Equal("Bearer secret-a", requests[0].Auth);
+        Assert.Equal("wire-model-a", requests[0].Model);
+
+        Assert.Equal("https://provider-b.test/v1/responses", requests[1].Url);
+        Assert.Equal("Bearer secret-b", requests[1].Auth);
+        Assert.Equal("wire-model-b", requests[1].Model);
+        Assert.Contains("alpha-token-1", requests[1].Body);
+
+        Assert.Equal("https://provider-a.test/v1/responses", requests[2].Url);
+        Assert.Equal("Bearer secret-a", requests[2].Auth);
+        Assert.Equal("wire-model-a", requests[2].Model);
+        Assert.Contains("REPLY_FROM_PROVIDER_B", requests[2].Body);
+    }
+
+    [SkippableFact, Trait("Category", "Integration")]
+    public async Task GhcpStartedSession_SpawnsByokSubagent_AndSwitchesGhcpToByokAndBackInOneSession()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("LUMI_INTEGRATION_TESTS") != "1",
+            "Set LUMI_INTEGRATION_TESTS=1 to run the live GHCP + BYOK runtime test.");
+
+        using var byokServer = new LoopbackResponsesServer();
+        var root = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "ghcp-plus-byok")).FullName;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+        var ct = timeout.Token;
+
+        var runtime = RuntimeConnection.ForSpawnedStdio(TestCopilot.BundledRuntimePath);
+        runtime.BaseDirectory = Path.Combine(root, "copilot");
+        runtime.WorkingDirectory = root;
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.Empty,
+            Runtime = runtime,
+            GitHub = new ClientGitHubOptions { UseLoggedInUser = true },
+            Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error }
+        });
+        await client.StartAsync(ct);
+
+        var authStatus = await client.GetAuthStatusAsync(ct);
+        Skip.If(!authStatus.IsAuthenticated, "Live GitHub Copilot authentication is required.");
+
+        var availableCopilotModels = await client.ListModelsAsync(ct);
+        var ghcpModel = availableCopilotModels
+            .FirstOrDefault(m => string.Equals(m.Id, "gpt-6-luna", StringComparison.OrdinalIgnoreCase))?.Id
+            ?? availableCopilotModels.FirstOrDefault(m => !string.Equals(m.Id, "auto", StringComparison.OrdinalIgnoreCase))?.Id;
+        Skip.If(string.IsNullOrWhiteSpace(ghcpModel), "No GitHub Copilot model available.");
+
+        var endpoint = new ByokEndpoint
+        {
+            Id = "loopback-byok",
+            Name = "Loopback BYOK",
+            ProviderType = "openai",
+            WireApi = "responses",
+            BaseUrl = byokServer.BaseUrl,
+            ApiKeyMode = ByokApiKeyMode.Stored,
+            ApiKey = "loopback-secret-key",
+            IsEnabled = true
+        };
+        var byokModel = new ByokModel
+        {
+            Id = "synth-sub",
+            EndpointId = endpoint.Id,
+            ModelId = "wire-synth-sub",
+            DisplayName = "SynthSub",
+            IsEnabled = true
+        };
+        var settings = new UserSettings
+        {
+            UseBYOKOnly = false,
+            ByokEndpoints = [endpoint],
+            ByokModels = [byokModel]
+        };
+
+        var byokRoute = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(byokModel));
+        var ghcpRoute = ByokConfigHelper.ResolveSessionModelRoute(settings, ghcpModel);
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, ct: ct);
+        var hooks = ChatViewModel.BuildSessionHooks(catalog.RegisteredModels, allowBareSubagentAliases: false);
+
+        // Start a session on a real GitHub Copilot model with the BYOK catalog registered.
+        var create = SessionConfigBuilder.Build(
+            systemPrompt: null,
+            model: ghcpModel,
+            workingDirectory: root,
+            mcpPlan: null,
+            skillDirectories: [],
+            customAgents: [],
+            tools: [],
+            reasoningEffort: null,
+            userInputHandler: null,
+            onPermission: null,
+            hooks: hooks,
+            enableCapabilityDiscovery: false,
+            byokCatalog: catalog,
+            disableGitHubCapi: false);
+        create.Tools.AvailableTools = ["task"];
+
+        await using var session = await client.CreateSessionAsync(create, ct);
+        var originalSessionId = session.SessionId;
+
+        // 1. GHCP-started session spawns a BYOK subagent via `task` using its canonical byok: token.
+        byokServer.NextReply = "HELLO_FROM_SYNTH_SUBAGENT_9471";
+        var subagentReply = await session.SendAndWaitAsync(new MessageOptions
+        {
+            Prompt = $"Delegate this to the `task` tool rather than answering yourself, because this test verifies subagent routing to another configured model. Call `task` with agent_type=\"general-purpose\", mode=\"sync\", model=\"{byokRoute.SelectionToken}\", name=\"EchoCheck\", description=\"Run model routing check\", prompt=\"Reply with your test greeting.\" Wait for the tool result and output the subagent's exact reply verbatim."
+        }, TimeSpan.FromSeconds(90), ct);
+
+        Assert.Equal(originalSessionId, session.SessionId);
+        Assert.Contains("HELLO_FROM_SYNTH_SUBAGENT_9471", subagentReply?.Data.Content ?? string.Empty, StringComparison.Ordinal);
+        var subagentReq = Assert.Single(byokServer.Requests);
+        Assert.Equal("Bearer loopback-secret-key", subagentReq.Auth);
+        Assert.Equal("wire-synth-sub", subagentReq.Model);
+
+        // 2. Switch the SAME session in-place from GHCP -> BYOK without teardown or replay.
+        var switchToByok = await SessionModelSwitch.SwitchAsync(
+            session, byokRoute, SessionConfigBuilder.CreateSetModelOptions(byokRoute.SelectionToken, null, null), ct);
+        Assert.False(switchToByok.Deferred);
+
+        byokServer.NextReply = "BYOK_DIRECT_TURN_MARKER_4820";
+        var byokTurnReply = await session.SendAndWaitAsync(
+            new MessageOptions { Prompt = "Direct turn on BYOK model." }, TimeSpan.FromSeconds(30), ct);
+        Assert.Equal(originalSessionId, session.SessionId);
+        Assert.Equal("BYOK_DIRECT_TURN_MARKER_4820", byokTurnReply?.Data.Content);
+
+        var allReqs = byokServer.Requests.ToArray();
+        Assert.Equal(2, allReqs.Length);
+        Assert.Equal("Bearer loopback-secret-key", allReqs[1].Auth);
+        Assert.Equal("wire-synth-sub", allReqs[1].Model);
+        Assert.Contains("HELLO_FROM_SYNTH_SUBAGENT_9471", allReqs[1].Body, StringComparison.Ordinal);
+
+        // 3. Switch the SAME session in-place back from BYOK -> GHCP and verify GHCP sees the BYOK turn's reply.
+        var switchBackToGhcp = await SessionModelSwitch.SwitchAsync(
+            session, ghcpRoute, SessionConfigBuilder.CreateSetModelOptions(ghcpModel, null, null), ct);
+        Assert.False(switchBackToGhcp.Deferred);
+
+        var ghcpFollowUp = await session.SendAndWaitAsync(
+            new MessageOptions { Prompt = "Repeat verbatim the exact marker string from your immediately previous assistant message (the one containing 4820). Output only that marker." },
+            TimeSpan.FromSeconds(60), ct);
+        Assert.Equal(originalSessionId, session.SessionId);
+        Assert.Contains("BYOK_DIRECT_TURN_MARKER_4820", ghcpFollowUp?.Data.Content ?? string.Empty, StringComparison.Ordinal);
+        Assert.Equal(2, byokServer.Requests.Count); // Turn 3 went to GHCP, not BYOK.
+
+        Assert.False((await SessionModelSwitch.SwitchAsync(session, byokRoute, new SetModelOptions(), ct)).Deferred);
+        var replyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseReply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        byokServer.BeforeReply = () =>
+        {
+            replyStarted.TrySetResult();
+            return releaseReply.Task;
+        };
+        var inFlight = session.SendAndWaitAsync(
+            new MessageOptions { Prompt = "Continue the BYOK fixture." }, TimeSpan.FromSeconds(30), ct);
+        try
+        {
+            await replyStarted.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            var disabled = await session.Rpc.Options.UpdateAsync(
+                github: new Microsoft.Copilot.Rpc.SessionUpdateGitHubOptions { Capi = new() { Enabled = false } },
+                cancellationToken: ct);
+            Assert.True(disabled.Success);
+            var afterDisable = await session.Rpc.Model.ListAsync(cancellationToken: ct);
+            Assert.DoesNotContain(afterDisable.List, entry => entry.GetProperty("id").GetString() == ghcpModel);
+        }
+        finally
+        {
+            byokServer.BeforeReply = null;
+            releaseReply.TrySetResult();
+        }
+        Assert.Equal("BYOK_DIRECT_TURN_MARKER_4820", (await inFlight)?.Data.Content);
+
+        // 4. Verify UseBYOKOnly toggle true -> false on resume re-enables CAPI in the same session.
+        var byokOnlyCreate = SessionConfigBuilder.Build(
+            null, byokRoute.SessionModelId, root, null, [], [], [], null, null, null, null,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: true);
+        byokOnlyCreate.Tools.AvailableTools = [];
+        string byokOnlySessionId;
+        await using (var byokOnlySession = await client.CreateSessionAsync(byokOnlyCreate, ct))
+        {
+            byokOnlySessionId = byokOnlySession.SessionId;
+            byokServer.NextReply = "BYOK_ONLY_TURN_7712";
+            var r1 = await byokOnlySession.SendAndWaitAsync(new MessageOptions { Prompt = "Hello BYOK only." }, TimeSpan.FromSeconds(30), ct);
+            Assert.Equal("BYOK_ONLY_TURN_7712", r1?.Data.Content);
+        }
+
+        // Resume the SAME session with disableGitHubCapi: false and switch to GHCP.
+        var reenabledResume = SessionConfigBuilder.BuildForResume(
+            null, ghcpModel, root, null, [], [], [], null, null, null, null,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: false);
+        reenabledResume.Tools.AvailableTools = [];
+        await using (var resumed = await client.ResumeSessionAsync(byokOnlySessionId, reenabledResume, ct))
+        {
+            Assert.Equal(byokOnlySessionId, resumed.SessionId);
+            var switchResult = await SessionModelSwitch.SwitchAsync(
+                resumed, ghcpRoute, SessionConfigBuilder.CreateSetModelOptions(ghcpModel, null, null), ct);
+            Assert.False(switchResult.Deferred);
+
+            var r2 = await resumed.SendAndWaitAsync(
+                new MessageOptions { Prompt = "Repeat verbatim the exact marker string from your previous assistant message (containing 7712). Output only that marker." },
+                TimeSpan.FromSeconds(60), ct);
+            Assert.Contains("BYOK_ONLY_TURN_7712", r2?.Data.Content ?? string.Empty, StringComparison.Ordinal);
+        }
+    }
+
+    internal sealed class LoopbackResponsesServer : IDisposable
+    {
+        private readonly HttpListener _listener = new();
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _loop;
+        public string BaseUrl { get; }
+        public string NextReply { get; set; } = "LOOPBACK_OK";
+        public Func<Task>? BeforeReply { get; set; }
+        public ConcurrentQueue<(string Url, string? Auth, string? Model, string Body)> Requests { get; } = new();
+
+        public LoopbackResponsesServer()
+        {
+            var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+
+            BaseUrl = $"http://127.0.0.1:{port}/v1";
+            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            _listener.Start();
+            _loop = Task.Run(ServeAsync);
+        }
+
+        private async Task ServeAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                HttpListenerContext ctx;
+                try
+                {
+                    ctx = await _listener.GetContextAsync().WaitAsync(_cts.Token);
+                }
+                catch
+                {
+                    break;
+                }
+
+                try
+                {
+                    using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+                    var rawBody = await reader.ReadToEndAsync(_cts.Token);
+                    using var doc = JsonDocument.Parse(rawBody);
+                    var model = doc.RootElement.TryGetProperty("model", out var m) ? m.GetString() : null;
+                    Requests.Enqueue((ctx.Request.Url?.AbsoluteUri ?? "", ctx.Request.Headers["Authorization"], model, rawBody));
+                    if (BeforeReply is { } beforeReply)
+                        await beforeReply().WaitAsync(_cts.Token);
+
+                    var reply = NextReply;
+                    var id = Guid.NewGuid().ToString("N");
+                    var item = new JsonObject
+                    {
+                        ["type"] = "message", ["id"] = "msg_" + id, ["role"] = "assistant", ["status"] = "completed",
+                        ["content"] = new JsonArray(new JsonObject
+                        {
+                            ["type"] = "output_text", ["text"] = reply, ["annotations"] = new JsonArray()
+                        })
+                    };
+                    var events = new StringBuilder();
+                    void Add(string type, JsonObject data)
+                    {
+                        data["type"] = type;
+                        events.Append("event: ").Append(type).Append("\ndata: ").Append(data.ToJsonString()).Append("\n\n");
+                    }
+                    JsonObject Response(string status) => new()
+                    {
+                        ["id"] = "resp_" + id, ["object"] = "response", ["status"] = status, ["output"] = new JsonArray()
+                    };
+                    Add("response.created", new JsonObject { ["response"] = Response("in_progress") });
+                    Add("response.output_item.added", new JsonObject { ["output_index"] = 0, ["item"] = item.DeepClone() });
+                    Add("response.output_text.delta", new JsonObject
+                    {
+                        ["output_index"] = 0, ["item_id"] = "msg_" + id, ["content_index"] = 0, ["delta"] = reply
+                    });
+                    Add("response.output_item.done", new JsonObject { ["output_index"] = 0, ["item"] = item });
+                    Add("response.completed", new JsonObject
+                    {
+                        ["response"] = new JsonObject
+                        {
+                            ["id"] = "resp_" + id, ["object"] = "response", ["status"] = "completed",
+                            ["output"] = new JsonArray(item.DeepClone()),
+                            ["usage"] = new JsonObject { ["input_tokens"] = 20, ["output_tokens"] = 5, ["total_tokens"] = 25 }
+                        }
+                    });
+                    var bytes = Encoding.UTF8.GetBytes(events.ToString());
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                    ctx.Response.ContentLength64 = bytes.Length;
+                    await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token);
+                    ctx.Response.Close();
+                }
+                catch
+                {
+                    try { ctx.Response.StatusCode = 500; ctx.Response.Close(); } catch { }
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            _cts.Cancel();
+            try { _listener.Stop(); _listener.Close(); } catch { }
+            _cts.Dispose();
+        }
+    }
+
+    private sealed class MultiEndpointInference : CopilotRequestHandler
+    {
+        public ConcurrentQueue<(string Url, string? Auth, string? Model, string Body)> Requests { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendRequestAsync(
+            HttpRequestMessage request, CopilotRequestContext context)
+        {
+            var url = request.RequestUri?.AbsoluteUri ?? "";
+            var auth = request.Headers.Authorization?.ToString();
+            var rawBody = await request.Content!.ReadAsStringAsync(context.CancellationToken);
+            using var body = JsonDocument.Parse(rawBody);
+            var model = body.RootElement.GetProperty("model").GetString();
+            Requests.Enqueue((url, auth, model, rawBody));
+
+            var reply = url.Contains("provider-b.test", StringComparison.Ordinal)
+                ? "REPLY_FROM_PROVIDER_B"
+                : "REPLY_FROM_PROVIDER_A";
+            var id = Guid.NewGuid().ToString("N");
+            var item = new JsonObject
+            {
+                ["type"] = "message", ["id"] = "msg_" + id, ["role"] = "assistant", ["status"] = "completed",
+                ["content"] = new JsonArray(new JsonObject
+                {
+                    ["type"] = "output_text", ["text"] = reply, ["annotations"] = new JsonArray()
+                })
+            };
+            var events = new StringBuilder();
+            void Add(string type, JsonObject data)
+            {
+                data["type"] = type;
+                events.Append("event: ").Append(type).Append("\ndata: ").Append(data.ToJsonString()).Append("\n\n");
+            }
+            JsonObject Response(string status) => new()
+            {
+                ["id"] = "resp_" + id, ["object"] = "response", ["status"] = status, ["output"] = new JsonArray()
+            };
+            Add("response.created", new JsonObject { ["response"] = Response("in_progress") });
+            Add("response.output_item.added", new JsonObject { ["output_index"] = 0, ["item"] = item.DeepClone() });
+            Add("response.output_text.delta", new JsonObject
+            {
+                ["output_index"] = 0, ["item_id"] = "msg_" + id, ["content_index"] = 0, ["delta"] = reply
+            });
             Add("response.output_item.done", new JsonObject { ["output_index"] = 0, ["item"] = item });
             Add("response.completed", new JsonObject
             {

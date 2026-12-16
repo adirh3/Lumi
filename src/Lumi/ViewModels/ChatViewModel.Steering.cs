@@ -29,7 +29,7 @@ public partial class ChatViewModel
 
     internal enum SteerResult { Rejected, Queued, Submitted, Failed }
 
-    private async Task<SteerResult> SteerActiveTurnAsync(
+    internal async Task<SteerResult> SteerActiveTurnAsync(
         Chat activeChat,
         string prompt,
         bool consumeComposerPrompt,
@@ -65,19 +65,20 @@ public partial class ChatViewModel
             && _queuedBusySendPrompts.TryGetValue(chatId, out var queued)
             && queued.Count > 0;
 
-        // Privacy/routing guard: an immediate steer sends through the ALREADY-CACHED session, which was
-        // built for whatever provider/configuration the chat used when the turn started. If the user has
-        // since changed the provider, project, workspace, agent, or another resume-time option, steering
-        // would use stale configuration. Treat such a state as non-steerable and queue a fresh turn.
-        // This must run before any attachment/transcript mutation so a deferred prompt is neither
-        // consumed nor rendered as "steering".
-        var sessionProviderMismatch =
+        // Configuration & provider guard: an immediate steer sends into the currently running turn.
+        // If the user has changed a resume-time option (project, workspace, agent, BYOK settings,
+        // UseBYOKOnly) OR switched the picker to a different provider while this turn is still
+        // executing on the previous provider, queue the prompt for the next turn instead of
+        // leaking it into the previous provider. This must run before any attachment/transcript
+        // mutation so a deferred prompt is neither consumed nor rendered as "steering".
+        var sessionNeedsRefresh =
             session is not null
             && !hasQueuedSends
-            && (!IsCachedSessionProviderConsistentWithSelection(chatId, session)
+            && (!IsCachedSessionReadyForUse(chatId)
+                || (runtime is not null && HasRunningTurnProviderMismatch(activeChat, runtime))
                 || _copilotService.WouldChangeGitHubAccount(session, ResolveSelectedModelForChat(activeChat)));
 
-        if (hasQueuedSends || session is null || runtime is null || !CanSteerImmediately(runtime) || sessionProviderMismatch)
+        if (hasQueuedSends || session is null || runtime is null || !CanSteerImmediately(runtime) || sessionNeedsRefresh)
         {
             // This surface can send into an off-screen runtime, but it can only drain its displayed chat's queue.
             if (!isCurrent)
@@ -206,11 +207,13 @@ public partial class ChatViewModel
             await AcquireByokRateSlotAsync(activeChat, token);
 
             // Stop or session setup may have changed ownership while skills/rate limiting were awaited.
-            // Revalidate the route/session consistency after the rate-limit await: the user (or a
-            // configuration change) could have flipped the model/provider while we were waiting for a
-            // slot. If so, do NOT inject into the now-stale session; requeue the prompt if possible.
+            // Revalidate session readiness and running-turn provider after the rate-limit await: a
+            // configuration change, UseBYOKOnly toggle, GitHub account switch, or cross-provider
+            // model switch could have occurred while we waited. If so, do NOT inject into the old
+            // provider or account; requeue instead.
             bool CanSubmitToSession() => CanSteerImmediately(runtime)
-                && IsCachedSessionProviderConsistentWithSelection(chatId, session)
+                && IsCachedSessionReadyForUse(chatId)
+                && !HasRunningTurnProviderMismatch(activeChat, runtime)
                 && !_copilotService.WouldChangeGitHubAccount(session, ResolveSelectedModelForChat(activeChat));
 
             // If the reply ended during preparation, this send can start a new turn while background
@@ -417,42 +420,63 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Returns true when the provider of the session that WOULD carry an immediate steer matches the
-    /// provider of the currently selected model route. Used by <see cref="SteerActiveTurnAsync"/> to
-    /// ensure a prompt is never steered through a session built for a different backend (the
-    /// UseBYOKOnly privacy hole: selecting a BYOK model does not rebuild the active GitHub session, so
-    /// an immediate steer would otherwise deliver the prompt to GitHub). Any pending hard replacement
-    /// or same-ID reconfiguration counts as inconsistent because the cached handle is known-stale.
+    /// Verifies that the chat's cached session has no pending invalidation/reconfiguration blocking
+    /// reuse and that the chat's selected model is allowed under the current <c>UseBYOKOnly</c> policy.
     /// </summary>
-    private bool IsCachedSessionProviderConsistentWithSelection(Guid chatId, CopilotSession session)
+    private bool IsCachedSessionReadyForUse(Guid chatId)
     {
         // A ready background session can apply a same-ID refresh before the next send.
-        // Busy turns and provider/hard replacements must still wait.
+        // Busy turns and pending invalidations must wait.
         if (HasPendingSessionRefresh(chatId)
             && (_pendingSessionInvalidations.Contains(chatId)
                 || IsAssistantBusy(chatId)
                 || !IsChatRuntimeActive(chatId)))
             return false;
 
-        // Resolve the chat for this session, preferring the current chat for the active session.
         var chat = CurrentChat;
         if (chat is null || chat.Id != chatId)
-        {
             chat = _dataStore.Data.Chats.FirstOrDefault(c => c.Id == chatId);
-        }
-        // No resolvable chat means we cannot prove consistency — treat as non-steerable (safe default).
         if (chat is null)
             return false;
 
-        var selectedRoute = ResolveModelRouteForChat(ResolveSelectedModelForChat(chat), chat);
-        var selectedSignature = ByokConfigHelper.BuildProviderSignature(selectedRoute.Provider, selectedRoute.ByokModel);
+        var selectedModel = ResolveSelectedModelForChat(chat);
+        if (_runtimeStates.TryGetValue(chatId, out var runtime))
+        {
+            if ((runtime.ProviderSettingsVersion is { } version && version != _providerSettingsVersion)
+                || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
+                return false;
 
-        // The signature of the session that will actually carry the steer.
-        var activeSignature = session == _activeSession
-            ? _activeSessionProviderSignature
-            : _sessionProviderSignatures.GetValueOrDefault(chatId);
+            if (runtime.RegisteredByokModelIds is { } registered
+                && ByokConfigHelper.IsByokModel(selectedModel))
+            {
+                var route = ResolveModelRouteForChat(selectedModel);
+                if (route.IsByok && !registered.Contains(route.ByokModel!.Id))
+                    return false;
+            }
+        }
 
-        return string.Equals(selectedSignature, activeSignature, StringComparison.Ordinal);
+        return !IsModelBlockedByByokOnlyFlag(selectedModel);
+    }
+
+    /// <summary>
+    /// True when the currently executing turn is running on a different provider than the chat's
+    /// selected model (for example, a Copilot turn is still in progress after the user picked a
+    /// BYOK model mid-reply, whose switch is deferred until the turn ends). Steering in that state
+    /// would send the new message to the old provider, so callers must queue it for the next turn.
+    /// </summary>
+    private bool HasRunningTurnProviderMismatch(Chat chat, ChatRuntimeState runtime, string? requestedModel = null)
+    {
+        var selectedRoute = ResolveModelRouteForChat(requestedModel ?? ResolveSelectedModelForChat(chat));
+
+        if (!string.IsNullOrWhiteSpace(runtime.ActiveModelId))
+        {
+            var activeRoute = ResolveModelRouteForChat(runtime.ActiveModelId);
+            return !activeRoute.HasSameProviderAs(selectedRoute);
+        }
+
+        // A model switch is deferred behind the running turn and we don't know the running
+        // turn's provider — fail closed and queue instead of steering into an unknown provider.
+        return runtime.PendingModelSwitch is not null;
     }
 
     private void RegisterPendingSteer(Guid chatId, ChatMessageViewModel message)

@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -19,7 +20,7 @@ namespace Lumi.Tests;
 // then permanently retained an AutomationPeer + Win32 AutomationNode for every recycled transcript
 // message control, pinning thousands of detached control subtrees and their composition visuals
 // until the render thread was starved. The fix makes both the transcript container
-// (TranscriptItemsControl) and each TranscriptTurnControl automation LEAVES so per-message peers are
+// (TranscriptViewport or SubagentRunTimeline) and each TranscriptTurnControl automation LEAVES so per-message peers are
 // never created for the churning content. These tests lock in that contract.
 [Collection("Headless UI")]
 public sealed class TranscriptAutomationPeerTests
@@ -71,14 +72,8 @@ public sealed class TranscriptAutomationPeerTests
             window.Show();
             await PumpAsync();
 
-            // Force the deferred item host to build, then pump a few layout cycles so the per-message
-            // subtree (StackPanel host -> Border -> TextBlock) is actually inflated into the visual
-            // tree. Without this the automation-children assertion below could pass vacuously.
-            control.RealizePendingHost();
-            for (var i = 0; i < 4; i++)
-                await PumpAsync();
-
-            // The turn really materialized its per-message visual subtree...
+            window.UpdateLayout();
+            Assert.Equal(2, control.Children.Count);
             renderedBorderCount = control.GetVisualDescendants().OfType<Border>().Count();
 
             // ...yet its automation peer reports zero children, so UIA never descends into (and never
@@ -98,11 +93,11 @@ public sealed class TranscriptAutomationPeerTests
     // The per-turn leaf alone is not enough: an ItemsControl's default ItemsControlAutomationPeer
     // creates per-item wrapper peers that walk the item container's visual children directly, so a UIA
     // walk still materializes peers/nodes for the churning turns and their message content. Pruning at
-    // the STABLE container (TranscriptItemsControl) — which is reused across every transcript rebuild —
+    // the stable container (the subagent timeline still uses ItemsControl)
     // is what actually stops the unbounded automation-node growth. This test uses a plain Border item
     // template so it proves the container prunes regardless of what the items themselves expose.
     [Fact]
-    public async Task TranscriptItemsControl_RealizesItemsButExposesNoAutomationChildren()
+    public async Task SubagentRunTimeline_RealizesItemsButExposesNoAutomationChildren()
     {
         using var session = HeadlessTestSession.Start();
 
@@ -119,7 +114,7 @@ public sealed class TranscriptAutomationPeerTests
                 new("turn:0002"),
             };
 
-            var items = new TranscriptItemsControl
+            var items = new SubagentRunTimeline
             {
                 ItemsSource = turns,
                 ItemTemplate = new FuncDataTemplate<TranscriptTurn>((turn, _) => new Border
@@ -130,20 +125,11 @@ public sealed class TranscriptAutomationPeerTests
             };
             items.ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Spacing = 8 });
 
-            // Host the container inside a StrataChatShell (its ScrollViewer drives the measure pass
-            // that actually generates the item containers), matching the real ChatView layout.
-            var shell = new StrataChatShell
-            {
-                Header = new TextBlock { Text = "Transcript Test" },
-                Transcript = items,
-                Composer = new Border { Height = 48 },
-            };
-
             var window = new Window
             {
                 Width = 480,
                 Height = 320,
-                Content = shell,
+                Content = new ScrollViewer { Content = items },
             };
 
             window.Show();
@@ -153,7 +139,7 @@ public sealed class TranscriptAutomationPeerTests
 
             // Force a full layout + render pass so the ItemsControl actually generates its item
             // containers (otherwise the realized-content assertion below could pass vacuously).
-            _ = window.CaptureRenderedFrame();
+            using var frame = window.CaptureRenderedFrame();
             await PumpAsync();
 
             // The container really materialized its item visuals (one Border per turn)...

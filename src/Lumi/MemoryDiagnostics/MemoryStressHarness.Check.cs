@@ -47,8 +47,7 @@ internal sealed partial class MemoryStressHarness
     {
         var options = _options.Check;
         var rounds = options.Fast ? 1 : options.Rounds;
-        var expected = Enumerable.Range(1, rounds)
-            .SelectMany(round => new[] { $"chats-{round}", $"after-pages-{round}" }).ToArray();
+        var expected = MemoryCheckReport.PhaseIds(Program.MemoryProfile?.Kind ?? "", rounds);
         var report = new MemoryCheckReport
         {
             Options = options,
@@ -103,6 +102,17 @@ internal sealed partial class MemoryStressHarness
                 report.Theme = window.ActualThemeVariant.ToString();
             });
             var released = new List<TrackedReference>();
+            if (profile.Kind is "transcript-everyday" or "transcript-huge")
+            {
+                if (targets.Count != 5 || _dataStore.Data.Chats.Count != 5)
+                    throw new InvalidOperationException("The transcript workloads require -Chats 5 and a complete five-chat snapshot.");
+                report.Phases.Add(await SampleCheckPhaseAsync("startup", options, window));
+                foreach (var chat in targets)
+                    await OpenCheckChatAsync(chat);
+                report.Phases.Add(await SampleCheckPhaseAsync("first-five", options, window));
+                if (profile.Kind == "transcript-huge")
+                    await TimeAsync("traversal", () => TraverseHistoryAsync(targets.MaxBy(chat => chat.MessageCount)!, report));
+            }
             if (!options.Fast)
             {
                 // Deep warmup and natural RAM windows precede all forced GC.
@@ -224,7 +234,10 @@ internal sealed partial class MemoryStressHarness
             await OpenCheckChatAsync(chat);
             candidates.Add(await OnUiAsync(() => CaptureSurfaceBatch(_mainVm.ChatVM)));
         }
-        released.AddRange(await OnUiAsync(() => SelectExpectedDeadSurfaceReferences(candidates)));
+        var retired = await OnUiAsync(() => SelectExpectedDeadSurfaceReferences(candidates));
+        if (!retired.Any(static reference => reference.Kind == "transcript-host"))
+            throw new InvalidOperationException("The chat replay did not track a departed transcript host.");
+        released.AddRange(retired);
         var longChat = targets.MaxBy(chat => chat.MessageCount)!;
         await OpenCheckChatAsync(longChat);
         var scroll = await OnUiAsync(FindTranscriptScrollViewer)
@@ -241,19 +254,49 @@ internal sealed partial class MemoryStressHarness
         await OpenCheckChatAsync(targets[^1]);
     }
 
+    private async Task TraverseHistoryAsync(Chat chat, MemoryCheckReport report)
+    {
+        if (!OperatingSystem.IsWindows() || chat.MessageCount < 50_000)
+            throw new InvalidOperationException("The traversal needs a 50,000-message transcript on Windows.");
+        await OpenCheckChatAsync(chat);
+        var scroll = await OnUiAsync(FindTranscriptScrollViewer)
+            ?? throw new InvalidOperationException("The transcript scroll viewer was not realized.");
+        var viewport = await OnUiAsync(() => new TranscriptViewportProbe(scroll));
+        for (var step = 0; step <= 2 * MemoryTraversalStop.Intervals; step++)
+        {
+            var fraction = MemoryTraversalStop.Fraction(step);
+            await OnUiAsync(() => scroll.Offset = scroll.Offset.WithY(fraction * (scroll.Extent.Height - scroll.Viewport.Height)));
+            // A covered frame before neighboring reads settle can be a different band.
+            // Check the settled position, then verify coverage again at the RAM sample.
+            await WaitCheckViewportAsync();
+            await viewport.WaitForContentAsync(requireEnd: fraction == 1);
+            await WaitCheckRenderAsync();
+            var ram = MemoryProcessProbe.Capture(Environment.ProcessId).Sum(p => p.PrivateWorkingSetBytes);
+            var stop = await OnUiAsync(() =>
+            {
+                var blank = viewport.Measure(out var exchange);
+                if (blank > TranscriptViewportProbe.ShownBlankFraction || fraction < 1 && exchange is null)
+                    throw new InvalidOperationException($"Missing history at traversal stop {step} (blank {blank:P1}).");
+                return new MemoryTraversalStop(scroll.Offset.Y, scroll.Extent.Height - scroll.Viewport.Height, exchange, ram);
+            });
+            report.Traversal.Add(stop);
+        }
+    }
+
     private async Task OpenCheckChatAsync(Chat chat)
     {
         await OpenChatAsync(chat.Id);
         await UntilCheckAsync(() => _mainVm.ChatVM.CurrentChat?.Id == chat.Id
-            && !_mainVm.ChatVM.IsChatSurfaceLoading && !_mainVm.ChatVM.IsRefreshingGitStatus,
+            && TranscriptViewportProbe.IsLoaded(FindTranscriptScrollViewer(), _mainVm.ChatVM)
+            && !_mainVm.ChatVM.IsRefreshingGitStatus,
             "the requested chat and its queued reads");
         await WaitCheckViewportAsync();
         await OnUiAsync(() =>
         {
             var window = CheckWindow();
             if (_mainVm.ChatVM.IsSessionActive || _mainVm.ChatVM.Messages.Count == 0
-                || !_mainVm.ChatVM.MountedTranscriptTurns.Any(turn => turn.RealizedItemsHost is { } host
-                    && QaUiVisibility.IsVisibleWithin(host, window)))
+                || FindViewport(_mainVm.ChatVM)?.Realized.Any(control => control.ShowsContent && control.Children.Count > 0
+                    && QaUiVisibility.IsVisibleWithin(control, window)) != true)
                 throw new InvalidOperationException("The requested transcript did not render, or unexpected session work started.");
             _checkOpenedChats.Add(chat.Id);
         });
@@ -346,8 +389,8 @@ internal sealed partial class MemoryStressHarness
         var state = await OnUiAsync(() => new MemoryCheckState(_checkOpenedChats.Count,
             _dataStore.Data.Chats.Count(chat => _dataStore.GetTranscriptWindow(chat).IsLoaded),
             _dataStore.Data.Chats.Sum(chat => chat.Messages.Count), _sessionStore.SnapshotSurfaces().Count,
-            _mainVm.ChatVM.MountedTranscriptTurns.Count,
-            _mainVm.ChatVM.MountedTranscriptTurns.Count(turn => turn.RealizedItemsHost is not null),
+            FindViewport(_mainVm.ChatVM)?.Children.Count ?? 0,
+            FindViewport(_mainVm.ChatVM)?.Realized.Count(control => control.ShowsContent && control.Children.Count > 0) ?? 0,
             window.GetVisualDescendants().OfType<Control>().Count(control => QaUiVisibility.IsVisibleWithin(control, window))));
         var phase = new MemoryCheckPhase { Id = id, State = state, RenderedFrames = _checkRenderProbe?.Frames ?? 0 };
         var watch = Stopwatch.StartNew();
@@ -372,7 +415,7 @@ internal sealed partial class MemoryStressHarness
     private async Task WaitCheckViewportAsync()
     {
         await SettleStoppedTranscriptViewportAsync();
-        await UntilCheckAsync(() => !TranscriptRealizationScheduler.Instance.HasPendingWork
+        await UntilCheckAsync(() => FindViewport(_mainVm.ChatVM)?.HasPendingWork != true
             && !_mainVm.ChatVM.TranscriptHistory.HasPendingWork, "transcript realization and stored history");
         await DrainAsync(DispatcherPriority.Render);
         await DrainAsync(DispatcherPriority.Loaded);

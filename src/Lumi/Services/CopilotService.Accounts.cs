@@ -268,8 +268,7 @@ public partial class CopilotService
 
         var catalog = CachedModelCatalog;
         var target = ResolveTargetAccountId(session, model, catalog);
-        var current = _sessionAccounts.TryGetValue(session, out var active) ? active.Id : catalog?.DefaultAccountId;
-        return target is not null && target != current;
+        return target is not null && (!_sessionAccounts.TryGetValue(session, out var active) || active.Id != target);
     }
 
     internal async Task SelectGitHubAccountAsync(CopilotSession session, string? model, CancellationToken ct)
@@ -331,9 +330,9 @@ public partial class CopilotService
         }
     }
 
-    private string? AccountBoundSelection(SessionOptionsBase options, bool hasByok)
+    private string? AccountBoundSelection(SessionOptionsBase options, bool isByokModel)
     {
-        if (hasByok || string.IsNullOrWhiteSpace(options.Model))
+        if (isByokModel || string.IsNullOrWhiteSpace(options.Model))
             return null;
         if (CopilotAccountSelection.IsQualified(options.Model))
             return options.Model;
@@ -369,9 +368,12 @@ public partial class CopilotService
             var effort = options.Inference.ReasoningEffort;
             var tier = options.Inference.ContextTier;
             // The target model may not exist on the ambient account. Do not select it until
-            // the runtime has bound the session to the account that owns it.
+            // the runtime has bound the session to the account that owns it. Keep explicit
+            // Capi.Enabled=true on resume so a session created under BYOK-only re-enables CAPI.
             options.Model = null;
-            options.GitHub.Capi = null;
+            options.GitHub.Capi = isResume && capi?.Enabled == true
+                ? new Microsoft.Copilot.CapiSessionOptions { Enabled = true }
+                : null;
             options.Inference.ReasoningEffort = null;
             options.Inference.ContextTier = null;
             CopilotSession session;
