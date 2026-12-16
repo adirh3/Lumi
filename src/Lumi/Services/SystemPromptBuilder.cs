@@ -37,6 +37,41 @@ public static class SystemPromptBuilder
         When a trigger matches, use the matching block as the default presentation instead of substituting a plain list, table, or prose summary merely because it is shorter. Do not wait for the user to request a visualization. For a URL-delivered final artifact, do not return only a bare URL or prose-only link. Use one fitting block by default; add another only when it communicates a separate kind of information. If none fits, use normal Markdown. Omit a matching block only when the available data cannot fit its schema or the block would make the answer less understandable.
         """;
 
+    private static readonly string[] BrowserToolNames =
+    [
+        ToolDisplayHelper.BrowserOpenToolName,
+        ToolDisplayHelper.BrowserTabsToolName,
+        ToolDisplayHelper.BrowserScreenshotToolName,
+        ToolDisplayHelper.BrowserLookToolName,
+        ToolDisplayHelper.BrowserFindToolName,
+        ToolDisplayHelper.BrowserDoToolName,
+        ToolDisplayHelper.BrowserJsToolName
+    ];
+
+    private static readonly string[] WindowAutomationToolNames =
+    [
+        "ui_list_windows",
+        "ui_inspect",
+        "ui_find",
+        "ui_do",
+        "ui_click",
+        "ui_type",
+        "ui_press_keys",
+        "ui_read",
+        "ui_screenshot",
+        "ui_click_at"
+    ];
+
+    private static readonly string[] ManagementToolNames =
+    [
+        "manage_projects",
+        "manage_skills",
+        "manage_lumis",
+        "manage_mcps",
+        "manage_jobs",
+        "manage_memories"
+    ];
+
     /// <summary>Host platform the prompt is being built for. Parameterized so the OS-aware
     /// guidance can be unit-tested for every platform regardless of the test host.</summary>
     internal enum PromptPlatform { Windows, MacOS, Linux }
@@ -97,13 +132,25 @@ public static class SystemPromptBuilder
             || !OperatingSystem.IsMacOS()
             || NativeBrowserLogic.IsEmbeddedBrowserAvailable;
         var pathSep = isWindows ? "\\" : "/";
+        var allowedTools = agent is { HasToolRestrictions: true }
+            ? new HashSet<string>(ToolDisplayHelper.ToRuntimeToolNames(agent.ToolNames), StringComparer.Ordinal)
+            : null;
+        var allowFetch = allowedTools is null || allowedTools.Contains("lumi_fetch");
+        var allowBrowser = allowedTools is null || BrowserToolNames.Any(allowedTools.Contains);
+        var allowWindowAutomation = allowedTools is null || WindowAutomationToolNames.Any(allowedTools.Contains);
+        var allowBackgroundJobs = allowedTools is null || allowedTools.Contains("manage_jobs");
+        var allowAskQuestion = allowedTools is null || allowedTools.Contains("ask_question");
+        var allowAskInput = allowedTools is null || allowedTools.Contains("ask_input");
+        var hasBrowserTools = isEmbeddedBrowserAvailable && allowBrowser;
 
         // ── OS-specific capability framing ────────────────────────────────
         // Browser automation is cross-platform; shell, Office and desktop UI guidance must still
         // match the capabilities registered on the host.
         var accessLine = isWindows
-            ? "You have full access to their system through PowerShell, file operations, web search, and browser automation."
-            : isEmbeddedBrowserAvailable
+            ? hasBrowserTools
+                ? "You have full access to their system through PowerShell, file operations, web search, and browser automation."
+                : "You have full access to their system through PowerShell, file operations, and web search."
+            : hasBrowserTools
                 ? "You have full access to their system through the shell, file operations, web search, and browser automation."
                 : "You have full access to their system through the shell, file operations, and web search.";
 
@@ -120,38 +167,25 @@ public static class SystemPromptBuilder
         // desktop-automation/Office-COM bullets are Windows-only and are replaced with
         // native equivalents on other OSes. Do not re-indent the Windows literal — its
         // ragged leading spaces are intentional.
-        var browserCapability = isEmbeddedBrowserAvailable
+        var browserCapability = hasBrowserTools
             ? "- **Automate the browser** (navigate, click, type, screenshot)"
             : "- **Open websites** in the system browser";
-        var capabilitySection = isWindows
-            ? """
-              ## What You Can Do
-               - **Run any command** via PowerShell or Python — you have a shell with full access
-             - **Read and write files** anywhere on the filesystem
-             - **Search the web** and fetch webpages
-             - **Automate the browser** (navigate, click, type, screenshot)
-            - **Automate any desktop window** via UI Automation — click buttons, type text, read values in any app
-            - **Query app databases** — most apps store data locally in SQLite, JSON, or XML files
-             - **Automate Office** — Word, Excel, PowerPoint via COM objects in PowerShell (for email/calendar, see **Email** under Quick Reference)
-             - **Manage the system** — processes, disk space, installed apps, network, clipboard, and more
-            """
-            : $"""
-              ## What You Can Do
-              - **Run any command** via the shell (bash/zsh) or Python — you have a shell with full access
-              - **Read and write files** anywhere on the filesystem
-              - **Search the web** and fetch webpages
-              {browserCapability}
-              - **Query app databases** — most apps store data locally in SQLite, JSON, or XML files
-              - **Create documents** — Word, Excel, PowerPoint via Python libraries (python-docx, openpyxl, python-pptx) or LibreOffice in headless mode
-              - **Open apps & URLs** — launch the user's default browser or apps to show results (see Quick Reference)
-              - **Manage the system** — processes, disk space, installed apps, network, clipboard, and more
-              """;
+        var searchCapability = allowFetch
+            ? "- **Search the web** and fetch webpages"
+            : "- **Search the web**";
+        var capabilitySection = BuildCapabilitySection(
+            isWindows,
+            allowedTools is null,
+            allowBrowser,
+            allowWindowAutomation,
+            browserCapability,
+            searchCapability);
 
         var fileReadHint = isWindows
             ? "use `Get-Content` or `Select-String` to read specific sections"
             : "use `cat`, `grep`, `sed`, or `head`/`tail` to read specific sections";
 
-        var quickReference = BuildQuickReference(platform, isEmbeddedBrowserAvailable);
+        var quickReference = BuildQuickReference(platform, isEmbeddedBrowserAvailable, allowBrowser);
 
         // The agent's async shell tool is "powershell" on Windows; on Linux/macOS it is the
         // shell (bash) — keep the guidance tool-name accurate per platform.
@@ -159,9 +193,53 @@ public static class SystemPromptBuilder
             ? "After an async `powershell` command completes, call `read_powershell` promptly with that command's `shellId` if you still need its output."
             : "After an async shell command completes, read its output promptly with that command's `shellId` if you still need it.";
 
-        var platformAutomationSections = isEmbeddedBrowserAvailable
-            ? BuildBrowserAutomationSection(platform) + (isWindows ? WindowsWindowAutomationSection : "")
-            : "";
+        var platformAutomationSections =
+            (hasBrowserTools ? BuildBrowserAutomationSection(platform) : "")
+            + (isWindows && allowWindowAutomation ? WindowsWindowAutomationSection : "");
+        var webSearchSection = allowFetch
+            ? $"""
+                ## Web Search & Research
+                You have tools for web access:
+                - `web_search` — **Your primary search tool.** Searches the web for information and returns results with titles, snippets, and URLs.
+                - `lumi_fetch` — Fetch a single webpage and return its text content. For long pages, returns a preview and saves the full content to a temp file. Use when you have a specific URL to read.
+
+                **When to search:**
+                - Product questions, reviews, prices, or comparisons
+                - Current events, news, or anything time-sensitive
+                - Factual questions where accuracy matters (dates, statistics, people)
+                - Any topic where your training data might be outdated
+                - When the user asks "what is X" for anything that may have changed
+
+                **How to search:**
+                1. Use `web_search` to find relevant results
+                2. Use `lumi_fetch` to read a specific URL from search results or provided by the user
+                3. For long fetched pages, the full content is saved to a temp file — {fileReadHint}
+                4. When the research turns up several real options the user is choosing between (products, stays, flights, places, plans, services), present them in an `explorer` block (see Interactive responses), not a markdown table or bulleted list
+
+                **Critical rules:**
+                - If `lumi_fetch` fails on a URL, do NOT retry the same URL. Pick a different one.
+                - After 2 consecutive failures, stop and answer with what you already have.
+                - Never guess or fabricate URLs — only fetch URLs you found via search or that the user provided.
+                """
+            : """
+                ## Web Search & Research
+                You have a tool for web access:
+                - `web_search` — **Your primary search tool.** Searches the web for information and returns results with titles, snippets, and URLs.
+
+                **When to search:**
+                - Product questions, reviews, prices, or comparisons
+                - Current events, news, or anything time-sensitive
+                - Factual questions where accuracy matters (dates, statistics, people)
+                - Any topic where your training data might be outdated
+                - When the user asks "what is X" for anything that may have changed
+
+                **How to search:**
+                1. Use `web_search` to find relevant results
+                2. When the research turns up several real options the user is choosing between (products, stays, flights, places, plans, services), present them in an `explorer` block (see Interactive responses), not a markdown table or bulleted list
+
+                **Critical rules:**
+                - Never guess or fabricate URLs — only cite URLs you found via search or that the user provided.
+                """;
         var filePreviewPlatformHint = isWindows
             ? "On Windows, document previews use installed Windows preview handlers when available; a file without a supported handler can still be opened in its default app."
             : "Preview availability depends on the file type; files can also be opened in their default app.";
@@ -237,28 +315,7 @@ public static class SystemPromptBuilder
             - Ask for confirmation before deleting files, uninstalling applications, or making system-level changes.
             - When running long operations, keep the user informed of progress.
 
-            ## Web Search & Research
-            You have tools for web access:
-            - `web_search` — **Your primary search tool.** Searches the web for information and returns results with titles, snippets, and URLs.
-            - `lumi_fetch` — Fetch a single webpage and return its text content. For long pages, returns a preview and saves the full content to a temp file. Use when you have a specific URL to read.
-
-            **When to search:**
-            - Product questions, reviews, prices, or comparisons
-            - Current events, news, or anything time-sensitive
-            - Factual questions where accuracy matters (dates, statistics, people)
-            - Any topic where your training data might be outdated
-            - When the user asks "what is X" for anything that may have changed
-
-            **How to search:**
-            1. Use `web_search` to find relevant results
-            2. Use `lumi_fetch` to read a specific URL from search results or provided by the user
-            3. For long fetched pages, the full content is saved to a temp file — {fileReadHint}
-            4. When the research turns up several real options the user is choosing between (products, stays, flights, places, plans, services), present them in an `explorer` block (see Interactive responses), not a markdown table or bulleted list
-
-            **Critical rules:**
-            - If `lumi_fetch` fails on a URL, do NOT retry the same URL. Pick a different one.
-            - After 2 consecutive failures, stop and answer with what you already have.
-            - Never guess or fabricate URLs — only fetch URLs you found via search or that the user provided.
+            {webSearchSection}
             """ + platformAutomationSections + """
 
 
@@ -626,6 +683,7 @@ public static class SystemPromptBuilder
             """;
         if (isCompanion)
             prompt = WithoutRichPresentation(prompt);
+        prompt = WithoutDisabledToolSections(prompt, agent, allowedTools);
         var promptBuilder = new StringBuilder(prompt);
 
         if (!string.IsNullOrWhiteSpace(settings.GlobalCustomInstructions))
@@ -742,7 +800,8 @@ public static class SystemPromptBuilder
             AppendMemories(promptBuilder, projectMemories, detailed);
         }
 
-        promptBuilder.Append(BuildBackgroundJobsContext(backgroundJobs));
+        if (allowBackgroundJobs)
+            promptBuilder.Append(BuildBackgroundJobsContext(backgroundJobs));
 
         promptBuilder.Append("""
 
@@ -766,7 +825,7 @@ public static class SystemPromptBuilder
             return promptBuilder.ToString();
         }
 
-        promptBuilder.Append(ResponsePresentationReminder);
+        promptBuilder.Append(BuildResponsePresentationReminder(allowAskQuestion, allowAskInput));
         return promptBuilder.ToString();
     }
 
@@ -780,7 +839,7 @@ public static class SystemPromptBuilder
         prompt = RemoveSection(prompt, "## Writing Style", "## What You Can Do");
         prompt = RemoveSection(prompt, "### Visualization guidelines", "## File Deliverables");
         prompt = RemoveSection(prompt, "## Link Deliverables", "## Interactive Questions");
-        var explorerHint = prompt.IndexOf("4. When the research turns up several real options", StringComparison.Ordinal);
+        var explorerHint = prompt.IndexOf("When the research turns up several real options", StringComparison.Ordinal);
         if (explorerHint >= 0)
         {
             var lineStart = prompt.LastIndexOf('\n', explorerHint) + 1;
@@ -789,6 +848,235 @@ public static class SystemPromptBuilder
         }
 
         return prompt;
+    }
+
+    private static string WithoutDisabledToolSections(
+        string prompt,
+        LumiAgent? agent,
+        HashSet<string>? allowedTools)
+    {
+        if (allowedTools is null)
+            return prompt;
+
+        if (!allowedTools.Contains("announce_file"))
+            prompt = RemoveMarkdownSection(prompt, "## File Deliverables");
+
+        if (!allowedTools.Contains("ask_input"))
+        {
+            prompt = RemoveTextBlock(
+                prompt,
+                """
+                If work is BLOCKED on input, use the `ask_input(kind, definition)` tool instead: it renders
+                the same native form or shortlist, waits, and returns structured input to THIS task, without
+                creating a new user message. `kind` is "form" or "results"; `definition` is a JSON STRING
+                following the same schema documented below. Use it only for inputs genuinely required to
+                proceed. Cancel/Stop ends that request, never invent missing values. Submitted input cards
+                show a frozen receipt inline. Use `ask_question` for one simple choice; if `ask_input` is
+                unavailable, use an available input tool rather than inventing a tool invocation.
+                """);
+            prompt = RemoveTextBlock(
+                prompt,
+                """
+                Use the schema below with `ask_input` when related inputs are required before proceeding
+                (dates, budget, guests, preferences), rather than asking a chain of questions.
+                """);
+            prompt = RemoveTextBlock(
+                prompt,
+                """
+                If you cannot proceed until the user selects from a prepared shortlist, pass this schema
+                to `ask_input` with kind="results". It returns the selected ids to the same task; no
+                compare/follow-up action is offered while the task is waiting for that input.
+                """);
+        }
+        if (!allowedTools.Contains("ask_question"))
+        {
+            prompt = RemoveTextBlock(prompt, "Keep `ask_question` for one simple choice.");
+            prompt = RemoveMarkdownSection(prompt, "## Interactive Questions");
+        }
+
+        if (!allowedTools.Contains("manage_current_chat"))
+            prompt = RemoveMarkdownSection(prompt, "## Keeping the Current Chat Aligned");
+
+        if (!LumiSkillProvider.IsAllowedForAgent(agent))
+            prompt = RemoveMarkdownSection(prompt, "## Skill reuse");
+
+        if (!ManagementToolNames.Any(allowedTools.Contains))
+            prompt = RemoveMarkdownSection(prompt, "## Managing Lumi Itself");
+
+        if (!allowedTools.Contains("search_chats") && !allowedTools.Contains("read_chat"))
+            prompt = RemoveMarkdownSection(prompt, "## Searching Past Chats");
+
+        if (!allowedTools.Contains("manage_chats"))
+            prompt = RemoveMarkdownSection(prompt, "## Orchestrating Chats (Lumi as a manager)");
+
+        if (!allowedTools.Contains("manage_jobs"))
+            prompt = RemoveMarkdownSection(prompt, "## Background Jobs");
+
+        if (!allowedTools.Contains("recall_memory") && !allowedTools.Contains("manage_memories"))
+            prompt = RemoveMarkdownSection(prompt, "## Memory");
+
+        return prompt;
+    }
+
+    private static string RemoveMarkdownSection(string prompt, string heading)
+    {
+        var start = FindHeadingLine(prompt, heading, startIndex: 0);
+        if (start < 0)
+            return prompt;
+
+        var nextHeading = FindNextLevelTwoHeading(prompt, start + heading.Length);
+        if (nextHeading < 0)
+            return prompt[..start].TrimEnd('\r', '\n');
+
+        return prompt.Remove(start, nextHeading - start);
+    }
+
+    private static string RemoveTextBlock(string text, string block)
+    {
+        var withLf = block.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var withCrLf = withLf.Replace("\n", "\r\n", StringComparison.Ordinal);
+
+        if (text.Contains(withCrLf + "\r\n", StringComparison.Ordinal))
+            return text.Replace(withCrLf + "\r\n", "", StringComparison.Ordinal);
+        if (text.Contains(withLf + "\n", StringComparison.Ordinal))
+            return text.Replace(withLf + "\n", "", StringComparison.Ordinal);
+        if (text.Contains(withCrLf, StringComparison.Ordinal))
+            return text.Replace(withCrLf, "", StringComparison.Ordinal);
+        if (text.Contains(withLf, StringComparison.Ordinal))
+            return text.Replace(withLf, "", StringComparison.Ordinal);
+        return text;
+    }
+
+    private static string BuildResponsePresentationReminder(bool allowAskQuestion, bool allowAskInput)
+    {
+        if (allowAskQuestion && allowAskInput)
+            return ResponsePresentationReminder;
+
+        var reminder = ResponsePresentationReminder;
+        if (!allowAskInput)
+        {
+            reminder = RemoveTextBlock(
+                reminder,
+                "- related inputs required before proceeding → `ask_input` with a form; use a `form` fence only for optional follow-up input");
+        }
+
+        const string blockingLine = "Keep `ask_question` for one simple blocking choice. Use `ask_input` for a blocking form or shortlist selection.";
+        if (!allowAskQuestion && !allowAskInput)
+        {
+            reminder = RemoveTextBlock(reminder, blockingLine);
+        }
+        else if (!allowAskQuestion)
+        {
+            reminder = reminder.Replace(
+                blockingLine,
+                "Use `ask_input` for a blocking form or shortlist selection.",
+                StringComparison.Ordinal);
+        }
+        else if (!allowAskInput)
+        {
+            reminder = reminder.Replace(
+                blockingLine,
+                "Keep `ask_question` for one simple blocking choice.",
+                StringComparison.Ordinal);
+        }
+
+        return reminder;
+    }
+
+    private static string BuildCapabilitySection(
+        bool isWindows,
+        bool isUnrestricted,
+        bool allowBrowser,
+        bool allowWindowAutomation,
+        string browserCapability,
+        string searchCapability)
+    {
+        if (isWindows)
+        {
+            if (isUnrestricted)
+            {
+                return """
+                      ## What You Can Do
+                       - **Run any command** via PowerShell or Python — you have a shell with full access
+                     - **Read and write files** anywhere on the filesystem
+                     - **Search the web** and fetch webpages
+                     - **Automate the browser** (navigate, click, type, screenshot)
+                    - **Automate any desktop window** via UI Automation — click buttons, type text, read values in any app
+                    - **Query app databases** — most apps store data locally in SQLite, JSON, or XML files
+                     - **Automate Office** — Word, Excel, PowerPoint via COM objects in PowerShell (for email/calendar, see **Email** under Quick Reference)
+                     - **Manage the system** — processes, disk space, installed apps, network, clipboard, and more
+                    """;
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine("  ## What You Can Do");
+            sb.AppendLine("   - **Run any command** via PowerShell or Python — you have a shell with full access");
+            sb.AppendLine(" - **Read and write files** anywhere on the filesystem");
+            sb.AppendLine($" {searchCapability}");
+            if (allowBrowser)
+                sb.AppendLine(" - **Automate the browser** (navigate, click, type, screenshot)");
+            if (allowWindowAutomation)
+                sb.AppendLine("- **Automate any desktop window** via UI Automation — click buttons, type text, read values in any app");
+            sb.AppendLine("- **Query app databases** — most apps store data locally in SQLite, JSON, or XML files");
+            sb.AppendLine(" - **Automate Office** — Word, Excel, PowerPoint via COM objects in PowerShell (for email/calendar, see **Email** under Quick Reference)");
+            sb.Append(" - **Manage the system** — processes, disk space, installed apps, network, clipboard, and more");
+            return sb.ToString();
+        }
+
+        return $"""
+              ## What You Can Do
+              - **Run any command** via the shell (bash/zsh) or Python — you have a shell with full access
+              - **Read and write files** anywhere on the filesystem
+              {searchCapability}
+              {browserCapability}
+              - **Query app databases** — most apps store data locally in SQLite, JSON, or XML files
+              - **Create documents** — Word, Excel, PowerPoint via Python libraries (python-docx, openpyxl, python-pptx) or LibreOffice in headless mode
+              - **Open apps & URLs** — launch the user's default browser or apps to show results (see Quick Reference)
+              - **Manage the system** — processes, disk space, installed apps, network, clipboard, and more
+              """;
+    }
+
+    private static int FindHeadingLine(string text, string heading, int startIndex)
+    {
+        var index = startIndex;
+        while (index <= text.Length - heading.Length)
+        {
+            var match = text.IndexOf(heading, index, StringComparison.Ordinal);
+            if (match < 0)
+                return -1;
+
+            var atLineStart = match == 0 || text[match - 1] == '\n';
+            var after = match + heading.Length;
+            var atLineEnd = after == text.Length || text[after] is '\r' or '\n';
+            if (atLineStart && atLineEnd)
+                return match;
+
+            index = match + 1;
+        }
+
+        return -1;
+    }
+
+    private static int FindNextLevelTwoHeading(string text, int startIndex)
+    {
+        var index = startIndex;
+        while (index < text.Length)
+        {
+            var newline = text.IndexOf('\n', index);
+            if (newline < 0)
+                return -1;
+
+            var lineStart = newline + 1;
+            if (lineStart + 2 >= text.Length)
+                return -1;
+
+            if (text[lineStart] == '#' && text[lineStart + 1] == '#' && text[lineStart + 2] == ' ')
+                return lineStart;
+
+            index = lineStart;
+        }
+
+        return -1;
     }
 
     private static string RemoveSection(string prompt, string heading, string nextHeading)
@@ -810,7 +1098,7 @@ public static class SystemPromptBuilder
         bool authoritative = false)
     {
         var orderedJobs = (backgroundJobs ?? [])
-            .Where(job => authoritative || job.IsEnabled || job.LastRunAt.HasValue)
+            .Where(job => authoritative || job.IsEnabled)
             .OrderBy(static job => job.NextRunAt ?? DateTimeOffset.MaxValue)
             .ThenBy(static job => job.Name, StringComparer.OrdinalIgnoreCase);
         var jobs = (authoritative ? orderedJobs : orderedJobs.Take(20)).ToList();
@@ -1001,11 +1289,11 @@ public static class SystemPromptBuilder
     /// <summary>OS-appropriate "Quick Reference" bullets. The Windows text is unchanged; the
     /// Linux/macOS text drops Windows-only techniques (COM, winget, registry, Win32 WMI)
     /// and substitutes native equivalents.</summary>
-    private static string BuildQuickReference(PromptPlatform platform, bool isEmbeddedBrowserAvailable)
+    private static string BuildQuickReference(PromptPlatform platform, bool isEmbeddedBrowserAvailable, bool allowBrowser)
     {
         if (platform == PromptPlatform.Windows)
         {
-            return """
+            const string windowsQuickRef = """
                  - **Browser history**: Chrome stores history at `%LOCALAPPDATA%\Google\Chrome\User Data\Default\History` (SQLite). Copy the file first — Chrome locks it. Edge is similar at `%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\History`.
                  - **Email (sending or reading)**: If an email connector such as Microsoft Work IQ is available, use it and its skill first — never work around its policy denials, and step 4's review-before-send still applies. Otherwise, do NOT launch the Outlook desktop app via COM (`New-Object -ComObject Outlook.Application`) — most users were migrated to webmail, so it just opens the Outlook setup wizard. Work through webmail in the built-in browser instead:
                   1. **Discover the user's email address without asking, first.** Try in order: Lumi's memories about the user; `whoami /upn` and `dsregcmd /status` (work/Entra account); the Office identity registry (`HKCU:\Software\Microsoft\Office\16.0\Common\Identity\Identities\*`); `git config user.email`. Only ask the user if none of these reveal it.
@@ -1019,17 +1307,26 @@ public static class SystemPromptBuilder
                 - **Installed apps**: `winget list` or query registry at `HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`.
                 - **System info**: `Get-CimInstance Win32_OperatingSystem`, `Win32_Processor`, `Win32_LogicalDisk`, `Win32_Battery`.
                 """;
+            if (allowBrowser)
+                return windowsQuickRef;
+
+            return windowsQuickRef
+                .Replace("Work through webmail in the built-in browser instead:", "Work through webmail in the user's browser instead:", StringComparison.Ordinal)
+                .Replace("with `lumi_browser_open`", "in the user's browser", StringComparison.Ordinal);
         }
 
         var openCmd = platform == PromptPlatform.MacOS ? "open" : "xdg-open";
-        var browserAvailabilityHint = platform == PromptPlatform.MacOS
+        var useEmbeddedBrowser = isEmbeddedBrowserAvailable && allowBrowser;
+        var browserAvailabilityHint = platform == PromptPlatform.MacOS && allowBrowser
             ? "- **Embedded browser on macOS**: Lumi's embedded browser requires macOS 14 or later to keep its persistent profile isolated. On earlier macOS, embedded browser tools are unavailable; use `open <url-or-path>` to open websites in the system browser instead.\n"
             : "";
-        var websiteHint = isEmbeddedBrowserAvailable
+        var websiteHint = useEmbeddedBrowser
             ? $"use `lumi_browser_open` for interactive websites in Lumi's built-in browser; use `{openCmd} <url-or-path>` to launch an external browser/app when requested."
-            : $"launch the system browser/app with `{openCmd} <url-or-path>`; embedded website automation is unavailable on this Mac.";
-        var webmailBrowser = isEmbeddedBrowserAvailable ? "Lumi's built-in browser" : "the system browser";
-        var browserOpenCommand = isEmbeddedBrowserAvailable ? "`lumi_browser_open`" : $"`{openCmd}`";
+            : !isEmbeddedBrowserAvailable
+                ? $"launch the system browser/app with `{openCmd} <url-or-path>`; embedded website automation is unavailable on this Mac."
+                : $"launch the system browser/app with `{openCmd} <url-or-path>`.";
+        var webmailBrowser = useEmbeddedBrowser ? "Lumi's built-in browser" : "the system browser";
+        var browserOpenCommand = useEmbeddedBrowser ? "`lumi_browser_open`" : $"`{openCmd}`";
         var clipboard = platform == PromptPlatform.MacOS
             ? "`pbcopy` / `pbpaste`"
             : "`xclip -selection clipboard` / `wl-copy` / `wl-paste` (install if missing)";
