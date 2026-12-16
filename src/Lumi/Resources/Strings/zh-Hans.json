@@ -2130,6 +2130,8 @@
   "Byok_Status_RateLimited": "已达到速率限制 — 正在等待…",
   "Settings_Byok_Advanced": "高级",
   "Settings_Byok_ReasoningSection": "推理",
+  "Settings_Byok_SupportsVision": "支持视觉（图像）",
+  "Settings_Byok_SupportsVisionHint": "允许将图像附件和视觉检查工具的图片发送给此模型。",
   "Settings_Byok_SupportsReasoningEffort": "支持推理强度",
   "Settings_Byok_SupportedReasoningEfforts": "支持的强度 ID",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",

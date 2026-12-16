@@ -2130,6 +2130,8 @@
   "Byok_Status_RateLimited": "요청 한도 도달 — 대기 중…",
   "Settings_Byok_Advanced": "고급",
   "Settings_Byok_ReasoningSection": "추론",
+  "Settings_Byok_SupportsVision": "비전(이미지) 지원",
+  "Settings_Byok_SupportsVisionHint": "이미지 첨부와 시각적 검사 도구가 이 모델로 이미지를 보낼 수 있도록 허용합니다.",
   "Settings_Byok_SupportsReasoningEffort": "추론 수준 지원",
   "Settings_Byok_SupportedReasoningEfforts": "지원하는 추론 수준 ID",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",

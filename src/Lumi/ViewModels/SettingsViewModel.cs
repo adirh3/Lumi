@@ -277,9 +277,11 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private ByokModel? _editingByokModel = new();
     [ObservableProperty] private bool _isByokModelEditorOpen;
     [ObservableProperty] private bool _isEditingExistingByokModel;
+    [ObservableProperty] private bool _editingByokSupportsVision;
     [ObservableProperty] private string _editingByokSupportedReasoningEffortsText = "";
     [ObservableProperty] private string[] _editingByokReasoningEffortOptions = [];
     private bool _suppressByokModelEditorOpen;
+    private bool _suppressByokVisionSync;
 
     public string ByokModelTokenLimitWarning => string.Join(
         Environment.NewLine,
@@ -1772,6 +1774,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         IsByokModelEditorOpen = false;
         EditingByokModel = new ByokModel();
+        SetEditingByokSupportsVision(false);
         EditingByokSupportedReasoningEffortsText = "";
         EditingByokReasoningEffortOptions = [];
         IsEditingExistingByokModel = false;
@@ -1878,6 +1881,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         NotifyModified();
         IsByokModelEditorOpen = false;
         EditingByokModel = new ByokModel();
+        SetEditingByokSupportsVision(false);
         EditingByokSupportedReasoningEffortsText = "";
         EditingByokReasoningEffortOptions = [];
         IsEditingExistingByokModel = false;
@@ -1885,17 +1889,37 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         ByokConfigurationChanged?.Invoke();
     }
 
+    partial void OnEditingByokSupportsVisionChanged(bool value)
+    {
+        if (!_suppressByokVisionSync && EditingByokModel is not null)
+            EditingByokModel.SupportsVision = value;
+    }
+
     partial void OnEditingByokSupportedReasoningEffortsTextChanged(string value)
         => EditingByokReasoningEffortOptions = ParseReasoningEfforts(value).ToArray();
 
     private void BeginByokModelEdit(ByokModel model, bool isNew)
     {
-        EditingByokModel = CloneByokModel(ByokConfigHelper.WithFoundryModelDefaults(
-            model, ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, model.EndpointId)));
+        var endpoint = ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, model.EndpointId);
+        EditingByokModel = CloneByokModel(ByokConfigHelper.WithFoundryModelDefaults(model, endpoint));
         IsEditingExistingByokModel = !isNew;
+        SetEditingByokSupportsVision(ByokConfigHelper.WithProviderModelDefaults(EditingByokModel, endpoint).SupportsVision == true);
         EditingByokSupportedReasoningEffortsText = string.Join(", ", EditingByokModel.SupportedReasoningEfforts);
         SelectedByokEndpoint = null;
         IsByokModelEditorOpen = true;
+    }
+
+    private void SetEditingByokSupportsVision(bool value)
+    {
+        _suppressByokVisionSync = true;
+        try
+        {
+            EditingByokSupportsVision = value;
+        }
+        finally
+        {
+            _suppressByokVisionSync = false;
+        }
     }
 
     partial void OnEditingByokModelChanging(ByokModel? oldValue, ByokModel? newValue)
@@ -1917,6 +1941,16 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             or nameof(ByokModel.MaxOutputTokens))
         {
             OnPropertyChanged(nameof(ByokModelTokenLimitWarning));
+        }
+        else if (e.PropertyName == nameof(ByokModel.SupportsVision) && EditingByokModel is { } visionModel)
+        {
+            var endpoint = ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, visionModel.EndpointId);
+            SetEditingByokSupportsVision(ByokConfigHelper.WithProviderModelDefaults(visionModel, endpoint).SupportsVision == true);
+        }
+        else if (e.PropertyName == nameof(ByokModel.EndpointId) && EditingByokModel is { SupportsVision: null } endpointModel)
+        {
+            var endpoint = ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, endpointModel.EndpointId);
+            SetEditingByokSupportsVision(ByokConfigHelper.WithProviderModelDefaults(endpointModel, endpoint).SupportsVision == true);
         }
     }
 

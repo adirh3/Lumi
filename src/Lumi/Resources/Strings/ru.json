@@ -2130,6 +2130,8 @@
   "Byok_Status_RateLimited": "Достигнут предел скорости — ожидание…",
   "Settings_Byok_Advanced": "Расширенный",
   "Settings_Byok_ReasoningSection": "Разум",
+  "Settings_Byok_SupportsVision": "Поддерживает зрение (изображения)",
+  "Settings_Byok_SupportsVisionHint": "Разрешает отправку изображений этой модели через вложения и инструменты визуальной проверки.",
   "Settings_Byok_SupportsReasoningEffort": "Поддерживает усилия по выводу",
   "Settings_Byok_SupportedReasoningEfforts": "Поддерживаемые идентификаторы усилий",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "Поддерживаемые идентификаторы усилий (низкий, средний, высокий)",

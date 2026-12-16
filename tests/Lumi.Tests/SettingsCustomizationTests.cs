@@ -579,4 +579,52 @@ public sealed class SettingsCustomizationTests
         Assert.Equal(AccentPalettes.DefaultId, firstAccentAfterReset);
         Assert.Equal(AccentPalettes.DefaultId, savedAfterReset);
     }
+
+    [Theory]
+    [InlineData("en", "Supports vision (images)")]
+    [InlineData("he", "תומך בראייה (תמונות)")]
+    public async Task ByokModelEditorDialog_RendersAndBindsSupportsVisionToggle(string language, string expectedLabel)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            Loc.Load(language);
+            var endpoint = new ByokEndpoint { Id = "ep-1", Name = "Local", BaseUrl = "http://localhost:1234/v1" };
+            var model = new ByokModel { Id = "m-1", EndpointId = endpoint.Id, ModelId = "qwen-vl", DisplayName = "Qwen VL" };
+            var data = new AppData();
+            data.Settings.ByokEndpoints.Add(endpoint);
+            data.Settings.ByokModels.Add(model);
+            using var viewModel = CreateViewModel(new DataStore(data));
+            viewModel.LoginVM = new GitHubLoginViewModel(TestCopilot.Shared);
+            viewModel.SelectedPageIndex = SettingsViewModel.AiModelsPageIndex;
+            var view = new SettingsView { DataContext = viewModel };
+            var window = new Window { Width = 1000, Height = 800, Content = view };
+            window.Show();
+            try
+            {
+                viewModel.SelectedByokModel = model;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+
+                var toggle = view.FindControl<ToggleSwitch>("ByokSupportsVisionToggle");
+                Assert.NotNull(toggle);
+                Assert.True(toggle!.IsEffectivelyVisible);
+                Assert.Equal(false, toggle.IsChecked);
+                Assert.Equal(expectedLabel, Avalonia.Automation.AutomationProperties.GetName(toggle));
+
+                toggle.IsChecked = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(viewModel.EditingByokSupportsVision);
+                Assert.True(viewModel.EditingByokModel!.SupportsVision);
+
+                viewModel.SaveByokModelCommand.Execute(null);
+                Assert.True(model.SupportsVision);
+            }
+            finally
+            {
+                window.Close();
+                Loc.Load("en");
+            }
+        }, CancellationToken.None);
+    }
 }

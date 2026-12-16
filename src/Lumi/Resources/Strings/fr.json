@@ -2130,6 +2130,8 @@
   "Byok_Status_RateLimited": "Limite de débit atteinte — attente…",
   "Settings_Byok_Advanced": "Avancé",
   "Settings_Byok_ReasoningSection": "Raisonnement",
+  "Settings_Byok_SupportsVision": "Prend en charge la vision (images)",
+  "Settings_Byok_SupportsVisionHint": "Autorise les pièces jointes d’image et les outils d’inspection visuelle à envoyer des images à ce modèle.",
   "Settings_Byok_SupportsReasoningEffort": "Prend en charge l’effort de raisonnement",
   "Settings_Byok_SupportedReasoningEfforts": "Identifiants d’effort pris en charge",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",
