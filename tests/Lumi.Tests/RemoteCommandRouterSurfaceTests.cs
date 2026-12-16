@@ -1321,6 +1321,13 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.True((await Execute(Acknowledge(firstMark))).HasUnreadMessages == true);
         Assert.False((await Execute(Acknowledge(secondMark))).HasUnreadMessages);
         Assert.False(chat.HasUnreadMessages);
+
+        // A phone already showing this chat can still have a read in flight when the PC marks it unread.
+        var delayedRead = Acknowledge();
+        main.MarkChatUnreadCommand.Execute(chat);
+        Assert.True((await Execute(delayedRead)).HasUnreadMessages);
+        var desktopMark = Assert.IsType<Guid>(chat.MobileUnreadMark);
+        Assert.False((await Execute(Acknowledge(desktopMark))).HasUnreadMessages);
     });
 
     [Fact]

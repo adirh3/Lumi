@@ -168,7 +168,7 @@ public sealed class RemoteChatStatus
     public List<RemoteQueuedMessage>? QueuedMessages { get; set; }
     /// <summary>Desktop-owned read state. Null when connected to a host predating read-state status.</summary>
     public bool? HasUnreadMessages { get; set; }
-    /// <summary>An explicit mobile mark that a background transcript refresh must not acknowledge.</summary>
+    /// <summary>A manual mark from either device that a background transcript refresh must not acknowledge.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? MobileUnreadMark { get; set; }
     public string? StatusText { get; set; }
