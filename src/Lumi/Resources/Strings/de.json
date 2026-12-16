@@ -4435,5 +4435,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "Dadurch werden \"{0}\" und seine {1} Unter-Chats dauerhaft gelöscht.",
   "Dialog_DeleteAll": "Alle löschen",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "Dieser Chat und sein Unter-Chat werden gelöscht. Möchtest du auch das Git-Worktree und seinen Branch entfernen?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "Dieser Chat und seine {0} Unter-Chats werden gelöscht. Möchtest du auch das Git-Worktree und seinen Branch entfernen?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "Dieser Chat und seine {0} Unter-Chats werden gelöscht. Möchtest du auch das Git-Worktree und seinen Branch entfernen?",
+  "Setting_PromptDetail": "Prompt- & Werkzeugdetails",
+  "SettingDesc_PromptDetail": "Steuert, wie ausführlich Lumis Systemanweisungen und Werkzeugbeschreibungen sind. Minimal reduziert Prompt- und Werkzeug-Overhead für kleinere oder lokale Modelle, ohne ausgewählte Werkzeuge zu deaktivieren.",
+  "Settings_PromptDetail_Full": "Vollständig",
+  "Settings_PromptDetail_Minimal": "Minimal",
+  "Settings_PromptDetail_Inherit": "Standard (übernehmen)",
+  "Settings_PromptDetail_Search": "Prompt Werkzeug Details minimal kompakt leicht kleines lokales Modell Kontext",
+  "Settings_Byok_PromptDetailHint": "Überschreibt die globale Einstellung für Prompt- & Werkzeugdetails für dieses Modell. Wählen Sie Minimal für kleinere oder lokale Modelle.",
+  "Lumis_PromptDetailCaption": "Wie ausführlich Lumis System-Prompt und Werkzeugbeschreibungen für diesen Agenten sind. Überschreibt die Modell- und globale Einstellung."
 }

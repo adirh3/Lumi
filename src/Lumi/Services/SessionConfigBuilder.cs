@@ -98,8 +98,10 @@ public sealed class LightweightSessionOptions
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
         ByokSessionCatalog? byokCatalog = null,
-        bool disableGitHubCapi = false)
+        bool disableGitHubCapi = false,
+        bool compactSession = false)
     {
+        var enableExtras = enableCapabilityDiscovery && !compactSession;
         var config = new CreateSessionOptions
         {
             ClientName = ClientName,
@@ -113,7 +115,7 @@ public sealed class LightweightSessionOptions
             Filesystem = new CreateSessionFilesystemOptions { TrackFileChanges = true },
             State = new SessionStateOptions
             {
-                EnableCrossSessionStore = true,
+                EnableCrossSessionStore = !compactSession,
                 InfiniteSessions = new InfiniteSessionConfig { Enabled = true }
             },
             Permissions = new SessionPermissionOptions { OnRequest = onPermission ?? PermissionHandler.ApproveAll },
@@ -123,13 +125,13 @@ public sealed class LightweightSessionOptions
             Mcp = new SessionMcpOptions
             {
                 OauthTokenStorage = McpOAuthTokenStorage,
-                EnableApps = enableCapabilityDiscovery && NativeBrowserLogic.IsEmbeddedBrowserAvailable
+                EnableApps = enableExtras && NativeBrowserLogic.IsEmbeddedBrowserAvailable
             },
             Canvases = new SessionCanvasOptions
             {
-                RequestRenderer = enableCapabilityDiscovery && NativeBrowserLogic.IsEmbeddedBrowserAvailable
+                RequestRenderer = enableExtras && NativeBrowserLogic.IsEmbeddedBrowserAvailable
             },
-            Extensions = BuildExtensionOptions(enableCapabilityDiscovery),
+            Extensions = BuildExtensionOptions(enableExtras),
             Agents = new SessionAgentOptions(),
             Interaction = new SessionInteractionOptions(),
             Hooks = new SessionHookOptions(),
@@ -139,7 +141,7 @@ public sealed class LightweightSessionOptions
 
         Populate(config, systemPrompt, mcpPlan, skillDirectories,
             customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery);
-        ApplySessionPluginDirectories(config, enableCapabilityDiscovery, pluginDirectories);
+        ApplySessionPluginDirectories(config, enableExtras, pluginDirectories);
 
         return config;
     }
@@ -173,8 +175,10 @@ public sealed class LightweightSessionOptions
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
         ByokSessionCatalog? byokCatalog = null,
-        bool disableGitHubCapi = false)
+        bool disableGitHubCapi = false,
+        bool compactSession = false)
     {
+        var enableExtras = enableCapabilityDiscovery && !compactSession;
         var config = new ResumeSessionOptions
         {
             ContinuePendingWork = false,
@@ -189,7 +193,7 @@ public sealed class LightweightSessionOptions
             Filesystem = new ResumeSessionFilesystemOptions { TrackFileChanges = true },
             State = new SessionStateOptions
             {
-                EnableCrossSessionStore = true,
+                EnableCrossSessionStore = !compactSession,
                 InfiniteSessions = new InfiniteSessionConfig { Enabled = true }
             },
             Permissions = new SessionPermissionOptions { OnRequest = onPermission ?? PermissionHandler.ApproveAll },
@@ -199,13 +203,13 @@ public sealed class LightweightSessionOptions
             Mcp = new SessionMcpOptions
             {
                 OauthTokenStorage = McpOAuthTokenStorage,
-                EnableApps = enableCapabilityDiscovery && NativeBrowserLogic.IsEmbeddedBrowserAvailable
+                EnableApps = enableExtras && NativeBrowserLogic.IsEmbeddedBrowserAvailable
             },
             Canvases = new ResumeSessionCanvasOptions
             {
-                RequestRenderer = enableCapabilityDiscovery && NativeBrowserLogic.IsEmbeddedBrowserAvailable
+                RequestRenderer = enableExtras && NativeBrowserLogic.IsEmbeddedBrowserAvailable
             },
-            Extensions = BuildExtensionOptions(enableCapabilityDiscovery),
+            Extensions = BuildExtensionOptions(enableExtras),
             Agents = new SessionAgentOptions(),
             Interaction = new SessionInteractionOptions(),
             Hooks = new SessionHookOptions(),
@@ -215,7 +219,7 @@ public sealed class LightweightSessionOptions
 
         Populate(config, systemPrompt, mcpPlan, skillDirectories,
             customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery);
-        ApplySessionPluginDirectories(config, enableCapabilityDiscovery, pluginDirectories);
+        ApplySessionPluginDirectories(config, enableExtras, pluginDirectories);
 
         return config;
     }

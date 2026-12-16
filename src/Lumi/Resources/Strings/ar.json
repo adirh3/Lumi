@@ -4435,5 +4435,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "سيؤدي هذا إلى حذف \"{0}\" و{1} من محادثاتها الفرعية نهائيًا.",
   "Dialog_DeleteAll": "حذف الكل",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "سيتم حذف هذه المحادثة ومحادثتها الفرعية. هل تريد أيضًا إزالة git worktree وفرعه؟",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "سيتم حذف هذه المحادثة و{0} من محادثاتها الفرعية. هل تريد أيضًا إزالة git worktree وفرعه؟"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "سيتم حذف هذه المحادثة و{0} من محادثاتها الفرعية. هل تريد أيضًا إزالة git worktree وفرعه؟",
+  "Setting_PromptDetail": "تفاصيل الموجه والأدوات",
+  "SettingDesc_PromptDetail": "يتحكم في مدى تفصيل تعليمات النظام وأوصاف الأدوات في Lumi. يقلل الوضع المصغر من حجم الموجه والأدوات للنماذج الصغيرة أو المحلية دون تعطيل الأدوات التي اخترتها.",
+  "Settings_PromptDetail_Full": "كامل",
+  "Settings_PromptDetail_Minimal": "مصغر",
+  "Settings_PromptDetail_Inherit": "افتراضي (موروث)",
+  "Settings_PromptDetail_Search": "موجه أدوات تفاصيل مصغر مختصر نموذج صغير محلي prompt tool detail minimal",
+  "Settings_Byok_PromptDetailHint": "يتجاوز الإعداد العام لتفاصيل الموجه والأدوات لهذا النموذج. اختر مصغر للنماذج الصغيرة أو المحلية.",
+  "Lumis_PromptDetailCaption": "مدى تفصيل موجه النظام وأوصاف الأدوات في Lumi لهذا الوكيل. يتجاوز إعداد النموذج والإعداد العام."
 }

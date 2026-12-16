@@ -4435,5 +4435,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "Чат «{0}» и его подчаты ({1}) будут безвозвратно удалены.",
   "Dialog_DeleteAll": "Удалить все",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "Этот чат и его подчат будут удалены. Удалить также рабочий каталог Git (worktree) и его ветку?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "Этот чат и его подчаты ({0}) будут удалены. Удалить также рабочий каталог Git (worktree) и его ветку?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "Этот чат и его подчаты ({0}) будут удалены. Удалить также рабочий каталог Git (worktree) и его ветку?",
+  "Setting_PromptDetail": "Детализация промпта и инструментов",
+  "SettingDesc_PromptDetail": "Управляет подробностью системных инструкций и описаний инструментов Lumi. Минимальный режим сокращает объём промпта и инструментов для небольших или локальных моделей, не отключая выбранные инструменты.",
+  "Settings_PromptDetail_Full": "Полная",
+  "Settings_PromptDetail_Minimal": "Минимальная",
+  "Settings_PromptDetail_Inherit": "По умолчанию (наследовать)",
+  "Settings_PromptDetail_Search": "Промпт инструменты детализация минимальная компактный лёгкий локальная модель prompt tool detail minimal",
+  "Settings_Byok_PromptDetailHint": "Переопределяет глобальную настройку детализации промпта и инструментов для этой модели. Выберите «Минимальная» для небольших или локальных моделей.",
+  "Lumis_PromptDetailCaption": "Подробность системного промпта и описаний инструментов Lumi для этого агента. Переопределяет настройку модели и глобальную настройку."
 }

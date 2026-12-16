@@ -20,6 +20,10 @@ public sealed record ByokApiKeyModeOption(ByokApiKeyMode Value, string DisplayNa
 
 public sealed record ResponseDetailOption(ResponseDetailLevel Value, string DisplayName);
 
+public sealed record PromptDetailOption(PromptDetailLevel Value, string DisplayName);
+
+public sealed record PromptDetailOverrideOption(PromptDetailLevel? Value, string DisplayName);
+
 public partial class SettingsViewModel : ObservableObject, IDisposable
 {
     public const int MobilePageIndex = 2;
@@ -210,6 +214,29 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         {
             if (value is not null)
                 ResponseDetail = value.Value;
+        }
+    }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedPromptDetailOption))]
+    private PromptDetailLevel _promptDetail;
+    public IReadOnlyList<PromptDetailOption> PromptDetailOptions { get; }
+    public IReadOnlyList<PromptDetailOverrideOption> PromptDetailOverrideOptions { get; }
+    public PromptDetailOption? SelectedPromptDetailOption
+    {
+        get => PromptDetailOptions.FirstOrDefault(option => option.Value == PromptDetail);
+        set
+        {
+            if (value is not null)
+                PromptDetail = value.Value;
+        }
+    }
+    public PromptDetailOverrideOption? SelectedEditingByokPromptDetailOption
+    {
+        get => PromptDetailOverrideOptions.FirstOrDefault(option => option.Value == EditingByokModel?.PromptDetail);
+        set
+        {
+            if (value is not null && EditingByokModel is not null && EditingByokModel.PromptDetail != value.Value)
+                EditingByokModel.PromptDetail = value.Value;
         }
     }
     private bool _suppressSelectedQualitySync;
@@ -788,6 +815,18 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             new(ResponseDetailLevel.Balanced, Loc.Get("Settings_ResponseDetail_Balanced")),
             new(ResponseDetailLevel.Detailed, Loc.Get("Settings_ResponseDetail_Detailed"))
         ];
+        _promptDetail = s.PromptDetail;
+        PromptDetailOptions =
+        [
+            new(PromptDetailLevel.Full, Loc.Get("Settings_PromptDetail_Full")),
+            new(PromptDetailLevel.Minimal, Loc.Get("Settings_PromptDetail_Minimal"))
+        ];
+        PromptDetailOverrideOptions =
+        [
+            new(null, Loc.Get("Settings_PromptDetail_Inherit")),
+            new(PromptDetailLevel.Full, Loc.Get("Settings_PromptDetail_Full")),
+            new(PromptDetailLevel.Minimal, Loc.Get("Settings_PromptDetail_Minimal"))
+        ];
         _contextWindowTier = string.IsNullOrWhiteSpace(s.ContextWindowTier)
             ? ModelContextWindowTiers.Default
             : s.ContextWindowTier;
@@ -1254,6 +1293,20 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnResponseDetailChanged(ResponseDetailLevel value)
     {
         _dataStore.Data.Settings.ResponseDetail = value;
+        Save();
+        SettingsChanged?.Invoke();
+        NotifyModified();
+    }
+
+    partial void OnPromptDetailChanging(PromptDetailLevel value)
+    {
+        if (!Enum.IsDefined(value))
+            throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown prompt detail.");
+    }
+
+    partial void OnPromptDetailChanged(PromptDetailLevel value)
+    {
+        _dataStore.Data.Settings.PromptDetail = value;
         Save();
         SettingsChanged?.Invoke();
         NotifyModified();
@@ -1910,7 +1963,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     partial void OnEditingByokModelChanged(ByokModel? value)
-        => OnPropertyChanged(nameof(ByokModelTokenLimitWarning));
+    {
+        OnPropertyChanged(nameof(ByokModelTokenLimitWarning));
+        OnPropertyChanged(nameof(SelectedEditingByokPromptDetailOption));
+    }
 
     private void OnEditingByokModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -1920,6 +1976,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             or nameof(ByokModel.MaxOutputTokens))
         {
             OnPropertyChanged(nameof(ByokModelTokenLimitWarning));
+        }
+        else if (e.PropertyName == nameof(ByokModel.PromptDetail))
+        {
+            OnPropertyChanged(nameof(SelectedEditingByokPromptDetailOption));
         }
     }
 
@@ -1963,6 +2023,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             MaxOutputTokens = model.MaxOutputTokens,
             MaxPromptTokens = model.MaxPromptTokens,
             MaxRequestsPerMinute = model.MaxRequestsPerMinute,
+            PromptDetail = model.PromptDetail,
         };
 
     private static void CopyByokModel(ByokModel target, ByokModel source)
@@ -1981,6 +2042,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         target.MaxOutputTokens = source.MaxOutputTokens;
         target.MaxPromptTokens = source.MaxPromptTokens;
         target.MaxRequestsPerMinute = source.MaxRequestsPerMinute;
+        target.PromptDetail = source.PromptDetail;
     }
 
     /// <summary>
@@ -2359,6 +2421,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public bool IsBackgroundModelModified => BackgroundModel != _defaults.BackgroundModel;
     public bool IsReasoningEffortModified => ReasoningEffort != _defaults.ReasoningEffort;
     public bool IsResponseDetailModified => ResponseDetail != _defaults.ResponseDetail;
+    public bool IsPromptDetailModified => PromptDetail != _defaults.PromptDetail;
     public bool IsGlobalCustomInstructionsModified => GlobalCustomInstructions != _defaults.GlobalCustomInstructions;
     public bool IsUseMcpProxyModified => UseMcpProxy != _defaults.UseMcpProxy;
     public bool IsUseLazyMcpInitializationModified => UseLazyMcpInitialization != _defaults.UseLazyMcpInitialization;
@@ -2400,6 +2463,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsBackgroundModelModified));
         OnPropertyChanged(nameof(IsReasoningEffortModified));
         OnPropertyChanged(nameof(IsResponseDetailModified));
+        OnPropertyChanged(nameof(IsPromptDetailModified));
         OnPropertyChanged(nameof(IsGlobalCustomInstructionsModified));
         OnPropertyChanged(nameof(IsUseMcpProxyModified));
         OnPropertyChanged(nameof(IsUseLazyMcpInitializationModified));
@@ -2461,6 +2525,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     }
     [RelayCommand] private void RevertBackgroundModel() => BackgroundModel = _defaults.BackgroundModel;
     [RelayCommand] private void RevertResponseDetail() => ResponseDetail = _defaults.ResponseDetail;
+    [RelayCommand] private void RevertPromptDetail() => PromptDetail = _defaults.PromptDetail;
     [RelayCommand] private void RevertGlobalCustomInstructions() => GlobalCustomInstructions = _defaults.GlobalCustomInstructions;
     [RelayCommand] private void RevertUseMcpProxy() => UseMcpProxy = _defaults.UseMcpProxy;
     [RelayCommand] private void RevertUseLazyMcpInitialization() => UseLazyMcpInitialization = _defaults.UseLazyMcpInitialization;
@@ -2657,6 +2722,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         ResetAiFeatureModels();
         ReasoningEffort = defaults.ReasoningEffort;
         ResponseDetail = defaults.ResponseDetail;
+        PromptDetail = defaults.PromptDetail;
         UseMcpProxy = defaults.UseMcpProxy;
         UseLazyMcpInitialization = defaults.UseLazyMcpInitialization;
         McpToolTimeoutSeconds = defaults.McpToolTimeoutSeconds;

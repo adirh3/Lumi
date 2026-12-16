@@ -4435,5 +4435,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "\"{0}\" 및 하위 채팅 {1}개를 영구적으로 삭제합니다.",
   "Dialog_DeleteAll": "모두 삭제",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "이 채팅과 하위 채팅이 삭제됩니다. Git 워크트리와 브랜치도 함께 제거할까요?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "이 채팅과 하위 채팅 {0}개가 삭제됩니다. Git 워크트리와 브랜치도 함께 제거할까요?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "이 채팅과 하위 채팅 {0}개가 삭제됩니다. Git 워크트리와 브랜치도 함께 제거할까요?",
+  "Setting_PromptDetail": "프롬프트 및 도구 세부 수준",
+  "SettingDesc_PromptDetail": "Lumi의 시스템 지침과 도구 설명의 상세 수준을 제어합니다. 최소 모드는 선택한 도구를 비활성화하지 않고 소형 또는 로컬 모델의 프롬프트 및 도구 오버헤드를 줄입니다.",
+  "Settings_PromptDetail_Full": "전체",
+  "Settings_PromptDetail_Minimal": "최소",
+  "Settings_PromptDetail_Inherit": "기본값(상속)",
+  "Settings_PromptDetail_Search": "프롬프트 도구 세부 최소 간결 경량 소형 로컬 모델 prompt tool detail minimal",
+  "Settings_Byok_PromptDetailHint": "이 모델의 전역 프롬프트 및 도구 세부 수준 설정을 재정의합니다. 소형 또는 로컬 모델에는 최소를 선택하세요.",
+  "Lumis_PromptDetailCaption": "이 에이전트에 대한 Lumi의 시스템 프롬프트 및 도구 설명의 상세 수준입니다. 모델 설정과 전역 설정을 재정의합니다."
 }

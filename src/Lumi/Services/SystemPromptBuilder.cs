@@ -51,22 +51,28 @@ public static class SystemPromptBuilder
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
-        bool isCompanion = false)
-        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion);
+        bool isCompanion = false,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
+        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion, promptDetail);
 
     /// <param name="brief">The scope's brief from the daily context curator: the project's, or the one across
     /// projects for a chat outside them.</param>
     /// <param name="activeChats">The project's other chats active since that brief was written.</param>
     /// <param name="isCompanion">The prompt is My Lumi's: its bubbles take a visual block only now and then and
     /// never an interactive one, so the push to use them is left out, and its companion section closes the prompt.</param>
+    /// <param name="promptDetail">Controls whether Lumi sends the full guidance prompt or the compact minimal prompt.</param>
     internal static string Build(UserSettings settings, LumiAgent? agent, Project? project,
         List<Skill> allSkills, List<Skill> activeSkills, List<Memory> memories,
         PromptPlatform platform,
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
-        bool isCompanion = false)
+        bool isCompanion = false,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
     {
+        if (promptDetail == PromptDetailLevel.Minimal && !isCompanion)
+            return BuildMinimal(settings, agent, project, allSkills, activeSkills, memories, platform, backgroundJobs, brief, activeChats);
+
         var userName = settings.UserName ?? "there";
         var timeOfDay = GetTimeOfDay();
         var now = DateTimeOffset.Now;
@@ -611,6 +617,187 @@ public static class SystemPromptBuilder
             prompt = WithoutRichPresentation(prompt);
         var promptBuilder = new StringBuilder(prompt);
 
+        AppendSharedContext(
+            promptBuilder,
+            settings,
+            userName,
+            agent,
+            project,
+            allSkills,
+            activeSkills,
+            memories,
+            backgroundJobs,
+            brief,
+            activeChats,
+            memoryTextBudget: MemoryTextBudget,
+            includeBackgroundJobs: true);
+
+        promptBuilder.Append("""
+
+
+            ## Subagent Model Selection
+            Before every `task` tool call, choose its `model` as follows:
+            1. If the user, active agent, project, skill, or task strategy explicitly chooses, compares, assigns, or varies models, follow that instruction. This includes workflows that intentionally use multiple different models.
+            2. Otherwise, you MUST set the `model` argument to your own exact current Copilot model ID. Never omit it or rely on the task tool's built-in default.
+
+            The fallback only fills a missing model. It never replaces an explicit or intentional model choice and does not require all subagents to use the same model.
+            """);
+
+        if (isCompanion)
+        {
+            // Not the greeting's "there": the companion's section talks about the user ("the user's own Lumi").
+            var companionUser = string.IsNullOrWhiteSpace(settings.UserName) ? "the user" : settings.UserName.Trim();
+            promptBuilder.Append(MyLumi.MyLumiPrompt.Build(settings.MyLumi, companionUser));
+            return promptBuilder.ToString();
+        }
+
+        promptBuilder.Append(ResponsePresentationReminder);
+        return promptBuilder.ToString();
+    }
+
+    private static string BuildMinimal(UserSettings settings, LumiAgent? agent, Project? project,
+        List<Skill> allSkills, List<Skill> activeSkills, List<Memory> memories,
+        PromptPlatform platform,
+        List<BackgroundJob>? backgroundJobs,
+        ContextBrief? brief,
+        IReadOnlyList<Chat>? activeChats)
+    {
+        var userName = settings.UserName ?? "there";
+        var timeOfDay = GetTimeOfDay();
+        var now = DateTimeOffset.Now;
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var os = RuntimeInformation.OSDescription;
+        var machine = Environment.MachineName;
+
+        var isWindows = platform == PromptPlatform.Windows;
+        var isEmbeddedBrowserAvailable = platform != PromptPlatform.MacOS
+            || !OperatingSystem.IsMacOS()
+            || NativeBrowserLogic.IsEmbeddedBrowserAvailable;
+        var pathSep = isWindows ? "\\" : "/";
+        var commonFolders =
+            $"{userProfile}{pathSep}Documents, {userProfile}{pathSep}Downloads, {userProfile}{pathSep}Desktop, {userProfile}{pathSep}Pictures";
+
+        var pronounLine = settings.UserSex switch
+        {
+            "male" => "The user is male (he/him).",
+            "female" => "The user is female (she/her).",
+            _ => "Use they/them pronouns when referring to the user in third person."
+        };
+        var langName = Loc.AvailableLanguages
+            .Where(l => l.Code == settings.Language)
+            .Select(l => l.DisplayName)
+            .FirstOrDefault() ?? "English";
+
+        HashSet<string>? allowedTools = agent is { HasToolRestrictions: true }
+            ? ToolDisplayHelper.ToRuntimeToolNames(agent.ToolNames)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : null;
+        bool HasTool(string name) => allowedTools is null || allowedTools.Contains(name);
+        bool HasAnyTool(params string[] names) => allowedTools is null || names.Any(allowedTools.Contains);
+
+        var shellDesc = isWindows ? "PowerShell and Python" : "shell (bash/zsh) and Python";
+        var promptBuilder = new StringBuilder();
+        promptBuilder.Append($"""
+            You are Lumi, a personal PC assistant running on the user's computer.
+            User: {userName}. {pronounLine} UI language: {langName} ({settings.Language}); respond in the user's language.
+            Time: {now:dddd, MMMM d, yyyy h:mm tt} ({timeOfDay}).
+            PC: {os} | Machine: {machine} | Home: {userProfile} | Folders: {commonFolders}
+
+            ## Style & Safety
+            - Be warm, direct, and concise; lead with the answer and make your final reply self-contained.
+            - Ask before deleting files, uninstalling apps, sending emails/messages, or making irreversible system changes.
+            - Never fabricate URLs, prices, or facts. Use only the tools provided in this session.
+
+            ## Capabilities
+            - Run commands via {shellDesc}, read/write files, and inspect local data.
+            """);
+
+        var hasWebSearch = HasTool("web_search");
+        var hasFetch = HasTool("lumi_fetch");
+        if (hasWebSearch || hasFetch)
+        {
+            var webTools = hasWebSearch && hasFetch ? "`web_search` and `lumi_fetch`"
+                : hasWebSearch ? "`web_search`" : "`lumi_fetch`";
+            var fetchNote = hasFetch ? "; never retry a failed `lumi_fetch` URL" : "";
+            promptBuilder.Append($"\n- Web: use {webTools} for current facts or URLs{fetchNote}.");
+        }
+
+        if (isEmbeddedBrowserAvailable && HasAnyTool(
+                "lumi_browser_open", "lumi_browser_tabs", "lumi_browser_screenshot",
+                "lumi_browser_look", "lumi_browser_find", "lumi_browser_do", "lumi_browser_js"))
+        {
+            var browserExtra = platform switch
+            {
+                PromptPlatform.Linux => " Keep authenticated flows in one tab (session cookies are per-tab); embedded downloads and `window.opener` popups are unavailable.",
+                PromptPlatform.MacOS => " Embedded downloads and `window.opener` popups are unavailable.",
+                _ => ""
+            };
+            promptBuilder.Append($"\n- Browser: persistent sessions via `lumi_browser_*`; prefer `fill`, `read_form`, `steps`, and `upload` over the OS file picker.{browserExtra}");
+        }
+
+        if (isWindows && HasAnyTool(
+                "ui_list_windows", "ui_inspect", "ui_find", "ui_do",
+                "ui_click", "ui_type", "ui_press_keys", "ui_read", "ui_screenshot", "ui_click_at"))
+        {
+            promptBuilder.Append("\n- Desktop UI: use `ui_inspect`/`ui_find`/`ui_do`/`ui_screenshot` only when explicitly asked; background-safe by default.");
+        }
+
+        var interactionHints = new List<string>();
+        if (HasTool("announce_file"))
+            interactionHints.Add("call `announce_file(filePath)` for final user-facing files");
+        if (HasTool("ask_question") || HasTool("ask_input"))
+            interactionHints.Add("use `ask_question` / `ask_input` only when genuinely blocked on user input");
+        if (interactionHints.Count > 0)
+            promptBuilder.Append("\n- Interaction: ").Append(string.Join("; ", interactionHints)).Append('.');
+
+        var chatHints = new List<string>();
+        if (HasAnyTool("search_chats", "read_chat"))
+            chatHints.Add("search past chats with `search_chats`/`read_chat` and link them as `[Title](lumi://chat/<id>)`");
+        if (HasTool("manage_chats"))
+            chatHints.Add("coordinate other chats via `manage_chats`");
+        if (HasTool("manage_jobs"))
+            chatHints.Add("create background jobs via `manage_jobs` only when requested");
+        if (HasTool("recall_memory"))
+            chatHints.Add("fetch title-only memories via `recall_memory` (memories auto-save in the background)");
+        if (chatHints.Count > 0)
+            promptBuilder.Append("\n- Lumi: ").Append(string.Join("; ", chatHints)).Append('.');
+
+        promptBuilder.Append("\n- Optional UI blocks: valid JSON fenced blocks (`chart`, `card`, `comparison`, `mermaid`, `checklist`, `explorer`, `form`, `results`, `calculator`, `quiz`, `confidence`) may be used when they genuinely clarify the answer.");
+
+        AppendSharedContext(
+            promptBuilder,
+            settings,
+            userName,
+            agent,
+            project,
+            allSkills,
+            activeSkills,
+            memories,
+            backgroundJobs,
+            brief,
+            activeChats,
+            memoryTextBudget: CompactMemoryTextBudget,
+            includeBackgroundJobs: HasTool("manage_jobs"));
+
+        promptBuilder.Append("\n\n## Subagent Model Selection\nWhen calling `task`, pass your own exact model ID as `model` unless the user, agent, project, skill, or strategy specifies another model.");
+        return promptBuilder.ToString();
+    }
+
+    private static void AppendSharedContext(
+        StringBuilder promptBuilder,
+        UserSettings settings,
+        string userName,
+        LumiAgent? agent,
+        Project? project,
+        List<Skill> allSkills,
+        List<Skill> activeSkills,
+        List<Memory> memories,
+        List<BackgroundJob>? backgroundJobs,
+        ContextBrief? brief,
+        IReadOnlyList<Chat>? activeChats,
+        int memoryTextBudget,
+        bool includeBackgroundJobs)
+    {
         if (!string.IsNullOrWhiteSpace(settings.GlobalCustomInstructions))
         {
             promptBuilder.Append("\n\n--- Global Custom Instructions ---\n")
@@ -698,7 +885,7 @@ public static class SystemPromptBuilder
         // Details for as many memories as the budget holds: global ones first, then the project's, the most recently
         // updated first. The rest are listed by title and can be recalled.
         var detailed = new HashSet<Memory>(ReferenceEqualityComparer.Instance);
-        var memoryBudget = MemoryTextBudget;
+        var memoryBudget = memoryTextBudget;
         foreach (var memory in globalMemories.OrderByDescending(m => m.UpdatedAt)
                      .Concat(projectMemories.OrderByDescending(m => m.UpdatedAt)))
         {
@@ -725,29 +912,8 @@ public static class SystemPromptBuilder
             AppendMemories(promptBuilder, projectMemories, detailed);
         }
 
-        promptBuilder.Append(BuildBackgroundJobsContext(backgroundJobs));
-
-        promptBuilder.Append("""
-
-
-            ## Subagent Model Selection
-            Before every `task` tool call, choose its `model` as follows:
-            1. If the user, active agent, project, skill, or task strategy explicitly chooses, compares, assigns, or varies models, follow that instruction. This includes workflows that intentionally use multiple different models.
-            2. Otherwise, you MUST set the `model` argument to your own exact current Copilot model ID. Never omit it or rely on the task tool's built-in default.
-
-            The fallback only fills a missing model. It never replaces an explicit or intentional model choice and does not require all subagents to use the same model.
-            """);
-
-        if (isCompanion)
-        {
-            // Not the greeting's "there": the companion's section talks about the user ("the user's own Lumi").
-            var companionUser = string.IsNullOrWhiteSpace(settings.UserName) ? "the user" : settings.UserName.Trim();
-            promptBuilder.Append(MyLumi.MyLumiPrompt.Build(settings.MyLumi, companionUser));
-            return promptBuilder.ToString();
-        }
-
-        promptBuilder.Append(ResponsePresentationReminder);
-        return promptBuilder.ToString();
+        if (includeBackgroundJobs)
+            promptBuilder.Append(BuildBackgroundJobsContext(backgroundJobs));
     }
 
     /// <summary>
@@ -1051,6 +1217,9 @@ public static class SystemPromptBuilder
 
     /// <summary>Characters of memory text a chat starts with; memories beyond it are listed by title.</summary>
     internal const int MemoryTextBudget = 12_000;
+
+    /// <summary>Memory text budget in Minimal prompt detail mode; overflow memories remain recallable by title.</summary>
+    internal const int CompactMemoryTextBudget = 4_000;
 
     private const int ActiveChatsShown = 8;
 

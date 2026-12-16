@@ -1933,6 +1933,23 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
           </sc:StrataSetting>
+          <sc:StrataSetting x:Name="PromptDetailSetting"
+                            Header="{loc:Str Setting_PromptDetail}"
+                            Description="{loc:Str SettingDesc_PromptDetail}"
+                            st:SettingsChrome.SearchText="{loc:Str Settings_PromptDetail_Search}"
+                            IsModified="{Binding IsPromptDetailModified}">
+            <ComboBox x:Name="PromptDetailPicker"
+                      ItemsSource="{Binding PromptDetailOptions}"
+                      SelectedItem="{Binding SelectedPromptDetailOption, Mode=TwoWay}"
+                      Width="260"
+                      AutomationProperties.Name="{loc:Str Setting_PromptDetail}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:PromptDetailOption">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </sc:StrataSetting>
           <!-- Lumi's own uses of AI, and the model they run on, have a page of their own. -->
           <sc:StrataSetting x:Name="AiFeaturesLinkSetting"
                             Header="{loc:Str Setting_AiFeaturesLink}"
@@ -2772,6 +2789,26 @@
                        FontSize="{DynamicResource Font.SizeCaption}"
                        TextWrapping="Wrap" />
           </Border>
+
+          <StackPanel Spacing="4">
+            <TextBlock Text="{loc:Str Setting_PromptDetail}" FontWeight="SemiBold"
+                       Foreground="{DynamicResource Brush.TextSecondary}" />
+            <ComboBox x:Name="ByokPromptDetailPicker"
+                      ItemsSource="{Binding PromptDetailOverrideOptions}"
+                      SelectedItem="{Binding SelectedEditingByokPromptDetailOption, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{loc:Str Setting_PromptDetail}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:PromptDetailOverrideOption">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="{loc:Str Settings_Byok_PromptDetailHint}"
+                       FontSize="{DynamicResource Font.SizeCaption}"
+                       Foreground="{DynamicResource Brush.TextTertiary}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
 
           <Border Background="{DynamicResource Brush.Surface1}"
                   BorderBrush="{DynamicResource Brush.Border1}"
