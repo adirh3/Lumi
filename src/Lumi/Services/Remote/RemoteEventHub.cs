@@ -304,10 +304,13 @@ internal sealed class RemoteEventHub : IDisposable
     internal static RemoteChatPageFrames BuildChatPageFrames(RemoteChatPage page, RemoteEventFrame fullFrame)
     {
         var rows = new Dictionary<Guid, ulong>();
+        Guid? companionId = null;
         foreach (var group in page.Groups)
         {
             foreach (var chat in group.Chats)
             {
+                if (chat.IsCompanion)
+                    companionId = chat.Id;
                 var hash = new RemoteContentHash();
                 hash.Add(group.Label);
                 hash.Add(JsonSerializer.SerializeToUtf8Bytes(
@@ -317,7 +320,7 @@ internal sealed class RemoteEventHub : IDisposable
             }
         }
 
-        return new RemoteChatPageFrames(page, rows, Encoding.UTF8.GetBytes(fullFrame.ToWire()));
+        return new RemoteChatPageFrames(page, rows, Encoding.UTF8.GetBytes(fullFrame.ToWire()), companionId);
     }
 
     /// <summary>A running row without the fields every agent step moves. Copies every other field.</summary>
@@ -335,6 +338,8 @@ internal sealed class RemoteEventHub : IDisposable
         IsSessionActive = chat.IsSessionActive,
         HasUnreadMessages = chat.HasUnreadMessages,
         LastModelUsed = chat.LastModelUsed,
+        IsCompanion = chat.IsCompanion,
+        Companion = chat.Companion,
         ParentChatId = chat.ParentChatId,
         ParentChatTitle = chat.ParentChatTitle,
         SubChatCount = chat.SubChatCount
@@ -412,6 +417,8 @@ internal sealed class RemoteEventHub : IDisposable
         _main.PropertyChanged += OnMainPropertyChanged;
         _main.SettingsVM.PropertyChanged += OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged += OnChatGroupsChanged;
+        _main.MyLumi.PropertyChanged += OnMyLumiChanged;
+        _main.MyLumi.Profile.PropertyChanged += OnMyLumiProfileChanged;
         _main.ChatDeleted += OnChatDeleted;
         _main.ChatActivityOrReadStateChanged += OnChatActivityOrReadStateChanged;
         _main.ChatEvents.SuggestionsSettled += OnSuggestionsSettled;
@@ -433,6 +440,8 @@ internal sealed class RemoteEventHub : IDisposable
         _main.PropertyChanged -= OnMainPropertyChanged;
         _main.SettingsVM.PropertyChanged -= OnSettingsPropertyChanged;
         _main.ChatGroups.CollectionChanged -= OnChatGroupsChanged;
+        _main.MyLumi.PropertyChanged -= OnMyLumiChanged;
+        _main.MyLumi.Profile.PropertyChanged -= OnMyLumiProfileChanged;
         _main.ChatDeleted -= OnChatDeleted;
         _main.ChatActivityOrReadStateChanged -= OnChatActivityOrReadStateChanged;
         _main.ChatEvents.SuggestionsSettled -= OnSuggestionsSettled;
@@ -583,8 +592,25 @@ internal sealed class RemoteEventHub : IDisposable
         if (e.PropertyName is nameof(SettingsViewModel.PreferredModel)
             or nameof(SettingsViewModel.ReasoningEffort)
             or nameof(SettingsViewModel.ResponseDetail)
-            or nameof(SettingsViewModel.SuggestFollowUps))
+            or nameof(SettingsViewModel.SuggestFollowUps)
+            or nameof(SettingsViewModel.MyLumiModel))
             _snapshotDirty = true;
+    }
+
+    private void OnMyLumiChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MyLumiViewModel.IsEnabled) or nameof(MyLumiViewModel.Chat))
+            MarkChatsDirty();
+        if (e.PropertyName is nameof(MyLumiViewModel.IsEnabled) or nameof(MyLumiViewModel.IsInviteDismissed)
+            or nameof(MyLumiViewModel.Chat))
+            _snapshotDirty = true;
+    }
+
+    private void OnMyLumiProfileChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        MarkChatsDirty();
+        MarkTranscriptDirty(_main.MyLumi.Chat?.Id);
+        _snapshotDirty = true;
     }
 
     private void OnChatActivityOrReadStateChanged(Guid chatId)
@@ -866,7 +892,7 @@ internal sealed class RemoteEventHub : IDisposable
 
         // Unlike full chat status, this must not repeat the unread flag and trigger a transcript refresh.
         BroadcastJson(RemoteProtocol.Events.ChatCopilotUsage,
-            new RemoteChatCopilotUsage(chatId, RemoteProjector.BuildCopilotUsage(chat)),
+            new RemoteChatCopilotUsage(chatId, RemoteProjector.BuildCopilotUsage(_dataStore, chat)),
             RemoteJsonContext.Default.RemoteChatCopilotUsage,
             coalesceKey: $"copilot-usage:{chatId:N}", predicate: client => client.WantsChat(chatId));
     }

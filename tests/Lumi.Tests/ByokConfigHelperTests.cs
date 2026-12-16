@@ -412,6 +412,66 @@ public sealed class ByokConfigHelperTests
         Assert.False(ByokConfigHelper.MatchesWireModelId(settings, "byok:missing", "gpt-6-luna"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildSessionCatalog_YieldsForCredentialReadAndHonorsCancellation(bool cancelRead)
+    {
+        var endpoint = MakeValidEndpoint("secured");
+        endpoint.ApiKeyMode = ByokApiKeyMode.CredentialStore;
+        endpoint.Headers["api-key"] = "${apiKey}";
+        var model = new ByokModel { Id = "entry", EndpointId = endpoint.Id, ModelId = "deployment", DisplayName = "Model" };
+        var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [model] };
+        var readStarted = new TaskCompletionSource<(string Key, int Thread)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var keyRead = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var keys = new FakeSecureKeyStore
+        {
+            ReadOverride = key =>
+            {
+                readStarted.TrySetResult((key, Environment.CurrentManagedThreadId));
+                return keyRead.Task;
+            }
+        };
+        using var cancellation = new CancellationTokenSource();
+        var timeout = TimeSpan.FromSeconds(10);
+
+        // Use a dedicated caller thread so the test can distinguish yielding from offloading the read.
+        var invocation = Task.Factory.StartNew(
+            () => (Caller: Environment.CurrentManagedThreadId,
+                Pending: ByokConfigHelper.BuildSessionCatalogAsync(settings, keys, ct: cancellation.Token)),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        try
+        {
+            var (caller, pending) = await invocation.WaitAsync(timeout);
+            var (key, reader) = await readStarted.Task.WaitAsync(timeout);
+            Assert.Equal(SecureKeyStoreFactory.EndpointKey(endpoint.Id), key);
+            Assert.NotEqual(caller, reader);
+            Assert.False(pending.IsCompleted);
+
+            if (cancelRead)
+            {
+                cancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(timeout));
+                return;
+            }
+
+            endpoint.BaseUrl = "https://new.example.test/v1";
+            model.ModelId = "new-deployment";
+            keyRead.SetResult("synthetic-key");
+
+            var catalog = await pending.WaitAsync(timeout);
+            var provider = Assert.Single(catalog.Providers);
+            Assert.Equal("https://api.example.com/v1", provider.BaseUrl);
+            Assert.Equal("synthetic-key", provider.ApiKey);
+            Assert.Equal(provider.ApiKey, provider.Headers!["api-key"]);
+            Assert.Equal("deployment", Assert.Single(catalog.Models).WireModel);
+        }
+        finally
+        {
+            keyRead.TrySetResult("synthetic-key");
+        }
+    }
+
     [Fact]
     public void TryBuildProviderConfig_BuildsProviderWithExpectedFields()
     {
@@ -508,95 +568,6 @@ public sealed class ByokConfigHelperTests
     }
 
     [Fact]
-    public void ResolveSessionModelRoute_LegacyWireIdRequiresUniqueMatchingSignature()
-    {
-        var settings = new UserSettings();
-        var endpoint = MakeValidEndpoint("e1");
-        var model = new ByokModel { Id = "m1", EndpointId = "e1", ModelId = "wire-gpt", DisplayName = "GPT" };
-        settings.ByokEndpoints.Add(endpoint);
-        settings.ByokModels.Add(model);
-        var provider = ByokConfigHelper.TryBuildProviderConfig(settings, "byok:m1", out _);
-        var signature = ByokConfigHelper.BuildProviderSignature(provider);
-
-        var route = ByokConfigHelper.ResolveSessionModelRoute(
-            settings,
-            "wire-gpt",
-            "session-1",
-            signature,
-            allowLegacyByWireId: true);
-
-        Assert.True(route.IsByok);
-        Assert.False(route.IsInvalidByok);
-        Assert.Equal("byok:m1", route.SelectionToken);
-        Assert.Equal("wire-gpt", route.WireModelId);
-    }
-
-    [Fact]
-    public void ResolveSessionModelRoute_LegacySignatureMismatchIsInvalid()
-    {
-        var settings = new UserSettings();
-        settings.ByokEndpoints.Add(MakeValidEndpoint("e1"));
-        settings.ByokModels.Add(new ByokModel
-        {
-            Id = "m1", EndpointId = "e1", ModelId = "wire-gpt", DisplayName = "GPT",
-        });
-
-        var route = ByokConfigHelper.ResolveSessionModelRoute(
-            settings,
-            "wire-gpt",
-            "session-1",
-            "different-signature",
-            allowLegacyByWireId: true);
-
-        Assert.False(route.IsByok);
-        Assert.True(route.IsInvalidByok);
-        Assert.Null(route.WireModelId);
-    }
-
-    [Fact]
-    public void ResolveSessionModelRoute_AmbiguousLegacyWireIdIsInvalid()
-    {
-        var settings = new UserSettings();
-        settings.ByokEndpoints.Add(MakeValidEndpoint("e1"));
-        settings.ByokModels.Add(new ByokModel { Id = "m1", EndpointId = "e1", ModelId = "wire-gpt", DisplayName = "One" });
-        settings.ByokModels.Add(new ByokModel { Id = "m2", EndpointId = "e1", ModelId = "wire-gpt", DisplayName = "Two" });
-        var provider = ByokConfigHelper.TryBuildProviderConfig(settings, "byok:m1", out _);
-
-        var route = ByokConfigHelper.ResolveSessionModelRoute(
-            settings,
-            "wire-gpt",
-            "session-1",
-            ByokConfigHelper.BuildProviderSignature(provider),
-            allowLegacyByWireId: true);
-
-        Assert.False(route.IsByok);
-        Assert.True(route.IsInvalidByok);
-    }
-
-    [Fact]
-    public void ResolveSessionModelRoute_ExplicitBareSelectionIgnoresLegacySignature()
-    {
-        var settings = new UserSettings();
-        var endpoint = MakeValidEndpoint("e1");
-        settings.ByokEndpoints.Add(endpoint);
-        settings.ByokModels.Add(new ByokModel
-        {
-            Id = "m1", EndpointId = "e1", ModelId = "gpt-4o", DisplayName = "Custom GPT",
-        });
-        var provider = ByokConfigHelper.TryBuildProviderConfig(settings, "byok:m1", out _);
-
-        var route = ByokConfigHelper.ResolveSessionModelRoute(
-            settings,
-            "gpt-4o",
-            "session-1",
-            ByokConfigHelper.BuildProviderSignature(provider));
-
-        Assert.False(route.IsByok);
-        Assert.False(route.IsInvalidByok);
-        Assert.Equal("gpt-4o", route.WireModelId);
-    }
-
-    [Fact]
     public void ResolveSessionModelRoute_TwoByokModelsOnSameEndpoint_ReturnDistinctWireIdsNotTokens()
     {
         // Regression guard for PR #14 item 8: SwitchModelMidSessionAsync relies on
@@ -624,17 +595,6 @@ public sealed class ByokConfigHelperTests
             Id = "m2", EndpointId = "e1", ModelId = "wire-gpt-4o-mini", DisplayName = "GPT-4o mini",
         });
 
-        // Both models share endpoint e1, so their provider signatures must be identical — this is
-        // what makes SwitchModelMidSessionAsync take the in-place SetModelAsync path rather than
-        // forcing session recreation.
-        var providerM1 = ByokConfigHelper.TryBuildProviderConfig(settings, "byok:m1", out _);
-        var providerM2 = ByokConfigHelper.TryBuildProviderConfig(settings, "byok:m2", out _);
-        Assert.Equal(
-            ByokConfigHelper.BuildProviderSignature(providerM1),
-            ByokConfigHelper.BuildProviderSignature(providerM2));
-
-        // Switching to m1: SelectionToken is the canonical picker token, but WireModelId (the value
-        // SwitchModelMidSessionAsync forwards to SetModelAsync) is the provider's wire id.
         var routeM1 = ByokConfigHelper.ResolveSessionModelRoute(settings, "byok:m1");
         Assert.True(routeM1.IsByok);
         Assert.False(routeM1.IsInvalidByok);
@@ -642,7 +602,6 @@ public sealed class ByokConfigHelperTests
         Assert.Equal("wire-gpt-4o", routeM1.WireModelId);
         Assert.NotEqual(routeM1.SelectionToken, routeM1.WireModelId);
 
-        // Switching to m2 on the same endpoint: distinct wire id, still never the token.
         var routeM2 = ByokConfigHelper.ResolveSessionModelRoute(settings, "byok:m2");
         Assert.True(routeM2.IsByok);
         Assert.False(routeM2.IsInvalidByok);
@@ -650,9 +609,9 @@ public sealed class ByokConfigHelperTests
         Assert.Equal("wire-gpt-4o-mini", routeM2.WireModelId);
         Assert.NotEqual(routeM2.SelectionToken, routeM2.WireModelId);
 
-        // The two same-signature models produce distinct wire ids — proving a same-signature
-        // mid-session switch would actually change the model on the wire, not no-op or send a token.
+        Assert.True(routeM1.HasSameProviderAs(routeM2));
         Assert.NotEqual(routeM1.WireModelId, routeM2.WireModelId);
+        Assert.NotEqual(routeM1.SessionModelId, routeM2.SessionModelId);
     }
 
     // ── WireApi normalization ──
@@ -960,82 +919,6 @@ public sealed class ByokConfigHelperTests
     public void IsAzureAiFoundryUrl_Detection(string? url, bool expected)
         => Assert.Equal(expected, ByokConfigHelper.IsAzureAiFoundryUrl(url));
 
-    // ── BuildProviderSignature (mid-session model switch detection) ──
-
-    [Fact]
-    public void BuildProviderSignature_NullProvider_ReturnsNull()
-        => Assert.Null(ByokConfigHelper.BuildProviderSignature(null));
-
-    [Fact]
-    public void BuildProviderSignature_StableForSameProvider()
-    {
-        var endpoint = MakeValidEndpoint("e1");
-
-        var pc1 = ByokConfigHelper.BuildProviderConfig(endpoint);
-        var pc2 = ByokConfigHelper.BuildProviderConfig(endpoint);
-
-        Assert.Equal(
-            ByokConfigHelper.BuildProviderSignature(pc1),
-            ByokConfigHelper.BuildProviderSignature(pc2));
-    }
-
-    [Fact]
-    public void BuildProviderSignature_DiffersByRoutingRelevantFields()
-    {
-        // Each routing-relevant field change must invalidate the cached session signature.
-        static ByokEndpoint Make(string id, string url = "https://api.example.com/v1", string type = "openai", string wire = "completions")
-        {
-            var ep = MakeValidEndpoint(id);
-            ep.BaseUrl = url;
-            ep.ProviderType = type;
-            ep.WireApi = wire;
-            return ep;
-        }
-
-        // Differs by BaseUrl.
-        Assert.NotEqual(
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(Make("a", "https://api.a.example.com/v1"))),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(Make("b", "https://api.b.example.com/v1"))));
-
-        // Differs by Type.
-        Assert.NotEqual(
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(Make("o", type: "openai"))),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(Make("a", type: "anthropic"))));
-
-        // Differs by WireApi.
-        Assert.NotEqual(
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(Make("c", wire: "completions"))),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(Make("r", wire: "responses"))));
-
-        // Differs by ApiKey.
-        var k1 = MakeValidEndpoint("k1"); k1.ApiKeyMode = ByokApiKeyMode.Stored; k1.ApiKey = "key-one";
-        var k2 = MakeValidEndpoint("k2"); k2.ApiKeyMode = ByokApiKeyMode.Stored; k2.ApiKey = "key-two";
-        Assert.NotEqual(
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(k1)),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(k2)));
-
-        // Differs by token limits.
-        var endpoint = MakeValidEndpoint("t");
-        var modelNoLimits = new ByokModel { EndpointId = "t", ModelId = "gpt-4o", DisplayName = "G" };
-        var modelWithLimits = new ByokModel { EndpointId = "t", ModelId = "gpt-4o", DisplayName = "G", MaxOutputTokens = 4096 };
-        Assert.NotEqual(
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint, modelNoLimits)),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint, modelWithLimits)));
-    }
-
-    [Fact]
-    public void BuildProviderSignature_DoesNotLeakApiKey()
-    {
-        var endpoint = MakeValidEndpoint("e1");
-        endpoint.ApiKeyMode = ByokApiKeyMode.Stored;
-        endpoint.ApiKey = "super-secret-credential-Fa36A6fO";
-
-        var sig = ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint));
-
-        Assert.NotNull(sig);
-        Assert.DoesNotContain("super-secret-credential-Fa36A6fO", sig);
-    }
-
 #pragma warning disable GHCP001
     [Fact]
     public void BuildModelCapabilitiesOverride_OmitsUnconfiguredOptions()
@@ -1119,44 +1002,6 @@ public sealed class ByokConfigHelperTests
         Assert.Empty(ByokConfigHelper.GetTokenLimitWarnings(model));
     }
 #pragma warning restore GHCP001
-
-    [Fact]
-    public void BuildProviderSignature_ChangesForActiveModelCapabilitiesOnly()
-    {
-        var endpoint = MakeValidEndpoint("caps");
-        var provider = ByokConfigHelper.BuildProviderConfig(endpoint);
-        var unconfigured = new ByokModel { ModelId = "model" };
-        var configured = new ByokModel
-        {
-            ModelId = "model",
-            SupportsReasoningEffort = true,
-            SupportedReasoningEfforts = ["low", "high"],
-            DefaultReasoningEffort = "low",
-            DefaultContextWindowTokens = 128_000,
-            LongContextWindowTokens = 256_000
-        };
-
-        Assert.Equal(
-            ByokConfigHelper.BuildProviderSignature(provider),
-            ByokConfigHelper.BuildProviderSignature(provider, unconfigured));
-        Assert.NotEqual(
-            ByokConfigHelper.BuildProviderSignature(provider),
-            ByokConfigHelper.BuildProviderSignature(provider, configured));
-
-        var changed = new ByokModel
-        {
-            Id = configured.Id,
-            ModelId = configured.ModelId,
-            SupportsReasoningEffort = configured.SupportsReasoningEffort,
-            SupportedReasoningEfforts = ["low", "high"],
-            DefaultReasoningEffort = "high",
-            DefaultContextWindowTokens = configured.DefaultContextWindowTokens,
-            LongContextWindowTokens = configured.LongContextWindowTokens
-        };
-        Assert.NotEqual(
-            ByokConfigHelper.BuildProviderSignature(provider, configured),
-            ByokConfigHelper.BuildProviderSignature(provider, changed));
-    }
 
     // ── Advanced token limits (MaxOutputTokens / MaxPromptTokens / MaxRequestsPerMinute) ──
 

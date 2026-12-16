@@ -656,21 +656,6 @@ public sealed class ChatGptPlanBridge : IAsyncDisposable
         return true;
     }
 
-    /// <summary>
-    /// Recognizes a provider address the bridge hands out (<c>http://127.0.0.1:{port}/chatgpt/{id}/v1</c>)
-    /// and returns the connection it serves. The port and key change with every launch; the connection does not.
-    /// </summary>
-    internal static bool TryGetBridgedEndpoint(string? baseUrl, out string endpointId)
-    {
-        endpointId = "";
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttp || !uri.IsLoopback
-            || uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries) is not [RoutePrefix, var id, "v1"]
-            || !IsEndpointId(id))
-            return false;
-        endpointId = id;
-        return true;
-    }
-
     private static bool IsEndpointId(string id)
         => id.Length <= 128 && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 

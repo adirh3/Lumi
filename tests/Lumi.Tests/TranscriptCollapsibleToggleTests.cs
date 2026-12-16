@@ -16,6 +16,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using Lumi.Views;
 using StrataTheme.Controls;
 using Xunit;

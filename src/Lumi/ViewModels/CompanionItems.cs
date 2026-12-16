@@ -339,20 +339,23 @@ internal static partial class CompanionLayoutEstimate
     /// transcript spaces a turn's items.
     /// </summary>
     public static double Turn(IReadOnlyCollection<TranscriptItem> items)
-        => items.Sum(Item) + Math.Max(0, items.Count - 1) * TranscriptLayoutMetrics.TurnSpacing;
+        => items.Sum(static item => Item(item).AtReferenceWidth) + Math.Max(0, items.Count - 1) * TranscriptLayoutMetrics.TurnSpacing;
 
     /// <summary>
     /// A stored exchange, from its outline: the user's message and Lumi's replies, each spaced as a turn's items
     /// are (the steps Lumi took stay hidden), with the time over them after a pause.
     /// </summary>
     public static double Exchange(IReadOnlyList<ChatOutlineEntry> entries, DateTimeOffset? previousExchangeAt)
+        => ExchangeHeight(entries, previousExchangeAt).AtReferenceWidth;
+
+    public static TranscriptHeight ExchangeHeight(IReadOnlyList<ChatOutlineEntry> entries, DateTimeOffset? previousExchangeAt)
     {
-        var height = 0d;
+        var height = default(TranscriptHeight);
         var turns = 0;
         bool? lastOutgoing = null;
         foreach (var entry in entries)
         {
-            double message;
+            TranscriptHeight message;
             bool? outgoing;
             if (entry.Role == "user")
             {
@@ -362,7 +365,7 @@ internal static partial class CompanionLayoutEstimate
                            && CompanionText.IsUsersOwnMessage(entry.Author, entry.TextStart)
                     ? true
                     : null;
-                message = outgoing == true ? Bubble(entry.TextLength, tucked: lastOutgoing == true) : Event;
+                message = outgoing == true ? Bubble(entry.TextLength, tucked: lastOutgoing == true) : new(Event);
             }
             else if (entry.Role == "assistant" && entry.TextLength > 0)
             {
@@ -376,47 +379,40 @@ internal static partial class CompanionLayoutEstimate
             }
 
             if (turns++ > 0)
-                height += TranscriptLayoutMetrics.TurnSpacing;
+                height += new TranscriptHeight(TranscriptLayoutMetrics.TurnSpacing);
             height += message;
             lastOutgoing = outgoing;
         }
 
         if (turns > 0 && entries[0].Role == "user" && TranscriptBuilder.StartsAfterPause(entries[0].Timestamp, previousExchangeAt))
-            height += TimeHeader;
-        return Math.Max(OneLineBubble, height);
+            height += new TranscriptHeight(TimeHeader);
+        return height.AtReferenceWidth < OneLineBubble ? new(OneLineBubble) : height;
     }
 
-    private static double Item(TranscriptItem item)
+    internal static TranscriptHeight Item(TranscriptItem item)
     {
         if (item is not CompanionTranscriptItem message)
-            return 0;
+            return default;
 
-        var header = message.HasTimeHeader ? TimeHeader : 0;
-        return header + message switch
+        var header = new TranscriptHeight(message.HasTimeHeader ? TimeHeader : 0);
+        return header + (message switch
         {
             CompanionBubbleItem bubble => Bubble(bubble),
-            CompanionChatCardItem card => card.IsContinuation ? ChatCard - Tucked : ChatCard,
-            _ => Event,
-        };
+            CompanionChatCardItem card => new TranscriptHeight(card.IsContinuation ? ChatCard - Tucked : ChatCard),
+            _ => new TranscriptHeight(Event),
+        });
     }
 
-    private static double Bubble(CompanionBubbleItem bubble)
+    private static TranscriptHeight Bubble(CompanionBubbleItem bubble)
     {
         var height = bubble.IsContinuation ? OneLineBubble - Tucked : OneLineBubble;
+        if (bubble.Reaction is not null) height += Reaction;
         var block = bubble.IsMedia ? CompanionText.BlockLanguage(bubble.Text) : null;
-        if (bubble.IsMedia && block is null)
-            height += Picture - OneLineBubble;
-        else if (block is "chart" or "mermaid")
-            height += Chart - OneLineBubble;
-        else
-            height += (bubble.HasText ? Words(bubble.Text!) : 0) + (bubble.HasAttachments ? Attachment : 0);
-        return bubble.Reaction is null ? height : height + Reaction;
+        if (bubble.IsMedia && block is null) return new(height + Picture - OneLineBubble);
+        if (block is "chart" or "mermaid") return new(height + Chart - OneLineBubble);
+        if (bubble.HasAttachments) height += Attachment;
+        return bubble.HasText ? new TranscriptHeight(height) + Words(bubble.Text!) : new(height);
     }
-
-    // What a bubble's words take past its first line: the lines they wrap to, and an empty line for each blank line
-    // between their paragraphs.
-    private static double Words(string text)
-        => (Lines(text) - 1 + BlankLines(text)) * MoreLine;
 
     // The empty lines that show between a bubble's lines. Plain text shows each blank line; markdown shows one wherever
     // one block gives way to another, except between the items of one list, which it sets one under the other however
@@ -457,20 +453,22 @@ internal static partial class CompanionLayoutEstimate
             : MarkdownParser.TryParseNumberedItem(line, out _, out _) ? MdBlockKind.NumberedItem
             : null;
 
-    private static double Bubble(int characters, bool tucked)
-        => (tucked ? OneLineBubble - Tucked : OneLineBubble) + (LinesOf(characters) - 1) * MoreLine;
+    private static TranscriptHeight Bubble(int characters, bool tucked)
+        => new(tucked ? OneLineBubble - Tucked : OneLineBubble, (LinesOf(characters) - 1) * MoreLine);
 
-    // The lines a bubble's words wrap to; a link reads as its words, not its address.
-    private static int Lines(string text)
+    // Only soft wraps reflow. A link reads as its words, not its address.
+    private static TranscriptHeight Words(string text)
     {
         var lines = 0;
+        var wraps = 0;
         foreach (var line in LinkTarget().Replace(text, "]").Split('\n'))
         {
-            if (!string.IsNullOrWhiteSpace(line))
-                lines += LinesOf(line.Trim().Length);
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            lines++;
+            wraps += LinesOf(line.Trim().Length) - 1;
         }
 
-        return Math.Max(1, lines);
+        return new((Math.Max(0, lines - 1) + BlankLines(text)) * MoreLine, wraps * MoreLine);
     }
 
     private static int LinesOf(int characters) => Math.Max(1, (int)Math.Ceiling(characters / CharactersPerLine));

@@ -102,7 +102,7 @@ public sealed class ChatTokenUsageDisplayTests
             vm.MarkChatCopilotUsagePending(chat, "copilot", new ChatRuntimeState());
 
             chat.CopilotSessionId = "byok";
-            chat.SessionProviderSignature = "external";
+            chat.LastModelUsed = "byok:external";
             Assert.Equal(1_000_000_000, chat.CopilotCreditUsage!.ReportedNanoAiu);
             Assert.True(chat.CopilotCreditUsage.IsPartial);
 
@@ -111,10 +111,64 @@ public sealed class ChatTokenUsageDisplayTests
             Assert.False(chat.CopilotCreditUsage.IsPartial);
 
             chat.CopilotSessionId = "new-copilot";
-            chat.SessionProviderSignature = null;
+            chat.LastModelUsed = "gpt-5.4";
             vm.ApplyChatCopilotUsageSnapshot(chat, "new-copilot", Metrics(GitHub(500_000_000)));
             vm.ApplyChatCopilotUsageSnapshot(chat, "copilot", Metrics(GitHub(3_000_000_000)));
             Assert.Equal(2_500_000_000, chat.CopilotCreditUsage!.ReportedNanoAiu);
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MidReplySwitchToByokStillMarksFinishingCopilotTurnUsagePending()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = new Chat { CopilotSessionId = "shared-session", LastModelUsed = "byok:private" };
+            using var vm = new ChatViewModel(new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false }, Chats = [chat],
+            }), TestCopilot.Shared);
+            var runtime = new ChatRuntimeState { ActiveModelId = "gpt-5.4" };
+
+            vm.MarkChatCopilotUsagePending(chat, "shared-session", runtime);
+
+            Assert.NotNull(chat.CopilotCreditUsage);
+            Assert.True(chat.CopilotCreditUsage!.SessionPartial);
+            return Task.CompletedTask;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task PickerSwitchUpdatesShowsCopilotCreditUsageWithNewSelection()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = new Chat { CopilotSessionId = "shared-session", LastModelUsed = "byok:private" };
+            using var vm = new ChatViewModel(new DataStore(new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false }, Chats = [chat],
+            }), TestCopilot.Shared);
+            vm.CurrentChat = chat;
+            vm.ApplyModelSelection("byok:private", reasoningEffort: null);
+            Assert.False(vm.ShowsCopilotCreditUsage);
+
+            var observed = new List<bool>();
+            vm.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(ChatViewModel.ShowsCopilotCreditUsage))
+                    observed.Add(vm.ShowsCopilotCreditUsage);
+            };
+
+            vm.SelectedModel = "gpt-5.4";
+            Assert.True(vm.ShowsCopilotCreditUsage);
+            Assert.True(observed.Last());
+
+            vm.SelectedModel = "byok:private";
+            Assert.False(vm.ShowsCopilotCreditUsage);
+            Assert.False(observed.Last());
             return Task.CompletedTask;
         }, CancellationToken.None);
     }

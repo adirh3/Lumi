@@ -7,6 +7,10 @@ using System.Text.Json.Nodes;
 
 namespace Lumi.UiPerf;
 
+internal sealed record TranscriptFrameRun(int Requests, int DrawnTargets, int CoveredTargets, int CoveredDraws,
+    int OffTargetDraws, int Draws, LatencyStats Input, LatencyStats FirstDraw, LatencyStats DrawGaps,
+    LatencyStats CoveredGaps, LatencyStats FirstCovered, double MissingContentMs, double OffTargetMs, double FinalFillMs);
+
 /// <summary>Raw per-action measurements collected by the harness, fed into the report builder.</summary>
 public sealed class UiActionSamples
 {
@@ -33,6 +37,7 @@ public sealed class UiActionSamples
     public List<double> IterationMaxMs { get; } = new();
     public List<long> UiAllocatedBytes { get; } = new();
     public List<int> Gen2CollectionsByIteration { get; } = new();
+    internal List<TranscriptFrameRun> TranscriptFrames { get; } = [];
 
     /// <summary>UI-thread latency samples captured from action start through the post-action drain.</summary>
     public List<double> LatenciesMs { get; } = new();
@@ -53,6 +58,7 @@ public sealed class UiActionResult
     public IReadOnlyList<double> IterationMaxMs { get; init; } = Array.Empty<double>();
     public double MeanUiAllocatedBytes { get; init; }
     public IReadOnlyList<int> Gen2CollectionsByIteration { get; init; } = Array.Empty<int>();
+    internal IReadOnlyList<TranscriptFrameRun> TranscriptFrames { get; init; } = [];
 
     /// <summary>Mean post-action layout/dispatcher settle time (ms), without fixed quiet padding.</summary>
     public double MeanPostActionMs { get; init; }
@@ -136,6 +142,7 @@ public sealed class UiResponsivenessReport
                 IterationMaxMs = sample.IterationMaxMs.ToArray(),
                 MeanUiAllocatedBytes = sample.UiAllocatedBytes.Count > 0 ? sample.UiAllocatedBytes.Average() : 0d,
                 Gen2CollectionsByIteration = sample.Gen2CollectionsByIteration.ToArray(),
+                TranscriptFrames = sample.TranscriptFrames.ToArray(),
                 MeanPostActionMs = Mean(sample.PostActionDurationsMs),
                 MaxPostActionMs = sample.PostActionDurationsMs.Count > 0 ? sample.PostActionDurationsMs.Max() : 0d,
                 IterationsWithStall = sample.IterationMaxMs.Count(m => m >= UiResponsivenessThresholds.HighStallMs),
@@ -283,12 +290,16 @@ public sealed class UiResponsivenessReport
         return sb.ToString();
     }
 
+    internal (double Width, double Height, double Scale) Window { get; set; }
+
     public string ToJson()
     {
         var root = new JsonObject
         {
             ["generatedAt"] = GeneratedAt.ToString("o", CultureInfo.InvariantCulture),
             ["measurementWindow"] = "action-through-layout-and-background-drain",
+            ["transcriptReadiness"] = "covered-rendered-v1",
+            ["window"] = new JsonObject { ["width"] = Window.Width, ["height"] = Window.Height, ["scale"] = Window.Scale },
             ["mode"] = Mode,
             ["iterations"] = Iterations,
             ["warmupIterations"] = WarmupIterations,
@@ -339,7 +350,7 @@ public sealed class UiResponsivenessReport
         var actions = new JsonArray();
         foreach (var action in Actions)
         {
-            actions.Add((JsonNode)new JsonObject
+            var result = new JsonObject
             {
                 ["actionId"] = action.ActionId,
                 ["category"] = action.Category,
@@ -359,7 +370,31 @@ public sealed class UiResponsivenessReport
                 ["maxPostActionMs"] = Round(action.MaxPostActionMs),
                 ["iterationsWithStall"] = action.IterationsWithStall,
                 ["latency"] = StatsToJson(action.Latency),
-            });
+            };
+            if (action.TranscriptFrames.Count > 0)
+            {
+                var frames = new JsonArray();
+                foreach (var run in action.TranscriptFrames)
+                    frames.Add((JsonNode)new JsonObject
+                    {
+                        ["requests"] = run.Requests,
+                        ["drawnTargets"] = run.DrawnTargets,
+                        ["coveredTargets"] = run.CoveredTargets,
+                        ["coveredDraws"] = run.CoveredDraws,
+                        ["offTargetDraws"] = run.OffTargetDraws,
+                        ["draws"] = run.Draws,
+                        ["input"] = StatsToJson(run.Input),
+                        ["firstDraw"] = StatsToJson(run.FirstDraw),
+                        ["drawGaps"] = StatsToJson(run.DrawGaps),
+                        ["coveredGaps"] = StatsToJson(run.CoveredGaps),
+                        ["firstCovered"] = StatsToJson(run.FirstCovered),
+                        ["missingContentMs"] = Round(run.MissingContentMs),
+                        ["offTargetMs"] = Round(run.OffTargetMs),
+                        ["finalFillMs"] = Round(run.FinalFillMs),
+                    });
+                result["transcriptFrames"] = frames;
+            }
+            actions.Add((JsonNode)result);
         }
         root["actions"] = actions;
 

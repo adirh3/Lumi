@@ -396,7 +396,6 @@ public sealed class MobileFilePreviewTests
         Assert.False(preview.ShowLimitNotice);
         // Nothing reaches a viewer, so nothing is built while the pane moves.
         Assert.Null(preview.MarkdownSections);
-        Assert.Null(preview.MarkdownText);
 
         var changed = new List<string?>();
         preview.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
@@ -409,13 +408,10 @@ public sealed class MobileFilePreviewTests
         Assert.Contains(nameof(FilePreviewViewModel.ShowLoading), changed);
         Assert.Contains(nameof(FilePreviewViewModel.MarkdownSections), changed);
 
-        // Only the markdown viewer gets the file: its sections, and its whole text for selection.
+        // Only the markdown viewer gets the file, in sections.
         Assert.Equal(preview.Text, string.Join("\n", preview.MarkdownSections!.Select(section => section.Text)));
-        Assert.Equal(preview.Text, preview.MarkdownText);
         Assert.Null(preview.CodeSections);
         Assert.Null(preview.TextSections);
-        Assert.Null(preview.CodeText);
-        Assert.Null(preview.PlainText);
 
         // What has nothing to build says so at once: a failure, or a file the phone cannot draw.
         var failed = Preview("notes.txt", _ => Task.FromResult(new ProducedFileDownload(null, "The computer is asleep.")));
@@ -604,6 +600,45 @@ public sealed class MobileFilePreviewTests
     // ── Where the pane goes ─────────────────────────────────────────────────────────────────────
 
 #if DEBUG
+    [Fact]
+    public Task TappingAFileOnASentUserMessageOpensItsPreview() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            using var files = new TempFiles();
+            var attachment = Attachment("itinerary.txt");
+            attachment.AttachmentIndex = 0;
+            shell.DesignPreviewFiles = (messageId, name, _) =>
+            {
+                Assert.Equal(attachment.MessageId, messageId);
+                return Task.FromResult<string?>(files.Write(name, Encoding.UTF8.GetBytes("Packing list")));
+            };
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "sent",
+                    Items = [new RemoteTranscriptItem
+                    {
+                        Id = attachment.MessageId!.Value.ToString("N"),
+                        Kind = RemoteProtocol.ItemKinds.User,
+                        Text = "Attached the itinerary.",
+                        Attachments = [attachment]
+                    }]
+                }]
+            });
+            await SettleAsync(window);
+
+            var chip = view.GetVisualDescendants().OfType<StrataFileAttachment>()
+                .Single(file => file.FileName == "itinerary.txt");
+            var center = chip.TranslatePoint(new Point(chip.Bounds.Width / 2, chip.Bounds.Height / 2), window)!.Value;
+            var tap = window.TouchBegin(center);
+            window.TouchEnd(tap, center);
+
+            await SettleAsync(window, () => shell.Chat.FilePreview is { FileName: "itinerary.txt", ShowText: true });
+            Assert.Equal("Packing list", shell.Chat.FilePreview!.Text);
+        });
+
     [Fact]
     public Task TappingAnAttachmentAndSwipingItsPreviewUsesTheSameMessageGallery() =>
         RunShellAsync(412, 892, async (shell, view, window, logs) =>
@@ -1053,6 +1088,8 @@ public sealed class MobileFilePreviewTests
                 await SettleAsync(window, () => Sections() is { ItemCount: > 0 } built && built.ItemCount == preview.MarkdownSections?.Count);
                 var list = Find<ItemsControl>(view, "PreviewMarkdown");
                 Assert.True(list.ItemCount > 2, $"{list.ItemCount} sections");
+                // To a touch selection the sections are one document, whose Select all copies the whole file.
+                Assert.Equal(preview.Text, StrataTextSelection.GetTouchDocumentText(list));
                 whole.Width = list.Bounds.Width;
                 await SettleAsync(window);
 
@@ -1062,7 +1099,6 @@ public sealed class MobileFilePreviewTests
                 // The sections stack to the whole file's height, the last keeping the space after a block. Each
                 // rounds its height to a pixel on its own; a seam that showed would be a line or a block gap off.
                 Assert.Equal(whole.Bounds.Height + StrataMarkdown.BlockSpacing, list.Bounds.Height, sections.Count * 0.5);
-                Assert.Equal(preview.Text, preview.MarkdownText);
             }
             catch (Exception ex)
             {

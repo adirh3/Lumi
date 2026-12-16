@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Animation;
 using StrataTheme.Controls;
 using Xunit;
@@ -421,7 +422,7 @@ public sealed class ChatMotionTests
             {
                 window.Show();
                 await FlushLayoutAsync(window);
-                var host = Assert.Single(turn.RealizedItemsHost!.Children);
+                var host = Assert.Single(control.Children);
                 Assert.False(item.HasPendingEntranceAnimation);
                 using (window.CaptureRenderedFrame())
                     Dispatcher.UIThread.RunJobs();
@@ -429,10 +430,10 @@ public sealed class ChatMotionTests
                 Assert.Equal(new Vector3D(host.Bounds.Width, host.Bounds.Height, 0), visual.CenterPoint);
 
                 window.Content = null;
-                turn.ReleaseRealizedHost();
-                window.Content = CreateTurnControl(turn);
+                Assert.Empty(control.Children);
+                window.Content = control = CreateTurnControl(turn);
                 await FlushLayoutAsync(window);
-                var remounted = Assert.Single(turn.RealizedItemsHost!.Children);
+                var remounted = Assert.Single(control.Children);
                 Assert.NotSame(host, remounted);
                 using (window.CaptureRenderedFrame())
                     Dispatcher.UIThread.RunJobs();
@@ -443,7 +444,6 @@ public sealed class ChatMotionTests
             finally
             {
                 window.Close();
-                turn.ReleaseRealizedHost();
             }
         }, CancellationToken.None);
     }
@@ -458,12 +458,13 @@ public sealed class ChatMotionTests
             var item = new AssistantMessageItem(source, false);
             item.RequestEntranceAnimation();
             var turn = new TranscriptTurn("streaming-motion") { Items = { item } };
-            var window = new Window { Width = 500, Height = 300, Content = CreateTurnControl(turn) };
+            var control = CreateTurnControl(turn);
+            var window = new Window { Width = 500, Height = 300, Content = control };
             try
             {
                 window.Show();
                 await FlushLayoutAsync(window);
-                var host = Assert.Single(turn.RealizedItemsHost!.Children);
+                var host = Assert.Single(control.Children);
                 Assert.False(host.IsVisible);
                 Assert.True(item.HasPendingEntranceAnimation);
                 Assert.Null(host.Transitions);
@@ -486,7 +487,6 @@ public sealed class ChatMotionTests
                 source.Message.IsStreaming = false;
                 source.NotifyStreamingEnded();
                 window.Close();
-                turn.ReleaseRealizedHost();
             }
         }, CancellationToken.None);
     }
@@ -508,9 +508,6 @@ public sealed class ChatMotionTests
 
     private static async Task FlushLayoutAsync(Window window)
     {
-        window.UpdateLayout();
-        foreach (var turn in window.GetVisualDescendants().OfType<TranscriptTurnControl>().ToArray())
-            turn.RealizePendingHost();
         window.UpdateLayout();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
     }

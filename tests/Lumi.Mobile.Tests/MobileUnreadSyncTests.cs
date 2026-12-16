@@ -109,6 +109,117 @@ public sealed class MobileUnreadSyncTests
         await WaitAsync(() => Volatile.Read(ref acknowledgements) == 2);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReadStatusDuringOpenAcknowledgesOnlyAMarkInTheOpenedTranscript(bool markedAtOpen)
+    {
+        var chatId = Guid.NewGuid();
+        var mark = Guid.NewGuid();
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var desktop = new FakeLumiDesktop
+        {
+            Snapshot = Snapshot(chatId, unread: markedAtOpen),
+            Transcript = Transcript(chatId, unread: markedAtOpen)
+        };
+        if (markedAtOpen)
+            desktop.Transcript.Status.MobileUnreadMark = mark;
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.ChatReadStateV1);
+        desktop.TranscriptResponseFactory = async _ =>
+        {
+            requested.TrySetResult();
+            await release.Task;
+            return desktop.Transcript;
+        };
+        desktop.Start();
+        await using var shell = CreateShell();
+        await PairAsync(shell, desktop);
+        var row = Assert.Single(Assert.Single(shell.ChatList.Groups).Chats);
+        shell.ChatList.OpenChatCommand.Execute(row);
+        try
+        {
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await desktop.PushAsync(RemoteProtocol.Events.ChatStatus,
+                JsonSerializer.Serialize(new RemoteChatStatus { ChatId = chatId, HasUnreadMessages = false },
+                    RemoteJsonContext.Default.RemoteChatStatus));
+            await WaitAsync(() => shell.Chat.HasUnreadMessages == false);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await WaitAsync(() => !shell.Chat.IsLoading && shell.Chat.Turns.Count != 0);
+
+        if (markedAtOpen)
+        {
+            await WaitAsync(() => ReadCommands(desktop).Length > 0);
+            Assert.Equal(mark, Assert.Single(ReadCommands(desktop)).GetGuid("mobileUnreadMark"));
+            return;
+        }
+
+        desktop.Transcript = Transcript(chatId, unread: true, revision: 2);
+        desktop.Transcript.Status.MobileUnreadMark = mark;
+        desktop.CommandResultFactory = _ => new RemoteCommandResult { Ok = true, HasUnreadMessages = true };
+        await desktop.PushAsync(RemoteProtocol.Events.ChatStatus,
+            JsonSerializer.Serialize(desktop.Transcript.Status, RemoteJsonContext.Default.RemoteChatStatus));
+        await WaitAsync(() => row.HasUnreadMessages);
+        await shell.RefreshTranscriptAsync();
+        Assert.Equal(0, shell.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Command));
+
+        desktop.CommandResultFactory = null;
+        shell.ChatList.OpenChatCommand.Execute(row);
+        await WaitAsync(() => !row.HasUnreadMessages);
+        Assert.Equal(mark, Assert.Single(ReadCommands(desktop)).GetGuid("mobileUnreadMark"));
+    }
+
+    [Fact]
+    public async Task RefreshStartedBeforeAReopenCannotConsumeItsManualMark()
+    {
+        var id = Guid.NewGuid();
+        await using var desktop = new FakeLumiDesktop
+        {
+            Snapshot = Snapshot(id, unread: false),
+            Transcript = Transcript(id, unread: false)
+        };
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.ChatReadStateV1);
+        desktop.Start();
+        await using var shell = CreateShell();
+        await PairAsync(shell, desktop);
+        var row = Assert.Single(Assert.Single(shell.ChatList.Groups).Chats);
+        shell.ChatList.OpenChatCommand.Execute(row);
+        await WaitAsync(() => !shell.Chat.IsLoading && shell.Chat.HasUnreadMessages == false);
+
+        var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.TranscriptResponseFactory = async _ =>
+        {
+            var captured = desktop.Transcript;
+            requested.TrySetResult();
+            await release.Task;
+            return captured;
+        };
+        var refresh = shell.RefreshTranscriptAsync();
+        var mark = Guid.NewGuid();
+        try
+        {
+            await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            desktop.Transcript = Transcript(id, unread: true, revision: 2);
+            desktop.Transcript.Status.MobileUnreadMark = mark;
+            await desktop.PushAsync(RemoteProtocol.Events.ChatStatus,
+                JsonSerializer.Serialize(desktop.Transcript.Status, RemoteJsonContext.Default.RemoteChatStatus));
+            await WaitAsync(() => row.HasUnreadMessages);
+            shell.ChatList.OpenChatCommand.Execute(row);
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+        await refresh;
+        await WaitAsync(() => !row.HasUnreadMessages);
+        Assert.Equal(mark, Assert.Single(ReadCommands(desktop)).GetGuid("mobileUnreadMark"));
+    }
+
     [Fact]
     public async Task CopilotUsagePushDoesNotRepeatOrSupersedeAnUnreadTranscriptRead()
     {
@@ -383,6 +494,33 @@ public sealed class MobileUnreadSyncTests
             {
                 ChatId = chatId, HasUnreadMessages = unread, IsBusy = running, IsSessionActive = sessionActive
             }, RemoteJsonContext.Default.RemoteChatStatus));
+    }
+
+    [Fact]
+    public async Task DrawerFirstPageSynchronizesTheCoveredChatWithoutAcknowledgingIt()
+    {
+        var chatId = Guid.NewGuid();
+        await using var desktop = new FakeLumiDesktop
+        {
+            Snapshot = Snapshot(chatId, unread: false),
+            Transcript = Transcript(chatId, unread: false)
+        };
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.ScopedPayloadsV1);
+        desktop.Start();
+        await using var shell = CreateShell();
+        shell.UpdateLayout(393, 852);
+        await PairAsync(shell, desktop);
+        shell.ChatList.OpenChatCommand.Execute(Assert.Single(Assert.Single(shell.ChatList.Groups).Chats));
+        await WaitAsync(() => shell.Chat.HasUnreadMessages == false && !shell.Chat.IsLoading);
+
+        shell.IsDrawerOpen = true;
+        var page = Snapshot(chatId, unread: true).Chats;
+        page.ReplaceFirstPage = true;
+        await desktop.PushAsync(RemoteProtocol.Events.Chats,
+            JsonSerializer.Serialize(page, RemoteJsonContext.Default.RemoteChatPage));
+        await WaitAsync(() => shell.ChatList.FindChat(chatId)?.HasUnreadMessages == true
+                              && shell.Chat.HasUnreadMessages == true);
+        Assert.Empty(ReadCommands(desktop));
     }
 
     [Fact]

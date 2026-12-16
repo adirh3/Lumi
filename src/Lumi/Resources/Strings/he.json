@@ -466,6 +466,8 @@
   "EasyConnect_OnboardingTitle": "בחירת ה-AI שמאחורי לומי",
   "EasyConnect_OnboardingDescription": "אני צריך מודל AI כדי לחשוב. GitHub Copilot עובד הכי טוב, ואפשר גם לחבר חשבון AI אחר.",
   "EasyConnect_GitHubName": "GitHub Copilot",
+  "CopilotAccount_NotAvailable": "חשבון GitHub הזה אינו זמין. התחברו מחדש או בחרו חשבון אחר בבורר המודלים.",
+  "CopilotAccount_UnavailableGroup": "GitHub Copilot · החשבון אינו זמין",
   "EasyConnect_GitHubSignedOut": "ה-AI המובנה של לומי. מתחברים עם חשבון GitHub.",
   "EasyConnect_GitHubSignedIn": "החשבון המחובר: {0}",
   "EasyConnect_GitHubConnected": "החשבון מחובר",

@@ -66,7 +66,7 @@ public class ByokOnlyRequestBlockedException : InvalidOperationException
     public ByokOnlyRequestBlockedException(string message) : base(message) { }
 }
 
-public class CopilotService : IAsyncDisposable
+public partial class CopilotService : IAsyncDisposable
 {
     private static readonly MethodInfo? RemoveSessionFromClientMethod = typeof(CopilotSession).GetMethod(
         "RemoveFromClient",
@@ -76,7 +76,7 @@ public class CopilotService : IAsyncDisposable
         modifiers: null);
 
     private CopilotClient? _client;
-    private (CopilotClient Client, Microsoft.Copilot.Rpc.AuthIdentity User)? _selectedStoredUser;
+    private Microsoft.Copilot.Rpc.AuthIdentity? _legacyStoredUser;
     /// <summary>Exposes the underlying CopilotClient for advanced usage (e.g. test harness).</summary>
     public CopilotClient? Client => _client;
     private readonly ModelCatalogCache _modelCatalog;
@@ -104,14 +104,7 @@ public class CopilotService : IAsyncDisposable
 
     public CopilotService()
     {
-        _modelCatalog = new ModelCatalogCache(
-            async ct =>
-            {
-#pragma warning disable GHCP001
-                var catalog = await RequireClient().Rpc.Models.ListAsync(cancellationToken: ct).ConfigureAwait(false);
-                return CopilotModelCatalog.BuildSnapshot(catalog);
-#pragma warning restore GHCP001
-            });
+        _modelCatalog = new ModelCatalogCache(FetchModelCatalogAsync);
 
         _modelCatalog.Changed += snapshot => ModelCatalogChanged?.Invoke(snapshot);
     }
@@ -415,14 +408,20 @@ public class CopilotService : IAsyncDisposable
                 ((OwnedRuntimeConnection)clientOptions.Runtime!).BaseDirectory = isolatedHome;
             }
 
-            var storedUser = ConfigureAuthentication(clientOptions);
+            var configuredToken = TryGetGitHubTokenFromEnvironment();
+            var primary = _settingsProvider?.Invoke()?.CopilotPrimaryAccount;
+            var stored = configuredToken is null && OperatingSystem.IsWindows()
+                ? TryReadStoredGitHubCredential(primary is null
+                    ? GetStoredCopilotIdentity(RuntimeHomeDirectory) : (primary.Login, primary.Host))
+                : null;
+            ConfigureAuthentication(clientOptions, configuredToken ?? stored?.Token);
 
             var newClient = new CopilotClient(clientOptions);
             await newClient.StartAsync(ct);
 
             _client = newClient;
             _runtimeProcessId = null;
-            _selectedStoredUser = storedUser is null ? null : (newClient, storedUser);
+            _legacyStoredUser = stored is { } user ? StoredUserIdentity(user.Host, user.Login) : null;
             _state = ConnectionState.Connected;
             InvalidateModelCatalog();
             await _suggestionGate.WaitAsync(ct).ConfigureAwait(false);
@@ -492,7 +491,8 @@ public class CopilotService : IAsyncDisposable
 
             oldClient = _client;
             _client = null;
-            _selectedStoredUser = null;
+            _legacyStoredUser = null;
+            _fallbackPrimaryAccountId = null;
             _state = ConnectionState.Disconnected;
             InvalidateModelCatalog();
             Interlocked.Increment(ref _connectionGeneration);
@@ -780,6 +780,7 @@ public class CopilotService : IAsyncDisposable
             .Where(static model => !string.IsNullOrWhiteSpace(model.Id)
                 && !string.Equals(model.Id, UserSettings.AutomaticBackgroundModel, StringComparison.OrdinalIgnoreCase)
                 && !CopilotModelCatalog.IsAutoTierSelection(model.Id)
+                && !CopilotAccountSelection.IsQualified(model.Id)
                 && !ByokConfigHelper.IsByokModel(model.Id) && IsModelEnabled(model))
             .ToList();
         var useTokenPrices = available.Any(static model => GetModelTokenCost(model) is not null);
@@ -817,12 +818,19 @@ public class CopilotService : IAsyncDisposable
     public async Task<CopilotSession> CreateSessionAsync(CreateSessionOptions config, CancellationToken ct = default)
     {
         if (_client is null) throw new InvalidOperationException("Not connected");
-        ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
+        ThrowIfByokOnlyWithoutProvider(HasValidByokOnlyConfig(config));
         var toolCalling = ApplyProgrammaticToolCalling(config);
-        var session = await _client.CreateSessionAsync(config, ct);
+        var client = _client;
+        var session = AccountBoundSelection(config, IsByokSessionModel(config)) is { } selection
+            ? await OpenOnGitHubAccountAsync(config, selection, () => client.CreateSessionAsync(config, ct), isResume: false, ct)
+            : await client.CreateSessionAsync(config, ct);
         _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);
         return session;
     }
+
+    private static bool IsByokSessionModel(SessionOptionsBase config)
+        => config.GitHub.Capi?.Enabled == false
+            || ByokConfigHelper.TryParseSessionModelId(config.Model, out _, out _);
 
     private bool ProgrammaticToolCallingEnabled => _settingsProvider?.Invoke()?.EnableProgrammaticToolCalling == true;
 
@@ -951,28 +959,29 @@ public class CopilotService : IAsyncDisposable
                 : options.Model;
             var route = ByokConfigHelper.ResolveSessionModelRoute(
                 _settingsProvider?.Invoke() ?? new UserSettings(),
-                selectedModel,
-                keyStore: _secureKeyStore);
+                selectedModel);
             if (route.IsInvalidByok)
                 throw new InvalidOperationException("The model chosen for this AI feature is missing, disabled, or invalid. Update it in Settings → AI Features.");
-            if (route.Provider is { } provider)
+            if (await route.BuildProviderConfigAsync(_secureKeyStore, ct).ConfigureAwait(false) is { } provider)
             {
                 SessionConfigBuilder.ApplyProviderRouting(
                     config,
                     route.WireModelId,
                     provider,
                     route.ByokModel?.Id,
-                    ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null));
+                    ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null),
+                    providerEndpointId: route.ByokModel?.EndpointId);
             }
             else
             {
-                config.Model = route.WireModelId;
-                config.GitHub.Capi = CopilotModelCatalog.CreateCapiOptions(route.SelectionToken);
+                var accountModel = CopilotAccountSelection.IsQualified(route.SelectionToken);
+                config.Model = accountModel ? route.SelectionToken : route.WireModelId;
+                config.GitHub.Capi = accountModel ? null : CopilotModelCatalog.CreateCapiOptions(route.SelectionToken);
             }
             byokModel = route.ByokModel;
         }
 
-        ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
+        ThrowIfByokOnlyWithoutProvider(HasValidByokOnlyConfig(config));
         await ByokRateLimiter.AcquireSendSlotAsync(
             byokModel?.Id, byokModel?.MaxRequestsPerMinute, ct).ConfigureAwait(false);
         ApplyProgrammaticToolCalling(config);
@@ -990,11 +999,31 @@ public class CopilotService : IAsyncDisposable
             config.Inference.Capabilities?.Supports?.ReasoningEffort,
             config.Tools.ProgrammaticToolCalling?.Enabled == true);
 
-    private static bool HasByokProvider(CreateSessionOptions config)
-        => config.Inference.Providers?.Any(static provider => !string.IsNullOrWhiteSpace(provider.BaseUrl)) == true;
+    private static bool HasValidByokOnlyConfig(SessionOptionsBase config, bool allowEmptyModel)
+    {
+        if (config.GitHub.Capi?.Enabled != false)
+            return false;
 
-    private static bool HasByokProvider(ResumeSessionOptions config)
-        => config.Inference.Providers?.Any(static provider => !string.IsNullOrWhiteSpace(provider.BaseUrl)) == true;
+        var validProviders = config.Inference.Providers?
+            .Where(static p => !string.IsNullOrWhiteSpace(p.Name) && !string.IsNullOrWhiteSpace(p.BaseUrl))
+            .Select(static p => p.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        if (validProviders is not { Count: > 0 })
+            return false;
+
+        if (string.IsNullOrWhiteSpace(config.Model))
+            return allowEmptyModel;
+
+        return config.Inference.Models?.Any(m =>
+            validProviders.Contains(m.Provider)
+            && string.Equals($"{m.Provider}/{m.Id}", config.Model, StringComparison.Ordinal)) == true;
+    }
+
+    private static bool HasValidByokOnlyConfig(CreateSessionOptions config)
+        => HasValidByokOnlyConfig(config, allowEmptyModel: false);
+
+    private static bool HasValidByokOnlyConfig(ResumeSessionOptions config)
+        => HasValidByokOnlyConfig(config, allowEmptyModel: true);
 
     /// <summary>Runs a one-shot helper and deletes its transient session even when the operation fails.</summary>
     public async Task<TResult> UseLightweightSessionAsync<TResult>(
@@ -1050,26 +1079,23 @@ public class CopilotService : IAsyncDisposable
     /// released on the way out, which reaps the session's host process. Releasing never deletes the
     /// session's persisted data, so the chat can always be resumed again normally afterwards.</para>
     ///
-    /// <para><paramref name="provider"/> is the account the session's chat uses. Without one, a
-    /// profile that uses only its own accounts refuses the resume.</para>
     /// </remarks>
     public async Task<TResult?> UseResumedSessionReadOnlyAsync<TResult>(
         string sessionId,
         Func<CopilotSession, CancellationToken, Task<TResult?>> operation,
-        CancellationToken ct = default,
-        ProviderConfig? provider = null,
-        string? providerModelId = null,
-        string? wireModelId = null,
-        Microsoft.Copilot.Rpc.ModelCapabilitiesOverride? modelCapabilities = null)
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(operation);
         if (_client is null || string.IsNullOrWhiteSpace(sessionId) || !SessionStateExists(sessionId))
             return default;
 
+        var settings = _settingsProvider?.Invoke();
         // A bare read-only resume must stay cheap (it runs under a short budget), so it carries no
         // prompt, tools or connectors and skips capability discovery.
+        var byokCatalog = settings is null ? null : await ByokConfigHelper.BuildSessionCatalogAsync(settings, _secureKeyStore, ct: ct);
         var config = SessionConfigBuilder.BuildForReadOnlyResume(
-            provider, providerModelId, wireModelId, modelCapabilities);
+            byokCatalog: byokCatalog,
+            disableGitHubCapi: settings?.UseBYOKOnly == true);
 
         // Deliberately NOT ConfigureAwait(false): the release in the finally must run on the same
         // (UI) thread as the resume, or it publishes into the pending-release registry off-thread
@@ -1129,10 +1155,13 @@ public class CopilotService : IAsyncDisposable
         // Sequence destroy-before-resume across surfaces: if any surface is still releasing this
         // exact server session, wait for that destroy to complete before resuming, otherwise the
         // late destroy could reap the session we are about to hand back live.
-        await AwaitPendingReleaseAsync(sessionId, ct).ConfigureAwait(false);
-        ThrowIfByokOnlyWithoutProvider(HasByokProvider(config));
+        await AwaitPendingReleaseAsync(sessionId, ct);
+        ThrowIfByokOnlyWithoutProvider(HasValidByokOnlyConfig(config));
         var toolCalling = ApplyProgrammaticToolCalling(config);
-        var session = await _client.ResumeSessionAsync(sessionId, config, ct);
+        var client = RequireClient();
+        var session = AccountBoundSelection(config, IsByokSessionModel(config)) is { } selection
+            ? await OpenOnGitHubAccountAsync(config, selection, () => client.ResumeSessionAsync(sessionId, config, ct), isResume: true, ct)
+            : await client.ResumeSessionAsync(sessionId, config, ct);
         _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);
         return session;
     }
@@ -1294,7 +1323,7 @@ public class CopilotService : IAsyncDisposable
             await ConnectAsync(ct);
 
         var client = _client ?? throw new InvalidOperationException("Not connected");
-        var status = await client.GetAuthStatusAsync(ct);
+        var status = await GetPrimaryGitHubStatusAsync(client, ct);
         if (!ReferenceEquals(client, _client))
             throw new InvalidOperationException("The Copilot connection changed while checking authentication.");
         _isGitHubAuthenticated = status.IsAuthenticated == true;
@@ -1339,11 +1368,23 @@ public class CopilotService : IAsyncDisposable
 
     // ── Account API ──
 
-    /// <summary>Gets the current account quota information.</summary>
-    public async Task<Microsoft.Copilot.Rpc.AccountGetQuotaResult?> GetAccountQuotaAsync(CancellationToken ct = default)
+    /// <summary>Gets quota for the specified GitHub account, or the primary account when omitted.</summary>
+    public Task<Microsoft.Copilot.Rpc.AccountGetQuotaResult?> GetAccountQuotaAsync(CancellationToken ct = default)
+        => GetAccountQuotaAsync(accountId: null, ct);
+
+    internal async Task<Microsoft.Copilot.Rpc.AccountGetQuotaResult?> GetAccountQuotaAsync(
+        string? accountId, CancellationToken ct = default)
     {
-        if (_client is null) return null;
-        return await _client.Rpc.Account.GetQuotaAsync(cancellationToken: ct);
+        if (_client is not { } client)
+            return null;
+
+        var targetId = accountId ?? EffectivePrimaryCopilotAccountId ?? (await GetModelCatalogAsync(ct)).DefaultAccountId;
+        if (!ReferenceEquals(client, _client))
+            return null;
+        return targetId is null
+            ? await client.Rpc.Account.GetQuotaAsync(cancellationToken: ct)
+            : await client.Rpc.Account.GetQuotaAsync(new Microsoft.Copilot.Rpc.AccountGetQuotaRequest
+                { AccountId = targetId }, ct);
     }
 
     // ── Sandbox API ──
@@ -1605,13 +1646,11 @@ public class CopilotService : IAsyncDisposable
     {
         await ConnectAsync(ct);
         var client = _client ?? throw new InvalidOperationException("Not connected");
-        var status = await client.GetAuthStatusAsync(ct);
+        var status = await GetPrimaryGitHubStatusAsync(client, ct);
         if (!ReferenceEquals(client, _client))
             throw new InvalidOperationException("The Copilot connection changed while signing out.");
 
-        var selected = _selectedStoredUser;
-        var identity = GetSignOutIdentity(status,
-            ReferenceEquals(selected?.Client, client) ? selected?.User : null);
+        var identity = GetSignOutIdentity(status, _legacyStoredUser);
         if (identity is null)
         {
             Debug.WriteLine("[Lumi] The active Copilot credential is not a stored user login.");
@@ -1619,6 +1658,9 @@ public class CopilotService : IAsyncDisposable
         }
 
         await client.Rpc.Account.LogoutAsync(authInfo: identity, cancellationToken: ct);
+        _fallbackPrimaryAccountId = null;
+        if (_settingsProvider?.Invoke() is { } settings)
+            settings.CopilotPrimaryAccount = null;
         _isGitHubAuthenticated = false;
 
         // Logout succeeded: the stored credential is gone, so the user IS signed out regardless of
@@ -1630,6 +1672,7 @@ public class CopilotService : IAsyncDisposable
         try
         {
             await ReconnectForCredentialChangeAsync(ct);
+            await _modelCatalog.ReloadAsync(ct);
         }
         catch (Exception ex)
         {
@@ -1639,15 +1682,16 @@ public class CopilotService : IAsyncDisposable
     }
 
     internal static Microsoft.Copilot.Rpc.AuthIdentity? GetSignOutIdentity(
-        GetAuthStatusResponse status, Microsoft.Copilot.Rpc.AuthIdentity? selectedStoredUser)
+        GetAuthStatusResponse status, Microsoft.Copilot.Rpc.AuthIdentity? legacyStoredUser = null)
     {
         if (status.IsAuthenticated != true)
             return null;
-        if (status.AuthType == "token")
-            return selectedStoredUser;
+        if (status.AuthType == "env" && legacyStoredUser is not null
+            && string.Equals(legacyStoredUser.Login, status.Login, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(GitHubHost(legacyStoredUser.Host), GitHubHost(status.Host), StringComparison.OrdinalIgnoreCase))
+            return legacyStoredUser;
         if (status.AuthType != "user"
-            || string.IsNullOrWhiteSpace(status.Login)
-            || string.IsNullOrWhiteSpace(status.Host))
+            || string.IsNullOrWhiteSpace(status.Login))
             return null;
 
         return StoredUserIdentity(status.Host, status.Login);
@@ -1710,40 +1754,16 @@ public class CopilotService : IAsyncDisposable
         return path;
     }
 
-    private static Microsoft.Copilot.Rpc.AuthIdentity? ConfigureAuthentication(CopilotClientOptions options)
+    internal static void ConfigureAuthentication(CopilotClientOptions options, string? configuredToken)
     {
-        var explicitToken = TryGetGitHubTokenFromEnvironment();
-        return ConfigureAuthenticationSelection(options, explicitToken,
-            explicitToken is null ? TryReadStoredGitHubCredential() : null);
-    }
-
-    internal static Microsoft.Copilot.Rpc.AuthIdentity? ConfigureAuthenticationSelection(
-        CopilotClientOptions options,
-        string? explicitToken,
-        (string Token, string Host, string Login)? storedCredential)
-    {
-        var selectedStoredCredential = string.IsNullOrWhiteSpace(explicitToken) ? storedCredential : null;
-        var token = selectedStoredCredential?.Token ?? explicitToken;
-        options.GitHub = new ClientGitHubOptions
-        {
-            Token = token,
-            UseLoggedInUser = string.IsNullOrWhiteSpace(token),
-        };
+        // Supplying an explicit SDK client token prevents the runtime from resolving other saved users.
+        options.GitHub = new ClientGitHubOptions { UseLoggedInUser = true };
         if (options.Runtime is ChildProcessRuntimeConnection runtime)
-            runtime.Environment = BuildCliEnvironment(token);
-
-        if (!string.IsNullOrWhiteSpace(token))
-        {
-            return selectedStoredCredential is { } stored
-                ? StoredUserIdentity(stored.Host, stored.Login)
-                : null;
-        }
-
-        return null;
+            runtime.Environment = BuildCliEnvironment(configuredToken);
     }
 
-    private static Microsoft.Copilot.Rpc.AuthIdentity StoredUserIdentity(string host, string login)
-        => new() { Type = Microsoft.Copilot.Rpc.AuthInfoType.User, Host = host, Login = login };
+    private static Microsoft.Copilot.Rpc.AuthIdentity StoredUserIdentity(string? host, string login)
+        => new() { Type = Microsoft.Copilot.Rpc.AuthInfoType.User, Host = string.IsNullOrWhiteSpace(host) ? "https://github.com" : host, Login = login };
 
     /// <summary>
     /// Detects <em>provably</em> transient, server-side failures that are safe to retry with the
@@ -2048,6 +2068,7 @@ public class CopilotService : IAsyncDisposable
 
         if (!string.IsNullOrEmpty(token))
         {
+            env["COPILOT_GITHUB_TOKEN"] = token;
             env["GITHUB_PERSONAL_ACCESS_TOKEN"] = token;
             env["GITHUB_COPILOT_GITHUB_TOKEN"] = token;
         }
@@ -2125,14 +2146,15 @@ public class CopilotService : IAsyncDisposable
     internal static string? TryReadStoredGitHubToken()
         => TryReadStoredGitHubCredential()?.Token;
 
-    private static (string Token, string Host, string Login)? TryReadStoredGitHubCredential()
+    private static (string Token, string Host, string Login)? TryReadStoredGitHubCredential(
+        (string? Login, string? Host)? selected = null)
     {
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             return null;
 
         try
         {
-            var identity = GetStoredCopilotIdentity();
+            var identity = selected ?? GetStoredCopilotIdentity();
             if (string.IsNullOrWhiteSpace(identity.Login) || string.IsNullOrWhiteSpace(identity.Host))
                 return null;
 
@@ -2148,17 +2170,19 @@ public class CopilotService : IAsyncDisposable
         }
     }
 
-    private static (string? Login, string? Host) GetStoredCopilotIdentity()
+    private static (string? Login, string? Host) GetStoredCopilotIdentity(string? runtimeHome = null)
     {
-        var configPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".copilot",
-            "config.json");
-
-        if (!File.Exists(configPath))
+        var configPath = Path.Combine(runtimeHome ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".copilot"), "config.json");
+        try
+        {
+            return File.Exists(configPath) ? ParseStoredCopilotIdentity(File.ReadAllText(configPath)) : default;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            Debug.WriteLine($"[Lumi] Could not read the legacy Copilot identity ({ex.GetType().Name}).");
             return default;
-
-        return ParseStoredCopilotIdentity(File.ReadAllText(configPath));
+        }
     }
 
     internal static (string? Login, string? Host) ParseStoredCopilotIdentity(string json)

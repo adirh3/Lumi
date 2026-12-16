@@ -466,6 +466,8 @@
   "EasyConnect_OnboardingTitle": "Elige la IA de Lumi",
   "EasyConnect_OnboardingDescription": "Necesito un modelo de IA para pensar. GitHub Copilot funciona mejor, o puedes conectar otra cuenta de IA.",
   "EasyConnect_GitHubName": "GitHub Copilot",
+  "CopilotAccount_NotAvailable": "Esta cuenta de GitHub no está disponible. Inicia sesión de nuevo o elige otra cuenta en el selector de modelos.",
+  "CopilotAccount_UnavailableGroup": "GitHub Copilot · Cuenta no disponible",
   "EasyConnect_GitHubSignedOut": "La IA integrada de Lumi. Inicia sesión con tu cuenta de GitHub.",
   "EasyConnect_GitHubSignedIn": "Sesión iniciada como {0}",
   "EasyConnect_GitHubConnected": "Sesión iniciada",

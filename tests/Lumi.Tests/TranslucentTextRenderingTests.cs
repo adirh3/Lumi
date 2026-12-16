@@ -12,6 +12,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Appearance;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using Lumi.Views;
 using StrataTheme.Controls;
 using Xunit;
@@ -92,7 +93,7 @@ public sealed class TranslucentTextRenderingTests
                 Assert.Equal(Grayscale, EffectiveTextOptions(input));
                 Assert.Equal(default(TextOptions), EffectiveTextOptions(view));
 
-                var transcript = view.FindControl<TranscriptItemsControl>("Transcript")!;
+                var transcript = view.FindControl<TranscriptViewport>("Transcript")!;
                 Assert.NotEmpty(transcript.GetVisualDescendants().OfType<TranscriptTurnControl>());
                 Assert.Equal(default(TextOptions), EffectiveTextOptions(transcript));
                 Assert.All(transcript.GetVisualDescendants(),

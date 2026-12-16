@@ -1146,7 +1146,6 @@ public class Chat : INotifyPropertyChanged
     private string? _copilotSessionId;
     private UnfinishedChatTurn _unfinishedTurn;
     private bool _hasUnreadMessages;
-    private bool _isManuallyUnread;
     private bool _replyAwaitsInput;
     private bool _isPinned;
     private bool _showProjectBadge;
@@ -1306,16 +1305,6 @@ public class Chat : INotifyPropertyChanged
 
     /// <summary>Last model used in this chat. Restored as the selected model when the chat is reopened.</summary>
     public string? LastModelUsed { get; set; }
-
-    /// <summary>
-    /// Provider routing signature (<see cref="Lumi.Services.ByokConfigHelper.BuildProviderSignature"/>
-    /// of the BYOK endpoint this chat's Copilot session was created/resumed with. Null means the
-    /// session was created on GitHub's default backend (non-BYOK). Persists across restarts so
-    /// <c>EnsureSessionAsync</c> can detect when a chat's existing server-side session belongs to
-    /// a different endpoint than the user's current BYOK selection and force a fresh session create
-    /// instead of resuming the old one (which would silently keep routing to the wrong backend).
-    /// </summary>
-    public string? SessionProviderSignature { get; set; }
 
     /// <summary>Last reasoning effort used in this chat. Restored alongside the selected model when reopened.</summary>
     public string? LastReasoningEffortUsed { get; set; }
@@ -1559,26 +1548,23 @@ public class Chat : INotifyPropertyChanged
     public bool HasUnreadMessages
     {
         get => _hasUnreadMessages;
-        set
-        {
-            if (!value)
-                _isManuallyUnread = false;
-            SetUnreadState(value, value ? MobileUnreadMark : null);
-        }
+        set => SetUnreadState(value, value ? MobileUnreadMark : null);
     }
 
+    /// <summary>A manual mark from either device. A phone must have seen this mark to clear it.</summary>
     [JsonIgnore]
     internal Guid? MobileUnreadMark { get; private set; }
 
     internal void MarkUnread(bool fromMobile)
     {
-        _isManuallyUnread = true;
-        SetUnreadState(true, fromMobile ? Guid.NewGuid() : MobileUnreadMark);
+        // A new phone request supersedes any read in flight for an earlier mark.
+        if (fromMobile || MobileUnreadMark is null)
+            SetUnreadState(true, Guid.NewGuid());
     }
 
     internal void AcknowledgeUnreadReply()
     {
-        if (_hasUnreadMessages && !_isManuallyUnread)
+        if (_hasUnreadMessages && MobileUnreadMark is null)
             HasUnreadMessages = false;
     }
 
@@ -2405,6 +2391,8 @@ public static class AiFeatureIds
         [ChatTitles, FollowUps, Memories, DailyBriefs, SharedPrompts, Welcome];
 }
 
+public sealed record CopilotPrimaryAccount(string Id, string Login, string? Host);
+
 public class UserSettings
 {
     private List<ApprovalRule> _approvalRules = [];
@@ -2536,6 +2524,9 @@ public class UserSettings
 
     // ── AI & Models ──
     public string PreferredModel { get; set; } = "";
+
+    // Keep the original Copilot account for unqualified model choices after another sign-in.
+    public CopilotPrimaryAccount? CopilotPrimaryAccount { get; set; }
 
     public const string AutomaticBackgroundModel = "auto";
 

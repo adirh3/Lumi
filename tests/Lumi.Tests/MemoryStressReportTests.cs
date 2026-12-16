@@ -116,7 +116,10 @@ public sealed class MemoryStressReportTests
         Assert.False(result.ManagedGrowthFailed);
         Assert.False(result.RetentionFailed);
         Assert.True(report.GateFailed);
-        Assert.Contains("native leak", report.ToConsole());
+        var text = report.ToConsole();
+        Assert.Contains("private commitment:", text);
+        Assert.Contains("GC commitment", text);
+        Assert.DoesNotContain("native leak:", text);
     }
 
     [Fact]

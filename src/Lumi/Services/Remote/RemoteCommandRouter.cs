@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,7 +9,9 @@ using StrataTheme.Controls;
 using Lumi.Models;
 using Lumi.Localization;
 using Lumi.Remote.Protocol;
+using Lumi.Services.MyLumi;
 using Lumi.ViewModels;
+using MyLumiOperations = Lumi.Remote.Protocol.RemoteProtocol.MyLumiOperations;
 
 namespace Lumi.Services.Remote;
 
@@ -88,6 +91,7 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.RetuneSetup => await RetuneSetupAsync(command),
             RemoteProtocol.Actions.UseStarter => await UseStarterAsync(command),
             RemoteProtocol.Actions.ReactToMessage => await ReactToMessageAsync(command, cancellationToken),
+            RemoteProtocol.Actions.ConfigureMyLumi => await ConfigureMyLumiAsync(command),
             _ => Fail(Loc.Get("Remote_UnknownAction", command.Action))
         };
     }
@@ -134,6 +138,118 @@ internal sealed class RemoteCommandRouter
 
         await _dataStore.SaveAsync().ConfigureAwait(true);
         return new RemoteCommandResult { Ok = true };
+    }
+
+    private async Task<RemoteCommandResult> ConfigureMyLumiAsync(RemoteCommand command)
+    {
+        var settings = _dataStore.Data.Settings.MyLumi;
+        var operations = _main.MyLumi;
+        var operation = command.Get("operation");
+        var hasChat = _dataStore.FindChat(settings.ChatId) is { IsCompanion: true };
+        switch (operation)
+        {
+            case MyLumiOperations.DismissInvite:
+                await operations.DismissInviteAsync();
+                return Saved();
+            case MyLumiOperations.TurnOff:
+                if (settings.Enabled)
+                    await operations.TurnOffCommand.ExecuteAsync(null);
+                return Saved();
+            case MyLumiOperations.Meet when settings.Enabled && hasChat:
+                return Saved(); // A repeated hello must not start a second greeting or overwrite an already-set profile.
+            case MyLumiOperations.Edit when !settings.Enabled || !hasChat:
+                return new RemoteCommandResult
+                {
+                    Error = settings.Enabled ? Loc.Remote_ChatNotFound : Loc.MyLumi_OffSendBlocked,
+                    MyLumi = RemoteProjector.BuildMyLumiSettings(_dataStore)
+                };
+            case MyLumiOperations.Meet:
+            case MyLumiOperations.Edit:
+                break;
+            default:
+                return Invalid("operation");
+        }
+
+        var draft = new MyLumiProfile();
+        draft.Load(settings);
+        if (command.Get("name") is { } name)
+        {
+            if (name.Length > RemoteMyLumiSettings.NameLimit)
+                return Invalid("name");
+            draft.Name = name;
+        }
+        if (command.Get("color") is { } color)
+        {
+            if (!MyLumiProfile.Colors.Any(item => item.Id == color))
+                return Invalid("color");
+            draft.ColorId = color;
+        }
+        if (command.Get("manner") is { } manner)
+        {
+            if (!MyLumiProfile.Personalities.Any(item => item.Id == manner))
+                return Invalid("manner");
+            draft.Personality = manner;
+        }
+
+        var model = settings.Model;
+        if (command.Get("model") is { } selection)
+        {
+            if (selection.Length > 0 && !_main.SettingsVM.AvailableModels.Contains(selection, StringComparer.Ordinal))
+                return Fail(Loc.Remote_ModelUnavailable);
+            model = selection.Length == 0 ? null : selection;
+        }
+
+        var previousPhoto = settings.AvatarImagePath;
+        if (command.Get("photo") is { } encoded)
+        {
+            if (command.Get("glyph") is not null || encoded.Length > 4 * ((RemoteMyLumiSettings.PhotoBytesLimit + 2) / 3))
+                return Invalid("photo");
+            try
+            {
+                var bytes = Convert.FromBase64String(encoded);
+                using var input = new MemoryStream(bytes, writable: false);
+                var thumbnail = bytes.Length <= RemoteMyLumiSettings.PhotoBytesLimit
+                    ? MyLumiPhoto.CreateThumbnail(input, fromWire: true)
+                    : null;
+                if (thumbnail is null)
+                    return Invalid("photo");
+                draft.ImagePath = MyLumiViewModel.StoreRemotePhoto(thumbnail);
+                draft.Glyph = MyLumiSettings.AvatarMark;
+            }
+            catch (FormatException)
+            {
+                return Invalid("photo");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Trace.TraceWarning($"[My Lumi] Could not store the phone's photo: {ex.Message}");
+                return Fail(Loc.Get("Share_SaveFailed", Loc.SettingsGroup_MyLumi));
+            }
+        }
+        else if (command.Get("glyph") is { } glyph)
+        {
+            if (glyph.Length > 0 && !MyLumiProfile.Glyphs.Contains(glyph, StringComparer.Ordinal))
+                return Invalid("glyph");
+            draft.Glyph = glyph;
+            draft.ImagePath = null;
+        }
+
+        var changedModel = settings.Model != model;
+        var (chat, isNew) = await operations.SaveProfileAsync(draft, model);
+        operations.RemoveReplacedPhoto(previousPhoto);
+        if (changedModel)
+            _main.SettingsVM.NotifyMyLumiModelChanged();
+        if (isNew)
+            await _main.GreetMyLumiFromPhoneAsync(chat);
+        return Saved();
+
+        RemoteCommandResult Saved()
+        {
+            var setup = RemoteProjector.BuildMyLumiSettings(_dataStore);
+            return new RemoteCommandResult { Ok = true, ChatId = setup.ChatId, MyLumi = setup };
+        }
+
+        static RemoteCommandResult Invalid(string field) => Fail(Loc.Get("Remote_ArgumentInvalid", field));
     }
 
     private Chat? ResolveChat(RemoteCommand command)
@@ -678,14 +794,59 @@ internal sealed class RemoteCommandRouter
         return true;
     }
 
+    /// <summary>
+    /// The reply and comments a phone's message carries, normalized as the desktop's composer makes them. False, with
+    /// the argument at fault, when one names no answer or quotes nothing, or the message carries more comments than a
+    /// phone sends.
+    /// </summary>
+    private static bool TryResolveQuotes(
+        RemoteCommand command, out MessageReply? replyTo, out List<MessageComment>? comments, out string invalidArgument)
+    {
+        replyTo = null;
+        comments = null;
+        invalidArgument = "replyTo";
+        if (command.ReplyTo is { } reply)
+        {
+            replyTo = reply.MessageId == Guid.Empty
+                ? null
+                : MessageReplyFormatter.Create(reply.MessageId, reply.Quote, reply.IsSelection, BoundAuthor(reply.Author));
+            if (replyTo is null)
+                return false;
+        }
+
+        invalidArgument = "comments";
+        if (command.Comments is not { Length: > 0 } requested)
+            return true;
+        if (requested.Length > RemoteProtocol.MobileCommentCountLimit)
+            return false;
+
+        comments = new List<MessageComment>(requested.Length);
+        foreach (var comment in requested)
+        {
+            if (comment is null || comment.MessageId == Guid.Empty
+                || MessageCommentFormatter.Create(comment.MessageId, comment.Quote, comment.Text, BoundAuthor(comment.Author))
+                    is not { } created)
+                return false;
+            comments.Add(created);
+        }
+
+        return true;
+
+        static string? BoundAuthor(string? author) =>
+            author is { Length: > RemoteProtocol.MobileStatusValueLimit } ? author[..RemoteProtocol.MobileStatusValueLimit] : author;
+    }
+
     private async Task<RemoteCommandResult> SendMessageAsync(
         RemoteCommand command,
         CancellationToken cancellationToken,
         InteractionReceipt? interactionReceipt = null,
         bool queue = false)
     {
-        var message = command.Get("message");
-        if (string.IsNullOrWhiteSpace(message))
+        if (!TryResolveQuotes(command, out var replyTo, out var comments, out var invalidQuote))
+            return Fail(Loc.Get("Remote_ArgumentInvalid", invalidQuote));
+        // Comments can go without words, as they can from the desktop's composer.
+        var message = command.Get("message") ?? "";
+        if (string.IsNullOrWhiteSpace(message) && comments is null)
             return Fail(Loc.Get("Remote_ArgumentRequired", "message"));
         if (queue && !command.Arguments.ContainsKey("chatId"))
             return Fail(Loc.Get("Remote_ArgumentRequired", "chatId"));
@@ -778,7 +939,9 @@ internal sealed class RemoteCommandRouter
                         command.RequestId,
                         cancellationToken,
                         runOptions,
-                        chatReferences)
+                        chatReferences,
+                        replyTo,
+                        comments)
                     .ConfigureAwait(true);
                 return stopAndSendAccepted
                     ? Success(Loc.Remote_TurnStoppedMessageQueued, chat.Id)
@@ -796,7 +959,7 @@ internal sealed class RemoteCommandRouter
                 // Real steering injects into the live Copilot turn. Route through the surface that
                 // owns that runtime; a detached chat must never steer the main window's surface.
                 var accepted = await owner
-                    .SteerExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId, chatReferences)
+                    .SteerExternalMessageAsync(chat, message, "Lumi Mobile", command.RequestId, chatReferences, replyTo, comments)
                     .ConfigureAwait(true);
                 return accepted
                     ? Success(Loc.Remote_MessageSteered, chat.Id)
@@ -862,7 +1025,8 @@ internal sealed class RemoteCommandRouter
                     && owner.GetResearchUnavailableReasonForChat(chat) is { } queueResearchReason)
                     return Fail(queueResearchReason, chat.Id);
 
-                return owner.QueueExternalMessage(chat, message, "Lumi Mobile", command.RequestId, runOptions, chatReferences)
+                return owner.QueueExternalMessage(
+                        chat, message, "Lumi Mobile", command.RequestId, runOptions, chatReferences, replyTo, comments)
                     ? Success(Loc.Steer_Queued, chat.Id)
                     : Fail(Loc.Remote_MessageStartFailed, chat.Id);
             }
@@ -947,7 +1111,9 @@ internal sealed class RemoteCommandRouter
                         command.RequestId,
                         interactionReceipt,
                         runOptions,
-                        chatReferences)
+                        chatReferences,
+                        replyTo,
+                        comments)
                     .ConfigureAwait(true)
                 : await StartInjectedMessageAsync().ConfigureAwait(true);
 

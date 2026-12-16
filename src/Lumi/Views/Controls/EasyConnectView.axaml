@@ -144,6 +144,7 @@
               <MenuFlyout Placement="BottomEdgeAlignedRight">
                 <MenuItem Header="{loc:Str EasyConnect_SetDefault}" Command="{Binding MakeGitHubDefaultCommand}"
                           IsVisible="{Binding CanMakeGitHubDefault}" />
+                <MenuItem Header="{loc:Str EasyConnect_AddAccount}" Command="{Binding SignInGitHubCommand}" />
                 <MenuItem Header="{loc:Str EasyConnect_SignOut}" Command="{Binding SignOutGitHubCommand}" />
               </MenuFlyout>
             </Button.Flyout>
@@ -214,6 +215,64 @@
     </Border>
     <TextBlock Classes="acct-caption" Text="{Binding GitHubError}" IsVisible="{Binding HasGitHubError}"
                Foreground="{DynamicResource Brush.DangerDefault}" Margin="10,0,10,8" />
+
+    <ItemsControl x:Name="ConnectedGitHubAccounts" ItemsSource="{Binding GitHubAccounts}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:ConnectedGitHubAccount">
+          <StackPanel>
+            <Border Classes="acct-divider" />
+            <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,10">
+              <ctrl:ProviderTile DataContext="{Binding Badge}" />
+              <StackPanel Grid.Column="1" Margin="12,0,10,0" Spacing="2" VerticalAlignment="Center">
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                  <TextBlock Classes="acct-title" Text="{Binding Name}" />
+                  <Border Classes="mg-chip accent acct-chip" IsVisible="{Binding IsDefault}">
+                    <TextBlock Text="{loc:Str EasyConnect_Default}" />
+                  </Border>
+                </WrapPanel>
+                <TextBlock Classes="acct-caption" Text="{Binding Description}" />
+              </StackPanel>
+              <Button Grid.Column="2" Classes="subtle acct-more" VerticalAlignment="Center"
+                      AutomationProperties.Name="{loc:Str EasyConnect_MoreActions}">
+                <PathIcon Data="{StaticResource Ec.More}" />
+                <Button.Flyout>
+                  <MenuFlyout Placement="BottomEdgeAlignedRight">
+                    <MenuItem Header="{loc:Str EasyConnect_SetDefault}" Command="{Binding MakeDefaultCommand}"
+                              IsVisible="{Binding CanMakeDefault}" />
+                    <MenuItem Header="{loc:Str EasyConnect_GitHubUsageLink}" Command="{Binding OpenUsageCommand}" />
+                    <Separator />
+                    <MenuItem Header="{loc:Str EasyConnect_SignOut}" Command="{Binding SignOutCommand}" />
+                  </MenuFlyout>
+                </Button.Flyout>
+              </Button>
+            </Grid>
+            <Border Classes="acct-code" IsVisible="{Binding ShowUsage}">
+              <StackPanel Spacing="6">
+                <WrapPanel ItemSpacing="10" LineSpacing="3">
+                  <TextBlock Text="{loc:Str EasyConnect_GitHubAllowance}" FontSize="12" FontWeight="SemiBold" />
+                  <TextBlock Classes="acct-caption" Text="{Binding UsageText}" />
+                </WrapPanel>
+                <ProgressBar Height="5" MinHeight="5" CornerRadius="3"
+                             Value="{Binding UsedPercent}" IsVisible="{Binding HasUsage}"
+                             AutomationProperties.Name="{loc:Str EasyConnect_GitHubAllowance}" />
+                <DockPanel LastChildFill="False">
+                  <TextBlock DockPanel.Dock="Left" Classes="acct-caption" VerticalAlignment="Center"
+                             Text="{Binding ResetText}"
+                             IsVisible="{Binding ResetText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <Button DockPanel.Dock="Right" Classes="mg-text-button" Command="{Binding OpenUsageCommand}"
+                          AutomationProperties.Name="{loc:Str EasyConnect_GitHubUsageLink}">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <TextBlock Text="{loc:Str EasyConnect_GitHubUsageLink}" FontSize="11.5" />
+                      <PathIcon Data="{StaticResource Ec.External}" Width="10" Height="10" />
+                    </StackPanel>
+                  </Button>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
 
     <!-- ═══ ChatGPT — offered here until it is connected, then listed with the other accounts ═══ -->
     <StackPanel x:Name="ChatGptOffer" IsVisible="{Binding ShowChatGptOffer}">

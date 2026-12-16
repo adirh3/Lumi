@@ -297,13 +297,10 @@ public sealed class ChatViewModelLeakTests
         {
             Chat = chat,
             IsBusy = busy,
-            ByokSessionCatalog = (endpoint.Id, ByokConfigHelper.GetSessionEndpointModels(settings, endpoint.Id))
+            ProviderSettingsVersion = 0,
+            SessionDisableGitHubCapi = settings.UseBYOKOnly
         };
         GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates")[chat.Id] = runtime;
-
-        vm.OnByokConfigurationChanged();
-        Assert.Same(session, cache[chat.Id]);
-        Assert.False(InvokePrivate<bool>(vm, "HasPendingSessionRefresh", chat.Id));
 
         sol.IsEnabled = false;
         vm.OnByokConfigurationChanged();
@@ -731,16 +728,17 @@ public sealed class ChatViewModelLeakTests
         using var viewModel = new ChatViewModel(dataStore, TestCopilot.Shared) { CurrentChat = chat };
         var session = CreateDetachedSession(chat.CopilotSessionId);
         GetField<Dictionary<Guid, CopilotSession>>(viewModel, "_sessionCache")[chat.Id] = session;
-        var signature = ByokConfigHelper.BuildProviderSignature(
-            ByokConfigHelper.BuildProviderConfig(endpoint, model), model);
-        chat.SessionProviderSignature = signature;
-        GetField<Dictionary<Guid, string?>>(viewModel, "_sessionProviderSignatures")[chat.Id] = signature;
+        GetField<Dictionary<Guid, ChatRuntimeState>>(viewModel, "_runtimeStates")[chat.Id] = new ChatRuntimeState
+        {
+            Chat = chat,
+            ProviderSettingsVersion = 0,
+            SessionDisableGitHubCapi = dataStore.Data.Settings.UseBYOKOnly
+        };
 
         Assert.False(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
         model.LongContextWindowTokens = 800_000;
+        viewModel.OnByokConfigurationChanged();
         Assert.True(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
-        model.LongContextWindowTokens = 640_000;
-        Assert.False(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
     }
 
     [Fact]

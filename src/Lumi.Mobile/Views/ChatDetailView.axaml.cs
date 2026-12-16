@@ -90,6 +90,7 @@ public partial class ChatDetailView : UserControl
         AddHandler(StrataInteractiveBlock.RequestedEvent, OnInteractiveRequest);
         AddHandler(StrataActionReceipt.SourceRequestedEvent, OnInteractionSourceRequested);
         AddHandler(StrataInteractiveBlock.PickerPresentationChangedEvent, OnPickerPresentationChanged);
+        AddHandler(StrataTextSelection.TouchSelectionStartedEvent, OnTouchSelectionStarted);
         AddHandler(PointerPressedEvent, OnSurfacePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         LayoutUpdated += (_, _) =>
         {
@@ -1444,6 +1445,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.CopyTextRequested += OnCopyTextRequested;
         shell.StarterApplied += OnStarterApplied;
         shell.StarterNameFocusRequested += OnStarterNameFocusRequested;
+        SetTouchSelectionActions(shell.Chat);
         SynchronizeObservers();
         UpdateNativeComposerVisibility();
     }
@@ -1469,6 +1471,8 @@ public partial class ChatDetailView : UserControl
         _shell.StarterApplied -= OnStarterApplied;
         _shell.StarterNameFocusRequested -= OnStarterNameFocusRequested;
         _shell.PropertyChanged -= OnShellPropertyChanged;
+        SetTouchSelectionActions(null);
+        StrataTextSelection.ClearTouchSelection(this);
 
         ClearObservers();
         _loadingDelay?.Dispose();
@@ -1654,8 +1658,9 @@ public partial class ChatDetailView : UserControl
     private void OnChatSurfaceReset()
     {
         _promptCompletion?.Reset();
-        MobilePlatformServices.ClearTextSelectionGesture();
-        MobilePlatformServices.TextSelectionPresenter.Dismiss();
+        MobilePlatformServices.ClearMessageLongPress();
+        // Words selected in the chat being left go with it.
+        StrataTextSelection.ClearTouchSelection(this);
         ReleaseComposerFocus();
         var version = ++_chatEntranceVersion;
         _awaitingChatEntrance = true;
@@ -2001,21 +2006,30 @@ public partial class ChatDetailView : UserControl
             return;
         }
 
-        if (e.PropertyName is nameof(MobileChatViewModel.IsEditingMessage)
-            or nameof(MobileChatViewModel.IsMessageSelectionOpen))
+        if (e.PropertyName == nameof(MobileChatViewModel.IsEditingMessage))
         {
             Dispatcher.UIThread.Post(() =>
             {
-                var selecting = _shell?.Chat.IsMessageSelectionOpen == true;
-                if ((selecting || _shell?.Chat.IsEditingMessage == true)
-                    && this.FindControl<TextBox>(selecting ? "MessageSelectionTextBox" : "MessageEditTextBox")
-                        is { IsEffectivelyVisible: true } textBox)
+                if (_shell?.Chat.IsEditingMessage == true
+                    && this.FindControl<TextBox>("MessageEditTextBox") is { IsEffectivelyVisible: true } textBox)
                 {
                     textBox.Focus();
-                    if (selecting)
-                        textBox.SelectAll();
-                    else
-                        textBox.CaretIndex = textBox.Text?.Length ?? 0;
+                    textBox.CaretIndex = textBox.Text?.Length ?? 0;
+                }
+            }, DispatcherPriority.Loaded);
+            return;
+        }
+
+        // The comment sheet opens with the keyboard up, the caret after what the comment already says.
+        if (e.PropertyName == nameof(MobileChatViewModel.IsCommentEditorOpen) && _shell?.Chat.IsCommentEditorOpen == true)
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_shell?.Chat.IsCommentEditorOpen == true
+                    && this.FindControl<TextBox>("CommentTextBox") is { IsEffectivelyVisible: true } textBox)
+                {
+                    textBox.Focus();
+                    textBox.CaretIndex = textBox.Text?.Length ?? 0;
                 }
             }, DispatcherPriority.Loaded);
             return;
@@ -2218,53 +2232,37 @@ public partial class ChatDetailView : UserControl
         }
     }
 
+    /// <summary>
+    /// The menu's Select text: the pressed message's words are selected in place, with handles to narrow them and the
+    /// bar of actions over them.
+    /// </summary>
     private void OnSelectMessageTextClick(object? sender, RoutedEventArgs e)
     {
-        if (_shell is not { } shell || !shell.Chat.HasSelectedMessageText)
+        if (_shell is not { Chat: { SelectedMessage: { } message } chat })
             return;
-        var text = shell.Chat.SelectedMessageText;
-        if (!MobilePlatformServices.TextSelectionPresenter.IsAvailable)
-        {
-            shell.Chat.OpenMessageSelection(text);
-            return;
-        }
-
-        shell.Chat.CloseMessageActionsCommand.Execute(null);
-        try
-        {
-            MobilePlatformServices.TextSelectionPresenter.Show(text);
-        }
-        catch (Exception ex)
-        {
-            shell.Chat.ErrorText = ex.Message;
-            Trace.TraceWarning($"[Mobile] Text selection failed: {ex}");
-        }
+        var anchor = FindMessageAnchor(message);
+        chat.CloseMessageActionsCommand.Execute(null);
+        if (anchor is not null)
+            StrataTextSelection.SelectAllForTouch(anchor);
     }
 
-    private async void OnCopyMessageSelectionClick(object? sender, RoutedEventArgs e)
+    private void OnAnswerCommentTapped(object? sender, StrataCommentHighlightEventArgs e)
     {
-        if (_shell is not { } shell || this.FindControl<TextBox>("MessageSelectionTextBox") is not { } textBox)
-            return;
-        var text = textBox.SelectedText;
-        if (string.IsNullOrEmpty(text))
-        {
-            shell.Chat.MessageActionError = Strings.Get("NoTextSelected");
-            return;
-        }
-        var selection = shell.Chat.MessageSelectionText;
-        try
-        {
-            await CopyMessageTextAsync(text);
-            if (_shell == shell && shell.Chat.MessageSelectionText == selection)
-                shell.Chat.MessageActionError = null;
-        }
-        catch (Exception ex)
-        {
-            if (_shell == shell && shell.Chat.MessageSelectionText == selection)
-                shell.Chat.MessageActionError = Strings.Get("CopyMessageFailed");
-            Trace.TraceWarning($"[Mobile] Selection copy failed: {ex}");
-        }
+        e.Handled = true;
+        _shell?.Chat.OpenCommentHighlight(e.Highlight);
     }
+
+    /// <summary>A long press selected words in place: the platform answers with its tick.</summary>
+    private static void OnTouchSelectionStarted(object? sender, RoutedEventArgs e) =>
+        MobilePlatformServices.LongPressFeedback?.Invoke();
+
+    /// <summary>What the bar over selected words offers after Copy: Reply and Comment, where the PC takes them.</summary>
+    private void SetTouchSelectionActions(MobileChatViewModel? chat) =>
+        StrataTextSelection.SetTouchActions(this, chat is null ? null :
+        [
+            new StrataTextSelectionAction(Strings.Get("Reply"), StrataIcons.Reply, chat.ReplyToSelectionCommand),
+            new StrataTextSelectionAction(Strings.Get("CommentAction"), StrataIcons.ChatMessage, chat.CommentOnSelectionCommand)
+        ]);
 
     private void OnShareAnswerClick(object? sender, RoutedEventArgs e)
     {

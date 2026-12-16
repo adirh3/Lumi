@@ -14,7 +14,7 @@ public sealed class CopilotProcessEnvironmentTests
     {
         var options = CopilotService.BuildClientOptions(cliPath);
         var connection = Assert.IsType<SpawnedStdioRuntimeConnection>(options.Runtime);
-        CopilotService.ConfigureAuthenticationSelection(options, null, null);
+        CopilotService.ConfigureAuthentication(options, null);
 
         Assert.Equal(expectedPath, connection.Path);
         Assert.DoesNotContain("--disable-client-telemetry", connection.Args ?? []);
@@ -52,9 +52,7 @@ public sealed class CopilotProcessEnvironmentTests
     {
         var options = CopilotService.BuildClientOptions(null);
 
-        typeof(CopilotService)
-            .GetMethod("ConfigureAuthentication", BindingFlags.Static | BindingFlags.NonPublic)!
-            .Invoke(null, [options]);
+        CopilotService.ConfigureAuthentication(options, null);
 
         var environment = Assert.IsType<SpawnedStdioRuntimeConnection>(options.Runtime).Environment!;
         Assert.Equal("1", environment["MSBUILDDISABLENODEREUSE"]);
@@ -160,35 +158,17 @@ public sealed class CopilotProcessEnvironmentTests
         Assert.Equal(resolved, isolated["COPILOT_PKG_CACHE_HOME"]);
     }
 
-#pragma warning disable GHCP001 // Match the SDK account identity used by the logout RPC.
     [Fact]
-    public void StoredCredentialSelectionPreservesReleasedWindowsPriorityAndToolEnvironment()
+    public void ConfiguredTokenUsesTheNativeEnvironmentWithoutLockingTheClientToOneAccount()
     {
         var options = CopilotService.BuildClientOptions(null);
 
-        var selected = CopilotService.ConfigureAuthenticationSelection(
-            options, null, ("stored-token", "https://github.com", "stored-user"));
+        CopilotService.ConfigureAuthentication(options, "external-token");
 
-        Assert.Equal("stored-user", selected?.Login);
-        Assert.Equal("stored-token", options.GitHub.Token);
-        Assert.False(options.GitHub.UseLoggedInUser);
+        Assert.Null(options.GitHub.Token);
+        Assert.True(options.GitHub.UseLoggedInUser);
         var environment = Assert.IsType<SpawnedStdioRuntimeConnection>(options.Runtime).Environment!;
-        Assert.Equal("stored-token", environment["GITHUB_PERSONAL_ACCESS_TOKEN"]);
-        Assert.Equal("stored-token", environment["GITHUB_COPILOT_GITHUB_TOKEN"]);
-    }
-
-    [Fact]
-    public void ExplicitTokenIsNeverTreatedAsStoredUser()
-    {
-        var options = CopilotService.BuildClientOptions(null);
-
-        var selected = CopilotService.ConfigureAuthenticationSelection(
-            options, "external-token", ("stored-token", "https://github.com", "stored-user"));
-
-        Assert.Null(selected);
-        Assert.Equal("external-token", options.GitHub.Token);
-        Assert.False(options.GitHub.UseLoggedInUser);
-        var environment = Assert.IsType<SpawnedStdioRuntimeConnection>(options.Runtime).Environment!;
+        Assert.Equal("external-token", environment["COPILOT_GITHUB_TOKEN"]);
         Assert.Equal("external-token", environment["GITHUB_COPILOT_GITHUB_TOKEN"]);
     }
 
@@ -197,11 +177,9 @@ public sealed class CopilotProcessEnvironmentTests
     {
         var options = CopilotService.BuildClientOptions(null);
 
-        var selected = CopilotService.ConfigureAuthenticationSelection(options, null, null);
+        CopilotService.ConfigureAuthentication(options, null);
 
-        Assert.Null(selected);
         Assert.Null(options.GitHub.Token);
         Assert.True(options.GitHub.UseLoggedInUser);
     }
-#pragma warning restore GHCP001
 }

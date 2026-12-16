@@ -198,8 +198,6 @@ public sealed class ChatGptPlanBridgeIntegrationTests
         // The resumed turn reached the new bridge with the session's own history, tool call included.
         var request = Assert.Single(nextLaunch.Requests);
         Assert.Contains(request.Body["input"]!.AsArray(), item => item?["type"]?.GetValue<string>() == "function_call_output");
-        // So a chat keeps its session across launches instead of replaying its transcript into a new one.
-        Assert.Equal(ByokConfigHelper.BuildProviderSignature(before), ByokConfigHelper.BuildProviderSignature(after));
     }
 
     /// <summary>Answers like the Responses API: a tool call first, then the tool's word as text.</summary>

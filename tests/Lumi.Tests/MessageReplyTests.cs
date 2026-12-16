@@ -334,11 +334,11 @@ public sealed class MessageReplyTests
         host.ViewModel.BeginReply(Guid.NewGuid(), "quoted", isSelection: true, author: "Lumi");
         var reply = host.ViewModel.PendingReply;
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null);
         Assert.Null(host.Chat.Messages.Single().ReplyTo);
         Assert.Same(reply, host.ViewModel.PendingReply);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None, null, null, null);
         Assert.Same(reply, host.Chat.Messages.Last().ReplyTo);
         Assert.Null(host.ViewModel.PendingReply);
     }
@@ -500,13 +500,19 @@ public sealed class ChatViewReplyWiringTests
                 var text = message!.GetVisualDescendants()
                     .OfType<SelectableTextBlock>()
                     .First(block => block.Text?.Contains(excerpt, StringComparison.Ordinal) == true);
+                // Realization can attach the answer while the opening overlay still owns
+                // input and the composer hasn't received its initial focus yet.
+                await WaitForScrollToSettleAsync(text.GetVisualAncestors().OfType<ScrollViewer>().Last());
+                Assert.False(view.IsChatSurfaceLoading);
+                Assert.True(text.IsEffectivelyVisible && text.Bounds.Height > 0);
                 var start = text.Text!.IndexOf(excerpt, StringComparison.Ordinal);
                 DragSelect(window, text, start, start + excerpt.Length);
                 await PumpAsync();
 
-                var popup = SelectionReplyPopup(message);
-                pillShown = popup?.IsOpen == true;
-                Press(SelectionAction(popup!, "PART_SelectionReplyButton"));
+                Assert.Equal(excerpt, text.SelectedText);
+                var popup = Assert.IsType<Popup>(SelectionReplyPopup(message));
+                pillShown = popup.IsOpen;
+                Press(SelectionAction(popup, "PART_SelectionReplyButton"));
                 await PumpAsync();
 
                 pending = vm.PendingReply;
@@ -1556,17 +1562,23 @@ public sealed class ChatViewReplyWiringTests
         }
     }
 
-    private static async Task<StrataChatMessage> WaitForAnswerAsync(Visual root, Guid answerId)
+    private static async Task<StrataChatMessage> WaitForAnswerAsync(ChatView view, Guid answerId)
     {
-        for (var i = 0; i < 60; i++)
+        var deadline = Environment.TickCount64 + 5_000;
+        while (Environment.TickCount64 < deadline)
         {
-            var message = root.GetVisualDescendants()
+            var message = view.GetVisualDescendants()
                 .OfType<StrataChatMessage>()
                 .FirstOrDefault(candidate => candidate.DataContext is AssistantMessageItem item && item.MessageId == answerId);
-            if (message is not null && message.GetVisualDescendants().OfType<SelectableTextBlock>().Any())
+            // The first paragraph may already exist while the answer's other
+            // blocks are being prepared behind the loading surface.
+            if (!view.IsChatSurfaceLoading && message is { IsArrangeValid: true, Bounds.Height: > 0 }
+                && message.FindAncestorOfType<TranscriptTurnControl>() is { ShowsContent: true }
+                && message.GetVisualDescendants().OfType<SelectableTextBlock>().Any())
                 return message;
 
             await PumpAsync();
+            await Task.Delay(5);
         }
 
         throw new InvalidOperationException("The answer was never realized.");

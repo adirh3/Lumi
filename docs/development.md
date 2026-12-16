@@ -1095,6 +1095,11 @@ arrive after the answer. `TranscriptBuilder` normalizes trailing reasoning when 
 saved history is rebuilt; reasoning followed by more work stays in order. This changes presentation only,
 not the saved messages, their timestamps or the Copilot session.
 
+Chat session ownership stays on the UI thread so a resume can wait for a pending release of the same
+session. Create, resume, and read-only resume await BYOK catalog preparation without blocking that
+thread. The catalog copies the account and model settings before reading credentials. Windows
+Credential Manager reads run on a worker because its native API is synchronous.
+
 The local MCP proxy is organized by responsibility:
 
 - `McpProxyRuntime` owns HTTP routing and registration; its `.Registration` partial contains leases.

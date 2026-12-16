@@ -253,6 +253,21 @@ internal static class RemoteProjector
         };
     }
 
+    internal static RemoteMyLumiSettings BuildMyLumiSettings(DataStore store)
+    {
+        var settings = store.Data.Settings.MyLumi;
+        var chatId = store.FindChat(settings.ChatId) is { IsCompanion: true } chat ? chat.Id : (Guid?)null;
+        return new RemoteMyLumiSettings
+        {
+            IsEnabled = settings.Enabled && chatId.HasValue,
+            IsInviteDismissed = settings.InviteDismissed,
+            ChatId = chatId,
+            Model = settings.Model,
+            Profile = BuildCompanionProfile(),
+            Photo = MyLumiProfile.Current.RemoteThumbnail,
+        };
+    }
+
     internal static int GetEffectiveMessageCount(Chat chat) =>
         Math.Max(chat.MessageCount, chat.Messages.Count);
 
@@ -383,9 +398,12 @@ internal static class RemoteProjector
             new RemoteAgentSelectionVersion(AgentSelectionEpoch, Interlocked.Increment(ref _agentSelectionSequence)));
     }
 
-    internal static RemoteCopilotUsage? BuildCopilotUsage(Chat chat)
+    internal static RemoteCopilotUsage? BuildCopilotUsage(DataStore dataStore, Chat chat, string? model = null)
     {
-        if (!CopilotChatUsage.IsVisibleFor(chat))
+        var effectiveModel = string.IsNullOrWhiteSpace(model) ? chat.LastModelUsed : model;
+        var isCopilotEligible = !dataStore.Data.Settings.UseBYOKOnly
+            && !ByokConfigHelper.IsByokModel(effectiveModel);
+        if (!CopilotChatUsage.IsVisibleFor(chat, isCopilotEligible))
             return null;
 
         var usage = chat.CopilotCreditUsage;
@@ -427,7 +445,7 @@ internal static class RemoteProjector
             ModelSwitch = chatVm.GetModelSwitchState(chat),
             ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : 0,
             ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : 0,
-            CopilotUsage = BuildCopilotUsage(chat),
+            CopilotUsage = BuildCopilotUsage(dataStore, chat, model),
             PlanContent = RemoteProtocol.TruncateForMobile(
                 isActive ? chatVm.PlanContent : chat.PlanContent,
                 RemoteProtocol.MobilePlanTextLimit),
@@ -850,6 +868,7 @@ internal static class RemoteProjector
             PhoneNotificationsEnabled = settings.PhoneNotificationsEnabled,
             PhoneNotificationAwayMinutes = settings.PhoneNotificationAwayMinutes,
             WebPushKey = WebPush.PublicKeyOf(settings.RemoteWebPushKey),
+            MyLumi = BuildMyLumiSettings(dataStore),
             ModelDefaults = chatVm is null
                 ? []
                 : models.Select(model =>
@@ -883,9 +902,12 @@ internal static class RemoteProjector
             DisplayName = BoundOptional(option.DisplayName, RemoteProtocol.MobileMetadataTextLimit),
             ProviderName = BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit),
             Account = ByokConfigHelper.IsByokModel(option.Id)
+                || (CopilotAccountSelection.IsQualified(option.Id)
+                    && !string.Equals(option.ProviderName, Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal))
                 ? BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit)
                 : null,
             IsPinned = option.IsPinned,
+            IsFusion = option.IsFusion,
             Cost = option.CostBadge,
             ContextSize = option.ContextShort,
             Status = option.RequiresOptIn ? Loc.ModelPicker_NeedsEnabling : null
@@ -1334,11 +1356,6 @@ internal static class RemoteProjector
                     item.MessageId = item.Id;
                     item.Reaction = message.Reaction;
                     item.IsEdited = message.EditedAt is not null;
-                    if (message.ReplyTo is { } reply)
-                    {
-                        item.QuoteAuthor = reply.Author ?? Loc.Author_Lumi;
-                        item.QuoteText = MessageReplyFormatter.BuildPreview(reply);
-                    }
                     turn.Items.Add(item);
                     unseen.Add(item);
                     break;
@@ -2710,11 +2727,22 @@ internal static class RemoteProjector
     private static RemoteTranscriptItem BuildUserItem(ChatMessage message)
     {
         var content = RemoteUserMessageContent.Parse(message.Content, message.Author);
-        var attachments = (BuildAttachments(message) ?? [])
-            .Concat(content.Attachments.Where(file => !message.Attachments.Contains(file.Path))).ToList();
-        // A message sent with comments alone shows them, rather than an empty bubble.
-        var text = string.IsNullOrWhiteSpace(content.Text) && message.Comments is { Count: > 0 } comments
-            ? MessageCommentFormatter.DescribeForDisplay(comments)
+        var attachments = BuildAttachments(message, content.Attachments);
+        var comments = message.Comments?
+            .Where(static comment => !string.IsNullOrWhiteSpace(comment.Quote))
+            .Take(RemoteProtocol.MobileCommentCountLimit)
+            .Select(static comment => new RemoteMessageComment
+            {
+                MessageId = comment.MessageId,
+                Quote = MessageCommentFormatter.BuildQuotePreview(comment),
+                Text = RemoteProtocol.TruncateForMobile(comment.Text, MessageCommentFormatter.MaxCommentLength) ?? "",
+                Author = comment.Author
+            })
+            .ToList();
+        // A message sent with comments alone shows them, rather than an empty bubble, on phones that don't list them.
+        var hasOnlyComments = string.IsNullOrWhiteSpace(content.Text) && comments is { Count: > 0 };
+        var text = hasOnlyComments
+            ? MessageCommentFormatter.DescribeForDisplay(message.Comments)
             : content.Text;
         return new RemoteTranscriptItem
         {
@@ -2724,6 +2752,10 @@ internal static class RemoteProjector
             Author = message.Author,
             RequestId = message.RemoteRequestId,
             Timestamp = message.Timestamp,
+            QuoteAuthor = message.ReplyTo is { } reply ? reply.Author ?? Loc.Author_Lumi : null,
+            QuoteText = message.ReplyTo is { } quoted ? MessageReplyFormatter.BuildPreview(quoted) : null,
+            Comments = comments is { Count: > 0 } ? comments : null,
+            HasOnlyComments = hasOnlyComments,
             InteractionReceipt = message.InteractionReceipt is { } receipt ? new RemoteInteractionReceipt
             {
                 SourceMessageId = receipt.SourceMessageId, BlockId = receipt.BlockId,
@@ -2736,7 +2768,7 @@ internal static class RemoteProjector
                 : message.SteerDelivery.ToString(),
             CanSendNow = message.SteerDelivery == MessageSteerState.Steering
                          || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
-            Attachments = attachments.Count == 0 ? null : attachments,
+            Attachments = attachments,
             RunOptions = FormatRunOptionsOrNull(message.RunOptions)
         };
     }
@@ -3428,27 +3460,28 @@ internal static class RemoteProjector
         return bounded;
     }
 
-    private static List<RemoteAttachment>? BuildAttachments(ChatMessage message)
+    private static List<RemoteAttachment>? BuildAttachments(ChatMessage message, IReadOnlyList<RemoteAttachment> mobileFiles)
     {
-        var paths = message.Attachments;
-        if (paths.Count == 0)
+        var entries = RemoteAttachmentFiles.Enumerate(message, mobileFiles).ToList();
+        if (entries.Count == 0)
             return null;
 
-        var hasOmitted = paths.Count > RemoteProtocol.MobileAttachmentCountLimit;
+        var hasOmitted = entries.Count > RemoteProtocol.MobileAttachmentCountLimit;
         var retainedCount = hasOmitted
             ? RemoteProtocol.MobileAttachmentCountLimit - 1
-            : paths.Count;
+            : entries.Count;
         var bounded = new List<RemoteAttachment>(
             retainedCount + (hasOmitted ? 1 : 0));
 
         for (var index = 0; index < retainedCount; index++)
         {
-            var path = paths[index] ?? "";
-            var canPreview = RemoteMarkdownImageFiles.TryResolveLocalPath(path, out _);
+            var entry = entries[index];
+            var path = entry.Path;
+            var canPreview = entry.TryResolve(out _);
             bounded.Add(new RemoteAttachment
             {
                 Path = BoundRequired(path, RemoteProtocol.MobilePathLimit),
-                FileName = SafeFileName(path),
+                FileName = entry.DisplayName ?? SafeFileName(path),
                 Extension = SafeExtension(path),
                 MessageId = canPreview ? message.Id : null,
                 AttachmentIndex = canPreview ? index : null
@@ -3456,7 +3489,7 @@ internal static class RemoteProjector
         }
 
         if (hasOmitted)
-            bounded.Add(OmittedAttachment(paths.Count - retainedCount));
+            bounded.Add(OmittedAttachment(entries.Count - retainedCount));
 
         return bounded;
     }

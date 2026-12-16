@@ -271,8 +271,8 @@
         <StackPanel x:Name="PreviewMarkdownContent" Classes="preview-content" MaxWidth="760">
           <ItemsControl x:Name="PreviewMarkdown"
                         behaviors:ProgressiveItems.Source="{Binding MarkdownSections}"
-                        behaviors:NativeTextSelection.IsEnabled="True"
-                        behaviors:NativeTextSelection.Text="{Binding MarkdownText}">
+                        sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
+                        sc:StrataTextSelection.TouchDocumentText="{Binding Text}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <VirtualizingStackPanel />
@@ -305,8 +305,8 @@
         <StackPanel x:Name="PreviewCodeContent" Classes="preview-content">
           <ItemsControl x:Name="PreviewCode"
                         behaviors:ProgressiveItems.Source="{Binding CodeSections}"
-                        behaviors:NativeTextSelection.IsEnabled="True"
-                        behaviors:NativeTextSelection.Text="{Binding CodeText}">
+                        sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
+                        sc:StrataTextSelection.TouchDocumentText="{Binding Text}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <VirtualizingStackPanel />
@@ -329,8 +329,8 @@
         <StackPanel x:Name="PreviewTextContent" Classes="preview-content" MaxWidth="760">
           <ItemsControl x:Name="PreviewText"
                         behaviors:ProgressiveItems.Source="{Binding TextSections}"
-                        behaviors:NativeTextSelection.IsEnabled="True"
-                        behaviors:NativeTextSelection.Text="{Binding PlainText}">
+                        sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
+                        sc:StrataTextSelection.TouchDocumentText="{Binding Text}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <VirtualizingStackPanel />

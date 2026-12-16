@@ -53,7 +53,7 @@ public sealed class RemoteChat
 public sealed class RemoteCompanionProfile
 {
     public string Name { get; set; } = "";
-    /// <summary>An emoji face; null for Lumi's own mark (a photo also shows as the mark on the phone).</summary>
+    /// <summary>An emoji face; null for Lumi's own mark or a photo.</summary>
     public string? Glyph { get; set; }
     /// <summary>The colour a face sits on, one of <see cref="Colors"/>.</summary>
     public string? ColorId { get; set; }
@@ -70,6 +70,26 @@ public sealed class RemoteCompanionProfile
         new("rose", "#F472B6", "#A855F7"),
         new("lime", "#A3E635", "#14B8A6"),
     ];
+
+    public static IReadOnlyList<string> Glyphs { get; } =
+        ["🦊", "🐙", "🦉", "🐱", "🐼", "🦄", "🌙", "🌟", "🌸", "🤖", "☕", "🎧"];
+}
+
+/// <summary>Saved companion setup, independent of whether its chat is in the current project or open.</summary>
+public sealed class RemoteMyLumiSettings
+{
+    public const int NameLimit = 24;
+    public const int PhotoPixels = 160;
+    public const int PhotoBytesLimit = 32 * 1024;
+
+    public bool IsEnabled { get; set; }
+    public bool IsInviteDismissed { get; set; }
+    public Guid? ChatId { get; set; }
+    public string? Model { get; set; }
+    public RemoteCompanionProfile Profile { get; set; } = new();
+
+    /// <summary>A bounded WebP thumbnail, not an original file or path. Only travels with settings.</summary>
+    public byte[]? Photo { get; set; }
 }
 
 /// <summary>One of My Lumi's face colours: a gradient from <see cref="From"/> to <see cref="To"/> (hex).</summary>
@@ -148,7 +168,7 @@ public sealed class RemoteChatStatus
     public List<RemoteQueuedMessage>? QueuedMessages { get; set; }
     /// <summary>Desktop-owned read state. Null when connected to a host predating read-state status.</summary>
     public bool? HasUnreadMessages { get; set; }
-    /// <summary>An explicit mobile mark that a background transcript refresh must not acknowledge.</summary>
+    /// <summary>A manual mark from either device that a background transcript refresh must not acknowledge.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? MobileUnreadMark { get; set; }
     public string? StatusText { get; set; }
@@ -328,7 +348,7 @@ public sealed class RemoteAttachment
     public string? Extension { get; set; }
     /// <summary>The stored source message for a downloadable file; otherwise null.</summary>
     public Guid? MessageId { get; set; }
-    /// <summary>Position of an image in a user message's attachments. Null for announced files.</summary>
+    /// <summary>Position of a file in a user message's attachments. Null for announced files.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AttachmentIndex { get; set; }
 }
@@ -442,11 +462,23 @@ public sealed class RemoteTranscriptItem
     /// <summary>My Lumi: Lumi has taken this message of the user's (it worked, replied or reacted after it).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsSeen { get; set; }
-    /// <summary>My Lumi: the message this one answers, as its quote shows it.</summary>
+    /// <summary>
+    /// The answer a user message replies to, as its quote shows it: in every chat with
+    /// <see cref="RemoteProtocol.Capabilities.RepliesCommentsV1"/>, in My Lumi's before it.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteAuthor { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteText { get; set; }
+    /// <summary>The comments a user message carries, each excerpt on one line.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteMessageComment>? Comments { get; set; }
+    /// <summary>
+    /// A user message sent with comments alone: <see cref="Text"/> only lists them, for phones that don't show
+    /// <see cref="Comments"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasOnlyComments { get; set; }
     /// <summary>
     /// For a job wake shown as its job's single status line: the latest status a run that found
     /// nothing new reported. Null for any other row, and from hosts that predate status lines.

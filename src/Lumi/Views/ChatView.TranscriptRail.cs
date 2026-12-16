@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 
 namespace Lumi.Views;
@@ -40,55 +39,57 @@ public partial class ChatView
         _chatShell.TranscriptMarkInvoked -= OnTranscriptMarkInvoked;
     }
 
-    private void InvalidateTranscriptRailMarks() => _chatShell?.InvalidateTranscriptMarks();
+    private readonly List<TranscriptDocument.Row> _railRows = [];
 
     private void OnTranscriptMarksRequested(object? sender, StrataTranscriptMarksRequestedEventArgs e)
     {
-        if (_subscribedVm is not { } vm
-            || _transcript?.ItemsPanelRoot is not { } panel
-            || _transcriptScrollViewer is not { } viewer
-            || panel.TranslatePoint(default, viewer) is not { } panelOrigin)
-        {
-            return;
-        }
-
-        // Every turn has a container laid out in the items panel (membership is stable), placeholders of
-        // older exchanges included, so a turn's place is its container's top below the panel's.
-        var panelTop = panelOrigin.Y + viewer.Offset.Y;
+        if (_transcript?.Surface is not { } surface) return;
+        var document = surface.Document;
+        var layout = _chatShell?.TranscriptRail?.DocumentLayout ?? default;
+        if (!layout.CanScroll) return;
+        var travel = Math.Max(1, layout.TrackLength - layout.ThumbLength);
+        var dense = document.Count * 2 > travel;
+        var start = layout.ReadingInset - _transcript.ContentTop;
+        document.GetLandmarks(dense ? 2 * layout.MaxOffset / travel : 0, start, start + layout.MaxOffset, _railRows);
         var now = DateTimeOffset.Now;
-        var turns = vm.MountedTranscriptTurns;
-        for (var index = 0; index < turns.Count; index++)
-        {
-            var turn = turns[index];
-            if (_transcript.ContainerFromIndex(index) is not Control container || !container.IsVisible)
-                continue;
-
-            var top = panelTop + container.Bounds.Y;
-            if (TranscriptRailMarks.Describe(turn) is { } message)
-            {
-                e.Marks.Add(new StrataTranscriptMark(
-                    top,
-                    message.Text,
-                    TranscriptRailMarks.FormatSentAt(message.SentAt, now),
-                    new TranscriptRailTarget(turn, null)));
-            }
-
-            if (TranscriptHistory.IsPlaceholder(turn))
-                AddStoredInputMarks(e.Marks, turn, top, container.Bounds.Height, now);
-            else
-                AddInputMarks(e.Marks, turn, container, top, now);
-        }
+        foreach (var row in _railRows) AddMarks(surface, row, e.Marks, now);
+        _railRows.Clear();
+        if (dense) e.CollectNeighbors = CollectRailNeighbors;
     }
 
-    /// <summary>
-    /// The inputs of an exchange only its placeholder shows: their places are not known until it is built,
-    /// so each is put as far into the placeholder as it is into the exchange's stored messages.
-    /// </summary>
-    private static void AddStoredInputMarks(
-        IList<StrataTranscriptMark> marks, TranscriptTurn placeholder, double top, double height, DateTimeOffset now)
+    // Ticks can overlap at rail resolution. Pick from the real document, not the drawing sample.
+    private void CollectRailNeighbors(double position, List<StrataTranscriptMark> marks)
     {
-        if (placeholder.HistorySegment is not TranscriptHistorySegment { RailInputs: { Count: > 0 } inputs } segment)
+        if (_transcript?.Surface is not { } surface) return;
+        var document = surface.Document;
+        var at = document.AtOffset(position - _transcript.ContentTop)?.Index ?? document.Count;
+        var now = DateTimeOffset.Now;
+        if (document.FindLandmark(at - 1, -1) is { } before) AddMarks(surface, before, marks, now);
+        if (document.FindLandmark(at, 1) is not { } row) return;
+        AddMarks(surface, row, marks, now);
+        if (row.Index == at && document.FindLandmark(at + 1, 1) is { } after) AddMarks(surface, after, marks, now);
+    }
+
+    private void AddMarks(TranscriptSurface surface, TranscriptDocument.Row row,
+        IList<StrataTranscriptMark> marks, DateTimeOffset now)
+    {
+        var top = _transcript!.ContentTop + row.Top;
+        if (row.Slot is { } slot)
+        {
+            var turn = surface[slot];
+            if (TranscriptRailMarks.Describe(turn) is { } message)
+                marks.Add(new StrataTranscriptMark(top, message.Text, TranscriptRailMarks.FormatSentAt(message.SentAt, now),
+                    TranscriptTarget.Mark(turn)));
+            AddInputMarks(marks, turn, _transcript.Find(turn), top, row.Height, now);
             return;
+        }
+
+        if (surface.History.FindSegment(row.Range.StartSeq) is not { } segment) return;
+        if (segment.StartsWithUserMessage)
+            marks.Add(new StrataTranscriptMark(top, TranscriptRailMarks.Preview(segment.FirstMessageStart),
+                TranscriptRailMarks.FormatSentAt(segment.FirstMessageAt, now), new TranscriptTarget(segment)));
+        var inputs = segment.RailInputs;
+        var height = row.Height;
 
         var startsWithChat = segment.StartSeq == TranscriptHistory.ChatStartSeq;
         double span = Math.Max(1, segment.EndSeq - segment.StartSeq);
@@ -96,7 +97,7 @@ public partial class ChatView
         {
             var input = inputs[i];
             var share = startsWithChat ? (i + 1d) / (inputs.Count + 1) : (input.Seq - segment.StartSeq) / span;
-            marks.Add(CreateInputMark(input.Mark, top + height * Math.Clamp(share, 0, 0.95), new TranscriptRailTarget(placeholder, input.ItemId), now));
+            marks.Add(CreateInputMark(input.Mark, top + height * Math.Clamp(share, 0, 0.95), new TranscriptTarget(segment, input.ItemId), now));
         }
     }
 
@@ -106,14 +107,9 @@ public partial class ChatView
     /// folded one is put at the row that folds it while the row is closed.
     /// </summary>
     private static void AddInputMarks(
-        IList<StrataTranscriptMark> marks, TranscriptTurn turn, Control container, double top, DateTimeOffset now)
+        IList<StrataTranscriptMark> marks, TranscriptTurn turn, TranscriptTurnControl? container, double top, double height, DateTimeOffset now)
     {
         var items = turn.Items;
-        var host = container is ContentPresenter { Child: TranscriptTurnControl { Content: StackPanel shown } }
-                   && ReferenceEquals(shown, turn.RealizedItemsHost)
-            ? shown
-            : null;
-        var height = container.Bounds.Height;
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
@@ -122,17 +118,16 @@ public partial class ChatView
 
             Control? view = null;
             var offset = height * i / items.Count;
-            if (host is not null && i < host.Children.Count
-                && ReferenceEquals(TranscriptTurnControl.GetHostedItem(host.Children[i]), item))
+            if (container is not null && i < container.Children.Count
+                && ReferenceEquals(TranscriptTurnControl.GetHostedItem(container.Children[i]), item))
             {
-                view = host.Children[i];
+                view = container.Children[i];
                 offset = view.TranslatePoint(default, container)?.Y ?? offset;
             }
 
-            var target = new TranscriptRailTarget(turn, item.StableId);
             if (TranscriptRailMarks.Describe(item) is { } input)
             {
-                marks.Add(CreateInputMark(input, top + offset, target, now));
+                marks.Add(CreateInputMark(input, top + offset, TranscriptTarget.Mark(turn, item.StableId), now));
                 continue;
             }
 
@@ -142,7 +137,7 @@ public partial class ChatView
             if (summary.HasDeferredItems)
             {
                 foreach (var (itemId, mark) in summary.DeferredRailInputs)
-                    marks.Add(CreateInputMark(mark, top + offset, new TranscriptRailTarget(turn, itemId), now));
+                    marks.Add(CreateInputMark(mark, top + offset, TranscriptTarget.Mark(turn, itemId), now));
                 continue;
             }
 
@@ -157,17 +152,17 @@ public partial class ChatView
                 {
                     innerViews ??= MapItemViews(view);
                     // The open row scrolls its steps in a bounded area: a step scrolled out of it stays at its edge.
-                    if (innerViews.TryGetValue(inner, out var innerView) && innerView.TranslatePoint(default, container) is { } point)
+                    if (innerViews.TryGetValue(inner, out var innerView) && innerView.TranslatePoint(default, container!) is { } point)
                         innerOffset = Math.Clamp(point.Y, offset, offset + view.Bounds.Height);
                 }
 
-                marks.Add(CreateInputMark(folded, top + innerOffset, new TranscriptRailTarget(turn, inner.StableId), now));
+                marks.Add(CreateInputMark(folded, top + innerOffset, TranscriptTarget.Mark(turn, inner.StableId), now));
             }
         }
     }
 
     private static StrataTranscriptMark CreateInputMark(
-        TranscriptRailMarks.InputMark input, double position, TranscriptRailTarget target, DateTimeOffset now)
+        TranscriptRailMarks.InputMark input, double position, TranscriptTarget target, DateTimeOffset now)
         => new(position, input.Text, input.Detail(now), target, input.Kind, input.Label);
 
     private static Dictionary<TranscriptItem, Control> MapItemViews(Visual root)
@@ -188,71 +183,11 @@ public partial class ChatView
 
     private void OnTranscriptMarkInvoked(object? sender, StrataTranscriptMarkInvokedEventArgs e)
     {
-        if (e.Mark.Tag is not TranscriptRailTarget target)
+        if (e.Mark.Tag is not TranscriptTarget target)
             return;
 
         e.Handled = true;
-        _ = target.ItemId is { } itemId ? JumpToRailInputAsync(target.Turn, itemId) : JumpToUserTurnAsync(target.Turn);
-    }
-
-    /// <summary>
-    /// Lands a question, form, approval or receipt the reader picked on the rail as a user message lands:
-    /// its exchange built from storage, and the "worked for" row that folds it opened, first.
-    /// </summary>
-    private async Task JumpToRailInputAsync(TranscriptTurn turn, string itemId)
-    {
-        if (_subscribedVm is not { } vm || _chatShell is null || _transcriptScrollViewer is null)
-            return;
-
-        var version = ++_userNavVersion;
-        _userNavTarget = turn;
-        _userNavInFlight = true;
-        try
-        {
-            // An older exchange's closed rows keep their steps unbuilt: build the exchange with them first.
-            IReadOnlyList<TranscriptTurn> turns = [turn];
-            if (turn.HistorySegment is TranscriptHistorySegment segment)
-            {
-                if (await vm.BuildExchangeWithFoldedStepsAsync(segment) is not { } built || version != _userNavVersion)
-                    return;
-                turns = built;
-            }
-
-            if (FindRailInput(turns, itemId) is not { } found)
-                return;
-
-            var (owner, item) = found;
-            _userNavTarget = owner;
-            var revealed = owner.RevealFoldedItem(item);
-            var control = await EnsureTurnRealizedAsync(owner);
-            if (version != _userNavVersion || control is null)
-                return;
-            if (revealed)
-            {
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-                await RealizeFoldedItemAsync(control, item);
-            }
-
-            if (FindTranscriptItemView(control, item) is not { } view)
-                return;
-            await RevealWithinFoldAsync(view);
-            if (version != _userNavVersion)
-                return;
-
-            FlashMessage(FlashTargetOf(view));
-            await LandOnReadingLineAsync(vm, version, () =>
-                FindRealizedTurnControl(owner.StableId) is { } realized
-                && FindTranscriptItemView(realized, item) is { } current
-                && _transcriptScrollViewer is { } scroller
-                && current.TranslatePoint(default, scroller) is { } point
-                    ? point.Y
-                    : null);
-        }
-        finally
-        {
-            if (version == _userNavVersion)
-                _userNavInFlight = false;
-        }
+        _ = JumpToTargetAsync(target);
     }
 
     /// <summary>The turn and item showing a rail input, or null when it is not among <paramref name="turns"/>.</summary>
