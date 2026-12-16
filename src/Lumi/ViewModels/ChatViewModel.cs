@@ -2823,7 +2823,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     return;
 
                 _suggestionDisplayChatId = chat.Id;
-                chat.HasUnreadMessages = false;
+                if (IsDisplayedSurface)
+                    chat.HasUnreadMessages = false;
                 RestorePausedSendQueue(chat);
                 SynchronizeDisplayedMessagesFromChat(chat, forceRebuild: true);
                 RestoreSuggestionsForChat(chat);
@@ -2924,7 +2925,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     Messages.Add(new ChatMessageViewModel(msg));
 
                 CurrentChat = chat;
-                chat.HasUnreadMessages = false; // Clear unread when switching to this chat
+                // Jobs also load hidden surfaces. A window opening one later acknowledges it in AddDisplayHost.
+                if (IsDisplayedSurface)
+                    chat.HasUnreadMessages = false;
 
                 // Restore unsent composer draft for this chat
                 PromptText = _chatDrafts.TryGetValue(chat.Id, out var draft) ? draft : "";

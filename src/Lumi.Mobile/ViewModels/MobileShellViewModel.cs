@@ -3467,6 +3467,13 @@ public sealed partial class MobileShellViewModel :
         _canAdoptDesktopActiveChat = false;
         if (chatId != Guid.Empty && Chat.ChatId == chatId)
         {
+            // The fresh read below owns this reopen, not a refresh started before the tap.
+            // Keep an explicit history navigation in progress on its chosen page.
+            lock (_transcriptRefreshSync)
+            {
+                if (!HasUserNavigationLocked())
+                    _transcriptRequestVersion++;
+            }
             _mobileUnreadToAcknowledge = Guid.Empty;
             // A chat restored at launch is laid out as My Lumi once its row says it is.
             PresentKnownCompanion(chatId);
@@ -3602,8 +3609,14 @@ public sealed partial class MobileShellViewModel :
 
     private bool CanReadChatTranscript => IsChatTranscriptVisible && !Chat.IsLoading;
 
-    private async Task MarkChatReadAsync(RemoteChatStatus status, Guid chatId, int messageCount)
+    private async Task MarkChatReadAsync(RemoteChatStatus status, TranscriptRefreshRequest request, int messageCount)
     {
+        if (!CanReadChatTranscript)
+            return;
+
+        var chatId = request.ChatId;
+        // Bind a deliberate reopen to the first visible transcript, even when a status push
+        // overtook it. A later background refresh must not take a different mark.
         var mark = status.MobileUnreadMark;
         if (mark is null)
             _mobileUnreadToAcknowledge = null;
@@ -3615,6 +3628,11 @@ public sealed partial class MobileShellViewModel :
             return;
         }
 
+        // A delayed status can describe an earlier read. Only an exact mark is safe to
+        // acknowledge across that race: the desktop checks both its ID and the message count.
+        if (request.StatusVersion != Chat.StatusVersion && (mark is null || !Client.SupportsChatReadState))
+            return;
+
         var hasUnreadMessages = status.HasUnreadMessages;
         if (hasUnreadMessages == false
             || (hasUnreadMessages is null
@@ -3624,7 +3642,6 @@ public sealed partial class MobileShellViewModel :
 
         var connection = Volatile.Read(ref _connectionGeneration);
         var surface = _transcriptSurfaceGeneration;
-        var statusVersion = Chat.StatusVersion;
         try
         {
             var command = new RemoteCommand(RemoteProtocol.Actions.OpenChat)
@@ -3647,7 +3664,7 @@ public sealed partial class MobileShellViewModel :
                 if (hasUnreadMessages is null)
                     _readWatermarks[chatId] = messageCount;
                 // Do not clear a newer desktop read-state update that arrived during the request.
-                if (Chat.StatusVersion == statusVersion && CanReadChatTranscript
+                if (Chat.StatusVersion == request.StatusVersion && CanReadChatTranscript
                     && Chat.IsLatestWindow && Chat.ReadThroughMessageCount <= messageCount)
                 {
                     if (result.HasUnreadMessages.HasValue)
@@ -3998,13 +4015,9 @@ public sealed partial class MobileShellViewModel :
                         Chat.IsLoading = false;
                         // A read made before the subscription confirms nothing.
                         if (!queueFullRefresh && !request.PrecedesSubscription)
-                            Chat.IsConfirmingTranscript = false;
-                        if (!queueFullRefresh
-                            && !request.PrecedesSubscription
-                            && CanReadChatTranscript
-                            && request.StatusVersion == Chat.StatusVersion)
                         {
-                            _ = MarkChatReadAsync(transcript.Status, transcript.ChatId, Chat.ReadThroughMessageCount);
+                            Chat.IsConfirmingTranscript = false;
+                            _ = MarkChatReadAsync(transcript.Status, request, Chat.ReadThroughMessageCount);
                         }
 
                         ReplayHeldDeltas(request.ChatId, heldWatermark);
@@ -4018,12 +4031,9 @@ public sealed partial class MobileShellViewModel :
                         // notification, never goes on its account.
                         Chat.IsConfirmingTranscript = request.PrecedesSubscription;
                         Chat.IsLoading = false;
-                        if (!request.PrecedesSubscription
-                            && CanReadChatTranscript
-                            && request.StatusVersion == Chat.StatusVersion
-                            && transcript.IsLatestWindow)
+                        if (!request.PrecedesSubscription && transcript.IsLatestWindow)
                         {
-                            _ = MarkChatReadAsync(transcript.Status, transcript.ChatId,
+                            _ = MarkChatReadAsync(transcript.Status, request,
                                 transcript.ReadThroughMessageCount ?? transcript.TotalRawMessageCount);
                         }
 
@@ -4371,7 +4381,13 @@ public sealed partial class MobileShellViewModel :
                         UpdateSendReconciliationCandidates(page);
                         // Pushes update rows in place; filtered lists and search results only
                         // refresh the rows they show, instead of downloading the list again.
-                        ChatList.ApplyLive(page, replace: page.ReplaceFirstPage && LoadsUnfilteredListFromStream);
+                        var replace = page.ReplaceFirstPage && LoadsUnfilteredListFromStream;
+                        ChatList.ApplyLive(page, replace: replace);
+                        // Opening the drawer switches off transcript status pushes. Its first page
+                        // can be the only confirmation of a read-state change during that handoff.
+                        if (replace && IsDrawerOverlay && ChatList.FindLoadedChat(Chat.ChatId) is { } covered
+                            && Chat.HasUnreadMessages != covered.HasUnreadMessages)
+                            ApplyReadState(covered.Id, covered.HasUnreadMessages);
                         if (Page == MobilePage.Search)
                             SearchChatList.ApplyLive(page);
                     });
