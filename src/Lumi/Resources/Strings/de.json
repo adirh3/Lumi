@@ -2197,6 +2197,8 @@
   "Byok_Status_RateLimited": "Anfragelimit erreicht — warte…",
   "Settings_Byok_Advanced": "Erweitert",
   "Settings_Byok_ReasoningSection": "Überlegungen",
+  "Settings_Byok_SupportsVision": "Unterstützt Vision (Bilder)",
+  "Settings_Byok_SupportsVisionHint": "Ermöglicht es Bildanhängen und visuellen Prüfwerkzeugen, Bilder an dieses Modell zu senden.",
   "Settings_Byok_SupportsReasoningEffort": "Unterstützt Denktiefe",
   "Settings_Byok_SupportedReasoningEfforts": "Unterstützte Denktiefe-IDs",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",

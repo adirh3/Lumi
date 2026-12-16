@@ -2708,6 +2708,19 @@
             <TextBlock Text="{loc:Str Settings_Byok_IsEnabled}" VerticalAlignment="Center" />
           </StackPanel>
 
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <ToggleSwitch x:Name="ByokSupportsVisionToggle"
+                            IsChecked="{Binding EditingByokSupportsVision, Mode=TwoWay}"
+                            AutomationProperties.Name="{loc:Str Settings_Byok_SupportsVision}" />
+              <TextBlock Text="{loc:Str Settings_Byok_SupportsVision}" VerticalAlignment="Center" />
+            </StackPanel>
+            <TextBlock Text="{loc:Str Settings_Byok_SupportsVisionHint}"
+                       FontSize="{DynamicResource Font.SizeCaption}"
+                       Foreground="{DynamicResource Brush.TextTertiary}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
           <StackPanel Spacing="8">
             <TextBlock Text="{loc:Str Settings_Byok_ReasoningSection}" FontWeight="SemiBold"
                        Foreground="{DynamicResource Brush.TextSecondary}" />

@@ -2197,6 +2197,8 @@
   "Byok_Status_RateLimited": "بُلغ حد المعدل — جارٍ الانتظار…",
   "Settings_Byok_Advanced": "متقدم",
   "Settings_Byok_ReasoningSection": "الاستدلال",
+  "Settings_Byok_SupportsVision": "يدعم الرؤية (الصور)",
+  "Settings_Byok_SupportsVisionHint": "يسمح بإرسال الصور وأدوات الفحص البصري إلى هذا النموذج.",
   "Settings_Byok_SupportsReasoningEffort": "يدعم جهد الاستدلال",
   "Settings_Byok_SupportedReasoningEfforts": "معرّفات الجهد المدعومة",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",

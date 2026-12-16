@@ -2233,6 +2233,8 @@
   "Byok_Status_RateLimited": "Rate limit reached — waiting…",
   "Settings_Byok_Advanced": "Advanced",
   "Settings_Byok_ReasoningSection": "Reasoning",
+  "Settings_Byok_SupportsVision": "Supports vision (images)",
+  "Settings_Byok_SupportsVisionHint": "Allows image attachments and visual inspection tools to send images to this model.",
   "Settings_Byok_SupportsReasoningEffort": "Supports reasoning effort",
   "Settings_Byok_SupportedReasoningEfforts": "Supported effort IDs",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",
