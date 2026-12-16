@@ -146,7 +146,10 @@ public partial class ChatViewModel
         return CancellationToken.None;
     }
 
-    private List<AIFunction> BuildCustomTools(Guid chatId, LumiAgent? activeAgent, LumiSkillProvider? skillProvider = null)
+    private List<AIFunction> BuildCustomTools(
+        Guid chatId,
+        LumiAgent? activeAgent,
+        LumiSkillProvider? skillProvider = null)
     {
         var tools = new List<AIFunction>();
         tools.AddRange(BuildMemoryTools());
@@ -713,13 +716,18 @@ public partial class ChatViewModel
         }
 
         // If a session refresh is already pending (for example UseBYOKOnly or BYOK accounts
-        // changed in Settings while a turn is running) or the selected BYOK model wasn't registered
-        // when this session opened, let the next turn's same-ID resume apply the updated catalog.
+        // changed in Settings while a turn is running), the selected BYOK model wasn't registered
+        // when this session opened, or the target model changes the effective prompt/tool detail
+        // level, let the next turn's same-ID resume apply the updated prompt, tools, and catalog.
+        var hasRuntime = _runtimeStates.TryGetValue(chat.Id, out var currentRuntime);
         var missingFromCatalog = modelRoute.IsByok
-            && _runtimeStates.TryGetValue(chat.Id, out var currentRuntime)
-            && currentRuntime.RegisteredByokModelIds is { } registered
+            && hasRuntime
+            && currentRuntime!.RegisteredByokModelIds is { } registered
             && !registered.Contains(modelRoute.ByokModel!.Id);
-        if (HasPendingSessionRefresh(chat.Id) || missingFromCatalog)
+        var promptDetailChanged = hasRuntime
+            && currentRuntime!.SessionPromptDetail is { } sessionPromptDetail
+            && sessionPromptDetail != ResolveEffectivePromptDetail(chat, modelRoute.SelectionToken);
+        if (HasPendingSessionRefresh(chat.Id) || missingFromCatalog || promptDetailChanged)
         {
             try
             {

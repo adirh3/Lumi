@@ -637,6 +637,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 _chatSessionStore.ApplyToSurfaces(surface => surface.SendWithEnter = SettingsVM.SendWithEnter);
             else if (args.PropertyName == nameof(SettingsViewModel.ResponseDetail))
                 _chatSessionStore.ApplyToSurfaces(surface => surface.InvalidateResponseDetailSession());
+            else if (args.PropertyName == nameof(SettingsViewModel.PromptDetail))
+                _chatSessionStore.ApplyToSurfaces(surface => surface.InvalidatePromptDetailSession());
             else if (args.PropertyName is nameof(SettingsViewModel.ShowTimestamps)
                      or nameof(SettingsViewModel.ShowToolCalls)
                      or nameof(SettingsViewModel.ShowReasoning)

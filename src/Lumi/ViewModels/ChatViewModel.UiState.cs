@@ -1760,7 +1760,17 @@ public partial class ChatViewModel
             if (_activeSession is not null)
             {
                 if (!string.IsNullOrWhiteSpace(value))
-                    _ = SelectAgentOnSessionAsync(value);
+                {
+                    if (_runtimeStates.TryGetValue(CurrentChat.Id, out var runtime)
+                        && runtime.SessionPromptDetail == PromptDetailLevel.Minimal)
+                    {
+                        InvalidateSessionConfiguration(CurrentChat);
+                    }
+                    else
+                    {
+                        _ = SelectAgentOnSessionAsync(value);
+                    }
+                }
                 else if (ActiveAgent is null)
                     _ = DeselectAgentOnSessionAsync();
             }

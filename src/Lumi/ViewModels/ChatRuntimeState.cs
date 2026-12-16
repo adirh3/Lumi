@@ -112,6 +112,9 @@ internal sealed class ChatRuntimeState
 
     public bool SessionDisableGitHubCapi { get; set; }
 
+    /// <summary>Prompt and tool detail level the cached session was built with; null when not tracked.</summary>
+    public PromptDetailLevel? SessionPromptDetail { get; set; }
+
     /// <summary>BYOK model entry ids registered when the cached session opened; null when not tracked.</summary>
     public IReadOnlySet<string>? RegisteredByokModelIds { get; set; }
 

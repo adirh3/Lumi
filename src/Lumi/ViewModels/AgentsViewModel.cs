@@ -53,6 +53,19 @@ public partial class AgentsViewModel : ObservableObject
     [ObservableProperty] private string _editDescription = "";
     [ObservableProperty] private string _editSystemPrompt = "";
     [ObservableProperty] private string _editIconGlyph = "✦";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedEditPromptDetailOption))]
+    private PromptDetailLevel? _editPromptDetail;
+    public IReadOnlyList<PromptDetailOverrideOption> PromptDetailOptions { get; }
+    public PromptDetailOverrideOption? SelectedEditPromptDetailOption
+    {
+        get => PromptDetailOptions.FirstOrDefault(option => option.Value == EditPromptDetail);
+        set
+        {
+            if (value is not null)
+                EditPromptDetail = value.Value;
+        }
+    }
     [ObservableProperty] private string _searchQuery = "";
 
     /// <summary>The open Lumi differs from what is stored, including its skill, server and tool choices.</summary>
@@ -90,6 +103,12 @@ public partial class AgentsViewModel : ObservableObject
      public AgentsViewModel(DataStore dataStore)
      {
          _dataStore = dataStore;
+         PromptDetailOptions =
+         [
+             new(null, Loc.Get("Settings_PromptDetail_Inherit")),
+             new(PromptDetailLevel.Full, Loc.Get("Settings_PromptDetail_Full")),
+             new(PromptDetailLevel.Minimal, Loc.Get("Settings_PromptDetail_Minimal"))
+         ];
          External.Opened += OnExternalOpened;
          External.CopyRequested += CopyExternal;
          External.PropertyChanged += OnExternalPropertyChanged;
@@ -506,6 +525,7 @@ public partial class AgentsViewModel : ObservableObject
             EditDescription = "";
             EditSystemPrompt = "";
             EditIconGlyph = "✦";
+            EditPromptDetail = null;
             RefreshAvailableSkills(null);
             RefreshAvailableMcpServers(null);
             RefreshAvailableTools(null);
@@ -591,6 +611,7 @@ public partial class AgentsViewModel : ObservableObject
             EditDescription,
             EditSystemPrompt,
             EditIconGlyph,
+            EditPromptDetail?.ToString() ?? "",
             string.Join(',', AvailableSkills.Where(static s => s.IsSelected).Select(static s => s.SkillId)),
             string.Join(',', AvailableMcpServers.Where(static s => s.IsSelected).Select(static s => s.McpServerId)),
             string.Join(',', AvailableTools.Where(static t => t.IsSelected).Select(static t => t.ToolName)));
@@ -605,6 +626,7 @@ public partial class AgentsViewModel : ObservableObject
              EditDescription = agent.Description;
              EditSystemPrompt = agent.SystemPrompt;
              EditIconGlyph = agent.IconGlyph;
+             EditPromptDetail = agent.PromptDetail;
          }
          finally
          {
@@ -672,6 +694,7 @@ public partial class AgentsViewModel : ObservableObject
     partial void OnEditDescriptionChanged(string value) => UpdateDirtyState();
     partial void OnEditSystemPromptChanged(string value) => UpdateDirtyState();
     partial void OnEditIconGlyphChanged(string value) => UpdateDirtyState();
+    partial void OnEditPromptDetailChanged(PromptDetailLevel? value) => UpdateDirtyState();
     partial void OnIsEditingChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowOverview));
@@ -842,6 +865,7 @@ public partial class AgentsViewModel : ObservableObject
             SelectedAgent.Description = EditDescription.Trim();
             SelectedAgent.SystemPrompt = EditSystemPrompt.Trim();
             SelectedAgent.IconGlyph = EditIconGlyph;
+            SelectedAgent.PromptDetail = EditPromptDetail;
             SelectedAgent.SkillIds = selectedSkillIds;
             SelectedAgent.McpServerIds = selectedMcpServerIds;
             SelectedAgent.ToolNames = selectedToolNames;
@@ -856,6 +880,7 @@ public partial class AgentsViewModel : ObservableObject
                 Description = EditDescription.Trim(),
                 SystemPrompt = EditSystemPrompt.Trim(),
                 IconGlyph = EditIconGlyph,
+                PromptDetail = EditPromptDetail,
                 SkillIds = selectedSkillIds,
                 McpServerIds = selectedMcpServerIds,
                 ToolNames = selectedToolNames,

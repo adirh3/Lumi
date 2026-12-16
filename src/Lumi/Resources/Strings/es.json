@@ -4371,5 +4371,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "Esto eliminará permanentemente \"{0}\" y sus {1} subchats.",
   "Dialog_DeleteAll": "Eliminar todo",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "Se eliminarán este chat y su subchat. ¿También quieres eliminar el worktree de Git y su rama?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "Se eliminarán este chat y sus {0} subchats. ¿También quieres eliminar el worktree de Git y su rama?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "Se eliminarán este chat y sus {0} subchats. ¿También quieres eliminar el worktree de Git y su rama?",
+  "Setting_PromptDetail": "Detalle del prompt y herramientas",
+  "SettingDesc_PromptDetail": "Controla el nivel de detalle de las instrucciones del sistema y las descripciones de herramientas de Lumi. Mínimo reduce la sobrecarga para modelos pequeños o locales sin desactivar las herramientas elegidas.",
+  "Settings_PromptDetail_Full": "Completo",
+  "Settings_PromptDetail_Minimal": "Mínimo",
+  "Settings_PromptDetail_Inherit": "Predeterminado (heredar)",
+  "Settings_PromptDetail_Search": "Prompt herramienta detalle mínimo compacto ligero modelo pequeño local contexto",
+  "Settings_Byok_PromptDetailHint": "Anula el ajuste global de detalle del prompt y herramientas para este modelo. Elige Mínimo para modelos pequeños o locales.",
+  "Lumis_PromptDetailCaption": "Nivel de detalle del prompt del sistema y las descripciones de herramientas de Lumi para este agente. Anula el ajuste del modelo y el global."
 }
