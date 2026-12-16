@@ -6856,6 +6856,22 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _chatEvents.PublishSuggestions(chat.Id, []);
     }
 
+    private void PublishReplySuggestionsStatus(Chat chat)
+    {
+        var latestAssistant = GetLatestSuggestionEligibleAssistantMessage(chat);
+        if (latestAssistant is not null && chat.FollowUpSuggestionAssistantMessageId == latestAssistant.Id)
+        {
+            _chatEvents.PublishSuggestions(chat.Id, chat.FollowUpSuggestions);
+            return;
+        }
+
+        if (_suggestionGenerationInFlightChats.Contains(chat.Id))
+            return;
+
+        if (!QueueSuggestionGenerationForLatestAssistant(chat))
+            _chatEvents.PublishSuggestions(chat.Id, []);
+    }
+
     private MemoryAgentCheckpoint? CreateMemoryCheckpoint(Chat chat)
     {
         var assistantIndex = -1;

@@ -89,6 +89,27 @@ public partial class ChatViewModel
         NotificationService.ShowQuestion(attention.Text, chatTitle, attention.ChatId);
     }
 
+    private void PublishFinishedReplyAttention(Chat chat, ChatAttention replyAttention, string? agentName = null)
+    {
+        if (!DesktopPresence.IsViewingChat(chat.Id, _dataStore.Data.Settings.PhoneNotificationAwayMinutes))
+            chat.HasUnreadMessages = true;
+        if (_dataStore.Data.Settings.NotificationsEnabled)
+        {
+            var senderName = agentName
+                ?? (chat.AgentId.HasValue
+                    ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)?.Name
+                    : null)
+                ?? Localization.Loc.Author_Lumi;
+            var body = string.IsNullOrWhiteSpace(chat.Title)
+                ? Localization.Loc.Notification_ResponseReady
+                : $"{chat.Title} — {Localization.Loc.Notification_ResponseReady}";
+            NotificationService.ShowIfInactive(senderName, body, chat.Id);
+        }
+
+        _chatEvents.PublishAttention(replyAttention);
+        PublishReplySuggestionsStatus(chat);
+    }
+
     /// <summary>The words that ended the latest exchange, or null when it ended without any.</summary>
     internal static string? LatestAnswerText(Chat chat)
     {
