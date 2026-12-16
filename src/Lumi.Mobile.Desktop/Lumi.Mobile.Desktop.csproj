@@ -8,6 +8,8 @@
     <LangVersion>preview</LangVersion>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
     <RootNamespace>Lumi.Mobile.Desktop</RootNamespace>
+    <!-- The simulated phone's microphone reads SDL's capture buffers. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
@@ -17,6 +19,8 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="AvaloniaMcp.Diagnostics" Version="0.4.0" Condition="'$(Configuration)' == 'Debug'" />
+    <!-- Dictation records this PC's microphone the way Lumi on the desktop does. -->
+    <PackageReference Include="Silk.NET.SDL" Version="2.23.0" />
   </ItemGroup>
 
   <ItemGroup>

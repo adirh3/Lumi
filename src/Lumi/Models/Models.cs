@@ -821,6 +821,7 @@ public sealed class ByokModel : INotifyPropertyChanged
     private string _displayName = "";
     private bool _isEnabled = true;
     private bool _supportsReasoningEffort;
+    private bool? _supportsVision;
     private List<string> _supportedReasoningEfforts = [];
     private string? _defaultReasoningEffort;
     private int? _defaultContextWindowTokens;
@@ -865,6 +866,14 @@ public sealed class ByokModel : INotifyPropertyChanged
     {
         get => _supportsReasoningEffort;
         set { if (_supportsReasoningEffort != value) { _supportsReasoningEffort = value; OnPropertyChanged(nameof(SupportsReasoningEffort)); } }
+    }
+
+    /// <summary>Whether the model accepts image inputs when reported by the provider.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SupportsVision
+    {
+        get => _supportsVision;
+        set { if (!Nullable.Equals(_supportsVision, value)) { _supportsVision = value; OnPropertyChanged(nameof(SupportsVision)); } }
     }
 
     /// <summary>An explicit opt-out from reasoning controls on models with provider defaults.</summary>
@@ -1142,6 +1151,12 @@ public class Chat : INotifyPropertyChanged
     private bool _showProjectBadge;
     private string? _projectBadgeText;
     private string? _projectBadgeColor;
+    private Guid? _parentChatId;
+    private bool _isLastSubChat;
+    private int _subChatCount;
+    private bool _isSubChatsFolded;
+    private bool _holdsActiveSubChat;
+    private ChatListState _collapsedSubChatState;
     private List<string> _activeExternalSkillNames = [];
     private List<string> _followUpSuggestions = [];
     private List<ApprovalRule> _approvalRules = [];
@@ -1291,16 +1306,6 @@ public class Chat : INotifyPropertyChanged
     /// <summary>Last model used in this chat. Restored as the selected model when the chat is reopened.</summary>
     public string? LastModelUsed { get; set; }
 
-    /// <summary>
-    /// Provider routing signature (<see cref="Lumi.Services.ByokConfigHelper.BuildProviderSignature"/>
-    /// of the BYOK endpoint this chat's Copilot session was created/resumed with. Null means the
-    /// session was created on GitHub's default backend (non-BYOK). Persists across restarts so
-    /// <c>EnsureSessionAsync</c> can detect when a chat's existing server-side session belongs to
-    /// a different endpoint than the user's current BYOK selection and force a fresh session create
-    /// instead of resuming the old one (which would silently keep routing to the wrong backend).
-    /// </summary>
-    public string? SessionProviderSignature { get; set; }
-
     /// <summary>Last reasoning effort used in this chat. Restored alongside the selected model when reopened.</summary>
     public string? LastReasoningEffortUsed { get; set; }
 
@@ -1356,6 +1361,26 @@ public class Chat : INotifyPropertyChanged
     /// identical — so chats saved before this existed simply read as duplicates.
     /// </summary>
     public bool ForkedFromMessage { get; set; }
+
+    /// <summary>
+    /// The parent chat this sub-chat belongs to, or null for a top-level chat. Nesting is capped
+    /// at one level deep (a sub-chat's parent is always top-level).
+    /// </summary>
+    public Guid? ParentChatId
+    {
+        get => _parentChatId;
+        set
+        {
+            if (_parentChatId == value) return;
+            _parentChatId = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentChatId)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSubChat)));
+        }
+    }
+
+    /// <summary>Runtime-only: true when this chat is nested as a sub-chat under another chat.</summary>
+    [JsonIgnore]
+    public bool IsSubChat => _parentChatId.HasValue;
 
     /// <summary>Whether this chat should stay at the top of its project chat list.</summary>
     public bool IsPinned
@@ -1526,10 +1551,22 @@ public class Chat : INotifyPropertyChanged
         set => SetUnreadState(value, value ? MobileUnreadMark : null);
     }
 
+    /// <summary>A manual mark from either device. A phone must have seen this mark to clear it.</summary>
     [JsonIgnore]
     internal Guid? MobileUnreadMark { get; private set; }
 
-    internal void MarkUnreadFromMobile() => SetUnreadState(true, Guid.NewGuid());
+    internal void MarkUnread(bool fromMobile)
+    {
+        // A new phone request supersedes any read in flight for an earlier mark.
+        if (fromMobile || MobileUnreadMark is null)
+            SetUnreadState(true, Guid.NewGuid());
+    }
+
+    internal void AcknowledgeUnreadReply()
+    {
+        if (_hasUnreadMessages && MobileUnreadMark is null)
+            HasUnreadMessages = false;
+    }
 
     private void SetUnreadState(bool unread, Guid? mobileUnreadMark)
     {
@@ -1566,6 +1603,110 @@ public class Chat : INotifyPropertyChanged
     {
         get => _projectBadgeColor;
         set { if (_projectBadgeColor == value) return; _projectBadgeColor = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeColor))); }
+    }
+
+    /// <summary>Runtime-only: true when this sub-chat is the last visible child under its parent in the sidebar.</summary>
+    [JsonIgnore]
+    public bool IsLastSubChat
+    {
+        get => _isLastSubChat;
+        set { if (_isLastSubChat == value) return; _isLastSubChat = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsLastSubChat))); }
+    }
+
+    /// <summary>Runtime-only: number of sub-chats grouped beneath this parent chat in the current sidebar view.</summary>
+    [JsonIgnore]
+    public int SubChatCount
+    {
+        get => _subChatCount;
+        set
+        {
+            if (_subChatCount == value) return;
+            var hadSubChats = _subChatCount > 0;
+            _subChatCount = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SubChatCount)));
+            if (hadSubChats != (_subChatCount > 0))
+            {
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSubChats)));
+                RaiseCollapsedSubChatStateChanged();
+            }
+        }
+    }
+
+    /// <summary>Runtime-only: true when this parent chat has one or more sub-chats.</summary>
+    [JsonIgnore]
+    public bool HasSubChats => _subChatCount > 0;
+
+    /// <summary>
+    /// Runtime-only: the user folded this parent's sub-chats away in the sidebar. Every window reads this one
+    /// flag, so folding a family in one window folds it in all of them.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsSubChatsFolded
+    {
+        get => _isSubChatsFolded;
+        set
+        {
+            if (_isSubChatsFolded == value) return;
+            _isSubChatsFolded = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSubChatsFolded)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSubChatsExpanded)));
+            RaiseCollapsedSubChatStateChanged();
+        }
+    }
+
+    /// <summary>Runtime-only: this parent's sub-chats show under it in the sidebar.</summary>
+    [JsonIgnore]
+    public bool IsSubChatsExpanded => !_isSubChatsFolded;
+
+    /// <summary>
+    /// Runtime-only: the state a folded parent's pill shows for its sub-chats, the most urgent one that waits
+    /// on the user, works or is unread; Idle when none does.
+    /// </summary>
+    [JsonIgnore]
+    public ChatListState CollapsedSubChatState
+    {
+        get => _collapsedSubChatState;
+        set
+        {
+            if (_collapsedSubChatState == value) return;
+            _collapsedSubChatState = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
+            RaiseCollapsedSubChatStateChanged();
+        }
+    }
+
+    /// <summary>Runtime-only: the chat open in the main window is one of this parent's sub-chats.</summary>
+    [JsonIgnore]
+    public bool HoldsActiveSubChat
+    {
+        get => _holdsActiveSubChat;
+        set { if (_holdsActiveSubChat == value) return; _holdsActiveSubChat = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoldsActiveSubChat))); }
+    }
+
+    /// <summary>
+    /// Runtime-only: folded away, this parent's sub-chats have a state its pill shows as one dot, in the
+    /// sidebar's colours: orange when one waits on the user, blue when one works or is unread.
+    /// </summary>
+    [JsonIgnore]
+    public bool CollapsedSubChatShowsState => HasSubChats && !IsSubChatsExpanded
+        && CollapsedSubChatState != ChatListState.Idle;
+
+    [JsonIgnore]
+    public bool CollapsedSubChatShowsNeedsYou => CollapsedSubChatShowsState
+        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;
+
+    /// <summary>Runtime-only: the folded state is live (blocked on the user, or working), so its dot blinks.</summary>
+    [JsonIgnore]
+    public bool CollapsedSubChatPulses => CollapsedSubChatShowsState
+        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.Working;
+
+    private void RaiseCollapsedSubChatStateChanged()
+    {
+        if (PropertyChanged is not { } handler)
+            return;
+        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsState)));
+        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsNeedsYou)));
+        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatPulses)));
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -2250,6 +2391,8 @@ public static class AiFeatureIds
         [ChatTitles, FollowUps, Memories, DailyBriefs, SharedPrompts, Welcome];
 }
 
+public sealed record CopilotPrimaryAccount(string Id, string Login, string? Host);
+
 public class UserSettings
 {
     private List<ApprovalRule> _approvalRules = [];
@@ -2345,6 +2488,8 @@ public class UserSettings
     /// <summary>How long unused chat and suggestion sessions stay warm, in minutes.</summary>
     public int IdleSessionTimeoutMinutes { get; set; } = DefaultIdleSessionTimeoutMinutes;
 
+    public bool EnableProgrammaticToolCalling { get; set; }
+
     /// <summary>Suggest follow-up prompts after Lumi replies. Each suggestion uses the background model.</summary>
     public bool SuggestFollowUps { get; set; } = true;
 
@@ -2379,6 +2524,9 @@ public class UserSettings
 
     // ── AI & Models ──
     public string PreferredModel { get; set; } = "";
+
+    // Keep the original Copilot account for unqualified model choices after another sign-in.
+    public CopilotPrimaryAccount? CopilotPrimaryAccount { get; set; }
 
     public const string AutomaticBackgroundModel = "auto";
 

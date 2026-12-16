@@ -41,7 +41,6 @@ public class ChatForkFactoryTests
         LastContextWindowTierUsed = ModelContextWindowTiers.LongContext,
         PlanContent = "1. do the thing",
         CopilotSessionId = "session-abc",
-        SessionProviderSignature = "provider-sig",
         IsPinned = true,
         FollowUpSuggestions = ["what next?"],
         FollowUpSuggestionAssistantMessageId = Guid.NewGuid()
@@ -88,7 +87,6 @@ public class ChatForkFactoryTests
 
         // A null session id is what makes the fork replay its transcript on first send.
         Assert.Null(fork.CopilotSessionId);
-        Assert.Null(fork.SessionProviderSignature);
 
         Assert.False(fork.IsPinned);
         Assert.Empty(fork.FollowUpSuggestions);
@@ -593,8 +591,7 @@ public class MainViewModelForkTests
         var source = new Chat
         {
             Title = "Original",
-            CopilotSessionId = "server-session-1",
-            SessionProviderSignature = "provider-sig"
+            CopilotSessionId = "server-session-1"
         };
         source.Messages.Add(new ChatMessage { Role = "user", Content = "hello" });
         source.MessageCount = 1;
@@ -613,7 +610,6 @@ public class MainViewModelForkTests
         // Null session id + retained messages is exactly the shape that triggers transcript replay
         // on the fork's first send, and it proves the source's session was never shared.
         Assert.Null(fork!.CopilotSessionId);
-        Assert.Null(fork.SessionProviderSignature);
         Assert.NotEmpty(fork.Messages);
         Assert.Equal("server-session-1", source.CopilotSessionId);
     }
@@ -623,31 +619,39 @@ public class MainViewModelForkTests
     {
         using var session = HeadlessTestSession.Start();
 
-        var source = new Chat { Title = "Original", WorktreePath = @"E:\Git\Lumi-wt-demo" };
+        var worktree = Directory.CreateTempSubdirectory("Lumi-wt-demo-").FullName;
+        var source = new Chat { Title = "Original", WorktreePath = worktree };
         var ds = CreateDataStore(source);
         Chat? fork = null;
-        bool sourceShared = false, forkShared = false, sharedAfterForkRemoved = true;
+        bool offeredForSource = true, offeredForFork = true, offeredAfterForkRemoved = false;
 
-        await session.Dispatch(async () =>
+        try
         {
-            var vm = new MainViewModel(ds, TestCopilot.Shared, new UpdateService());
-            fork = await vm.ForkChatAsync(source);
+            await session.Dispatch(async () =>
+            {
+                var vm = new MainViewModel(ds, TestCopilot.Shared, new UpdateService());
+                fork = await vm.ForkChatAsync(source);
 
-            sourceShared = vm.IsWorktreeSharedWithOtherChats(source);
-            forkShared = fork is not null && vm.IsWorktreeSharedWithOtherChats(fork);
+                offeredForSource = vm.NeedsWorktreeDeleteConfirmation(source);
+                offeredForFork = fork is not null && vm.NeedsWorktreeDeleteConfirmation(fork);
 
-            if (fork is not null)
-                ds.Data.Chats.Remove(fork);
-            sharedAfterForkRemoved = vm.IsWorktreeSharedWithOtherChats(source);
-        }, CancellationToken.None);
+                if (fork is not null)
+                    ds.Data.Chats.Remove(fork);
+                offeredAfterForkRemoved = vm.NeedsWorktreeDeleteConfirmation(source);
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Directory.Delete(worktree, recursive: true);
+        }
 
         Assert.NotNull(fork);
         Assert.Equal(source.WorktreePath, fork!.WorktreePath);
 
         // Deleting either branch must not offer to remove the shared worktree directory.
-        Assert.True(sourceShared);
-        Assert.True(forkShared);
-        Assert.False(sharedAfterForkRemoved);
+        Assert.False(offeredForSource);
+        Assert.False(offeredForFork);
+        Assert.True(offeredAfterForkRemoved);
     }
 }
 

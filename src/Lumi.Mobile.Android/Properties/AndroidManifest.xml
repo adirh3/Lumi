@@ -25,6 +25,13 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+  <!--
+    Dictation: the composer's microphone records while it is held (or until tapped again), and the PC turns it
+    into text. Asked for the first time the microphone is pressed; a phone without one keeps the app and hides it.
+  -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
   <!-- Android 11+ filters ResolveActivity unless the app declares the intent shape it queries. -->
   <queries>
     <intent>

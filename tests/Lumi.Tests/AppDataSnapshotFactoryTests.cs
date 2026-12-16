@@ -103,6 +103,20 @@ public class AppDataSnapshotFactoryTests
     }
 
     [Fact]
+    public void ProgrammaticToolCalling_DefaultsOffAndSurvivesSavingAnOptIn()
+    {
+        var legacy = JsonSerializer.Deserialize("{}", AppDataJsonContext.Default.UserSettings)!;
+        Assert.False(legacy.EnableProgrammaticToolCalling);
+
+        legacy.EnableProgrammaticToolCalling = true;
+        var snapshot = InvokeCreateIndexSnapshot(new AppData { Settings = legacy });
+        var restored = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(snapshot, AppDataJsonContext.Default.AppData), AppDataJsonContext.Default.AppData);
+
+        Assert.True(restored!.Settings.EnableProgrammaticToolCalling);
+    }
+
+    [Fact]
     public void McpToolTimeout_DefaultsToThreeMinutesForExistingSettings()
     {
         var settings = JsonSerializer.Deserialize("{}", AppDataJsonContext.Default.UserSettings);
@@ -443,26 +457,6 @@ public class AppDataSnapshotFactoryTests
     }
 
     [Fact]
-    public void CreateIndexSnapshot_PreservesSessionProviderSignature()
-    {
-        var source = new AppData
-        {
-            Chats =
-            [
-                new Chat
-                {
-                    CopilotSessionId = "session-1",
-                    SessionProviderSignature = "provider-signature-1",
-                }
-            ]
-        };
-
-        var snapshot = InvokeCreateIndexSnapshot(source);
-
-        Assert.Equal("provider-signature-1", Assert.Single(snapshot.Chats).SessionProviderSignature);
-    }
-
-    [Fact]
     public void CreateIndexSnapshot_PreservesChatTagsAndAssignments()
     {
         var tag = new ChatTag
@@ -484,21 +478,6 @@ public class AppDataSnapshotFactoryTests
         Assert.Equal("Research", copiedTag.Name);
         Assert.Equal("#35C2A8", copiedTag.Color);
         Assert.Equal(tag.Id, Assert.Single(snapshot.Chats).TagId);
-    }
-
-    [Fact]
-    public void AppDataJsonContext_RoundTripsSessionProviderSignature()
-    {
-        var source = new AppData
-        {
-            Chats = [new Chat { SessionProviderSignature = "provider-signature-1" }]
-        };
-
-        var json = JsonSerializer.Serialize(source, AppDataJsonContext.Default.AppData);
-        var restored = JsonSerializer.Deserialize(json, AppDataJsonContext.Default.AppData);
-
-        Assert.NotNull(restored);
-        Assert.Equal("provider-signature-1", Assert.Single(restored.Chats).SessionProviderSignature);
     }
 
     [Fact]

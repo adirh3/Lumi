@@ -429,6 +429,78 @@ public sealed class AnimationLifecycleRegressionTests
     }
 
     [Fact]
+    public async Task PresenceController_MyLumiUsesItsProfileColor_AndOtherChatsKeepTheTheme()
+    {
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
+        await session.Dispatch(() =>
+        {
+            var profile = MyLumiProfile.Current;
+            var previousColor = profile.ColorId;
+            var accent = Color.Parse("#2185FF");
+            var warning = Color.Parse("#E98800");
+            var host = new Grid();
+            host.Resources["Color.AccentDefault"] = accent;
+            host.Resources["Palette.Warning400"] = warning;
+            var window = new Window { Width = 900, Height = 700, Content = host };
+            using var controller = new PresenceController(host);
+            var store = new DataStore(new AppData());
+            using var companion = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = new Chat { IsCompanion = true } };
+            using var regular = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = new Chat() };
+
+            Color[] GlowColors() => controller.Visual.GetVisualDescendants().OfType<Border>()
+                .Select(border => border.Background)
+                .OfType<RadialGradientBrush>()
+                .Select(brush => brush.GradientStops[0].Color)
+                .Select(color => Color.FromRgb(color.R, color.G, color.B))
+                .ToArray();
+
+            try
+            {
+                profile.ColorId = "mint";
+                var mint = profile.AvatarColor.From;
+                controller.Attach(companion);
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains(mint, GlowColors());
+
+                var question = typeof(PresenceController).GetMethod("OnQuestionAsked", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.NotNull(question);
+                question.Invoke(controller, ["fixture-question", "When?", "[]", true]);
+                Assert.Equal(PresenceState.Attention, controller.Visual.State);
+                Assert.Contains(warning, GlowColors());
+
+                profile.ColorId = "sunset";
+                var sunset = profile.AvatarColor.From;
+                Assert.Contains(warning, GlowColors());
+                Assert.DoesNotContain(sunset, GlowColors());
+
+                companion.IsStreaming = true;
+                Assert.Contains(sunset, GlowColors());
+                Assert.DoesNotContain(mint, GlowColors());
+
+                companion.IsStreaming = false;
+                controller.SetEnabled(false);
+                question.Invoke(controller, ["fixture-question-2", "Where?", "[]", true]);
+                profile.ColorId = "sky";
+                var sky = profile.AvatarColor.From;
+                companion.IsStreaming = true;
+                controller.SetEnabled(true);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains(sky, GlowColors());
+
+                controller.Repoint(regular);
+                Assert.Contains(accent, GlowColors());
+                Assert.DoesNotContain(sky, GlowColors());
+            }
+            finally
+            {
+                window.Close();
+                profile.ColorId = previousColor;
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PresenceController_SameStateChatSwitchesUseFiniteCoalescedHandoff()
     {
         var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));

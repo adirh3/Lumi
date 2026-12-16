@@ -2,6 +2,7 @@ import {
     configureBrowserRecovery,
     configureFilePickerCancellation,
     configureMediaPreviews,
+    configureMicrophone,
     configureNativeTextInputs,
     configureViewportInsets,
     hasPendingNativeInput,
@@ -261,6 +262,7 @@ async function start() {
         notify(interop.SetNativeCompletionEligibility),
         tryApplyAppUpdate);
     configureMediaPreviews(notify(interop.MediaPreviewFailed));
+    configureMicrophone(notify(interop.MicrophoneAudio));
 
     try {
         const exitCode = await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);

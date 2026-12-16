@@ -225,7 +225,7 @@ public sealed class ChatViewModelAgentRoutingTests
     }
 
     [Fact]
-    public void SelectingDifferentModelOnExistingChat_WithLiveSession_QueuesSessionInvalidation()
+    public void SelectingModelOnAnotherProvider_WithLiveSession_DoesNotQueueSessionInvalidation()
     {
         var currentChat = CreateChatWithMessage("Current chat");
         currentChat.LastModelUsed = "claude-haiku-4.5";
@@ -262,19 +262,18 @@ public sealed class ChatViewModelAgentRoutingTests
         harness.ViewModel.SelectedModel = "byok:glm51";
 
         var pendingInvalidations = GetPrivateField<HashSet<Guid>>(harness.ViewModel, "_pendingSessionInvalidations");
-        Assert.Contains(currentChat.Id, pendingInvalidations);
+        Assert.DoesNotContain(currentChat.Id, pendingInvalidations);
     }
 
     [Fact]
-    public async Task EnsureSession_ResumeOnlyPreservesGithubSession_WhenByokSelectedAfterRestart()
+    public async Task EnsureSession_PreservesPersistedSessionId_WhenByokSelectedAfterRestart()
     {
-        // After restart, the persisted signature identifies the original GitHub backend.
-        // A resume-only request cannot use that session with BYOK or detach it to create a replacement.
-        const string originalSessionId = "github-session-id";
+        // All configured providers coexist in a single session: selecting a BYOK model after
+        // restart keeps the persisted CopilotSessionId so ResumeSessionAsync can resume it
+        // with the full provider catalog instead of detaching and replaying.
         var currentChat = CreateChatWithMessage("BYOK chat");
         currentChat.LastModelUsed = "byok:glm51";
-        currentChat.CopilotSessionId = originalSessionId;
-        currentChat.SessionProviderSignature = null; // was created on GitHub's backend
+        currentChat.CopilotSessionId = "github-session-id";
         var endpoint = new ByokEndpoint
         {
             Id = "ep1",
@@ -305,12 +304,14 @@ public sealed class ChatViewModelAgentRoutingTests
         harness.ViewModel.CurrentChat = currentChat;
         harness.ViewModel.SelectedModel = "byok:glm51";
 
+        Assert.NotNull(currentChat.CopilotSessionId);
+        // Without a connected client/server session, resume cannot succeed when create fallback is off,
+        // but EnsureSessionAsync must NOT detach CopilotSessionId just because the provider changed.
         var resumed = await harness.ViewModel.EnsureSessionAsync(
             currentChat, CancellationToken.None, allowCreateFallback: false);
 
         Assert.False(resumed);
-        Assert.Equal(originalSessionId, currentChat.CopilotSessionId);
-        Assert.Null(currentChat.SessionProviderSignature);
+        Assert.Equal("github-session-id", currentChat.CopilotSessionId);
     }
 
     [Fact]
@@ -366,7 +367,6 @@ public sealed class ChatViewModelAgentRoutingTests
             Title = "Active Copilot chat",
             LastModelUsed = "gpt-4o",
             CopilotSessionId = "github-session-1",
-            SessionProviderSignature = null, // null = GitHub backend
         };
         var endpoint = new ByokEndpoint
         {
@@ -449,12 +449,12 @@ public sealed class ChatViewModelAgentRoutingTests
         var session = CreateDetachedSession(currentChat.CopilotSessionId!);
 
         var method = typeof(ChatViewModel).GetMethod(
-            "IsCachedSessionProviderConsistentWithSelection",
+            "IsCachedSessionReadyForUse",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
         var consistent = Assert.IsType<bool>(method!.Invoke(
             harness.ViewModel,
-            [currentChat.Id, session]));
+            [currentChat.Id]));
 
         Assert.False(consistent);
     }
@@ -510,7 +510,6 @@ public sealed class ChatViewModelAgentRoutingTests
             Title = "Active BYOK chat",
             LastModelUsed = "byok:glm51",
             CopilotSessionId = "byok-session-1",
-            SessionProviderSignature = "byok-sig-ep1",
         };
         var endpoint = new ByokEndpoint
         {

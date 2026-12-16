@@ -8,6 +8,8 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
+using Lumi.Services.MyLumi;
 
 namespace Lumi.ViewModels;
 
@@ -62,7 +64,7 @@ public sealed partial class MyLumiProfile : ObservableObject
         .ToArray();
 
     public static IReadOnlyList<string> Glyphs { get; } =
-        ["🦊", "🐙", "🦉", "🐱", "🐼", "🦄", "🌙", "🌟", "🌸", "🤖", "☕", "🎧"];
+        RemoteCompanionProfile.Glyphs;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayName))]
@@ -95,6 +97,36 @@ public sealed partial class MyLumiProfile : ObservableObject
 
     private string? _loadedImagePath;
     private Bitmap? _image;
+    private string? _thumbnailPath;
+    private byte[]? _thumbnail;
+
+    internal byte[]? RemoteThumbnail
+    {
+        get
+        {
+            if (string.Equals(_thumbnailPath, ImagePath, StringComparison.Ordinal))
+                return _thumbnail;
+
+            _thumbnailPath = ImagePath;
+            _thumbnail = null;
+            if (!string.IsNullOrWhiteSpace(ImagePath))
+            {
+                try
+                {
+                    using var input = File.OpenRead(ImagePath);
+                    if (input.Length <= MyLumiPhoto.SourceBytesLimit)
+                        _thumbnail = MyLumiPhoto.CreateThumbnail(input);
+                    if (_thumbnail is null)
+                        System.Diagnostics.Trace.TraceWarning("[My Lumi] Photo could not be resized for mobile.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    System.Diagnostics.Trace.TraceWarning($"[My Lumi] Photo could not be read for mobile: {ex.Message}");
+                }
+            }
+            return _thumbnail;
+        }
+    }
 
     /// <summary>The name, or Lumi's when the user cleared it.</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? MyLumiSettings.DefaultName : Name.Trim();

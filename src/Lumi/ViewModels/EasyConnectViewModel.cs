@@ -155,14 +155,15 @@ public partial class ConnectedProviderCard : ObservableObject
 
     /// <summary>The model chats create images with on this account, when they do.</summary>
     public string? ImageModel { get; }
-    public string Name => Endpoint.Name;
+    public string Name => ModelOptionCatalog.AccountName(Endpoint);
     public bool IsExpired => Endpoint.CredentialExpiresAt is { } expiry && expiry <= DateTimeOffset.UtcNow;
     public bool CanMakeDefault => !IsDefault && Endpoint.IsEnabled && !IsExpired && ModelCount > 0;
     public bool HasUsageLink => Profile?.UsageUrl is not null;
     public string Billing => Profile?.Billing ?? Loc.Get("EasyConnect_custom_Billing");
     public string Detail => IsExpired
         ? Loc.Get(Profile?.IsChatGpt == true ? "ChatGpt_ConnectionExpired" : "EasyConnect_ConnectionExpired")
-        : (Endpoint.Account?.Email is { Length: > 0 } email ? email + " · " : "")
+        : (Endpoint.Account?.Email is { Length: > 0 } email && !Name.Contains(email, StringComparison.OrdinalIgnoreCase)
+            ? email + " · " : "")
           + string.Join(" · ", new[]
           {
               // An account used only for images says so instead of "0 models".
@@ -181,6 +182,55 @@ public partial class ConnectedProviderCard : ObservableObject
     public IRelayCommand RequestDisconnectCommand { get; }
     public IRelayCommand CancelDisconnectCommand { get; }
     public IAsyncRelayCommand ConfirmDisconnectCommand { get; }
+}
+
+public sealed partial class ConnectedGitHubAccount : ObservableObject
+{
+    public ConnectedGitHubAccount(
+        CopilotAccountInfo account, bool isDefault, bool showUsage,
+        Func<Task>? makeDefault, Func<Task> signOut, Action openUsage,
+        CopilotAccountUsage? usage = null, bool isUsageLoading = false)
+    {
+        AccountId = account.Id;
+        Name = Loc.Get("EasyConnect_GitHubName");
+        Description = string.Format(Loc.Get("EasyConnect_GitHubSignedIn"),
+            account.DisplayName.TrimStart('@'));
+        IsDefault = isDefault;
+        ShowUsage = showUsage;
+        CanMakeDefault = makeDefault is not null && !isDefault;
+        MakeDefaultCommand = new AsyncRelayCommand(makeDefault ?? (() => Task.CompletedTask));
+        SignOutCommand = new AsyncRelayCommand(signOut);
+        OpenUsageCommand = new RelayCommand(openUsage);
+        _usage = usage;
+        _isUsageLoading = isUsageLoading;
+    }
+
+    public string AccountId { get; }
+    public ProviderBadge Badge => ProviderBadge.GitHub;
+    public string Name { get; }
+    public string Description { get; }
+    public bool IsDefault { get; }
+    public bool ShowUsage { get; }
+    public bool CanMakeDefault { get; }
+    public IAsyncRelayCommand MakeDefaultCommand { get; }
+    public IAsyncRelayCommand SignOutCommand { get; }
+    public IRelayCommand OpenUsageCommand { get; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUsage), nameof(UsedPercent), nameof(UsageText), nameof(ResetText))]
+    private CopilotAccountUsage? _usage;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UsageText))]
+    private bool _isUsageLoading;
+
+    public bool HasUsage => Usage is not null;
+    public double UsedPercent => Usage?.UsedPercent ?? 0;
+    public string UsageText => Usage is { } usage
+        ? string.Format(Loc.Culture, Loc.EasyConnect_GitHubAllowanceUsed, usage.Used, usage.Total, usage.UsedPercent / 100)
+        : Loc.Get(IsUsageLoading ? "EasyConnect_GitHubAllowanceLoading" : "EasyConnect_GitHubAllowanceUnavailable");
+    public string? ResetText => Usage?.ResetDate is { } date
+        ? Loc.Get("EasyConnect_GitHubAllowanceReset", date.ToString("m", Loc.Culture)) : null;
 }
 
 public partial class ConnectModelChoice(ProviderModel model) : ObservableObject
@@ -239,6 +289,11 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     private bool _isCurrentDefaultEndpoint;
     private bool _isAuthorizing;
     private string _overviewSignature = "";
+    private ModelCatalogSnapshot? _gitHubCatalog;
+    private string? _gitHubAccountsPreference;
+    private bool _gitHubAccountsByokOnly;
+    private readonly Dictionary<string, CopilotAccountUsage?> _gitHubAccountUsages = new(StringComparer.Ordinal);
+    private int _secondaryQuotaRefreshVersion;
     private string _draftEndpointId = Guid.NewGuid().ToString("N");
     private GitHubLoginViewModel? _loginVM;
 
@@ -266,6 +321,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
 
     // ── Overview ──
     public ObservableCollection<ConnectedProviderCard> Connections { get; } = [];
+    public IReadOnlyList<ConnectedGitHubAccount> GitHubAccounts { get; private set; } = [];
     public bool HasUsableConnections => GetUsableModels().Any();
     public ProviderBadge GitHubBadge => ProviderBadge.GitHub;
     public bool IsGitHubSignedIn => LoginVM?.IsAuthenticated == true;
@@ -278,7 +334,9 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     public string GitHubError => LoginVM?.ErrorText ?? "";
     public bool HasGitHubError => !string.IsNullOrWhiteSpace(GitHubError);
     public bool IsGitHubDefault => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly
-        && !ByokConfigHelper.IsByokModel(_store.Data.Settings.PreferredModel);
+        && !ByokConfigHelper.IsByokModel(_store.Data.Settings.PreferredModel)
+        && (CopilotAccountSelection.AccountOf(_store.Data.Settings.PreferredModel) is not { } account
+            || account == _gitHubCatalog?.DefaultAccountId);
     public bool CanMakeGitHubDefault => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly && !IsGitHubDefault
         && PickCopilotDefault() is not null;
     public bool ShowGitHubAccountUsage => ShowsGitHubAccountUsage && IsGitHubSignedIn;
@@ -576,11 +634,94 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
 
     private void RefreshGitHub()
     {
+        RefreshGitHubAccounts();
         foreach (var name in new[] { nameof(IsGitHubSignedIn), nameof(IsGitHubSigningIn), nameof(ShowGitHubSignIn),
                      nameof(ShowGitHubRecommended), nameof(HasGitHubDeviceCode), nameof(GitHubDeviceCode),
                      nameof(IsGitHubCodeCopied), nameof(GitHubError), nameof(HasGitHubError), nameof(IsGitHubDefault),
                      nameof(CanMakeGitHubDefault), nameof(ShowGitHubAccountUsage), nameof(GitHubSignInLabel), nameof(GitHubDescription) })
             OnPropertyChanged(name);
+    }
+
+    private void RefreshGitHubAccounts()
+    {
+        var catalog = _copilot.CachedModelCatalog;
+        var settings = _store.Data.Settings;
+        if (ReferenceEquals(_gitHubCatalog, catalog) && _gitHubAccountsPreference == settings.PreferredModel
+            && _gitHubAccountsByokOnly == settings.UseBYOKOnly)
+            return;
+
+        var catalogChanged = !ReferenceEquals(_gitHubCatalog, catalog);
+        _gitHubCatalog = catalog;
+        _gitHubAccountsPreference = settings.PreferredModel;
+        _gitHubAccountsByokOnly = settings.UseBYOKOnly;
+        var selectedAccount = CopilotAccountSelection.AccountOf(settings.PreferredModel);
+        var secondary = catalog?.Accounts.Where(account => account.Id != catalog.DefaultAccountId).ToArray() ?? [];
+        var validIds = secondary.Select(static account => account.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var stale in _gitHubAccountUsages.Keys.Where(id => !validIds.Contains(id)).ToList())
+            _gitHubAccountUsages.Remove(stale);
+
+        GitHubAccounts = secondary.Select(account =>
+        {
+            var model = settings.UseBYOKOnly ? null : PickCopilotDefault(account.Id);
+            var hasCachedUsage = _gitHubAccountUsages.TryGetValue(account.Id, out var cachedUsage);
+            return new ConnectedGitHubAccount(
+                account,
+                !settings.UseBYOKOnly && selectedAccount == account.Id,
+                ShowsGitHubAccountUsage,
+                model is null ? null : () => SetGitHubDefaultAsync(model),
+                () => SignOutGitHubAccountAsync(account.Id),
+                OpenGitHubUsage,
+                cachedUsage,
+                isUsageLoading: ShowsGitHubAccountUsage && !hasCachedUsage);
+        }).ToArray();
+        OnPropertyChanged(nameof(GitHubAccounts));
+
+        if (ShowsGitHubAccountUsage && GitHubAccounts.Count > 0
+            && (catalogChanged || GitHubAccounts.Any(account => !_gitHubAccountUsages.ContainsKey(account.AccountId))))
+            _ = RefreshGitHubAccountQuotasAsync();
+    }
+
+    internal async Task RefreshGitHubAccountQuotasAsync()
+    {
+        if (!ShowsGitHubAccountUsage || GitHubAccounts.Count == 0)
+            return;
+
+        var version = ++_secondaryQuotaRefreshVersion;
+        var snapshot = GitHubAccounts.ToArray();
+        foreach (var row in snapshot)
+            row.IsUsageLoading = true;
+
+        foreach (var row in snapshot)
+        {
+            CopilotAccountUsage? usage = null;
+            try
+            {
+                var quota = await _copilot.GetAccountQuotaAsync(row.AccountId);
+                usage = CopilotAccountUsage.FromQuota(quota);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[EasyConnect] Could not read Copilot allowance for secondary account ({ex.GetType().Name}).");
+            }
+
+            if (_disposed || version != _secondaryQuotaRefreshVersion)
+                return;
+
+            _gitHubAccountUsages[row.AccountId] = usage;
+            row.Usage = usage;
+            row.IsUsageLoading = false;
+        }
+    }
+
+    internal void ClearSecondaryGitHubAccountQuotas()
+    {
+        _secondaryQuotaRefreshVersion++;
+        _gitHubAccountUsages.Clear();
+        foreach (var row in GitHubAccounts)
+        {
+            row.Usage = null;
+            row.IsUsageLoading = false;
+        }
     }
 
     partial void OnSearchChanged(string value) => RefreshProviders();
@@ -756,7 +897,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Re-evaluates GitHub actions after Lumi's model catalog changes.</summary>
-    public void NotifyCopilotModelsChanged() => OnPropertyChanged(nameof(CanMakeGitHubDefault));
+    public void NotifyCopilotModelsChanged() => RefreshGitHub();
 
     private void RefreshOverview(bool force = false)
     {
@@ -795,14 +936,13 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             .ToHashSet(StringComparer.Ordinal);
         Providers.Clear();
         foreach (var profile in ProviderCatalog.All.Where(profile =>
-                     (!profile.IsCopilot || !IsGitHubSignedIn)
-                     && (!IsImageSetup || ImageGenerationRouting.IsImageProvider(profile.Id))
+                     (!IsImageSetup || ImageGenerationRouting.IsImageProvider(profile.Id))
                      && (string.IsNullOrWhiteSpace(Search)
                          || profile.Name.Contains(Search, StringComparison.OrdinalIgnoreCase)
                          || profile.Description.Contains(Search, StringComparison.OrdinalIgnoreCase)
                          || profile.Billing.Contains(Search, StringComparison.OrdinalIgnoreCase)
                          || profile.Notice.Contains(Search, StringComparison.OrdinalIgnoreCase))))
-            Providers.Add(new(profile, connected.Contains(profile.Id), Select));
+            Providers.Add(new(profile, !profile.IsChatGpt && connected.Contains(profile.Id), Select));
 
         ProviderGroups.Clear();
         foreach (var category in GalleryOrder)
@@ -903,8 +1043,8 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             SignInGitHub();
             return;
         }
-        // A connected provider opens its existing connection instead of creating a duplicate.
-        if (!profile.IsCustom && _store.Data.Settings.ByokEndpoints.FirstOrDefault(endpoint =>
+        // A ChatGPT registration is for a user and workspace, not for the provider as a whole.
+        if (!profile.IsCustom && !profile.IsChatGpt && _store.Data.Settings.ByokEndpoints.FirstOrDefault(endpoint =>
                 ExistingProfile(endpoint)?.Id == profile.Id && (!IsImageSetup || endpoint.FoundryIdentity is null)) is { } existing)
         {
             Manage(existing);
@@ -1103,8 +1243,8 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void SignInGitHub()
     {
-        if (LoginVM is { IsAuthenticated: false, IsSigningIn: false } login)
-            login.SignInCommand.Execute(null);
+        if (LoginVM is { IsSigningIn: false } login)
+            (login.IsAuthenticated ? login.AddAccountCommand : login.SignInCommand).Execute(null);
     }
 
     [RelayCommand]
@@ -1121,11 +1261,33 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     {
         if (LoginVM is not { } login)
             return;
+        var removedPrimaryId = _gitHubCatalog?.DefaultAccountId;
         await login.SignOutCommand.ExecuteAsync(null);
-        if (login.IsAuthenticated)
-            return;
-        // Keep Lumi usable on a connected account when Copilot is no longer available.
         var settings = _store.Data.Settings;
+        if (login.IsAuthenticated)
+        {
+            // Another saved GitHub account took over as primary; fix PreferredModel if it pointed to
+            // the signed-out primary or an unqualified model the remaining account does not offer.
+            var remainingPrimaryModels = _copilot.CachedModelCatalog?.Models
+                .Where(model => !string.IsNullOrWhiteSpace(model.Id) && !CopilotAccountSelection.IsQualified(model.Id))
+                .Select(model => model.Id)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var needsReconcile = (removedPrimaryId is not null
+                    && CopilotAccountSelection.AccountOf(settings.PreferredModel) == removedPrimaryId)
+                || (!string.IsNullOrWhiteSpace(settings.PreferredModel)
+                    && !ByokConfigHelper.IsByokModel(settings.PreferredModel)
+                    && !CopilotAccountSelection.IsQualified(settings.PreferredModel)
+                    && remainingPrimaryModels is { Count: > 0 }
+                    && !remainingPrimaryModels.Contains(settings.PreferredModel));
+            if (needsReconcile && PickCopilotDefault() is { } remaining)
+            {
+                await SetGitHubDefaultAsync(remaining);
+                return;
+            }
+            RefreshOverview(force: true);
+            return;
+        }
+        // Keep Lumi usable on a connected account when Copilot is no longer available.
         if (!ByokConfigHelper.IsByokModel(settings.PreferredModel)
             && GetUsableModels().FirstOrDefault() is { } fallback)
         {
@@ -1141,10 +1303,54 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     {
         if (!IsGitHubSignedIn || _store.Data.Settings.UseBYOKOnly || PickCopilotDefault() is not { } model)
             return;
+        await SetGitHubDefaultAsync(model);
+    }
+
+    private async Task SetGitHubDefaultAsync(string model)
+    {
         _store.Data.Settings.PreferredModel = model;
         await _store.SaveAsync();
         _saved();
         RefreshOverview(force: true);
+    }
+
+    private async Task SignOutGitHubAccountAsync(string accountId)
+    {
+        if (LoginVM is not { } login)
+            return;
+
+        login.ErrorText = null;
+        try
+        {
+            await _copilot.RemoveGitHubAccountAsync(accountId);
+            _gitHubAccountUsages.Remove(accountId);
+            var settings = _store.Data.Settings;
+            if (CopilotAccountSelection.AccountOf(settings.PreferredModel) == accountId)
+            {
+                var fallback = PickCopilotDefault()
+                    ?? (GetUsableModels().FirstOrDefault() is { } byok ? ByokConfigHelper.BuildModelToken(byok) : null);
+                if (fallback is not null)
+                    await SetGitHubDefaultAsync(fallback);
+                else
+                    await _store.SaveAsync();
+            }
+            else if (_copilot.CachedModelCatalog is { Accounts.Count: <= 1, DefaultAccountId: { } remainingAccount }
+                && CopilotAccountSelection.AccountOf(settings.PreferredModel) == remainingAccount
+                && CopilotAccountSelection.ModelOf(settings.PreferredModel) is { } bareModel)
+            {
+                await SetGitHubDefaultAsync(bareModel);
+            }
+            else
+            {
+                await _store.SaveAsync();
+            }
+            RefreshOverview(force: true);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning("[Lumi] GitHub account sign-out failed ({0}).", ex.GetType().Name);
+            login.ErrorText = Loc.Status_GitHubSignOutFailed;
+        }
     }
 
     private async Task MakeConnectionDefaultAsync(ConnectedProviderCard card)
@@ -1159,13 +1365,22 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         RefreshOverview(force: true);
     }
 
-    private string? PickCopilotDefault()
+    private string? PickCopilotDefault(string? accountId = null)
     {
-        var models = CopilotModels?.Invoke()
-            .Where(model => !string.IsNullOrWhiteSpace(model) && !ByokConfigHelper.IsByokModel(model))
+        IEnumerable<string>? source = accountId is null
+            ? (_copilot.CachedModelCatalog is { Models.Count: > 0 } cached
+                ? cached.Models.Select(model => model.Id)
+                : CopilotModels?.Invoke())
+            : _gitHubCatalog?.Models.Select(model => model.Id);
+        var models = source
+            ?.Where(model => !string.IsNullOrWhiteSpace(model) && !ByokConfigHelper.IsByokModel(model)
+                && CopilotAccountSelection.AccountOf(model) == accountId)
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        return models is { Count: > 0 } ? ChatViewModel.PickBestModel(models) : null;
+        if (models is not { Count: > 0 })
+            return null;
+        var model = ChatViewModel.PickBestModel(models.Select(CopilotAccountSelection.ModelOf).OfType<string>().ToArray());
+        return accountId is not null && model is not null ? CopilotAccountSelection.For(accountId, model) : model;
     }
 
     /// <summary>
@@ -1311,7 +1526,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         return new()
         {
             Id = DraftEndpointId,
-            Name = _reconnecting?.Name ?? SelectedProvider?.Name ?? "",
+            Name = ResolveEndpointName(),
             ConnectionProviderId = SelectedProvider?.Id,
             Account = _chatGptSignIn is { Account: var account }
                 ? new ByokAccount { ClientId = account.ClientId, Subject = account.Subject, Email = account.Email }
@@ -1326,6 +1541,44 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             IsEnabled = true,
             CredentialExpiresAt = _expiresAt
         };
+    }
+
+    private string ResolveEndpointName()
+    {
+        if (_reconnecting is not { } existing)
+            return NewEndpointName();
+        if (_chatGptSignIn is { Account.Email: { Length: > 0 } newEmail }
+            && !string.Equals(existing.Account?.Email, newEmail, StringComparison.OrdinalIgnoreCase)
+            && IsDefaultChatGptEndpointName(existing))
+            return NewEndpointName(excludingEndpointId: existing.Id);
+        return existing.Name;
+    }
+
+    private static bool IsDefaultChatGptEndpointName(ByokEndpoint endpoint)
+    {
+        if (string.Equals(endpoint.Name, "ChatGPT", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (endpoint.Account?.Email is { Length: > 0 } email)
+            return string.Equals(endpoint.Name, $"ChatGPT · {email}", StringComparison.OrdinalIgnoreCase)
+                || endpoint.Name.StartsWith($"ChatGPT · {email} (", StringComparison.OrdinalIgnoreCase);
+        return false;
+    }
+
+    private string NewEndpointName(string? excludingEndpointId = null)
+    {
+        var name = SelectedProvider?.Name ?? "";
+        if (_chatGptSignIn is not { Account: var account })
+            return name;
+
+        if (!string.IsNullOrWhiteSpace(account.Email))
+            name += $" · {account.Email}";
+
+        var label = name;
+        var endpoints = _store.Data.Settings.ByokEndpoints;
+        for (var number = 2; endpoints.Any(endpoint => endpoint.Id != excludingEndpointId
+                 && string.Equals(ModelOptionCatalog.AccountName(endpoint), label, StringComparison.OrdinalIgnoreCase)); number++)
+            label = $"{name} ({number})";
+        return label;
     }
 
     private async Task<string?> CurrentKeyAsync()
@@ -1425,8 +1678,15 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             var changed = false;
             foreach (var savedModel in _store.Data.Settings.ByokModels.Where(model => model.EndpointId == endpoint.Id))
                 if (models.FirstOrDefault(model => model.Id == savedModel.ModelId) is { } discovered)
+                {
                     changed |= ApplyDiscoveredReasoning(savedModel, IsFoundry
                         ? ProviderConnectionService.WithFoundryReasoning(discovered, WireApi) : discovered);
+                    if (discovered.SupportsVision is { } vision && savedModel.SupportsVision != vision)
+                    {
+                        savedModel.SupportsVision = vision;
+                        changed = true;
+                    }
+                }
             if (changed)
             {
                 await _store.SaveAsync();
@@ -1666,9 +1926,14 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
                     {
                         EndpointId = endpoint.Id, ModelId = choice.Id,
                         DisplayName = choice.Name,
-                        DefaultContextWindowTokens = choice.Model.ContextTokens
+                        DefaultContextWindowTokens = choice.Model.ContextTokens,
+                        SupportsVision = choice.Model.SupportsVision
                     };
                     settings.ByokModels.Add(model);
+                }
+                else if (choice.Model.SupportsVision is not null)
+                {
+                    model.SupportsVision = choice.Model.SupportsVision;
                 }
                 ApplyDiscoveredReasoning(model, choice.Model);
                 model.IsEnabled = true;

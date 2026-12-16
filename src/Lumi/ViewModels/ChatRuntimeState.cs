@@ -13,8 +13,8 @@ internal enum ContextTokenLimitSource
 /// <param name="SessionModelId">The selected session model id the runtime reports when the switch applies.</param>
 /// <param name="QueueIds">The runtime's queue items holding the switch.</param>
 /// <param name="NeedsNewSession">
-/// No switch is queued: the running session can't take the pick (it routes to another endpoint, or the
-/// session rejected it), so the next message's session does.
+/// No switch is queued: a session refresh is already pending (for example after editing accounts or
+/// toggling Use only your own accounts mid-reply), so the next message's session applies the pick.
 /// </param>
 internal sealed record PendingModelSwitch(
     string SessionModelId, IReadOnlyList<string> QueueIds, bool NeedsNewSession = false, string? SelectionToken = null);
@@ -108,7 +108,12 @@ internal sealed class ChatRuntimeState
 
     public string? ActiveModelId { get; set; }
 
-    public (string EndpointId, IReadOnlyList<ByokModel> Models)? ByokSessionCatalog { get; set; }
+    public long? ProviderSettingsVersion { get; set; }
+
+    public bool SessionDisableGitHubCapi { get; set; }
+
+    /// <summary>BYOK model entry ids registered when the cached session opened; null when not tracked.</summary>
+    public IReadOnlySet<string>? RegisteredByokModelIds { get; set; }
 
     public string? ActiveContextWindowTier { get; set; }
 

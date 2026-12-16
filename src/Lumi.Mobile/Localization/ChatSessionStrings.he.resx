@@ -48,8 +48,6 @@
   <data name="MessageEditPending" xml:space="preserve"><value>יש להמתין עד שההודעה תגיע למחשב לפני עריכתה.</value></data>
   <data name="MessageEditFailed" xml:space="preserve"><value>לא ניתן לערוך את ההודעה. השינויים שלך עדיין כאן.</value></data>
   <data name="CopyMessageFailed" xml:space="preserve"><value>לא ניתן להעתיק את ההודעה.</value></data>
-  <data name="CopySelection" xml:space="preserve"><value>העתקת הבחירה</value></data>
-  <data name="NoTextSelected" xml:space="preserve"><value>יש לבחור את הטקסט שברצונך להעתיק.</value></data>
   <data name="OpenWith" xml:space="preserve"><value>פתיחה באמצעות</value></data>
   <data name="ClearSearch" xml:space="preserve"><value>ניקוי החיפוש</value></data>
   <data name="Settings" xml:space="preserve"><value>הגדרות</value></data>
@@ -111,6 +109,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>מחיקת השיחה</value></data>
   <data name="ChatName" xml:space="preserve"><value>שם השיחה</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>השיחה הזו תימחק מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>תת-צ׳אט חדש</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>העברה לרמה העליונה</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>תת-צ׳אט של {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>הצגת תתי-צ׳אטים</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>הסתרת תתי-צ׳אטים</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>השיחה הזו ותת-הצ׳אט שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>השיחה הזו ו-{0} תתי-הצ׳אטים שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
   <data name="PinChat" xml:space="preserve"><value>הצמדת השיחה</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>ביטול הצמדת השיחה</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>למחוק את השיחה הזו?</value></data>
@@ -627,7 +632,6 @@
   <data name="WebStartFailed" xml:space="preserve"><value>לא ניתן להפעיל את Lumi: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>הדפדפן הפסיק להציג את Lumi. יש לטעון מחדש כדי להתחבר שוב.</value></data>
   <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi הפסיקה לפעול באופן בלתי צפוי. אפשר לחזור לרשימת השיחות בלי לפתוח שוב את המסך הזה, או לטעון מחדש כדי לנסות שוב.</value></data>
-  <data name="MessageText" xml:space="preserve"><value>טקסט ההודעה</value></data>
   <data name="TextInput" xml:space="preserve"><value>הזנת טקסט</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>מרענן את אפליקציית הרשת...</value></data>
   <data name="WebUpdateInstallFailed" xml:space="preserve"><value>לא ניתן להתקין את עדכון אפליקציית הרשת.</value></data>
@@ -848,4 +852,97 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>רגוע, מדויק, בלי אימוג'י</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>עצירת מה שהוא עושה</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>את השם, הפנים והסגנון שלו משנים ב-Lumi במחשב.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>הכתבה</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>סיום הכתבה</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>מחיקת ההקלטה</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>החלקה לביטול</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>מקשיב…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>מתחיל…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>מתמלל…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>הגדרת הקלדה קולית</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>המחשב שלך הופך את מה שאתה אומר לטקסט עם מודל דיבור משלו. Lumi מוריד אותו למחשב פעם אחת ({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>התמלול נעשה במחשב שלך, לא בענן</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>מבין 99 שפות</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>הורדה למחשב</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>מגדיר הקלדה קולית…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} מתוך {1} MB ירדו למחשב שלך</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>אפשר לסגור. ההורדה ממשיכה במחשב שלך.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>ביטול ההורדה</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>ההקלדה הקולית מוכנה</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>החזק את המיקרופון כדי לדבר, ושחרר כשסיימת. או הקש כדי להתחיל, והקש שוב כדי לסיים.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>הבנתי</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>לא ניתן היה להגדיר הקלדה קולית</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>ההורדה למחשב נעצרה. בדוק את חיבור האינטרנט של המחשב ונסה שוב. שום דבר לא נשמר.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>אישור גישה למיקרופון</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi צריך את המיקרופון כדי לשמוע אותך. אשר אותו בהגדרות, ואז הקש שוב על המיקרופון.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>הגישה למיקרופון אושרה. החזק אותו כדי לדבר, או הקש כדי להתחיל ולסיים.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi לא הצליח להפעיל את המיקרופון. ייתכן שאפליקציה אחרת משתמשת בו.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi לא מוצא מיקרופון במכשיר הזה.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>אין חיבור למחשב שלך. נסה שוב בעוד רגע.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>הקלדה קולית לא זמינה במחשב הזה.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>אין חיבור למחשב כדי לסיים. ההקלטה שלך נשמרה.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>לא נקלט דיבור. נסה שוב, קצת יותר קרוב לטלפון.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi שמע רק שקט. בדוק שהמיקרופון לא מושתק.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>המחשב שלך עסוק בהכתבה אחרת. נסה שוב בעוד רגע.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>ההקלדה הקולית נעצרה. הטיוטה שלך שמורה.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>ההקלדה הקולית נעצרה: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>סגירה</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>ברירות מחדל לשיחות</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>מודל AI כברירת מחדל</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>רמת המאמץ של המודל</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>ההעדפות האלה משותפות גם למחשב שלך.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>שיחות חדשות</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>תשובות</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>אורך התשובות</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>הצעות להמשך השיחה</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>יש להתחבר מחדש למחשב כדי לבצע שינויים.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>שומר במחשב שלך…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>לא ניתן לשמור את ההגדרה. כדאי לנסות שוב.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>קצרות</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>מפורטות</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>לא זמין</value></data>
+  <data name="Reply" xml:space="preserve"><value>השב</value></data>
+  <data name="ReplyToAnswer" xml:space="preserve"><value>השב לתשובה הזו</value></data>
+  <data name="ReplyingTo" xml:space="preserve"><value>בתגובה ל{0}</value></data>
+  <data name="AuthorLumi" xml:space="preserve"><value>לומי</value></data>
+  <data name="CancelReply" xml:space="preserve"><value>ביטול התגובה</value></data>
+  <data name="ReplyPlaceholder" xml:space="preserve"><value>שאל על זה…</value></data>
+  <data name="CommentAction" xml:space="preserve"><value>הערה</value></data>
+  <data name="CommentSheetTitle" xml:space="preserve"><value>הערה</value></data>
+  <data name="EditComment" xml:space="preserve"><value>ערוך הערה</value></data>
+  <data name="CommentPlaceholder" xml:space="preserve"><value>הוסף הערה…</value></data>
+  <data name="CommentRemove" xml:space="preserve"><value>הסר</value></data>
+  <data name="CommentRemoveNamed" xml:space="preserve"><value>הסר הערה</value></data>
+  <data name="CommentsOne" xml:space="preserve"><value>הערה אחת</value></data>
+  <data name="CommentsMany" xml:space="preserve"><value>{0} הערות</value></data>
+  <data name="CommentsHint" xml:space="preserve"><value>יישלחו עם ההודעה הבאה שלך</value></data>
+  <data name="CommentsClear" xml:space="preserve"><value>נקה הכול</value></data>
+  <data name="CommentsPlaceholder" xml:space="preserve"><value>הוסף הודעה, או שלח את ההערות…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Lumi שלי</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>הכירו את Lumi שלי</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>Lumi משלך שאפשר פשוט לשלוח לו הודעה</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>לא עכשיו</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>עריכת Lumi שלי</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>בחרו לי שם, פנים ואת הדרך שבה אני מדבר. אפשר לשנות הכול גם אחר כך.</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>תגידו שלום</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>פנים</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>הסמל של Lumi</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>בחירת תמונה</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>כיבוי</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>המעקבים שלו מושהים, והשיחה שלכם מחכה עד שתפעיל אותו שוב</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>הוא יכול להשתמש בכל מה ש-Lumi יכול — צ&apos;אטים, פרויקטים, תגיות וזיכרונות — ועדיין מבקש אישור לכל מה שהגדרות האישור שלך דורשות.</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>היי! אני {0} 😊 שלחו לי כל דבר, ואני אדאג לכל השאר.</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>יו, {0} מתייצב לתפקיד 🫡 במה מסתבכים היום?</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>היי, אני {0}. שלחו לי מה שצריך.</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>שלום, אני {0}. אני מוכן כשתהיו מוכנים.</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>סגול</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>תכלת</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>מנטה</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>שקיעה</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>ורוד</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>ירוק ליים</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>לא ניתן להשתמש בתמונה הזו. כדאי לנסות תמונה קטנה יותר, JPEG או PNG.</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>לא נמצאו מודלים תואמים</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>איך {0} מדבר</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>המודל ש-{0} מדבר בו. מודל מהיר שומר על שיחה זורמת.</value></data>
 </root>

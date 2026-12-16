@@ -321,6 +321,28 @@ public sealed class PermissionControlsTests
         Assert.NotNull(escape.Warning);
     }
 
+    [Fact]
+    public void ExtensionLaunchCard_ShowsRequestedCapabilitiesWithoutRememberingApproval()
+    {
+        var card = ApprovalRequestReader.Read(new PermissionPromptRequestExtensionLaunch
+        {
+            ExtensionName = "fixture",
+            Capabilities = ["observe permission requests"],
+            ToolCallId = "launch",
+            AssistedApproval = new PermissionAssistedApproval
+            {
+                Recommendation = AssistedApprovalRecommendation.Excluded
+            }
+        }, alwaysAsk: false);
+
+        Assert.True(card.IsRecognized);
+        Assert.Contains("fixture", card.Title);
+        Assert.Equal("observe permission requests", card.Subject);
+        Assert.Equal("launch", card.ToolCallId);
+        Assert.Equal(AssistedApprovalRecommendation.Excluded, card.Recommendation);
+        Assert.False(card.CanRemember);
+    }
+
     // ── Answering, per chat ────────────────────────────
 
     [Fact]

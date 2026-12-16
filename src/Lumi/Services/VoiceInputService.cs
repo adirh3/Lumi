@@ -79,6 +79,8 @@ internal sealed class VoiceInputService : IDisposable
     private readonly object _gate = new();
     private readonly Func<VoiceModelStore, IVoiceInputBackend> _createBackend;
     private readonly Func<Task<VoiceModelStore>> _chooseModel;
+    // Without previews, only finished phrases are decoded: nobody is watching the words arrive.
+    private readonly bool _previews;
     private Session? _session;
     private volatile VoiceInputState _state;
     private bool _disposed;
@@ -108,10 +110,12 @@ internal sealed class VoiceInputService : IDisposable
     internal VoiceInputService(Func<IVoiceInputBackend> createBackend, VoiceModelStore model)
         : this(_ => createBackend(), () => Task.FromResult(model)) { }
 
-    internal VoiceInputService(Func<VoiceModelStore, IVoiceInputBackend> createBackend, Func<Task<VoiceModelStore>> chooseModel)
+    internal VoiceInputService(
+        Func<VoiceModelStore, IVoiceInputBackend> createBackend, Func<Task<VoiceModelStore>> chooseModel, bool previews = true)
     {
         _createBackend = createBackend;
         _chooseModel = chooseModel;
+        _previews = previews;
     }
 
     internal static bool IsSupportedPlatform(OSPlatform platform, Architecture architecture)
@@ -308,6 +312,14 @@ internal sealed class VoiceInputService : IDisposable
             }
 
             waiting ??= reader.WaitToReadAsync(token).AsTask();
+            if (!_previews)
+            {
+                var more = await waiting;
+                waiting = null;
+                if (!more)
+                    return;
+                continue;
+            }
             if (!waiting.IsCompleted)
             {
                 var untilPreview = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), nextPreview);

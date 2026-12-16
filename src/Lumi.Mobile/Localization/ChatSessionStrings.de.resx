@@ -28,8 +28,6 @@
   <data name="MessageEditPending" xml:space="preserve"><value>Warte, bis diese Nachricht deinen Computer erreicht, bevor du sie bearbeitest.</value></data>
   <data name="MessageEditFailed" xml:space="preserve"><value>Die Nachricht konnte nicht bearbeitet werden. Deine Änderungen sind noch hier.</value></data>
   <data name="CopyMessageFailed" xml:space="preserve"><value>Die Nachricht konnte nicht kopiert werden.</value></data>
-  <data name="CopySelection" xml:space="preserve"><value>Auswahl kopieren</value></data>
-  <data name="NoTextSelected" xml:space="preserve"><value>Markiere den Text, den du kopieren möchtest.</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>Bereit · Hintergrundaktivität</value>
   </data>
@@ -111,6 +109,13 @@
   <data name="DeleteChat" xml:space="preserve"><value>Chat löschen</value></data>
   <data name="ChatName" xml:space="preserve"><value>Chatname</value></data>
   <data name="DeleteChatWarning" xml:space="preserve"><value>Dieses Gespräch wird von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
+  <data name="NewSubChat" xml:space="preserve"><value>Neuer Unter-Chat</value></data>
+  <data name="MoveToTopLevel" xml:space="preserve"><value>Auf oberste Ebene verschieben</value></data>
+  <data name="SubChatOf" xml:space="preserve"><value>Unter-Chat von {0}</value></data>
+  <data name="ShowSubChats" xml:space="preserve"><value>Unter-Chats einblenden</value></data>
+  <data name="HideSubChats" xml:space="preserve"><value>Unter-Chats ausblenden</value></data>
+  <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Dieses Gespräch und sein Unter-Chat werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
+  <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Dieses Gespräch und seine {0} Unter-Chats werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="PinChat" xml:space="preserve"><value>Chat anheften</value></data>
   <data name="UnpinChat" xml:space="preserve"><value>Chat lösen</value></data>
   <data name="DeleteChatQuestion" xml:space="preserve"><value>Diesen Chat löschen?</value></data>
@@ -627,7 +632,6 @@
   <data name="WebStartFailed" xml:space="preserve"><value>Lumi konnte nicht starten: {0}</value></data>
   <data name="WebContextLost" xml:space="preserve"><value>Dein Browser zeigt Lumi nicht mehr an. Lade zum Wiederverbinden neu.</value></data>
   <data name="WebRuntimeStopped" xml:space="preserve"><value>Lumi wurde unerwartet beendet. Kehre zu deinen Chats zurück, ohne diese Ansicht erneut zu öffnen, oder lade sie neu, um es noch einmal zu versuchen.</value></data>
-  <data name="MessageText" xml:space="preserve"><value>Nachrichtentext</value></data>
   <data name="TextInput" xml:space="preserve"><value>Texteingabe</value></data>
   <data name="WebRefreshing" xml:space="preserve"><value>Web-App wird aktualisiert...</value></data>
   <data name="WebUpdateInstallFailed" xml:space="preserve"><value>Das Web-App-Update konnte nicht installiert werden.</value></data>
@@ -848,4 +852,97 @@
   <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Ruhig, präzise, ohne Emoji</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>Aktuelle Arbeit stoppen</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Name, Gesicht und Art änderst du in Lumi auf deinem PC.</value></data>
+  <data name="Dictate" xml:space="preserve"><value>Diktieren</value></data>
+  <data name="StopDictating" xml:space="preserve"><value>Diktat beenden</value></data>
+  <data name="DiscardDictation" xml:space="preserve"><value>Aufnahme verwerfen</value></data>
+  <data name="SlideToCancel" xml:space="preserve"><value>Zum Abbrechen wischen</value></data>
+  <data name="VoiceListening" xml:space="preserve"><value>Ich höre zu…</value></data>
+  <data name="VoiceStarting" xml:space="preserve"><value>Startet…</value></data>
+  <data name="VoiceTranscribing" xml:space="preserve"><value>Wird transkribiert…</value></data>
+  <data name="VoiceSetupTitle" xml:space="preserve"><value>Spracheingabe einrichten</value></data>
+  <data name="VoiceSetupBody" xml:space="preserve"><value>Dein PC wandelt mit seinem eigenen Sprachmodell in Text um, was du sagst. Lumi lädt es einmalig auf den PC herunter ({0} MB).</value></data>
+  <data name="VoiceSetupLocal" xml:space="preserve"><value>Auf deinem PC in Text umgewandelt, nicht in der Cloud</value></data>
+  <data name="VoiceSetupLanguages" xml:space="preserve"><value>Versteht 99 Sprachen</value></data>
+  <data name="VoiceDownloadToPc" xml:space="preserve"><value>Auf den PC laden</value></data>
+  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>Spracheingabe wird eingerichtet…</value></data>
+  <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} von {1} MB auf deinen PC geladen</value></data>
+  <data name="VoiceDownloadContinues" xml:space="preserve"><value>Du kannst das schließen. Der Download läuft auf deinem PC weiter.</value></data>
+  <data name="VoiceCancelDownload" xml:space="preserve"><value>Download abbrechen</value></data>
+  <data name="VoiceReadyTitle" xml:space="preserve"><value>Spracheingabe ist bereit</value></data>
+  <data name="VoiceReadyBody" xml:space="preserve"><value>Halte das Mikrofon gedrückt, um zu sprechen, und lass los, wenn du fertig bist. Oder tippe zum Starten und tippe erneut zum Beenden.</value></data>
+  <data name="GotIt" xml:space="preserve"><value>Verstanden</value></data>
+  <data name="VoiceDownloadFailedTitle" xml:space="preserve"><value>Spracheingabe konnte nicht eingerichtet werden</value></data>
+  <data name="VoiceDownloadFailedBody" xml:space="preserve"><value>Der Download auf deinen PC wurde unterbrochen. Prüfe die Internetverbindung des PCs und versuche es erneut. Es wurde nichts gespeichert.</value></data>
+  <data name="VoiceMicrophoneTitle" xml:space="preserve"><value>Mikrofon erlauben</value></data>
+  <data name="VoiceMicrophoneBody" xml:space="preserve"><value>Lumi braucht das Mikrofon, um dich zu hören. Erlaube es in den Einstellungen und tippe dann erneut auf das Mikrofon.</value></data>
+  <data name="VoiceMicrophoneAllowed" xml:space="preserve"><value>Mikrofon erlaubt. Halte es gedrückt, um zu sprechen, oder tippe zum Starten und Beenden.</value></data>
+  <data name="VoiceMicrophoneFailed" xml:space="preserve"><value>Lumi konnte das Mikrofon nicht starten. Vielleicht verwendet es eine andere App.</value></data>
+  <data name="VoiceNoMicrophone" xml:space="preserve"><value>Lumi findet auf diesem Gerät kein Mikrofon.</value></data>
+  <data name="VoiceCantReachPc" xml:space="preserve"><value>Dein PC ist nicht erreichbar. Versuche es gleich noch einmal.</value></data>
+  <data name="VoiceUnavailableOnPc" xml:space="preserve"><value>Spracheingabe ist auf diesem PC nicht verfügbar.</value></data>
+  <data name="VoiceUnsent" xml:space="preserve"><value>Dein PC war zum Abschließen nicht erreichbar. Deine Aufnahme bleibt erhalten.</value></data>
+  <data name="VoiceNoSpeech" xml:space="preserve"><value>Nicht verstanden. Versuche es erneut, etwas näher am Telefon.</value></data>
+  <data name="VoiceSilent" xml:space="preserve"><value>Lumi hat nur Stille gehört. Prüfe, ob das Mikrofon stummgeschaltet ist.</value></data>
+  <data name="VoiceBusy" xml:space="preserve"><value>Dein PC ist mit einem anderen Diktat beschäftigt. Versuche es gleich noch einmal.</value></data>
+  <data name="VoiceFailed" xml:space="preserve"><value>Spracheingabe gestoppt. Dein Entwurf ist sicher.</value></data>
+  <data name="VoiceFailedWith" xml:space="preserve"><value>Spracheingabe gestoppt: {0}</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>Schließen</value></data>
+  <data name="ChatDefaults" xml:space="preserve"><value>Chat-Standards</value></data>
+  <data name="ChatDefaultsModel" xml:space="preserve"><value>Standard-KI-Modell</value></data>
+  <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Aufwand des Modells</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Diese Einstellungen gelten auch auf deinem Computer.</value></data>
+  <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Neue Chats</value></data>
+  <data name="ChatDefaultsReplies" xml:space="preserve"><value>Antworten</value></data>
+  <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Antwortlänge</value></data>
+  <data name="ChatDefaultsFollowUps" xml:space="preserve"><value>Vorschläge für Rückfragen</value></data>
+  <data name="ChatDefaultsReconnect" xml:space="preserve"><value>Verbinde dich erneut mit deinem Computer, um Änderungen vorzunehmen.</value></data>
+  <data name="ChatDefaultsSaving" xml:space="preserve"><value>Wird auf deinem Computer gespeichert…</value></data>
+  <data name="ChatDefaultsSaveFailed" xml:space="preserve"><value>Die Einstellung konnte nicht gespeichert werden. Versuche es erneut.</value></data>
+  <data name="ChatDefaultsConcise" xml:space="preserve"><value>Kurz</value></data>
+  <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Ausführlich</value></data>
+  <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Nicht verfügbar</value></data>
+  <data name="Reply" xml:space="preserve"><value>Antworten</value></data>
+  <data name="ReplyToAnswer" xml:space="preserve"><value>Auf diese Antwort antworten</value></data>
+  <data name="ReplyingTo" xml:space="preserve"><value>Antwort auf {0}</value></data>
+  <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
+  <data name="CancelReply" xml:space="preserve"><value>Antwort abbrechen</value></data>
+  <data name="ReplyPlaceholder" xml:space="preserve"><value>Dazu fragen…</value></data>
+  <data name="CommentAction" xml:space="preserve"><value>Kommentieren</value></data>
+  <data name="CommentSheetTitle" xml:space="preserve"><value>Kommentar</value></data>
+  <data name="EditComment" xml:space="preserve"><value>Kommentar bearbeiten</value></data>
+  <data name="CommentPlaceholder" xml:space="preserve"><value>Kommentar hinzufügen…</value></data>
+  <data name="CommentRemove" xml:space="preserve"><value>Entfernen</value></data>
+  <data name="CommentRemoveNamed" xml:space="preserve"><value>Kommentar entfernen</value></data>
+  <data name="CommentsOne" xml:space="preserve"><value>1 Kommentar</value></data>
+  <data name="CommentsMany" xml:space="preserve"><value>{0} Kommentare</value></data>
+  <data name="CommentsHint" xml:space="preserve"><value>Werden mit deiner nächsten Nachricht gesendet</value></data>
+  <data name="CommentsClear" xml:space="preserve"><value>Alle entfernen</value></data>
+  <data name="CommentsPlaceholder" xml:space="preserve"><value>Nachricht hinzufügen oder Kommentare senden…</value></data>
+  <data name="CompanionTitle" xml:space="preserve"><value>Mein Lumi</value></data>
+  <data name="CompanionMeet" xml:space="preserve"><value>Lerne deinen Lumi kennen</value></data>
+  <data name="CompanionInviteBody" xml:space="preserve"><value>Ein eigener Lumi, dem du einfach schreiben kannst</value></data>
+  <data name="CompanionNotNow" xml:space="preserve"><value>Nicht jetzt</value></data>
+  <data name="CompanionEdit" xml:space="preserve"><value>Meinen Lumi bearbeiten</value></data>
+  <data name="CompanionMeetDescription" xml:space="preserve"><value>Such mir einen Namen, ein Gesicht und eine Art zu reden aus. Du kannst alles später ändern.</value></data>
+  <data name="CompanionSayHello" xml:space="preserve"><value>Hallo sagen</value></data>
+  <data name="CompanionFaceLabel" xml:space="preserve"><value>Gesicht</value></data>
+  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi-Zeichen</value></data>
+  <data name="CompanionChoosePhoto" xml:space="preserve"><value>Foto auswählen</value></data>
+  <data name="CompanionTurnOff" xml:space="preserve"><value>Ausschalten</value></data>
+  <data name="CompanionOffDescription" xml:space="preserve"><value>Seine Erinnerungen pausieren, und euer Gespräch wartet, bis du ihn wieder einschaltest</value></data>
+  <data name="CompanionConsent" xml:space="preserve"><value>Er kann alles, was Lumi kann – Chats, Projekte, Tags und Erinnerungen – und fragt trotzdem vor allem, was deine Freigabeeinstellungen verlangen.</value></data>
+  <data name="CompanionSampleWarm" xml:space="preserve"><value>Hey! Ich bin {0} 😊 Schreib mir einfach, um den Rest kümmere ich mich.</value></data>
+  <data name="CompanionSamplePlayful" xml:space="preserve"><value>Yo, {0} meldet sich zum Dienst 🫡 Was stellen wir heute an?</value></data>
+  <data name="CompanionSampleCrisp" xml:space="preserve"><value>Hi, ich bin {0}. Schick mir, was du brauchst.</value></data>
+  <data name="CompanionSampleProfessional" xml:space="preserve"><value>Hallo, ich bin {0}. Ich bin bereit, wann immer du es bist.</value></data>
+  <data name="CompanionColor_violet" xml:space="preserve"><value>Violett</value></data>
+  <data name="CompanionColor_sky" xml:space="preserve"><value>Himmelblau</value></data>
+  <data name="CompanionColor_mint" xml:space="preserve"><value>Minze</value></data>
+  <data name="CompanionColor_sunset" xml:space="preserve"><value>Sonnenuntergang</value></data>
+  <data name="CompanionColor_rose" xml:space="preserve"><value>Rosé</value></data>
+  <data name="CompanionColor_lime" xml:space="preserve"><value>Limette</value></data>
+  <data name="CompanionPhotoFailed" xml:space="preserve"><value>Dieses Foto konnte nicht verwendet werden. Versuche ein kleineres Bild, JPEG oder PNG.</value></data>
+  <data name="CompanionNoModels" xml:space="preserve"><value>Keine passenden Modelle</value></data>
+  <data name="CompanionTalksLabel" xml:space="preserve"><value>Wie {0} spricht</value></data>
+  <data name="CompanionModelDescription" xml:space="preserve"><value>Das Modell, mit dem {0} spricht. Ein schnelles hält den Chat flott.</value></data>
 </root>

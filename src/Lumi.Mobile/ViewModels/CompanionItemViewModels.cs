@@ -172,6 +172,14 @@ public sealed record CompanionFace(string Name, string? Glyph, IBrush Background
 
     public bool UsesMark => Glyph is null;
     public bool UsesGlyph => Glyph is not null;
+
+    internal static string MannerResourceSuffix(string? manner) => manner switch
+    {
+        "playful" => "Playful",
+        "crisp" => "Crisp",
+        "professional" => "Professional",
+        _ => "Warm",
+    };
 }
 
 /// <summary>

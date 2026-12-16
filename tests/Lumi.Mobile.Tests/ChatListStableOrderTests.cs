@@ -144,6 +144,68 @@ public sealed class ChatListStableOrderTests
         Assert.True(list.ShowEmptyState);
     }
 
+    [Fact]
+    public async Task MyLumiKeepsItsOwnSpotAcrossProjectPagesAndLiveUpdates()
+    {
+        var projectId = Guid.NewGuid();
+        var projectChat = Row("In project", -2, projectId);
+        var pinned = Updated(Row("Pinned chat", -3), -3, pinned: true);
+        var companion = Row("Mika", -1);
+        companion.IsCompanion = true;
+        companion.Preview = "I found a new anime for your list.";
+        companion.Companion = new() { Name = "Mika", Glyph = "✨", ColorId = "sky" };
+
+        var sink = new PageSink();
+        using var list = new ChatListViewModel(sink, showCompanionShortcut: true);
+        list.Apply(Page(Group("Pinned", companion, pinned), Group("Today", projectChat)));
+
+        var shortcut = Assert.IsType<ChatListItemViewModel>(list.CompanionChat);
+        Assert.Equal(companion.Id, shortcut.Id);
+        Assert.Equal(companion.Preview, shortcut.CompanionPreview);
+        Assert.Equal("✨", shortcut.CompanionFace?.Glyph);
+        Assert.DoesNotContain(shortcut, Rows(list));
+        Assert.Equal(2, list.MatchingChatCount);
+
+        sink.Next = Page(Group("Today", projectChat));
+        sink.Next.HasMore = true;
+        sink.Next.TotalCount = 2;
+        list.ProjectFilterId = projectId;
+        await WaitUntilAsync(() => !list.IsRefreshing);
+        Assert.Same(shortcut, list.CompanionChat);
+        Assert.Equal(projectChat.Id, Assert.Single(Rows(list)).Id);
+        Assert.Equal(2, list.MatchingChatCount);
+        Assert.Equal(1, list.VisibleChatCount);
+
+        list.SelectedChatId = companion.Id;
+        Assert.True(shortcut.IsSelected);
+        list.SetUnread(companion.Id, true);
+        Assert.True(shortcut.HasUnreadMessages);
+        companion.Preview = "A new message";
+        list.ApplyLive(Patch(Group("Pinned", companion)));
+        Assert.Same(shortcut, list.CompanionChat);
+        Assert.True(shortcut.HasUnreadMessages);
+        Assert.Equal("A new message", shortcut.CompanionPreview);
+
+        var requests = sink.Requests;
+        list.ApplyLive(Page(Group("Today", projectChat)));
+        Assert.Null(list.CompanionChat);
+        Assert.Equal(requests, sink.Requests);
+        var older = Row("Older project chat", -1440, projectId);
+        sink.Next = Page(Group("Yesterday", older));
+        sink.Next.TotalCount = 2;
+        await list.LoadMoreChatsCommand.ExecuteAsync(null);
+        Assert.Equal(1, sink.LastOffset);
+        Assert.Equal([projectChat.Id, older.Id], Rows(list).Select(row => row.Id));
+
+        // A fresh phone in a project can receive the shortcut directly from the existing all-chats feed.
+        using var coldList = new ChatListViewModel(sink, showCompanionShortcut: true);
+        sink.Next = Page();
+        coldList.ProjectFilterId = projectId;
+        coldList.ApplyLive(Page(Group("Pinned", companion)), replace: true);
+        Assert.Equal(companion.Id, coldList.CompanionChat?.Id);
+        Assert.True(coldList.ShowEmptyState);
+    }
+
     private static List<ChatListItemViewModel> Rows(ChatListViewModel list) =>
         list.Groups.SelectMany(group => group.Chats).ToList();
 
@@ -208,6 +270,7 @@ public sealed class ChatListStableOrderTests
         public RemoteChatPage? Next { get; set; }
 
         public int Requests => Volatile.Read(ref _requests);
+        public int LastOffset { get; private set; }
 
         public Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command) =>
             Task.FromResult(new RemoteCommandResult { Ok = true });
@@ -223,7 +286,9 @@ public sealed class ChatListStableOrderTests
             CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _requests);
+            LastOffset = offset;
             var page = Next ?? new RemoteChatPage();
+            page.Offset = offset;
             page.Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
             page.ProjectId = projectId;
             return Task.FromResult<RemoteChatPage?>(page);

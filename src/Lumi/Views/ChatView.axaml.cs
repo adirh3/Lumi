@@ -1,20 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -51,67 +49,37 @@ public partial class ChatView : UserControl
     private ComposerPromptCompletion? _promptCompletion;
     private Panel? _composerSpacer;
     private Panel? _dropOverlay;
-    private ItemsControl? _transcript;
+    private TranscriptViewport? _transcript;
+    private Panel? _loadingOverlay;
+    private bool _realizingTranscript;
+    internal bool IsChatSurfaceLoading => _realizingTranscript || _subscribedVm?.IsLoadingChat == true;
     private ScrollViewer? _transcriptScrollViewer;
 
-    // Transcript "materialize" reveal (replaces the old opaque loading slab): while a chat loads or
-    // its turns are still realizing, the transcript is hidden instantly so the turn-growth + scroll
-    // re-pin settle is never seen; once settled it gently fades and rises back into place, so the
-    // load gap shows Lumi's real presence-lit surface and the content reads as composing in.
     private Transitions? _transcriptRevealTransitions;
-    private static readonly Avalonia.Media.Transformation.TransformOperations _transcriptHiddenTransform =
-        Avalonia.Media.Transformation.TransformOperations.Parse("translateY(10px)");
-    private static readonly Avalonia.Media.Transformation.TransformOperations _transcriptShownTransform =
-        Avalonia.Media.Transformation.TransformOperations.Parse("translateY(0px)");
 
     private ChatViewModel? _subscribedVm;
     private Chat? _lastObservedCurrentChat;
-    private ObservableCollection<TranscriptTurn>? _subscribedMountedTurns;
-    private bool _isApplyingTranscriptMutation;
-    private bool _viewportEvaluationQueued;
-    private bool _viewportEvaluationRequested;
-    private bool _isTranscriptScrollbarDragging;
-    private Control? _transcriptScrollbarCaptureSource;
-    private TranscriptPagingDirection _pendingTranscriptPagingDirection;
-    private bool _hasTranscriptViewportOffset;
-    private double _lastTranscriptViewportOffset;
     private int _initialTranscriptTailSyncVersion;
-    private int _resizeRestoreVersion;
-    private int _tailRecoveryVersion;
-    private readonly Dictionary<string, double> _observedTurnHeights = new(StringComparer.Ordinal);
-    private readonly HashSet<TranscriptTurn> _heightSubscribedTurns = new();
 
     // ── Ctrl+F search state ──
     private Border? _searchBar;
     private TextBox? _searchInput;
     private TextBlock? _searchMatchCounter;
-    private readonly List<SearchHit> _searchHits = [];
+    private readonly List<SearchRange> _searchHits = [];
     private int _currentHitIndex = -1;
     private SelectableTextBlock? _highlightedStb;
-    private System.Threading.CancellationTokenSource? _searchDebounce;
+    private IDisposable? _searchDebounce;
+    private CancellationTokenSource? _searchRequest;
+    private Task _searchTask = Task.CompletedTask;
 
-    /// <summary>Space kept above and below a search hit brought into view.</summary>
-    private const double SearchHitContext = 40;
+    // One range per cold exchange or live item, never a reference to an evictable visual or turn.
+    private readonly record struct SearchRange(int End, TranscriptHistorySegment? Segment, TranscriptTurn? Turn, TranscriptItem? Item);
+    private int SearchCount => _searchHits.Count == 0 ? 0 : _searchHits[^1].End;
 
     // ── Reply jump state ──
     private SelectableTextBlock? _replyHighlightedTextBlock;
     private Control? _replyFlashMessage;
     private DispatcherTimer? _replyFlashTimer;
-
-    /// <summary>A match against a TranscriptItem's raw content, with the occurrence index within that item.</summary>
-    /// <summary>
-    /// A search hit. Hits in an older exchange that is not built yet only name the exchange
-    /// (<see cref="Segment"/>, no turn or item); navigating to one builds the exchange and replaces
-    /// its stand-ins with the real hits.
-    /// </summary>
-    private sealed record SearchHit(
-        TranscriptTurn? Turn,
-        TranscriptItem? Item,
-        int OccurrenceInItem,
-        string Query,
-        TranscriptHistorySegment? Segment = null);
-
-    private int _searchVersion;
 
     private static readonly string ClipboardImagesDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -127,8 +95,6 @@ public partial class ChatView : UserControl
 
     [JsonSerializable(typeof(ClipboardCopyPayload))]
     private partial class ClipboardJsonContext : JsonSerializerContext;
-
-    private sealed record ScrollAnchorState(string StableId, double ViewportY, long ScrollGeneration);
 
     public ChatView()
     {
@@ -178,42 +144,11 @@ public partial class ChatView : UserControl
 
     private async void OnInteractionSourceRequested(object? sender, RoutedEventArgs args)
     {
-        if (_subscribedVm?.CurrentChat is not { } chat
+        if (_subscribedVm?.CurrentChat is null
             || args.Source is not Control { DataContext: InteractionReceiptItem item })
             return;
         args.Handled = true;
-        var sourceId = item.Receipt.SourceMessageId;
-        // The answer may be in an older exchange that is only in storage; build it first.
-        var vm = _subscribedVm;
-        if (!await vm.EnsureMessageInTranscriptAsync(sourceId, includeFoldedSteps: true) || !ReferenceEquals(vm.CurrentChat, chat))
-        {
-            if (ReferenceEquals(vm.CurrentChat, chat))
-                vm.StatusText = InteractiveLabels.ForLanguage(Loc.Culture.Name)["sourceUnavailable"];
-            return;
-        }
-        var sourceTurn = vm.TranscriptTurns.FirstOrDefault(turn => turn.EnumerateItems().Any(child =>
-            child is AssistantMessageItem assistant && assistant.MessageId == sourceId));
-        if (sourceTurn is null) return;
-        var sourceItem = sourceTurn.EnumerateItems().First(child =>
-            child is AssistantMessageItem assistant && assistant.MessageId == sourceId);
-        var revealed = sourceTurn.RevealFoldedItem(sourceItem);
-        var realized = await EnsureTurnRealizedAsync(sourceTurn);
-        if (revealed && realized is not null)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            await RealizeFoldedItemAsync(realized, sourceItem);
-        }
-        var target = realized?.GetVisualDescendants().OfType<StrataInteractiveBlock>()
-            .FirstOrDefault(control => control.Definition?.Id == item.Receipt.BlockId);
-        if (target is null || _transcriptScrollViewer is null) return;
-        await RevealWithinFoldAsync(target);
-        if (target.TranslatePoint(default, _transcriptScrollViewer) is { } position)
-        {
-            _chatShell?.PreserveViewport();
-            _chatShell?.ScrollToVerticalOffset(
-                Math.Max(0, _chatShell.VerticalOffset + position.Y - _chatShell.TopChromeInset - 48));
-        }
-        target.Focus();
+        await JumpToMessageAsync(item.Receipt.SourceMessageId, blockId: item.Receipt.BlockId);
     }
 
     private void InitializeComponent()
@@ -228,7 +163,13 @@ public partial class ChatView : UserControl
             _composer.ClipboardPasteInterceptFormats = new DataFormat[] { LumiChatContextClipboardFormat, DataFormat.Text };
         _composerSpacer = this.FindControl<Panel>("ComposerSpacer");
         _dropOverlay = this.FindControl<Panel>("DropOverlay");
-        _transcript = this.FindControl<ItemsControl>("Transcript");
+        _transcript = this.FindControl<TranscriptViewport>("Transcript");
+        if (_transcript is not null)
+            _transcript.SizeChanged += (_, e) =>
+            {
+                if (e.PreviousSize.Height <= 0 && e.NewSize.Height > 0) OnMessageJumpRequested();
+            };
+        _loadingOverlay = this.FindControl<Panel>("LoadingOverlay");
         ApplyAgentAutomationLandmarks();
 
         // Follow-up chips rise in one after another when a reply's suggestions arrive. The motion runs on
@@ -279,7 +220,6 @@ public partial class ChatView : UserControl
         AddHandler(KeyDownEvent, OnTranscriptScrollKeyDown, RoutingStrategies.Bubble);
         AddHandler(KeyDownEvent, OnComposerReplyKeyDown, RoutingStrategies.Bubble);
         InitializeQueuedSends();
-        SizeChanged += OnChatViewSizeChanged;
 
         // The pending-reply card rises into the composer like the other composer chrome, and so do comments.
         foreach (var name in new[] { "ComposerReplyCard", "ComposerCommentsCard" })
@@ -375,8 +315,8 @@ public partial class ChatView : UserControl
 
         if (_transcript is not null)
         {
-            AutomationProperties.SetName(_transcript, "Transcript - mounted chat turns");
-            AutomationProperties.SetHelpText(_transcript, "Virtualized transcript items rendered from ChatViewModel.MountedTranscriptTurns.");
+            AutomationProperties.SetName(_transcript, "Transcript - chat turns");
+            AutomationProperties.SetHelpText(_transcript, "Virtualized chat transcript.");
         }
     }
 
@@ -384,26 +324,28 @@ public partial class ChatView : UserControl
     {
         base.OnDataContextChanged(e);
         _promptCompletion?.Reset();
-        UnsubscribeMountedTurns();
         UnsubscribeFromViewModel();
-        ResetSearchState();
-        ResetUserMessageNavigation();
-        _viewportEvaluationRequested = false;
-        ResetTranscriptPagingInputState();
-        _resizeRestoreVersion++;
-        _tailRecoveryVersion++;
         _lastObservedCurrentChat = null;
+        if (this.IsAttachedToVisualTree())
+            SubscribeToViewModel();
+    }
 
-        if (DataContext is ChatViewModel vm)
+    private void SubscribeToViewModel()
+    {
+        if (_subscribedVm is null && DataContext is ChatViewModel vm)
         {
             _subscribedVm = vm;
             _lastObservedCurrentChat = vm.CurrentChat;
+            // A cached chat already has a CurrentChat; it won't raise a change to reset the
+            // previous chat's reading intent. Do this now, never after input during the reveal.
+            _chatShell?.EnterFollowTailMode();
             // A cached surface shown again reads back what it released while idle.
             vm.RestoreReleasedHistorySnapshots();
             vm.ScrollToEndRequested += OnScrollToEndRequested;
             vm.UserMessageSent += OnUserMessageSent;
             vm.TranscriptRebuilt += OnTranscriptRebuilt;
-            vm.TranscriptHistoryChanged += OnTranscriptHistoryChanged;
+            vm.TranscriptHistory.TailRolled += OnSearchTailRolled;
+            vm.TranscriptHistory.ExchangeChanged += OnSearchExchangeChanged;
             vm.PropertyChanged += OnViewModelPropertyChanged;
             vm.AttachFilesRequested += OnAttachFilesRequested;
             vm.ClipboardPasteRequested += OnClipboardPasteRequested;
@@ -416,15 +358,12 @@ public partial class ChatView : UserControl
             vm.CommentEditStarted += OnCommentEditStarted;
             vm.MessageJumpRequested += OnMessageJumpRequested;
             vm.SubagentRunShowRequested += OnSubagentRunShowRequested;
-            SubscribeToMountedTurns(vm.MountedTranscriptTurns);
             Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
             Dispatcher.UIThread.Post(OnMessageJumpRequested, DispatcherPriority.Loaded);
             QueueInitialTranscriptTailSyncIfNeeded(vm);
-            // Match the transcript's materialize state to the new surface: if it's already loading or
-            // about to realize, start hidden so it composes in rather than flashing placeholders.
-            SetTranscriptMaterialized(!vm.IsChatSurfaceLoading);
         }
 
+        UpdateTranscriptReveal();
         UpdateLaunchpadActivation();
     }
 
@@ -435,8 +374,7 @@ public partial class ChatView : UserControl
             _promptCompletion = new ComposerPromptCompletion(composer, (prefix, token) =>
                 DataContext is ChatViewModel vm ? vm.FindPromptCompletionAsync(prefix, token) : Task.FromResult<string?>(null));
         AttachChatNavigation(TopLevel.GetTopLevel(this));
-        Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
-        UpdateLaunchpadActivation();
+        SubscribeToViewModel();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -445,7 +383,6 @@ public partial class ChatView : UserControl
         _promptCompletion = null;
         AttachChatNavigation(null);
         DetachTranscriptScrollViewer();
-        UnsubscribeMountedTurns();
         UnsubscribeFromViewModel();
         base.OnDetachedFromVisualTree(e);
     }
@@ -492,7 +429,11 @@ public partial class ChatView : UserControl
         _subscribedVm.ScrollToEndRequested -= OnScrollToEndRequested;
         _subscribedVm.UserMessageSent -= OnUserMessageSent;
         _subscribedVm.TranscriptRebuilt -= OnTranscriptRebuilt;
-        _subscribedVm.TranscriptHistoryChanged -= OnTranscriptHistoryChanged;
+        _subscribedVm.TranscriptHistory.TailRolled -= OnSearchTailRolled;
+        _subscribedVm.TranscriptHistory.ExchangeChanged -= OnSearchExchangeChanged;
+        StopFlash();
+        ResetSearchState();
+        ResetUserMessageNavigation();
         _subscribedVm.PropertyChanged -= OnViewModelPropertyChanged;
         _subscribedVm.AttachFilesRequested -= OnAttachFilesRequested;
         _subscribedVm.ClipboardPasteRequested -= OnClipboardPasteRequested;
@@ -505,57 +446,24 @@ public partial class ChatView : UserControl
         _subscribedVm.CommentEditStarted -= OnCommentEditStarted;
         _subscribedVm.MessageJumpRequested -= OnMessageJumpRequested;
         _subscribedVm.SubagentRunShowRequested -= OnSubagentRunShowRequested;
-        // Clear the realizing gate so a view detach mid-open can't leave the overlay stuck up on the VM:
-        // a suspended OpenTranscriptAtLatestAsync won't reach its gate-clearing finally once _subscribedVm
-        // is null / the sync version has been bumped below.
-        _subscribedVm.IsTranscriptRealizing = false;
+        _realizingTranscript = false;
         _subscribedVm = null;
         _lastObservedCurrentChat = null;
         _initialTranscriptTailSyncVersion++;
-        _resizeRestoreVersion++;
-        _tailRecoveryVersion++;
-    }
-
-    private void SubscribeToMountedTurns(ObservableCollection<TranscriptTurn> mountedTurns)
-    {
-        UnsubscribeMountedTurns();
-        _subscribedMountedTurns = mountedTurns;
-        _subscribedMountedTurns.CollectionChanged += OnMountedTurnsChanged;
-        foreach (var turn in _subscribedMountedTurns)
-            SubscribeToTurnHeight(turn);
-    }
-
-    private void UnsubscribeMountedTurns()
-    {
-        if (_subscribedMountedTurns is null)
-            return;
-
-        _subscribedMountedTurns.CollectionChanged -= OnMountedTurnsChanged;
-        UnsubscribeAllTurnHeights();
-        _subscribedMountedTurns = null;
     }
 
     private void EnsureTranscriptScrollViewer()
     {
-        if (_transcriptScrollViewer is not null || _chatShell is null)
+        if (_transcriptScrollViewer is not null || _chatShell is null || !this.IsAttachedToVisualTree())
             return;
 
         _transcriptScrollViewer = _chatShell.TranscriptScrollViewer;
-        if (_transcriptScrollViewer is null)
-        {
-            Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
-            return;
-        }
+        if (_transcriptScrollViewer is null) return;
 
         _chatShell.TranscriptViewportChanged += OnTranscriptViewportChanged;
         _chatShell.JumpToLatestRequested += OnJumpToLatestRequested;
         AttachTranscriptRail();
-        _transcriptScrollViewer.SizeChanged += OnTranscriptViewportSizeChanged;
-        _transcriptScrollViewer.AddHandler(InputElement.PointerWheelChangedEvent, OnTranscriptPagingWheel, RoutingStrategies.Bubble, handledEventsToo: true);
-        _transcriptScrollViewer.AddHandler(InputElement.KeyDownEvent, OnTranscriptPagingKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
-        _transcriptScrollViewer.AddHandler(InputElement.ScrollGestureEvent, OnTranscriptPagingScrollGesture, RoutingStrategies.Bubble, handledEventsToo: true);
-        _transcriptScrollViewer.AddHandler(InputElement.PointerPressedEvent, OnTranscriptScrollViewerPointerPressed, RoutingStrategies.Bubble, handledEventsToo: true);
-        _transcriptScrollViewer.AddHandler(InputElement.PointerReleasedEvent, OnTranscriptScrollViewerPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
+        OnMessageJumpRequested();
     }
 
     private void DetachTranscriptScrollViewer()
@@ -569,220 +477,13 @@ public partial class ChatView : UserControl
             _chatShell.JumpToLatestRequested -= OnJumpToLatestRequested;
             DetachTranscriptRail();
         }
-        _transcriptScrollViewer.SizeChanged -= OnTranscriptViewportSizeChanged;
-        _transcriptScrollViewer.RemoveHandler(InputElement.PointerWheelChangedEvent, OnTranscriptPagingWheel);
-        _transcriptScrollViewer.RemoveHandler(InputElement.KeyDownEvent, OnTranscriptPagingKeyDown);
-        _transcriptScrollViewer.RemoveHandler(InputElement.ScrollGestureEvent, OnTranscriptPagingScrollGesture);
-        _transcriptScrollViewer.RemoveHandler(InputElement.PointerPressedEvent, OnTranscriptScrollViewerPointerPressed);
-        _transcriptScrollViewer.RemoveHandler(InputElement.PointerReleasedEvent, OnTranscriptScrollViewerPointerReleased);
         _transcriptScrollViewer = null;
-        ClearTranscriptScrollbarDrag();
-        ResetTranscriptPagingInputState();
-    }
-
-    private void OnMountedTurnsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        InvalidateTranscriptRailMarks();
-        if (e.Action == NotifyCollectionChangedAction.Reset)
-        {
-            // Reset fires with OldItems=null — use tracked set to unsubscribe.
-            UnsubscribeAllTurnHeights();
-
-            if (_subscribedMountedTurns is not null)
-            {
-                foreach (var turn in _subscribedMountedTurns)
-                    SubscribeToTurnHeight(turn);
-            }
-
-            QueueViewportRecoveryAfterMountedTurnsChanged();
-            return;
-        }
-
-        if (e.OldItems is not null)
-        {
-            foreach (TranscriptTurn turn in e.OldItems)
-            {
-                turn.PropertyChanged -= OnMountedTurnPropertyChanged;
-                _observedTurnHeights.Remove(turn.StableId);
-                _heightSubscribedTurns.Remove(turn);
-            }
-        }
-
-        if (e.NewItems is not null)
-        {
-            foreach (TranscriptTurn turn in e.NewItems)
-                SubscribeToTurnHeight(turn);
-        }
-
-        QueueViewportRecoveryAfterMountedTurnsChanged();
-    }
-
-    // Turn add/remove churn (typing indicator, tool-group cleanup, summary collapse)
-    // changes the live scroll extent without producing a height delta on an existing turn.
-    private void QueueViewportRecoveryAfterMountedTurnsChanged()
-    {
-        _chatShell?.NotifyTranscriptLayoutChanged();
-
-        if (_chatShell is null
-            || _subscribedVm is null
-            || _subscribedVm.CurrentChat is null
-            || _subscribedVm.IsLoadingChat)
-        {
-            return;
-        }
-
-        if (_subscribedVm.MaintainsStableTranscriptMembership)
-            return;
-
-        if (_isApplyingTranscriptMutation)
-        {
-            _viewportEvaluationRequested = true;
-            return;
-        }
-
-        QueueTranscriptViewportEvaluation();
-    }
-
-    private void UnsubscribeAllTurnHeights()
-    {
-        foreach (var turn in _heightSubscribedTurns)
-            turn.PropertyChanged -= OnMountedTurnPropertyChanged;
-        _heightSubscribedTurns.Clear();
-        _observedTurnHeights.Clear();
-    }
-
-    private void SubscribeToTurnHeight(TranscriptTurn turn)
-    {
-        _observedTurnHeights[turn.StableId] = turn.MeasuredHeight;
-        _heightSubscribedTurns.Add(turn);
-        turn.PropertyChanged += OnMountedTurnPropertyChanged;
-    }
-
-    private void OnMountedTurnPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(TranscriptTurn.MeasuredHeight)
-            || sender is not TranscriptTurn turn
-            || !_heightSubscribedTurns.Contains(turn))
-            return;
-
-        _observedTurnHeights.TryGetValue(turn.StableId, out var previousHeight);
-        _observedTurnHeights[turn.StableId] = turn.MeasuredHeight;
-
-        if (_chatShell is null
-            || _transcriptScrollViewer is null
-            || _subscribedVm is null
-            || _isApplyingTranscriptMutation)
-            return;
-
-        var delta = turn.MeasuredHeight - previousHeight;
-        if (Math.Abs(delta) < 0.5)
-            return;
-
-        if (_subscribedVm is { IsBusy: true }
-            || (_chatShell.IsFollowingTail && !_subscribedVm.HasUnmountedTranscriptTail))
-        {
-            if (!_subscribedVm.MaintainsStableTranscriptMembership)
-                QueueTranscriptViewportEvaluation();
-            _chatShell.NotifyTranscriptLayoutChanged();
-            return;
-        }
-
-        var control = FindRealizedTurnControl(turn.StableId);
-        var point = control?.TranslatePoint(default, _transcriptScrollViewer);
-        if (control is null || point is null)
-            return;
-
-        if (control.IsViewportManaged && _transcriptScrollViewer.CurrentAnchor is not null)
-            return;
-
-        // Only compensate for turns that were fully above the viewport before they changed — a turn grows
-        // and shrinks from its top, so one that ends above the viewport moves only what is below it — and
-        // only for a change: a turn's first measurement (one of an older exchange's turns just built in
-        // its place, say) is the space its layout already took.
-        if (previousHeight <= 0 || point.Value.Y + previousHeight > 0)
-            return;
-
-        _chatShell.CompensateForContentAbove(delta);
     }
 
     private void OnScrollToEndRequested() => _chatShell?.NotifyTranscriptContentChanged();
 
-    private void OnTranscriptScrollViewerPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        var captureSource = FindScrollbarInteractionControl(e.Source);
-        if (captureSource is null)
-            return;
-
-        _isTranscriptScrollbarDragging = true;
-        if (_transcriptScrollViewer is not null)
-        {
-            _lastTranscriptViewportOffset = _transcriptScrollViewer.Offset.Y;
-            _hasTranscriptViewportOffset = true;
-        }
-        SetTranscriptScrollbarCaptureSource(captureSource);
-    }
-
-    private void OnTranscriptScrollViewerPointerReleased(object? sender, PointerReleasedEventArgs e)
-    {
-        EndTranscriptScrollbarDrag();
-    }
-
-    private void OnTranscriptScrollbarPointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
-    {
-        EndTranscriptScrollbarDrag();
-    }
-
-    private void EndTranscriptScrollbarDrag()
-    {
-        if (!_isTranscriptScrollbarDragging)
-            return;
-
-        ClearTranscriptScrollbarDrag();
-        TryRestoreFollowTailAtActualBottom(_pendingTranscriptPagingDirection);
-        QueueTranscriptViewportEvaluation();
-    }
-
-    private void ClearTranscriptScrollbarDrag()
-    {
-        _isTranscriptScrollbarDragging = false;
-        SetTranscriptScrollbarCaptureSource(null);
-    }
-
-    private void OnTranscriptPagingWheel(object? sender, PointerWheelEventArgs e)
-    {
-        var direction = e.Delta.Y switch
-        {
-            > ChatScrollPolicy.FractionalEpsilon => TranscriptPagingDirection.TowardOlder,
-            < -ChatScrollPolicy.FractionalEpsilon => TranscriptPagingDirection.TowardNewer,
-            _ => TranscriptPagingDirection.None,
-        };
-
-        if (!CanNestedScrollViewerConsume(e.Source, direction))
-            RecordTranscriptPagingDirection(direction);
-    }
-
-    private void OnTranscriptPagingKeyDown(object? sender, KeyEventArgs e)
-    {
-        var direction = e.Key switch
-        {
-            Key.PageUp or Key.Up or Key.Home => TranscriptPagingDirection.TowardOlder,
-            Key.PageDown or Key.Down or Key.End => TranscriptPagingDirection.TowardNewer,
-            _ => TranscriptPagingDirection.None,
-        };
-
-        if (e.Key is Key.PageUp or Key.PageDown)
-        {
-            if (!CanNestedScrollViewerConsume(e.Source, direction))
-                RecordTranscriptPagingDirection(direction);
-            return;
-        }
-
-        if (e.Key is Key.Up or Key.Down or Key.Home or Key.End
-            && IsTranscriptScrollbarInteraction(e.Source))
-        {
-            RecordTranscriptPagingDirection(direction);
-        }
-    }
+    // Expanding from a search jump must not cancel the jump as a reader's click would.
+    private void OnJobWakeHeaderClick(object? sender, RoutedEventArgs e) => _chatShell?.PreserveViewport();
 
     private void OnChatReadingKeyDown(object? sender, KeyEventArgs e)
     {
@@ -792,7 +493,7 @@ public partial class ChatView : UserControl
             || e.Key is not (Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End))
             return;
 
-        var transcriptFocused = ReferenceEquals(e.Source, viewer);
+        var transcriptFocused = ReferenceEquals(e.Source, viewer) || IsWindowWithoutFocusedControl(e.Source);
         var composer = e.Source is TextBox { Name: "PART_Input" } input
             && ReferenceEquals(input.FindAncestorOfType<StrataChatComposer>(), _composer) ? input : null;
         if (!transcriptFocused && composer is null)
@@ -814,7 +515,7 @@ public partial class ChatView : UserControl
                 break;
 
             case Key.Home when (transcriptFocused && plain) || (emptyComposer && e.KeyModifiers == command):
-                ScrollTranscriptByKeyboard(e, 0, towardOlder: true);
+                ScrollTranscriptByKeyboard(e, 0);
                 break;
 
             case Key.End when (transcriptFocused && plain) || (emptyComposer && e.KeyModifiers == command):
@@ -835,16 +536,11 @@ public partial class ChatView : UserControl
             return;
         }
 
-        var direction = e.Key == Key.Up
-            ? TranscriptPagingDirection.TowardOlder
-            : TranscriptPagingDirection.TowardNewer;
-        var isWithinTranscript = ReferenceEquals(sourceControl, _transcriptScrollViewer)
-            || sourceControl.GetVisualAncestors().Contains(_transcriptScrollViewer);
-        if (!isWithinTranscript
-            || sourceControl is TextBox
+        if (!IsInTranscript(sourceControl)
+            || sourceControl is TextBox or ScrollBar or ScrollViewer
             || sourceControl.FindAncestorOfType<TextBox>() is not null
-            || IsTranscriptScrollbarInteraction(sourceControl)
-            || CanNestedScrollViewerConsume(sourceControl, direction))
+            || sourceControl.FindAncestorOfType<ScrollBar>() is not null
+            || sourceControl.FindAncestorOfType<ScrollViewer>() != _transcriptScrollViewer)
         {
             return;
         }
@@ -859,7 +555,7 @@ public partial class ChatView : UserControl
 
         var towardOlder = e.Key == Key.Up;
         var delta = towardOlder ? -TranscriptKeyboardScrollStep : TranscriptKeyboardScrollStep;
-        ScrollTranscriptByKeyboard(e, viewer.Offset.Y + delta, towardOlder);
+        ScrollTranscriptByKeyboard(e, viewer.Offset.Y + delta);
     }
 
     private void PageTranscriptByKeyboard(KeyEventArgs e)
@@ -869,151 +565,19 @@ public partial class ChatView : UserControl
 
         var page = Math.Max(0, viewer.Viewport.Height - shell.ReadingLineInset - (_composerSpacer?.Bounds.Height ?? 0));
         var towardOlder = e.Key == Key.PageUp;
-        ScrollTranscriptByKeyboard(e, viewer.Offset.Y + (towardOlder ? -page : page), towardOlder);
+        ScrollTranscriptByKeyboard(e, viewer.Offset.Y + (towardOlder ? -page : page));
     }
 
-    private void ScrollTranscriptByKeyboard(KeyEventArgs e, double offset, bool towardOlder)
+    private void ScrollTranscriptByKeyboard(KeyEventArgs e, double offset)
     {
-        if (_chatShell is not { } shell || _transcriptScrollViewer is not { } viewer)
+        if (_transcriptScrollViewer is not { } viewer || viewer.Extent.Height <= viewer.Viewport.Height)
             return;
 
-        var maxOffset = Math.Max(0, viewer.Extent.Height - viewer.Viewport.Height);
-        if (maxOffset <= ChatScrollPolicy.FractionalEpsilon)
-            return;
-
-        shell.PreserveViewport();
-        viewer.Offset = viewer.Offset.WithY(Math.Clamp(offset, 0, maxOffset));
-        RecordTranscriptPagingDirection(towardOlder
-            ? TranscriptPagingDirection.TowardOlder
-            : TranscriptPagingDirection.TowardNewer);
+        var before = viewer.Offset.Y;
+        viewer.Offset = viewer.Offset.WithY(offset);
+        if (viewer.Offset.Y == before)
+            _chatShell?.OnBoundaryInput(e.Key is Key.Up or Key.Home or Key.PageUp ? -1 : 1);
         e.Handled = true;
-    }
-
-    private void OnTranscriptPagingScrollGesture(object? sender, ScrollGestureEventArgs e)
-    {
-        var direction = e.Delta.Y switch
-        {
-            < -ChatScrollPolicy.FractionalEpsilon => TranscriptPagingDirection.TowardOlder,
-            > ChatScrollPolicy.FractionalEpsilon => TranscriptPagingDirection.TowardNewer,
-            _ => TranscriptPagingDirection.None,
-        };
-
-        if (!CanNestedScrollViewerConsume(e.Source, direction))
-            RecordTranscriptPagingDirection(direction);
-    }
-
-    private bool CanNestedScrollViewerConsume(object? source, TranscriptPagingDirection direction)
-    {
-        if (direction == TranscriptPagingDirection.None || source is not Control control)
-            return false;
-
-        for (Visual? current = control; current is not null; current = current.GetVisualParent())
-        {
-            if (current is not ScrollViewer nestedScrollViewer)
-                continue;
-
-            if (ReferenceEquals(nestedScrollViewer, _transcriptScrollViewer))
-                return false;
-
-            var maxOffset = Math.Max(0, nestedScrollViewer.Extent.Height - nestedScrollViewer.Viewport.Height);
-            var canConsume = direction switch
-            {
-                TranscriptPagingDirection.TowardOlder =>
-                    nestedScrollViewer.Offset.Y > ChatScrollPolicy.FractionalEpsilon,
-                TranscriptPagingDirection.TowardNewer =>
-                    maxOffset - nestedScrollViewer.Offset.Y > ChatScrollPolicy.FractionalEpsilon,
-                _ => false,
-            };
-            if (canConsume)
-                return true;
-        }
-
-        return false;
-    }
-
-    private bool IsTranscriptScrollbarInteraction(object? source)
-    {
-        var interactionControl = FindScrollbarInteractionControl(source);
-        var owningScrollViewer = interactionControl?.FindAncestorOfType<ScrollViewer>();
-        return ReferenceEquals(owningScrollViewer, _transcriptScrollViewer);
-    }
-
-    private void RecordTranscriptPagingDirection(TranscriptPagingDirection direction)
-    {
-        if (direction == TranscriptPagingDirection.None)
-            return;
-
-        _pendingTranscriptPagingDirection = direction;
-        TryRestoreFollowTailAtActualBottom(direction);
-        if (!_isTranscriptScrollbarDragging)
-            QueueTranscriptViewportEvaluation();
-    }
-
-    private void TryRestoreFollowTailAtActualBottom(TranscriptPagingDirection direction)
-    {
-        if (direction != TranscriptPagingDirection.TowardNewer
-            || _subscribedVm is null
-            || _chatShell is null
-            || _subscribedVm.HasUnmountedTranscriptTail
-            || _chatShell.CurrentDistanceFromBottom > ChatScrollPolicy.DefaultBottomTolerance)
-        {
-            return;
-        }
-
-        _chatShell.EnterFollowTailMode();
-        SyncTranscriptPinnedState();
-    }
-
-    private void ObserveTranscriptScrollbarPagingDirection(double verticalOffset)
-    {
-        if (_isTranscriptScrollbarDragging && _hasTranscriptViewportOffset)
-        {
-            var delta = verticalOffset - _lastTranscriptViewportOffset;
-            if (delta > ChatScrollPolicy.FractionalEpsilon)
-                _pendingTranscriptPagingDirection = TranscriptPagingDirection.TowardNewer;
-            else if (delta < -ChatScrollPolicy.FractionalEpsilon)
-                _pendingTranscriptPagingDirection = TranscriptPagingDirection.TowardOlder;
-        }
-
-        _lastTranscriptViewportOffset = verticalOffset;
-        _hasTranscriptViewportOffset = true;
-    }
-
-    private void ResetTranscriptPagingInputState()
-    {
-        _pendingTranscriptPagingDirection = TranscriptPagingDirection.None;
-        _hasTranscriptViewportOffset = false;
-        _lastTranscriptViewportOffset = 0;
-    }
-
-    private void SetTranscriptScrollbarCaptureSource(Control? captureSource)
-    {
-        if (ReferenceEquals(_transcriptScrollbarCaptureSource, captureSource))
-            return;
-
-        _transcriptScrollbarCaptureSource?.RemoveHandler(
-            InputElement.PointerCaptureLostEvent,
-            OnTranscriptScrollbarPointerCaptureLost);
-        _transcriptScrollbarCaptureSource = captureSource;
-        _transcriptScrollbarCaptureSource?.AddHandler(
-            InputElement.PointerCaptureLostEvent,
-            OnTranscriptScrollbarPointerCaptureLost,
-            RoutingStrategies.Direct,
-            handledEventsToo: true);
-    }
-
-    private static Control? FindScrollbarInteractionControl(object? source)
-    {
-        if (source is not Control control)
-            return null;
-
-        if (control is Thumb or RepeatButton or Track or ScrollBar)
-            return control;
-
-        return control.FindAncestorOfType<Thumb>()
-            ?? (Control?)control.FindAncestorOfType<RepeatButton>()
-            ?? (Control?)control.FindAncestorOfType<Track>()
-            ?? control.FindAncestorOfType<ScrollBar>();
     }
 
     private void SyncTranscriptPinnedState()
@@ -1021,21 +585,14 @@ public partial class ChatView : UserControl
         if (_subscribedVm is null || _chatShell is null)
             return;
 
-        var isActualTailMounted = !_subscribedVm.HasUnmountedTranscriptTail;
-        if (!isActualTailMounted && _chatShell.IsFollowingTail)
-            _chatShell.PreserveViewport();
-
         _subscribedVm.UpdateTranscriptScrollState(
-            _chatShell.IsFollowingTail && isActualTailMounted,
-            _chatShell.IsPinnedToBottom && isActualTailMounted,
-            _chatShell.CurrentDistanceFromBottom);
+            _chatShell.IsFollowingTail, _chatShell.IsPinnedToBottom, _chatShell.CurrentDistanceFromBottom);
     }
 
     private void OnJumpToLatestRequested() => JumpToLatest(focusComposer: false);
 
     private void JumpToLatest(bool focusComposer)
     {
-        _subscribedVm?.EnsureLatestTranscriptMounted();
         _chatShell?.JumpToLatest();
         SyncTranscriptPinnedState();
         Dispatcher.UIThread.Post(SyncTranscriptPinnedState, DispatcherPriority.Loaded);
@@ -1058,9 +615,14 @@ public partial class ChatView : UserControl
         // During a genuine load IsLoadingChat is already true here (RebuildTranscript runs inside
         // LoadChatAsync before its finally clears the flag), so raising the gate synchronously keeps the
         // overlay continuously up from load → realization with no blank frame in between.
-        if (_subscribedVm is { IsLoadingChat: true })
-            _subscribedVm.IsTranscriptRealizing = true;
-
+        if (_subscribedVm is not { IsLoadingChat: true })
+        {
+            _chatShell?.NotifyTranscriptLayoutChanged();
+            if (_searchBar?.Classes.Contains("open") == true) ExecuteSearch();
+            return;
+        }
+        _realizingTranscript = true;
+        UpdateTranscriptReveal();
         var syncVersion = ++_initialTranscriptTailSyncVersion;
         await OpenTranscriptAtLatestAsync(focusComposer: true, searchAfterOpen: true, syncVersion);
     }
@@ -1078,6 +640,8 @@ public partial class ChatView : UserControl
             if (chatReferenceChanged)
             {
                 HideRunningCard();
+                ResetSearchState();
+                StopFlash();
                 ResetUserMessageNavigation();
             }
 
@@ -1097,64 +661,41 @@ public partial class ChatView : UserControl
         if (e.PropertyName == nameof(ChatViewModel.IsWelcomeVisible))
             UpdateLaunchpadActivation();
 
-        if (e.PropertyName == nameof(ChatViewModel.IsChatSurfaceLoading))
-            SetTranscriptMaterialized(!(_subscribedVm?.IsChatSurfaceLoading ?? false));
-
-        if (e.PropertyName == nameof(ChatViewModel.IsBusy))
+        if (e.PropertyName == nameof(ChatViewModel.IsLoadingChat))
         {
-            var busy = _subscribedVm?.IsBusy ?? false;
-            if (!busy)
-                QueueCompletedAssistantTailRecovery();
+            UpdateTranscriptReveal();
+            OnMessageJumpRequested();
         }
     }
 
-    /// <summary>
-    /// Drives the transcript's load "materialize". On load/realize start the transcript is hidden
-    /// instantly (transitions dropped) so the under-cover turn growth + scroll re-pin is never visible;
-    /// once the surface is ready it fades and rises gently back into place. This replaces the old
-    /// opaque loading slab — the load gap now shows the real translucent, presence-lit chat surface.
-    /// </summary>
-    private void SetTranscriptMaterialized(bool ready)
+    // Never translate the reading surface: a jump or gesture can start on the first visible frame.
+    private void UpdateTranscriptReveal()
     {
+        // Loading the chat is shared, realizing it is not: another window may already be reading it.
+        var ready = !IsChatSurfaceLoading;
+        if (_loadingOverlay is not null)
+            _loadingOverlay.IsVisible = !ready;
         if (_transcript is null)
             return;
 
-        if (ready)
-        {
-            _transcriptRevealTransitions ??= new Transitions
-            {
-                new DoubleTransition
+        _transcript.PreparingFirstScreen = !ready;
+        _transcript.Transitions = ready && _subscribedVm?.AreAnimationsEnabled == true && _chatShell?.IsFollowingTail == true
+            ? _transcriptRevealTransitions ??= [new DoubleTransition
                 {
                     Property = Visual.OpacityProperty,
-                    Duration = TimeSpan.FromMilliseconds(240),
+                    Duration = TimeSpan.FromMilliseconds(90),
                     Easing = new CubicEaseOut(),
-                },
-                new TransformOperationsTransition
-                {
-                    Property = Visual.RenderTransformProperty,
-                    Duration = TimeSpan.FromMilliseconds(320),
-                    Easing = new CubicEaseOut(),
-                },
-            };
-            _transcript.Transitions = _transcriptRevealTransitions;
-            _transcript.Opacity = 1;
-            _transcript.RenderTransform = _transcriptShownTransform;
-        }
-        else
-        {
-            // Instant hide: drop transitions so the clear can't animate and reveal the swap mid-fade.
-            _transcript.Transitions = null;
-            _transcript.Opacity = 0;
-            _transcript.RenderTransform = _transcriptHiddenTransform;
-        }
+                }]
+            : null;
+        _transcript.Opacity = ready ? 1 : 0;
     }
 
     private void QueueInitialTranscriptTailSyncIfNeeded(ChatViewModel viewModel)
     {
-        if (viewModel.CurrentChat is null || viewModel.MountedTranscriptTurns.Count == 0)
+        if (viewModel.CurrentChat is null || viewModel.TranscriptTurns.Count == 0 && !viewModel.HasTranscriptHistory)
             return;
 
-        viewModel.IsTranscriptRealizing = true;
+        _realizingTranscript = true;
         var syncVersion = ++_initialTranscriptTailSyncVersion;
         Dispatcher.UIThread.Post(
             () => _ = OpenTranscriptAtLatestAsync(focusComposer: false, searchAfterOpen: false, syncVersion),
@@ -1177,285 +718,39 @@ public partial class ChatView : UserControl
             if (viewModel.CurrentChat is null)
                 return;
 
-            chatShell.RequestInitialBottom();
-            viewModel.InitializeMountedTranscript(chatShell.ViewportHeight);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm))
-                return;
-
-            viewModel.EnsureMountedTranscriptCoverage(chatShell.ViewportHeight, chatShell.ExtentHeight);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm))
-                return;
-
-            chatShell.NotifyTranscriptLayoutChanged();
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm))
-                return;
-
+            if (chatShell.IsFollowingTail) chatShell.RequestInitialBottom();
+            var generation = chatShell.ScrollGeneration;
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
+            // Only this surface's visible content gates the reveal, not overscan or a second window.
+            var deadline = Environment.TickCount64 + 2000;
+            while (syncVersion == _initialTranscriptTailSyncVersion && Environment.TickCount64 < deadline
+                && _transcript is { HasPendingVisibleWork: true, Viewport.Height: > 0 }
+                && (_transcript.HasPendingWork || viewModel.TranscriptHistory.HasPendingWork))
+                await Task.Delay(8);
+            if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm)) return;
             SyncTranscriptPinnedState();
-            if (focusComposer)
-                FocusComposer();
-            QueueTranscriptViewportEvaluation();
-
-            if (searchAfterOpen && !string.IsNullOrWhiteSpace(_searchInput?.Text))
-                ExecuteSearch();
-
-            // Keep the loading overlay up (and absorbing clicks) until the deferred, frame-budgeted
-            // realization of the viewport-active tail turns has finished, then make a final authoritative re-pin to
-            // the now fully-measured bottom. Without this the overlay would clear while turns are still
-            // height-only placeholders → the user sees a blank/jumping transcript, and because the
-            // bottom turn grows after the initial pin the scroll otherwise settles part-way up.
-            await WaitForTranscriptRealizationAsync(chatShell, viewModel, syncVersion);
+            if (focusComposer && chatShell.IsFollowingTail && generation == chatShell.ScrollGeneration) FocusComposer();
+            if (searchAfterOpen && _searchBar?.Classes.Contains("open") == true) ExecuteSearch();
         }
         finally
         {
             // Only the newest open clears the gate; a superseded open leaves it set for whichever open
             // replaced it (that one clears it once its own realization completes).
             if (syncVersion == _initialTranscriptTailSyncVersion && _subscribedVm is not null)
-                _subscribedVm.IsTranscriptRealizing = false;
-        }
-    }
-
-    private async Task WaitForTranscriptRealizationAsync(StrataChatShell chatShell, ChatViewModel viewModel, int syncVersion)
-    {
-        var scheduler = TranscriptRealizationScheduler.Instance;
-
-        // Bounded so the overlay can never get stuck if work keeps arriving (e.g. opening a chat that
-        // is actively streaming). The UI thread is never blocked: we yield at Background priority,
-        // interleaving with the scheduler's own drain and the re-pin posts.
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-
-        // Reveal the transcript only once it has STOPPED growing, not merely when the realization queue
-        // empties. The scheduler dequeues a turn one frame before its (retained) subtree finishes
-        // measuring, so HasPendingWork hits 0 a beat before the layout settles; if we revealed then, the
-        // final growth would re-pin the scroll AFTER the overlay cleared — a visible jump to the bottom.
-        // Instead we keep snapping to the bottom every frame (so all of the growth happens UNDER the
-        // overlay) and wait for the scroll extent to hold steady for a couple of frames before revealing.
-        // A streaming chat grows continuously, so for it we only wait for the queue to drain.
-        var requireExtentStability = !viewModel.IsBusy;
-        var lastExtent = double.NaN;
-        var stableFrames = 0;
-        const int requiredStableFrames = 2;
-
-        while (DateTime.UtcNow < deadline)
-        {
-            chatShell.NotifyTranscriptLayoutChanged();
-
-            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
-            if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm))
-                return;
-
-            var extent = chatShell.ExtentHeight;
-            var extentStable = !double.IsNaN(lastExtent) && Math.Abs(extent - lastExtent) < 0.5;
-            lastExtent = extent;
-
-            var settled = !scheduler.HasPendingWork && (!requireExtentStability || extentStable);
-            if (settled)
             {
-                if (++stableFrames >= requiredStableFrames)
-                    break;
-            }
-            else
-            {
-                stableFrames = 0;
+                _realizingTranscript = false;
+                UpdateTranscriptReveal();
             }
         }
-
-        if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm))
-            return;
-
-        // Final authoritative pin to the now fully-measured bottom before the overlay clears.
-        if (chatShell.IsFollowingTail)
-        {
-            chatShell.NotifyTranscriptLayoutChanged();
-            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
-            if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm))
-                return;
-        }
-
-        SyncTranscriptPinnedState();
     }
 
     private void OnTranscriptViewportChanged(object? sender, StrataTranscriptViewportChangedEventArgs e)
     {
-        if (_subscribedVm is null || _chatShell is null)
-            return;
-
-        ObserveTranscriptScrollbarPagingDirection(e.VerticalOffset);
-
-        var isActualTailMounted = !_subscribedVm.HasUnmountedTranscriptTail;
-        if (!isActualTailMounted && _chatShell.IsFollowingTail)
-            _chatShell.PreserveViewport();
-
-        _subscribedVm.UpdateTranscriptScrollState(
-            _chatShell.IsFollowingTail && isActualTailMounted,
-            e.IsPinnedToBottom && isActualTailMounted,
-            e.DistanceFromBottom);
-
-        if (_subscribedVm.MaintainsStableTranscriptMembership)
-            return;
-
-        if (_isTranscriptScrollbarDragging)
-        {
-            _viewportEvaluationRequested = true;
-            return;
-        }
-
-        if (_isApplyingTranscriptMutation)
-        {
-            _viewportEvaluationRequested = true;
-            return;
-        }
-
-        if (e.IsPinnedToBottom && isActualTailMounted)
-            return;
-
-        QueueTranscriptViewportEvaluation();
-    }
-
-    private void QueueTranscriptViewportEvaluation()
-    {
-        if (_subscribedVm?.MaintainsStableTranscriptMembership == true)
-        {
-            _viewportEvaluationRequested = false;
-            return;
-        }
-
-        _viewportEvaluationRequested = true;
-        if (_isTranscriptScrollbarDragging)
-            return;
-
-        if (_viewportEvaluationQueued)
-            return;
-
-        _viewportEvaluationQueued = true;
-        Dispatcher.UIThread.Post(() => _ = EvaluateTranscriptViewportAsync(), DispatcherPriority.Loaded);
-    }
-
-    private async Task EvaluateTranscriptViewportAsync()
-    {
-        try
-        {
-            for (var round = 0; round < 8; round++)
-            {
-                _viewportEvaluationRequested = false;
-
-                if (_isTranscriptScrollbarDragging
-                    || _isApplyingTranscriptMutation
-                    || _subscribedVm is null
-                    || _chatShell is null
-                    || _transcriptScrollViewer is null)
-                    return;
-
-                var isActualTailMounted = !_subscribedVm.HasUnmountedTranscriptTail;
-                if (!isActualTailMounted && _chatShell.IsFollowingTail)
-                    _chatShell.PreserveViewport();
-
-                var isFollowingActualTail = _chatShell.IsFollowingTail && isActualTailMounted;
-                var scrollGeneration = _chatShell.ScrollGeneration;
-                var pagingDirection = _pendingTranscriptPagingDirection;
-                _pendingTranscriptPagingDirection = TranscriptPagingDirection.None;
-                var anchor = isFollowingActualTail ? null : CaptureAnchor();
-                var mutation = _subscribedVm.EnsureMountedTranscriptCoverage(
-                    _chatShell.ViewportHeight,
-                    _chatShell.ExtentHeight);
-
-                if (!mutation.HasChanges)
-                {
-                    mutation = _subscribedVm.UpdateTranscriptViewport(
-                        _chatShell.VerticalOffset,
-                        _chatShell.ViewportHeight,
-                        _chatShell.ExtentHeight,
-                        isFollowingActualTail,
-                        _chatShell.IsPinnedToBottom && isActualTailMounted,
-                        _chatShell.CurrentDistanceFromBottom,
-                        pagingDirection);
-                }
-
-                if (!mutation.HasChanges)
-                {
-                    if (!_viewportEvaluationRequested)
-                        return;
-
-                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-                    continue;
-                }
-
-                await CompleteTranscriptMutationAsync(anchor, mutation);
-
-                if ((mutation.Kind is TranscriptWindowMutationKind.Prepend or TranscriptWindowMutationKind.Append)
-                    && _chatShell.ScrollGeneration == scrollGeneration)
-                {
-                    // Mounted-turn collection changes request another evaluation while the mutation is
-                    // applying. If the user did not provide new scroll input, that request only reflects
-                    // our own layout shift and must not reverse the window on the opposite edge.
-                    _viewportEvaluationRequested = false;
-                }
-
-                if (mutation.Kind != TranscriptWindowMutationKind.EnsureCoverage
-                    && !_viewportEvaluationRequested)
-                    return;
-
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            }
-        }
-        finally
-        {
-            _viewportEvaluationQueued = false;
-            if (_viewportEvaluationRequested && !_isTranscriptScrollbarDragging)
-                QueueTranscriptViewportEvaluation();
-        }
-    }
-
-    private async void OnTranscriptViewportSizeChanged(object? sender, SizeChangedEventArgs e)
-    {
-        if (_isApplyingTranscriptMutation || _subscribedVm is null || _chatShell is null)
-            return;
-
-        if (_subscribedVm.MaintainsStableTranscriptMembership)
-        {
-            _chatShell.NotifyTranscriptLayoutChanged();
-            return;
-        }
-
-        var isActualTailMounted = !_subscribedVm.HasUnmountedTranscriptTail;
-        if (!isActualTailMounted && _chatShell.IsFollowingTail)
-            _chatShell.PreserveViewport();
-
-        var anchor = _chatShell.IsFollowingTail && isActualTailMounted ? null : CaptureAnchor();
-        var mutation = _subscribedVm.EnsureMountedTranscriptCoverage(_chatShell.ViewportHeight, _chatShell.ExtentHeight);
-        if (mutation.HasChanges)
-            await CompleteTranscriptMutationAsync(anchor, mutation);
-
-        _chatShell.NotifyTranscriptLayoutChanged();
-    }
-
-    private void OnChatViewSizeChanged(object? sender, SizeChangedEventArgs e)
-    {
-        if (_chatShell is null || _isApplyingTranscriptMutation)
-            return;
-
-        if (Math.Abs(e.PreviousSize.Width - e.NewSize.Width) < 0.5)
-            return;
-
-        var isActualTailMounted = !(_subscribedVm?.HasUnmountedTranscriptTail ?? false);
-        if (!isActualTailMounted && _chatShell.IsFollowingTail)
-            _chatShell.PreserveViewport();
-
-        if (_chatShell.IsFollowingTail && isActualTailMounted)
-        {
-            _chatShell.NotifyTranscriptLayoutChanged();
-            return;
-        }
-
-        var anchor = CaptureAnchor();
-        var restoreVersion = ++_resizeRestoreVersion;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (restoreVersion == _resizeRestoreVersion)
-                RestoreAnchor(anchor, "resize");
-        }, DispatcherPriority.Loaded);
+        if (_chatShell?.IsFollowingTail == false && _transcript is { Transitions: not null })
+            _transcript.Transitions = null;
+        if (_userNavTarget is not null && _userNavGeneration != _chatShell?.ScrollGeneration)
+            ResetUserMessageNavigation();
+        SyncTranscriptPinnedState();
     }
 
     private async Task<bool> EnsureTranscriptScrollViewerReadyAsync()
@@ -1470,242 +765,6 @@ public partial class ChatView : UserControl
         }
 
         return false;
-    }
-
-    private async Task CompleteTranscriptMutationAsync(ScrollAnchorState? anchor, TranscriptWindowMutation mutation)
-    {
-        _isApplyingTranscriptMutation = true;
-        try
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            if (mutation.RequiresAnchorRestore)
-                RestoreAnchor(anchor, mutation.Kind switch
-                {
-                    TranscriptWindowMutationKind.Prepend => "prepend",
-                    TranscriptWindowMutationKind.Append => "append",
-                    TranscriptWindowMutationKind.TailRestore => "tail-restore",
-                    _ => "cleanup"
-                });
-
-            SyncTranscriptPinnedState();
-            _chatShell?.NotifyTranscriptLayoutChanged();
-        }
-        finally
-        {
-            _isApplyingTranscriptMutation = false;
-            if (_viewportEvaluationRequested)
-                QueueTranscriptViewportEvaluation();
-        }
-    }
-
-    private void QueueCompletedAssistantTailRecovery()
-    {
-        if (_subscribedVm is not { CurrentChat: not null, IsBusy: false, IsLoadingChat: false }
-            || _chatShell is null)
-        {
-            return;
-        }
-
-        var recoveryVersion = ++_tailRecoveryVersion;
-        Dispatcher.UIThread.Post(
-            () => _ = RecoverCompletedAssistantTailAsync(recoveryVersion),
-            DispatcherPriority.Loaded);
-    }
-
-    private async Task RecoverCompletedAssistantTailAsync(int recoveryVersion)
-    {
-        for (var attempt = 0; attempt < 4 && _isApplyingTranscriptMutation; attempt++)
-        {
-            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
-            if (recoveryVersion != _tailRecoveryVersion)
-                return;
-        }
-
-        if (recoveryVersion != _tailRecoveryVersion
-            || _isApplyingTranscriptMutation
-            || _subscribedVm is not { CurrentChat: not null, IsBusy: false, IsLoadingChat: false } viewModel
-            || _chatShell is null)
-        {
-            return;
-        }
-
-        // While the user is following the tail, the just-completed assistant turn must end up
-        // mounted and visible. The paging controller mounts a streamed tail turn only when the
-        // distance-based IsPinnedToBottom is true, but that flips false transiently as a turn grows
-        // past its placeholder height (StrataChatShell re-pins on the next layout pass). A turn
-        // appended during that window is never mounted, so the response stays invisible until a chat
-        // switch rebuilds the transcript. Force-mount the latest tail and snap to the end — the
-        // completion-time counterpart to the EnsureLatestMounted done on user-send. Gate on
-        // IsFollowingTail (intent) rather than IsPinnedToBottom (distance) so the transient-unpinned
-        // window is still covered; a deliberate scroll-away keeps the anchored, non-disruptive path.
-        if (_chatShell.IsFollowingTail)
-        {
-            if (viewModel.EnsureLatestTranscriptMounted())
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-
-            if (recoveryVersion != _tailRecoveryVersion)
-                return;
-
-            _chatShell.NotifyTranscriptLayoutChanged();
-            SyncTranscriptPinnedState();
-            return;
-        }
-
-        var anchor = CaptureAnchor();
-        var mutation = viewModel.EnsureLatestTranscriptMountedIfAdjacentTailGap();
-        if (!mutation.HasChanges)
-            return;
-
-        await CompleteTranscriptMutationAsync(anchor, mutation);
-    }
-
-    private ScrollAnchorState? CaptureAnchor()
-    {
-        if (_transcriptScrollViewer is null)
-            return null;
-
-        foreach (var control in EnumerateRealizedTurnControls())
-        {
-            var point = control.TranslatePoint(default, _transcriptScrollViewer);
-            if (point is null)
-                continue;
-
-            if (point.Value.Y + control.Bounds.Height < 0)
-                continue;
-
-            if (control.Turn is null)
-                continue;
-
-            return new ScrollAnchorState(
-                control.Turn.StableId,
-                point.Value.Y,
-                _chatShell?.ScrollGeneration ?? 0);
-        }
-
-        return null;
-    }
-
-    private void RestoreAnchor(ScrollAnchorState? anchor, string reason)
-    {
-            if (anchor is null
-                || _chatShell is null
-                || _transcriptScrollViewer is null
-                || anchor.ScrollGeneration != _chatShell.ScrollGeneration)
-            return;
-
-        var control = FindRealizedTurnControl(anchor.StableId);
-        var point = control?.TranslatePoint(default, _transcriptScrollViewer);
-        if (control is null || point is null)
-            return;
-
-        var delta = point.Value.Y - anchor.ViewportY;
-        if (Math.Abs(delta) < 0.5)
-            return;
-
-        var beforeOffset = _chatShell.VerticalOffset;
-        if (_chatShell.TryScrollToVerticalOffset(beforeOffset + delta, anchor.ScrollGeneration))
-            _subscribedVm?.RecordTranscriptScrollCompensation(reason, beforeOffset, _chatShell.VerticalOffset);
-    }
-
-    private TranscriptTurnControl? FindRealizedTurnControl(string stableId)
-    {
-        return EnumerateRealizedTurnControls().FirstOrDefault(control => control.Turn?.StableId == stableId);
-    }
-
-    private IEnumerable<TranscriptTurnControl> EnumerateRealizedTurnControls()
-    {
-        var itemsHost = _transcript?.ItemsPanelRoot;
-        return itemsHost is null
-            ? Enumerable.Empty<TranscriptTurnControl>()
-            : itemsHost.GetVisualDescendants().OfType<TranscriptTurnControl>();
-    }
-
-    /// <summary>
-    /// Scrolls the transcript to the turn an activity row in the Workspace panel points at. Far turns
-    /// remain height-only placeholders until requested; scroll the stable item into view, realize it,
-    /// then place it just below the header.
-    /// </summary>
-    private async void OnWorkspaceJumpToTurnRequested(string stableId)
-    {
-        if (_subscribedVm is null || _chatShell is null || _transcriptScrollViewer is null)
-            return;
-
-        // The turn may belong to an older exchange that is only in storage; build it first.
-        var vm = _subscribedVm;
-        var turn = await vm.EnsureTurnInTranscriptAsync(stableId);
-        if (turn is null || !ReferenceEquals(_subscribedVm, vm) || _chatShell is null || _transcriptScrollViewer is null)
-            return;
-
-        var target = await EnsureTurnRealizedAsync(turn);
-        var point = target?.TranslatePoint(default, _transcriptScrollViewer);
-        if (target is null || point is null)
-            return;
-
-        var offset = Math.Max(0, _chatShell.VerticalOffset + point.Value.Y - _chatShell.TopChromeInset - 64);
-        _chatShell.PreserveViewport();
-        _chatShell.ScrollToVerticalOffset(offset);
-    }
-
-    /// <param name="settleContent">When false, return as soon as the turn's control is realized, without
-    /// bringing it into view or waiting for its markdown to finish rebuilding. For callers that position
-    /// the turn themselves and only need its top-level controls.</param>
-    private async Task<TranscriptTurnControl?> EnsureTurnRealizedAsync(TranscriptTurn turn, bool settleContent = true)
-    {
-        if (_subscribedVm is null || _transcript is null)
-            return null;
-
-        _chatShell?.PreserveViewport();
-        var index = _subscribedVm.MountedTranscriptTurns.IndexOf(turn);
-        if (index < 0)
-        {
-            var wasApplyingMutation = _isApplyingTranscriptMutation;
-            _isApplyingTranscriptMutation = true;
-            try
-            {
-                if (!_subscribedVm.MountTranscriptPageContainingTurn(turn))
-                    return null;
-
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-                index = _subscribedVm.MountedTranscriptTurns.IndexOf(turn);
-                if (index < 0)
-                    return null;
-
-                _transcript.ScrollIntoView(index);
-                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            }
-            finally
-            {
-                _isApplyingTranscriptMutation = wasApplyingMutation;
-                if (!wasApplyingMutation && _viewportEvaluationRequested)
-                    QueueTranscriptViewportEvaluation();
-            }
-        }
-        else
-        {
-            _transcript.ScrollIntoView(index);
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-        }
-
-        var control = FindRealizedTurnControl(turn.StableId);
-        if (control is null)
-            return null;
-
-        if (!settleContent)
-        {
-            control.SetViewportActive(true);
-            TranscriptRealizationScheduler.Instance.FlushControl(control);
-            return control;
-        }
-
-        ((Control?)control.GetVisualParent() ?? control).BringIntoView();
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-        control.SetViewportActive(true);
-        TranscriptRealizationScheduler.Instance.FlushControl(control);
-
-        // Markdown realization posts its parse/rebuild work at Loaded priority. Background runs only
-        // after that queue drains, so callers can safely inspect or highlight the realized subtree.
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-        return control;
     }
 
     // ── File picker (requires View-level StorageProvider) ──
@@ -2198,146 +1257,13 @@ public partial class ChatView : UserControl
     /// lands on the exact words; the message itself briefly glows either way.
     /// </summary>
     private async void OnReplySourceJumpRequested(MessageReply reply)
-        => await JumpToAnswerAsync(reply.MessageId, reply.IsSelection ? reply.Quote : null);
+        => await JumpToMessageAsync(reply.MessageId, reply.IsSelection ? reply.Quote : null);
 
-    /// <summary>Takes a chat link's jump once this view shows its chat.</summary>
-    private async void OnMessageJumpRequested()
-    {
-        if (_subscribedVm is not { } vm || vm.TakePendingMessageJump() is not { } messageId)
-            return;
-
-        // A chat that was only just opened lands on its latest messages first; land after that.
-        for (var wait = 0; wait < 300 && (vm.IsLoadingChat || vm.IsChatSurfaceLoading || _transcriptScrollViewer is null); wait++)
-        {
-            await Task.Delay(16);
-            if (!ReferenceEquals(_subscribedVm, vm))
-                return;
-        }
-        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
-        if (!ReferenceEquals(_subscribedVm, vm))
-            return;
-
-        if (!await vm.EnsureMessageInTranscriptAsync(messageId, includeFoldedSteps: true) || !ReferenceEquals(_subscribedVm, vm))
-            return;
-        var userTurn = vm.TranscriptTurns.FirstOrDefault(turn => turn.EnumerateItems()
-            .Any(item => item is UserMessageItem user && user.Message.Id == messageId));
-        if (userTurn is not null)
-            await JumpToUserTurnAsync(userTurn);
-        else
-            await JumpToAnswerAsync(messageId, quote: null);
-    }
-
-    /// <summary>
-    /// Scrolls to an answer (the message a reply quotes, or one a chat link names). A quoted excerpt is
-    /// re-selected in place so the eye lands on the exact words; the message itself briefly glows either way.
-    /// </summary>
-    private async Task JumpToAnswerAsync(Guid messageId, string? quote)
-    {
-        if (_subscribedVm is null || _chatShell is null || _transcriptScrollViewer is null)
-            return;
-
-        // The message may be in an older exchange (or among its folded steps) that is only in
-        // storage; build it first.
-        var vm = _subscribedVm;
-        if (!await vm.EnsureMessageInTranscriptAsync(messageId, includeFoldedSteps: true)
-            || !ReferenceEquals(_subscribedVm, vm))
-        {
-            return;
-        }
-
-        TranscriptTurn? sourceTurn = null;
-        AssistantMessageItem? sourceItem = null;
-        foreach (var turn in vm.TranscriptTurns)
-        {
-            sourceItem = turn.EnumerateItems()
-                .OfType<AssistantMessageItem>()
-                .FirstOrDefault(item => item.MessageId == messageId);
-            if (sourceItem is not null)
-            {
-                sourceTurn = turn;
-                break;
-            }
-        }
-
-        if (sourceTurn is null || sourceItem is null)
-            return;
-
-        // A reply to a progress update lands inside the folded work, so open it first.
-        var revealed = sourceTurn.RevealFoldedItem(sourceItem);
-        var turnControl = await EnsureTurnRealizedAsync(sourceTurn);
-        if (revealed && turnControl is not null)
-        {
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            await RealizeFoldedItemAsync(turnControl, sourceItem);
-        }
-        var message = turnControl is not null && FindTranscriptItemView(turnControl, sourceItem) is { } itemView
-            ? itemView as StrataChatMessage ?? itemView.GetVisualDescendants().OfType<StrataChatMessage>().FirstOrDefault()
-            : null;
-        if (message is null || _transcriptScrollViewer is null)
-            return;
-
-        Control target = message;
-        if (quote is not null && SelectReplyQuote(message, quote) is { } quotedText)
-            target = quotedText;
-
-        await RevealWithinFoldAsync(target);
-        if (_transcriptScrollViewer is null || _chatShell is null)
-            return;
-
-        // Land the quote in the upper part of the viewport, like jumping to a search hit.
-        if (target.TranslatePoint(default, _transcriptScrollViewer) is { } position)
-        {
-            var viewportInset = Math.Max(64, _transcriptScrollViewer.Viewport.Height * 0.25);
-            _chatShell.PreserveViewport();
-            _chatShell.ScrollToVerticalOffset(Math.Max(0, _chatShell.VerticalOffset + position.Y - viewportInset));
-        }
-
-        FlashMessage(message);
-    }
-
-    /// <summary>
-    /// Selects the quoted excerpt inside <paramref name="message"/>'s rendered text. The quote was
-    /// captured from one text block's selection and then normalized, so each block's text is
-    /// normalized the same way (with a position map back to the raw text) before matching.
-    /// </summary>
-    private SelectableTextBlock? SelectReplyQuote(StrataChatMessage message, string quote)
+    private SelectableTextBlock? SelectReplyQuote(Control message, string quote)
     {
         var needle = quote.EndsWith('…') ? quote[..^1].TrimEnd() : quote;
-        if (needle.Length == 0)
-            return null;
-
         ClearReplyQuoteHighlight();
-        foreach (var textBlock in message.GetVisualDescendants().OfType<SelectableTextBlock>())
-        {
-            if (!textBlock.IsEffectivelyVisible)
-                continue;
-
-            var raw = StrataTextSelection.GetSelectableText(textBlock);
-            if (string.IsNullOrEmpty(raw))
-                continue;
-
-            var normalized = new StringBuilder(raw.Length);
-            var rawIndexes = new List<int>(raw.Length);
-            for (var i = 0; i < raw.Length; i++)
-            {
-                if (MessageReplyFormatter.IsRenderingArtifact(raw[i]))
-                    continue;
-
-                normalized.Append(raw[i]);
-                rawIndexes.Add(i);
-            }
-
-            var start = normalized.ToString().IndexOf(needle, StringComparison.Ordinal);
-            if (start < 0)
-                continue;
-
-            textBlock.SelectionStart = rawIndexes[start];
-            textBlock.SelectionEnd = rawIndexes[start + needle.Length - 1] + 1;
-            _replyHighlightedTextBlock = textBlock;
-            return textBlock;
-        }
-
-        return null;
+        return _replyHighlightedTextBlock = SelectOccurrence(message, needle, 0, StringComparison.Ordinal);
     }
 
     private void ClearReplyQuoteHighlight()
@@ -2360,25 +1286,29 @@ public partial class ChatView : UserControl
     /// </summary>
     private void FlashMessage(Control message)
     {
-        _replyFlashTimer?.Stop();
-        _replyFlashMessage?.Classes.Remove("reply-flash");
-
         _replyFlashMessage = message;
         message.Classes.Add("reply-flash");
-
+        message.DetachedFromVisualTree += OnFlashDetached;
         if (_replyFlashTimer is null)
         {
             _replyFlashTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            _replyFlashTimer.Tick += (_, _) =>
-            {
-                _replyFlashTimer.Stop();
-                _replyFlashMessage?.Classes.Remove("reply-flash");
-                _replyFlashMessage = null;
-                ClearReplyQuoteHighlight();
-            };
+            _replyFlashTimer.Tick += (_, _) => StopFlash();
         }
-
         _replyFlashTimer.Start();
+    }
+
+    private void OnFlashDetached(object? sender, VisualTreeAttachmentEventArgs e) => StopFlash();
+
+    private void StopFlash()
+    {
+        _replyFlashTimer?.Stop();
+        if (_replyFlashMessage is { } message)
+        {
+            message.DetachedFromVisualTree -= OnFlashDetached;
+            message.Classes.Remove("reply-flash");
+            _replyFlashMessage = null;
+        }
+        ClearReplyQuoteHighlight();
     }
 
     private static ClipboardCopyPayload? BuildMessageCopyPayload(object? dataContext, object? content)
@@ -2642,27 +1572,10 @@ public partial class ChatView : UserControl
                 e.Handled = true;
                 break;
             case Key.Enter:
-                FlushPendingSearch();
-                NavigateSearchMatch(shift ? -1 : 1);
-                e.Handled = true;
-                break;
             case Key.F3:
-                FlushPendingSearch();
                 NavigateSearchMatch(shift ? -1 : 1);
                 e.Handled = true;
                 break;
-        }
-    }
-
-    /// <summary>If a debounced search is pending, execute it immediately.</summary>
-    private void FlushPendingSearch()
-    {
-        if (_searchDebounce is not null && !_searchDebounce.IsCancellationRequested)
-        {
-            _searchDebounce.Cancel();
-            _searchDebounce.Dispose();
-            _searchDebounce = null;
-            ExecuteSearch();
         }
     }
 
@@ -2671,9 +1584,11 @@ public partial class ChatView : UserControl
         if (_searchBar is null || _searchInput is null) return;
 
         _searchBar.Classes.Add("open");
+        if (!string.IsNullOrWhiteSpace(_searchInput.Text)) ExecuteSearch();
 
         Dispatcher.UIThread.Post(() =>
         {
+            if (!_searchBar.Classes.Contains("open") || !this.IsAttachedToVisualTree()) return;
             _searchInput.Focus();
             _searchInput.SelectAll();
         }, DispatcherPriority.Input);
@@ -2683,9 +1598,6 @@ public partial class ChatView : UserControl
     {
         if (_searchBar is null) return;
 
-        _searchDebounce?.Cancel();
-        _searchDebounce?.Dispose();
-        _searchDebounce = null;
         _searchBar.Classes.Remove("open");
         ResetSearchState();
 
@@ -2694,237 +1606,148 @@ public partial class ChatView : UserControl
 
     private void OnSearchQueryChanged()
     {
-        _searchDebounce?.Cancel();
-        _searchDebounce?.Dispose();
-        _searchDebounce = new System.Threading.CancellationTokenSource();
-        var token = _searchDebounce.Token;
-
-        Dispatcher.UIThread.Post(async () =>
-        {
-            try
-            {
-                await Task.Delay(200, token);
-            }
-            catch (TaskCanceledException)
-            {
-                return;
-            }
-
-            if (token.IsCancellationRequested) return;
-            ExecuteSearch();
-        });
+        ResetSearchState();
+        if (_searchBar?.Classes.Contains("open") != true) return;
+        _searchDebounce = DispatcherTimer.RunOnce(ExecuteSearch, TimeSpan.FromMilliseconds(200));
     }
 
-    private async void ExecuteSearch()
+    private void ExecuteSearch()
     {
-        var query = _searchInput?.Text;
-        var version = ++_searchVersion;
-        _searchHits.Clear();
-        _currentHitIndex = -1;
-        ClearSearchHighlight();
+        ResetSearchState();
+        if (_subscribedVm is not { } vm || _searchInput?.Text is not { } query || string.IsNullOrWhiteSpace(query)) return;
+        _searchRequest = new CancellationTokenSource();
+        _searchTask = SearchAsync(vm, query, _searchRequest.Token);
+    }
 
-        if (string.IsNullOrWhiteSpace(query) || _subscribedVm is null)
+    private async Task SearchAsync(ChatViewModel vm, string query, CancellationToken token)
+    {
+        try
         {
-            UpdateSearchCounter();
-            return;
+            var stored = await vm.SearchStoredHistoryAsync(query, token);
+            if (token.IsCancellationRequested) return;
+            foreach (var (segment, count) in stored)
+                _searchHits.Add(new(SearchCount + count, segment, null, null));
         }
-
-        // Older exchanges are searched in storage, built or not; each stands in for its hits until
-        // the reader navigates to one. The live tail is searched in its turns.
-        var vm = _subscribedVm;
-        IReadOnlyList<(TranscriptHistorySegment Segment, int Count)> stored = [];
-        if (vm.HasTranscriptHistory)
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or JsonException or InvalidOperationException)
         {
-            try
-            {
-                stored = await vm.SearchStoredHistoryAsync(query);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                System.Diagnostics.Trace.TraceWarning("[Search] Could not search older messages: {0}", ex.Message);
-            }
-
-            if (version != _searchVersion || !ReferenceEquals(vm, _subscribedVm))
-                return;
+            System.Diagnostics.Trace.TraceWarning("[Search] Could not search older messages: {0}", ex.Message);
         }
-
-        foreach (var (segment, count) in stored)
-        {
-            for (var occurrence = 0; occurrence < count; occurrence++)
-                _searchHits.Add(new SearchHit(null, null, occurrence, query, segment));
-        }
-
+        if (token.IsCancellationRequested) return;
         foreach (var turn in vm.TranscriptTurns)
         {
-            if (!ChatViewModel.IsHistoryTurn(turn))
-                CollectSearchHits(turn, query, _searchHits);
+            if (turn.HistorySegment is not null) continue;
+            foreach (var (item, count) in Matches(turn, query))
+                _searchHits.Add(new(SearchCount + count, null, turn, item));
         }
-
-        if (_searchHits.Count > 0)
-            _currentHitIndex = 0;
-
         UpdateSearchCounter();
     }
 
-    /// <summary>Adds every occurrence of <paramref name="query"/> in a turn's items (and the work folded into them).</summary>
-    private static void CollectSearchHits(TranscriptTurn turn, string query, List<SearchHit> hits, TranscriptHistorySegment? segment = null)
+    private static IEnumerable<(TranscriptItem Item, int Count)> Matches(TranscriptTurn turn, string query)
     {
+        foreach (var item in turn.EnumerateItems())
         {
-            foreach (var item in turn.EnumerateItems())
+            var content = item switch
             {
-                var content = item switch
-                {
-                    UserMessageItem u => u.Content,
-                    InteractionReceiptItem receipt => TranscriptSearchText.Receipt(receipt.Receipt),
-                    InputRequestItem input => TranscriptSearchText.Input(input.Definition),
-                    JobWakeItem j => j.SearchText,
-                    AssistantMessageItem a => a.Content,
-                    ErrorMessageItem err => err.Content,
-                    ReasoningItem r => r.Content,
-                    _ => null
-                };
-                if (content is null) continue;
-
-                // Count occurrences in the raw content (case-insensitive)
-                var pos = 0;
-                var occurrence = 0;
-                while (pos < content.Length)
-                {
-                    var idx = content.IndexOf(query, pos, StringComparison.OrdinalIgnoreCase);
-                    if (idx < 0) break;
-                    hits.Add(new SearchHit(turn, item, occurrence, query, segment));
-                    occurrence++;
-                    pos = idx + query.Length;
-                }
-            }
+                UserMessageItem u => u.Content,
+                CompanionBubbleItem bubble => bubble.Text,
+                InteractionReceiptItem receipt => TranscriptSearchText.Receipt(receipt.Receipt),
+                InputRequestItem input => TranscriptSearchText.Input(input.Definition),
+                JobWakeItem j => j.SearchText,
+                AssistantMessageItem a => a.Content,
+                ErrorMessageItem err => err.Content,
+                ReasoningItem r => r.Content,
+                _ => null
+            };
+            if (content is not null && TranscriptSearchText.CountOccurrences(content, query) is var count and > 0)
+                yield return (item, count);
         }
     }
 
     private async void NavigateSearchMatch(int direction)
     {
-        if (_searchHits.Count == 0) return;
+        if (_searchRequest is null) ExecuteSearch();
+        if (_searchRequest is null) return;
+        var token = _searchRequest.Token;
+        var generation = _chatShell?.ScrollGeneration;
+        await _searchTask;
+        if (token.IsCancellationRequested || generation != _chatShell?.ScrollGeneration || SearchCount == 0
+            || _searchInput?.Text is not { Length: > 0 } query || BeginJump(token) is not { } jump) return;
 
-        ClearSearchHighlight();
-        _currentHitIndex = (_currentHitIndex + direction + _searchHits.Count) % _searchHits.Count;
+        _currentHitIndex = _currentHitIndex < 0 ? (direction > 0 ? 0 : SearchCount - 1)
+            : (_currentHitIndex + direction + SearchCount) % SearchCount;
         UpdateSearchCounter();
-
-        var hit = _searchHits[_currentHitIndex];
-        if (_subscribedVm is null) return;
-
-        // A hit in an older exchange: build it (again, if it was released) and swap its stand-ins
-        // for the real hits.
-        if (hit.Segment is { } segment
-            && (hit.Turn is null || !_subscribedVm.TranscriptTurns.Contains(hit.Turn)))
+        var low = 0;
+        var high = _searchHits.Count - 1;
+        while (low < high)
         {
-            var vm = _subscribedVm;
-            var version = _searchVersion;
-            var ordinal = _searchHits.Take(_currentHitIndex).Count(candidate => ReferenceEquals(candidate.Segment, segment));
-            var turns = await vm.BuildExchangeWithFoldedStepsAsync(segment);
-            if (turns is null || version != _searchVersion || !ReferenceEquals(vm, _subscribedVm))
-                return;
-
-            var first = _searchHits.FindIndex(candidate => ReferenceEquals(candidate.Segment, segment));
-            if (first < 0)
-                return;
-            var count = _searchHits.Count(candidate => ReferenceEquals(candidate.Segment, segment));
-            var concrete = new List<SearchHit>();
+            var middle = low + (high - low) / 2;
+            if (_searchHits[middle].End <= _currentHitIndex) low = middle + 1;
+            else high = middle;
+        }
+        var hit = _searchHits[low];
+        var ordinal = _currentHitIndex - (low == 0 ? 0 : _searchHits[low - 1].End);
+        if (hit.Segment is { } segment)
+        {
+            var turns = await jump.Model.BuildExchangeWithFoldedStepsAsync(segment, () => jump.Current);
+            if (!jump.Current || turns is null) return;
             foreach (var turn in turns)
-                CollectSearchHits(turn, hit.Query, concrete, segment);
-            _searchHits.RemoveRange(first, count);
-            _searchHits.InsertRange(first, concrete);
-            if (_searchHits.Count == 0)
             {
-                _currentHitIndex = -1;
-                UpdateSearchCounter();
-                return;
+                foreach (var (item, count) in Matches(turn, query))
+                {
+                    if (ordinal < count)
+                    {
+                        await ShowHitAsync(turn, item);
+                        return;
+                    }
+                    ordinal -= count;
+                }
             }
-
-            _currentHitIndex = concrete.Count > 0
-                ? first + Math.Min(ordinal, concrete.Count - 1)
-                : Math.Min(first, _searchHits.Count - 1);
-            UpdateSearchCounter();
-            hit = _searchHits[_currentHitIndex];
-            if (hit.Turn is null)
-                return;
         }
+        else if (hit.Turn is not null && hit.Item is not null)
+            await ShowHitAsync(hit.Turn, hit.Item);
 
-        if (hit.Turn is null || hit.Item is null)
-            return;
-
-        var revealed = hit.Turn.RevealFoldedItem(hit.Item);
-        if (await EnsureTurnRealizedAsync(hit.Turn) is not { } turnControl)
-            return;
-        if (revealed)
+        async Task ShowHitAsync(TranscriptTurn turn, TranscriptItem item)
         {
-            // Details that open with motion open at once here, so the hit's position is already final.
-            if (FindTranscriptItemView(turnControl, hit.Item) is { } itemView)
+            if (await jump.RealizeAsync(turn, item) is not { } view) return;
+            var text = SelectOccurrence(view, query, ordinal, StringComparison.OrdinalIgnoreCase);
+            if (text is not null)
             {
-                foreach (var reveal in itemView.GetVisualDescendants().OfType<RevealPanel>())
-                    reveal.Settle();
+                _highlightedStb = text;
+                text.DetachedFromVisualTree += OnSearchHighlightDetached;
             }
-
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-            await RealizeFoldedItemAsync(turnControl, hit.Item);
+            await jump.LandAsync(text ?? view, context: true);
         }
-
-        if (HighlightHit(hit) is not { } stb)
-        {
-            // A wake's name and reason aren't selectable text: show the card that holds the hit.
-            if (hit.Item is JobWakeItem && FindTranscriptItemView(turnControl, hit.Item) is { } wakeView)
-            {
-                wakeView.BringIntoView(new Rect(0, -SearchHitContext, wakeView.Bounds.Width,
-                    wakeView.Bounds.Height + 2 * SearchHitContext));
-            }
-
-            return;
-        }
-
-        // Room around the hit keeps it clear of the floating header's soft edge, with context.
-        var context = new Rect(0, -SearchHitContext, stb.Bounds.Width, stb.Bounds.Height + 2 * SearchHitContext);
-        await RevealWithinFoldAsync(stb, context);
-        if (ReferenceEquals(_highlightedStb, stb))
-            stb.BringIntoView(context);
     }
 
-    /// <summary>Selects the hit's text and returns the text block that shows it.</summary>
-    private SelectableTextBlock? HighlightHit(SearchHit hit)
+    // Search and quotes use the same rendered words and UTF-16 positions, including
+    // inline code and task markers. Only allocate a position map for decorated text.
+    private static SelectableTextBlock? SelectOccurrence(Control root, string query, int ordinal, StringComparison comparison)
     {
-        var query = hit.Query;
-        if (string.IsNullOrEmpty(query) || _transcript is null) return null;
-
-        // Find the visual for this item: a directly-built host in its turn, or a view inside an
-        // opened history row.
-        if (hit.Item is null) return null;
-        var itemVisual = FindTranscriptItemView(_transcript, hit.Item);
-        if (itemVisual is null) return null;
-
-        // Walk SelectableTextBlocks inside, find the Nth occurrence
-        var occurrencesSeen = 0;
-        foreach (var d in itemVisual.GetVisualDescendants())
+        if (query.Length == 0) return null;
+        foreach (var block in StrataTextSelection.TextBlocksIn(root))
         {
-            if (d is not SelectableTextBlock stb || !stb.IsVisible) continue;
-
-            var text = ExtractStbText(stb, out var posMap);
-            if (string.IsNullOrEmpty(text)) continue;
-
-            var searchFrom = 0;
-            while (searchFrom < text.Length)
+            var text = StrataTextSelection.GetSelectableText(block);
+            List<int>? positions = null;
+            if (text.Any(MessageReplyFormatter.IsRenderingArtifact))
             {
-                var idx = text.IndexOf(query, searchFrom, StringComparison.OrdinalIgnoreCase);
-                if (idx < 0) break;
-
-                if (occurrencesSeen == hit.OccurrenceInItem)
+                var words = new StringBuilder(text.Length);
+                positions = new List<int>(text.Length);
+                for (var i = 0; i < text.Length; i++)
                 {
-                    var selStart = posMap is not null ? posMap[idx] : idx;
-                    var selEnd = posMap is not null ? posMap[idx + query.Length - 1] + 1 : idx + query.Length;
-                    stb.SelectionStart = selStart;
-                    stb.SelectionEnd = selEnd;
-                    _highlightedStb = stb;
-                    return stb;
+                    if (MessageReplyFormatter.IsRenderingArtifact(text[i])) continue;
+                    positions.Add(i);
+                    words.Append(text[i]);
                 }
+                text = words.ToString();
+            }
 
-                occurrencesSeen++;
-                searchFrom = idx + query.Length;
+            for (var at = text.IndexOf(query, comparison); at >= 0; at = text.IndexOf(query, at + query.Length, comparison))
+            {
+                if (ordinal-- > 0) continue;
+                block.SelectionStart = positions?[at] ?? at;
+                block.SelectionEnd = positions is null ? at + query.Length : positions[at + query.Length - 1] + 1;
+                return block;
             }
         }
 
@@ -2950,73 +1773,6 @@ public partial class ChatView : UserControl
         return null;
     }
 
-    /// <summary>
-    /// Opened work shows its steps from the top a few at a time, so a step further along may not be
-    /// built yet: the row is shown through it first, and its view exists afterwards.
-    /// </summary>
-    private static async Task RealizeFoldedItemAsync(Visual turnView, TranscriptItem item)
-    {
-        var steps = turnView.GetVisualDescendants().OfType<ProgressiveItemsControl>()
-            .FirstOrDefault(list => list.Source?.Contains(item) == true);
-        if (steps is null)
-            return;
-
-        await steps.ShowThroughAsync(item);
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-    }
-
-    /// <summary>
-    /// Folded work scrolls inside its own bounded area, and that area keeps a request to bring a target
-    /// into view whenever it has to scroll for it. So a target there is first scrolled into that area's
-    /// view; asking the transcript to show it afterwards, or measuring against the transcript, then
-    /// lands where the reader will see it.
-    /// </summary>
-    private static async Task RevealWithinFoldAsync(Control target, Rect? targetRect = null)
-    {
-        if (target.FindAncestorOfType<StrataTurnSummary>() is null)
-            return;
-
-        if (targetRect is { } rect)
-            target.BringIntoView(rect);
-        else
-            target.BringIntoView();
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
-    }
-
-    private static string? ExtractStbText(SelectableTextBlock stb, out List<int>? posMap)
-    {
-        posMap = null;
-        var text = stb.Text;
-        if (!string.IsNullOrEmpty(text)) return text;
-
-        if (stb.Inlines is not { Count: > 0 }) return null;
-
-        var rawSb = new System.Text.StringBuilder();
-        foreach (var inline in stb.Inlines)
-        {
-            if (inline is Run run)
-                rawSb.Append(run.Text ?? "");
-            else if (inline is Avalonia.Controls.Documents.LineBreak)
-                rawSb.Append('\n');
-            else
-                rawSb.Append('\uFFFC');
-        }
-        var rawText = rawSb.ToString();
-
-        // Strip \u2005 inline code padding, build position map
-        posMap = new List<int>(rawText.Length);
-        var strippedSb = new System.Text.StringBuilder(rawText.Length);
-        for (var i = 0; i < rawText.Length; i++)
-        {
-            if (rawText[i] != '\u2005')
-            {
-                posMap.Add(i);
-                strippedSb.Append(rawText[i]);
-            }
-        }
-        return strippedSb.ToString();
-    }
-
     private void UpdateSearchCounter()
     {
         if (_searchMatchCounter is null) return;
@@ -3028,14 +1784,17 @@ public partial class ChatView : UserControl
         }
         else
         {
-            _searchMatchCounter.Text = Loc.Get("Chat_SearchPosition", _currentHitIndex + 1, _searchHits.Count);
+            _searchMatchCounter.Text = Loc.Get("Chat_SearchPosition", Math.Max(1, _currentHitIndex + 1), SearchCount);
         }
     }
+
+    private void OnSearchHighlightDetached(object? sender, VisualTreeAttachmentEventArgs e) => ClearSearchHighlight();
 
     private void ClearSearchHighlight()
     {
         if (_highlightedStb is not null)
         {
+            _highlightedStb.DetachedFromVisualTree -= OnSearchHighlightDetached;
             _highlightedStb.SelectionStart = 0;
             _highlightedStb.SelectionEnd = 0;
             _highlightedStb = null;
@@ -3044,52 +1803,48 @@ public partial class ChatView : UserControl
 
     private void ResetSearchState()
     {
+        _searchDebounce?.Dispose();
+        _searchDebounce = null;
+        _searchRequest?.Cancel();
+        _searchRequest?.Dispose();
+        _searchRequest = null;
+        _searchTask = Task.CompletedTask;
         ClearSearchHighlight();
         _searchHits.Clear();
         _currentHitIndex = -1;
-        if (_searchMatchCounter is not null)
-            _searchMatchCounter.Text = "";
+        if (_searchMatchCounter is not null) _searchMatchCounter.Text = "";
     }
 
-    /// <summary>
-    /// Older exchanges were built or released. A hit in an exchange that was released stands in for
-    /// it again (navigating builds it anew), so search never keeps a released exchange's turns; a hit
-    /// in an exchange that is no longer part of the chat goes.
-    /// </summary>
-    private void OnTranscriptHistoryChanged()
+    private void OnSearchTailRolled()
     {
-        if (_searchHits.Count == 0 || _subscribedVm is not { } vm)
-            return;
-
-        var segments = vm.TranscriptHistory.Segments.ToHashSet();
-        var currentReleased = false;
-        for (var i = _searchHits.Count - 1; i >= 0; i--)
+        if (_searchRequest is null) return;
+        if (!_searchTask.IsCompleted)
         {
-            var hit = _searchHits[i];
-            // A hit of a live turn whose exchange the history now owns belongs to that exchange.
-            if (hit.Segment is null && hit.Turn?.HistorySegment is TranscriptHistorySegment owner)
-                _searchHits[i] = hit = hit with { Segment = owner };
-            if (hit.Segment is not { } segment)
-                continue;
-
-            if (!segments.Contains(segment))
-            {
-                _searchHits.RemoveAt(i);
-                if (i < _currentHitIndex)
-                    _currentHitIndex--;
-                else
-                    currentReleased |= i == _currentHitIndex;
-            }
-            else if (hit.Turn is { HistorySegment: null })
-            {
-                _searchHits[i] = hit with { Turn = null, Item = null };
-                currentReleased |= i == _currentHitIndex;
-            }
+            // The read used the previous boundary and hasn't counted the live suffix yet.
+            ExecuteSearch();
+            return;
         }
 
-        if (currentReleased)
-            ClearSearchHighlight();
-        _currentHitIndex = Math.Min(_currentHitIndex, _searchHits.Count - 1);
-        UpdateSearchCounter();
+        // The same hits in the same order now belong to storage. Coalesce their ranges
+        // before eviction, keeping the current occurrence and its on-screen selection.
+        var write = _searchHits.FindLastIndex(static hit => hit.Segment is not null) + 1;
+        for (var i = write; i < _searchHits.Count; i++)
+        {
+            var hit = _searchHits[i];
+            if (hit.Turn?.HistorySegment is { } owner)
+            {
+                if (write > 0 && _searchHits[write - 1].Segment == owner) write--;
+                hit = new(hit.End, owner, null, null);
+            }
+            _searchHits[write++] = hit;
+        }
+        _searchHits.RemoveRange(write, _searchHits.Count - write);
+    }
+
+    private void OnSearchExchangeChanged(TranscriptHistorySegment segment, TranscriptHistory.Mutation change)
+    {
+        if (change != TranscriptHistory.Mutation.Remove
+            || _searchBar?.Classes.Contains("open") != true || _searchDebounce is not null) return;
+        OnSearchQueryChanged();
     }
 }

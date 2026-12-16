@@ -55,6 +55,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private readonly RemoteDevTunnelHost _devTunnel = new();
     private readonly RemoteTailscaleServe _tailscaleServe;
     private readonly PhoneNotificationCenter _phoneNotifications;
+    private readonly RemoteVoiceDictation _voice;
     private readonly FileSearchService _fileSearchService = new();
     private readonly Func<IReadOnlySet<IPAddress>> _tailscaleAddressProvider;
     private readonly ConcurrentDictionary<Guid, RemoteEventClient> _streams = new();
@@ -110,7 +111,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         string WorkingDirectory,
         IReadOnlySet<string> RunningBackgroundToolCallIds);
 
-    private sealed record FileMessageCapture(Chat? Chat, string? Path);
+    private sealed record FileMessageCapture(Chat? Chat, RemoteAttachmentFiles.Entry? File);
     private sealed record MarkdownImageCapture(
         Chat? Chat,
         string? Content,
@@ -139,6 +140,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         _webApp = new RemoteWebAppHandler(RemoteWebAssetProvider.TryCreate());
         _phoneNotifications = new PhoneNotificationCenter(dataStore, main, () => _hub, presence, webPush: webPush);
         _phoneNotifications.ListenersChanged += OnPhoneNotificationListenersChanged;
+        // Phones dictate in the language the PC's voice typing remembers.
+        _voice = new RemoteVoiceDictation(() => dataStore.Data.Settings.VoiceLanguage);
         _devTunnel.StateChanged += OnDevTunnelStateChanged;
         _tailscaleServe.StateChanged += OnTailscaleHttpsStateChanged;
         _ownsPersistentSecurityState = !dataStore.UsesPersistentStorage || TryAcquireServerOwnership();
@@ -470,6 +473,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         foreach (var stream in _streams.Values)
             stream.Dispose();
         _streams.Clear();
+        _voice.EndSessions();
 
         if (Dispatcher.UIThread.CheckAccess())
             _phoneNotifications.Detach();
@@ -809,6 +813,13 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return RemoteHttpPreflightResult.Allow(RemoteProtocol.MaxUploadBytes, streamBody: true);
         }
 
+        if (path == RemoteProtocol.Routes.Voice)
+        {
+            if (request.ContentLength is < 0 or > RemoteVoice.MaxChunkBytes)
+                return RemoteHttpPreflightResult.Reject(413, Loc.Remote_RequestBodyTooLarge);
+            return RemoteHttpPreflightResult.Allow(RemoteVoice.MaxChunkBytes, rawBody: true);
+        }
+
         return RemoteHttpPreflightResult.Allow(RemoteHttpListener.GetRequestBodyLimit(path));
     }
 
@@ -952,6 +963,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     return;
                 case RemoteProtocol.Routes.Upload:
                     await HandleUploadAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
+                case RemoteProtocol.Routes.Voice:
+                    await HandleVoiceAsync(context, device, cancellationToken).ConfigureAwait(false);
                     return;
                 case RemoteProtocol.Routes.Subscription:
                     await HandleSubscriptionAsync(context, device, cancellationToken).ConfigureAwait(false);
@@ -1401,7 +1415,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     .Select(item => item.Message)
                     .FirstOrDefault(message => message.Id == messageId)
                 : chat.Messages.FirstOrDefault(message => message.Id == messageId);
-            return new FileMessageCapture(chat, ResolveFilePath(message, attachmentIndex));
+            return new FileMessageCapture(chat, ResolveFileEntry(message, attachmentIndex));
         });
 
         if (capture.Chat is null)
@@ -1410,15 +1424,17 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
-        var path = capture.Path;
-        if (path is null
+        var entry = capture.File;
+        if (entry is null
             && await _dataStore.FindStoredMessageAsync(chatId, messageId, cancellationToken).ConfigureAwait(false)
                 is { Message: var stored })
         {
-            path = ResolveFilePath(stored, attachmentIndex);
+            entry = ResolveFileEntry(stored, attachmentIndex);
         }
 
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        var path = entry?.Path;
+        var isMobileUpload = entry is { IsMobileUpload: true };
+        if (string.IsNullOrWhiteSpace(path) || (!isMobileUpload && !File.Exists(path)))
         {
             await WriteErrorAsync(context, 404, Loc.Remote_ProducedFileUnavailable, cancellationToken)
                 .ConfigureAwait(false);
@@ -1426,7 +1442,17 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
 
         var file = new FileInfo(path);
-        var maxBytes = attachmentIndex.HasValue ? RemoteProtocol.MaxMarkdownImageBytes : RemoteProtocol.MaxDownloadBytes;
+        if (isMobileUpload && (!RemoteAttachmentFiles.IsRegularUpload(file) || !file.Exists))
+        {
+            await WriteErrorAsync(context, 404, Loc.Remote_ProducedFileUnavailable, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var isImageAttachment = attachmentIndex.HasValue
+            && (RemoteMarkdownImageFiles.HasImageExtension(path)
+                || entry?.DisplayName is { } displayName && RemoteMarkdownImageFiles.HasImageExtension(displayName));
+        var maxBytes = isImageAttachment ? RemoteProtocol.MaxMarkdownImageBytes : RemoteProtocol.MaxDownloadBytes;
         if (file.Length > maxBytes)
         {
             await WriteErrorAsync(context, 413, Loc.Remote_ProducedFileTooLarge, cancellationToken)
@@ -1447,7 +1473,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
-        if (attachmentIndex.HasValue)
+        if (isImageAttachment)
         {
             using var codec = SkiaSharp.SKCodec.Create(new SkiaSharp.SKManagedStream(stream, disposeManagedStream: false));
             if (codec?.EncodedFormat is not (SkiaSharp.SKEncodedImageFormat.Png or SkiaSharp.SKEncodedImageFormat.Jpeg
@@ -1463,17 +1489,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         await context.WriteFileAsync(stream, stream.Length, file.Name, cancellationToken).ConfigureAwait(false);
     }
 
-    private static string? ResolveFilePath(ChatMessage? message, int? attachmentIndex)
+    private static RemoteAttachmentFiles.Entry? ResolveFileEntry(ChatMessage? message, int? attachmentIndex)
     {
         if (attachmentIndex is not { } index)
             return message is not null && string.Equals(message.ToolName, "announce_file", StringComparison.OrdinalIgnoreCase)
-                ? RemoteProjector.ExtractJsonField(message.Content, "filePath")
+                && RemoteProjector.ExtractJsonField(message.Content, "filePath") is { } announced
+                ? new RemoteAttachmentFiles.Entry(announced)
                 : null;
 
-        return message is { Role: "user" } && index < message.Attachments.Count
-            && RemoteMarkdownImageFiles.TryResolveLocalPath(message.Attachments[index], out var path)
-                ? path
-                : null;
+        if (message is not { Role: "user" })
+            return null;
+
+        var (_, mobileFiles) = RemoteUserMessageContent.Parse(message.Content, message.Author);
+        var entry = RemoteAttachmentFiles.Enumerate(message, mobileFiles).Skip(index).FirstOrDefault();
+        return entry.Path is not null && entry.TryResolve(out var path) ? entry with { Path = path } : null;
     }
 
     private async Task HandlePromptCompletionAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -2520,6 +2549,12 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 await RegisterWebPushAsync(device, command, cancellationToken).ConfigureAwait(false),
             RemoteProtocol.Actions.UnregisterWebPush =>
                 await SetWebPushAsync(device, null, command.RequestId, cancellationToken).ConfigureAwait(false),
+            RemoteProtocol.Actions.VoiceStatus =>
+                VoiceCommandResult(await _voice.GetStateAsync().ConfigureAwait(false), command.RequestId),
+            RemoteProtocol.Actions.InstallVoice =>
+                VoiceCommandResult(await _voice.InstallAsync().ConfigureAwait(false), command.RequestId),
+            RemoteProtocol.Actions.CancelVoiceInstall =>
+                VoiceCommandResult(await _voice.CancelInstallAsync().ConfigureAwait(false), command.RequestId),
             _ => await ExecuteCommandDeduplicatedAsync(device, command).ConfigureAwait(false)
         };
 
@@ -2527,6 +2562,64 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             JsonSerializer.Serialize(result, RemoteJsonContext.Default.RemoteCommandResult),
             cancellationToken,
             result.Ok ? 200 : 400).ConfigureAwait(false);
+    }
+
+    private static RemoteCommandResult VoiceCommandResult(RemoteVoiceState state, string? requestId) =>
+        new() { Ok = true, Voice = state, RequestId = requestId };
+
+    /// <summary>
+    /// A piece of a phone's dictation: its audio since the last piece, transcribed on this computer as it arrives. The
+    /// last piece is answered with the words heard. Failures the phone can act on are answered in the result.
+    /// </summary>
+    private async Task HandleVoiceAsync(
+        RemoteHttpContext context,
+        RemotePairedDevice device,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(context.Request.QueryValue(RemoteVoice.Query.Session), out var session) || session == Guid.Empty)
+        {
+            await WriteErrorAsync(
+                    context, 400, Loc.Get("Remote_ArgumentRequired", RemoteVoice.Query.Session), cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        RemoteVoiceResult result;
+        if (context.Request.QueryValue(RemoteVoice.Query.Cancel) == "1")
+        {
+            _voice.Cancel(device.DeviceId, session);
+            result = new RemoteVoiceResult { Ok = true };
+        }
+        else
+        {
+            var audio = context.Request.RawBody ?? [];
+            if (!int.TryParse(
+                    context.Request.QueryValue(RemoteVoice.Query.Sequence),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var sequence)
+                || audio.Length % 2 != 0)
+            {
+                await WriteErrorAsync(
+                        context, 400, Loc.Get("Remote_ArgumentRequired", RemoteVoice.Query.Sequence), cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            result = await _voice.ReceiveAsync(
+                    device.DeviceId,
+                    session,
+                    sequence,
+                    audio,
+                    context.Request.QueryValue(RemoteVoice.Query.Final) == "1",
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        await context.WriteJsonAsync(
+                JsonSerializer.Serialize(result, RemoteJsonContext.Default.RemoteVoiceResult),
+                cancellationToken)
+            .ConfigureAwait(false);
     }
 
     internal static bool IsCompatibleCommand(RemoteCommand command) =>
@@ -3333,7 +3426,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
     }
 
-    private static string GetMobileUploadRoot() =>
+    internal static string GetMobileUploadRoot() =>
         DataStore.UsesIsolatedProfile
         ? Path.Combine(DataStore.AppDirectory, "mobile-uploads")
         : Path.Combine(
@@ -3557,6 +3650,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private void DisposeDeviceStreamsLocked(string deviceId)
     {
         _deviceTunnelAccess.Remove(deviceId);
+        _voice.CancelDevice(deviceId);
         foreach (var stream in _streams.Values.Where(stream =>
                      string.Equals(stream.DeviceId, deviceId, StringComparison.Ordinal)))
         {
@@ -3947,6 +4041,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         Stop();
         _phoneNotifications.ListenersChanged -= OnPhoneNotificationListenersChanged;
         _phoneNotifications.Dispose();
+        _voice.Dispose();
         _listener.Dispose();
         _devTunnel.StateChanged -= OnDevTunnelStateChanged;
         _tailscaleServe.StateChanged -= OnTailscaleHttpsStateChanged;

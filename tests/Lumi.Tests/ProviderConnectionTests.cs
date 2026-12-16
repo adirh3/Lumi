@@ -90,14 +90,26 @@ public sealed class ProviderConnectionTests
         Assert.Null(routed.ApiKey);
         Assert.Null(routed.BearerToken);
         Assert.Null(routed.Headers);
-        Assert.NotEqual(ByokConfigHelper.BuildProviderSignature(provider),
-            ByokConfigHelper.BuildProviderSignature(new Microsoft.Copilot.ProviderConfig
-                { Type = provider.Type, BaseUrl = provider.BaseUrl, WireApi = provider.WireApi }));
-        Assert.Equal(ByokConfigHelper.BuildProviderSignature(provider),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint)));
+        var model = Assert.Single(session.Inference.Models!);
+        Assert.NotEqual(
+            ByokConfigHelper.BuildSessionProviderSignature(routed, model),
+            ByokConfigHelper.BuildSessionProviderSignature(
+                new Microsoft.Copilot.NamedProviderConfig
+                {
+                    Name = routed.Name, Type = routed.Type, BaseUrl = routed.BaseUrl, WireApi = routed.WireApi
+                },
+                model));
+        var secondSession = new Microsoft.Copilot.CreateSessionOptions();
+        SessionConfigBuilder.ApplyProviderRouting(secondSession, "my-deployment", ByokConfigHelper.BuildProviderConfig(endpoint), null, null);
+        Assert.Equal(
+            ByokConfigHelper.BuildSessionProviderSignature(routed, model),
+            ByokConfigHelper.BuildSessionProviderSignature(Assert.Single(secondSession.Inference.Providers!), Assert.Single(secondSession.Inference.Models!)));
         endpoint.FoundryIdentity = endpoint.FoundryIdentity! with { UserId = Guid.NewGuid().ToString() };
-        Assert.NotEqual(ByokConfigHelper.BuildProviderSignature(provider),
-            ByokConfigHelper.BuildProviderSignature(ByokConfigHelper.BuildProviderConfig(endpoint)));
+        var thirdSession = new Microsoft.Copilot.CreateSessionOptions();
+        SessionConfigBuilder.ApplyProviderRouting(thirdSession, "my-deployment", ByokConfigHelper.BuildProviderConfig(endpoint), null, null);
+        Assert.NotEqual(
+            ByokConfigHelper.BuildSessionProviderSignature(routed, model),
+            ByokConfigHelper.BuildSessionProviderSignature(Assert.Single(thirdSession.Inference.Providers!), Assert.Single(thirdSession.Inference.Models!)));
     }
 
     [Fact]
@@ -274,7 +286,7 @@ public sealed class ProviderConnectionTests
     }
 
     [Fact]
-    public void SavedKeylessAstraPopulatesBothPickersAndSessionLimitsWithoutReconnecting()
+    public async Task SavedKeylessAstraPopulatesBothPickersAndSessionLimitsWithoutReconnecting()
     {
         var endpoint = EntraEndpoint("https://resource.openai.azure.com/openai/v1");
         endpoint.WireApi = "responses";
@@ -299,8 +311,9 @@ public sealed class ProviderConnectionTests
 
         var route = ByokConfigHelper.ResolveSessionModelRoute(reopened.Settings, token);
         Assert.Equal("gpt-6.2-astra", route.WireModelId);
-        Assert.NotNull(route.Provider!.BearerTokenProvider);
-        Assert.Null(route.Provider.ApiKey);
+        var provider = (await route.BuildProviderConfigAsync())!;
+        Assert.NotNull(provider.BearerTokenProvider);
+        Assert.Null(provider.ApiKey);
         Assert.Equal(endpoint.FoundryIdentity, Assert.Single(reopened.Settings.ByokEndpoints).FoundryIdentity);
         Assert.Null(Assert.Single(reopened.Settings.ByokModels).LongContextWindowTokens);
         var standard = ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, ModelContextWindowTiers.Default)!;
@@ -763,7 +776,7 @@ public sealed class ProviderConnectionTests
     }
 
     [Fact]
-    public void HelperSessionsUseExternalProviderWithoutGitHubFallback()
+    public async Task HelperSessionsUseExternalProviderWithoutGitHubFallback()
     {
         var settings = new UserSettings { UseBYOKOnly = true };
         var model = new ByokModel { Id = "model", EndpointId = "endpoint", ModelId = "external-model", DisplayName = "External" };
@@ -776,10 +789,11 @@ public sealed class ProviderConnectionTests
         settings.PreferredModel = ByokConfigHelper.BuildModelToken(model);
         var selection = CopilotService.ResolveConfiguredBackgroundModel(settings, isGitHubAuthenticated: false);
         Assert.Equal(settings.PreferredModel, selection);
-        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, selection, keyStore: new FakeSecureKeyStore());
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, selection);
         Assert.Equal("external-model", route.WireModelId);
-        Assert.Equal("https://provider.example/v1", route.Provider!.BaseUrl);
-        Assert.Equal("test-key", route.Provider.ApiKey);
+        var provider = (await route.BuildProviderConfigAsync(new FakeSecureKeyStore()))!;
+        Assert.Equal("https://provider.example/v1", provider.BaseUrl);
+        Assert.Equal("test-key", provider.ApiKey);
     }
 
     [Fact]

@@ -26,6 +26,7 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
     private readonly Action _refreshChatList;
     private readonly Action _leaveChat;
     private readonly Action _jobsChanged;
+    private (string Name, string Manner, string? ImagePath, string Glyph, string ColorId) _openedProfile;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowInvite))]
@@ -179,6 +180,12 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
 
     partial void OnIsActiveChanged(bool value) => OnPropertyChanged(nameof(HasUnread));
 
+    partial void OnIsEnabledChanged(bool value)
+    {
+        if (!value && IsSetupOpen && IsEditing)
+            CancelSetup();
+    }
+
     private void OnChatPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(Models.Chat.HasUnreadMessages) or nameof(Models.Chat.IsRunning)
@@ -252,11 +259,13 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void DismissInvite()
+    private void DismissInvite() => _ = DismissInviteAsync();
+
+    internal Task DismissInviteAsync()
     {
         IsInviteDismissed = true;
         _dataStore.Data.Settings.MyLumi.InviteDismissed = true;
-        _ = _dataStore.SaveAsync();
+        return _dataStore.SaveAsync();
     }
 
     [RelayCommand]
@@ -323,50 +332,84 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
     {
         var settings = _dataStore.Data.Settings.MyLumi;
         var wasEnabled = settings.Enabled;
-        // What it went by until now: its next message hears what changed.
-        var previousName = MyLumiPrompt.NameOf(settings);
-        var previousPersonality = settings.Personality;
-        Draft.SaveTo(settings);
-        Profile.Load(settings);
-        IsSetupOpen = false;
-        RemoveUnusedPhotos();
-
-        if (wasEnabled)
+        if (IsEditing != wasEnabled)
         {
-            if (Chat is { } existing)
-            {
-                if (existing.Title != Profile.DisplayName)
-                {
-                    existing.Title = Profile.DisplayName;
-                    _dataStore.MarkChatChanged(existing);
-                }
-                ChatViewModel.NoteCompanionProfileChange(existing, previousName, previousPersonality);
-            }
-            await _dataStore.SaveAsync();
-            var companion = Chat;
-            _applyToSurfaces(surface => surface.RefreshCompanionProfile(companion));
+            CancelSetup();
+            if (wasEnabled && Chat is { } existing)
+                await _openChat(existing.Id);
             return;
         }
 
-        settings.Enabled = true;
-        IsEnabled = true;
+        // Leaving a choice untouched must not undo a profile change made on another device.
+        if (Draft.DisplayName == _openedProfile.Name)
+            Draft.Name = settings.Name;
+        if (Draft.Personality == _openedProfile.Manner)
+            Draft.Personality = settings.Personality;
+        if ((Draft.ImagePath, Draft.Glyph) == (_openedProfile.ImagePath, _openedProfile.Glyph))
+        {
+            Draft.ImagePath = settings.AvatarImagePath;
+            Draft.Glyph = settings.AvatarGlyph;
+        }
+        if (Draft.ColorId == _openedProfile.ColorId)
+            Draft.ColorId = Profile.ColorId;
+
+        IsSetupOpen = false;
+        var (chat, isNew) = await SaveProfileAsync(Draft, settings.Model);
+        RemoveUnusedPhotos();
+        if (!wasEnabled && await _openChat(chat.Id) && isNew)
+            await GreetAsync(_currentSurface(), chat);
+    }
+
+    /// <summary>One saved profile and conversation, whichever device the user meets or edits it on.</summary>
+    internal async Task<(Chat Chat, bool IsNew)> SaveProfileAsync(MyLumiProfile draft, string? model)
+    {
+        var settings = _dataStore.Data.Settings.MyLumi;
+        var wasEnabled = settings.Enabled;
+        var previousName = MyLumiPrompt.NameOf(settings);
+        var previousPersonality = settings.Personality;
+        var changedModel = settings.Model != model;
+        draft.SaveTo(settings);
+        settings.Model = model;
+        Profile.Load(settings);
+
         var chat = EnsureChat(out var isNew);
         if (!isNew)
+        {
+            if (chat.Title != Profile.DisplayName)
+            {
+                chat.Title = Profile.DisplayName;
+                _dataStore.MarkChatChanged(chat);
+            }
             ChatViewModel.NoteCompanionProfileChange(chat, previousName, previousPersonality);
-        ResumeJobs(chat);
+        }
+
+        if (!wasEnabled)
+        {
+            settings.Enabled = true;
+            IsEnabled = true;
+            ResumeJobs(chat);
+        }
+
+        if (changedModel && !isNew)
+            UpdateModel(chat);
+        if (isNew)
+            await _dataStore.SaveChatAsync(chat);
         await _dataStore.SaveAsync();
-        _jobsChanged();
-        _refreshChatList();
+        if (!wasEnabled || isNew)
+        {
+            _jobsChanged();
+            _refreshChatList();
+        }
         _applyToSurfaces(surface => surface.RefreshCompanionProfile(chat));
+        return (chat, isNew);
+    }
 
-        if (!await _openChat(chat.Id) || !isNew)
-            return;
-
-        var userName = string.IsNullOrWhiteSpace(_dataStore.Data.Settings.UserName)
-            ? "The user"
-            : _dataStore.Data.Settings.UserName!;
+    internal Task GreetAsync(ChatViewModel surface, Chat chat)
+    {
+        var settings = _dataStore.Data.Settings;
+        var userName = string.IsNullOrWhiteSpace(settings.UserName) ? "The user" : settings.UserName;
         // Lumi speaks first: it looks like typing from the moment its hello is asked for.
-        await _currentSurface().SendCompanionEventAsync(chat, MyLumiPrompt.BuildGreetingCue(settings, userName), expectsReply: true);
+        return surface.SendCompanionEventAsync(chat, MyLumiPrompt.BuildGreetingCue(settings.MyLumi, userName), expectsReply: true);
     }
 
     /// <summary>Turns My Lumi off: its follow-ups pause and its conversation is kept for when it comes back.</summary>
@@ -391,22 +434,49 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
     /// <summary>The companion's model changed in Settings: its chat talks on it from the next message.</summary>
     public void ApplyModel()
     {
-        if (Chat is not { } chat)
-            return;
+        if (Chat is { } chat && UpdateModel(chat))
+            _ = _dataStore.SaveAsync();
+    }
 
+    private bool UpdateModel(Chat chat)
+    {
         var settings = _dataStore.Data.Settings;
         var model = string.IsNullOrWhiteSpace(settings.MyLumi.Model) ? settings.PreferredModel : settings.MyLumi.Model;
-        if (string.IsNullOrWhiteSpace(model) || string.Equals(chat.LastModelUsed, model, StringComparison.Ordinal))
-            return;
+        if (string.IsNullOrWhiteSpace(model))
+            model = null;
+        if (string.Equals(chat.LastModelUsed, model, StringComparison.Ordinal))
+            return false;
 
         chat.LastModelUsed = model;
         chat.LastReasoningEffortUsed = settings.MyLumi.ReasoningEffort;
         _dataStore.MarkChatChanged(chat);
-        _ = _dataStore.SaveAsync();
         _applyToSurfaces(surface => surface.ApplyCompanionModel(chat));
+        return true;
     }
 
     private const string PhotoFilePrefix = "my-lumi-avatar";
+
+    internal static string StoreRemotePhoto(byte[] thumbnail)
+    {
+        Directory.CreateDirectory(DataStore.AppDirectory);
+        var path = Path.Combine(DataStore.AppDirectory, $"{PhotoFilePrefix}{Guid.NewGuid():N}.webp");
+        File.WriteAllBytes(path, thumbnail);
+        return path;
+    }
+
+    internal void RemoveReplacedPhoto(string? path)
+    {
+        if (path is null || path == Profile.ImagePath || (IsSetupOpen && path == Draft.ImagePath)
+            || Path.GetDirectoryName(path) != DataStore.AppDirectory
+            || !Path.GetFileName(path).StartsWith(PhotoFilePrefix, StringComparison.Ordinal))
+            return;
+
+        try { File.Delete(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"[My Lumi] Could not remove the replaced photo: {ex.Message}");
+        }
+    }
 
     // Photos picked and then replaced, or picked in a setup that was cancelled; the saved one stays.
     private void RemoveUnusedPhotos()
@@ -432,6 +502,7 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
     private void OpenSetup(bool editing)
     {
         Draft.CopyFrom(Profile);
+        _openedProfile = (Draft.DisplayName, Draft.Personality, Draft.ImagePath, Draft.Glyph, Draft.ColorId);
         if (!editing && string.IsNullOrWhiteSpace(Draft.Name))
             Draft.Name = MyLumiSettings.DefaultName;
         SyncChoices();

@@ -155,6 +155,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _expandReasoningWhileStreaming;
     [ObservableProperty] private bool _autoGenerateTitles;
     [ObservableProperty] private bool _suggestFollowUps;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEnableProgrammaticToolCallingModified))]
+    private bool _enableProgrammaticToolCalling;
     private decimal? _idleSessionTimeoutMinutes;
 
     public decimal? IdleSessionTimeoutMinutes
@@ -385,20 +388,33 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         set
         {
             if (_loginVM is not null)
-                _loginVM.AuthenticationChanged -= OnLoginAuthChanged;
+                _loginVM.PropertyChanged -= OnLoginChanged;
             _loginVM = value;
             EasyConnect.LoginVM = value;
             if (_loginVM is not null)
-                _loginVM.AuthenticationChanged += OnLoginAuthChanged;
+                _loginVM.PropertyChanged += OnLoginChanged;
         }
     }
 
-    private void OnLoginAuthChanged(bool isAuth)
+    private void OnLoginChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
+        if (args.PropertyName is not (nameof(GitHubLoginViewModel.IsAuthenticated) or nameof(GitHubLoginViewModel.GitHubLogin)))
+            return;
+
+        var previousLogin = GitHubLogin;
         GitHubLogin = _loginVM?.GitHubLogin ?? "";
-        IsAuthenticated = isAuth;
-        if (!isAuth)
+        IsAuthenticated = _loginVM?.IsAuthenticated == true;
+        if (!IsAuthenticated)
+        {
             ClearCopilotAccountUsage();
+            return;
+        }
+        if (!string.IsNullOrWhiteSpace(GitHubLogin)
+            && !string.Equals(previousLogin, GitHubLogin, StringComparison.OrdinalIgnoreCase))
+        {
+            ClearCopilotAccountUsage();
+            _ = RefreshQuotaAsync();
+        }
     }
 
     partial void OnGitHubLoginChanged(string value) => ClearCopilotAccountUsage();
@@ -408,6 +424,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _quotaRefreshVersion++;
         EasyConnect.GitHubUsage = null;
         EasyConnect.IsGitHubUsageLoading = false;
+        EasyConnect.ClearSecondaryGitHubAccountQuotas();
     }
 
     // ── Privacy & Data ──
@@ -752,6 +769,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _expandReasoningWhileStreaming = s.ExpandReasoningWhileStreaming;
         _autoGenerateTitles = s.AutoGenerateTitles;
         _suggestFollowUps = s.SuggestFollowUps;
+        _enableProgrammaticToolCalling = s.EnableProgrammaticToolCalling;
         _idleSessionTimeoutMinutes = s.IdleSessionTimeoutMinutes;
         InitializePersonalSkillDirectories(s);
         InitializePermissions(s);
@@ -1213,6 +1231,12 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnExpandReasoningWhileStreamingChanged(bool value) { _dataStore.Data.Settings.ExpandReasoningWhileStreaming = value; Save(); NotifyModified(); }
     partial void OnAutoGenerateTitlesChanged(bool value) { _dataStore.Data.Settings.AutoGenerateTitles = value; Save(); NotifyModified(); }
     partial void OnSuggestFollowUpsChanged(bool value) { _dataStore.Data.Settings.SuggestFollowUps = value; Save(); NotifyModified(); }
+    partial void OnEnableProgrammaticToolCallingChanged(bool value)
+    {
+        _dataStore.Data.Settings.EnableProgrammaticToolCalling = value;
+        Save();
+    }
+
     partial void OnGlobalCustomInstructionsChanged(string value)
     {
         _dataStore.Data.Settings.GlobalCustomInstructions = value;
@@ -1390,9 +1414,18 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedQualityChanged(string? value)
     {
-        if (_suppressSelectedQualitySync)
-            return;
+        if (!_suppressSelectedQualitySync)
+            ApplySelectedQuality(value);
+    }
 
+    internal void SelectDefaultQuality(string quality)
+    {
+        SetSelectedQualityValue(quality);
+        ApplySelectedQuality(quality);
+    }
+
+    private void ApplySelectedQuality(string? value)
+    {
         if (CopilotModelCatalog.GetAutoTierQualityLevels(PreferredModel, _modelOptionMetadata.Keys) is not null)
         {
             if (CopilotModelCatalog.ResolveAutoTierQuality(PreferredModel, value, _modelOptionMetadata.Keys) is { } selection)
@@ -1563,7 +1596,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         List<ModelInfo> models,
         IReadOnlySet<string>? longContextModelIds = null,
         bool merge = false,
-        string? defaultAutoTier = null)
+        string? defaultAutoTier = null,
+        IReadOnlyList<CopilotAccountInfo>? accounts = null,
+        string? defaultAccountId = null)
     {
         if (!merge)
         {
@@ -1582,7 +1617,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             _defaultAutoTier = defaultAutoTier;
             _modelOptionMetadata.Clear();
         }
-        foreach (var (id, metadata) in ModelOptionCatalog.BuildMetadata(models))
+        foreach (var (id, metadata) in ModelOptionCatalog.BuildMetadata(models, accounts, defaultAccountId))
             _modelOptionMetadata[id] = metadata;
         if (merge)
         {
@@ -1916,6 +1951,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             DisplayName = model.DisplayName,
             IsEnabled = model.IsEnabled,
             SupportsReasoningEffort = model.SupportsReasoningEffort,
+            SupportsVision = model.SupportsVision,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,
@@ -1933,6 +1969,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         target.DisplayName = source.DisplayName;
         target.IsEnabled = source.IsEnabled;
         target.SupportsReasoningEffort = source.SupportsReasoningEffort;
+        target.SupportsVision = source.SupportsVision;
         target.ReasoningEffortDisabled = source.ReasoningEffortDisabled;
         target.SupportedReasoningEfforts = source.SupportedReasoningEfforts.ToList();
         target.DefaultReasoningEffort = source.DefaultReasoningEffort;
@@ -2276,6 +2313,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             if (refreshVersion == _quotaRefreshVersion)
                 EasyConnect.IsGitHubUsageLoading = false;
         }
+
+        await EasyConnect.RefreshGitHubAccountQuotasAsync();
     }
 
     partial void OnEnableMemoryAutoSaveChanged(bool value) { _dataStore.Data.Settings.EnableMemoryAutoSave = value; Save(); SettingsChanged?.Invoke(); NotifyModified(); }
@@ -2308,6 +2347,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public bool IsShowReasoningModified => ShowReasoning != _defaults.ShowReasoning;
     public bool IsExpandReasoningWhileStreamingModified => ExpandReasoningWhileStreaming != _defaults.ExpandReasoningWhileStreaming;
     public bool IsIdleSessionTimeoutModified => IdleSessionTimeoutMinutes != _defaults.IdleSessionTimeoutMinutes;
+    public bool IsEnableProgrammaticToolCallingModified => EnableProgrammaticToolCalling != _defaults.EnableProgrammaticToolCalling;
 
     public bool IsDefaultModelSelectionModified => PreferredModel != _defaults.PreferredModel
         || ReasoningEffort != _defaults.ReasoningEffort
@@ -2407,6 +2447,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand] private void RevertShowReasoning() => ShowReasoning = _defaults.ShowReasoning;
     [RelayCommand] private void RevertExpandReasoningWhileStreaming() => ExpandReasoningWhileStreaming = _defaults.ExpandReasoningWhileStreaming;
     [RelayCommand] private void RevertIdleSessionTimeout() => IdleSessionTimeoutMinutes = _defaults.IdleSessionTimeoutMinutes;
+    [RelayCommand] private void RevertEnableProgrammaticToolCalling() => EnableProgrammaticToolCalling = _defaults.EnableProgrammaticToolCalling;
 
     [RelayCommand]
     private void RevertDefaultModelSelection()
@@ -2603,6 +2644,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         AutoGenerateTitles = defaults.AutoGenerateTitles;
         SuggestFollowUps = defaults.SuggestFollowUps;
         IdleSessionTimeoutMinutes = defaults.IdleSessionTimeoutMinutes;
+        EnableProgrammaticToolCalling = defaults.EnableProgrammaticToolCalling;
         SetPersonalSkillDirectories(defaults.PersonalSkillDirectories);
         ResetPermissions(defaults);
         ResetSandbox(defaults);

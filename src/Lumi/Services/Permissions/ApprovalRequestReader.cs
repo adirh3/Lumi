@@ -133,7 +133,8 @@ public static class ApprovalRequestReader
                 IsAlwaysAsk = workflow.ManagedApprovalRequired == true,
             },
             PermissionPromptRequestExtensionManagement extension => Extension(extension.ExtensionName, extension.Operation, extension.ToolCallId),
-            PermissionPromptRequestExtensionPermissionAccess extension => Extension(extension.ExtensionName, null, extension.ToolCallId),
+            PermissionPromptRequestExtensionLaunch extension => Extension(extension.ExtensionName,
+                extension.Capabilities is { Length: > 0 } capabilities ? string.Join(", ", capabilities) : null, extension.ToolCallId),
             PermissionPromptRequestExtensionEnvAccess extension => Extension(extension.ExtensionName,
                 extension.EnvironmentVariables is { Length: > 0 } names ? string.Join(", ", names) : null, extension.ToolCallId),
             _ => new ApprovalRequestInfo
@@ -191,7 +192,7 @@ public static class ApprovalRequestReader
         PermissionPromptRequestHook p => p.AssistedApproval,
         PermissionPromptRequestWorkflow p => p.AssistedApproval,
         PermissionPromptRequestExtensionManagement p => p.AssistedApproval,
-        PermissionPromptRequestExtensionPermissionAccess p => p.AssistedApproval,
+        PermissionPromptRequestExtensionLaunch p => p.AssistedApproval,
         PermissionPromptRequestExtensionEnvAccess p => p.AssistedApproval,
         _ => null
     };

@@ -278,6 +278,9 @@ internal sealed class RemoteHttpListener : IDisposable
             return null;
         }
 
+        if (preflight.RawBody)
+            return new RequestReadResult(requestHead with { RawBody = buffer });
+
         var body = Encoding.UTF8.GetString(buffer);
         return new RequestReadResult(requestHead with { Body = body });
     }
@@ -289,6 +292,7 @@ internal sealed class RemoteHttpListener : IDisposable
         {
             RemoteProtocol.Routes.Upload => RemoteProtocol.MaxUploadBytes,
             RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
+            RemoteProtocol.Routes.Voice => RemoteVoice.MaxChunkBytes,
             _ => OrdinaryRequestBodyLimitBytes
         };
     }
@@ -368,6 +372,9 @@ internal sealed record RemoteHttpRequest(
     bool KeepAlive,
     long ContentLength = 0)
 {
+    /// <summary>The body as bytes, for a route whose preflight asked for it (<see cref="RemoteHttpPreflightResult.RawBody"/>).</summary>
+    public byte[]? RawBody { get; init; }
+
     public string? Header(string name) => Headers.GetValueOrDefault(name);
 
     public bool AcceptsGzip() => AcceptsEncoding("gzip");
@@ -434,14 +441,19 @@ internal sealed record RemoteHttpRequest(
     }
 }
 
+/// <param name="RawBody">
+/// Read the whole body before the handler runs, as bytes rather than text, so the connection stays open for the next
+/// request: small binary bodies sent often, such as a phone's dictated audio.
+/// </param>
 internal readonly record struct RemoteHttpPreflightResult(
     int? RejectionStatus,
     string? RejectionJson,
     bool StreamBody,
-    long? BodyLimit)
+    long? BodyLimit,
+    bool RawBody = false)
 {
-    public static RemoteHttpPreflightResult Allow(long bodyLimit, bool streamBody = false) =>
-        new(null, null, streamBody, bodyLimit);
+    public static RemoteHttpPreflightResult Allow(long bodyLimit, bool streamBody = false, bool rawBody = false) =>
+        new(null, null, streamBody, bodyLimit, rawBody);
 
     public static RemoteHttpPreflightResult Reject(int status, string error)
     {

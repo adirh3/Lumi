@@ -10,7 +10,8 @@ namespace Lumi.Services.Byok;
 
 public sealed record ProviderModel(
     string Id, string Name, int? ContextTokens = null, bool? SupportsTools = null, bool IsFree = false,
-    IReadOnlyList<string>? SupportedReasoningEfforts = null, string? DefaultReasoningEffort = null);
+    IReadOnlyList<string>? SupportedReasoningEfforts = null, string? DefaultReasoningEffort = null,
+    bool? SupportsVision = null);
 
 public sealed class ProviderConnectionException(string message, HttpStatusCode? statusCode = null) : Exception(message)
 {

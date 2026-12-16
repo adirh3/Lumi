@@ -24,8 +24,9 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             ["X-Frame-Options"] = "DENY",
             ["Referrer-Policy"] = "no-referrer",
             ["Cross-Origin-Resource-Policy"] = "same-origin",
+            // The app itself records dictation; nothing it frames (HTML previews) may.
             ["Permissions-Policy"] =
-                "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+                "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
         };
 
     public bool IsAvailable => assets is not null;
@@ -111,6 +112,7 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             // Only this empty renderer shell can run a file's scripts, always in an opaque sandbox.
             headers["Content-Security-Policy"] = HtmlPreviewPolicy;
             headers["X-Frame-Options"] = "SAMEORIGIN";
+            headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
             // The isolated app can embed the preview without dropping the gateway login for the
             // document request. Its opaque sandbox can still load public cross-origin resources.
             headers["Cross-Origin-Embedder-Policy"] = "credentialless";

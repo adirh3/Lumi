@@ -11,14 +11,13 @@ public sealed class CopilotAuthenticationTests
 {
 #pragma warning disable GHCP001 // Only stored user identities may be removed via the SDK.
     [Theory]
-    [InlineData("user", false, true, true)]
-    [InlineData("token", true, true, true)]
-    [InlineData("token", false, true, false)]
-    [InlineData("env", true, true, false)]
-    [InlineData("gh-cli", true, true, false)]
-    [InlineData("user", false, false, false)]
+    [InlineData("user", true, true)]
+    [InlineData("token", true, false)]
+    [InlineData("env", true, false)]
+    [InlineData("gh-cli", true, false)]
+    [InlineData("user", false, false)]
     public void SignOutTargetsOnlyTheSelectedStoredAccount(
-        string authType, bool hasStoredSelection, bool authenticated, bool expected)
+        string authType, bool authenticated, bool expected)
     {
         var status = new GetAuthStatusResponse
         {
@@ -27,15 +26,28 @@ public sealed class CopilotAuthenticationTests
             Host = "https://github.com",
             Login = "current-user"
         };
-        var selected = hasStoredSelection
-            ? new Microsoft.Copilot.Rpc.AuthInfoUser { Host = "https://github.com", Login = "stored-user" }
-            : null;
-
-        var target = CopilotService.GetSignOutIdentity(status, selected);
+        var target = CopilotService.GetSignOutIdentity(status);
 
         Assert.Equal(expected, target is not null);
         if (target is not null)
-            Assert.Equal(authType == "token" ? "stored-user" : "current-user", target.Login);
+        {
+            Assert.Equal(AuthInfoType.User, target.Type);
+            Assert.Equal("https://github.com", target.Host);
+            Assert.Equal("current-user", target.Login);
+        }
+    }
+
+    [Fact]
+    public void AWindowsVaultFallbackCannotSignOutAnotherEnvironmentIdentity()
+    {
+        var status = new GetAuthStatusResponse
+        {
+            IsAuthenticated = true, AuthType = "env", Host = "https://github.com", Login = "personal"
+        };
+        var stored = new AuthIdentity { Type = AuthInfoType.User, Host = status.Host, Login = "personal" };
+        Assert.Same(stored, CopilotService.GetSignOutIdentity(status, stored));
+        status.Login = "work";
+        Assert.Null(CopilotService.GetSignOutIdentity(status, stored));
     }
 #pragma warning restore GHCP001
 
@@ -54,6 +66,10 @@ public sealed class CopilotAuthenticationTests
         Assert.Equal("octocat", settings.GitHubLogin);
 
         settings.EasyConnect.GitHubUsage = new CopilotAccountUsage(50, 100, 50, DateTimeOffset.UtcNow);
+        login.GitHubLogin = "another-user";
+        Assert.Equal("another-user", settings.GitHubLogin);
+        Assert.Null(settings.EasyConnect.GitHubUsage);
+
         login.GitHubLogin = "";
         login.IsAuthenticated = false;
         Assert.False(settings.IsAuthenticated);

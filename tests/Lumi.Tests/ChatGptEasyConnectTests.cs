@@ -154,7 +154,7 @@ public sealed class ChatGptEasyConnectTests
 
             vm.DoneCommand.Execute(null);
             var card = Assert.Single(vm.Connections);
-            Assert.StartsWith("ada@example.com · ", card.Detail);
+            Assert.Equal("ChatGPT · ada@example.com", card.Name);
             await card.ConfirmDisconnectCommand.ExecuteAsync(null);
 
             Assert.False(vm.HasError, vm.Error);
@@ -164,6 +164,77 @@ public sealed class ChatGptEasyConnectTests
             Assert.Equal("refresh-1", revoke.Form["token"]);
             Assert.Equal("oaiapp_test", revoke.Form["client_id"]);
             Assert.True(vm.ShowChatGptOffer);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AddingAnotherChatGptAccountKeepsBothRegistrationsAndGroupsTheSameModelSeparately()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var data = new AppData();
+            var keys = new FakeSecureKeyStore();
+            using var fake = new FakeChatGpt();
+            using var http = new HttpClient(fake);
+            using var auth = new ChatGptAuthService(http);
+            await using var bridge = new ChatGptPlanBridge(auth, new NoUpstream(), null, null);
+            using var local = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
+            Task<HttpResponseMessage>? approval = null;
+            using var vm = new EasyConnectViewModel(new DataStore(data), TestCopilot.Shared, keys, () => { },
+                openUrl: uri =>
+                {
+                    var query = ChatGptAuthServiceTests.Query(uri.Query);
+                    Assert.Equal("dynamic_agent_client", query["client_id"]);
+                    fake.Nonce = query["nonce"];
+                    approval = local.GetAsync(query["redirect_uri"] + "?code=one-time-code&state="
+                        + Uri.EscapeDataString(query["state"]) + "&client_id=" + fake.ClientId);
+                }, chatGpt: auth, bridge: bridge);
+
+            async Task SaveAsync()
+            {
+                Assert.False(vm.HasError, vm.Error);
+                using var callback = await approval!;
+                Assert.Equal(HttpStatusCode.OK, callback.StatusCode);
+                vm.SkipModelCheck = true;
+                await vm.SaveConnectionCommand.ExecuteAsync(null);
+                Assert.False(vm.HasError, vm.Error);
+                vm.DoneCommand.Execute(null);
+            }
+
+            await vm.ConnectChatGptCommand.ExecuteAsync(null);
+            await SaveAsync();
+            var first = Assert.Single(data.Settings.ByokEndpoints);
+            var firstDefault = data.Settings.PreferredModel;
+
+            // Registrations with the same email can belong to different ChatGPT workspaces.
+            fake.ClientId = "oaiapp_second";
+            fake.Subject = "user-456";
+            vm.OpenGalleryCommand.Execute(null);
+            vm.Providers.Single(card => card.Profile.IsChatGpt).OpenCommand.Execute(null);
+            Assert.True(vm.IsAccountStage);
+            Assert.False(vm.IsManaging);
+            await vm.SignInCommand.ExecuteAsync(null);
+            await SaveAsync();
+            var second = data.Settings.ByokEndpoints.Single(endpoint => endpoint.Id != first.Id);
+            Assert.Equal(firstDefault, data.Settings.PreferredModel);
+            Assert.Equal("refresh-1", await keys.GetAsync(SecureKeyStoreFactory.EndpointKey(first.Id)));
+            Assert.Equal("refresh-2", await keys.GetAsync(SecureKeyStoreFactory.EndpointKey(second.Id)));
+            Assert.Equal(2, vm.Connections.Select(card => card.Name).Distinct().Count());
+
+            var models = new System.Collections.ObjectModel.ObservableCollection<ModelOption>();
+            ModelOptionCatalog.SyncOptions(models, data.Settings.ByokModels.Where(model => model.ModelId == "gpt-5.5")
+                .Select(ByokConfigHelper.BuildModelToken), data.Settings, new System.Collections.Generic.Dictionary<string, ModelOptionMetadata>());
+            Assert.Equal(2, models.Select(model => model.ProviderName).Distinct().Count());
+            Assert.All(models, model => Assert.Equal("GPT-5.5", model.DisplayName));
+
+            await vm.Connections.Single(card => card.Endpoint.Id == second.Id).ConfirmDisconnectCommand.ExecuteAsync(null);
+            Assert.Same(first, Assert.Single(data.Settings.ByokEndpoints));
+            Assert.Equal("refresh-1", await keys.GetAsync(SecureKeyStoreFactory.EndpointKey(first.Id)));
+            Assert.Null(await keys.GetAsync(SecureKeyStoreFactory.EndpointKey(second.Id)));
+            Assert.Equal("oaiapp_second", fake.Requests.Single(request =>
+                request.Url == ChatGptAuthService.RevocationEndpoint).Form["client_id"]);
         }, CancellationToken.None);
     }
 
@@ -183,6 +254,46 @@ public sealed class ChatGptEasyConnectTests
             Assert.False(opened);
             Assert.Equal(Loc.Get("ChatGpt_StorageRequired"), vm.Error);
             Assert.False(vm.ShowPlaintextConsent);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RefreshModels_PersistsDiscoveredVisionWithoutResaving()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var endpoint = ChatGptConnectionTests.ChatGptEndpoint("refresh-vision");
+            var existing = new ByokModel
+            {
+                Id = "m1", EndpointId = endpoint.Id, ModelId = "gpt-6.2-sol",
+                DisplayName = "GPT-6.2-Sol", DefaultContextWindowTokens = 500_000, SupportsVision = null
+            };
+            var data = new AppData { Settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [existing] } };
+            var keys = new FakeSecureKeyStore();
+            await keys.SetAsync(SecureKeyStoreFactory.EndpointKey(endpoint.Id), "refresh-0");
+            using var fake = new FakeChatGpt
+            {
+                ModelsJson = """
+                    {"models":[{"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list",
+                      "context_window":500000,"input_modalities":["text"]}]}
+                    """
+            };
+            using var authHttp = new HttpClient(fake);
+            using var auth = new ChatGptAuthService(authHttp);
+            await using var bridge = new ChatGptPlanBridge(auth, new NoUpstream(), null, null);
+            bridge.Register(endpoint, keys);
+            var savedCount = 0;
+            using var vm = new EasyConnectViewModel(new DataStore(data), TestCopilot.Shared, keys,
+                () => savedCount++, openUrl: _ => { }, chatGpt: auth, bridge: bridge);
+
+            var card = Assert.Single(vm.Connections);
+            card.ManageCommand.Execute(null);
+            await vm.DiscoverCommand.ExecuteAsync(null);
+
+            Assert.Equal(false, existing.SupportsVision);
+            Assert.Equal(1, savedCount);
         }, CancellationToken.None);
     }
 

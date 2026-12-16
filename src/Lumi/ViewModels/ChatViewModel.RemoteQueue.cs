@@ -29,11 +29,14 @@ public partial class ChatViewModel
         string author,
         string? remoteRequestId = null,
         ChatRunOptions runOptions = ChatRunOptions.None,
-        List<ChatReference>? referencedChats = null)
+        List<ChatReference>? referencedChats = null,
+        MessageReply? replyTo = null,
+        List<MessageComment>? comments = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
         if (BlockSendForByokOnly(chat, ResolveSelectedModelForChat(chat), prompt, consumeComposerPrompt: false)
-            || BuildQueuedSend(chat, prompt, author, explicitAttachmentPaths: [], runOptions, referencedChats) is not { } message)
+            || BuildQueuedSend(chat, prompt, author, explicitAttachmentPaths: [], runOptions, referencedChats, replyTo, comments)
+                is not { } message)
         {
             return false;
         }

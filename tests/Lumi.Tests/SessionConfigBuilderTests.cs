@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.ViewModels;
 using Microsoft.Extensions.AI;
 using Xunit;
 
@@ -12,7 +13,7 @@ namespace Lumi.Tests;
 public sealed class SessionConfigBuilderTests
 {
     [Fact]
-    public void ByokChat_RegistersOnlyEnabledModelsOnItsEndpointWithTheirOwnLimits()
+    public async Task ByokChat_RegistersOnlyEnabledModelsOnItsEndpointWithTheirOwnLimits()
     {
         var endpoint = new ByokEndpoint
         {
@@ -47,26 +48,29 @@ public sealed class SessionConfigBuilderTests
         };
         var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(astra));
         Assert.True(route.IsByok);
-        var models = ByokConfigHelper.GetSessionEndpointModels(settings, route.ByokModel?.EndpointId);
-        var config = SessionConfigBuilder.Build(null, route.WireModelId, null, null, [], [], [], null, null, null, null,
-            provider: route.Provider, providerModelId: astra.Id, byokEndpointModels: models);
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, activeModelToken: route.SelectionToken);
+        var config = SessionConfigBuilder.Build(null, route.SessionModelId, null, null, [], [], [], null, null, null, null,
+            byokCatalog: catalog, disableGitHubCapi: true);
         Assert.Equal(route.SessionModelId, config.Model);
         Assert.False(config.GitHub.Capi!.Enabled);
-        var provider = Assert.Single(config.Inference.Providers!);
-        Assert.Equal(endpoint.BaseUrl, provider.BaseUrl);
-        Assert.Collection(config.Inference.Models!,
+        Assert.Equal(2, config.Inference.Providers!.Count);
+        var foundryProvider = Assert.Single(config.Inference.Providers!, p => p.Name == ByokConfigHelper.GetSessionProviderName(endpoint.Id));
+        Assert.Equal(endpoint.BaseUrl, foundryProvider.BaseUrl);
+        Assert.Collection(config.Inference.Models!.Where(m => m.Provider == foundryProvider.Name),
             primary => Assert.Equal(100_000, primary.MaxPromptTokens),
             alternate =>
             {
-                Assert.Equal(provider.Name, alternate.Provider);
+                Assert.Equal(foundryProvider.Name, alternate.Provider);
                 Assert.Equal(sol.Id, alternate.Id);
                 Assert.Equal(sol.ModelId, alternate.WireModel);
                 Assert.Equal(35_000, alternate.MaxPromptTokens);
                 Assert.Equal(4_000, alternate.MaxOutputTokens);
                 Assert.Equal(50_000, alternate.Capabilities?.Limits?.MaxContextWindowTokens);
             });
-        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models, "Disabled"));
-        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models, "Other"));
+        Assert.Null(ByokConfigHelper.ResolveSubagentModel(catalog.RegisteredModels, "Disabled"));
+        Assert.Equal(
+            $"{ByokConfigHelper.GetSessionProviderName("unrelated")}/other",
+            ByokConfigHelper.ResolveSubagentModel(catalog.RegisteredModels, "Other"));
     }
 
     [Fact]
@@ -110,28 +114,29 @@ public sealed class SessionConfigBuilderTests
     }
 
     [Fact]
-    public void ReadOnlyResume_UsesTheSavedModelForCopilot()
+    public async Task ReadOnlyResume_CarriesTheCatalogWithoutSelectingAModelOrLoadingTools()
     {
-        var config = SessionConfigBuilder.BuildForReadOnlyResume(wireModelId: "retired-copilot-model");
-
-        Assert.Null(config.Model);
-    }
-
-    [Fact]
-    public void ReadOnlyResume_CarriesTheChatsAccountAndNothingElse()
-    {
-        var provider = new ProviderConfig { Type = "openai", BaseUrl = "https://models.example.test/v1" };
+        var endpoint = new ByokEndpoint
+        {
+            Id = "fixture-account", Name = "Fixture account", ProviderType = "openai",
+            BaseUrl = "https://models.example.test/v1", ApiKeyMode = ByokApiKeyMode.None,
+        };
+        var settings = new UserSettings
+        {
+            ByokEndpoints = [endpoint],
+            ByokModels = [new() { Id = "fixture", EndpointId = endpoint.Id, ModelId = "provider-model", DisplayName = "Fixture" }],
+        };
 
         var config = SessionConfigBuilder.BuildForReadOnlyResume(
-            provider, providerModelId: "fixture", wireModelId: "provider-model");
+            byokCatalog: await ByokConfigHelper.BuildSessionCatalogAsync(settings), disableGitHubCapi: true);
 
-        // A profile that uses only its own accounts refuses a resume without the chat's account.
         var sessionProvider = Assert.Single(config.Inference.Providers!);
         var sessionModel = Assert.Single(config.Inference.Models!);
-        Assert.Equal(provider.Type, sessionProvider.Type);
-        Assert.Equal(provider.BaseUrl, sessionProvider.BaseUrl);
-        Assert.Equal("lumi-byok/fixture", config.Model);
+        Assert.Equal(endpoint.BaseUrl, sessionProvider.BaseUrl);
+        Assert.Equal(sessionProvider.Name, sessionModel.Provider);
         Assert.Equal("provider-model", sessionModel.WireModel);
+        Assert.Null(config.Model);
+        Assert.False(config.GitHub.Capi!.Enabled);
         Assert.Null(config.SystemMessage);
         Assert.True(config.Tools.Definitions is null or { Count: 0 });
         Assert.True(config.Mcp.Servers is null or { Count: 0 });
@@ -691,5 +696,190 @@ public sealed class SessionConfigBuilderTests
 
         Assert.Equal(configDir, config.ConfigDirectory);
         Assert.False(config.EnableConfigDiscovery);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultiProviderCatalog_RegistersAllValidEndpointsAndAppliesSingleCapiSwitch(bool disableGitHubCapi)
+    {
+        var openAi = new ByokEndpoint
+        {
+            Id = "openai-ep", Name = "OpenAI", ProviderType = "openai", BaseUrl = "https://openai.example/v1",
+            WireApi = "responses", ApiKeyMode = ByokApiKeyMode.Stored, ApiKey = "key-a", IsEnabled = true
+        };
+        var anthropic = new ByokEndpoint
+        {
+            Id = "anthropic-ep", Name = "Anthropic", ProviderType = "anthropic", BaseUrl = "https://anthropic.example",
+            ApiKeyMode = ByokApiKeyMode.Stored, ApiKey = "key-b", IsEnabled = true
+        };
+        var disabled = new ByokEndpoint
+        {
+            Id = "disabled-ep", Name = "Disabled", ProviderType = "openai", BaseUrl = "https://disabled.example/v1",
+            ApiKeyMode = ByokApiKeyMode.None, IsEnabled = false
+        };
+        var broken = new ByokEndpoint
+        {
+            Id = "broken-ep", Name = "Broken", ProviderType = "openai", BaseUrl = "",
+            ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+        };
+        var modelA = new ByokModel { Id = "m-a", EndpointId = openAi.Id, ModelId = "gpt-wire", DisplayName = "GPT Wire" };
+        var modelB = new ByokModel { Id = "m-b", EndpointId = anthropic.Id, ModelId = "claude-wire", DisplayName = "Claude Wire" };
+        var modelDisabled = new ByokModel { Id = "m-off", EndpointId = disabled.Id, ModelId = "off-wire", DisplayName = "Off" };
+        var modelBroken = new ByokModel { Id = "m-bad", EndpointId = broken.Id, ModelId = "bad-wire", DisplayName = "Bad" };
+        var settings = new UserSettings
+        {
+            UseBYOKOnly = disableGitHubCapi,
+            ByokEndpoints = [openAi, anthropic, disabled, broken],
+            ByokModels = [modelA, modelB, modelDisabled, modelBroken]
+        };
+
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(modelA));
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, activeModelToken: route.SelectionToken);
+
+        Assert.Equal(2, catalog.Providers.Count);
+        Assert.Equal(2, catalog.Models.Count);
+        Assert.Equal(
+            ByokConfigHelper.GetSessionModelId(modelB),
+            ByokConfigHelper.ResolveSubagentModel(catalog.RegisteredModels, "Claude Wire", allowBareAliases: true));
+
+        SessionOptionsBase[] configs =
+        [
+            SessionConfigBuilder.Build(
+                "prompt", route.SessionModelId, null, null, null, [], [], null, null, null, null,
+                byokCatalog: catalog, disableGitHubCapi: disableGitHubCapi),
+            SessionConfigBuilder.BuildForResume(
+                "prompt", route.SessionModelId, null, null, null, [], [], null, null, null, null,
+                byokCatalog: catalog, disableGitHubCapi: disableGitHubCapi)
+        ];
+
+        foreach (var config in configs)
+        {
+            Assert.Equal(ByokConfigHelper.GetSessionModelId(modelA), config.Model);
+            Assert.Equal(
+                [ByokConfigHelper.GetSessionProviderName(anthropic.Id), ByokConfigHelper.GetSessionProviderName(openAi.Id)],
+                config.Inference.Providers!.Select(static p => p.Name).OrderBy(static n => n, StringComparer.Ordinal).ToArray());
+            Assert.Equal(
+                [modelA.Id, modelB.Id],
+                config.Inference.Models!.Select(static m => m.Id).OrderBy(static id => id, StringComparer.Ordinal).ToArray());
+            if (disableGitHubCapi)
+                Assert.Equal(false, config.GitHub.Capi?.Enabled);
+            else
+                Assert.Equal(true, config.GitHub.Capi?.Enabled);
+        }
+    }
+
+    [Fact]
+    public void SessionStartAndResume_WithCollidingWireModelId_RespectProviderId()
+    {
+        var ep = new ByokEndpoint
+        {
+            Id = "openai", Name = "OpenAI", ProviderType = "openai", BaseUrl = "https://openai.example/v1",
+            ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+        };
+        var byok = new ByokModel
+        {
+            Id = "oa-54", EndpointId = ep.Id, ModelId = "gpt-5.4", DisplayName = "OpenAI GPT-5.4", IsEnabled = true
+        };
+        var settings = new UserSettings { ByokEndpoints = [ep], ByokModels = [byok] };
+
+        Assert.Null(ByokConfigHelper.TryResolveByokTokenFromRuntime(settings, "gpt-5.4", reportedProviderId: null));
+        Assert.Null(ByokConfigHelper.TryResolveByokTokenFromRuntime(settings, "gpt-5.4", reportedProviderId: "copilot"));
+        Assert.Equal("byok:oa-54", ByokConfigHelper.TryResolveByokTokenFromRuntime(settings, "gpt-5.4", reportedProviderId: "lumi-byok-openai"));
+        Assert.Equal("byok:oa-54", ByokConfigHelper.TryResolveByokTokenFromRuntime(settings, "lumi-byok-openai/oa-54", reportedProviderId: null));
+    }
+
+    [Fact]
+    public async Task CopilotService_UseByokOnly_BlocksCopilotModelEvenWhenByokProvidersAreRegistered()
+    {
+        var endpoint = new ByokEndpoint
+        {
+            Id = "ep1", Name = "One", ProviderType = "openai", BaseUrl = "https://one.example/v1",
+            WireApi = "responses", ApiKeyMode = ByokApiKeyMode.None, IsEnabled = true
+        };
+        var model = new ByokModel { Id = "m1", EndpointId = endpoint.Id, ModelId = "wire-1", DisplayName = "Model 1" };
+        var settings = new UserSettings
+        {
+            UseBYOKOnly = true,
+            ByokEndpoints = [endpoint],
+            ByokModels = [model]
+        };
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings);
+        var configWithCopilotModel = SessionConfigBuilder.Build(
+            "prompt", "gpt-5.4", null, null, null, [], [], null, null, null, null,
+            byokCatalog: catalog, disableGitHubCapi: false);
+
+        var hasValid = (bool)typeof(CopilotService)
+            .GetMethod("HasValidByokOnlyConfig", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic, [typeof(CreateSessionOptions)])!
+            .Invoke(null, [configWithCopilotModel])!;
+        Assert.False(hasValid);
+
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(model));
+        var validByokConfig = SessionConfigBuilder.Build(
+            "prompt", route.SessionModelId, null, null, null, [], [], null, null, null, null,
+            byokCatalog: catalog, disableGitHubCapi: true);
+        var isValid = (bool)typeof(CopilotService)
+            .GetMethod("HasValidByokOnlyConfig", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic, [typeof(CreateSessionOptions)])!
+            .Invoke(null, [validByokConfig])!;
+        Assert.True(isValid);
+    }
+
+    [Fact]
+    public void SubagentResolution_DoesNotHijackCopilotModelsWhenCapiIsEnabled()
+    {
+        var ep = new ByokEndpoint { Id = "openai", Name = "OpenAI", ProviderType = "openai", BaseUrl = "https://openai.example/v1" };
+        ByokModel[] models =
+        [
+            new() { Id = "openai-gpt54", EndpointId = ep.Id, ModelId = "gpt-5.4", DisplayName = "GPT-5.4" },
+            new() { Id = "synth", EndpointId = ep.Id, ModelId = "wire-synth", DisplayName = "SynthSub" }
+        ];
+
+        // Without a Copilot catalog, leave bare names alone rather than guessing.
+        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models, "gpt-5.4", allowBareAliases: false));
+        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models, "SynthSub", allowBareAliases: false));
+        Assert.Equal("lumi-byok-openai/openai-gpt54", ByokConfigHelper.ResolveSubagentModel(models, "byok:openai-gpt54", allowBareAliases: false));
+        Assert.Equal("lumi-byok-openai/synth", ByokConfigHelper.ResolveSubagentModel(models, "byok:synth", allowBareAliases: false));
+
+        var copilotNames = ChatViewModel.CollectCopilotSubagentModelNames(
+        [
+            new ModelInfo { Id = "gpt-5.4", Name = "GPT-5.4" },
+            new ModelInfo { Id = CopilotAccountSelection.For("github:work", "gpt-5.5"), Name = "GPT-5.5" }
+        ]);
+        Assert.Null(ByokConfigHelper.ResolveSubagentModel(models, "gpt-5.4", false, copilotNames));
+        Assert.Contains("gpt-5.5", copilotNames);
+        Assert.Equal("lumi-byok-openai/synth", ByokConfigHelper.ResolveSubagentModel(models, "SynthSub", false, copilotNames));
+
+        // When CAPI is disabled (allowBareAliases: true), bare wire/display aliases resolve against BYOK.
+        Assert.Equal("lumi-byok-openai/openai-gpt54", ByokConfigHelper.ResolveSubagentModel(models, "gpt-5.4", allowBareAliases: true));
+        Assert.Equal("lumi-byok-openai/synth", ByokConfigHelper.ResolveSubagentModel(models, "SynthSub", allowBareAliases: true));
+    }
+
+    [Fact]
+    public void MatchesSessionModel_DisambiguatesCollidingWireIdsAcrossProviders()
+    {
+        var ep1 = new ByokEndpoint { Id = "openai", Name = "OpenAI", ProviderType = "openai", BaseUrl = "https://openai.example/v1", ApiKeyMode = ByokApiKeyMode.None };
+        var ep2 = new ByokEndpoint { Id = "foundry", Name = "Foundry", ProviderType = "openai", BaseUrl = "https://foundry.example/v1", ApiKeyMode = ByokApiKeyMode.None };
+        var m1 = new ByokModel { Id = "oa-gpt54", EndpointId = ep1.Id, ModelId = "gpt-5.4", DisplayName = "OpenAI GPT-5.4" };
+        var m2 = new ByokModel { Id = "az-gpt54", EndpointId = ep2.Id, ModelId = "gpt-5.4", DisplayName = "Foundry GPT-5.4" };
+        var settings = new UserSettings { ByokEndpoints = [ep1, ep2], ByokModels = [m1, m2] };
+
+        var copilotRoute = ByokConfigHelper.ResolveSessionModelRoute(settings, "gpt-5.4");
+        var openaiRoute = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(m1));
+        var foundryRoute = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(m2));
+
+        // Copilot's bare "gpt-5.4" must NOT match BYOK routes.
+        Assert.True(copilotRoute.MatchesRuntimeModel("gpt-5.4", reportedProviderId: null));
+        Assert.False(openaiRoute.MatchesRuntimeModel("gpt-5.4", reportedProviderId: null));
+        Assert.False(openaiRoute.MatchesRuntimeModel("gpt-5.4", reportedProviderId: "copilot"));
+
+        // BYOK provider-qualified or provider-attributed "gpt-5.4" matches only its own endpoint, never Copilot or another endpoint.
+        Assert.True(openaiRoute.MatchesRuntimeModel("lumi-byok-openai/oa-gpt54", reportedProviderId: null));
+        Assert.True(openaiRoute.MatchesRuntimeModel("gpt-5.4", reportedProviderId: "lumi-byok-openai"));
+        Assert.False(copilotRoute.MatchesRuntimeModel("gpt-5.4", reportedProviderId: "lumi-byok-openai"));
+        Assert.False(foundryRoute.MatchesRuntimeModel("gpt-5.4", reportedProviderId: "lumi-byok-openai"));
+
+        Assert.True(openaiRoute.HasSameProviderAs(openaiRoute));
+        Assert.False(openaiRoute.HasSameProviderAs(foundryRoute));
+        Assert.False(openaiRoute.HasSameProviderAs(copilotRoute));
     }
 }

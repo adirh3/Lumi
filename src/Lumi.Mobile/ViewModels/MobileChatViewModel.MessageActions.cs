@@ -16,7 +16,7 @@ public sealed partial class MobileChatViewModel
     [NotifyPropertyChangedFor(nameof(IsUserMessageSelected), nameof(SelectedMessageText),
         nameof(HasSelectedMessageText), nameof(CanEditSelectedMessage),
         nameof(MessageEditUnavailableReason), nameof(HasMessageEditUnavailableReason),
-        nameof(CanReactToSelectedMessage))]
+        nameof(CanReactToSelectedMessage), nameof(CanReplyToSelectedMessage))]
     private TranscriptItemViewModel? _selectedMessage;
 
     /// <summary>A message's actions are in use: its menu, or the editor its Edit opened.</summary>
@@ -41,12 +41,6 @@ public sealed partial class MobileChatViewModel
 
     [ObservableProperty] private string? _messageActionError;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet))]
-    private bool _isMessageSelectionOpen;
-
-    [ObservableProperty] private string _messageSelectionText = "";
-
     public bool IsUserMessageSelected => SelectedUserMessage is not null;
 
     // The user's own message that is pressed: one of their turns, or one of their bubbles in My Lumi, whose message
@@ -60,6 +54,9 @@ public sealed partial class MobileChatViewModel
 
     /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu leads with reactions.</summary>
     public bool CanReactToSelectedMessage => SelectedMessage is CompanionBubbleItemViewModel { CanReact: true };
+
+    /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu offers Reply, as a messaging app's does.</summary>
+    public bool CanReplyToSelectedMessage => SelectedMessage is CompanionBubbleItemViewModel && ReplyTarget(SelectedMessage) is not null;
 
     /// <summary>The reactions a bubble's menu offers, as on the PC.</summary>
     public IReadOnlyList<string> ReactionChoices { get; } = ["👍", "❤️", "😂", "😮", "🙏"];
@@ -194,16 +191,6 @@ public sealed partial class MobileChatViewModel
         MessageEditAccepted?.Invoke(chatId);
     }
 
-    internal void OpenMessageSelection(string text)
-    {
-        CloseMessageActions();
-        MessageSelectionText = text;
-        IsMessageSelectionOpen = true;
-    }
-
-    [RelayCommand]
-    private void CloseMessageSelection() => IsMessageSelectionOpen = false;
-
     partial void OnIsMessageActionsOpenChanged(bool value)
     {
         if (value)
@@ -218,16 +205,12 @@ public sealed partial class MobileChatViewModel
         _submittedMessageEditText = null;
     }
 
-    partial void OnIsMessageSelectionOpenChanged(bool value)
-    {
-        if (!value)
-            MessageSelectionText = "";
-    }
-
     private void ResetMessageActions()
     {
         CloseMessageActions();
-        CloseMessageSelection();
+        // A comment being written stays with its chat's draft, as a dismissed sheet keeps it.
+        IsCommentEditorOpen = false;
+        IsCommentsSheetOpen = false;
     }
 
     public event Action<Guid>? MessageEditAccepted;

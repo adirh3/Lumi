@@ -125,7 +125,8 @@ public sealed class OpenCanvasDesignTests
             double Right(Control control) => control.TranslatePoint(new Point(control.Bounds.Width, 0), chat)!.Value.X;
             Assert.Equal(Left(controlsButton) - Right(menuButton), Left(newChat) - Right(controlsButton), 1);
             Assert.Equal(Left(menuButton), chat.Bounds.Width - Right(newChat), 1);
-            Assert.Equal("HeaderControlsIcon", Assert.Single(controlsButton.GetVisualDescendants().OfType<PathIcon>()).Name);
+            Assert.Equal("HeaderControlsIcon", Assert.Single(
+                controlsButton.GetVisualDescendants().OfType<PathIcon>(), icon => icon.IsEffectivelyVisible).Name);
             Assert.True(Required<Button>(chat, "MenuButton").IsEffectivelyVisible);
             var composer = Required<StrataChatComposer>(chat, "Composer");
             Assert.False(composer.ClipToBounds);
@@ -169,7 +170,8 @@ public sealed class OpenCanvasDesignTests
                          .Where(button => button.Classes.Contains("drawer-chat")))
                 Assert.Equal(default, row.BorderThickness);
             foreach (var row in drawer.GetVisualDescendants().OfType<Button>()
-                         .Where(button => button.DataContext is ChatListItemViewModel chatRow
+                         .Where(button => button.Classes.Contains("drawer-conversation")
+                                          && button.DataContext is ChatListItemViewModel chatRow
                                           && !chatRow.IsRunning && !chatRow.HasBackgroundActivity))
             {
                 // One line: the title alone, as on the desktop; only a pinned chat adds its quiet pin.

@@ -75,6 +75,10 @@ try {
     $prepared = @(Get-ChildItem -LiteralPath $prepareRoot -Directory)
     if ($prepared.Count -ne 1) { throw 'Preparation did not produce exactly one fresh profile.' }
     $frozen = Join-Path $prepared[0].FullName 'profile\Lumi'
+    $manifest = Get-Content -LiteralPath (Join-Path $frozen 'memory-profile.json') -Raw | ConvertFrom-Json
+    if ($manifest.Kind -in 'transcript-everyday','transcript-huge' -and ($Chats -ne 5 -or $Rounds -gt 4)) {
+        throw 'Transcript calibration needs -Chats 5 and 3 or 4 rounds (two additional cold RAM metrics).'
+    }
     $project = Join-Path $repo 'src\Lumi\Lumi.csproj'
     $artifacts = Join-Path $repo '.mcp-run\memory-check'
     $target = & dotnet msbuild $project -nologo -getProperty:TargetPath `
@@ -93,6 +97,8 @@ try {
             [ordered]@{ Path=[IO.Path]::GetRelativePath($referenceDirectory,$_.FullName); Hash=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
         })
         [IO.File]::WriteAllText((Join-Path $output 'reference-files.json'),($referenceFiles | ConvertTo-Json -Depth 4))
+        # Calibrate the archive itself, from the same location Compare will use, not the mutable build output.
+        $archiveHash = (Get-FileHash -LiteralPath ([IO.Path]::ChangeExtension($referenceExecutable,'.dll')) -Algorithm SHA256).Hash
     }
     else {
         $referenceExecutable = $baseline.ReferenceExecutable
@@ -114,7 +120,8 @@ try {
             $arguments = @('-NoLogo','-NoProfile','-File',(Join-Path $PSScriptRoot 'Test-LumiMemory.ps1'),
                 '-Mode','Deep','-NoBuild','-SnapshotPath',$frozen,'-Chats',"$Chats",'-Rounds',"$Rounds",'-SampleSeconds',"$SampleSeconds",
                 '-OutputRoot',$runRoot)
-            if ($side -eq 'reference') { $arguments += @('-ReferenceExecutable',$referenceExecutable,'-ExpectedApplicationSha256',$baseline.Runs[0].ApplicationSha256) }
+            if ($Mode -eq 'Record') { $arguments += @('-ReferenceExecutable',$referenceExecutable,'-ExpectedApplicationSha256',$archiveHash) }
+            elseif ($side -eq 'reference') { $arguments += @('-ReferenceExecutable',$referenceExecutable,'-ExpectedApplicationSha256',$baseline.Runs[0].ApplicationSha256) }
             else { $arguments += @('-InjectRetainedMiB',"$InjectRetainedMiB") }
             & pwsh @arguments *> (Join-Path $output "$side-$run.log")
             $code = $LASTEXITCODE

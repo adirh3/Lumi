@@ -10,6 +10,7 @@ using Lumi.Models;
 using Lumi.ViewModels;
 using Lumi.Views;
 using Lumi.Views.Controls;
+using StrataTheme.Animation;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -18,6 +19,226 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class TranscriptTextContentHeadlessTests
 {
+    [Fact]
+    public async Task OpeningRichTurn_KeepsItsPreparedPrefixAcrossACompletionAndPublishesOnlyTheWholeTurn()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var answer = new AssistantMessageItem(new(new ChatMessage
+            {
+                Role = "assistant",
+                Content = "**Summary**\n\n| Count |\n| --- |\n| 42 |\n\n```csharp\nreturn 42;\n```"
+            }), false);
+            var turn = new TranscriptTurn("report") { Items = { answer } };
+            var row = new TranscriptTurnControl { IsPreparing = true, Turn = turn, DataContext = turn };
+            foreach (var template in new ChatView().DataTemplates) row.DataTemplates.Add(template);
+            var window = new Window { Width = 700, Height = 600, Content = new StackPanel { Children = { row } } };
+            var constraint = new Avalonia.Size(window.Width, double.PositiveInfinity);
+            window.Show();
+            try
+            {
+                row.PrepareNext(constraint);
+                var bubble = Assert.Single(row.GetVisualDescendants().OfType<StrataChatMessage>());
+                var summary = Assert.Single(bubble.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.Contains("Summary", summary.Inlines?.Text);
+                Assert.False(row.ShowsContent);
+                turn.Items.Add(new TurnModelItem("Model"));
+                row.PrepareNext(constraint);
+                Assert.Contains(row.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("strata-md-table"));
+                Assert.Empty(row.GetVisualDescendants().OfType<StrataCodeBlock>());
+                Assert.False(row.ShowsContent);
+                row.PrepareNext(constraint);
+                Assert.Equal("return 42;", Assert.Single(row.GetVisualDescendants().OfType<StrataCodeBlock>()).Text);
+                Assert.False(row.ShowsContent);
+                row.PrepareNext(constraint);
+                Assert.True(row.ShowsContent);
+                Assert.Same(bubble, Assert.Single(row.GetVisualDescendants().OfType<StrataChatMessage>()));
+                Assert.True(summary.IsAttachedToVisualTree());
+                var height = row.DesiredSize.Height;
+                window.UpdateLayout();
+                Assert.Equal(height, row.DesiredSize.Height);
+
+                var updated = new AssistantMessageItem(new(new ChatMessage
+                {
+                    Role = "assistant", Content = "## Other\n\n```csharp\nreturn 17;\n```"
+                }), false);
+                var next = new TranscriptTurn("next") { Items = { updated } };
+                Assert.True(row.TryRebind(next, prepare: true));
+                row.PrepareNext(constraint);
+                Assert.False(row.ShowsContent);
+                Assert.False(row.TryRebind(turn));
+                Assert.False(summary.IsAttachedToVisualTree());
+                row.PrepareNext(constraint);
+                Assert.True(row.ShowsContent);
+                Assert.Equal("return 17;", Assert.Single(row.GetVisualDescendants().OfType<StrataCodeBlock>()).Text);
+                Assert.Same(updated, bubble.DataContext);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FirstMeasureAfterTransfer_UsesTheNewBodyRatherThanTheOutgoingHeight(bool markdown)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            TranscriptTurn Answer(string text)
+            {
+                var source = new ChatMessageViewModel(new ChatMessage { Role = "assistant", Content = text });
+                return new(source.Message.Id.ToString()) { Items = { new AssistantMessageItem(source, false) } };
+            }
+
+            var first = Answer(markdown ? "**First**" : "First");
+            var row = new TranscriptTurnControl { Turn = first, DataContext = first };
+            foreach (var template in new ChatView().DataTemplates) row.DataTemplates.Add(template);
+            var window = new Window { Width = 700, Height = 600, Content = new StackPanel { Children = { row } } };
+            var constraint = new Avalonia.Size(window.Width, double.PositiveInfinity);
+            window.Show();
+            try
+            {
+                window.UpdateLayout();
+                row.Measure(constraint);
+                var original = row.DesiredSize.Height;
+                var next = Answer(string.Join('\n', Enumerable.Repeat(markdown ? "- **New**" : "New", 14)));
+                Assert.True(row.TryRebind(next));
+                row.Measure(constraint);
+                var tall = row.DesiredSize.Height;
+                Assert.True(tall > original + 200, $"Expected 14 lines, got {tall} DIP (was {original}).");
+                window.UpdateLayout();
+                Assert.Equal(tall, row.DesiredSize.Height);
+                Assert.True(row.TryRebind(first));
+                row.Measure(constraint);
+                Assert.Equal(original, row.DesiredSize.Height);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TransferringAnAnswer_NeverMovesAnOpenSourcesCardOrItsLinks()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            static TranscriptTurn Answer(string title, bool hasSources)
+            {
+                var message = new ChatMessage { Role = "assistant", Content = title };
+                if (hasSources) message.Sources.Add(new SearchSource { Title = title, Url = "https://example.com/" + title });
+                var item = new AssistantMessageItem(new(message), false);
+                item.RefreshSources();
+                return new(title) { Items = { item } };
+            }
+
+            var first = Answer("First", true);
+            var plain = Answer("Plain", false);
+            var other = Answer("Other", true);
+            var row = new TranscriptTurnControl { Turn = first, DataContext = first };
+            foreach (var template in new ChatView().DataTemplates) row.DataTemplates.Add(template);
+            var window = new Window { Width = 700, Height = 500, Content = row };
+            window.Show();
+            try
+            {
+                window.UpdateLayout();
+                var sources = Assert.Single(row.GetVisualDescendants().OfType<StrataThink>());
+                sources.IsExpanded = true;
+                window.UpdateLayout();
+                Assert.False(row.TryRebind(plain));
+                sources.IsExpanded = false;
+                Assert.False(row.TryRebind(other));
+                Assert.True(row.TryRebind(plain));
+                window.UpdateLayout();
+                Assert.False(sources.IsAttachedToVisualTree());
+                Assert.True(row.TryRebind(other));
+                window.UpdateLayout();
+                var changed = Assert.Single(row.GetVisualDescendants().OfType<StrataThink>());
+                Assert.NotSame(sources, changed);
+                Assert.False(changed.IsExpanded);
+                Assert.Same(other.Items[0], changed.DataContext);
+                changed.IsExpanded = true;
+                window.UpdateLayout();
+                Assert.Contains(changed.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Other");
+                Assert.DoesNotContain(changed.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "First");
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task TransferredAnswer_KeepsTheBubbleButNotTheOldMarkupOrBindings()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            const string markdown = "**Same answer**\n\n```checklist\n{\"id\":\"pack\",\"title\":\"Pack\",\"items\":[{\"id\":\"a\",\"label\":\"Passport\"}]}\n```";
+            static AssistantMessageItem Answer(string text, string state) => new(new ChatMessageViewModel(
+                new ChatMessage { Role = "assistant", Content = text, InteractionStates = new() { ["pack"] = state } }), false);
+            var first = Answer(markdown, "first");
+            var second = Answer(markdown, "second");
+            var original = new TranscriptTurn("first") { Items = { first } };
+            var reasoning = new ReasoningItem(new(new ChatMessage { Role = "reasoning", Content = "Why" }), false);
+            var caption = new TurnModelItem("Second model") { IsItemVisible = false };
+            var next = new TranscriptTurn("second") { Items = { reasoning, second, caption } };
+            var row = new TranscriptTurnControl { Turn = original, DataContext = original };
+            foreach (var template in new ChatView().DataTemplates) row.DataTemplates.Add(template);
+            var window = new Window { Width = 700, Height = 600, Content = row };
+            window.Show();
+            try
+            {
+                window.UpdateLayout();
+                var bubble = Assert.Single(row.GetVisualDescendants().OfType<StrataChatMessage>());
+                var detached = false;
+                bubble.DetachedFromVisualTree += (_, _) => detached = true;
+                var body = Assert.Single(bubble.GetVisualDescendants().OfType<TranscriptTextContent>());
+                var renderer = Assert.IsType<StrataMarkdown>(body.Content);
+                var oldBlock = Assert.Single(renderer.GetVisualDescendants().OfType<StrataInteractiveBlock>());
+                Assert.Same(first.InteractionStates, renderer.InteractionStates);
+                second.IsStreaming = true;
+                Assert.False(row.TryRebind(next));
+                second.IsStreaming = false;
+                SlideFadeEntrance.PlayComposited(bubble);
+                Assert.False(row.TryRebind(next));
+                SlideFadeEntrance.StopComposited(bubble);
+                Assert.True(row.TryRebind(next));
+                window.UpdateLayout();
+                Assert.False(detached);
+                Assert.False(original.IsViewportActive);
+                Assert.True(next.IsViewportActive);
+                Assert.Same(second, bubble.DataContext);
+                Assert.Same(second, TranscriptTurnControl.GetHostedItem(bubble));
+                var fresh = Assert.IsType<StrataMarkdown>(body.Content);
+                Assert.NotSame(renderer, fresh);
+                Assert.False(oldBlock.IsAttachedToVisualTree());
+                Assert.NotSame(oldBlock, Assert.Single(fresh.GetVisualDescendants().OfType<StrataInteractiveBlock>()));
+                Assert.Same(second.InteractionStates, fresh.InteractionStates);
+                first.Content = "Stale data";
+                first.IsItemVisible = false;
+                original.Items.Clear();
+                Assert.True(bubble.IsVisible);
+                Assert.Equal(markdown, body.Text);
+                Assert.Same(fresh, body.Content);
+                Assert.False(row.Children[^1].IsVisible);
+                caption.IsItemVisible = true;
+                Assert.True(row.Children[^1].IsVisible);
+                var last = new TranscriptTurn("third") { Items = { Answer("Plain text", "third") } };
+                reasoning.IsExpanded = true;
+                Assert.False(row.TryRebind(last));
+                reasoning.IsExpanded = false;
+                Assert.True(row.TryRebind(last));
+                window.UpdateLayout();
+                Assert.Same(bubble, Assert.Single(row.Children));
+                Assert.Equal("Plain text", Assert.IsType<SelectableTextBlock>(body.Content).Text);
+                Assert.False(detached);
+                var user = new UserMessageItem(new(new ChatMessage { Role = "user", Content = "Hi" }), false);
+                Assert.False(row.TryRebind(new TranscriptTurn("user") { Items = { user } }));
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("הרץ dotnet run --project SomeVeryLongProjectName", FlowDirection.RightToLeft)]
     [InlineData("شغل dotnet run --project SomeVeryLongProjectName", FlowDirection.RightToLeft)]

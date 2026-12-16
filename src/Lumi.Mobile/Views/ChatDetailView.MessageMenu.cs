@@ -89,7 +89,7 @@ public partial class ChatDetailView
         var (highlight, corners) = lit;
 
         Point? press = null;
-        if (NativeTextSelection.GetPressPosition(anchor) is { } position
+        if (MessageLongPress.GetPressPosition(anchor) is { } position
             && anchor.TransformToVisual(layer) is { } toLayer)
         {
             press = position.Transform(toLayer);
@@ -208,8 +208,8 @@ public partial class ChatDetailView
 
     private static bool IsMessageAnchor(Control control, TranscriptItemViewModel message) =>
         ReferenceEquals(control.DataContext, message)
-        && NativeTextSelection.GetIsEnabled(control)
-        && NativeTextSelection.GetCommand(control) is not null
+        && MessageLongPress.GetIsEnabled(control)
+        && MessageLongPress.GetCommand(control) is not null
         && control.IsAttachedToVisualTree()
         && control.IsEffectivelyVisible;
 

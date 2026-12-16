@@ -19,12 +19,8 @@ public sealed class ChatSessionStore : IDisposable
     // Every cached surface is a recently used parallel-work chat, so keep its Copilot session warm.
     // The surface LRU is the hard process bound: the ninth idle chat evicts and destroys the oldest.
 
-    // How many idle-cached surfaces keep their realized transcript controls. Beyond this many, cached
-    // surfaces are kept as lightweight view-models only — their built Avalonia control subtrees are
-    // shed — so a deep pool of idle chats doesn't retain hundreds of live controls each. Keeping the
-    // most-recently-used idle surface fully realized makes toggling between the current and previous
-    // chat instant; the active (hosted) surface is never idle-cached, so it is never shed.
-    private const int MaxRealizedIdleSurfaces = 1;
+    // Keep the most recent chat's hydrated data for quick switch-back. No idle surface owns views.
+    private const int MaxHydratedIdleSurfaces = 1;
 
     private readonly DataStore _dataStore;
     private readonly CopilotService _copilotService;
@@ -299,11 +295,65 @@ public sealed class ChatSessionStore : IDisposable
             action(surface);
     }
 
+    /// <summary>
+    /// Moves a chat to another project, as Move to Project does. A family shares its project
+    /// (<see cref="KeepFamilyTogether"/>), so a parent takes its sub-chats along and a sub-chat moved on its
+    /// own leaves its parent for the top level. False, moving nothing, while a send is reserved for any chat
+    /// that would move.
+    /// </summary>
     internal bool TryMoveChatToProject(Chat chat, Guid? projectId)
+    {
+        List<Chat> moving = [chat, .. _dataStore.GetSubChats(chat.Id)];
+        if (moving.Any(member => member.ProjectId != projectId && IsSendReserved(member)))
+            return false;
+
+        TryApplyProject(chat, projectId);
+        KeepFamilyTogether(chat);
+        return true;
+    }
+
+    /// <summary>
+    /// After <paramref name="chat"/> moved to another project (here, from its composer or from a phone): its
+    /// sub-chats follow it, and a sub-chat no longer in its parent's project leaves its parent for the top level.
+    /// </summary>
+    internal void KeepFamilyTogether(Chat chat)
+    {
+        if (chat.ParentChatId is not null)
+        {
+            if (_dataStore.FindChat(chat.ParentChatId) is not { } parent || parent.ProjectId != chat.ProjectId)
+                DetachSubChat(chat);
+            return;
+        }
+
+        foreach (var subChat in _dataStore.GetSubChats(chat.Id))
+        {
+            // A send reserved for a sub-chat keeps it where it is (only a move made in place, as the composer's,
+            // can meet one), so it leaves the family instead.
+            if (!TryApplyProject(subChat, chat.ProjectId))
+                DetachSubChat(subChat);
+        }
+    }
+
+    /// <summary>Takes a sub-chat out of its family to the top level; where it shows, its "Sub-chat of" link goes.</summary>
+    internal void DetachSubChat(Chat chat)
+    {
+        if (chat.ParentChatId is null)
+            return;
+
+        chat.ParentChatId = null;
+        _dataStore.MarkChatChanged(chat);
+        ApplyToSurfaces(surface =>
+        {
+            if (surface.CurrentChat?.Id == chat.Id)
+                surface.RefreshChatOrigin();
+        });
+    }
+
+    private bool TryApplyProject(Chat chat, Guid? projectId)
     {
         if (chat.ProjectId == projectId)
             return true;
-        if (_surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id)))
+        if (IsSendReserved(chat))
             return false;
 
         chat.ProjectId = projectId;
@@ -318,6 +368,8 @@ public sealed class ChatSessionStore : IDisposable
         });
         return true;
     }
+
+    private bool IsSendReserved(Chat chat) => _surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id));
 
     public void RefreshCapabilitiesAfterConnectionChange()
     {
@@ -453,6 +505,7 @@ public sealed class ChatSessionStore : IDisposable
         surface.FeatureCatalogChanged += OnSurfaceFeatureCatalogChanged;
         surface.ApprovalsRemembered += OnSurfaceApprovalsRemembered;
         surface.McpProxyReleaseStarted += OnMcpProxyReleaseStarted;
+        surface.ChatProjectChanged += KeepFamilyTogether;
         if (surface.CurrentChat is { } chat)
             RegisterChatOwner(surface, chat.Id);
     }
@@ -466,6 +519,7 @@ public sealed class ChatSessionStore : IDisposable
         surface.FeatureManagementStateChanged -= OnSurfaceFeatureManagementStateChanged;
         surface.FeatureCatalogChanged -= OnSurfaceFeatureCatalogChanged;
         surface.ApprovalsRemembered -= OnSurfaceApprovalsRemembered;
+        surface.ChatProjectChanged -= KeepFamilyTogether;
         _registry.Detach(surface);
         _hostCounts.Remove(surface);
         RemoveFromIdleCache(surface);
@@ -642,7 +696,7 @@ public sealed class ChatSessionStore : IDisposable
             AddToIdleCache(surface);
             TrimIdleCache();
             TrimWarmIdleSessions();
-            ShedDeepIdleRealizedControls();
+            ReleaseDeepIdleHistory();
             return;
         }
 
@@ -702,23 +756,11 @@ public sealed class ChatSessionStore : IDisposable
             surface.ReleaseIdleCachedChatRuntime();
     }
 
-    // Release the realized transcript controls of idle-cached surfaces deeper than the most-recently
-    // used ones. _idleSurfacesLru is ordered oldest-first (AddToIdleCache appends the newest at the
-    // tail), so the newest MaxRealizedIdleSurfaces surfaces stay fully realized for instant
-    // switch-back and everything older is shed down to its view-models. Releasing an already-shed
-    // surface is a cheap no-op, so re-running this on every cache insert is safe.
-    private void ShedDeepIdleRealizedControls()
+    private void ReleaseDeepIdleHistory()
     {
-        var shedCount = _idleSurfacesLru.Count - MaxRealizedIdleSurfaces;
-        if (shedCount <= 0)
-            return;
-
-        var node = _idleSurfacesLru.First;
-        for (var i = 0; i < shedCount && node is not null; i++)
-        {
-            node.Value.ReleaseRealizedTranscriptControls();
-            node = node.Next;
-        }
+        var count = _idleSurfacesLru.Count - MaxHydratedIdleSurfaces;
+        for (var node = _idleSurfacesLru.First; count > 0 && node is not null; node = node.Next, count--)
+            node.Value.ReleaseIdleHistory();
     }
 
     private void ThrowIfDisposed()

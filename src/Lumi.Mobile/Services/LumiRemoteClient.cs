@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -43,6 +44,12 @@ public sealed class LumiRemoteClient : IAsyncDisposable
     internal static readonly TimeSpan DefaultRequestDeadline = TimeSpan.FromSeconds(20);
     internal static readonly TimeSpan DefaultUploadDeadline = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan EventSilenceDeadline = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// How long a dictation's last piece may wait for its words: the PC may still be loading the speech model, or
+    /// decoding a long last phrase on a processor alone.
+    /// </summary>
+    internal static readonly TimeSpan VoiceFinishDeadline = TimeSpan.FromMinutes(2);
     internal const int MaxConcurrentMarkdownImageDownloads = 3;
     internal const long MarkdownImageCacheByteLimit = 256L * 1024 * 1024;
     private static string RequestTimeoutMessage => Strings.Get("RequestTimeout");
@@ -183,8 +190,18 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         _capabilities.Contains(RemoteProtocol.Capabilities.ExplorerPicturesV1);
     public bool SupportsRunOptions =>
         _capabilities.Contains(RemoteProtocol.Capabilities.RunOptionsV1);
+    public bool SupportsChatDefaults =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.ChatDefaultsV1);
+    internal bool SupportsMyLumiSetup =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.CompanionSetupV1);
     public bool SupportsChatReferences =>
         _capabilities.Contains(RemoteProtocol.Capabilities.ChatReferencesV1);
+    public bool SupportsSubChats =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.SubChatsV1);
+    public bool SupportsVoice =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.VoiceInputV1);
+    public bool SupportsRepliesAndComments =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.RepliesCommentsV1);
 
     /// <summary>True once this host has proven a compatible protocol; a resume can skip the handshake.</summary>
     public bool HasCompatibleBootstrap => _hasCompatibleBootstrap;
@@ -895,7 +912,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
     }
 
     /// <summary>
-    /// Downloads an announced file or an image attached to the user message at the given index.
+    /// Downloads an announced file or a file attached to the user message at the given index.
     /// A host with a download store keeps it there unless
     /// <paramref name="preferLocalFile"/> asks for a file in this app's temporary folder, which a preview
     /// reads from.
@@ -951,7 +968,14 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             var folder = Path.Combine(Path.GetTempPath(), "LumiMobile", "downloads");
             Directory.CreateDirectory(folder);
             var safeName = SafeDownloadFileName(fileName);
-            var target = Path.Combine(folder, $"{Guid.NewGuid():N}-{safeName}");
+            var suffix = $"-{safeName}";
+            if (preferLocalFile)
+            {
+                // The preview keeps the display name separately; the cache name must fit Android's byte limit.
+                var extension = Path.GetExtension(safeName);
+                suffix = extension.Length <= 16 ? extension : "";
+            }
+            var target = Path.Combine(folder, $"{Guid.NewGuid():N}{suffix}");
 
             await using var source = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
             if (_downloadStore is not null && !preferLocalFile)
@@ -1503,6 +1527,94 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new RemoteUploadResponse { Error = Describe(ex) };
+        }
+    }
+
+    /// <summary>
+    /// Sends a piece of a dictation: the audio recorded since the last piece (<see cref="RemoteVoice"/>). The PC
+    /// transcribes while the user speaks, so only the last piece waits: for the words still being said.
+    /// </summary>
+    public async Task<RemoteVoiceResult> SendVoiceAsync(
+        Guid session,
+        int sequence,
+        ReadOnlyMemory<byte> audio,
+        bool final,
+        CancellationToken cancellationToken)
+    {
+        if (BaseUrl is not { Length: > 0 })
+            return new RemoteVoiceResult { IsUnreachable = true, Message = Strings.Get("NotConnectedToDesktop") };
+
+        var query = $"{RemoteVoice.Query.Session}={session:N}&{RemoteVoice.Query.Sequence}="
+                    + sequence.ToString(CultureInfo.InvariantCulture)
+                    + (final ? $"&{RemoteVoice.Query.Final}=1" : "");
+        using var deadline = CreateDeadline(cancellationToken, final ? VoiceFinishDeadline : _requestDeadline);
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post, $"{BaseUrl}{RemoteProtocol.Routes.Voice}?{query}")
+            {
+                Content = new ReadOnlyMemoryContent(audio)
+            };
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            ApplyAuth(request);
+
+            using var response = await _http
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                .ConfigureAwait(false);
+            var body = await ReadLimitedStringAsync(
+                    response.Content,
+                    RemoteProtocol.MaxCommandResponseJsonBytes,
+                    deadline.Token)
+                .ConfigureAwait(false);
+
+            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            {
+                SetState(RemoteLinkState.Unauthorized, Strings.Get("NoLongerPaired"));
+                return new RemoteVoiceResult { Error = RemoteVoice.Errors.Failed, Message = Strings.Get("NoLongerPaired") };
+            }
+            if (!response.IsSuccessStatusCode)
+                return new RemoteVoiceResult { IsUnreachable = true, Message = DescribeHttpFailure(response, body) };
+
+            return JsonSerializer.Deserialize(body, RemoteJsonContext.Default.RemoteVoiceResult)
+                   ?? new RemoteVoiceResult { IsUnreachable = true, Message = Strings.Get("UnreadableResponse") };
+        }
+        catch (OperationCanceledException) when (IsDeadlineCancellation(cancellationToken, deadline))
+        {
+            return new RemoteVoiceResult { IsUnreachable = true, Message = RequestTimeoutMessage };
+        }
+        catch (RemoteGatewaySignInException ex)
+        {
+            SetState(RemoteLinkState.GatewaySignInRequired, ex.Message);
+            return new RemoteVoiceResult { IsUnreachable = true, Message = ex.Message };
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new RemoteVoiceResult { IsUnreachable = true, Message = Describe(ex) };
+        }
+    }
+
+    /// <summary>Tells the PC to throw a dictation away. Best effort: a PC that doesn't hear forgets it soon anyway.</summary>
+    public async Task CancelVoiceAsync(Guid session, CancellationToken cancellationToken)
+    {
+        if (BaseUrl is not { Length: > 0 })
+            return;
+
+        using var deadline = CreateDeadline(cancellationToken, _requestDeadline);
+        try
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Post,
+                $"{BaseUrl}{RemoteProtocol.Routes.Voice}?{RemoteVoice.Query.Session}={session:N}&{RemoteVoice.Query.Cancel}=1")
+            {
+                Content = new ReadOnlyMemoryContent(ReadOnlyMemory<byte>.Empty)
+            };
+            ApplyAuth(request);
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceInformation($"[Mobile] The PC didn't hear that a dictation was discarded: {ex.Message}");
         }
     }
 
