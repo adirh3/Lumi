@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Xml.Linq;
 using Microsoft.Copilot;
 using Lumi.Services;
 using Xunit;
@@ -55,10 +56,30 @@ public sealed class CopilotPackagingTests
         Assert.Contains("Microsoft.Web.WebView2.Core.dll", files);
         Assert.Contains("WebView2Loader.dll", files);
         Assert.Contains("FlaUI.Core.dll", files);
+        Assert.Contains("FlaUI.UIA3.dll", files);
         foreach (var unused in new[] { "Microsoft.Web.WebView2.Wpf.dll", "Microsoft.Web.WebView2.WinForms.dll",
                      "PresentationFramework.dll", "PresentationCore.dll", "System.Windows.Forms.dll",
                      "System.Windows.Forms.Primitives.dll", "System.Windows.Forms.Design.dll" })
             Assert.DoesNotContain(unused, files);
+    }
+
+    [Fact]
+    public void SingleFilePublishKeepsManagedAssembliesInMemoryWithoutTempExtraction()
+    {
+        var project = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "Lumi", "Lumi.csproj"));
+        Assert.Equal("true", project.Descendants("PublishSingleFile").Single().Value);
+        Assert.DoesNotContain(project.Descendants("IncludeAllContentForSelfExtract"),
+            element => string.Equals(element.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(project.Descendants("IncludeNativeLibrariesForSelfExtract"),
+            element => string.Equals(element.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "Lumi.slnx")))
+                return directory.FullName;
+        throw new DirectoryNotFoundException("The Lumi repository root was not found.");
     }
 
     [Fact]

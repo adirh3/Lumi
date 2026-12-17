@@ -8,7 +8,7 @@
 #
 #   Channel     Platform                       Installer produced by Velopack
 #   --------    ---------------------------    ------------------------------------------
-#   win         Windows x64                    Lumi-win-Setup.exe (+ delta nupkg)
+#   win         Windows x64                    Lumi-win-Setup.exe
 #   win-arm64   Windows ARM64                  Lumi-win-arm64-Setup.exe (+ delta nupkg)
 #   linux       Linux x64                      Lumi.AppImage
 #   linux-arm64 Linux ARM64                    Lumi-linux-arm64.AppImage
@@ -313,17 +313,20 @@ jobs:
           name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
           path: publish\remote-web
 
-      - name: Verify bundled PWA
+      - name: Verify Windows publish
         shell: pwsh
         run: |
           $required = @(
             "publish\remote-web\index.html",
             "publish\remote-web\android.html",
-            "publish\remote-web\_framework\dotnet.js"
+            "publish\remote-web\_framework\dotnet.js",
+            "publish\runtimes\${{ matrix.rid }}\native\copilot.exe",
+            "publish\runtimes\${{ matrix.rid }}\whisper.dll",
+            "publish\SDL2.dll"
           )
-          $missing = $required | Where-Object { -not (Test-Path $_) }
+          $missing = $required | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }
           if ($missing) {
-            throw "Windows publish is missing PWA assets: $($missing -join ', ')"
+            throw "Windows publish is missing required assets: $($missing -join ', ')"
           }
 
       - name: Azure login
@@ -366,6 +369,10 @@ jobs:
           }
           & vpk @vpkArgs
         continue-on-error: true
+
+      - name: Check Windows delta compatibility
+        shell: pwsh
+        run: ./.github/scripts/Set-VelopackDeltaMode.ps1 -PublishDirectory publish -PackageRoot lib/app
 
       - name: Pack Velopack release
         run: >
@@ -651,12 +658,16 @@ jobs:
           name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
           path: publish-linux/remote-web
 
-      - name: Verify bundled PWA
+      - name: Verify Linux publish
         run: |
           set -euo pipefail
           test -f publish-linux/remote-web/index.html
           test -f publish-linux/remote-web/android.html
           test -f publish-linux/remote-web/_framework/dotnet.js
+          test -f publish-linux/libSDL2-2.0.so
+          test -f "publish-linux/runtimes/${{ matrix.rid }}/libwhisper.so"
+          test -f "publish-linux/runtimes/${{ matrix.rid }}/native/copilot"
+          chmod +x "publish-linux/runtimes/${{ matrix.rid }}/native/copilot"
 
       - name: Download previous release (for delta generation)
         run: |
@@ -839,12 +850,17 @@ jobs:
           name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
           path: publish-${{ matrix.rid }}/remote-web
 
-      - name: Verify bundled PWA
+      - name: Verify macOS publish
         run: |
           set -euo pipefail
-          test -f "publish-${{ matrix.rid }}/remote-web/index.html"
-          test -f "publish-${{ matrix.rid }}/remote-web/android.html"
-          test -f "publish-${{ matrix.rid }}/remote-web/_framework/dotnet.js"
+          rid="${{ matrix.rid }}"
+          test -f "publish-$rid/remote-web/index.html"
+          test -f "publish-$rid/remote-web/android.html"
+          test -f "publish-$rid/remote-web/_framework/dotnet.js"
+          test -f "publish-$rid/libSDL2-2.0.dylib"
+          test -f "publish-$rid/runtimes/macos-${rid#osx-}/libwhisper.dylib"
+          test -f "publish-$rid/runtimes/$rid/native/copilot"
+          chmod +x "publish-$rid/runtimes/$rid/native/copilot"
 
       - name: Download previous release (for delta generation)
         run: |
@@ -858,6 +874,10 @@ jobs:
             --channel "${{ matrix.rid }}" \
             "${PRE_ARGS[@]}"
         continue-on-error: true
+
+      - name: Check macOS delta compatibility
+        shell: pwsh
+        run: ./.github/scripts/Set-VelopackDeltaMode.ps1 -PublishDirectory publish-${{ matrix.rid }} -PackageRoot lib/app/Contents/MacOS
 
       - name: Pack Velopack release (${{ matrix.rid }})
         env:

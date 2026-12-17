@@ -202,6 +202,22 @@ until inside its guarded highlighting call, so a dependency-load failure is logg
 and leaves readable plain code rather than failing the control's type initializer.
 The markdown code-block tests exercise missing dependencies in an isolated loader.
 
+Single-file desktop publishes keep managed assemblies in memory inside the host
+binary and place native libraries, Copilot CLI, and Whisper runtimes alongside it
+instead of setting `IncludeAllContentForSelfExtract` or
+`IncludeNativeLibrariesForSelfExtract`. Self-extraction writes lazily-loaded
+assemblies into `%TEMP%\.net\Lumi`, where Windows temp cleanup can delete unlocked
+DLLs while Lumi stays running. `LumiKeepRuntimeAssetsOutsideSingleFile` marks
+content-copied `runtimes/` native binaries `ExcludeFromSingleFile` so they sit in
+`AppContext.BaseDirectory` on every platform without `NETSDK1236`/`NETSDK1244`.
+
+Velopack 0.0.1298 can patch files but does not create missing parent directories
+for new files. The Windows and macOS release jobs compare the publish folders
+with the previous full package (`Set-VelopackDeltaMode.ps1`). When a directory
+is new, such as `runtimes/` on the upgrade from 1.1.0, they offer the full update
+directly rather than making the client download a broken delta first. Compatible
+layouts keep deltas. Linux updates patch the AppImage itself.
+
 Desktop speech content is restricted to the build's runtime identifier (or the
 SDK's native RID for an ordinary build). Its CPU, no-AVX fallback and Vulkan
 variants are retained where supported; macOS keeps its Metal shader and maps

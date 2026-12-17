@@ -1725,12 +1725,9 @@ public partial class CopilotService : IAsyncDisposable
 
     /// <summary>
     /// Ensures a bundled Copilot executable carries the Unix executable bit before Lumi launches it.
-    /// With <c>PublishSingleFile</c> + <c>IncludeNativeLibrariesForSelfExtract</c>, the executable is
-    /// unpacked at runtime into the self-extraction directory, and .NET does not set +x on extracted
-    /// native *executables*; packaging archives (Velopack nupkg/zip) and cross-OS publishes can drop
-    /// the bit too. Without it, the SDK's <c>Process.Start</c> fails with "Permission denied" on
-    /// Linux/macOS. No-op on Windows. Best-effort: any failure leaves the file untouched so the spawn
-    /// behaves exactly as it did before (no regression).
+    /// Packaging archives (Velopack nupkg/zip) and cross-OS publishes can drop the bit on Linux/macOS.
+    /// Without it, the SDK's <c>Process.Start</c> fails with "Permission denied". No-op on Windows.
+    /// Best-effort: any failure leaves the file untouched so the spawn behaves as before.
     /// </summary>
     private static string EnsureExecutable(string path)
     {
