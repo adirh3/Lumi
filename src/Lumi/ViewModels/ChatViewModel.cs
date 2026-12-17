@@ -1243,7 +1243,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         return sessionContextTier.ToString();
     }
 
-    private void ApplySessionModelState(
+    internal void ApplySessionModelState(
         Chat chat,
         ChatRuntimeState runtime,
         string? modelId,
