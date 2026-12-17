@@ -118,7 +118,7 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(PendingCommentsTitle));
         OnPropertyChanged(nameof(CanSendComments));
         OnPropertyChanged(nameof(ComposerPlaceholder));
-        UpdateCommentHighlights();
+        UpdateCommentHighlights(TranscriptTurns);
     }
 
     /// <summary>
@@ -179,7 +179,7 @@ public partial class ChatViewModel
             return;
 
         item.ApplyText(MessageCommentFormatter.NormalizeText(text));
-        UpdateCommentHighlights();
+        UpdateCommentHighlights(TranscriptTurns);
     }
 
     internal void RemoveComment(PendingCommentItem item) => PendingComments.Remove(item);
@@ -273,7 +273,7 @@ public partial class ChatViewModel
     }
 
     /// <summary>Marks each commented excerpt in its answer, so the user sees what they have commented on.</summary>
-    private void UpdateCommentHighlights()
+    private void UpdateCommentHighlights(IEnumerable<TranscriptTurn> turns)
     {
         var byMessage = PendingComments
             .GroupBy(static item => item.Comment.MessageId)
@@ -283,7 +283,7 @@ public partial class ChatViewModel
                     .Select(static item => new StrataCommentHighlight(item.Comment.Quote, item.Text, item))
                     .ToList());
 
-        foreach (var assistant in TranscriptTurns
+        foreach (var assistant in turns
                      .SelectMany(static turn => turn.EnumerateItems())
                      .OfType<AssistantMessageItem>())
         {

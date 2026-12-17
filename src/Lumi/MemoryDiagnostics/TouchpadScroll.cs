@@ -12,7 +12,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Lumi.ViewModels;
+using StrataTheme.Controls;
+using static Lumi.MemoryDiagnostics.TranscriptViewportProbe;
 
 namespace Lumi.MemoryDiagnostics;
 
@@ -38,15 +39,17 @@ internal sealed class TouchpadScroll
     private static readonly double[] StrokeSpeedsPxPerSecond = [1200, 2400, 4000];
     // Avalonia's ScrollContentPresenter moves 50 px per wheel unit.
     private const double PixelsPerWheelUnit = 50;
-    // The viewport shows its content once no more than this share of it is still empty.
-    private const double ShownBlankFraction = 0.02;
     private const double MaxWaitForContentMs = 1500;
     private const double ReadingPauseMs = 120;
     private const int IdleFramesMs = 600;
 
-    private readonly ScrollViewer _scrollViewer;
     private readonly ScrollContentPresenter _presenter;
-    private readonly Panel _panel;
+    private readonly TranscriptViewportProbe _viewport;
+    private Interactive? _lastTarget;
+    private int _targetChanges;
+    private int _hoverEntries;
+    private int _unmutedEntries;
+    private IDisposable? _hoverObserver;
     private readonly TopLevel _root;
     private readonly Point _pointerPosition;
     private readonly Pointer _pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, isPrimary: true);
@@ -56,17 +59,15 @@ internal sealed class TouchpadScroll
     private bool _recording;
 
     // Written on the UI thread, read by the gesture thread.
-    private double _lastFrameMs;
-    private double _lastFrameBlank;
+    private double _lastFilledFrameMs;
     private double _lastHandledMs;
     private int _handled;
     private int _atEdge;
 
-    private TouchpadScroll(ScrollViewer scrollViewer, ScrollContentPresenter presenter, Panel panel, TopLevel root, Point pointerPosition)
+    private TouchpadScroll(ScrollViewer scrollViewer, ScrollContentPresenter presenter, TopLevel root, Point pointerPosition)
     {
-        _scrollViewer = scrollViewer;
         _presenter = presenter;
-        _panel = panel;
+        _viewport = new TranscriptViewportProbe(scrollViewer);
         _root = root;
         _pointerPosition = pointerPosition;
     }
@@ -74,33 +75,39 @@ internal sealed class TouchpadScroll
     private double Now => _clock.Elapsed.TotalMilliseconds;
 
     /// <summary>Scrolls toward the top (or the bottom) for up to <paramref name="gestures"/> gestures.</summary>
-    public static async Task<TouchpadResult> RunAsync(ScrollViewer scrollViewer, bool toTop, int gestures)
+    public static async Task<TouchpadResult> RunAsync(ScrollViewer scrollViewer, bool toTop, int gestures, bool continuous,
+        double? refreshHz)
     {
         var scroll = await Dispatcher.UIThread.InvokeAsync(() => Create(scrollViewer));
-        return await scroll.ScrollAsync(toTop, gestures);
+        return await scroll.ScrollAsync(toTop, gestures, continuous, refreshHz);
     }
 
     private static TouchpadScroll Create(ScrollViewer scrollViewer)
     {
         var presenter = scrollViewer.Presenter as ScrollContentPresenter
             ?? throw new InvalidOperationException("The transcript has no scroll presenter.");
-        var items = scrollViewer.GetVisualDescendants().OfType<TranscriptItemsControl>().FirstOrDefault()
-            ?? throw new InvalidOperationException("The transcript's items were not found.");
-        var panel = items.ItemsPanelRoot
-            ?? throw new InvalidOperationException("The transcript has no items panel.");
         var root = TopLevel.GetTopLevel(scrollViewer)
             ?? throw new InvalidOperationException("The transcript is not in a window.");
         // The pointer rests over the transcript, clear of the header and the composer floating over it.
         var pointer = scrollViewer.TranslatePoint(new Point(scrollViewer.Bounds.Width / 2, scrollViewer.Bounds.Height * 0.4), root)
             ?? throw new InvalidOperationException("The transcript has no position in its window.");
-        return new TouchpadScroll(scrollViewer, presenter, panel, root, pointer);
+        return new TouchpadScroll(scrollViewer, presenter, root, pointer);
     }
 
-    private async Task<TouchpadResult> ScrollAsync(bool toTop, int gestures)
+    private async Task<TouchpadResult> ScrollAsync(bool toTop, int gestures, bool continuous, double? refreshHz)
     {
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             _recording = true;
+            // A wheel report delivered by hit testing doesn't set :pointerover.
+            // Count real pointer transitions separately, only on this transcript.
+            _hoverObserver = InputElement.IsPointerOverProperty.Changed.AddClassHandler<StrataChatMessage>((message, _) =>
+            {
+                if (!message.IsPointerOver || !_presenter.IsVisualAncestorOf(message)
+                    || message.FindAncestorOfType<StrataChatShell>()?.Classes.Contains(":scrolling") != true) return;
+                _hoverEntries++;
+                if (!message.IsHostScrolling || ToolTip.GetServiceEnabled(message)) _unmutedEntries++;
+            });
             _root.RequestAnimationFrame(OnFrame);
         });
 
@@ -108,27 +115,39 @@ internal sealed class TouchpadScroll
         await Task.Delay(IdleFramesMs);
         var gesturesStartMs = Now;
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() => RunGestures(toTop, gestures, finished))
+        var thread = new Thread(() => RunGestures(toTop, gestures, continuous, finished))
         {
             IsBackground = true,
             Name = "Touchpad gestures",
         };
         thread.Start();
-        await finished.Task;
-
-        return await Dispatcher.UIThread.InvokeAsync(() =>
+        try
         {
-            _recording = false;
-            return Analyze(gesturesStartMs);
-        });
+            await finished.Task;
+            return await Dispatcher.UIThread.InvokeAsync(() => Analyze(_frames, _wheels, gesturesStartMs,
+                continuous, _targetChanges, Volatile.Read(ref _atEdge) != 0, refreshHz) with
+            {
+                HoverEntries = _hoverEntries,
+                UnmutedEntries = _unmutedEntries,
+            });
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                _recording = false;
+                _hoverObserver?.Dispose();
+                _hoverObserver = null;
+            });
+        }
     }
 
-    private void RunGestures(bool toTop, int gestures, TaskCompletionSource finished)
+    private void RunGestures(bool toTop, int gestures, bool continuous, TaskCompletionSource finished)
     {
         try
         {
             var sent = 0;
-            for (var gesture = 0; gesture < gestures && Volatile.Read(ref _atEdge) == 0; gesture++)
+            for (var gesture = 0; gesture < gestures; gesture++)
             {
                 var speed = StrokeSpeedsPxPerSecond[gesture % StrokeSpeedsPxPerSecond.Length];
                 var endMs = StrokeMs + GlideTimeConstantMs * Math.Log(speed / GlideStopPxPerSecond);
@@ -143,18 +162,21 @@ internal sealed class TouchpadScroll
                     travelled = position;
                     Dispatcher.UIThread.Post(() => Apply(wheel), DispatcherPriority.Input);
                     sent++;
-                    if (elapsedMs >= endMs)
+                    if (elapsedMs >= endMs || Volatile.Read(ref _atEdge) != 0)
                         break;
                 }
 
-                // The fingers are off: wait until every report is handled, then until what the gesture
-                // reached shows, as a reader would before scrolling on.
+                // In a continuous pass the producer never waits for the UI between strokes.
+                if (continuous && gesture + 1 < gestures && Volatile.Read(ref _atEdge) == 0)
+                    continue;
                 WaitFor(() => Volatile.Read(ref _handled) >= sent, Now + 30_000);
+                if (Volatile.Read(ref _handled) != sent)
+                    throw new TimeoutException("The transcript did not receive all wheel reports.");
                 var stoppedMs = Volatile.Read(ref _lastHandledMs);
-                WaitFor(
-                    () => Volatile.Read(ref _lastFrameMs) > stoppedMs && Volatile.Read(ref _lastFrameBlank) <= ShownBlankFraction,
-                    stoppedMs + MaxWaitForContentMs);
+                WaitFor(() => Volatile.Read(ref _lastFilledFrameMs) > stoppedMs, stoppedMs + MaxWaitForContentMs);
                 WaitUntil(Now + ReadingPauseMs);
+                if (Volatile.Read(ref _atEdge) != 0)
+                    break;
             }
 
             finished.SetResult();
@@ -200,6 +222,9 @@ internal sealed class TouchpadScroll
         var handledMs = Now;
         var before = _presenter.Offset.Y;
         var target = TargetUnderPointer();
+        if (_lastTarget is not null && !ReferenceEquals(target, _lastTarget))
+            _targetChanges++;
+        _lastTarget = target;
         target.RaiseEvent(new PointerWheelEventArgs(
             target,
             _pointer,
@@ -209,7 +234,7 @@ internal sealed class TouchpadScroll
             new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
             KeyModifiers.None,
             new Vector(0, wheel.Pixels / PixelsPerWheelUnit)));
-        _wheels.Add(new WheelRecord(wheel.Gesture, wheel.SentMs, handledMs, _presenter.Offset.Y - before));
+        _wheels.Add(new WheelRecord(wheel.Gesture, wheel.SentMs, handledMs, wheel.Pixels, _presenter.Offset.Y - before));
 
         var maxOffset = Math.Max(0, _presenter.Extent.Height - _presenter.Viewport.Height);
         if (wheel.Pixels > 0 ? _presenter.Offset.Y <= 0.5 : _presenter.Offset.Y >= maxOffset - 0.5)
@@ -231,120 +256,101 @@ internal sealed class TouchpadScroll
             return;
 
         var nowMs = Now;
-        var blank = BlankFraction();
-        _frames.Add(new Frame(nowMs, blank));
-        Volatile.Write(ref _lastFrameBlank, blank);
-        Volatile.Write(ref _lastFrameMs, nowMs);
+        var frame = new Frame(nowMs, _viewport.BlankFraction(), _viewport.HasPendingOffset);
+        _frames.Add(frame);
+        if (frame.Filled) Volatile.Write(ref _lastFilledFrameMs, nowMs);
         _root.RequestAnimationFrame(OnFrame);
     }
 
-    /// <summary>
-    /// The share of the viewport covered by turns that show nothing yet: a turn whose place is held
-    /// empty until it is built for the screen, or — in builds that load history on demand — an older
-    /// exchange that is not read and built yet.
-    /// </summary>
-    private double BlankFraction()
+    internal static TouchpadResult Analyze(IReadOnlyList<Frame> frames, IReadOnlyList<WheelRecord> wheels,
+        double gesturesStartMs, bool continuous, int targetChanges, bool reachedEdge, double? refreshHz = null)
     {
-        var viewport = _scrollViewer.Viewport.Height;
-        if (!(viewport > 0) || _panel.TranslatePoint(default, _scrollViewer) is not { } origin)
-            return 0;
-
-        var children = _panel.Children;
-        int low = 0, high = children.Count;
-        while (low < high)
-        {
-            var middle = (low + high) / 2;
-            if (origin.Y + children[middle].Bounds.Bottom <= 0)
-                low = middle + 1;
-            else
-                high = middle;
-        }
-
-        var blank = 0d;
-        for (var i = low; i < children.Count; i++)
-        {
-            var bounds = children[i].Bounds;
-            var top = origin.Y + bounds.Top;
-            if (top >= viewport)
-                break;
-            var shown = Math.Min(origin.Y + bounds.Bottom, viewport) - Math.Max(top, 0);
-            if (shown > 0 && IsEmpty(children[i]))
-                blank += shown;
-        }
-
-        return Math.Min(1, blank / viewport);
-    }
-
-    private static bool IsEmpty(Control container)
-    {
-        if ((container as ContentPresenter)?.Child is not TranscriptTurnControl control)
-            return false;
-        if (control.Content is null)
-            return true;
-        var items = control.Turn?.Items;
-        return items is { Count: 1 } && items[0].GetType().Name == "HistoryPlaceholderItem";
-    }
-
-    private TouchpadResult Analyze(double gesturesStartMs)
-    {
-        // A gesture moves the content from its first handled report until the frame after its last.
-        var windows = _wheels
-            .GroupBy(static wheel => wheel.Gesture)
-            .OrderBy(static group => group.Key)
-            .Select(static group => (Start: group.Min(static wheel => wheel.HandledMs), End: group.Max(static wheel => wheel.HandledMs)))
+        // Include time spent waiting for the first dispatch. With no pauses there is just one fill.
+        var windows = wheels
+            .GroupBy(wheel => continuous ? 0 : wheel.Gesture)
+            .Select(static group => (Start: group.First().SentMs, End: group.Last().HandledMs))
             .ToList();
+        var distance = wheels.Sum(static wheel => Math.Abs(wheel.Moved));
+        if (windows.Count == 0 || distance < 0.5 || frames.Count == 0 || frames[^1].Ms <= windows[^1].End)
+            throw new InvalidOperationException("Motion needs actual transcript travel and a frame after the last wheel report.");
 
         // The display's frame interval: the usual gap between frames at rest. Where Windows composes
         // only when something changes (a Remote Desktop session), frames at rest come seldom, so the
         // usual gap while content moves counts too. Two callbacks in one pass are one frame.
         var idle = new List<double>();
         var moving = new List<double>();
-        for (int i = 1, w = 0; i < _frames.Count; i++)
+        for (int i = 1, w = 0; i < frames.Count; i++)
         {
-            var interval = _frames[i].Ms - _frames[i - 1].Ms;
+            var interval = frames[i].Ms - frames[i - 1].Ms;
             if (interval < 2)
                 continue;
-            if (_frames[i].Ms < gesturesStartMs)
+            if (frames[i].Ms < gesturesStartMs)
             {
                 idle.Add(interval);
                 continue;
             }
 
-            while (w < windows.Count && _frames[i].Ms > windows[w].End)
+            while (w < windows.Count && frames[i].Ms > windows[w].End)
                 w++;
-            if (w < windows.Count && _frames[i - 1].Ms >= windows[w].Start)
+            if (w < windows.Count && frames[i - 1].Ms >= windows[w].Start)
                 moving.Add(interval);
         }
 
-        var frameMs = Math.Min(
-            idle.Count > 0 ? Percentile(idle, 0.5) : double.MaxValue,
-            moving.Count > 0 ? Percentile(moving, 0.25) : double.MaxValue);
-        if (frameMs == double.MaxValue)
-            frameMs = 1000d / 60;
+        if (moving.Count == 0)
+            throw new InvalidOperationException("No measurable callback cadence during motion.");
+        // A burst of idle callbacks on a disconnected desktop must not certify 4 Hz motion.
+        var cadence = Percentile(moving, 0.25);
+        var observed = idle.Count >= 5 && cadence <= 34 ? Math.Min(Percentile(idle, 0.5), cadence) : cadence;
+        // Don't let a consistently slow application lower the bar on a known display.
+        // Keep the observed interval, too: an explicit rate never clears throttling.
+        var frameMs = refreshHz is { } hz ? 1000d / hz : observed;
 
         var intervals = new List<double>();
+        var longFrames = new List<TouchpadHitch>();
+        var nextReport = 0;
         var dropped = 0;
         var hitchMs = 0d;
         var motionMs = 0d;
         var blankMs = 0d;
         var mostlyBlankMs = 0d;
         var window = 0;
-        for (var i = 1; i < _frames.Count && window < windows.Count; i++)
+        for (var i = 1; i < frames.Count && window < windows.Count; i++)
         {
-            var frame = _frames[i];
-            while (window < windows.Count && frame.Ms > windows[window].End + frameMs)
+            var frame = frames[i];
+            // Keep the interval crossing the last report, even if a stall delayed its callback.
+            while (window < windows.Count && frames[i - 1].Ms > windows[window].End)
                 window++;
             if (window >= windows.Count || frame.Ms <= windows[window].Start)
                 continue;
 
-            var interval = frame.Ms - _frames[i - 1].Ms;
+            var previous = frames[i - 1];
+            var interval = frame.Ms - Math.Max(previous.Ms, windows[window].Start);
+            if (interval < 2)
+                continue;
             intervals.Add(interval);
+            if (interval > 50)
+            {
+                // A gap between callbacks isn't necessarily a blocked UI thread. Correlate
+                // it with the independent producer without adding work during the gesture.
+                var start = Math.Max(previous.Ms, windows[window].Start);
+                while (nextReport < wheels.Count && wheels[nextReport].SentMs < start) nextReport++;
+                var firstReport = nextReport;
+                var served = 0;
+                double? worst = null;
+                while (nextReport < wheels.Count && wheels[nextReport].SentMs < frame.Ms)
+                {
+                    var wheel = wheels[nextReport++];
+                    if (wheel.HandledMs < frame.Ms) served++;
+                    worst = Math.Max(worst ?? 0, wheel.HandledMs - wheel.SentMs);
+                }
+                longFrames.Add(new(start - gesturesStartMs, interval, nextReport - firstReport, served, worst));
+            }
             dropped += Math.Max(0, (int)Math.Round(interval / frameMs) - 1);
             if (interval > frameMs * 1.5)
                 hitchMs += interval - frameMs;
             motionMs += interval;
-            blankMs += interval * frame.Blank;
-            if (frame.Blank > 0.25)
+            blankMs += interval * previous.Blank;
+            if (previous.Blank > 0.25)
                 mostlyBlankMs += interval;
         }
 
@@ -352,21 +358,21 @@ internal sealed class TouchpadScroll
         var fills = new List<double>();
         var blankAtStop = new List<double>();
         var unfilled = 0;
-        var lastFrameMs = _frames.Count > 0 ? _frames[^1].Ms : 0;
+        var lastFrameMs = frames[^1].Ms;
         for (var g = 0; g < windows.Count; g++)
         {
             var stopMs = windows[g].End;
             var nextMs = g + 1 < windows.Count ? windows[g + 1].Start : double.MaxValue;
             Frame? first = null;
             Frame? shown = null;
-            foreach (var frame in _frames)
+            foreach (var frame in frames)
             {
                 if (frame.Ms <= stopMs)
                     continue;
                 if (frame.Ms >= nextMs)
                     break;
                 first ??= frame;
-                if (frame.Blank <= ShownBlankFraction)
+                if (frame.Filled)
                 {
                     shown = frame;
                     break;
@@ -382,24 +388,28 @@ internal sealed class TouchpadScroll
             else
             {
                 unfilled++;
-                fills.Add(Math.Min(nextMs, lastFrameMs) - stopMs);
+                fills.Add(Math.Max(0, Math.Min(nextMs, lastFrameMs) - stopMs));
             }
         }
 
-        var delays = _wheels.Select(static wheel => wheel.HandledMs - wheel.SentMs).ToList();
+        var delays = wheels.Select(static wheel => wheel.HandledMs - wheel.SentMs).ToList();
         return new TouchpadResult(
-            Gestures: windows.Count,
-            Reports: _wheels.Count,
-            DistancePx: _wheels.Sum(static wheel => Math.Abs(wheel.Moved)),
+            Gestures: wheels[^1].Gesture + 1,
+            Reports: wheels.Count,
+            TargetChanges: targetChanges,
+            RequestedDistance: wheels.Sum(static wheel => Math.Abs(wheel.Requested)),
+            DistancePx: distance,
             DurationMs: lastFrameMs - gesturesStartMs,
             FrameMs: frameMs,
+            ObservedFrameMs: observed,
+            MotionMs: motionMs,
             MotionFrames: intervals.Count,
             DroppedFrames: dropped,
             FrameP50Ms: Percentile(intervals, 0.50),
             FrameP95Ms: Percentile(intervals, 0.95),
             FrameP99Ms: Percentile(intervals, 0.99),
             FrameMaxMs: intervals.Count > 0 ? intervals.Max() : 0,
-            Frames50Ms: intervals.Count(static interval => interval > 50),
+            LongFrames: longFrames,
             Frames100Ms: intervals.Count(static interval => interval > 100),
             HitchMs: hitchMs,
             InputP50Ms: Percentile(delays, 0.50),
@@ -413,7 +423,7 @@ internal sealed class TouchpadScroll
             FillP90Ms: Percentile(fills, 0.90),
             FillMaxMs: fills.Count > 0 ? fills.Max() : 0,
             Unfilled: unfilled,
-            ReachedEdge: Volatile.Read(ref _atEdge) != 0);
+            ReachedEdge: reachedEdge);
     }
 
     private static double Percentile(List<double> values, double p)
@@ -426,25 +436,36 @@ internal sealed class TouchpadScroll
 
     private readonly record struct Wheel(int Gesture, double SentMs, double Pixels);
 
-    private readonly record struct WheelRecord(int Gesture, double SentMs, double HandledMs, double Moved);
+    internal readonly record struct WheelRecord(int Gesture, double SentMs, double HandledMs, double Requested, double Moved);
 
-    private readonly record struct Frame(double Ms, double Blank);
+    internal readonly record struct Frame(double Ms, double Blank, bool PendingOffset = false)
+    {
+        // A cold seek can keep the old page fully covered until the new one arrives.
+        public bool Filled => !PendingOffset && Blank <= ShownBlankFraction;
+    }
 }
+
+internal readonly record struct TouchpadHitch(
+    double StartMs, double GapMs, int ReportsDue, int HandledDuringGap, double? MaxInputDelayMs);
 
 /// <summary>What one touchpad scroll measured; frame figures cover the frames while content moved.</summary>
 internal sealed record TouchpadResult(
     int Gestures,
     int Reports,
+    int TargetChanges,
+    double RequestedDistance,
     double DistancePx,
     double DurationMs,
     double FrameMs,
+    double ObservedFrameMs,
+    double MotionMs,
     int MotionFrames,
     int DroppedFrames,
     double FrameP50Ms,
     double FrameP95Ms,
     double FrameP99Ms,
     double FrameMaxMs,
-    int Frames50Ms,
+    IReadOnlyList<TouchpadHitch> LongFrames,
     int Frames100Ms,
     double HitchMs,
     double InputP50Ms,
@@ -460,20 +481,19 @@ internal sealed record TouchpadResult(
     int Unfilled,
     bool ReachedEdge)
 {
-    /// <summary>Frames shown on time while content moved, out of the frames the display could show.</summary>
-    public double SmoothPct => MotionFrames + DroppedFrames > 0 ? 100d * MotionFrames / (MotionFrames + DroppedFrames) : 100;
+    public int HoverEntries { get; init; }
+    public int UnmutedEntries { get; init; }
+    public int Frames50Ms => LongFrames.Count;
 
-    /// <summary>
-    /// Under 30 frames a second both at rest and while content moves: Windows is not composing the
-    /// display (the session is locked or disconnected, or the display is off), so frame figures say
-    /// nothing about smoothness.
-    /// </summary>
-    public bool Throttled => FrameMs > 34;
+    /// <summary>Frames shown on time while content moved, out of the frames the display could show.</summary>
+    public double SmoothPct => MotionFrames > 0 ? 100d * MotionFrames / (MotionFrames + DroppedFrames) : 0;
+
+    /// <summary>No reliable cadence reference during motion. Keep the raw intervals, not a smoothness score.</summary>
+    public bool Throttled => ObservedFrameMs > 34;
 
     public string Describe()
-        => (Throttled ? "THROTTLED (display not composing; frame figures invalid) " : "") +
-           $"gestures={Gestures} distance={DistancePx:0}px frame={FrameMs:0.0}ms smooth={SmoothPct:0.0}% " +
-           $"dropped={DroppedFrames} >50ms={Frames50Ms} >100ms={Frames100Ms} hitch={HitchMs:0}ms " +
+        => (Throttled ? "THROTTLED (cadence inconclusive) " : $"smooth={SmoothPct:0.0}% dropped={DroppedFrames} hitch={HitchMs:0}ms ") +
+           $"gestures={Gestures} distance={DistancePx:0}dip frame={FrameMs:0.0}ms >50ms={Frames50Ms} >100ms={Frames100Ms} " +
            $"frame p95={FrameP95Ms:0.0} max={FrameMaxMs:0.0}ms input p95={InputP95Ms:0.0} max={InputMaxMs:0.0}ms " +
            $"blank={BlankPct:0.0}% (>25%: {MostlyBlankPct:0.0}%) at-stop={BlankAtStopPct:0.0}% " +
            $"fill p50={FillP50Ms:0} p90={FillP90Ms:0} max={FillMaxMs:0}ms unfilled={Unfilled}";
@@ -482,21 +502,35 @@ internal sealed record TouchpadResult(
     {
         ["gestures"] = Gestures,
         ["reports"] = Reports,
+        ["hitTargetChanges"] = TargetChanges,
+        ["messageHoverEntriesDuringScroll"] = HoverEntries,
+        ["unmutedHoverEntriesDuringScroll"] = UnmutedEntries,
         ["reachedEdge"] = ReachedEdge,
         ["throttled"] = Throttled,
+        ["requestedDistancePx"] = Math.Round(RequestedDistance),
         ["distancePx"] = Math.Round(DistancePx),
         ["durationMs"] = Math.Round(DurationMs),
         ["frameMs"] = Math.Round(FrameMs, 2),
+        ["observedFrameMs"] = Math.Round(ObservedFrameMs, 2),
+        ["motionMs"] = Math.Round(MotionMs, 2),
         ["motionFrames"] = MotionFrames,
-        ["droppedFrames"] = DroppedFrames,
-        ["smoothPct"] = Math.Round(SmoothPct, 1),
+        ["droppedFrames"] = Throttled ? null : DroppedFrames,
+        ["smoothPct"] = Throttled ? null : Math.Round(SmoothPct, 1),
         ["frameP50Ms"] = Math.Round(FrameP50Ms, 1),
         ["frameP95Ms"] = Math.Round(FrameP95Ms, 1),
         ["frameP99Ms"] = Math.Round(FrameP99Ms, 1),
         ["frameMaxMs"] = Math.Round(FrameMaxMs, 1),
         ["frames50Ms"] = Frames50Ms,
+        ["longFrames"] = LongFrames.Select(static gap => new Dictionary<string, object?>
+        {
+            ["startMs"] = Math.Round(gap.StartMs, 2),
+            ["gapMs"] = Math.Round(gap.GapMs, 2),
+            ["reportsDue"] = gap.ReportsDue,
+            ["handledDuringGap"] = gap.HandledDuringGap,
+            ["maxInputDelayMs"] = gap.MaxInputDelayMs is { } delay ? Math.Round(delay, 2) : null,
+        }).ToArray(),
         ["frames100Ms"] = Frames100Ms,
-        ["hitchMs"] = Math.Round(HitchMs),
+        ["hitchMs"] = Throttled ? null : Math.Round(HitchMs),
         ["inputP50Ms"] = Math.Round(InputP50Ms, 1),
         ["inputP95Ms"] = Math.Round(InputP95Ms, 1),
         ["inputP99Ms"] = Math.Round(InputP99Ms, 1),

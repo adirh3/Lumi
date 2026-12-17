@@ -755,12 +755,9 @@
         </Grid>
       </Button>
     </DataTemplate>
-  </UserControl.Resources>
-
-  <UserControl.Styles>
-    <!-- Helper rules belong to their surface, not every candidate control in the chat. Named-part
-         gates retain class priority and respect the derived transcript's base ItemsControl style key.
-         Popup-presenter styles stay reachable outside the main surface's ancestry. -->
+    <!-- Only attach chrome rules to their owning subtrees. Avalonia visits every
+         ancestor style for every new message part, even if its selector cannot match. -->
+    <Styles x:Key="Chat.MessageStyles">
     <!-- Show Retry on user messages (theme hides it) -->
     <Style Selector="sc|StrataChatMessage:user /template/ Button#PART_RegenerateButton">
       <Setter Property="IsVisible" Value="True" />
@@ -824,23 +821,23 @@
     </Style>
 
     <!-- A lone step outside a card wears the chip's glass instead of a row's. -->
-    <Style Selector="#Transcript Panel.single-step">
+    <Style Selector="#Transcript Panel#SingleStep.single-step">
       <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
-    <Style Selector="#Transcript Panel.single-step sc|StrataAiToolCall /template/ Border#PART_Root, #Transcript Panel.single-step sc|StrataTerminalPreview /template/ Border#PART_Root">
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Root">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
       <Setter Property="CornerRadius" Value="16" />
       <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
     </Style>
-    <Style Selector="#Transcript Panel.single-step sc|StrataAiToolCall:pointerover /template/ Border#PART_Root, #Transcript Panel.single-step sc|StrataTerminalPreview:pointerover /template/ Border#PART_Root">
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall:pointerover /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview:pointerover /template/ Border#PART_Root">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
     </Style>
-    <Style Selector="#Transcript Panel.single-step sc|StrataAiToolCall /template/ Border#PART_Header:pointerover, #Transcript Panel.single-step sc|StrataTerminalPreview /template/ Border#PART_Header:pointerover">
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header:pointerover, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header:pointerover">
       <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="#Transcript Panel.single-step sc|StrataAiToolCall /template/ Border#PART_Header, #Transcript Panel.single-step sc|StrataTerminalPreview /template/ Border#PART_Header">
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header">
       <Setter Property="Padding" Value="10,6,12,6" />
     </Style>
     <Style Selector="#Transcript Border#SingleStepLine.single-step-line">
@@ -892,7 +889,7 @@
     </Style>
 
     <!-- Rows inside a card: a source, a changed file. Flat until hovered. -->
-    <Style Selector="#Transcript Button.transcript-row">
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="9" />
@@ -902,32 +899,32 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Cursor" Value="Hand" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-row /template/ Border#PART_Aurora">
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row /template/ Border#PART_Aurora">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-row:pointerover /template/ Border#PART_Surface">
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover /template/ Border#PART_Surface">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-row TextBlock.row-title">
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-title">
       <Setter Property="FontSize" Value="12.5" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="1" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-row:pointerover TextBlock.row-title">
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover TextBlock.row-title">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-row TextBlock.row-detail">
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-detail">
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="1" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-row sc|StrataLineIcon.row-icon">
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row sc|StrataLineIcon.row-icon">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="Margin" Value="0,0,9,0" />
@@ -1020,7 +1017,7 @@
     <Style Selector="#Transcript Button.transcript-chip:pointerover sc|StrataLineIcon.chip-chevron">
       <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="#Transcript Border.transcript-chip-static">
+    <Style Selector="#Transcript Border#RunOptionChip.transcript-chip-static">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -1029,11 +1026,11 @@
       <Setter Property="Padding" Value="9,0,10,0" />
       <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
-    <Style Selector="#Transcript Border.transcript-chip-static TextBlock">
+    <Style Selector="#Transcript Border#RunOptionChip.transcript-chip-static TextBlock">
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="#Transcript Border.transcript-chip-static sc|StrataLineIcon.chip-icon">
+    <Style Selector="#Transcript Border#RunOptionChip.transcript-chip-static sc|StrataLineIcon.chip-icon">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="Margin" Value="0,0,6,0" />
@@ -1044,23 +1041,23 @@
     <!-- Going back to an earlier message: the receipt under the message an edit sent in its place says what
          happened to the files Lumi had changed, smaller than a step's chip; warning colours when they weren't
          all put back. -->
-    <Style Selector="#Transcript Button.transcript-chip.rewind-receipt">
+    <Style Selector="#Transcript Button#FileRewindChip.transcript-chip.rewind-receipt">
       <Setter Property="Height" Value="27" />
       <Setter Property="Padding" Value="9,0,10,0" />
     </Style>
     <!-- The chip's own label: its card is a flyout, which sits under the chip in the logical tree. -->
-    <Style Selector="#Transcript Button.transcript-chip.rewind-receipt TextBlock.rewind-receipt-label">
+    <Style Selector="#Transcript Button#FileRewindChip.transcript-chip.rewind-receipt TextBlock.rewind-receipt-label">
       <Setter Property="FontSize" Value="12" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-chip.rewind-receipt sc|StrataLineIcon.chip-icon">
+    <Style Selector="#Transcript Button#FileRewindChip.transcript-chip.rewind-receipt sc|StrataLineIcon.chip-icon">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="Margin" Value="0,0,6,0" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-chip.rewind-receipt.problem TextBlock.rewind-receipt-label">
+    <Style Selector="#Transcript Button#FileRewindChip.transcript-chip.rewind-receipt.problem TextBlock.rewind-receipt-label">
       <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
-    <Style Selector="#Transcript Button.transcript-chip.rewind-receipt.problem sc|StrataLineIcon.chip-icon">
+    <Style Selector="#Transcript Button#FileRewindChip.transcript-chip.rewind-receipt.problem sc|StrataLineIcon.chip-icon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
 
@@ -1399,6 +1396,9 @@
     <Style Selector="sc|StrataChatShell /template/ sc|StrataTranscriptRail#PART_TranscriptRail">
       <Setter Property="AutomationProperties.Name" Value="{loc:Str TranscriptRail_Name}" />
     </Style>
+    <Style Selector="sc|StrataChatShell:scrolling lc|TranscriptViewport#Transcript">
+      <Setter Property="ToolTip.ServiceEnabled" Value="False" />
+    </Style>
     <Style Selector="sc|StrataChatShell#ChatShell /template/ ScrollViewer#PART_TranscriptScroll">
       <Setter Property="Focusable" Value="True" />
       <Setter Property="AutomationProperties.Name" Value="{loc:Str SettingsGroup_Transcript}" />
@@ -1410,6 +1410,9 @@
       </Setter>
     </Style>
 
+    </Styles>
+
+    <Styles x:Key="Chat.HeaderStyles">
     <Style Selector="Panel#HeaderEdgeMaterial">
       <Setter Property="Opacity" Value="0" />
       <Setter Property="Transitions">
@@ -1698,6 +1701,9 @@
     <Style Selector="Button.header-seg#HeaderGitChangesButton">
       <Setter Property="Padding" Value="10,0,11,0" />
     </Style>
+    </Styles>
+
+    <Styles x:Key="Chat.SharedStyles">
     <Style Selector="#HeaderGitPill Border.git-tile, #ComposerGitChip Border.git-tile, #ChatGitCardFacts Border.git-tile">
       <Setter Property="Width" Value="24" />
       <Setter Property="Height" Value="24" />
@@ -2503,6 +2509,9 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
+    </Styles>
+
+    <Styles x:Key="Chat.ComposerStyles">
     <!-- ── Follow-up placeholders: the chips' glass and height, pulsing while the suggestions are written ── -->
     <Style Selector="#SuggestionLoadingRow Border.suggestion-pill">
       <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
@@ -3098,6 +3107,9 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
 
+    </Styles>
+
+    <Styles x:Key="Chat.SearchStyles">
     <!-- ── Ctrl+F search bar ── -->
     <Style Selector="Border#SearchBar">
       <Setter Property="IsVisible" Value="False" />
@@ -3155,6 +3167,9 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
+    </Styles>
+
+    <Styles x:Key="Chat.WelcomeStyles">
     <!-- ═══ Launchpad: the new-chat surface ═══ -->
     <Style Selector="TextBlock#LaunchpadGreeting.launchpad-greeting">
       <Setter Property="FontSize" Value="30" />
@@ -3302,6 +3317,9 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
 
+    </Styles>
+
+    <Styles x:Key="Chat.StarterCardStyles">
     <!-- A starter's card: a learned one's place and what to do with it; a kept or new one's icon, name, place, checkout
          and model, and a new one's places -->
     <Style Selector="StackPanel#LaunchpadStarterCard TextBox.launchpad-card-name">
@@ -3532,6 +3550,9 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
     </Style>
 
+    </Styles>
+
+    <Styles x:Key="Chat.SetupStyles">
     <!-- The starters row rides on the composer and folds into it with the welcome state; the fade does most of the fold.
          It is never wider than the composer: what doesn't fit gathers into the stack. Inside the clip it keeps room for
          a starter's ⋯ above the capsules and for their shadow below. -->
@@ -3764,6 +3785,13 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
 
+    </Styles>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <StaticResource ResourceKey="Chat.MessageStyles" />
+    <StaticResource ResourceKey="Chat.SharedStyles" />
+
     <!-- The turn currently owning the full composer stays visibly connected to it. -->
     <Style Selector="sc|StrataChatMessage.editing-source /template/ Border#PART_Bubble">
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
@@ -3771,7 +3799,7 @@
       <Setter Property="BoxShadow" Value="0 0 0 2 #20818CF8" />
     </Style>
     <!-- While an earlier message is edited, what sending the edit replaces fades back. -->
-    <Style Selector="#Transcript vm|TranscriptTurnControl.replaced-by-edit">
+    <Style Selector="#Transcript lc|TranscriptTurnControl.replaced-by-edit">
       <Setter Property="Opacity" Value="0.38" />
     </Style>
 
@@ -3781,7 +3809,7 @@
          wake is a quiet centred line between them. -->
     <!-- Each message is a turn of its own, and a turn clips to its bounds by default: in My Lumi it doesn't,
          so a bubble tucked up to the one before keeps its rounded top and its reactions can float over it. -->
-    <Style Selector="#Transcript.companion vm|TranscriptTurnControl">
+    <Style Selector="#Transcript.companion lc|TranscriptTurnControl">
       <Setter Property="ClipToBounds" Value="False" />
     </Style>
     <Style Selector="#Transcript sc|StrataChatBubble.companion">
@@ -3790,14 +3818,14 @@
     <Style Selector="#Transcript sc|StrataChatBubble.companion:continuation">
       <Setter Property="Margin" Value="0,-5,0,0" />
     </Style>
-    <Style Selector="#Transcript TextBlock.companion-time">
+    <Style Selector="#Transcript TextBlock#CompanionTime.companion-time">
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="Margin" Value="0,14,0,4" />
     </Style>
-    <Style Selector="#Transcript Button.companion-event">
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event">
       <Setter Property="Padding" Value="11,4" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Margin" Value="0,6" />
@@ -3807,14 +3835,14 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="#Transcript Button.companion-event:disabled">
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event:disabled">
       <Setter Property="Opacity" Value="1" />
     </Style>
-    <Style Selector="#Transcript Button.companion-event:disabled /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="#Transcript Button.companion-event:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
     </Style>
 
@@ -3832,7 +3860,7 @@
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
-    <Style Selector="#Transcript Button.companion-chat-card">
+    <Style Selector="#Transcript Button#CompanionChatCardButton.companion-chat-card">
       <Setter Property="Padding" Value="0" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Background" Value="Transparent" />
@@ -3847,39 +3875,39 @@
         </ControlTemplate>
       </Setter>
     </Style>
-    <Style Selector="#Transcript Border.companion-chat-card-icon">
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-icon">
       <Setter Property="Width" Value="36" />
       <Setter Property="Height" Value="36" />
       <Setter Property="CornerRadius" Value="11" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
     </Style>
-    <Style Selector="#Transcript Border.companion-chat-card-icon sc|StrataLineIcon">
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-icon sc|StrataLineIcon">
       <Setter Property="Width" Value="17" />
       <Setter Property="Height" Value="17" />
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
-    <Style Selector="#Transcript TextBlock.companion-chat-card-title">
+    <Style Selector="#CompanionChatCardButton TextBlock.companion-chat-card-title">
       <Setter Property="FontSize" Value="13.5" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
-    <Style Selector="#Transcript TextBlock.companion-chat-card-state">
+    <Style Selector="#CompanionChatCardButton TextBlock.companion-chat-card-state">
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="#Transcript Border.companion-chat-card-dot">
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-dot">
       <Setter Property="Width" Value="6" />
       <Setter Property="Height" Value="6" />
       <Setter Property="CornerRadius" Value="3" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="#Transcript Border.companion-chat-card-dot.working">
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-dot.working">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
       <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
       <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
@@ -3887,10 +3915,10 @@
       <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
-    <Style Selector="#Transcript Border.companion-chat-card-dot.needs-you">
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-dot.needs-you">
       <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
-    <Style Selector="#Transcript sc|StrataLineIcon.companion-chat-card-chevron">
+    <Style Selector="#CompanionChatCardButton sc|StrataLineIcon.companion-chat-card-chevron">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="Margin" Value="0,0,4,0" />
@@ -3900,24 +3928,24 @@
 
     <!-- ── Reply to ────────────────────────────────────────────────────
          A sent reply quotes its source inside the user bubble; the composer shows the pending quote. -->
-    <Style Selector="#Transcript Button.reply-quote">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote">
       <Setter Property="Padding" Value="0" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="#Transcript Button.reply-quote /template/ Border#PART_Surface">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote /template/ Border#PART_Surface">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
     </Style>
-    <Style Selector="#Transcript Button.reply-quote:pointerover /template/ Border#PART_Surface">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote:pointerover /template/ Border#PART_Surface">
       <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="#Transcript Button.reply-quote:pressed /template/ Border#PART_Surface">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote:pressed /template/ Border#PART_Surface">
       <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="#Transcript Button.reply-quote Border.reply-quote-tint">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote Border.reply-quote-tint">
       <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleSelection}" />
       <Setter Property="Opacity" Value="0.38" />
       <Setter Property="Transitions">
@@ -3926,10 +3954,10 @@
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="#Transcript Button.reply-quote:pointerover Border.reply-quote-tint">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote:pointerover Border.reply-quote-tint">
       <Setter Property="Opacity" Value="0.62" />
     </Style>
-    <Style Selector="#Transcript Button.reply-quote Border.reply-quote-bar">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote Border.reply-quote-bar">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
 
@@ -4084,7 +4112,7 @@
     </Style>
 
     <!-- A sent message's comments, inside the user bubble like a reply's quote. -->
-    <Style Selector="#Transcript Button.reply-quote sc|StrataLineIcon.sent-comment-icon">
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote sc|StrataLineIcon.sent-comment-icon">
       <Setter Property="Width" Value="11" />
       <Setter Property="Height" Value="11" />
       <Setter Property="StrokeThickness" Value="2" />
@@ -4103,7 +4131,7 @@
          through the bubble's 0.2s shadow transition so it appears with the jump. The ring is drawn just
          inside the bubble's edge: templated controls clip to their bounds, and a right-aligned bubble
          meets its message's and turn's right edge, where an outer ring would be cut off. -->
-    <Style Selector="sc|StrataChatMessage.reply-flash:user /template/ Border#PART_Bubble">
+    <Style Selector="sc|StrataChatMessage.reply-flash:user /template/ Border#PART_Bubble, #Transcript sc|StrataChatBubble.reply-flash /template/ Border#PART_Bubble">
       <Setter Property="Transitions">
         <Transitions />
       </Setter>
@@ -4232,6 +4260,7 @@
           <StackPanel>
             <Button x:Name="JobWakeHeader"
                     Classes="job-wake-header"
+                    Click="OnJobWakeHeaderClick"
                     Command="{Binding ToggleExpandedCommand}"
                     AutomationProperties.Name="{Binding JobName}"
                     AutomationProperties.HelpText="{Binding ReasonText}">
@@ -4316,7 +4345,7 @@
     <!-- ── User message ─────────────────────────────── -->
     <DataTemplate DataType="vm:UserMessageItem">
       <StackPanel HorizontalAlignment="Stretch" Spacing="4">
-        <sc:StrataChatMessage Role="User" Classes="compact-user-meta"
+        <sc:StrataChatMessage Role="User" Classes="compact-user-meta" Theme="{StaticResource StrataChatMessage.Prompt}"
                               HorizontalAlignment="Right"
                               MaxWidth="640"
                               Author="{Binding ExternalSender}"
@@ -4347,7 +4376,7 @@
                               HorizontalContentAlignment="Stretch">
                 <ContentControl.DataTemplates>
                   <DataTemplate DataType="vm:UserMessageItem">
-                    <Button Classes="subtle reply-quote"
+                    <Button Name="ReplyQuote" Classes="subtle reply-quote"
                             Command="{Binding OpenReplySourceCommand}"
                             ToolTip.Tip="{loc:Str Chat_ShowReplySource}"
                             AutomationProperties.Name="{loc:Str Chat_ShowReplySource}">
@@ -4390,7 +4419,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate DataType="vm:SentCommentItem">
-                    <Button Classes="subtle reply-quote"
+                    <Button Name="ReplyQuote" Classes="subtle reply-quote"
                             Command="{Binding OpenCommand}"
                             ToolTip.Tip="{loc:Str Chat_ShowReplySource}"
                             AutomationProperties.Name="{loc:Str Chat_ShowReplySource}">
@@ -4457,50 +4486,49 @@
           </sc:StrataChatMessage.Content>
         </sc:StrataChatMessage>
 
-        <Border Name="EditSourceMarker"
-                IsVisible="{Binding IsBeingEdited}"
-                HorizontalAlignment="Right"
-                Padding="8,3"
-                CornerRadius="999"
-                Background="{DynamicResource Brush.AccentSubtle}">
-          <StackPanel Orientation="Horizontal" Spacing="5">
-            <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource Brush.AccentDefault}"
-                               Data="{x:Static sc:StrataIcons.Pencil}" />
-            <TextBlock Text="{loc:Str Chat_EditSourceMarker}"
-                       FontSize="11"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource Brush.AccentDefault}" />
-          </StackPanel>
-        </Border>
+        <ContentControl Content="{Binding}" IsVisible="{Binding IsBeingEdited}" HorizontalAlignment="Right">
+          <ContentControl.ContentTemplate>
+            <DataTemplate DataType="vm:UserMessageItem">
+              <Border Name="EditSourceMarker" Padding="8,3" CornerRadius="999"
+                      Background="{DynamicResource Brush.AccentSubtle}">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2"
+                                     VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentDefault}"
+                                     Data="{x:Static sc:StrataIcons.Pencil}" />
+                  <TextBlock Text="{loc:Str Chat_EditSourceMarker}" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource Brush.AccentDefault}" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
 
         <!-- Steering delivery status pill + inline "Send now" action. The pill stays crisp while the
              bubble ghosts, so it's clear when a steered message reaches (and is applied by) the session;
              "Send now" appears only while still steering, to force delivery without waiting for the tool. -->
-        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right"
-                    IsVisible="{Binding Source.HasSteerBadge}">
-          <Border x:Name="SteerBadge" Classes="steer-pill"
-                  VerticalAlignment="Center"
-                  Classes.steering="{Binding Source.IsSteerInProgress}"
-                  Classes.delivered="{Binding Source.IsSteerDelivered}"
-                  Classes.failed="{Binding Source.IsSteerFailed}">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Ellipse Classes="steer-dot" Width="6" Height="6" VerticalAlignment="Center"
-                       IsVisible="{Binding Source.ShowSteerDot}" />
-              <Path Classes="steer-check" Width="10" Height="8" Stretch="None" VerticalAlignment="Center"
-                    IsVisible="{Binding Source.IsSteerDelivered}"
-                    Data="M1,4.4 L3.6,7 L8.5,1.4" />
-              <TextBlock Text="{Binding Source.SteerBadgeText}" VerticalAlignment="Center" />
-            </StackPanel>
-          </Border>
-          <Button x:Name="SteerSendNow" Classes="steer-send-now"
-                  VerticalAlignment="Center"
-                  Command="{Binding SendNowCommand}"
-                  IsVisible="{Binding Source.CanSendNow}"
-                  Content="{loc:Str Steer_SendNow}"
-                  ToolTip.Tip="{loc:Str Steer_SendNowTooltip}" />
-        </StackPanel>
+        <ContentControl Content="{Binding}" IsVisible="{Binding Source.HasSteerBadge}" HorizontalAlignment="Right">
+          <ContentControl.ContentTemplate>
+            <DataTemplate DataType="vm:UserMessageItem">
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <Border x:Name="SteerBadge" Classes="steer-pill" VerticalAlignment="Center"
+                        Classes.steering="{Binding Source.IsSteerInProgress}"
+                        Classes.delivered="{Binding Source.IsSteerDelivered}"
+                        Classes.failed="{Binding Source.IsSteerFailed}">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Ellipse Classes="steer-dot" Width="6" Height="6" VerticalAlignment="Center"
+                             IsVisible="{Binding Source.ShowSteerDot}" />
+                    <Path Classes="steer-check" Width="10" Height="8" Stretch="None" VerticalAlignment="Center"
+                          IsVisible="{Binding Source.IsSteerDelivered}" Data="M1,4.4 L3.6,7 L8.5,1.4" />
+                    <TextBlock Text="{Binding Source.SteerBadgeText}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </Border>
+                <Button x:Name="SteerSendNow" Classes="steer-send-now" VerticalAlignment="Center"
+                        Command="{Binding SendNowCommand}" IsVisible="{Binding Source.CanSendNow}"
+                        Content="{loc:Str Steer_SendNow}" ToolTip.Tip="{loc:Str Steer_SendNowTooltip}" />
+              </StackPanel>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
 
         <!-- What going back did to the files Lumi had changed: under the message an edit sent in place of the
              edited one. It opens into the files put back, those left as they were and why. -->
@@ -4553,7 +4581,7 @@
 
     <!-- ── Assistant message ────────────────────────── -->
     <DataTemplate DataType="vm:AssistantMessageItem">
-      <sc:StrataChatMessage Role="Assistant"
+      <sc:StrataChatMessage Role="Assistant" Theme="{StaticResource StrataChatMessage.Answer}"
                             HorizontalAlignment="Left"
                             MaxWidth="900"
                             Author="{Binding HeaderLabel}"
@@ -4615,7 +4643,7 @@
                       <ItemsControl ItemsSource="{Binding Sources}">
                         <ItemsControl.ItemTemplate>
                           <DataTemplate DataType="vm:SourceItem">
-                            <Button Classes="transcript-row"
+                            <Button Name="TranscriptRow" Classes="transcript-row"
                                     Command="{Binding OpenCommand}"
                                     ToolTip.Tip="{Binding Url}">
                               <DockPanel>
@@ -4665,7 +4693,7 @@
           <ItemsControl ItemsSource="{Binding FileChanges}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:FileChangeItem">
-                <Button Classes="transcript-row" Command="{Binding ShowDiffCommand}"
+                <Button Name="TranscriptRow" Classes="transcript-row" Command="{Binding ShowDiffCommand}"
                         ToolTip.Tip="{Binding FilePath}">
                   <DockPanel>
                     <sc:StrataLineIcon DockPanel.Dock="Left" Classes="row-icon"
@@ -4787,7 +4815,7 @@
     <DataTemplate DataType="vm:ToolGroupItem">
       <Panel>
         <!-- A lone step stands on its own as a chip, with the Strata line under it while it works. -->
-        <Panel Classes="single-step" IsVisible="{Binding IsSingleTool}">
+        <Panel Name="SingleStep" Classes="single-step" IsVisible="{Binding IsSingleTool}">
           <ContentControl Content="{Binding SingleTool}" />
           <Border x:Name="SingleStepLine" Classes="single-step-line" IsVisible="{Binding IsActive}" />
         </Panel>
@@ -5125,7 +5153,7 @@
     <!-- ── My Lumi: chat bubbles ─────────────────────── -->
     <DataTemplate DataType="vm:CompanionBubbleItem">
       <StackPanel>
-        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <TextBlock Name="CompanionTime" Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
         <sc:StrataChatBubble x:Name="CompanionBubble"
                              Classes="companion"
                              IsOutgoing="{Binding IsOutgoing}"
@@ -5164,7 +5192,7 @@
     <!-- ── My Lumi: a chat it started or handed work to, live — its title, how it stands, and a way in ── -->
     <DataTemplate DataType="vm:CompanionChatCardItem">
       <StackPanel>
-        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <TextBlock Name="CompanionTime" Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
         <sc:StrataChatBubble x:Name="CompanionChatCard"
                              Classes="companion chat-card"
                              IsContinuation="{Binding IsContinuation}"
@@ -5206,7 +5234,7 @@
     <!-- ── My Lumi: what woke it without the user typing (a reminder it set, a chat it started) ── -->
     <DataTemplate DataType="vm:CompanionEventItem">
       <StackPanel>
-        <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
+        <TextBlock Name="CompanionTime" Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
         <Button x:Name="CompanionEventPill"
                 Classes="companion-event"
                 HorizontalAlignment="Center"
@@ -5271,13 +5299,6 @@
       </sc:StrataTurnSummary>
     </DataTemplate>
 
-    <!-- ── Earlier exchange not built yet ───────────── -->
-    <!-- Holds the exchange's place (its last measured height, or an estimate) until it is read and
-         built as the reader scrolls near it. Empty, so scrolling quickly past history stays calm. -->
-    <DataTemplate DataType="vm:HistoryPlaceholderItem">
-      <Border Height="{Binding Height}" Background="Transparent" IsHitTestVisible="False" />
-    </DataTemplate>
-
   </UserControl.DataTemplates>
 
   <Panel DragDrop.AllowDrop="True">
@@ -5327,6 +5348,9 @@
          pooling behind them; where to start (the setups) rides on the composer. Chats that wait on the user are one
          capsule in the corner. -->
     <Panel x:Name="WelcomePanel" Classes.active="{Binding IsWelcomeVisible}">
+      <Panel.Styles>
+        <StaticResource ResourceKey="Chat.WelcomeStyles" />
+      </Panel.Styles>
       <!-- Bottom margin tracks the composer's height (code-behind), so the launchpad centers in
            the space above it and scrolls rather than slides under it on short windows. -->
       <ScrollViewer x:Name="WelcomeScroller"
@@ -5477,18 +5501,9 @@
       </Button>
     </Panel>
 
-    <!-- Invisible click-guard, raised only while a chat loads / its transcript is still realizing
-         (outside ChatPanel so it also guards the welcome screen). It paints NOTHING: the loading
-         "look" is now the transcript itself materialising — it clears instantly on load and then
-         gently fades + rises back into place once settled (driven from ChatView code-behind). The
-         load gap therefore shows Lumi's real translucent, presence-lit surface (the ambient field
-         breathing through) instead of a dead opaque slab. The Transparent background still captures
-         pointer input so clicks can't reach a half-realized transcript, and the whole guard detaches
-         (collapsed + hit-invisible) the instant loading ends. -->
-    <Panel x:Name="LoadingOverlay" ZIndex="50"
-           Background="Transparent"
-           IsVisible="{Binding IsChatSurfaceLoading}"
-           IsHitTestVisible="{Binding IsChatSurfaceLoading}" />
+    <!-- Guard clicks through the welcome screen or a half-built first page, without
+         painting over the presence. The transcript fades in at its final position. -->
+    <Panel x:Name="LoadingOverlay" ZIndex="50" Background="Transparent" IsVisible="False" />
 
     <!-- Active chat -->
     <Panel x:Name="ChatPanel" Classes.active="{Binding IsChatVisible}">
@@ -5496,6 +5511,7 @@
            the header (HeaderEdgeMaterial), so the landed message and its glow read crisply. -->
       <sc:StrataChatShell x:Name="ChatShell"
                           Classes="glass-header"
+                          Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
                           IsOnline="False"
                           ExtendsTranscriptBehindChrome="True"
                           ShowsTranscriptRail="True"
@@ -5508,6 +5524,9 @@
                in one place, the composer's send button, which also stops it. -->
           <Panel x:Name="ChatHeaderLayer" Classes.busy="{Binding IsBusy}"
                  TextOptions.TextRenderingMode="Antialias">
+            <Panel.Styles>
+              <StaticResource ResourceKey="Chat.HeaderStyles" />
+            </Panel.Styles>
             <!-- Full frost behind the pills, then a fade, so history never reads crisply beneath them. -->
             <Panel x:Name="HeaderEdgeMaterial"
                    VerticalAlignment="Top"
@@ -6300,30 +6319,10 @@
 
 
         <sc:StrataChatShell.Transcript>
-          <StackPanel HorizontalAlignment="Stretch"
-                      MaxWidth="{DynamicResource Chat.ReadingColumnWidth}">
-            <Border Height="{Binding TranscriptTopSpacerHeight}"
-                    IsHitTestVisible="False" />
-            <vm:TranscriptItemsControl x:Name="Transcript"
-                          HorizontalAlignment="Stretch"
-                          Classes.companion="{Binding IsCompanionChat}"
-                          ItemsSource="{Binding MountedTranscriptTurns}">
-              <vm:TranscriptItemsControl.ItemTemplate>
-                <DataTemplate DataType="vm:TranscriptTurn">
-                  <vm:TranscriptTurnControl Turn="{Binding}"
-                                            IsViewportManaged="True"
-                                            Classes.replaced-by-edit="{Binding IsReplacedByEdit}" />
-                </DataTemplate>
-              </vm:TranscriptItemsControl.ItemTemplate>
-              <vm:TranscriptItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                  <StackPanel Spacing="8" />
-                </ItemsPanelTemplate>
-              </vm:TranscriptItemsControl.ItemsPanel>
-            </vm:TranscriptItemsControl>
-            <Border Height="{Binding TranscriptBottomSpacerHeight}"
-                    IsHitTestVisible="False" />
-          </StackPanel>
+          <lc:TranscriptViewport x:Name="Transcript"
+                                 MaxWidth="{DynamicResource Chat.ReadingColumnWidth}"
+                                 Margin="16,0" HorizontalAlignment="Stretch"
+                                 Classes.companion="{Binding IsCompanionChat}" />
         </sc:StrataChatShell.Transcript>
 
         <sc:StrataChatShell.Composer>
@@ -6357,6 +6356,9 @@
               BorderBrush="{DynamicResource Brush.BorderSubtle}"
               BorderThickness="1"
               BoxShadow="0 2 8 0 #18000000">
+        <Border.Styles>
+          <StaticResource ResourceKey="Chat.SearchStyles" />
+        </Border.Styles>
         <StackPanel Orientation="Horizontal" Spacing="2">
           <PathIcon Width="11" Height="11" Margin="2,0,2,0"
                     Foreground="{DynamicResource Brush.TextTertiary}"
@@ -6414,6 +6416,9 @@
     <StackPanel x:Name="ComposerContainer" VerticalAlignment="Bottom" ZIndex="5"
                 HorizontalAlignment="Stretch"
                 Classes.welcome="{Binding IsWelcomeVisible}">
+      <StackPanel.Styles>
+        <StaticResource ResourceKey="Chat.ComposerStyles" />
+      </StackPanel.Styles>
 
       <!-- Lumi is waiting on the user: one line above the composer, even when the card scrolled away. -->
       <Border x:Name="ApprovalsWaitingBar"
@@ -6449,6 +6454,9 @@
            starter in the starter's card, filled from the draft. A right-click on a starter, or its ⋯, opens its card.
            The row folds into the composer once the chat starts. -->
       <StackPanel x:Name="LaunchpadSetups">
+        <StackPanel.Styles>
+          <StaticResource ResourceKey="Chat.SetupStyles" />
+        </StackPanel.Styles>
         <StackPanel x:Name="LaunchpadSetupRow" Orientation="Horizontal" HorizontalAlignment="Center"
                     TextOptions.TextRenderingMode="Antialias">
           <FlyoutBase.AttachedFlyout>
@@ -6459,6 +6467,9 @@
                     FlyoutPresenterTheme="{StaticResource ChatHeaderCardPresenter}">
               <Border DataContext="{Binding Launchpad.Editor}">
                 <StackPanel x:Name="LaunchpadStarterCard" x:DataType="vm:LaunchpadStarterEditor" Width="300">
+                  <StackPanel.Styles>
+                    <StaticResource ResourceKey="Chat.StarterCardStyles" />
+                  </StackPanel.Styles>
                   <!-- A learned starter: how often the user starts there, that it follows the default model, and what to do -->
                   <StackPanel IsVisible="{Binding IsLearned}" Margin="10,8,10,8" Spacing="4">
                     <TextBlock Classes="launchpad-card-heading" Text="{Binding Heading}" />

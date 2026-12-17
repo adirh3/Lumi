@@ -1146,7 +1146,6 @@ public class Chat : INotifyPropertyChanged
     private string? _copilotSessionId;
     private UnfinishedChatTurn _unfinishedTurn;
     private bool _hasUnreadMessages;
-    private bool _isManuallyUnread;
     private bool _replyAwaitsInput;
     private bool _isPinned;
     private bool _showProjectBadge;
@@ -1549,26 +1548,23 @@ public class Chat : INotifyPropertyChanged
     public bool HasUnreadMessages
     {
         get => _hasUnreadMessages;
-        set
-        {
-            if (!value)
-                _isManuallyUnread = false;
-            SetUnreadState(value, value ? MobileUnreadMark : null);
-        }
+        set => SetUnreadState(value, value ? MobileUnreadMark : null);
     }
 
+    /// <summary>A manual mark from either device. A phone must have seen this mark to clear it.</summary>
     [JsonIgnore]
     internal Guid? MobileUnreadMark { get; private set; }
 
     internal void MarkUnread(bool fromMobile)
     {
-        _isManuallyUnread = true;
-        SetUnreadState(true, fromMobile ? Guid.NewGuid() : MobileUnreadMark);
+        // A new phone request supersedes any read in flight for an earlier mark.
+        if (fromMobile || MobileUnreadMark is null)
+            SetUnreadState(true, Guid.NewGuid());
     }
 
     internal void AcknowledgeUnreadReply()
     {
-        if (_hasUnreadMessages && !_isManuallyUnread)
+        if (_hasUnreadMessages && MobileUnreadMark is null)
             HasUnreadMessages = false;
     }
 

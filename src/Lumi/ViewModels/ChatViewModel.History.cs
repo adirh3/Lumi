@@ -74,16 +74,13 @@ public partial class ChatViewModel
 
     internal TranscriptHistory TranscriptHistory => _history;
 
-    /// <summary>Raised after older exchanges were built into the transcript or released from it.</summary>
-    internal event Action? TranscriptHistoryChanged;
-
     // Older exchanges are built after the transcript was laid out, so give them the state the
     // surface applies to every turn.
     private void OnHistoryTurnsHydrated(IReadOnlyList<TranscriptTurn> turns)
     {
-        UpdateUserMessageEditState();
-        UpdateReplySourceHighlight();
-        UpdateCommentHighlights();
+        UpdateUserMessageEditState(turns);
+        if (HasPendingReply) UpdateReplySourceHighlight(turns);
+        if (HasPendingComments) UpdateCommentHighlights(turns);
         PlaceHistoryPlanCard();
     }
 
@@ -172,7 +169,7 @@ public partial class ChatViewModel
     /// already is; one of an older exchange has that exchange built. Returns false when the message
     /// is not in the chat.
     /// </summary>
-    internal async Task<bool> EnsureMessageInTranscriptAsync(Guid messageId, bool includeFoldedSteps = false)
+    internal async Task<bool> EnsureMessageInTranscriptAsync(Guid messageId, bool includeFoldedSteps = false, Func<bool>? current = null)
     {
         if (CurrentChat is not { } chat)
             return false;
@@ -181,7 +178,7 @@ public partial class ChatViewModel
         if (!HasTranscriptHistory)
             return false;
 
-        var revealed = await _history.RevealMessageAsync(messageId).ConfigureAwait(true);
+        var revealed = await _history.RevealMessageAsync(messageId, current).ConfigureAwait(true);
         if (revealed is null || !ReferenceEquals(CurrentChat, chat))
             return false;
 
@@ -252,23 +249,6 @@ public partial class ChatViewModel
             }
         }
     }
-
-    /// <summary>True when <paramref name="turn"/> shows (or stands in for) an older exchange.</summary>
-    internal static bool IsHistoryTurn(TranscriptTurn turn) => turn.HistorySegment is not null;
-
-    /// <summary>
-    /// True when <paramref name="turn"/> stands in for an older exchange that is not built and starts with
-    /// a message of the user's own: jumps between the user's messages stop there, building it first
-    /// (<see cref="BuildHistoryExchangeAsync"/>).
-    /// </summary>
-    internal static bool StandsInForUserMessage(TranscriptTurn turn)
-        => turn.HistorySegment is TranscriptHistorySegment { StartsWithUserMessage: true } && TranscriptHistory.IsPlaceholder(turn);
-
-    /// <summary>Builds the older exchange <paramref name="placeholder"/> stands in for: its turns, or null when it is not one.</summary>
-    internal async Task<IReadOnlyList<TranscriptTurn>?> BuildHistoryExchangeAsync(TranscriptTurn placeholder)
-        => placeholder.HistorySegment is TranscriptHistorySegment segment
-            ? await _history.EnsureHydratedAsync(segment).ConfigureAwait(true)
-            : null;
 
     /// <summary>
     /// Rebuilds the transcript for a setting that changes how it is built (tool calls, reasoning,
@@ -520,6 +500,7 @@ public partial class ChatViewModel
 
         var matches = await _dataStore.SearchHistoryTextAsync(
             chat, query, includeReasoning: _dataStore.Data.Settings.ShowReasoning, cancellationToken).ConfigureAwait(true);
+        cancellationToken.ThrowIfCancellationRequested();
         if (!ReferenceEquals(CurrentChat, chat))
             return [];
 
@@ -542,35 +523,12 @@ public partial class ChatViewModel
     /// question the transcript rail jumps to) can be found and revealed. Returns its turns, or null when it
     /// is no longer part of the chat.
     /// </summary>
-    internal async Task<IReadOnlyList<TranscriptTurn>?> BuildExchangeWithFoldedStepsAsync(TranscriptHistorySegment segment)
+    internal async Task<IReadOnlyList<TranscriptTurn>?> BuildExchangeWithFoldedStepsAsync(TranscriptHistorySegment segment, Func<bool> current)
     {
-        var turns = await _history.EnsureHydratedAsync(segment).ConfigureAwait(true);
+        var turns = await _history.EnsureHydratedAsync(segment, current).ConfigureAwait(true);
         if (turns is null)
             return null;
         await _history.BuildFoldedStepsAsync(segment).ConfigureAwait(true);
         return segment.Turns;
-    }
-
-    /// <summary>Makes sure the turn with the given stable id is in the transcript, building its exchange if needed.</summary>
-    internal async Task<TranscriptTurn?> EnsureTurnInTranscriptAsync(string stableId)
-    {
-        // Workspace rows of older exchanges name the message and step they jump to.
-        if (stableId.StartsWith(StoredJumpPrefix, StringComparison.Ordinal))
-            return await ResolveStoredJumpAsync(stableId).ConfigureAwait(true);
-
-        var turn = TranscriptTurns.FirstOrDefault(candidate => candidate.StableId == stableId);
-        if (turn is not null || !HasTranscriptHistory)
-            return turn;
-
-        // Turn ids derive from the message that starts them ("turn:message:{id}").
-        const string messagePrefix = "turn:message:";
-        if (stableId.StartsWith(messagePrefix, StringComparison.Ordinal)
-            && Guid.TryParse(stableId.AsSpan(messagePrefix.Length), out var messageId)
-            && await EnsureMessageInTranscriptAsync(messageId).ConfigureAwait(true))
-        {
-            return TranscriptTurns.FirstOrDefault(candidate => candidate.StableId == stableId);
-        }
-
-        return null;
     }
 }

@@ -46,9 +46,6 @@ public sealed class TranscriptTextContent : ContentControl
     private static long _diagnosticPlainTextCount;
     private static long _diagnosticPlainTextCharacterCount;
 
-    private readonly SelectableTextBlock _textBlock;
-    private readonly StrataMarkdown _markdown;
-
     static TranscriptTextContent()
     {
         TextProperty.Changed.AddClassHandler<TranscriptTextContent>((control, _) => control.UpdateContent());
@@ -61,23 +58,30 @@ public sealed class TranscriptTextContent : ContentControl
     public TranscriptTextContent()
     {
         System.Threading.Interlocked.Increment(ref _diagnosticInstanceCount);
+    }
 
-        _textBlock = new SelectableTextBlock
+    // A compiled Text binding may first produce its renderer as the view attaches.
+    internal bool PrepareFirstGroupOnly
+    {
+        get;
+        set
         {
-            TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            FontSize = 14,
-            LineHeight = 21.3,
-        };
+            field = value;
+            if (Content is StrataMarkdown markdown) markdown.PrepareFirstGroupOnly = value;
+        }
+    }
 
-        _markdown = new StrataMarkdown
-        {
-            IsInline = true,
-            RetainContentOnDetach = true,
-            InteractionLanguage = Lumi.Localization.Loc.Culture.Name,
-        };
+    // A markdown tree owns its links, interactions, local scroll positions and images.
+    // Keep the surrounding message template, never that state, for another message.
+    internal void ReleaseMessageContent()
+    {
+        if (Content is StrataMarkdown) Content = null;
+    }
 
-        UpdateContent();
+    internal void EnsureMessageContent()
+    {
+        // Identical text in the next message doesn't produce a property change.
+        if (Content is null && !string.IsNullOrEmpty(Text)) UpdateContent();
     }
 
     public string? Text
@@ -103,12 +107,13 @@ public sealed class TranscriptTextContent : ContentControl
 
     private void UpdateInteractions()
     {
+        if (Content is not StrataMarkdown markdown) return;
         // Only an assistant answer owns live interactions. A fence in the user's own message or in
         // reasoning stays a local preview that never saves or submits.
-        _markdown.InteractionsHosted = DataContext is Lumi.ViewModels.AssistantMessageItem;
-        _markdown.InteractionStates = InteractionStates;
-        _markdown.CanSubmitInteractions = CanSubmitInteractions;
-        _markdown.InteractionLanguage = Lumi.Localization.Loc.Culture.Name;
+        markdown.InteractionsHosted = DataContext is Lumi.ViewModels.AssistantMessageItem;
+        markdown.InteractionStates = InteractionStates;
+        markdown.CanSubmitInteractions = CanSubmitInteractions;
+        markdown.InteractionLanguage = Lumi.Localization.Loc.Culture.Name;
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -134,20 +139,26 @@ public sealed class TranscriptTextContent : ContentControl
     private void UpdateContent()
     {
         var text = Text ?? string.Empty;
-        UpdateInteractions();
         var direction = StrataTextDirectionDetector.DetectLeading(text)
                         ?? StrataTextDirectionDetector.Detect(text);
 
         if (Lumi.Services.TranscriptMarkdown.ShouldRender(text) && (!PreferPlainText || RenderMarkdownWhileStreaming))
         {
             System.Threading.Interlocked.Increment(ref _diagnosticMarkdownBranchCount);
-            _markdown.Markdown = text;
+            var markdown = Content as StrataMarkdown ?? new StrataMarkdown(virtualizedTranscript: true)
+            {
+                PrepareFirstGroupOnly = PrepareFirstGroupOnly,
+                InteractionLanguage = Lumi.Localization.Loc.Culture.Name,
+            };
+            markdown.Markdown = text;
             // Set as a local value even when it matches: before the control is attached the inherited value
             // still reads LeftToRight, and an RTL window would otherwise flip English text once it attaches.
-            _markdown.FlowDirection = direction ?? FlowDirection.LeftToRight;
-
-            if (!ReferenceEquals(Content, _markdown))
-                Content = _markdown;
+            markdown.FlowDirection = direction ?? FlowDirection.LeftToRight;
+            if (!ReferenceEquals(Content, markdown))
+            {
+                Content = markdown;
+                UpdateInteractions();
+            }
 
             return;
         }
@@ -159,12 +170,21 @@ public sealed class TranscriptTextContent : ContentControl
 
         System.Threading.Interlocked.Add(ref _diagnosticPlainTextCharacterCount, text.Length);
         System.Threading.Interlocked.Increment(ref _diagnosticPlainTextCount);
-        _textBlock.Text = text;
-        _textBlock.FlowDirection = textDirection;
-        if (_textBlock.TextAlignment != targetAlignment)
-            _textBlock.TextAlignment = targetAlignment;
-
-        if (!ReferenceEquals(Content, _textBlock))
-            Content = _textBlock;
+        var block = Content as SelectableTextBlock ?? new SelectableTextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            FontSize = 14,
+            LineHeight = 21.3,
+        };
+        block.Text = text;
+        block.FlowDirection = textDirection;
+        if (block.TextAlignment != targetAlignment)
+            block.TextAlignment = targetAlignment;
+        if (!ReferenceEquals(Content, block))
+        {
+            ReleaseMessageContent();
+            Content = block;
+        }
     }
 }

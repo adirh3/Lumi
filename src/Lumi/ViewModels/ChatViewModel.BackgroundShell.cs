@@ -295,6 +295,10 @@ public partial class ChatViewModel
     internal bool KeepsDetachedCommands(Guid chatId)
         => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.KeptDetachedShellIds.Count > 0;
 
+    /// <summary>True while only commands Copilot refused to stop keep the chat's session active.</summary>
+    internal bool KeepsOnlyDetachedCommands(Guid chatId)
+        => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.KeepsOnlyDetachedCommands;
+
     /// <summary>Removes each kept command's newest launch from <paramref name="launches"/>, matching it by
     /// command text as the monitor matches a shell to its card.</summary>
     private static void ExcludeKeptShellLaunches(

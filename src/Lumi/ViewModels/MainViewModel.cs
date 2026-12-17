@@ -1757,7 +1757,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>"New chat" on a project: the draft joins it without narrowing All projects.</summary>
     private void StartChatInProject(Project project)
     {
-        NewChat();
+        OpenNewChat(restoreDraftProject: true);
         SetStarterProject(project.Id);
     }
 
@@ -2270,7 +2270,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void NewChat() => OpenNewChat(restoreDraftProject: true);
+    private void NewChat()
+    {
+        // The button can be invoked without a pointer press, or after a reply arrived during the click.
+        if (IsChatPageUncovered)
+            ChatVM.CurrentChat?.AcknowledgeUnreadReply();
+        OpenNewChat(restoreDraftProject: true);
+    }
 
     private void OpenNewChat(bool restoreDraftProject)
     {
@@ -3410,7 +3416,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         // No existing chat for this project (or clearing filter) — start a new chat.
-        NewChat();
+        OpenNewChat(restoreDraftProject: true);
     }
 
     /// <summary>

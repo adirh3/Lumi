@@ -1,6 +1,7 @@
 #if WINDOWS
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
@@ -13,6 +14,69 @@ namespace Lumi.Tests;
 [Collection(nameof(NativeWindowTestSession))]
 public sealed class NativeWindowPlacementTests(NativeWindowTestSession session)
 {
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosingAWindow_DisconnectsOnlyItsOwnAutomationChildren(bool sentClose)
+    {
+        Skip.IfNot(Environment.UserInteractive, "Requires an interactive Windows desktop.");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        await session.RunAsync(async () =>
+        {
+            var first = new Button { Name = "FirstAction", Content = "First" };
+            var second = new Button { Name = "SecondAction", Content = "Second" };
+            var closing = Open(first);
+            var survivor = Open(second);
+            try
+            {
+                await Settle();
+                var a = closing.TryGetPlatformHandle()!.Handle;
+                var b = survivor.TryGetPlatformHandle()!.Handle;
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                closing.Closed += (_, _) => closed.SetResult();
+                await Task.Run(async () =>
+                {
+                    using var client = new FlaUI.UIA3.UIA3Automation();
+                    var held = client.FromHandle(a).FindFirstDescendant(cf => cf.ByAutomationId("FirstAction"));
+                    var other = client.FromHandle(b).FindFirstDescendant(cf => cf.ByAutomationId("SecondAction"));
+                    Assert.NotNull(held);
+                    Assert.NotNull(other);
+
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        closing.Closing += Cancel;
+                        closing.Close();
+                        closing.Closing -= Cancel;
+                        AutomationProperties.SetName(first, "Still open");
+                    });
+                    Assert.Equal("Still open", held.Name);
+                    if (sentClose) SendMessageW(a, 0x0010, 0, 0); // WM_CLOSE from a different thread
+                    else await Dispatcher.UIThread.InvokeAsync(closing.Close);
+                    await closed.Task.WaitAsync(timeout.Token);
+                    await Dispatcher.UIThread.InvokeAsync(() => AutomationProperties.SetName(second, "Survived"));
+                    Assert.Equal("Survived", other.Name);
+                    Assert.False(held.IsAvailable);
+                }, timeout.Token);
+            }
+            finally
+            {
+                if (closing.IsVisible) closing.Close();
+                survivor.Close();
+            }
+        }, timeout.Token);
+
+        static void Cancel(object? sender, WindowClosingEventArgs e) => e.Cancel = true;
+        static TestWindow Open(Button action)
+        {
+            var window = new TestWindow
+            {
+                Content = action, ShowActivated = false, ShowInTaskbar = false, Width = 300, Height = 140
+            };
+            window.Show();
+            return window;
+        }
+    }
+
     [SkippableFact]
     public async Task FractionalScalingKeepsAFullyVisibleWindowSpanningRemainingDisplays()
     {

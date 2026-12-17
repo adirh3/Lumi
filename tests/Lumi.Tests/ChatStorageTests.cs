@@ -706,6 +706,43 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task CompanionHistorySearch_FindsSentBubblesButNotCuesProgressOrReasoning()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = new Chat
+        {
+            IsCompanion = true,
+            Messages =
+            [
+                new() { Role = "user", Author = CompanionText.EventAuthor, Content = "greet Kiwi" },
+                new() { Role = "user", Content = "Kiwi" },
+                new() { Role = "reasoning", Content = "thinking of kiwi" },
+                new() { Role = "assistant", IsProgress = true, Content = "Checking kiwi" },
+                new() { Role = "tool", ToolName = CompanionText.SendMessageTool, ToolCallId = "send-1",
+                    Content = """{"message":"K\u0069wi and kiwi"}""" },
+                new() { Role = "assistant", Content = "NO_REPLY" },
+                new() { Role = "user", Author = "Lumi Job - Watcher", Content = "Background job triggered: Watcher",
+                    JobRun = new JobRunRecord { Outcome = JobRunOutcomes.Quiet, Delivery = BackgroundJobNoChangeBehaviors.Silent } },
+                new() { Role = "assistant", Content = "Kiwi in a quiet check" },
+                new() { Role = "user", Content = "Kiwi in the live tail" },
+            ],
+        };
+        dataStore.Data.Chats.Add(chat);
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        await reopened.LoadChatMessagesAsync(stored);
+        foreach (var query in new[] { "kiwi", "ki" })
+        {
+            var matches = await reopened.SearchHistoryTextAsync(stored, query, includeReasoning: true);
+            Assert.Equal([1, 2], matches.Select(match => match.Occurrences));
+        }
+        Assert.Empty(await reopened.SearchHistoryTextAsync(stored, "NO_REPLY", includeReasoning: true));
+    }
+
+    [Fact]
     public async Task RemoteSource_ReadsOnlyThePagesAWindowReaches()
     {
         var dataStore = OpenDataStore(out _);
@@ -1785,6 +1822,64 @@ public sealed class ChatStorageTests : IDisposable
     // ── A long live session ─────────────────────────────────────────────────
 
     [Fact]
+    public async Task HydratingAnOlderExchange_LeavesVisibleCommentHighlightsAlone()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var data = OpenDataStore(out _);
+            var chat = CreateChat(data, exchanges: 3, toolsPerExchange: 0);
+            var earlier = chat.Messages[1].Id;
+            await data.SaveChatAsync(chat);
+            CloseStores();
+
+            var reopened = OpenDataStore(out _);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            await vm.LoadChatAsync(Assert.Single(reopened.Data.Chats));
+            var tail = Assert.Single(vm.TranscriptTurns.SelectMany(t => t.Items).OfType<AssistantMessageItem>());
+            vm.AddComment(tail.MessageId, "answer", "Why?", "Lumi");
+            vm.AddComment(earlier, "answer", "Compare", "Lumi");
+            var highlights = tail.CommentHighlights;
+            Assert.Single(highlights!);
+
+            Assert.True(await vm.EnsureMessageInTranscriptAsync(earlier, includeFoldedSteps: true));
+            var loaded = vm.TranscriptTurns.SelectMany(t => t.Items).OfType<AssistantMessageItem>().Single(i => i.MessageId == earlier);
+            Assert.Single(loaded.CommentHighlights!);
+            Assert.Same(highlights, tail.CommentHighlights);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReleasingHistory_CompletesAQueuedJumpAndLeavesTheExchangeReadable()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var data = OpenDataStore(out _);
+            var chat = CreateChat(data, exchanges: 3, toolsPerExchange: 1);
+            await data.SaveChatAsync(chat);
+            CloseStores();
+
+            var reopened = OpenDataStore(out _);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            await vm.LoadChatAsync(Assert.Single(reopened.Data.Chats));
+            var history = vm.TranscriptHistory;
+            var first = history.Segments[0];
+            var jump = history.EnsureHydratedAsync(first);
+            Assert.True(first.HasWaiter);
+            vm.RebuildTranscriptAndHistory();
+            Assert.Null(await jump.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.False(first.HasWaiter);
+            Assert.NotEmpty((await history.EnsureHydratedAsync(first))!);
+            vm.ReleaseIdleHistory();
+            Assert.False(first.IsHydrated);
+            Assert.Equal(0, history.HydratedMessageCount);
+            Assert.True(vm.HasTranscriptHistory);
+            Assert.NotEmpty((await history.EnsureHydratedAsync(first))!);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TailRoll_MovesOlderExchangesIntoHistory_LeavingTheTranscriptAsItWas()
     {
         using var session = HeadlessTestSession.Start();
@@ -1797,8 +1892,25 @@ public sealed class ChatStorageTests : IDisposable
             await vm.LoadChatAsync(chat);
             var turns = vm.TranscriptTurns.ToList();
             var transcript = Describe(vm.TranscriptTurns);
+            var document = new TranscriptDocument();
+            document.SpliceTail(0, 0, turns.Select(TranscriptEstimates.Turn).ToArray());
+            var slots = turns.Select((_, i) => document.At(i).Slot!).ToArray();
+            document.Measure(slots[1], document.WidthVersion, 875.5);
+            var extent = document.Extent;
 
             await vm.RollTailIntoHistoryAsync(chat);
+
+            foreach (var segment in vm.TranscriptHistory.Segments)
+            {
+                document.Roll(new(segment.StartSeq, segment.EndSeq), segment.Turns!.Count);
+                var first = document.FindExchange(segment.StartSeq)!.Value;
+                Assert.Same(segment.Turns[0], turns[first.Index]);
+                Assert.Equal(segment.Turns[0].StableId, first.Slot!.StableId);
+            }
+            Assert.Equal(extent, document.Extent);
+            Assert.Equal(875.5, document.Locate(slots[1])?.Height);
+            Assert.Equal(slots, turns.Select((_, i) => document.At(i).Slot));
+            Assert.Equal(vm.TranscriptTurns.Count(turn => turn.HistorySegment is null), document.LiveCount);
 
             // The same turns stay on screen, now the history's; the tail is the newest exchange.
             Assert.Equal(turns, vm.TranscriptTurns);
@@ -2077,7 +2189,7 @@ public sealed class ChatStorageTests : IDisposable
             var turns = vm.TranscriptTurns.ToList();
             var rolled = turns.Take(turns.FindIndex(turn => turn.StableId == $"turn:message:{newest.Id}")).ToList();
             var owned = new List<bool>();
-            vm.TranscriptHistory.Changed += () => owned.Add(rolled.All(static turn => turn.HistorySegment is not null));
+            vm.TranscriptHistory.TailRolled += () => owned.Add(rolled.All(static turn => turn.HistorySegment is not null));
 
             await vm.RollTailIntoHistoryAsync(chat);
 
@@ -2101,16 +2213,26 @@ public sealed class ChatStorageTests : IDisposable
             using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
             await vm.LoadChatAsync(Assert.Single(reopened.Data.Chats));
             var segment = vm.TranscriptHistory.Segments[0];
+            using var surface = new TranscriptSurface(vm, static () => { }, static _ => { });
+            var document = surface.Document;
             var shown = (await vm.TranscriptHistory.EnsureHydratedAsync(segment))!;
-            var heights = new Dictionary<string, double>();
+            Assert.NotNull(segment.Seed);
             for (var i = 0; i < shown.Count; i++)
-                heights[shown[i].StableId] = shown[i].MeasuredHeight = 100 + i * 37;
+                Assert.True(document.Measure(surface.Locate(shown[i])!.Value.Slot!, document.WidthVersion, 100 + i * 37));
+            var nextTop = document.FindExchange(segment.EndSeq)!.Value.Top;
+            var extent = document.Extent;
 
             vm.TranscriptHistory.ReleaseAll();
+            Assert.Null(segment.Seed);
+            Assert.Null(surface.Locate(shown[0]));
+            Assert.Equal(nextTop, document.FindExchange(segment.EndSeq)!.Value.Top);
             var rebuilt = (await vm.TranscriptHistory.EnsureHydratedAsync(segment))!;
 
             Assert.NotSame(shown[0], rebuilt[0]);
-            Assert.Equal(heights, rebuilt.ToDictionary(static turn => turn.StableId, static turn => turn.MeasuredHeight));
+            Assert.Equal(shown.Select(turn => turn.StableId), rebuilt.Select(turn => turn.StableId));
+            Assert.Equal(nextTop, document.FindExchange(segment.EndSeq)!.Value.Top, 6);
+            Assert.Equal(extent, document.Extent, 6);
+            Assert.All(rebuilt, turn => Assert.False(surface.Locate(turn)!.Value.IsMeasured));
         }, CancellationToken.None);
     }
 

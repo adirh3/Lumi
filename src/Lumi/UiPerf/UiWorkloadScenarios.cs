@@ -82,10 +82,7 @@ internal sealed class UiWorkloadScenarios
 
         // Power-user "real coding session" chats. Their tail turns (the ones that always mount on
         // open/switch) each carry a LARGE assistant payload — multiple big code blocks, wide tables
-        // and long prose, ~15-25KB per turn. The transcript paging weight model caps per-message
-        // weight (base + Min(8, len/450)), so these mount just like a normal chat yet cost far more
-        // to re-realize. This replicates the heavy switch lag power users actually feel, which the
-        // moderate synthetic chats above badly understate.
+        // and long prose, ~15-25KB per turn. Even a single visible message can dominate activation.
         CodeHeavyChatId = AddChat("Code-heavy session (large code blocks)", now.AddDays(-1).AddHours(-9),
             BuildHeavyConversation(seed: 21, turns: 18, HeavyContentKind.Code), ProjectId);
         DocHeavyChatId = AddChat("Doc-heavy session (large tables + prose)", now.AddDays(-3).AddHours(-1),

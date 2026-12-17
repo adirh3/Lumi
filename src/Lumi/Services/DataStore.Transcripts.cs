@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
 
 namespace Lumi.Services;
@@ -1465,10 +1466,10 @@ public partial class DataStore
         if (_chatStore is null || !window.HasHistory || string.IsNullOrEmpty(query))
             return [];
 
-        var outlineTask = _chatStore.ReadOutlineAsync(chat.Id, window.TailStartSeq);
-        var candidates = await _chatStore.ReadSearchCandidatesAsync(chat.Id, query, window.TailStartSeq, includeReasoning)
+        var outlineTask = chat.IsCompanion ? null : _chatStore.ReadOutlineAsync(chat.Id, window.TailStartSeq);
+        var candidates = await _chatStore.ReadSearchCandidatesAsync(chat.Id, query, window.TailStartSeq, includeReasoning, chat.IsCompanion)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
-        var outline = await outlineTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var outline = outlineTask is null ? [] : await outlineTask.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         // Quiet job runs show nothing but their status rows (see JobRunVisibility), so search finds
         // nothing else of them, and finds a row's status, which the text index does not hold.
@@ -1480,6 +1481,17 @@ public partial class DataStore
         var matches = new Dictionary<long, int>();
         foreach (var message in MapAttached(chat, candidates))
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (chat.IsCompanion && message.InteractionReceipt is null && message.Role != "error" && message.ToolName != "ask_input")
+            {
+                var shown = CompanionText.ShownText(message);
+                if (message.Role == "user") Add(message.StorageSeq, shown);
+                else
+                    foreach (var part in CompanionText.SplitIntoBubbles(shown))
+                        Add(message.StorageSeq, part);
+                continue;
+            }
+
             if (QuietJobRunAt(starts, message.StorageSeq) is { } wake)
             {
                 if (wake.Seq == message.StorageSeq && rows.ContainsKey(wake.Id))

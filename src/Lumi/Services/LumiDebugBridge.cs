@@ -1059,7 +1059,7 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
             chat = _mainViewModel.ChatVM.CurrentChat is null ? null : ChatDetails(_mainViewModel.ChatVM.CurrentChat),
             messageCount = _mainViewModel.ChatVM.Messages.Count,
             transcriptTurnCount = _mainViewModel.ChatVM.TranscriptTurns.Count,
-            mountedTranscriptTurnCount = _mainViewModel.ChatVM.MountedTranscriptTurns.Count,
+            mountedTranscriptTurnCount = _mainViewModel.ChatVM.TranscriptTurns.Count(static turn => turn.IsViewportActive),
             transcriptItemCount = _mainViewModel.ChatVM.TranscriptTurns.Count
         };
     }

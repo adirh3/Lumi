@@ -47,8 +47,7 @@ internal static class DesktopPresence
 
     internal static Chat? VisibleTranscriptChat(Window? window) => window?.DataContext switch
     {
-        MainViewModel { SelectedNavIndex: 0, IsOnboarded: true, WhatsNewVM.IsOpen: false } main =>
-            main.ChatVM.CurrentChat,
+        MainViewModel { IsChatPageUncovered: true } main => main.ChatVM.CurrentChat,
         ChatWindowViewModel { HasOpenDialog: false } detached => detached.ChatVM.CurrentChat,
         _ => null
     };

@@ -885,16 +885,17 @@ indicators, these marks last for the current app session.
 A reply that finishes while you're away stays unread on both devices, even if
 you left that chat open on the PC. When its transcript is visible, clicking, typing
 or scrolling in that window marks the reply read, even if your first action is to
-switch chats. This doesn't clear a chat you deliberately marked unread. Receiving
-a phone notification doesn't mark the reply read.
+switch chats or start a new one. This doesn't clear a chat you deliberately marked
+unread. A reply behind search, a chat loaded by a background job, and a phone
+notification don't count as reading the chat.
 
 On the Android app or mobile web app, press and hold a chat in the list or tap
 the title of an open chat to find the same actions. The mark updates the PC's
 unread inbox and the phone's list. **Mark as unread** from the open chat returns
-to the list on a phone-sized screen. The mark stays through background refreshes,
+to the list on a phone-sized screen. A mark from either device stays through background refreshes,
 even on a wide screen where the chat stays visible, and clears when you reopen
 the latest activity or mark it read. Older desktop hosts do not offer these
-actions, and older phone apps cannot clear a mark set by a newer phone.
+actions, and older phone apps cannot clear a manual mark.
 
 ### Resuming chats after backend history errors
 

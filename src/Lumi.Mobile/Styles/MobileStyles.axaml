@@ -177,10 +177,19 @@
     <Setter Property="Height" Value="48" />
   </Style>
 
-  <Style Selector=":is(sc|StrataMarkdown) Button.strata-md-quote-copy">
+  <!-- A quote's copy chip stays compact in its top-trailing corner; only its touch target grows to 48dp. -->
+  <Style Selector=":is(sc|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy">
     <Setter Property="MinWidth" Value="48" />
     <Setter Property="MinHeight" Value="48" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="Margin" Value="0,-11,-8,-11" />
+    <Setter Property="Opacity" Value="0.85" />
     <Setter Property="behaviors:TouchScrollClickGuard.IsEnabled" Value="True" />
+  </Style>
+  <Style Selector=":is(sc|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy /template/ Panel#PART_Chip">
+    <Setter Property="MinWidth" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Margin" Value="0,8,4,0" />
   </Style>
 
   <Style Selector="Button.nav-item">

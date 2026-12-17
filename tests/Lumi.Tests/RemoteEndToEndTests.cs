@@ -983,6 +983,15 @@ public sealed class RemoteEndToEndTests
             "intentionally reopening the chat to acknowledge its mark");
         Assert.Empty(rig.Main.UnreadChats);
 
+        rig.Main.MarkChatUnreadCommand.Execute(chat);
+        await WaitAsync(() => shell.Chat.HasUnreadMessages == true && row.HasUnreadMessages,
+            "the desktop mark to reach the phone already showing the chat");
+        await shell.RefreshTranscriptAsync();
+        Assert.True(chat.HasUnreadMessages);
+        shell.ChatList.OpenChatCommand.Execute(row);
+        await WaitAsync(() => !chat.HasUnreadMessages && !row.HasUnreadMessages,
+            "an explicit reopen to acknowledge the desktop mark");
+
         async Task ToggleListReadStateAsync(bool wasUnread)
         {
             // Uncovering the transcript can reconnect the stream. The real button is disabled until connected.

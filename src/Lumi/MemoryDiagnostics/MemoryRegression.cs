@@ -45,8 +45,8 @@ public static class MemoryRegression
     {
         if (runs.Count != RunsRequired || runs.Any(run => !run.Complete || run.Options.Fast))
             throw new InvalidDataException("Exactly five complete fresh-process reports are required.");
-        if (runs[0].Options.Rounds > 5)
-            throw new InvalidDataException("Five-run calibration supports at most five workload rounds; more comparisons would exceed this exact test's resolution.");
+        if (runs[0].ExpectedPhases.Count + 2 > 12)
+            throw new InvalidDataException("Five-run calibration supports at most twelve metrics at this exact test's resolution.");
         if (runs.Select(run => (run.ProcessId, run.StartedAt)).Distinct().Count() != RunsRequired)
             throw new InvalidDataException("Repeated reports / rounds in one process are not independent runs.");
         var first = runs[0];

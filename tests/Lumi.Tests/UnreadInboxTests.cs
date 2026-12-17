@@ -120,6 +120,70 @@ public sealed class UnreadInboxTests
     }
 
     [Fact]
+    public async Task NewChatAcknowledgesOnlyTheVisibleAutomaticReply()
+    {
+        await RunAsync(async () =>
+        {
+            var current = new Chat { Title = "Visible", Messages = [new() { Role = "assistant", Content = "Ready" }] };
+            var other = new Chat { Title = "Elsewhere", HasUnreadMessages = true };
+            using var vm = CreateViewModel([], current, other);
+            vm.IsOnboarded = true;
+            Assert.True(await vm.OpenChatByIdAsync(current.Id));
+            current.HasUnreadMessages = true;
+
+            vm.NewChatCommand.Execute(null);
+
+            Assert.Null(vm.ActiveChatId);
+            Assert.False(current.HasUnreadMessages);
+            Assert.Same(other, Assert.Single(vm.UnreadChats).Chat);
+
+            Assert.True(await vm.OpenChatByIdAsync(current.Id));
+            vm.MarkChatUnreadCommand.Execute(current);
+            vm.NewChatCommand.Execute(null);
+            Assert.True(current.HasUnreadMessages);
+
+            Assert.True(await vm.OpenChatByIdAsync(current.Id));
+            vm.SelectedNavIndex = 7;
+            current.HasUnreadMessages = true;
+            vm.NewChatCommand.Execute(null);
+            Assert.True(current.HasUnreadMessages);
+        });
+    }
+
+    [Fact]
+    public async Task NewChatClickAcknowledgesAReplyArrivingBeforeTheButtonActivates()
+    {
+        await RunAsync(async () =>
+        {
+            var chat = new Chat { Messages = [new() { Role = "assistant", Content = "Ready" }] };
+            using var vm = CreateViewModel([], chat);
+            vm.IsOnboarded = true;
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+                await DrainUiThreadAsync();
+                window.UpdateLayout();
+                var button = window.FindControl<Button>("SidebarNewChatButton")!;
+                var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                chat.HasUnreadMessages = true;
+                window.MouseUp(point, MouseButton.Left);
+                await DrainUiThreadAsync();
+
+                Assert.Null(vm.ActiveChatId);
+                Assert.False(chat.HasUnreadMessages);
+                Assert.False(vm.HasUnreadChats);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task TypingInSearchDoesNotAcknowledgeAReplyBehindTheOverlay()
     {
         await RunAsync(async () =>
@@ -132,12 +196,14 @@ public sealed class UnreadInboxTests
             try
             {
                 Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+                Assert.Same(chat, DesktopPresence.VisibleTranscriptChat(window));
                 vm.SearchOverlayVM.Open();
                 await DrainUiThreadAsync();
                 var overlay = window.FindControl<SearchOverlay>("SearchOverlay")!;
                 var input = overlay.FindControl<TextBox>("SearchOverlayInput")!;
                 Assert.True(input.IsEffectivelyVisible);
                 Assert.True(input.Focus());
+                Assert.Null(DesktopPresence.VisibleTranscriptChat(window));
 
                 chat.HasUnreadMessages = true;
                 window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");

@@ -81,6 +81,11 @@ public partial class MainViewModel
     /// <summary>Cap on rows rendered in the unread drawer; the rest are summarized by a "+N more" line.</summary>
     private const int UnreadListLimit = 8;
 
+    internal bool IsChatPageUncovered => IsOnboarded && SelectedNavIndex == 0
+        && RenamingChat is null && !IsWorktreeDeleteDialogOpen && !IsSubChatDeleteDialogOpen
+        && !ChatTagsVM.IsDialogOpen && !ShareVM.IsOpen && !ImportVM.IsOpen
+        && !SearchOverlayVM.IsOpen && !WhatsNewVM.IsOpen && !MyLumi.IsSetupOpen;
+
     public ObservableCollection<UnreadChatEntry> UnreadChats { get; } = [];
 
     [ObservableProperty] private int _unreadChatCount;

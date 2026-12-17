@@ -1179,30 +1179,41 @@ public partial class ChatViewModel
             // what the user told it, news it answered with a reaction, may be worth remembering.
             if (chat.IsCompanion && !stoppedByUser && LatestAnswerText(chat) is null)
             {
+                runtime.PendingReplyAttention = null;
                 QueueAutonomousMemoryCheckpoint(chat);
                 return;
             }
 
             chat.ReplyAwaitsInput = !aborted && !stoppedByUser
                 && InteractiveResponseState.FindInputTitle(LatestAnswerText(chat)) is not null;
-            if (!DesktopPresence.IsViewingChat(chat.Id, _dataStore.Data.Settings.PhoneNotificationAwayMinutes))
+
+            var hasBackgroundWork = runtime.HasPendingBackgroundWork
+                || Volatile.Read(ref runtime.ActiveSubagentExecutionDepth) > 0
+                || runtime.RunningBackgroundShells.Count > 0;
+
+            if (!hasBackgroundWork
+                && !DesktopPresence.IsViewingChat(chat.Id, _dataStore.Data.Settings.PhoneNotificationAwayMinutes))
+            {
                 chat.HasUnreadMessages = true;
-            if (_dataStore.Data.Settings.NotificationsEnabled)
-            {
-                var body = string.IsNullOrWhiteSpace(chat.Title)
-                    ? Loc.Notification_ResponseReady
-                    : $"{chat.Title} — {Loc.Notification_ResponseReady}";
-                NotificationService.ShowIfInactive(agentName, body, chat.Id);
             }
-            // Whoever stopped the turn is already looking at it.
-            if (!stoppedByUser)
+
+            // Whoever stopped the turn is already looking at it; otherwise hold the reply notification
+            // until session.idle proves no attached background work or queued follow-ups remain.
+            if (!stoppedByUser && !aborted)
             {
-                _chatEvents.PublishAttention(new ChatAttention(
+                runtime.PendingReplyAttention = new ChatAttention(
                     chat.Id,
                     ChatAttentionKind.Reply,
-                    LatestAnswerText(chat) ?? ""));
+                    LatestAnswerText(chat) ?? "");
             }
-            QueueChatCompletionFollowUps(chat);
+            else
+            {
+                runtime.PendingReplyAttention = null;
+            }
+
+            QueueAutonomousMemoryCheckpoint(chat);
+            if (!hasBackgroundWork && !HasPendingSends(chat.Id))
+                QueueSuggestionGenerationForLatestAssistant(chat);
         }
 
         assistantStream = new StreamingTextAccumulator(
@@ -1277,6 +1288,7 @@ public partial class ChatViewModel
                         // it was interrupted ("Switch now").
                         if (startsContinuation)
                             turnModelId = null;
+                        runtime.PendingReplyAttention = null;
                         turnModelId = CaptureTurnModelId(turnModelId, AccountModel(ResolveSelectedModelForChat(chat)));
                         MarkRuntimeActive(runtime, Loc.Status_Thinking);
                         if (IsAuthoritativeSession() && isTopLevelTurnStart)
@@ -2149,6 +2161,8 @@ public partial class ChatViewModel
                             && idle.Data.Mode == SessionMode.Autopilot)
                             return;
 
+                        var stoppedByUser = runtime.ManualStopRequested;
+                        var aborted = idle.Data.Aborted == true;
                         ClearPendingTurnTracking(chat.Id);
                         DropCompletedTurnState(chat.Id, dropCancellation: true);
                         // A job's turn is over; whatever starts next is someone's own.
@@ -2158,15 +2172,17 @@ public partial class ChatViewModel
                         CompleteAndResetSubagentOutputState();
                         var shouldUpdateDisplayedChatUi = IsDisplayedSession();
                         _ = TryRestoreInteractiveModeAsync(runtime, session);
-                        CompleteAssistantResponse(shouldUpdateDisplayedChatUi, aborted: idle.Data.Aborted == true);
+                        CompleteAssistantResponse(shouldUpdateDisplayedChatUi, aborted: aborted);
                         // The turn has really ended: a job run still undecided is decided now.
                         DecideJobRunAtIdle(chat);
+
+                        var pendingReply = runtime.PendingReplyAttention;
 
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
                         // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread. The commands
                         // Copilot kept through a stop outlive this reply, stopped or not.
                         MarkRuntimeTerminal(runtime);
-                        if (idle.Data.Aborted == true)
+                        if (aborted)
                             runtime.StoppedTurnIdle = true;
                         if (IsAuthoritativeSession() && !chat.IsPaused)
                         {
@@ -2198,6 +2214,16 @@ public partial class ChatViewModel
 
                         if (shouldUpdateDisplayedChatUi)
                             ApplyDisplayedRuntimeState(runtime);
+
+                        if (pendingReply is not null
+                            && !aborted
+                            && !stoppedByUser
+                            && !chat.IsPaused
+                            && (!runtime.IsSessionActive || runtime.KeepsOnlyDetachedCommands)
+                            && !HasPendingSends(chat.Id))
+                        {
+                            PublishFinishedReplyAttention(chat, pendingReply, agentName);
+                        }
 
                         // Copilot's task list says whether those commands ended, without holding up the
                         // reply or the queued sends below.
@@ -3215,6 +3241,7 @@ public partial class ChatViewModel
         Volatile.Write(ref runtime.AssistantTurnStarted, false);
         runtime.SendQueuedNowWhenTurnStarts = false;
         runtime.ExpectTurnStartUserEcho = false;
+        runtime.PendingReplyAttention = null;
         runtime.StatusText = statusText ?? string.Empty;
         runtime.IsSessionActive = runtime.KeptDetachedShellIds.Count > 0;
         if (runtime.Chat is { } chat)

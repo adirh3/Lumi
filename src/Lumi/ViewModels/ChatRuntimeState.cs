@@ -1,4 +1,5 @@
 using Lumi.Models;
+using Lumi.Services;
 
 namespace Lumi.ViewModels;
 
@@ -165,6 +166,13 @@ internal sealed class ChatRuntimeState
 
     /// <summary>The quiet-delivery job run the chat's current turn belongs to, if any.</summary>
     public JobRunState? JobRun { get; set; }
+
+    /// <summary>
+    /// A completed assistant reply waiting for <c>session.idle</c> (no attached background work or
+    /// queued follow-up sends) before notifying the user. Cleared on the next turn or terminal stop/error.
+    /// </summary>
+    public ChatAttention? PendingReplyAttention { get; set; }
+
     public Guid? InteractionReceiptMessageId { get; set; }
 
     public CancellationTokenSource? PostToolReconciliationCts { get; set; }
