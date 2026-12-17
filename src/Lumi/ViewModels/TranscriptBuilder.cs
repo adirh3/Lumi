@@ -1480,8 +1480,7 @@ public partial class TranscriptBuilder
                 if (args.PropertyName != nameof(ChatMessageViewModel.ToolStatus))
                     return;
 
-                subagent.Status = MapToolStatus(msgVm.ToolStatus);
-                subagent.UpdateReportedStatus(msgVm.ToolStatus);
+                SetSubagentPresentationStatus(subagent, msgVm.ToolStatus);
                 subagent.ErrorText = FailureReason(msgVm.Message);
                 if (subagent.Status is not StrataAiToolCallStatus.InProgress)
                     subagent.DurationMs = msgVm.Message.ToolDurationMs ?? 0;
@@ -1538,8 +1537,7 @@ public partial class TranscriptBuilder
 
     internal void RefreshSubagentStatus(SubagentToolCallItem run, ChatMessage message, bool includeDetail = false)
     {
-        run.UpdateReportedStatus(message.ToolStatus);
-        run.Status = MapToolStatus(message.ToolStatus);
+        SetSubagentPresentationStatus(run, message.ToolStatus);
         run.StartedAt = message.ToolStartedAt ?? message.Timestamp;
         run.DurationMs = message.ToolDurationMs ?? 0;
         run.ErrorText = FailureReason(message);
@@ -1548,14 +1546,10 @@ public partial class TranscriptBuilder
         UpdateSubagentState(run);
     }
 
-    internal static void RefreshSubagentStepStatus(SubagentToolCallItem run, ChatMessage message)
+    private static void SetSubagentPresentationStatus(SubagentToolCallItem run, string? status)
     {
-        if (message.ToolCallId is { } callId && run.Activities.OfType<ToolCallItem>()
-                .FirstOrDefault(step => step.StableId == $"tool:{callId}") is { } step)
-        {
-            step.Status = MapToolStatus(message.ToolStatus);
-            step.DurationMs = message.ToolDurationMs ?? 0;
-        }
+        run.UpdateReportedStatus(status);
+        run.Status = MapToolStatus(status);
     }
 
     /// <summary>Directly updates the reasoning text on a subagent card (called from live streaming flush).</summary>
@@ -1574,7 +1568,7 @@ public partial class TranscriptBuilder
         if (!_subagentsByToolCallId.TryGetValue(toolCallId, out var subagent))
             return;
 
-        subagent.Status = MapToolStatus(status);
+        SetSubagentPresentationStatus(subagent, status);
         if (durationMs is > 0 && subagent.Status is not StrataAiToolCallStatus.InProgress)
             subagent.DurationMs = durationMs.Value;
         if (subagent.Status == StrataAiToolCallStatus.Failed && !string.IsNullOrWhiteSpace(error))
@@ -1740,8 +1734,9 @@ public partial class TranscriptBuilder
             switch (agent.Status)
             {
                 case StrataAiToolCallStatus.Completed:
-                case StrataAiToolCallStatus.Stopped:
                     completed++;
+                    break;
+                case StrataAiToolCallStatus.Stopped:
                     break;
                 case StrataAiToolCallStatus.Failed:
                     failed++;
@@ -1766,10 +1761,10 @@ public partial class TranscriptBuilder
             ? string.Format(Loc.ToolGroup_MetaFailed, completed, total, failed)
             : running > 0
                 ? string.Format(Loc.ToolGroup_MetaRunning, completed, total, running)
-                : string.Format(Loc.ToolGroup_MetaDone, completed, total);
+                : completed > 0 ? string.Format(Loc.ToolGroup_MetaDone, completed, total) : null;
 
         var done = completed + failed;
-        group.ProgressValue = IsRebuildingTranscript || total == 0
+        group.ProgressValue = IsRebuildingTranscript || total == 0 || running == 0 && done < total
             ? -1
             : Math.Clamp((done * 100d) / total, 0d, 100d);
     }

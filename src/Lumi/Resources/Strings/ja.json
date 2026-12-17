@@ -1784,7 +1784,6 @@
   "Subagent_StatusFailed": "失敗",
   "Subagent_StatusStopped": "停止",
   "Subagent_StatusInterrupted": "中断",
-  "Subagent_StatusUnknown": "状態不明",
   "Subagent_StatusWaiting": "待機中",
   "Subagent_OneStep": "1 ステップ",
   "Subagent_Steps": "{0} ステップ",

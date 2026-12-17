@@ -728,12 +728,6 @@ internal sealed class TranscriptHistory
                             messages[i] = current;
                             build.Builder.RefreshSubagentStatus(run, current);
                         }
-                        else if (build.Builder.FindSubagentRun(message.ParentToolCallId) is { } parent
-                            && _dataStore.FindAttachedHistoryMessage(chat, message.StorageSeq) is { } step)
-                        {
-                            messages[i] = step;
-                            TranscriptBuilder.RefreshSubagentStepStatus(parent, step);
-                        }
                     }
                 }
             }

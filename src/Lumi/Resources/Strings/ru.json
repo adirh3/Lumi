@@ -1784,7 +1784,6 @@
   "Subagent_StatusFailed": "Неудачно",
   "Subagent_StatusStopped": "Остановлено",
   "Subagent_StatusInterrupted": "Прервано",
-  "Subagent_StatusUnknown": "Статус неизвестен",
   "Subagent_StatusWaiting": "Ожидание",
   "Subagent_OneStep": "1 шаг",
   "Subagent_Steps": "{0} шагов",

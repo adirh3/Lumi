@@ -81,10 +81,10 @@ public partial class ChatViewModel
             if (!CanApply())
                 continue;
 
-            IReadOnlyList<ChatMessage> messages;
+            ChatMessage? card;
             try
             {
-                messages = await _dataStore.ReadChatToolDescendantsAsync(chat, callId, ct);
+                card = await _dataStore.FindChatMessageAsync(chat, candidate.Id, ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -92,11 +92,9 @@ public partial class ChatViewModel
             }
             if (!StillOnChat())
                 break;
-            if (!CanApply())
+            if (!CanApply() || card is null)
                 continue;
-            messages = messages.Select(message => _dataStore.FindAttachedHistoryMessage(chat, message.StorageSeq) ?? message).ToList();
-            if (messages.FirstOrDefault(message => message.Id == candidate.Id) is not { } card)
-                continue;
+            card = _dataStore.FindAttachedHistoryMessage(chat, card.StorageSeq) ?? card;
             if (!IsUnsettledSubagent(card) || card.ToolStatus != storedStatus)
             {
                 CopyRecoverySummary(card, candidate);
@@ -113,24 +111,9 @@ public partial class ChatViewModel
                 var recovered = new SubagentRunReference(owner, task?.Id ?? run?.AgentId, task?.ToolCallId ?? callId);
                 card.Content = recovered.InPayload(card.Content);
             }
-            var edited = new List<ChatMessage> { card };
-            foreach (var child in messages)
-            {
-                if (status is "Unknown" or "Idle" or "InProgress"
-                    || child.ParentToolCallId != callId || child.ToolStatus != "InProgress"
-                    || child.ToolName is { } tool && ToolDisplayHelper.IsSubagentTool(tool))
-                    continue;
-                SetSubagentStatus(child, "Stopped", end);
-                edited.Add(child);
-                Messages.LastOrDefault(vm => ReferenceEquals(vm.Message, child))?.NotifyToolStatusChanged();
-            }
-
-            _dataStore.AttachHistoryMessages(chat, edited);
-            if (_storedRunMessages is { } stored && ReferenceEquals(stored.Chat, chat)
-                && stored.ToolCallId == callId)
-                _storedRunMessages = (chat, callId, messages.Select(message => new ChatMessageViewModel(message)).ToList());
+            _dataStore.AttachHistoryMessages(chat, [card]);
             CopyRecoverySummary(card, candidate);
-            RefreshSubagentCard(chat, card, edited.Skip(1));
+            RefreshSubagentCard(chat, card);
             changed = true;
 
             bool CanApply() => hasTerminalLog || !IsExternalSendReserved(chat.Id) && StillOnSession()
@@ -202,12 +185,25 @@ public partial class ChatViewModel
             message.ToolOutput = error;
     }
 
-    private void RefreshSubagentCard(Chat chat, ChatMessage message, IEnumerable<ChatMessage>? settledSteps = null)
+    private void RefreshSubagentCard(Chat chat, ChatMessage message)
     {
         if (!ReferenceEquals(CurrentChat, chat) || message.ToolCallId is not { } callId)
             return;
         var vm = Messages.LastOrDefault(vm => ReferenceEquals(vm.Message, message));
         vm?.NotifyToolStatusChanged();
+        if (_storedRunMessages is { } stored && ReferenceEquals(stored.Chat, chat))
+        {
+            var index = stored.Messages.FindIndex(row => row.Message.Id == message.Id);
+            if (index >= 0)
+            {
+                // A card can stop following its wrapper before we find a confirmed outcome.
+                stored.Messages[index] = new ChatMessageViewModel(message);
+                RequestSubagentRunRebuild();
+            }
+        }
+        else if (vm is not null)
+            RequestSubagentRunRebuild();
+
         var indexRun = _transcriptBuilder.FindSubagentRun(callId)
             ?? HistorySubagentRuns.FirstOrDefault(run => run.ToolCallId == callId);
         var inlineRun = IsStoredHistoryMessage(chat, message)
@@ -223,11 +219,6 @@ public partial class ChatViewModel
         RefreshSubagentRunState();
 
         void Refresh(SubagentToolCallItem run)
-        {
-            if (settledSteps is not null)
-                foreach (var step in settledSteps)
-                    TranscriptBuilder.RefreshSubagentStepStatus(run, step);
-            _transcriptBuilder.RefreshSubagentStatus(run, message, includeDetail: ReferenceEquals(selected, run));
-        }
+            => _transcriptBuilder.RefreshSubagentStatus(run, message, includeDetail: ReferenceEquals(selected, run));
     }
 }

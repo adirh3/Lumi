@@ -315,7 +315,7 @@ public partial class ChatViewModel
     }
 
     // The steps of the open run when it belongs to an older exchange: read from storage when opened.
-    private (Chat Chat, string ToolCallId, IReadOnlyList<ChatMessageViewModel> Messages)? _storedRunMessages;
+    private (Chat Chat, string ToolCallId, List<ChatMessageViewModel> Messages)? _storedRunMessages;
     private string? _loadingRunToolCallId;
 
     // A run of an older exchange reads its page's detail from its own message, read with its steps.
@@ -355,10 +355,14 @@ public partial class ChatViewModel
         _loadingRunToolCallId = toolCallId;
         try
         {
-            var messages = await _dataStore.ReadChatToolDescendantsAsync(chat, toolCallId);
+            var loaded = await _dataStore.ReadChatToolDescendantsAsync(chat, toolCallId);
             if (!ReferenceEquals(CurrentChat, chat) || SelectedSubagentRun?.ToolCallId != toolCallId)
                 return;
 
+            // Reopening can attach a verified agent row while this page's read is in flight.
+            var messages = loaded.Select(message => message.ToolName is { } tool && ToolDisplayHelper.IsSubagentTool(tool)
+                ? _dataStore.FindAttachedHistoryMessage(chat, message.StorageSeq) ?? message
+                : message).ToList();
             // Work a crash cut off shows as stopped, as it does in the transcript.
             Lumi.Services.InteractionHistory.SettleInterrupted(messages);
             _storedRunMessages = (chat, toolCallId, messages.Select(static message => new ChatMessageViewModel(message)).ToList());
@@ -405,15 +409,12 @@ public partial class ChatViewModel
         foreach (var run in runs)
         {
             if (run.IsOutcomeUnsettled)
-            {
                 unsettled++;
-                continue;
-            }
             switch (run.Status)
             {
                 case StrataAiToolCallStatus.InProgress: running++; break;
                 case StrataAiToolCallStatus.Failed: failed++; break;
-                case StrataAiToolCallStatus.Stopped: stopped++; break;
+                case StrataAiToolCallStatus.Stopped when !run.IsWaiting: stopped++; break;
             }
         }
 
@@ -492,7 +493,7 @@ public partial class ChatViewModel
         SubagentRunFilter.Running => run.Status == StrataAiToolCallStatus.InProgress,
         SubagentRunFilter.Done => run.Status == StrataAiToolCallStatus.Completed,
         SubagentRunFilter.Failed => run.Status == StrataAiToolCallStatus.Failed,
-        SubagentRunFilter.Stopped => run.Status == StrataAiToolCallStatus.Stopped && !run.IsOutcomeUnsettled,
+        SubagentRunFilter.Stopped => run.Status == StrataAiToolCallStatus.Stopped && !run.IsWaiting,
         _ => true,
     };
 
@@ -520,16 +521,16 @@ public partial class ChatViewModel
     {
         var ordered = _orderedSubagentRuns;
         int running = 0, done = 0, failed = 0, stopped = 0;
+        var hasWaiting = false;
         foreach (var run in ordered)
         {
-            if (run.IsOutcomeUnsettled)
-                continue;
             switch (run.Status)
             {
                 case StrataAiToolCallStatus.InProgress: running++; break;
                 case StrataAiToolCallStatus.Completed: done++; break;
                 case StrataAiToolCallStatus.Failed: failed++; break;
-                default: stopped++; break;
+                case StrataAiToolCallStatus.Stopped when run.IsWaiting: hasWaiting = true; break;
+                case StrataAiToolCallStatus.Stopped: stopped++; break;
             }
         }
 
@@ -547,7 +548,7 @@ public partial class ChatViewModel
 
         var hasUnsettled = _subagentIndexSignature.Unsettled > 0;
         var statesPresent = (running > 0 ? 1 : 0) + (done > 0 ? 1 : 0) + (failed > 0 ? 1 : 0) + (stopped > 0 ? 1 : 0)
-            + (hasUnsettled ? 1 : 0);
+            + (hasWaiting ? 1 : 0);
         ShowSubagentFilters = statesPresent > 1;
 
         // A filter whose runs are all gone (the last running agent finished) falls back to everything;

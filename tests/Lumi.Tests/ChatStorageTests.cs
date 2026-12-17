@@ -2421,7 +2421,9 @@ public sealed class ChatStorageTests : IDisposable
                 await Task.Delay(10);
             }
             Assert.Equal(3, saved.Count);
-            Assert.Equal("Stopped", Assert.Single(saved, message => message.Id == child.Id).ToolStatus);
+            var savedChild = Assert.Single(saved, message => message.Id == child.Id);
+            Assert.Equal("InProgress", savedChild.ToolStatus);
+            Assert.Equal(child.ToolDurationMs, savedChild.ToolDurationMs);
             var savedRun = Assert.Single(saved, message => message.Id == old.Id);
             Assert.Equal(finalStatus, savedRun.ToolStatus);
             var payload = SubagentPayload.Parse(savedRun.Content);
@@ -2436,7 +2438,69 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
-    public async Task ReopeningWithNoAgentOutcomeShowsUnknownWithoutStartingAnything()
+    public async Task ReconciliationRefreshesANestedAgentOnAnAlreadyOpenOlderRunPage()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var dataStore = OpenDataStore(out _);
+            var original = CreateChat(dataStore, exchanges: 2, toolsPerExchange: 1);
+            var sessionId = original.CopilotSessionId = Guid.NewGuid().ToString();
+            var parent = original.Messages.Single(message => message.ToolCallId == "call-0-0");
+            parent.ToolName = "agent:general-purpose";
+            parent.ToolStatus = "Interrupted";
+            var nested = original.Messages.Single(message => message.ToolCallId == "call-1-0");
+            nested.ToolName = "agent:explore";
+            nested.ToolStatus = "InProgress";
+            nested.ParentToolCallId = parent.ToolCallId;
+            await dataStore.SaveChatAsync(original);
+            CloseStores();
+
+            var reopened = OpenDataStore(out _);
+            var chat = Assert.Single(reopened.Data.Chats);
+            using var vm = new ChatViewModel(reopened, TestCopilot.Shared);
+            await vm.LoadChatAsync(chat);
+            for (var wait = 0; wait < 500 && vm.AllSubagentRuns().Count < 2; wait++)
+                await Task.Delay(10);
+            var listedParent = Assert.Single(vm.AllSubagentRuns(), run => run.ToolCallId == parent.ToolCallId);
+            vm.OpenSubagentRunCommand.Execute(listedParent);
+            for (var wait = 0; wait < 500 && NestedOnPage() is null; wait++)
+                await Task.Delay(10);
+            Assert.Equal(Lumi.Localization.Loc.Subagent_StatusStopped, NestedOnPage()?.StatusText);
+
+            var log = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", sessionId));
+            var eventPath = Path.Combine(log.FullName, "events.jsonl");
+            await File.WriteAllTextAsync(eventPath, """
+                {"type":"subagent.started","agentId":"nested","data":{"toolCallId":"call-1-0"}}
+                {"type":"session.shutdown","data":{}}
+                """);
+            ReloadWorkspace();
+
+            var interrupted = Lumi.Localization.Loc.Get("Subagent_StatusInterrupted");
+            for (var wait = 0; wait < 500 && NestedOnPage()?.StatusText != interrupted; wait++)
+                await Task.Delay(10);
+            Assert.Equal(interrupted, NestedOnPage()?.StatusText);
+
+            await File.AppendAllTextAsync(eventPath, "\n" +
+                """{"type":"subagent.completed","agentId":"nested","data":{"toolCallId":"call-1-0"}}""");
+            ReloadWorkspace();
+
+            for (var wait = 0; wait < 500 && NestedOnPage()?.IsCompleted != true; wait++)
+                await Task.Delay(10);
+            Assert.True(Assert.Single(vm.AllSubagentRuns(), run => run.ToolCallId == nested.ToolCallId).IsCompleted);
+            Assert.Equal(Lumi.Localization.Loc.Subagent_StatusDone, NestedOnPage()?.StatusText);
+
+            void ReloadWorkspace() =>
+                typeof(ChatViewModel).GetMethod("StartWorkspaceHistoryLoad", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(vm, [chat]);
+
+            SubagentToolCallItem? NestedOnPage() => vm.SubagentRunTurns.SelectMany(turn => turn.Items)
+                .OfType<SubagentToolCallItem>().SingleOrDefault(run => run.ToolCallId == nested.ToolCallId);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReopeningWithNoAgentOutcomeShowsStoppedUntilCompletionIsConfirmed()
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
@@ -2457,11 +2521,11 @@ public sealed class ChatStorageTests : IDisposable
             await vm.LoadChatAsync(chat);
             var run = Assert.Single(vm.AllSubagentRuns());
             Assert.Empty(ChatViewModel.SetInProgressSubagentStatuses(chat, "Completed"));
-            var unknown = Lumi.Localization.Loc.Get("Subagent_StatusUnknown");
-            for (var wait = 0; wait < 500 && run.StatusText != unknown; wait++)
+            var stopped = Lumi.Localization.Loc.Subagent_StatusStopped;
+            for (var wait = 0; wait < 500 && run.StatusText != stopped; wait++)
                 await Task.Delay(10);
 
-            Assert.Equal(unknown, run.StatusText);
+            Assert.Equal(stopped, run.StatusText);
             Assert.False(run.IsInProgress);
             Assert.False(vm.IsSessionActive);
             Assert.Equal(sessionId, chat.CopilotSessionId);
@@ -2475,16 +2539,15 @@ public sealed class ChatStorageTests : IDisposable
 
             var log = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", sessionId));
             await File.WriteAllTextAsync(Path.Combine(log.FullName, "events.jsonl"),
-                """{"type":"subagent.completed","agentId":"agent","data":{"toolCallId":"call-0-0","cancelled":true}}""");
+                """{"type":"subagent.completed","agentId":"agent","data":{"toolCallId":"call-0-0"}}""");
             vm.Dispose();
             CloseStores();
             var freshStore = OpenDataStore(out _);
             using var freshView = new ChatViewModel(freshStore, TestCopilot.Shared);
             await freshView.LoadChatAsync(Assert.Single(freshStore.Data.Chats));
-            for (var wait = 0; wait < 500 && !freshView.AllSubagentRuns().Any(item =>
-                     item.StatusText == Lumi.Localization.Loc.Subagent_StatusStopped); wait++)
+            for (var wait = 0; wait < 500 && !freshView.AllSubagentRuns().Any(item => item.IsCompleted); wait++)
                 await Task.Delay(10);
-            Assert.Equal(Lumi.Localization.Loc.Subagent_StatusStopped, Assert.Single(freshView.AllSubagentRuns()).StatusText);
+            Assert.Equal(Lumi.Localization.Loc.Subagent_StatusDone, Assert.Single(freshView.AllSubagentRuns()).StatusText);
             Assert.False(freshView.IsSessionActive);
         }, CancellationToken.None);
     }

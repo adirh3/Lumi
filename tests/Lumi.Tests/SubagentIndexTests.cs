@@ -50,7 +50,7 @@ public sealed class SubagentIndexTests
     }
 
     [Fact]
-    public void Index_DoesNotCountUnknownOrWaitingRunsAsStoppedOrFinished()
+    public void Index_FiltersUnverifiedRunsAsStoppedButKeepsTheSummaryNeutral()
     {
         Loc.Load("en");
         using var vm = CreateViewModel(
@@ -66,9 +66,9 @@ public sealed class SubagentIndexTests
 
         Assert.Equal("4 agents", vm.SubagentRunsSummary);
         var stopped = vm.SubagentFilterChips.Single(chip => chip.Filter == SubagentRunFilter.Stopped);
-        Assert.Equal(1, stopped.Count);
+        Assert.Equal(2, stopped.Count);
         stopped.SelectCommand.Execute(null);
-        Assert.Equal("Stopped", Run(Assert.Single(vm.SubagentIndexRows)).Title);
+        Assert.Equal(["Unverified", "Stopped"], vm.SubagentIndexRows.Select(static row => Run(row).Title));
     }
 
     [Fact]

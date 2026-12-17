@@ -1372,6 +1372,7 @@ public partial class SubagentToolCallItem : TranscriptItem
     public bool HasPrompt => !string.IsNullOrWhiteSpace(Prompt);
     private string? _reportedStatus;
     internal bool IsOutcomeUnsettled => _reportedStatus is "Unknown" or "Idle";
+    internal bool IsWaiting => _reportedStatus == "Idle";
 
     internal void UpdateReportedStatus(string? status)
     {
@@ -1456,7 +1457,6 @@ public partial class SubagentToolCallItem : TranscriptItem
     public string StatusText => _reportedStatus switch
     {
         "Interrupted" => Loc.Get("Subagent_StatusInterrupted"),
-        "Unknown" => Loc.Get("Subagent_StatusUnknown"),
         "Idle" => Loc.Get("Subagent_StatusWaiting"),
         _ => Status switch
         {
@@ -1706,7 +1706,7 @@ public partial class SubagentGroupItem : TranscriptItem
     public bool HasProgressValue => ProgressValue >= 0;
     public bool HasRunning => RunningCount > 0;
     public bool HasFailed => FailedCount > 0;
-    public bool ShowDoneBadge => !IsActive && FailedCount == 0 && TotalCount > 0;
+    public bool ShowDoneBadge => !IsActive && TotalCount > 0 && DoneCount == TotalCount;
     public bool ShowFailedBadge => !IsActive && FailedCount > 0;
 
     partial void OnProgressValueChanged(double value) => OnPropertyChanged(nameof(HasProgressValue));
@@ -1714,7 +1714,6 @@ public partial class SubagentGroupItem : TranscriptItem
     partial void OnFailedCountChanged(int value)
     {
         OnPropertyChanged(nameof(HasFailed));
-        OnPropertyChanged(nameof(ShowDoneBadge));
         OnPropertyChanged(nameof(ShowFailedBadge));
     }
     partial void OnIsActiveChanged(bool value)
@@ -1723,6 +1722,7 @@ public partial class SubagentGroupItem : TranscriptItem
         OnPropertyChanged(nameof(ShowFailedBadge));
     }
     partial void OnTotalCountChanged(int value) => OnPropertyChanged(nameof(ShowDoneBadge));
+    partial void OnDoneCountChanged(int value) => OnPropertyChanged(nameof(ShowDoneBadge));
 
     private bool _isApplyingAutoExpansion;
 

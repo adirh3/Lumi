@@ -1784,7 +1784,6 @@
   "Subagent_StatusFailed": "Fehlgeschlagen",
   "Subagent_StatusStopped": "Gestoppt",
   "Subagent_StatusInterrupted": "Unterbrochen",
-  "Subagent_StatusUnknown": "Status unbekannt",
   "Subagent_StatusWaiting": "Wartet",
   "Subagent_OneStep": "1 Schritt",
   "Subagent_Steps": "{0} Schritte",

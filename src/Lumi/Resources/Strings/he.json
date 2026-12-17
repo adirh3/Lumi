@@ -1796,7 +1796,6 @@
   "Subagent_StatusFailed": "נכשל",
   "Subagent_StatusStopped": "הופסק",
   "Subagent_StatusInterrupted": "נקטע",
-  "Subagent_StatusUnknown": "המצב לא ידוע",
   "Subagent_StatusWaiting": "ממתין",
   "Subagent_OneStep": "צעד אחד",
   "Subagent_Steps": "{0} צעדים",
