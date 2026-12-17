@@ -4428,5 +4428,18 @@
   "Dialog_DeleteSubChatsMessagePlural": "פעולה זו תמחק לצמיתות את \"{0}\" ואת {1} תתי-הצ׳אטים שלו.",
   "Dialog_DeleteAll": "מחק הכל",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "הצ׳אט הזה ותת-הצ׳אט שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "הצ׳אט הזה ו-{0} תתי-הצ׳אטים שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "הצ׳אט הזה ו-{0} תתי-הצ׳אטים שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?",
+  "ChatStatus_NeedsYou": "ממתין לך",
+  "ChatStatus_Working": "בעבודה",
+  "ChatStatus_Unread": "לא נקראו",
+  "ChatStatus_Read": "נקראו",
+  "ChatStatus_FilterTooltip_NeedsYou": "הצג צ׳אטים הממתינים לתגובה או לאישור שלך",
+  "ChatStatus_FilterTooltip_Working": "הצג צ׳אטים פעילים, ברקע או מושהים",
+  "ChatStatus_FilterTooltip_Unread": "הצג צ׳אטים שלא נקראו",
+  "ChatStatus_FilterTooltip_Read": "הצג צ׳אטים שנקראו",
+  "ChatStatus_GroupByStatus": "קבץ לפי סטטוס",
+  "ChatStatus_GroupByDate": "קבץ לפי תאריך",
+  "ChatStatus_EmptyFilter": "אין צ׳אטים בסטטוס זה",
+  "ChatStatus_ClearFilter": "הצג הכול",
+  "ChatStatus_FilterBarAccessibleName": "סנן צ׳אטים לפי סטטוס"
 }

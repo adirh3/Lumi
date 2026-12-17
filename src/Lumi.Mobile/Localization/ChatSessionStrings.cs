@@ -80,6 +80,16 @@ public static class ChatSessionStrings
     public static string ReadyWithBackgroundActivity => Get(nameof(ReadyWithBackgroundActivity));
 
     public static string StopSession => Get(nameof(StopSession));
+
+    public static string ChatStatusNeedsYou => Get(nameof(ChatStatusNeedsYou));
+    public static string ChatStatusWorking => Get(nameof(ChatStatusWorking));
+    public static string ChatStatusUnread => Get(nameof(ChatStatusUnread));
+    public static string ChatStatusRead => Get(nameof(ChatStatusRead));
+    public static string ChatStatusPaused => Get(nameof(ChatStatusPaused));
+    public static string ChatStatusGroupByStatus => Get(nameof(ChatStatusGroupByStatus));
+    public static string ChatStatusGroupByDate => Get(nameof(ChatStatusGroupByDate));
+    public static string ChatStatusEmptyTitle => Get(nameof(ChatStatusEmptyTitle));
+    public static string ChatStatusEmptyDescription => Get(nameof(ChatStatusEmptyDescription));
 }
 
 /// <summary>Reads the same resx catalog used by code, without a desktop application dependency.</summary>

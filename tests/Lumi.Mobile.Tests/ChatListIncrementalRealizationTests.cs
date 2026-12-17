@@ -431,7 +431,9 @@ public sealed class ChatListIncrementalRealizationTests
             int limit,
             string? query,
             Guid? projectId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? status = null,
+            string? groupBy = null)
         {
             LastOffset = offset;
             return Task.FromResult<RemoteChatPage?>(null);
@@ -458,7 +460,9 @@ public sealed class ChatListIncrementalRealizationTests
             int limit,
             string? query,
             Guid? projectId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? status = null,
+            string? groupBy = null)
         {
             if (Interlocked.Increment(ref _calls) == 1)
             {

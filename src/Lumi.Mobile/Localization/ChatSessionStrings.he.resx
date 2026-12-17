@@ -945,4 +945,15 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>לא נמצאו מודלים תואמים</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>איך {0} מדבר</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>המודל ש-{0} מדבר בו. מודל מהיר שומר על שיחה זורמת.</value></data>
+  <data name="ChatStatusNeedsYou" xml:space="preserve"><value>ממתין לך</value></data>
+  <data name="ChatStatusWorking" xml:space="preserve"><value>בעבודה</value></data>
+  <data name="ChatStatusUnread" xml:space="preserve"><value>לא נקראו</value></data>
+  <data name="ChatStatusRead" xml:space="preserve"><value>נקראו</value></data>
+  <data name="ChatStatusGroupByStatus" xml:space="preserve"><value>קבץ לפי סטטוס</value></data>
+  <data name="ChatStatusGroupByDate" xml:space="preserve"><value>קבץ לפי תאריך</value></data>
+  <data name="ChatStatusEmptyTitle" xml:space="preserve"><value>אין צ׳אטים בסטטוס זה</value></data>
+  <data name="ChatStatusEmptyDescription" xml:space="preserve"><value>נסה מסנן סטטוס אחר או הצג את כל הצ׳אטים.</value></data>
+  <data name="ChatStatusShowAll" xml:space="preserve"><value>הצג הכול</value></data>
+  <data name="ChatStatusFilterBar" xml:space="preserve"><value>סנן צ׳אטים לפי סטטוס</value></data>
+  <data name="ChatStatusPaused" xml:space="preserve"><value>מושהה</value></data>
 </root>

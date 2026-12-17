@@ -1271,8 +1271,10 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         var projectId = Guid.TryParse(context.Request.QueryValue("projectId"), out var parsedProjectId)
             ? parsedProjectId
             : (Guid?)null;
+        var status = context.Request.QueryValue("status");
+        var groupBy = context.Request.QueryValue("groupBy");
         var page = await Dispatcher.UIThread.InvokeAsync(() =>
-            RemoteProjector.BuildChatPage(_dataStore, _main, offset, limit, query, projectId));
+            RemoteProjector.BuildChatPage(_dataStore, _main, offset, limit, query, projectId, status, groupBy));
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(page, RemoteJsonContext.Default.RemoteChatPage),
             cancellationToken).ConfigureAwait(false);

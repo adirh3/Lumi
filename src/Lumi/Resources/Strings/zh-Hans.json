@@ -1150,7 +1150,7 @@
   "Chat_EditPlaceholder": "编辑你的消息...",
   "Chat_EditTitle": "正在编辑消息",
   "Chat_EditStatus": "发送后，这条消息及之后的所有内容都会被替换。",
-  "Chat_PreparingEditedResend": "正在准备编辑后的消息\u2026",
+  "Chat_PreparingEditedResend": "正在准备编辑后的消息…",
   "Chat_ResendChatBusy": "此聊天正在开始另一条回复，因此未重新发送消息。请在完成后重试。",
   "Chat_ResendSaveFailed": "Lumi 无法保存聊天，因此未重新发送消息。请检查可用磁盘空间后重试。",
   "Chat_EditUnavailableMissingMessages": "此聊天的部分旧消息无法读取，因此无法编辑消息。",
@@ -4371,5 +4371,18 @@
   "Dialog_DeleteSubChatsMessagePlural": "这将永久删除“{0}”及其 {1} 个子对话。",
   "Dialog_DeleteAll": "全部删除",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "此对话及其子对话将被删除。是否同时移除 Git worktree 及其分支？",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "此对话及其 {0} 个子对话将被删除。是否同时移除 Git worktree 及其分支？"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "此对话及其 {0} 个子对话将被删除。是否同时移除 Git worktree 及其分支？",
+  "ChatStatus_NeedsYou": "待你处理",
+  "ChatStatus_Working": "进行中",
+  "ChatStatus_Unread": "未读",
+  "ChatStatus_Read": "已读",
+  "ChatStatus_FilterTooltip_NeedsYou": "显示等待你输入或批准的对话",
+  "ChatStatus_FilterTooltip_Working": "显示运行中、后台运行或已暂停的对话",
+  "ChatStatus_FilterTooltip_Unread": "显示未读对话",
+  "ChatStatus_FilterTooltip_Read": "显示已读对话",
+  "ChatStatus_GroupByStatus": "按状态分组",
+  "ChatStatus_GroupByDate": "按日期分组",
+  "ChatStatus_EmptyFilter": "没有符合此状态的对话",
+  "ChatStatus_ClearFilter": "显示全部",
+  "ChatStatus_FilterBarAccessibleName": "按状态筛选对话"
 }

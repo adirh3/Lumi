@@ -1150,7 +1150,7 @@
   "Chat_EditPlaceholder": "Deine Nachricht bearbeiten...",
   "Chat_EditTitle": "Nachricht wird bearbeitet",
   "Chat_EditStatus": "Beim Senden werden diese Nachricht und alles danach ersetzt.",
-  "Chat_PreparingEditedResend": "Bearbeitete Nachricht wird vorbereitet\u2026",
+  "Chat_PreparingEditedResend": "Bearbeitete Nachricht wird vorbereitet…",
   "Chat_ResendChatBusy": "In diesem Chat beginnt gerade eine andere Antwort, deshalb wurde die Nachricht nicht erneut gesendet. Versuche es danach noch einmal.",
   "Chat_ResendSaveFailed": "Lumi konnte den Chat nicht speichern, deshalb wurde die Nachricht nicht erneut gesendet. Prüfe den freien Speicherplatz und versuche es erneut.",
   "Chat_EditUnavailableMissingMessages": "Einige ältere Nachrichten dieses Chats konnten nicht gelesen werden. Seine Nachrichten können deshalb nicht bearbeitet werden.",
@@ -4371,5 +4371,18 @@
   "Dialog_DeleteSubChatsMessagePlural": "Dadurch werden \"{0}\" und seine {1} Unter-Chats dauerhaft gelöscht.",
   "Dialog_DeleteAll": "Alle löschen",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "Dieser Chat und sein Unter-Chat werden gelöscht. Möchtest du auch das Git-Worktree und seinen Branch entfernen?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "Dieser Chat und seine {0} Unter-Chats werden gelöscht. Möchtest du auch das Git-Worktree und seinen Branch entfernen?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "Dieser Chat und seine {0} Unter-Chats werden gelöscht. Möchtest du auch das Git-Worktree und seinen Branch entfernen?",
+  "ChatStatus_NeedsYou": "Wartet auf dich",
+  "ChatStatus_Working": "Aktiv",
+  "ChatStatus_Unread": "Ungelesen",
+  "ChatStatus_Read": "Gelesen",
+  "ChatStatus_FilterTooltip_NeedsYou": "Chats anzeigen, die auf deine Eingabe oder Freigabe warten",
+  "ChatStatus_FilterTooltip_Working": "Aktive, im Hintergrund laufende oder pausierte Chats anzeigen",
+  "ChatStatus_FilterTooltip_Unread": "Ungelesene Chats anzeigen",
+  "ChatStatus_FilterTooltip_Read": "Gelesene Chats anzeigen",
+  "ChatStatus_GroupByStatus": "Nach Status gruppieren",
+  "ChatStatus_GroupByDate": "Nach Datum gruppieren",
+  "ChatStatus_EmptyFilter": "Keine Chats mit diesem Status",
+  "ChatStatus_ClearFilter": "Alle anzeigen",
+  "ChatStatus_FilterBarAccessibleName": "Chats nach Status filtern"
 }

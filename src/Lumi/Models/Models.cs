@@ -1373,14 +1373,58 @@ public class Chat : INotifyPropertyChanged
         {
             if (_parentChatId == value) return;
             _parentChatId = value;
+            if (!value.HasValue)
+                _isNestedSubChatOverride = null;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ParentChatId)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSubChat)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsNestedSubChat)));
         }
     }
 
     /// <summary>Runtime-only: true when this chat is nested as a sub-chat under another chat.</summary>
     [JsonIgnore]
     public bool IsSubChat => _parentChatId.HasValue;
+
+    private bool? _isNestedSubChatOverride;
+    private string? _flatParentTitle;
+
+    /// <summary>
+    /// Runtime-only: true when this sub-chat should render indented beneath its parent in the sidebar.
+    /// Set to false when a status filter flattens sub-chats into standalone rows while preserving
+    /// <see cref="IsSubChat"/> for actions and context menus.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsNestedSubChat
+    {
+        get => IsSubChat && (_isNestedSubChatOverride ?? true);
+        set
+        {
+            var previous = IsNestedSubChat;
+            _isNestedSubChatOverride = value;
+            if (previous != IsNestedSubChat)
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsNestedSubChat)));
+        }
+    }
+
+    /// <summary>Runtime-only: parent chat title shown as context when a sub-chat is rendered flat under a filter.</summary>
+    [JsonIgnore]
+    public string? FlatParentTitle
+    {
+        get => _flatParentTitle;
+        set
+        {
+            if (_flatParentTitle == value) return;
+            var had = !string.IsNullOrWhiteSpace(_flatParentTitle);
+            _flatParentTitle = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FlatParentTitle)));
+            if (had != !string.IsNullOrWhiteSpace(_flatParentTitle))
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasFlatParentTitle)));
+        }
+    }
+
+    /// <summary>Runtime-only: true when a flattened sub-chat displays its parent chat title chip.</summary>
+    [JsonIgnore]
+    public bool HasFlatParentTitle => !string.IsNullOrWhiteSpace(_flatParentTitle);
 
     /// <summary>Whether this chat should stay at the top of its project chat list.</summary>
     public bool IsPinned
@@ -2631,6 +2675,7 @@ public class UserSettings
     public double? WindowTop { get; set; }
     public double? SidebarWidth { get; set; }
     public bool SidebarCollapsed { get; set; }
+    public bool ChatListGroupByStatus { get; set; }
     public bool IsMaximized { get; set; }
 
     // ── Browser ──

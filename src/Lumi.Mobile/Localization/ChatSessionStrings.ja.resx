@@ -2271,4 +2271,15 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>一致するモデルがありません</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>{0}の話し方</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>{0}が話すときに使うモデルです。速いモデルほどチャットが軽快になります。</value></data>
+  <data name="ChatStatusNeedsYou" xml:space="preserve"><value>要対応</value></data>
+  <data name="ChatStatusWorking" xml:space="preserve"><value>実行中</value></data>
+  <data name="ChatStatusUnread" xml:space="preserve"><value>未読</value></data>
+  <data name="ChatStatusRead" xml:space="preserve"><value>既読</value></data>
+  <data name="ChatStatusGroupByStatus" xml:space="preserve"><value>ステータス別にグループ化</value></data>
+  <data name="ChatStatusGroupByDate" xml:space="preserve"><value>日付別にグループ化</value></data>
+  <data name="ChatStatusEmptyTitle" xml:space="preserve"><value>このステータスのチャットはありません</value></data>
+  <data name="ChatStatusEmptyDescription" xml:space="preserve"><value>別のステータスフィルターを試すか、すべてのチャットを表示してください。</value></data>
+  <data name="ChatStatusShowAll" xml:space="preserve"><value>すべて表示</value></data>
+  <data name="ChatStatusFilterBar" xml:space="preserve"><value>ステータスでチャットを絞り込む</value></data>
+  <data name="ChatStatusPaused" xml:space="preserve"><value>一時停止中</value></data>
 </root>

@@ -1051,7 +1051,9 @@ public sealed class MobileConnectionEfficiencyTests
             int limit,
             string? query,
             Guid? projectId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? status = null,
+            string? groupBy = null)
         {
             Interlocked.Increment(ref _requests);
             return Page.Task.WaitAsync(cancellationToken);

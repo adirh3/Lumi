@@ -5257,7 +5257,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         public TaskCompletionSource<RemoteChatPage?>? DeferredPage { get; set; }
 
         public Task<RemoteChatPage?> GetChatPageAsync(
-            int offset, int limit, string? query, Guid? projectId, CancellationToken cancellationToken) =>
+            int offset, int limit, string? query, Guid? projectId, CancellationToken cancellationToken,
+            string? status = null, string? groupBy = null) =>
             DeferredPage?.Task.WaitAsync(cancellationToken) ?? Task.FromResult(Page);
 
         public Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command) =>

@@ -225,4 +225,5 @@
   </LinearGradientBrush>
   <!-- A chat waits on the user, as the desktop's sidebar marks it. -->
   <SolidColorBrush x:Key="Brush.NeedsYou" Color="#FFA772" />
+  <SolidColorBrush x:Key="Brush.NeedsYouSubtle" Color="#24FFA772" />
 </ResourceDictionary>

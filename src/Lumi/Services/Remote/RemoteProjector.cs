@@ -97,40 +97,112 @@ internal static class RemoteProjector
         int offset,
         int limit,
         string? query,
-        Guid? projectId)
+        Guid? projectId,
+        string? status = null,
+        string? groupBy = null)
     {
         var context = ChatProjectionContext.Create(dataStore, main);
         offset = Math.Max(0, offset);
         limit = Math.Clamp(limit, 1, RemoteProtocol.MaxChatPageSize);
         query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
+        status = RemoteChatStatusFilters.Normalize(status);
+        groupBy = RemoteChatGroupBy.Normalize(groupBy);
 
         // My Lumi leads the pinned chats while it is on (off, its conversation waits out of sight, as on the PC).
         var companionShown = dataStore.Data.Settings.MyLumi.Enabled;
-        var listed = dataStore.Data.Chats
+        var scoped = dataStore.Data.Chats
             .Where(chat => !chat.IsCompanion || companionShown && projectId is null)
             .Where(chat => projectId is null || chat.ProjectId == projectId)
             .Where(chat => query is null || MatchesQuery(chat, query, context))
             .ToList();
-        // The list nests sub-chats under their parents as the PC's sidebar does; search results stand alone, as the
-        // PC's search lists them. Each entry carries the chat heading its family, which decides its group.
-        var families = query is null ? new ChatFamilies(listed) : null;
-        List<(Chat Chat, Chat Root)> matching = families is null
-            ?
+
+        // Status counts reflect the active project + query scope BEFORE applying the status filter,
+        // so every filter pill keeps accurate live counts while filtered.
+        var chatStatuses = new Dictionary<Guid, string>(scoped.Count);
+        int needsYouCount = 0, workingCount = 0, unreadCount = 0, readCount = 0;
+        foreach (var chat in scoped)
+        {
+            var bucket = ClassifyChat(chat, context);
+            chatStatuses[chat.Id] = bucket;
+            switch (bucket)
+            {
+                case RemoteChatStatusFilters.NeedsYou: needsYouCount++; break;
+                case RemoteChatStatusFilters.Working: workingCount++; break;
+                case RemoteChatStatusFilters.Unread: unreadCount++; break;
+                default: readCount++; break;
+            }
+        }
+        var statusCounts = new RemoteChatStatusCounts(needsYouCount, workingCount, unreadCount, readCount);
+
+        var listed = status is null
+            ? scoped
+            : scoped.Where(chat => chatStatuses[chat.Id] == status).ToList();
+
+        // The list nests sub-chats under their parents as the PC's sidebar does; search and status filters
+        // surface sub-chats flat so a matching sub-chat is never hidden behind a non-matching parent.
+        var flattenSubChats = query is not null || status is not null;
+        var families = flattenSubChats ? null : new ChatFamilies(listed);
+
+        Dictionary<Guid, string>? familyStatuses = null;
+        if (groupBy == RemoteChatGroupBy.Status && families is not null)
+        {
+            familyStatuses = new Dictionary<Guid, string>(families.Roots.Count);
+            foreach (var root in families.Roots)
+            {
+                var best = chatStatuses[root.Id];
+                var bestRank = RemoteChatStatusFilters.UrgencyRank(best);
+                foreach (var sub in families.SubChatsOf(root))
+                {
+                    var subStatus = chatStatuses[sub.Id];
+                    var subRank = RemoteChatStatusFilters.UrgencyRank(subStatus);
+                    if (subRank < bestRank)
+                    {
+                        best = subStatus;
+                        bestRank = subRank;
+                    }
+                }
+                familyStatuses[root.Id] = best;
+            }
+        }
+
+        List<(Chat Chat, Chat Root)> matching = (families, groupBy) switch
+        {
+            (null, RemoteChatGroupBy.Status) =>
+            [
+                .. listed
+                    .OrderBy(chat => RemoteChatStatusFilters.UrgencyRank(chatStatuses[chat.Id]))
+                    .ThenByDescending(chat => chat.IsCompanion)
+                    .ThenByDescending(chat => chat.IsPinned)
+                    .ThenByDescending(chat => chat.UpdatedAt)
+                    .Select(chat => (chat, chat))
+            ],
+            (null, _) =>
             [
                 .. listed
                     .OrderByDescending(chat => chat.IsCompanion)
                     .ThenByDescending(chat => chat.IsPinned)
                     .ThenByDescending(chat => chat.UpdatedAt)
                     .Select(chat => (chat, chat))
-            ]
-            :
+            ],
+            ({ } fam, RemoteChatGroupBy.Status) =>
             [
-                .. families.Roots
+                .. fam.Roots
+                    .OrderBy(root => RemoteChatStatusFilters.UrgencyRank(familyStatuses![root.Id]))
+                    .ThenByDescending(root => root.IsCompanion)
+                    .ThenByDescending(root => root.IsPinned)
+                    .ThenByDescending(fam.LatestActivity)
+                    .SelectMany(root => fam.SubChatsOf(root).Prepend(root).Select(chat => (chat, root)))
+            ],
+            ({ } fam, _) =>
+            [
+                .. fam.Roots
                     .OrderByDescending(chat => chat.IsCompanion)
                     .ThenByDescending(chat => chat.IsPinned)
-                    .ThenByDescending(families.LatestActivity)
-                    .SelectMany(root => families.SubChatsOf(root).Prepend(root).Select(chat => (chat, root)))
-            ];
+                    .ThenByDescending(fam.LatestActivity)
+                    .SelectMany(root => fam.SubChatsOf(root).Prepend(root).Select(chat => (chat, root)))
+            ]
+        };
+
         var start = Math.Min(offset, matching.Count);
         var end = Math.Min(matching.Count, offset + limit);
         // A family comes whole, so the phone never shows a parent without its sub-chats.
@@ -138,23 +210,58 @@ internal static class RemoteProjector
             end++;
         var pageChats = matching.GetRange(start, end - start);
 
-        var today = DateTimeOffset.Now.Date;
-        var yesterday = today.AddDays(-1);
-        var weekAgo = today.AddDays(-7);
-        string[] labels =
-        [
-            Loc.ChatGroup_Pinned, Loc.ChatGroup_Today, Loc.ChatGroup_Yesterday, Loc.ChatGroup_Previous7Days,
-            Loc.ChatGroup_Older
-        ];
-        var buckets = new List<RemoteChat>?[labels.Length];
-        foreach (var entry in pageChats)
-            (buckets[GroupIndex(entry.Root)] ??= []).Add(BuildChat(entry.Chat, context));
-
         var groups = new List<RemoteChatGroup>();
-        for (var i = 0; i < labels.Length; i++)
+        if (groupBy == RemoteChatGroupBy.Status)
         {
-            if (buckets[i] is { } chats)
-                groups.Add(new RemoteChatGroup { Label = labels[i], Chats = chats });
+            (string Key, string Label)[] statusDefs =
+            [
+                (RemoteChatStatusFilters.NeedsYou, Loc.ChatStatus_NeedsYou),
+                (RemoteChatStatusFilters.Working, Loc.ChatStatus_Working),
+                (RemoteChatStatusFilters.Unread, Loc.ChatStatus_Unread),
+                (RemoteChatStatusFilters.Read, Loc.ChatStatus_Read),
+            ];
+            var statusBuckets = new List<RemoteChat>?[statusDefs.Length];
+            foreach (var entry in pageChats)
+            {
+                var bucketKey = familyStatuses is not null
+                    ? familyStatuses[entry.Root.Id]
+                    : chatStatuses[entry.Chat.Id];
+                var idx = RemoteChatStatusFilters.UrgencyRank(bucketKey);
+                (statusBuckets[idx] ??= []).Add(BuildChat(entry.Chat, context));
+            }
+
+            for (var i = 0; i < statusDefs.Length; i++)
+            {
+                if (statusBuckets[i] is { } chats)
+                {
+                    groups.Add(new RemoteChatGroup
+                    {
+                        Label = statusDefs[i].Label,
+                        StatusKey = statusDefs[i].Key,
+                        Chats = chats
+                    });
+                }
+            }
+        }
+        else
+        {
+            var today = DateTimeOffset.Now.Date;
+            var yesterday = today.AddDays(-1);
+            var weekAgo = today.AddDays(-7);
+            string[] labels =
+            [
+                Loc.ChatGroup_Pinned, Loc.ChatGroup_Today, Loc.ChatGroup_Yesterday, Loc.ChatGroup_Previous7Days,
+                Loc.ChatGroup_Older
+            ];
+            var buckets = new List<RemoteChat>?[labels.Length];
+            foreach (var entry in pageChats)
+                (buckets[GroupIndex(entry.Root, today, yesterday, weekAgo)] ??= []).Add(BuildChat(entry.Chat, context));
+
+            for (var i = 0; i < labels.Length; i++)
+            {
+                if (buckets[i] is { } chats)
+                    groups.Add(new RemoteChatGroup { Label = labels[i], Chats = chats });
+            }
         }
 
         return new RemoteChatPage
@@ -164,13 +271,16 @@ internal static class RemoteProjector
             HasMore = end < matching.Count,
             Query = query,
             ProjectId = projectId,
+            Status = status,
+            GroupBy = groupBy,
+            StatusCounts = statusCounts,
             PinnedGroupLabel = Loc.ChatGroup_Pinned,
             TodayGroupLabel = Loc.ChatGroup_Today,
             Groups = groups
         };
 
         // As the PC's sidebar groups them: by the family's latest activity, after the pinned chats.
-        int GroupIndex(Chat root)
+        int GroupIndex(Chat root, DateTime today, DateTime yesterday, DateTime weekAgo)
         {
             if (root.IsPinned || root.IsCompanion)
                 return 0;
@@ -181,6 +291,22 @@ internal static class RemoteProjector
                 : date < yesterday && date >= weekAgo ? 3
                 : 4;
         }
+    }
+
+    private static string ClassifyChat(Chat chat, ChatProjectionContext context)
+    {
+        context.Owners.TryGetValue(chat.Id, out var owner);
+        var isRunning = owner?.IsAssistantBusy(chat.Id) ?? chat.IsRunning;
+        var isSessionActive = owner?.IsSessionActive == true
+                              || chat.IsSessionActive || chat.IsRunning || isRunning;
+        return RemoteChatStatusFilters.Classify(
+            chat.IsAwaitingInput,
+            chat.IsAwaitingApproval,
+            chat.IsPaused,
+            isRunning,
+            chat.HasUnreadMessages,
+            chat.ReplyAwaitsInput,
+            isSessionActive);
     }
 
     private static bool MatchesQuery(Chat chat, string query, ChatProjectionContext context)
@@ -226,6 +352,7 @@ internal static class RemoteProjector
             UpdatedAt = chat.UpdatedAt,
             IsPinned = chat.IsPinned,
             IsRunning = isRunning,
+            IsPaused = chat.IsPaused,
             IsSessionActive = owner?.IsSessionActive == true
                               || chat.IsSessionActive || chat.IsRunning || isRunning,
             HasUnreadMessages = chat.HasUnreadMessages,
@@ -429,10 +556,11 @@ internal static class RemoteProjector
             ChatId = chatId,
             IsBusy = isBusy,
             IsStreaming = isStreaming,
+            IsPaused = chat.IsPaused,
             // Only while the run works: a run decided quiet stays current until the next message, and an idle
             // frame that still said so would hide Lumi typing the reply to that message.
             IsQuietJobRun = (isBusy || isStreaming) && chatVm.IsJobRunQuiet(chat),
-            IsAwaitingInput = chat.IsAwaitingInput,
+            IsAwaitingInput = chat.IsAwaitingInput || chat.IsAwaitingApproval,
             ReplyAwaitsInput = chat.ReplyAwaitsInput,
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
                               || isActive && (chatVm.IsSessionActive || chatVm.IsBusy || chatVm.IsStreaming),
@@ -2943,6 +3071,7 @@ internal static class RemoteProjector
             ChatId = transcript.Status.ChatId,
             IsBusy = transcript.Status.IsBusy,
             IsStreaming = transcript.Status.IsStreaming,
+            IsPaused = transcript.Status.IsPaused,
             IsQuietJobRun = transcript.Status.IsQuietJobRun,
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
             ReplyAwaitsInput = transcript.Status.ReplyAwaitsInput,

@@ -1503,6 +1503,142 @@
       <Setter Property="FontSize" Value="10.5" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
+    <Style Selector="Border#SidebarBorder Button.unread-overflow-btn">
+      <Setter Property="Padding" Value="6,2" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.unread-overflow-btn:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+
+    <!-- ── Status filter pills & group-by-status toggle ── -->
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill">
+      <Setter Property="Height" Value="23" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="7,0,8,0" />
+      <Setter Property="Margin" Value="0,0,4,4" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill /template/ Border#PART_Surface, Border#SidebarBorder Button.status-filter-pill:pointerover /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill:pointerover /template/ Border#PART_Aurora">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill.active">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill.active:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill.needs-you.active">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.NeedsYou}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill.needs-you.active:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill.read.active">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-filter-pill.read.active:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.status-filter-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.status-filter-dot.needs-you">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.status-filter-dot.working">
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border.status-filter-dot.read">
+      <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Opacity" Value="0.65" />
+    </Style>
+    <Style Selector="Border#SidebarBorder TextBlock.status-filter-count">
+      <Setter Property="FontSize" Value="10.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Opacity" Value="0.82" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-group-toggle">
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="23" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="4,0,0,4" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-group-toggle /template/ Border#PART_Surface, Border#SidebarBorder Button.status-group-toggle:pointerover /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-group-toggle:pointerover /template/ Border#PART_Aurora">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-group-toggle:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-group-toggle:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-group-toggle.active">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.status-group-toggle.active:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
 
     <Style Selector="ScrollViewer.hover-scroll ScrollBar">
       <Setter Property="Opacity" Value="0" />
@@ -2060,12 +2196,98 @@
 
                 <!-- Everything else starts under the closed switcher (6 above it, 36 tall), which opens over it. -->
                 <DockPanel Margin="0,42,0,0">
+                  <!-- ── Status filter pills + group-by-status toggle: stays pinned above My Lumi & the
+                           inbox so toggling a pill never shifts the bar vertically. ── -->
+                  <DockPanel x:Name="ChatStatusFilterBar"
+                             DockPanel.Dock="Top"
+                             Margin="14,6,14,0"
+                             IsVisible="{Binding ShowChatStatusFilterBar}"
+                             AutomationProperties.Name="{loc:Str ChatStatus_FilterBarAccessibleName}">
+                    <Button x:Name="GroupByStatusToggleButton"
+                            DockPanel.Dock="Right"
+                            Classes="status-group-toggle"
+                            Classes.active="{Binding IsGroupedByStatus}"
+                            Command="{Binding ToggleGroupByStatusCommand}"
+                            ToolTip.Tip="{Binding GroupByStatusTooltip}"
+                            ToolTip.Placement="Bottom"
+                            ToolTip.VerticalOffset="6"
+                            AutomationProperties.Name="{Binding GroupByStatusTooltip}">
+                      <PathIcon Data="{StaticResource Icon.Layers}" Width="12" Height="12" />
+                    </Button>
+                    <WrapPanel Orientation="Horizontal">
+                      <Button x:Name="NeedsYouFilterPill"
+                              Classes="status-filter-pill needs-you"
+                              Classes.active="{Binding IsNeedsYouFilterActive}"
+                              IsVisible="{Binding ShowNeedsYouFilterPill}"
+                              Command="{Binding ToggleStatusFilterCommand}"
+                              CommandParameter="needs_you"
+                              ToolTip.Tip="{Binding NeedsYouFilterTooltip}"
+                              ToolTip.Placement="Bottom"
+                              ToolTip.VerticalOffset="6"
+                              AutomationProperties.Name="{Binding NeedsYouFilterTooltip}">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <Border Classes="status-filter-dot needs-you" />
+                          <TextBlock Text="{loc:Str ChatStatus_NeedsYou}" VerticalAlignment="Center" />
+                          <TextBlock Classes="status-filter-count" Text="{Binding NeedsYouStatusCount}" />
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="WorkingFilterPill"
+                              Classes="status-filter-pill working"
+                              Classes.active="{Binding IsWorkingFilterActive}"
+                              IsVisible="{Binding ShowWorkingFilterPill}"
+                              Command="{Binding ToggleStatusFilterCommand}"
+                              CommandParameter="working"
+                              ToolTip.Tip="{Binding WorkingFilterTooltip}"
+                              ToolTip.Placement="Bottom"
+                              ToolTip.VerticalOffset="6"
+                              AutomationProperties.Name="{Binding WorkingFilterTooltip}">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <Border Classes="status-filter-dot working" />
+                          <TextBlock Text="{loc:Str ChatStatus_Working}" VerticalAlignment="Center" />
+                          <TextBlock Classes="status-filter-count" Text="{Binding WorkingStatusCount}" />
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="UnreadFilterPill"
+                              Classes="status-filter-pill unread"
+                              Classes.active="{Binding IsUnreadFilterActive}"
+                              IsVisible="{Binding ShowUnreadFilterPill}"
+                              Command="{Binding ToggleStatusFilterCommand}"
+                              CommandParameter="unread"
+                              ToolTip.Tip="{Binding UnreadFilterTooltip}"
+                              ToolTip.Placement="Bottom"
+                              ToolTip.VerticalOffset="6"
+                              AutomationProperties.Name="{Binding UnreadFilterTooltip}">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <Border Classes="status-filter-dot" />
+                          <TextBlock Text="{loc:Str ChatStatus_Unread}" VerticalAlignment="Center" />
+                          <TextBlock Classes="status-filter-count" Text="{Binding UnreadStatusCount}" />
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="ReadFilterPill"
+                              Classes="status-filter-pill read"
+                              Classes.active="{Binding IsReadFilterActive}"
+                              IsVisible="{Binding ShowReadFilterPill}"
+                              Command="{Binding ToggleStatusFilterCommand}"
+                              CommandParameter="read"
+                              ToolTip.Tip="{Binding ReadFilterTooltip}"
+                              ToolTip.Placement="Bottom"
+                              ToolTip.VerticalOffset="6"
+                              AutomationProperties.Name="{Binding ReadFilterTooltip}">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <Border Classes="status-filter-dot read" />
+                          <TextBlock Text="{loc:Str ChatStatus_Read}" VerticalAlignment="Center" />
+                          <TextBlock Classes="status-filter-count" Text="{Binding ReadStatusCount}" />
+                        </StackPanel>
+                      </Button>
+                    </WrapPanel>
+                  </DockPanel>
+
                   <!-- ── My Lumi: the companion, above every chat and outside every project. Its face, its
                            name and its last bubble, as a messaging app lists a person. ── -->
                   <Border x:Name="MyLumiRowHost"
                           DockPanel.Dock="Top"
                           Margin="14,6,14,0"
-                          IsVisible="{Binding MyLumi.ShowRow}">
+                          IsVisible="{Binding ShowMyLumiRow}">
                     <Button x:Name="MyLumiRow"
                             Classes="my-lumi-row"
                             Classes.active="{Binding MyLumi.IsActive}"
@@ -2238,12 +2460,12 @@
                               </ItemsControl>
                             </ScrollViewer>
 
-                            <TextBlock Text="{Binding UnreadOverflowText}"
-                                       IsVisible="{Binding HasUnreadOverflow}"
-                                       FontSize="10.5"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,1"
-                                       Foreground="{DynamicResource Brush.TextTertiary}" />
+                            <Button x:Name="UnreadOverflowButton"
+                                    Classes="subtle unread-overflow-btn"
+                                    IsVisible="{Binding HasUnreadOverflow}"
+                                    Command="{Binding ShowAllUnreadChatsCommand}"
+                                    Content="{Binding UnreadOverflowText}"
+                                    Margin="0,1" />
 
                             <Border Height="1" Margin="2,2" IsVisible="{Binding HasUnreadChats}"
                                     Background="{DynamicResource Brush.BorderSubtle}" />
@@ -2262,13 +2484,40 @@
                                 Classes="hover-scroll" Margin="0,4,0,0"
                                 PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
                     <StackPanel>
+                    <StackPanel x:Name="EmptyStatusFilterState"
+                                IsVisible="{Binding ShowEmptyStatusFilterState}"
+                                Margin="20,28,20,16"
+                                Spacing="8"
+                                HorizontalAlignment="Center">
+                      <TextBlock Text="{loc:Str ChatStatus_EmptyFilter}"
+                                 FontSize="12"
+                                 Foreground="{DynamicResource Brush.TextTertiary}"
+                                 TextAlignment="Center"
+                                 TextWrapping="Wrap" />
+                      <Button x:Name="ClearStatusFilterButton"
+                              Classes="subtle"
+                              HorizontalAlignment="Center"
+                              Padding="10,4"
+                              MinHeight="0"
+                              CornerRadius="8"
+                              FontSize="11.5"
+                              Command="{Binding ClearStatusFilterCommand}"
+                              Content="{loc:Str ChatStatus_ClearFilter}" />
+                    </StackPanel>
                     <ItemsControl x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="14,0,14,8">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <StackPanel x:DataType="vm:ChatGroup" Margin="0,0,0,2">
-                            <TextBlock Text="{Binding Label}" FontSize="{DynamicResource Font.SizeCaption}" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Brush.TextTertiary}"
-                                       Margin="10,12,10,4" />
+                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="10,12,10,4" VerticalAlignment="Center">
+                              <Border Classes="status-filter-dot"
+                                      Classes.needs-you="{Binding IsNeedsYouStatus}"
+                                      Classes.working="{Binding IsWorkingStatus}"
+                                      Classes.read="{Binding IsReadStatus}"
+                                      IsVisible="{Binding HasStatusDot}" />
+                              <TextBlock Text="{Binding Label}" FontSize="{DynamicResource Font.SizeCaption}" FontWeight="SemiBold"
+                                         Foreground="{DynamicResource Brush.TextTertiary}"
+                                         VerticalAlignment="Center" />
+                            </StackPanel>
                             <ListBox Classes="sidebar-list chat-list"
                                      ItemsSource="{Binding Chats}"
                                      SelectionMode="Single"
@@ -2277,7 +2526,7 @@
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                               <ListBox.Styles>
                                 <Style Selector="ListBoxItem" x:DataType="models:Chat">
-                                  <Setter Property="views:ChatListRow.IsSubChat" Value="{Binding IsSubChat}" />
+                                  <Setter Property="views:ChatListRow.IsSubChat" Value="{Binding IsNestedSubChat}" />
                                 </Style>
                               </ListBox.Styles>
                               <ListBox.ItemTemplate>
@@ -2406,7 +2655,7 @@
                                           Margin="-19,-7,0,-7"
                                           RowDefinitions="*,*"
                                           IsHitTestVisible="False"
-                                          IsVisible="{Binding IsSubChat}">
+                                          IsVisible="{Binding IsNestedSubChat}">
                                       <Border Grid.Row="0" Classes="subchat-elbow" />
                                       <Border Grid.Row="1" Classes="subchat-trunk" IsVisible="{Binding !IsLastSubChat}" />
                                     </Grid>
@@ -2435,6 +2684,24 @@
                                             <TextBlock x:Name="ProjectLabel"
                                                        Grid.Column="1"
                                                        Text="{Binding ProjectBadgeText}"
+                                                       TextTrimming="CharacterEllipsis" />
+                                          </Grid>
+                                        </Border>
+                                        <Border x:Name="FlatParentBadge"
+                                                Classes="chat-row-chip"
+                                                DockPanel.Dock="Left"
+                                                MaxWidth="130"
+                                                IsVisible="{Binding HasFlatParentTitle}"
+                                                AutomationProperties.Name="{Binding FlatParentTitle}"
+                                                Margin="0,4,6,0">
+                                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" VerticalAlignment="Center">
+                                            <PathIcon Grid.Column="0"
+                                                      Data="{StaticResource Icon.SubChat}"
+                                                      Width="9" Height="9"
+                                                      VerticalAlignment="Center"
+                                                      Foreground="{DynamicResource Brush.TextTertiary}" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding FlatParentTitle}"
                                                        TextTrimming="CharacterEllipsis" />
                                           </Grid>
                                         </Border>
@@ -2541,7 +2808,7 @@
                                       <TextBlock x:Name="ChatTitleText"
                                                  Classes="chat-row-title"
                                                  Classes.unread="{Binding HasUnreadMessages}"
-                                                 Classes.sub-chat="{Binding IsSubChat}"
+                                                 Classes.sub-chat="{Binding IsNestedSubChat}"
                                                  Text="{Binding Title}"
                                                  TextTrimming="CharacterEllipsis"
                                                  VerticalAlignment="Center" />

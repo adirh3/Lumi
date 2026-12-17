@@ -114,40 +114,122 @@
 
           <!-- The project lens: the desktop's switcher in the title bar's glass, built as the chat's title
                pill is: the project's mark, its name, how many projects there are and the chevron that
-               opens them. -->
-          <Button x:Name="DrawerProjectButton" Grid.Row="1" Grid.ColumnSpan="3"
-                  Classes="project-switcher floating-action"
-                  AutomationProperties.Name="{Binding ProjectSwitcherTitle, StringFormat={loc:Str SelectProjectNamed}}"
-                  Command="{Binding OpenProjectPickerCommand}">
-            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-              <Panel VerticalAlignment="Center" Margin="0,0,10,0">
-                <Border x:Name="DrawerAllChatsBadge" Classes="chat-mark project-switcher-all"
-                        IsVisible="{Binding !HasActiveProject}">
-                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chats}" />
+               opens them. Directly below sits the status filter strip (when visible) so toggling a status
+               pill never shifts the bar vertically even when My Lumi hides or reappears underneath. -->
+          <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Spacing="0">
+            <Button x:Name="DrawerProjectButton"
+                    Classes="project-switcher floating-action"
+                    AutomationProperties.Name="{Binding ProjectSwitcherTitle, StringFormat={loc:Str SelectProjectNamed}}"
+                    Command="{Binding OpenProjectPickerCommand}">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                <Panel VerticalAlignment="Center" Margin="0,0,10,0">
+                  <Border x:Name="DrawerAllChatsBadge" Classes="chat-mark project-switcher-all"
+                          IsVisible="{Binding !HasActiveProject}">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chats}" />
+                  </Border>
+                  <Border x:Name="DrawerProjectBadge" Classes="chat-mark"
+                          IsVisible="{Binding HasActiveProject}"
+                          Background="{Binding ProjectSwitcherMark.Background}">
+                    <TextBlock Text="{Binding ProjectSwitcherMark.Glyph}"
+                               Foreground="{Binding ProjectSwitcherMark.Foreground}" />
+                  </Border>
+                </Panel>
+                <TextBlock x:Name="DrawerProjectLabel" Grid.Column="1" Classes="project-switcher-title"
+                           Text="{Binding ProjectSwitcherTitle}" />
+                <TextBlock x:Name="DrawerProjectMeta" Grid.Column="2" Classes="project-switcher-meta"
+                           Text="{Binding ProjectSwitcherMeta}"
+                           IsVisible="{Binding ProjectSwitcherMeta, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <PathIcon x:Name="DrawerProjectChevron" Grid.Column="3" Classes="chat-header-chevron"
+                          Data="{DynamicResource Mobile.Icon.ChevronDown}" />
+              </Grid>
+            </Button>
+
+            <DockPanel x:Name="DrawerStatusFilterBar"
+                       Margin="0,8,0,0"
+                       IsVisible="{Binding ChatList.ShowStatusFilterBar}"
+                       AutomationProperties.Name="{loc:Str ChatStatusFilterBar}">
+              <Button x:Name="DrawerGroupByStatusButton"
+                      DockPanel.Dock="Right"
+                      Classes="status-group-toggle"
+                      Classes.active="{Binding ChatList.IsGroupedByStatus}"
+                      Command="{Binding ChatList.ToggleGroupByStatusCommand}"
+                      ToolTip.Tip="{Binding ChatList.GroupByStatusLabel}"
+                      AutomationProperties.Name="{Binding ChatList.GroupByStatusLabel}">
+                <Border Classes="status-group-toggle-surface">
+                  <sc:StrataLineIcon Classes="status-group-icon" Data="{DynamicResource Mobile.Icon.GroupByStatus}" />
                 </Border>
-                <Border x:Name="DrawerProjectBadge" Classes="chat-mark"
-                        IsVisible="{Binding HasActiveProject}"
-                        Background="{Binding ProjectSwitcherMark.Background}">
-                  <TextBlock Text="{Binding ProjectSwitcherMark.Glyph}"
-                             Foreground="{Binding ProjectSwitcherMark.Foreground}" />
-                </Border>
-              </Panel>
-              <TextBlock x:Name="DrawerProjectLabel" Grid.Column="1" Classes="project-switcher-title"
-                         Text="{Binding ProjectSwitcherTitle}" />
-              <TextBlock x:Name="DrawerProjectMeta" Grid.Column="2" Classes="project-switcher-meta"
-                         Text="{Binding ProjectSwitcherMeta}"
-                         IsVisible="{Binding ProjectSwitcherMeta, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              <PathIcon x:Name="DrawerProjectChevron" Grid.Column="3" Classes="chat-header-chevron"
-                        Data="{DynamicResource Mobile.Icon.ChevronDown}" />
-            </Grid>
-          </Button>
+              </Button>
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="DrawerNeedsYouPill"
+                        Classes="status-filter-pill needs-you"
+                        Classes.active="{Binding ChatList.IsStatusNeedsYouSelected}"
+                        IsVisible="{Binding ChatList.ShowNeedsYouPill}"
+                        Command="{Binding ChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="needs_you"
+                        AutomationProperties.Name="{Binding ChatList.NeedsYouPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot needs-you" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusNeedsYou}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding ChatList.NeedsYouCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+                <Button x:Name="DrawerWorkingPill"
+                        Classes="status-filter-pill working"
+                        Classes.active="{Binding ChatList.IsStatusWorkingSelected}"
+                        IsVisible="{Binding ChatList.ShowWorkingPill}"
+                        Command="{Binding ChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="working"
+                        AutomationProperties.Name="{Binding ChatList.WorkingPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot working" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusWorking}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding ChatList.WorkingCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+                <Button x:Name="DrawerUnreadPill"
+                        Classes="status-filter-pill unread"
+                        Classes.active="{Binding ChatList.IsStatusUnreadSelected}"
+                        IsVisible="{Binding ChatList.ShowUnreadPill}"
+                        Command="{Binding ChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="unread"
+                        AutomationProperties.Name="{Binding ChatList.UnreadPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusUnread}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding ChatList.UnreadCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+                <Button x:Name="DrawerReadPill"
+                        Classes="status-filter-pill read"
+                        Classes.active="{Binding ChatList.IsStatusReadSelected}"
+                        IsVisible="{Binding ChatList.ShowReadPill}"
+                        Command="{Binding ChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="read"
+                        AutomationProperties.Name="{Binding ChatList.ReadPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot read" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusRead}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding ChatList.ReadCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+              </WrapPanel>
+            </DockPanel>
+          </StackPanel>
 
           <ContentControl Grid.Row="2" Grid.ColumnSpan="3" HorizontalContentAlignment="Stretch"
                           Content="{Binding ChatList.CompanionChat}">
             <ContentControl.IsVisible>
               <MultiBinding Converter="{x:Static BoolConverters.And}">
                 <Binding Path="ShowMyLumiConversation" />
-                <Binding Path="ChatList.CompanionChat" Converter="{x:Static ObjectConverters.IsNotNull}" />
+                <Binding Path="ChatList.ShowCompanionChat" />
               </MultiBinding>
             </ContentControl.IsVisible>
             <ContentControl.ContentTemplate>
@@ -291,6 +373,11 @@
                      TextAlignment="Center" TextWrapping="Wrap" />
           <TextBlock Text="{Binding ChatList.EmptyDescription}" Classes="supporting" TextWrapping="Wrap"
                      HorizontalAlignment="Center" TextAlignment="Center" />
+          <Button x:Name="DrawerClearStatusFilterButton" Classes="touch subtle"
+                  Content="{loc:Str ChatStatusShowAll}"
+                  IsVisible="{Binding ChatList.ShowClearStatusFilterButton}"
+                  Command="{Binding ChatList.ClearStatusFilterCommand}"
+                  HorizontalAlignment="Center" Margin="0,6,0,0" />
         </StackPanel>
 
         <!-- One virtualizing list of headers and rows, so row controls are recycled across date groups. -->
@@ -302,7 +389,15 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.DataTemplates>
             <DataTemplate x:DataType="vm:ChatGroupViewModel">
-              <TextBlock Text="{Binding Label}" Classes="group-label drawer-group-label" />
+              <StackPanel Classes="group-header drawer-group-header" Orientation="Horizontal" Spacing="7">
+                <Border Classes="group-status-dot"
+                        Classes.needs-you="{Binding IsNeedsYouGroup}"
+                        Classes.working="{Binding IsWorkingGroup}"
+                        Classes.unread="{Binding IsUnreadGroup}"
+                        Classes.read="{Binding IsReadGroup}"
+                        IsVisible="{Binding HasStatusDot}" />
+                <TextBlock Text="{Binding Label}" Classes="group-label" />
+              </StackPanel>
             </DataTemplate>
             <DataTemplate x:DataType="vm:ChatListItemViewModel">
               <!-- A sub-chat sits in a lane indented under its parent, on a branch drawn in the indent: down from the
@@ -337,8 +432,14 @@
                             Classes.needs-you="{Binding StateDotNeedsYou}"
                             IsVisible="{Binding ShowsStateDot}"
                             sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
-                    <TextBlock x:Name="ChatRowTitle" Grid.Column="1" Text="{Binding Title}" Classes="conversation-title"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock x:Name="ChatRowTitle" Text="{Binding Title}" Classes="conversation-title"
+                                 TextTrimming="CharacterEllipsis" />
+                      <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowFlatParentTitle}">
+                        <PathIcon Classes="drawer-flat-parent-icon" Data="{DynamicResource Mobile.Icon.SubChat}" />
+                        <TextBlock Classes="drawer-flat-parent-title" Text="{Binding ParentChatTitle}" />
+                      </StackPanel>
+                    </StackPanel>
                     <StackPanel x:Name="ChatRowState" Grid.Column="2" Orientation="Horizontal" Spacing="8"
                                 Margin="10,0,0,0" VerticalAlignment="Center">
                       <Border x:Name="BackgroundActivityIndicator" Classes="chat-row-background"

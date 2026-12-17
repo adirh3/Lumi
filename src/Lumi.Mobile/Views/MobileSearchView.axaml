@@ -134,6 +134,85 @@
               </Grid>
             </Border>
 
+            <DockPanel x:Name="SearchStatusFilterBar"
+                       Margin="0,2,0,10"
+                       IsVisible="{Binding SearchChatList.ShowStatusFilterBar}"
+                       AutomationProperties.Name="{loc:Str ChatStatusFilterBar}">
+              <Button x:Name="SearchGroupByStatusButton"
+                      DockPanel.Dock="Right"
+                      Classes="status-group-toggle"
+                      Classes.active="{Binding SearchChatList.IsGroupedByStatus}"
+                      Command="{Binding SearchChatList.ToggleGroupByStatusCommand}"
+                      ToolTip.Tip="{Binding SearchChatList.GroupByStatusLabel}"
+                      AutomationProperties.Name="{Binding SearchChatList.GroupByStatusLabel}">
+                <Border Classes="status-group-toggle-surface">
+                  <sc:StrataLineIcon Classes="status-group-icon" Data="{DynamicResource Mobile.Icon.GroupByStatus}" />
+                </Border>
+              </Button>
+              <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="SearchNeedsYouPill"
+                        Classes="status-filter-pill needs-you"
+                        Classes.active="{Binding SearchChatList.IsStatusNeedsYouSelected}"
+                        IsVisible="{Binding SearchChatList.ShowNeedsYouPill}"
+                        Command="{Binding SearchChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="needs_you"
+                        AutomationProperties.Name="{Binding SearchChatList.NeedsYouPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot needs-you" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusNeedsYou}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding SearchChatList.NeedsYouCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+                <Button x:Name="SearchWorkingPill"
+                        Classes="status-filter-pill working"
+                        Classes.active="{Binding SearchChatList.IsStatusWorkingSelected}"
+                        IsVisible="{Binding SearchChatList.ShowWorkingPill}"
+                        Command="{Binding SearchChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="working"
+                        AutomationProperties.Name="{Binding SearchChatList.WorkingPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot working" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusWorking}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding SearchChatList.WorkingCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+                <Button x:Name="SearchUnreadPill"
+                        Classes="status-filter-pill unread"
+                        Classes.active="{Binding SearchChatList.IsStatusUnreadSelected}"
+                        IsVisible="{Binding SearchChatList.ShowUnreadPill}"
+                        Command="{Binding SearchChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="unread"
+                        AutomationProperties.Name="{Binding SearchChatList.UnreadPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusUnread}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding SearchChatList.UnreadCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+                <Button x:Name="SearchReadPill"
+                        Classes="status-filter-pill read"
+                        Classes.active="{Binding SearchChatList.IsStatusReadSelected}"
+                        IsVisible="{Binding SearchChatList.ShowReadPill}"
+                        Command="{Binding SearchChatList.ToggleStatusFilterCommand}"
+                        CommandParameter="read"
+                        AutomationProperties.Name="{Binding SearchChatList.ReadPillAccessibilityName}">
+                  <Border Classes="status-filter-pill-surface">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                      <Border Classes="status-filter-dot read" />
+                      <TextBlock Classes="status-filter-label" Text="{loc:Str ChatStatusRead}" />
+                      <TextBlock Classes="status-filter-count" Text="{Binding SearchChatList.ReadCount}" />
+                    </StackPanel>
+                  </Border>
+                </Button>
+              </WrapPanel>
+            </DockPanel>
+
             <TextBlock x:Name="SearchResultsLabel" Text="{Binding SearchChatList.ResultsLabel}"
                        Classes="muted" Margin="12,4,12,8" />
             <ProgressBar IsIndeterminate="True" Height="3" Margin="4,0,4,12"
@@ -156,10 +235,14 @@
                          HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" />
               <TextBlock Text="{Binding SearchChatList.EmptyDescription}" Classes="supporting"
                          TextAlignment="Center" />
-              <Button Classes="touch subtle" Content="{loc:Str ClearSearch}"
-                      IsVisible="{Binding SearchChatList.HasSearchQuery}"
-                      Command="{Binding SearchChatList.ClearSearchCommand}"
-                      HorizontalAlignment="Center" Margin="0,8,0,0" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8,0,0">
+                <Button Classes="touch subtle" Content="{loc:Str ChatStatusShowAll}"
+                        IsVisible="{Binding SearchChatList.ShowClearStatusFilterButton}"
+                        Command="{Binding SearchChatList.ClearStatusFilterCommand}" />
+                <Button Classes="touch subtle" Content="{loc:Str ClearSearch}"
+                        IsVisible="{Binding SearchChatList.HasSearchQuery}"
+                        Command="{Binding SearchChatList.ClearSearchCommand}" />
+              </StackPanel>
             </StackPanel>
 
             <!-- One virtualizing list of headers and rows, so row controls are recycled across groups. -->
@@ -171,7 +254,15 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.DataTemplates>
                 <DataTemplate x:DataType="vm:ChatGroupViewModel">
-                  <TextBlock Text="{Binding Label}" Classes="group-label" Margin="12,14,12,4" />
+                  <StackPanel Classes="group-header search-group-header" Orientation="Horizontal" Spacing="7">
+                    <Border Classes="group-status-dot"
+                            Classes.needs-you="{Binding IsNeedsYouGroup}"
+                            Classes.working="{Binding IsWorkingGroup}"
+                            Classes.unread="{Binding IsUnreadGroup}"
+                            Classes.read="{Binding IsReadGroup}"
+                            IsVisible="{Binding HasStatusDot}" />
+                    <TextBlock Text="{Binding Label}" Classes="group-label" />
+                  </StackPanel>
                 </DataTemplate>
                 <DataTemplate x:DataType="vm:ChatListItemViewModel">
                   <Button Classes="search-result" Classes.unread="{Binding HasUnreadMessages}"

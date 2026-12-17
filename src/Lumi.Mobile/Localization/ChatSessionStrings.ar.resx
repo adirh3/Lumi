@@ -2271,4 +2271,15 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>لا توجد نماذج مطابقة</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>كيف يتحدث {0}</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>النموذج الذي يتحدث به {0}. النموذج السريع يبقي المحادثة سلسة.</value></data>
+  <data name="ChatStatusNeedsYou" xml:space="preserve"><value>بانتظارك</value></data>
+  <data name="ChatStatusWorking" xml:space="preserve"><value>قيد العمل</value></data>
+  <data name="ChatStatusUnread" xml:space="preserve"><value>غير مقروءة</value></data>
+  <data name="ChatStatusRead" xml:space="preserve"><value>مقروءة</value></data>
+  <data name="ChatStatusGroupByStatus" xml:space="preserve"><value>تجميع حسب الحالة</value></data>
+  <data name="ChatStatusGroupByDate" xml:space="preserve"><value>تجميع حسب التاريخ</value></data>
+  <data name="ChatStatusEmptyTitle" xml:space="preserve"><value>لا توجد محادثات بهذه الحالة</value></data>
+  <data name="ChatStatusEmptyDescription" xml:space="preserve"><value>جرّب مرشح حالة آخر أو اعرض جميع المحادثات.</value></data>
+  <data name="ChatStatusShowAll" xml:space="preserve"><value>عرض الكل</value></data>
+  <data name="ChatStatusFilterBar" xml:space="preserve"><value>تصفية المحادثات حسب الحالة</value></data>
+  <data name="ChatStatusPaused" xml:space="preserve"><value>متوقف مؤقتًا</value></data>
 </root>

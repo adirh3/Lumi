@@ -63,6 +63,7 @@ namespace Lumi.Remote.Protocol;
 [JsonSerializable(typeof(RemoteNotificationSync))]
 [JsonSerializable(typeof(RemoteNotificationDismissal))]
 [JsonSerializable(typeof(RemoteChatPage))]
+[JsonSerializable(typeof(RemoteChatStatusCounts))]
 [JsonSerializable(typeof(RemoteChatListState))]
 [JsonSerializable(typeof(List<RemoteChatGroup>))]
 [JsonSerializable(typeof(List<RemoteChat>))]

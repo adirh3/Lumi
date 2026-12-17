@@ -68,6 +68,7 @@ internal sealed class RemoteEventHub : IDisposable
     private string? _publishedNeedsYou;
     // Row hashes of the last whole first page sent to phones without row patches.
     private IReadOnlyDictionary<Guid, ulong>? _lastFullPageRows;
+    private RemoteChatStatusCounts? _lastFullPageStatusCounts;
     private long _revision;
     private bool _disposed;
 
@@ -288,7 +289,8 @@ internal sealed class RemoteEventHub : IDisposable
                 status.IsSessionActive || status.IsBusy || status.IsStreaming,
                 status.HasUnreadMessages,
                 status.IsAwaitingInput,
-                status.ReplyAwaitsInput));
+                status.ReplyAwaitsInput,
+                status.IsPaused));
 
         static byte[] StatusFrameBytes(RemoteChatStatus value) =>
             Encoding.UTF8.GetBytes(new RemoteEventFrame(
@@ -335,8 +337,11 @@ internal sealed class RemoteEventHub : IDisposable
         AgentGlyph = chat.AgentGlyph,
         IsPinned = chat.IsPinned,
         IsRunning = chat.IsRunning,
+        IsPaused = chat.IsPaused,
         IsSessionActive = chat.IsSessionActive,
         HasUnreadMessages = chat.HasUnreadMessages,
+        IsAwaitingInput = chat.IsAwaitingInput,
+        ReplyAwaitsInput = chat.ReplyAwaitsInput,
         LastModelUsed = chat.LastModelUsed,
         IsCompanion = chat.IsCompanion,
         Companion = chat.Companion,
@@ -934,6 +939,10 @@ internal sealed class RemoteEventHub : IDisposable
         chat.AgentId,
         chat.IsPinned,
         chat.HasUnreadMessages,
+        chat.IsPaused,
+        chat.IsAwaitingInput,
+        chat.IsAwaitingApproval,
+        chat.ReplyAwaitsInput,
         chat.LastModelUsed,
         chat.ParentChatId);
 
@@ -991,6 +1000,7 @@ internal sealed class RemoteEventHub : IDisposable
                 // Older phones re-sort their whole list on every page, so a page whose rows only
                 // moved through agent steps is not sent to them at all.
                 var fullPageChanged = page.RemovedChatIds.Count > 0
+                                      || page.StatusCounts != _lastFullPageStatusCounts
                                       || !HaveSameRows(rowFrames.RowHashes, _lastFullPageRows);
                 var sentFullPage = false;
                 foreach (var client in _clients.Values)
@@ -1020,7 +1030,10 @@ internal sealed class RemoteEventHub : IDisposable
                 }
 
                 if (sentFullPage)
+                {
                     _lastFullPageRows = rowFrames.RowHashes;
+                    _lastFullPageStatusCounts = page.StatusCounts;
+                }
             }
             _deletedChatIds.Clear();
         }
@@ -1234,6 +1247,10 @@ internal sealed class RemoteEventHub : IDisposable
         Guid? AgentId,
         bool IsPinned,
         bool HasUnreadMessages,
+        bool IsPaused,
+        bool IsAwaitingInput,
+        bool IsAwaitingApproval,
+        bool ReplyAwaitsInput,
         string? LastModelUsed,
         Guid? ParentChatId);
 

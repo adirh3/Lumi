@@ -283,7 +283,9 @@ public sealed class ChatListStableOrderTests
             int limit,
             string? query,
             Guid? projectId,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            string? status = null,
+            string? groupBy = null)
         {
             Interlocked.Increment(ref _requests);
             LastOffset = offset;
@@ -291,6 +293,8 @@ public sealed class ChatListStableOrderTests
             page.Offset = offset;
             page.Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
             page.ProjectId = projectId;
+            page.Status = RemoteChatStatusFilters.Normalize(status);
+            page.GroupBy = RemoteChatGroupBy.Normalize(groupBy);
             return Task.FromResult<RemoteChatPage?>(page);
         }
     }

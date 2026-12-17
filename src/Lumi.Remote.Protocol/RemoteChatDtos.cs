@@ -16,6 +16,9 @@ public sealed class RemoteChat
     public bool IsPinned { get; set; }
     /// <summary>The main assistant is working; background activity alone does not set this.</summary>
     public bool IsRunning { get; set; }
+    /// <summary>The chat's session is paused by the user.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPaused { get; set; }
     /// <summary>The session has active work, including attached background processes or agents.</summary>
     public bool IsSessionActive { get; set; }
     public bool HasUnreadMessages { get; set; }
@@ -95,10 +98,108 @@ public sealed class RemoteMyLumiSettings
 /// <summary>One of My Lumi's face colours: a gradient from <see cref="From"/> to <see cref="To"/> (hex).</summary>
 public sealed record RemoteCompanionColor(string Id, string From, string To);
 
-/// <summary>A date bucket ("Today", "Yesterday", ...) mirroring the desktop sidebar grouping.</summary>
+/// <summary>Canonical wire values and shared precedence rules for chat status filtering and grouping.</summary>
+public static class RemoteChatStatusFilters
+{
+    public const string NeedsYou = "needs_you";
+    public const string Working = "working";
+    public const string Unread = "unread";
+    public const string Read = "read";
+
+    public static IReadOnlyList<string> Ordered { get; } = [NeedsYou, Working, Unread, Read];
+
+    public static string? Normalize(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        return value.Trim().ToLowerInvariant() switch
+        {
+            NeedsYou => NeedsYou,
+            Working => Working,
+            Unread => Unread,
+            Read => Read,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// Maps a chat's live signals onto exactly one status bucket, matching <c>Chat.ListState</c>
+    /// precedence: active wait &gt; paused/running &gt; unread awaiting reply &gt; unread &gt; background &gt; read.
+    /// </summary>
+    public static string Classify(
+        bool isAwaitingInput,
+        bool isAwaitingApproval,
+        bool isPaused,
+        bool isRunning,
+        bool hasUnreadMessages,
+        bool replyAwaitsInput,
+        bool isSessionActive)
+    {
+        if (isAwaitingInput || isAwaitingApproval)
+            return NeedsYou;
+        if (isPaused || isRunning)
+            return Working;
+        if (hasUnreadMessages && replyAwaitsInput)
+            return NeedsYou;
+        if (hasUnreadMessages)
+            return Unread;
+        if (isSessionActive)
+            return Working;
+        return Read;
+    }
+
+    public static string Classify(RemoteChat chat) => Classify(
+        chat.IsAwaitingInput,
+        isAwaitingApproval: false,
+        chat.IsPaused,
+        chat.IsRunning,
+        chat.HasUnreadMessages,
+        chat.ReplyAwaitsInput,
+        chat.IsSessionActive);
+
+    public static int UrgencyRank(string status) => status switch
+    {
+        NeedsYou => 0,
+        Working => 1,
+        Unread => 2,
+        _ => 3
+    };
+}
+
+/// <summary>Canonical wire values for chat list grouping mode.</summary>
+public static class RemoteChatGroupBy
+{
+    public const string Date = "date";
+    public const string Status = "status";
+
+    public static string Normalize(string? value) =>
+        string.Equals(value?.Trim(), Status, StringComparison.OrdinalIgnoreCase) ? Status : Date;
+}
+
+/// <summary>Server-computed counts across all four status buckets for the active project and query scope.</summary>
+public sealed record RemoteChatStatusCounts(int NeedsYou, int Working, int Unread, int Read)
+{
+    public static RemoteChatStatusCounts Empty { get; } = new(0, 0, 0, 0);
+
+    public int Total => NeedsYou + Working + Unread + Read;
+
+    public int CountFor(string? status) => RemoteChatStatusFilters.Normalize(status) switch
+    {
+        RemoteChatStatusFilters.NeedsYou => NeedsYou,
+        RemoteChatStatusFilters.Working => Working,
+        RemoteChatStatusFilters.Unread => Unread,
+        RemoteChatStatusFilters.Read => Read,
+        _ => Total
+    };
+}
+
+/// <summary>A date or status bucket mirroring the desktop sidebar grouping.</summary>
 public sealed class RemoteChatGroup
 {
     public string Label { get; set; } = "";
+    /// <summary>Canonical status key when grouped by status ("needs_you", "working", "unread", "read"); null for date groups.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StatusKey { get; set; }
     public List<RemoteChat> Chats { get; set; } = [];
 }
 
@@ -110,6 +211,12 @@ public sealed class RemoteChatPage
     public bool HasMore { get; set; }
     public string? Query { get; set; }
     public Guid? ProjectId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Status { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupBy { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteChatStatusCounts? StatusCounts { get; set; }
     public string PinnedGroupLabel { get; set; } = "Pinned";
     public string TodayGroupLabel { get; set; } = "Today";
     public List<RemoteChatGroup> Groups { get; set; } = [];
@@ -135,7 +242,8 @@ public sealed record RemoteChatListState(
     bool IsSessionActive,
     bool? HasUnreadMessages,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsAwaitingInput = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ReplyAwaitsInput = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ReplyAwaitsInput = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsPaused = false);
 
 /// <summary>Live per-chat runtime state pushed on <see cref="RemoteProtocol.Events.ChatStatus"/>.</summary>
 public sealed class RemoteChatStatus
@@ -144,6 +252,9 @@ public sealed class RemoteChatStatus
     /// <summary>The main assistant is working, independently of background session activity.</summary>
     public bool IsBusy { get; set; }
     public bool IsStreaming { get; set; }
+    /// <summary>The chat's session is paused by the user.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPaused { get; set; }
     /// <summary>
     /// The turn is a quiet-delivery job run that has not notified: it is busy, but shows at most as its
     /// status row, not as Lumi typing.

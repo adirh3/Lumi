@@ -4427,5 +4427,18 @@
   "Dialog_DeleteSubChatsMessagePlural": "This will permanently delete \"{0}\" and its {1} sub-chats.",
   "Dialog_DeleteAll": "Delete all",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "This chat and its sub-chat will be deleted. Would you also like to remove the git worktree and its branch?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "This chat and its {0} sub-chats will be deleted. Would you also like to remove the git worktree and its branch?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "This chat and its {0} sub-chats will be deleted. Would you also like to remove the git worktree and its branch?",
+  "ChatStatus_NeedsYou": "Needs you",
+  "ChatStatus_Working": "Working",
+  "ChatStatus_Unread": "Unread",
+  "ChatStatus_Read": "Read",
+  "ChatStatus_FilterTooltip_NeedsYou": "Show chats that need your input or approval",
+  "ChatStatus_FilterTooltip_Working": "Show active, background, or paused chats",
+  "ChatStatus_FilterTooltip_Unread": "Show unread chats",
+  "ChatStatus_FilterTooltip_Read": "Show read chats",
+  "ChatStatus_GroupByStatus": "Group by status",
+  "ChatStatus_GroupByDate": "Group by date",
+  "ChatStatus_EmptyFilter": "No chats match this status",
+  "ChatStatus_ClearFilter": "Show all",
+  "ChatStatus_FilterBarAccessibleName": "Filter chats by status"
 }
