@@ -63,32 +63,29 @@ public sealed class SubagentRecoveryTests
             Content = new SubagentRunReference(otherSession, "fixture", call).InPayload("{}"),
         };
 
-        var chat = new Chat { CopilotSessionId = savedSession };
-        Assert.Empty(await SubagentRecovery.FindOnOpenAsync(chat, [legacy], savedSession));
-        Assert.Equal("Completed", (await SubagentRecovery.FindOnOpenAsync(chat, [owned], savedSession))[call].Status);
+        Assert.Empty(await SubagentRecovery.FindOnOpenAsync([legacy], savedSession));
+        Assert.Equal("Completed", (await SubagentRecovery.FindOnOpenAsync([owned], savedSession))[call].Status);
     }
 
     [Fact]
-    public async Task ReopeningAnInterruptedRunReusesAnUnchangedLogButReadsLateCompletion()
+    public async Task ReopeningAnInterruptedRunPicksUpLateCompletion()
     {
         var sessionId = Guid.NewGuid().ToString();
         var directory = Directory.CreateDirectory(Path.Combine(DataStore.CopilotConfigDir, "session-state", sessionId));
         var log = Path.Combine(directory.FullName, "events.jsonl");
-        var chat = new Chat { CopilotSessionId = sessionId };
         var attempt = new SubagentRunReference(sessionId, "first", "native-first");
         var card = new ChatMessage { ToolCallId = "card", ToolStatus = "Interrupted", Content = attempt.InPayload("{}") };
         await File.WriteAllTextAsync(log, """
             {"type":"subagent.started","agentId":"first","data":{"toolCallId":"native-first"}}
             """ + "\n");
 
-        var original = Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value;
+        var original = Assert.Single(await SubagentRecovery.FindOnOpenAsync([card], sessionId)).Value;
         Assert.Null(original.Status);
-        Assert.Same(original, Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value);
         await File.AppendAllTextAsync(log, """
             {"type":"subagent.completed","agentId":"first","data":{"toolCallId":"native-first"}}
             """ + "\n");
 
-        var updated = Assert.Single(await SubagentRecovery.FindOnOpenAsync(chat, [card], sessionId)).Value;
+        var updated = Assert.Single(await SubagentRecovery.FindOnOpenAsync([card], sessionId)).Value;
         Assert.Equal("first", updated.AgentId);
         Assert.Equal("Completed", updated.Status);
     }

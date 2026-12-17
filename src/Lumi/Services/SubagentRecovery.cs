@@ -1,6 +1,4 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Lumi.Models;
 
@@ -10,29 +8,7 @@ internal static class SubagentRecovery
 {
     internal sealed record Run(string SessionId, string? AgentId, string? Status, DateTimeOffset? EndedAt, string? Error = null);
 
-    private readonly record struct LogVersion(long Length, DateTime LastWriteUtc)
-    {
-        internal static LogVersion? Read(string path)
-        {
-            try
-            {
-                var file = new FileInfo(path);
-                return file.Exists ? new(file.Length, file.LastWriteTimeUtc) : null;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Trace.TraceWarning("[Agents] Could not verify log metadata: {0}", ex.Message);
-                return null;
-            }
-        }
-    }
-
-    private sealed record LogReplay(LogVersion Version, Dictionary<string, SubagentRunReference?> Attempts,
-        Dictionary<string, Run> Runs);
-
-    private static readonly ConditionalWeakTable<Chat, ConcurrentDictionary<string, LogReplay>> OpenedLogs = new();
-
-    internal static async Task<Dictionary<string, Run>> FindOnOpenAsync(Chat chat,
+    internal static async Task<Dictionary<string, Run>> FindOnOpenAsync(
         IEnumerable<ChatMessage> messages, string? currentSessionId, CancellationToken ct = default)
     {
         var pending = messages
@@ -41,8 +17,7 @@ internal static class SubagentRecovery
             .GroupBy(message => message.ToolCallId!, StringComparer.Ordinal)
             .Select(group => group.First())
             .Select(message => (CallId: message.ToolCallId!,
-                Reference: SubagentPayload.Parse(message.Content, withDetail: false).Run,
-                Interrupted: message.ToolStatus == "Interrupted"))
+                Reference: SubagentPayload.Parse(message.Content, withDetail: false).Run))
             .ToArray();
         var found = new Dictionary<string, Run>(StringComparer.Ordinal);
 
@@ -55,11 +30,9 @@ internal static class SubagentRecovery
                 continue;
 
             var path = Path.Combine(DataStore.CopilotConfigDir, "session-state", id, "events.jsonl");
-            // Live or unverified runs still need a fresh read of their owner's log.
-            var cache = group.All(candidate => candidate.Interrupted) ? OpenedLogs.GetOrCreateValue(chat) : null;
             var attempts = group.ToDictionary(candidate => candidate.CallId, candidate => candidate.Reference,
                 StringComparer.Ordinal);
-            var runs = await FindInLogAsync(path, id, attempts, cache, ct).ConfigureAwait(false);
+            var runs = await FindInLogAsync(path, id, attempts, ct).ConfigureAwait(false);
             if (runs is not null)
                 foreach (var (key, run) in runs)
                     found[key] = run;
@@ -69,16 +42,10 @@ internal static class SubagentRecovery
     }
 
     private static async Task<Dictionary<string, Run>?> FindInLogAsync(string path, string id,
-        Dictionary<string, SubagentRunReference?> attempts, ConcurrentDictionary<string, LogReplay>? cache,
-        CancellationToken ct)
+        Dictionary<string, SubagentRunReference?> attempts, CancellationToken ct)
     {
         try
         {
-            var version = cache is null ? null : LogVersion.Read(path);
-            if (cache is not null && version is { } current && cache.TryGetValue(id, out var saved)
-                && saved.Version == current && saved.Attempts.Count == attempts.Count
-                && attempts.All(pair => saved.Attempts.TryGetValue(pair.Key, out var reference) && reference == pair.Value))
-                return saved.Runs;
             if (!File.Exists(path))
                 return null;
 
@@ -92,8 +59,6 @@ internal static class SubagentRecovery
             using var reader = new StreamReader(stream);
             var runs = await ReadAsync(reader, id, cardsByCall, ct, cardsByAgent).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            if (cache is not null && version is { } scanned && LogVersion.Read(path) == scanned)
-                cache[id] = new(scanned, attempts, runs);
             return runs;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
