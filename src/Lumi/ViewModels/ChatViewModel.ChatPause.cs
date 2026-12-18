@@ -63,14 +63,15 @@ public partial class ChatViewModel
             {
                 await runtime.PauseGate.WaitAsync(cancellationToken);
                 var selection = ReadTurnModelSelection(chat, useStoredModelOptions);
-                if (!await PrepareSessionModelForTurnAsync(chat, session, selection, cancellationToken))
+                var ready = await PrepareSessionModelForTurnAsync(chat, session, selection, cancellationToken);
+                if (chat.IsPaused || selection != ReadTurnModelSelection(chat, useStoredModelOptions))
+                    continue;
+                if (!ready)
                 {
                     // Only poll while Copilot has a queued model switch; leave background work and prompts alone.
                     await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
                     continue;
                 }
-                if (chat.IsPaused || selection != ReadTurnModelSelection(chat, useStoredModelOptions))
-                    continue;
 
                 prepared = await PrepareComposerRunAsync(chat, runtime, session, options, runOptions, cancellationToken);
                 if (chat.IsPaused)

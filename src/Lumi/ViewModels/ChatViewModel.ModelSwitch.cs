@@ -147,7 +147,7 @@ public partial class ChatViewModel
                 : ResolveSelectedContextWindowTierForChat(chat, model));
     }
 
-    // False means Copilot queued the switch behind existing work. No prompt has reached it yet.
+    // False means the send must recheck a newer pick or wait for a queued switch. No prompt has been sent.
     private async Task<bool> PrepareSessionModelForTurnAsync(
         Chat chat, CopilotSession session, TurnModelSelection selection, CancellationToken cancellationToken,
         bool waitForDeferred = true)
@@ -206,7 +206,12 @@ public partial class ChatViewModel
                     runtime.PendingModelSwitch = null;
                 }
 
-                if (await IsSelectedModelLiveAsync())
+                var isLive = await IsSelectedModelLiveAsync();
+                // The switch gate serializes RPCs, not picker changes while the live model is being read.
+                if (waitForDeferred && selection.Model != ResolveSelectedModelForChat(chat))
+                    return false;
+
+                if (isLive)
                 {
                     if (!string.Equals(runtime.ActiveModelId, route.SelectionToken, StringComparison.OrdinalIgnoreCase))
                         ApplySessionModelState(chat, runtime, route.SelectionToken, selection.Effort, selection.Tier,
