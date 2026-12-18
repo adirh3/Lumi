@@ -47,6 +47,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
 
     public RemoteSnapshot Snapshot { get; set; } = new();
     public List<RemoteChatGroup>? ChatCatalog { get; set; }
+    public List<string> ChatQueries { get; } = [];
     public TaskCompletionSource? ChatRequestStarted { get; set; }
     public TaskCompletionSource? ReleaseChatResponse { get; set; }
 
@@ -230,6 +231,8 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
                 return;
 
             case RemoteProtocol.Routes.Chats:
+                lock (ChatQueries)
+                    ChatQueries.Add(context.Request.Url?.Query ?? "");
                 ChatRequestStarted?.TrySetResult();
                 if (ReleaseChatResponse is { } release)
                     await release.Task;
@@ -485,6 +488,9 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
         var projectId = Guid.TryParse(request.QueryString["projectId"], out var parsedProjectId)
             ? parsedProjectId
             : (Guid?)null;
+        var supportsStatusFilters = Capabilities.Contains(RemoteProtocol.Capabilities.ChatStatusFiltersV1);
+        var status = supportsStatusFilters ? RemoteChatStatusFilters.Normalize(request.QueryString["status"]) : null;
+        var groupBy = supportsStatusFilters ? RemoteChatGroupBy.Normalize(request.QueryString["groupBy"]) : RemoteChatGroupBy.Date;
         var offset = int.TryParse(request.QueryString["offset"], out var parsedOffset)
             ? Math.Max(0, parsedOffset)
             : 0;
@@ -492,7 +498,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
             ? Math.Clamp(parsedLimit, 1, RemoteProtocol.MaxChatPageSize)
             : RemoteProtocol.ChatPageSize;
 
-        var matching = (ChatCatalog ?? Snapshot.Chats.Groups)
+        var scoped = (ChatCatalog ?? Snapshot.Chats.Groups)
             .SelectMany(group => group.Chats.Select(chat => (group.Label, Chat: chat)))
             .Where(item => projectId is null || item.Chat.ProjectId == projectId)
             .Where(item =>
@@ -501,23 +507,76 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
                 || (item.Chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
                 || (item.Chat.ProjectName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
             .ToList();
-        var pageItems = matching.Skip(offset).Take(limit).ToList();
-        var groups = pageItems
-            .GroupBy(item => item.Label)
-            .Select(group => new RemoteChatGroup
+
+        RemoteChatStatusCounts? counts = null;
+        if (supportsStatusFilters)
+        {
+            int needsYou = 0, working = 0, unread = 0, read = 0;
+            foreach (var item in scoped)
             {
-                Label = group.Key,
-                Chats = group.Select(item => item.Chat).ToList()
-            })
-            .ToList();
+                switch (RemoteChatStatusFilters.Classify(item.Chat))
+                {
+                    case RemoteChatStatusFilters.NeedsYou: needsYou++; break;
+                    case RemoteChatStatusFilters.Working: working++; break;
+                    case RemoteChatStatusFilters.Unread: unread++; break;
+                    default: read++; break;
+                }
+            }
+            counts = new RemoteChatStatusCounts(needsYou, working, unread, read);
+        }
+
+        var matching = status is null
+            ? scoped
+            : scoped.Where(item => string.Equals(RemoteChatStatusFilters.Classify(item.Chat), status, StringComparison.Ordinal)).ToList();
+
+        List<RemoteChatGroup> groups;
+        int totalCount = matching.Count;
+        List<(string Label, RemoteChat Chat)> pageItems;
+        if (supportsStatusFilters && string.Equals(groupBy, RemoteChatGroupBy.Status, StringComparison.Ordinal))
+        {
+            var ordered = matching
+                .OrderBy(item => RemoteChatStatusFilters.UrgencyRank(RemoteChatStatusFilters.Classify(item.Chat)))
+                .ToList();
+            pageItems = ordered.Skip(offset).Take(limit).ToList();
+            groups = pageItems
+                .GroupBy(item => RemoteChatStatusFilters.Classify(item.Chat))
+                .Select(group => new RemoteChatGroup
+                {
+                    Label = group.Key switch
+                    {
+                        RemoteChatStatusFilters.NeedsYou => "Needs you",
+                        RemoteChatStatusFilters.Working => "Working",
+                        RemoteChatStatusFilters.Unread => "Unread",
+                        _ => "Read"
+                    },
+                    StatusKey = group.Key,
+                    Chats = group.Select(item => item.Chat).ToList()
+                })
+                .ToList();
+        }
+        else
+        {
+            pageItems = matching.Skip(offset).Take(limit).ToList();
+            groups = pageItems
+                .GroupBy(item => item.Label)
+                .Select(group => new RemoteChatGroup
+                {
+                    Label = group.Key,
+                    Chats = group.Select(item => item.Chat).ToList()
+                })
+                .ToList();
+        }
 
         return new RemoteChatPage
         {
             Offset = offset,
-            TotalCount = matching.Count,
-            HasMore = offset + pageItems.Count < matching.Count,
+            TotalCount = totalCount,
+            HasMore = offset + pageItems.Count < totalCount,
             Query = query,
             ProjectId = projectId,
+            Status = status,
+            GroupBy = supportsStatusFilters ? groupBy : null,
+            StatusCounts = counts,
             Groups = groups
         };
     }

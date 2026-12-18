@@ -45,6 +45,7 @@ internal sealed class RemoteEventClient : IDisposable
     private RemoteChatPageFrames? _pendingChatPage;
     private Dictionary<Guid, ulong>? _deliveredChatRows;
     private Guid? _deliveredCompanionId;
+    private RemoteChatStatusCounts? _deliveredStatusCounts;
     private bool _replaceChatPage;
     private string? _catalogVersion;
     private string? _launchpadVersion;
@@ -460,6 +461,7 @@ internal sealed class RemoteEventClient : IDisposable
             _deliveredListActivity.Clear();
             _pendingChatPage = null;
             _deliveredChatRows = null;
+            _deliveredStatusCounts = null;
             _queuedBytes = 0;
         }
         try { _signal.Release(); } catch (ObjectDisposedException) { }
@@ -522,6 +524,7 @@ internal sealed class RemoteEventClient : IDisposable
             {
                 // The phone reloads its list when it shows it again.
                 _deliveredChatRows = null;
+                _deliveredStatusCounts = null;
                 _deliveredListActivity.Clear();
             }
         }
@@ -598,8 +601,8 @@ internal sealed class RemoteEventClient : IDisposable
         _deliveredListActivity[chatId] = frames.ListActivity;
         if (listOnly && UsesScopedPayloads)
         {
-            var (isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput) = frames.ListActivity;
-            var state = new RemoteChatListState(chatId, isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput);
+            var (isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput, isPaused) = frames.ListActivity;
+            var state = new RemoteChatListState(chatId, isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput, isPaused);
             return Encoding.UTF8.GetBytes(new RemoteEventFrame(
                 RemoteProtocol.Events.ChatListState,
                 JsonSerializer.Serialize(state, RemoteJsonContext.Default.RemoteChatListState)).ToWire());
@@ -631,6 +634,7 @@ internal sealed class RemoteEventClient : IDisposable
             _replaceChatPage = false;
             _deliveredChatRows = new Dictionary<Guid, ulong>(frames.RowHashes);
             _deliveredCompanionId = frames.CompanionId;
+            _deliveredStatusCounts = frames.Page.StatusCounts;
             return frames.WithReplaceFirstPage();
         }
 
@@ -639,6 +643,7 @@ internal sealed class RemoteEventClient : IDisposable
         {
             _deliveredChatRows = new Dictionary<Guid, ulong>(frames.RowHashes);
             _deliveredCompanionId = frames.CompanionId;
+            _deliveredStatusCounts = frames.Page.StatusCounts;
             return frames.Full;
         }
 
@@ -652,11 +657,13 @@ internal sealed class RemoteEventClient : IDisposable
         foreach (var removed in frames.Page.RemovedChatIds)
             _deliveredChatRows.Remove(removed);
 
-        if (changed.Count == 0 && frames.Page.RemovedChatIds.Count == 0)
+        var countsChanged = frames.Page.StatusCounts != _deliveredStatusCounts;
+        if (changed.Count == 0 && frames.Page.RemovedChatIds.Count == 0 && !countsChanged)
             return null;
 
         foreach (var chatId in changed)
             _deliveredChatRows[chatId] = frames.RowHashes[chatId];
+        _deliveredStatusCounts = frames.Page.StatusCounts;
 
         var page = frames.Page;
         var patch = new RemoteChatPage
@@ -666,6 +673,9 @@ internal sealed class RemoteEventClient : IDisposable
             HasMore = page.HasMore,
             Query = page.Query,
             ProjectId = page.ProjectId,
+            Status = page.Status,
+            GroupBy = page.GroupBy,
+            StatusCounts = page.StatusCounts,
             PinnedGroupLabel = page.PinnedGroupLabel,
             TodayGroupLabel = page.TodayGroupLabel,
             IsPatch = true,
@@ -674,6 +684,7 @@ internal sealed class RemoteEventClient : IDisposable
                 .Select(group => new RemoteChatGroup
                 {
                     Label = group.Label,
+                    StatusKey = group.StatusKey,
                     Chats = group.Chats.Where(chat => changed.Contains(chat.Id)).ToList()
                 })
                 .Where(static group => group.Chats.Count > 0)
@@ -717,7 +728,12 @@ internal sealed record RemoteStatusFrames(
 
 /// <summary>The running, unread and waiting-on-the-user markers a phone's chat-list row shows for a chat.</summary>
 internal readonly record struct ChatListActivity(
-    bool IsRunning, bool IsSessionActive, bool? HasUnreadMessages, bool IsAwaitingInput = false, bool ReplyAwaitsInput = false);
+    bool IsRunning,
+    bool IsSessionActive,
+    bool? HasUnreadMessages,
+    bool IsAwaitingInput = false,
+    bool ReplyAwaitsInput = false,
+    bool IsPaused = false);
 
 /// <summary>The desktop's current first chat page with a content hash per row.</summary>
 internal sealed record RemoteChatPageFrames(
@@ -732,6 +748,11 @@ internal sealed record RemoteChatPageFrames(
         {
             TotalCount = Page.TotalCount,
             HasMore = Page.HasMore,
+            Query = Page.Query,
+            ProjectId = Page.ProjectId,
+            Status = Page.Status,
+            GroupBy = Page.GroupBy,
+            StatusCounts = Page.StatusCounts,
             PinnedGroupLabel = Page.PinnedGroupLabel,
             TodayGroupLabel = Page.TodayGroupLabel,
             Groups = Page.Groups,
@@ -756,6 +777,9 @@ internal sealed record RemoteChatPageFrames(
             HasMore = Page.HasMore,
             Query = Page.Query,
             ProjectId = Page.ProjectId,
+            Status = Page.Status,
+            GroupBy = Page.GroupBy,
+            StatusCounts = Page.StatusCounts,
             PinnedGroupLabel = Page.PinnedGroupLabel,
             TodayGroupLabel = Page.TodayGroupLabel,
             Groups = Page.Groups,

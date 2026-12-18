@@ -4371,5 +4371,18 @@
   "Dialog_DeleteSubChatsMessagePlural": "Чат «{0}» и его подчаты ({1}) будут безвозвратно удалены.",
   "Dialog_DeleteAll": "Удалить все",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "Этот чат и его подчат будут удалены. Удалить также рабочий каталог Git (worktree) и его ветку?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "Этот чат и его подчаты ({0}) будут удалены. Удалить также рабочий каталог Git (worktree) и его ветку?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "Этот чат и его подчаты ({0}) будут удалены. Удалить также рабочий каталог Git (worktree) и его ветку?",
+  "ChatStatus_NeedsYou": "Ждёт вас",
+  "ChatStatus_Working": "В работе",
+  "ChatStatus_Unread": "Непрочитанные",
+  "ChatStatus_Read": "Прочитанные",
+  "ChatStatus_FilterTooltip_NeedsYou": "Показать чаты, ожидающие вашего ответа или подтверждения",
+  "ChatStatus_FilterTooltip_Working": "Показать активные, фоновые или приостановленные чаты",
+  "ChatStatus_FilterTooltip_Unread": "Показать непрочитанные чаты",
+  "ChatStatus_FilterTooltip_Read": "Показать прочитанные чаты",
+  "ChatStatus_GroupByStatus": "Группировать по статусу",
+  "ChatStatus_GroupByDate": "Группировать по дате",
+  "ChatStatus_EmptyFilter": "Нет чатов с этим статусом",
+  "ChatStatus_ClearFilter": "Показать все",
+  "ChatStatus_FilterBarAccessibleName": "Фильтровать чаты по статусу"
 }

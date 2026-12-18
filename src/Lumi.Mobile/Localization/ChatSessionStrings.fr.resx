@@ -945,4 +945,15 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>Aucun modèle correspondant</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>Comment {0} parle</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>Le modèle avec lequel {0} parle. Un modèle rapide garde la conversation fluide.</value></data>
+  <data name="ChatStatusNeedsYou" xml:space="preserve"><value>Action requise</value></data>
+  <data name="ChatStatusWorking" xml:space="preserve"><value>En cours</value></data>
+  <data name="ChatStatusUnread" xml:space="preserve"><value>Non lus</value></data>
+  <data name="ChatStatusRead" xml:space="preserve"><value>Lus</value></data>
+  <data name="ChatStatusGroupByStatus" xml:space="preserve"><value>Grouper par statut</value></data>
+  <data name="ChatStatusGroupByDate" xml:space="preserve"><value>Grouper par date</value></data>
+  <data name="ChatStatusEmptyTitle" xml:space="preserve"><value>Aucune conversation pour ce statut</value></data>
+  <data name="ChatStatusEmptyDescription" xml:space="preserve"><value>Essayez un autre filtre de statut ou affichez toutes les conversations.</value></data>
+  <data name="ChatStatusShowAll" xml:space="preserve"><value>Tout afficher</value></data>
+  <data name="ChatStatusFilterBar" xml:space="preserve"><value>Filtrer les conversations par statut</value></data>
+  <data name="ChatStatusPaused" xml:space="preserve"><value>En pause</value></data>
 </root>

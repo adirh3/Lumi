@@ -97,6 +97,9 @@ public sealed class MobileConnectionSettings
 
     /// <summary>The Home Screen suggestion was answered; Settings can still open it again.</summary>
     public bool WebAppInstallPromptAnswered { get; set; }
+
+    /// <summary>Group the conversation list by live status badge rather than date.</summary>
+    public bool ChatListGroupByStatus { get; set; }
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]

@@ -135,6 +135,7 @@ internal static class AppDataSnapshotFactory
                 WindowTop = settings.WindowTop,
                 SidebarWidth = settings.SidebarWidth,
                 SidebarCollapsed = settings.SidebarCollapsed,
+                ChatListGroupByStatus = settings.ChatListGroupByStatus,
                 IsMaximized = settings.IsMaximized,
                 HasImportedBrowserCookies = settings.HasImportedBrowserCookies,
                 // Phone companion. This snapshot is field-by-field, so anything omitted here is

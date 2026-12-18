@@ -1150,7 +1150,7 @@
   "Chat_EditPlaceholder": "حرّر رسالتك...",
   "Chat_EditTitle": "تحرير الرسالة",
   "Chat_EditStatus": "عند الإرسال، ستُستبدل هذه الرسالة وكل ما يليها.",
-  "Chat_PreparingEditedResend": "جارٍ تجهيز الرسالة المعدّلة\u2026",
+  "Chat_PreparingEditedResend": "جارٍ تجهيز الرسالة المعدّلة…",
   "Chat_ResendChatBusy": "يبدأ رد آخر في هذه المحادثة، فلم تُرسل الرسالة مجددًا. حاول بعد انتهائه.",
   "Chat_ResendSaveFailed": "تعذّر على Lumi حفظ المحادثة، فلم تُرسل الرسالة مجددًا. تحقق من مساحة القرص الحرة وحاول مجددًا.",
   "Chat_EditUnavailableMissingMessages": "تعذّرت قراءة بعض الرسائل القديمة لهذه المحادثة، لذا لا يمكن تحرير رسائلها.",
@@ -4371,5 +4371,18 @@
   "Dialog_DeleteSubChatsMessagePlural": "سيؤدي هذا إلى حذف \"{0}\" و{1} من محادثاتها الفرعية نهائيًا.",
   "Dialog_DeleteAll": "حذف الكل",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "سيتم حذف هذه المحادثة ومحادثتها الفرعية. هل تريد أيضًا إزالة git worktree وفرعه؟",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "سيتم حذف هذه المحادثة و{0} من محادثاتها الفرعية. هل تريد أيضًا إزالة git worktree وفرعه؟"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "سيتم حذف هذه المحادثة و{0} من محادثاتها الفرعية. هل تريد أيضًا إزالة git worktree وفرعه؟",
+  "ChatStatus_NeedsYou": "بانتظارك",
+  "ChatStatus_Working": "قيد العمل",
+  "ChatStatus_Unread": "غير مقروءة",
+  "ChatStatus_Read": "مقروءة",
+  "ChatStatus_FilterTooltip_NeedsYou": "عرض المحادثات التي تنتظر ردك أو موافقتك",
+  "ChatStatus_FilterTooltip_Working": "عرض المحادثات النشطة أو في الخلفية أو المتوقفة مؤقتًا",
+  "ChatStatus_FilterTooltip_Unread": "عرض المحادثات غير المقروءة",
+  "ChatStatus_FilterTooltip_Read": "عرض المحادثات المقروءة",
+  "ChatStatus_GroupByStatus": "تجميع حسب الحالة",
+  "ChatStatus_GroupByDate": "تجميع حسب التاريخ",
+  "ChatStatus_EmptyFilter": "لا توجد محادثات بهذه الحالة",
+  "ChatStatus_ClearFilter": "عرض الكل",
+  "ChatStatus_FilterBarAccessibleName": "تصفية المحادثات حسب الحالة"
 }

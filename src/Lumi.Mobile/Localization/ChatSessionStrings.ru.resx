@@ -945,4 +945,15 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>Нет подходящих моделей</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>Как говорит {0}</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>Модель, на которой говорит {0}. Быстрая модель делает переписку живее.</value></data>
+  <data name="ChatStatusNeedsYou" xml:space="preserve"><value>Ждёт вас</value></data>
+  <data name="ChatStatusWorking" xml:space="preserve"><value>В работе</value></data>
+  <data name="ChatStatusUnread" xml:space="preserve"><value>Непрочитанные</value></data>
+  <data name="ChatStatusRead" xml:space="preserve"><value>Прочитанные</value></data>
+  <data name="ChatStatusGroupByStatus" xml:space="preserve"><value>Группировать по статусу</value></data>
+  <data name="ChatStatusGroupByDate" xml:space="preserve"><value>Группировать по дате</value></data>
+  <data name="ChatStatusEmptyTitle" xml:space="preserve"><value>Нет чатов с этим статусом</value></data>
+  <data name="ChatStatusEmptyDescription" xml:space="preserve"><value>Попробуйте другой фильтр статуса или покажите все чаты.</value></data>
+  <data name="ChatStatusShowAll" xml:space="preserve"><value>Показать все</value></data>
+  <data name="ChatStatusFilterBar" xml:space="preserve"><value>Фильтровать чаты по статусу</value></data>
+  <data name="ChatStatusPaused" xml:space="preserve"><value>На паузе</value></data>
 </root>

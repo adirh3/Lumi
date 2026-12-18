@@ -354,6 +354,14 @@ public sealed partial class MobileShellViewModel :
         LoadAppearance();
 
         ChatList = new ChatListViewModel(this, showCompanionShortcut: true);
+        ChatList.InitializeGroupByStatus(_settings.ChatListGroupByStatus);
+        ChatList.GroupByStatusChanged += grouped =>
+        {
+            if (_settings.ChatListGroupByStatus == grouped)
+                return;
+            _settings.ChatListGroupByStatus = grouped;
+            _store.Save(_settings);
+        };
         SearchChatList = new ChatListViewModel(this);
         Chat = new MobileChatViewModel(this, _post);
         Library = new LibraryViewModel(this);
@@ -1430,9 +1438,7 @@ public sealed partial class MobileShellViewModel :
     private void OpenSearch()
     {
         var previous = CaptureNavigation();
-        SearchChatList.ProjectFilterId = ChatList.ProjectFilterId;
-        SearchChatList.SearchText = "";
-        SearchChatList.Apply(ChatList.SnapshotLoadedGroups());
+        SearchChatList.PrepareForSearch(ChatList.ProjectFilterId, ChatList);
         Page = MobilePage.Search;
         IsDrawerOpen = false;
         RememberNavigation(previous);
@@ -1930,7 +1936,11 @@ public sealed partial class MobileShellViewModel :
     }
 
     private bool LoadsUnfilteredListFromStream => Client.SupportsScopedPayloads
-        && IsDrawerVisible && ChatList.ProjectFilterId is null && string.IsNullOrWhiteSpace(ChatList.SearchText);
+        && IsDrawerVisible
+        && ChatList.ProjectFilterId is null
+        && string.IsNullOrWhiteSpace(ChatList.SearchText)
+        && (!Client.SupportsChatStatusFilters
+            || (ChatList.SelectedStatusFilter is null && !ChatList.IsGroupedByStatus));
 
     partial void OnIsSidebarCollapsedChanged(bool value)
     {
@@ -2952,13 +2962,8 @@ public sealed partial class MobileShellViewModel :
         ResetTranscriptNavigation();
         Chat.ResetHostState();
         ApplyNewChatExperience(null);
-        ChatList.SelectedChatId = Guid.Empty;
-        ChatList.Apply([]);
-        ChatList.SearchText = "";
-        SearchChatList.SelectedChatId = Guid.Empty;
-        SearchChatList.Apply([]);
-        SearchChatList.SearchText = "";
-        SearchChatList.ProjectFilterId = null;
+        ChatList.ResetHostState();
+        SearchChatList.ResetHostState();
         ApplyLibrary(new RemoteLibrary(), reconcileSelections: false);
         _hasFullLibrary = false;
         Library.ResetHostState();
@@ -3251,11 +3256,22 @@ public sealed partial class MobileShellViewModel :
         {
             if (chats is not null && chatsChanged)
             {
-                if (string.IsNullOrWhiteSpace(ChatList.SearchText) && ChatList.ProjectFilterId is null)
+                if (string.IsNullOrWhiteSpace(ChatList.SearchText)
+                    && ChatList.ProjectFilterId is null
+                    && (!Client.SupportsChatStatusFilters
+                        || (ChatList.SelectedStatusFilter is null && !ChatList.IsGroupedByStatus)))
+                {
                     ChatList.Apply(chats);
+                }
                 else
                 {
                     ChatList.ApplyCompanionPage(chats);
+                    if (chats.StatusCounts is { } statusCounts
+                        && ChatList.ProjectFilterId is null
+                        && string.IsNullOrWhiteSpace(ChatList.SearchText))
+                    {
+                        ChatList.ApplyStatusCounts(statusCounts);
+                    }
                     _ = ChatList.RefreshFromServerAsync();
                 }
             }
@@ -4249,14 +4265,14 @@ public sealed partial class MobileShellViewModel :
                         // Pushes update rows in place; filtered lists and search results only
                         // refresh the rows they show, instead of downloading the list again.
                         var replace = page.ReplaceFirstPage && LoadsUnfilteredListFromStream;
-                        ChatList.ApplyLive(page, replace: replace);
+                        ChatList.ApplyLive(page, replace: replace, isStreamReset: page.ReplaceFirstPage && IsDrawerVisible);
                         // Opening the drawer switches off transcript status pushes. Its first page
                         // can be the only confirmation of a read-state change during that handoff.
                         if (replace && IsDrawerOverlay && ChatList.FindLoadedChat(Chat.ChatId) is { } covered
                             && Chat.HasUnreadMessages != covered.HasUnreadMessages)
                             ApplyReadState(covered.Id, covered.HasUnreadMessages);
                         if (Page == MobilePage.Search)
-                            SearchChatList.ApplyLive(page);
+                            SearchChatList.ApplyLive(page, isStreamReset: page.ReplaceFirstPage);
                     });
                 }
                 return;
@@ -4292,6 +4308,7 @@ public sealed partial class MobileShellViewModel :
                 static void ApplyListState(ChatListViewModel list, RemoteChatListState state)
                 {
                     list.SetRunning(state.ChatId, state.IsRunning);
+                    list.SetPaused(state.ChatId, state.IsPaused);
                     list.SetSessionActive(state.ChatId, state.IsSessionActive);
                     list.SetAwaitingUser(state.ChatId, state.IsAwaitingInput, state.ReplyAwaitsInput);
                 }
@@ -4321,6 +4338,8 @@ public sealed partial class MobileShellViewModel :
                         Chat.ApplyStatus(status);
                         ChatList.SetRunning(status.ChatId, status.IsBusy || status.IsStreaming);
                         SearchChatList.SetRunning(status.ChatId, status.IsBusy || status.IsStreaming);
+                        ChatList.SetPaused(status.ChatId, status.IsPaused);
+                        SearchChatList.SetPaused(status.ChatId, status.IsPaused);
                         ChatList.SetSessionActive(
                             status.ChatId,
                             status.IsSessionActive || status.IsBusy || status.IsStreaming);
@@ -4577,12 +4596,16 @@ public sealed partial class MobileShellViewModel :
 
     public Task RefreshCatalogsAsync() => RefreshSnapshotAsync();
 
+    public bool SupportsServerStatusFilters => Client.SupportsChatStatusFilters;
+
     public async Task<RemoteChatPage?> GetChatPageAsync(
         int offset,
         int limit,
         string? query,
         Guid? projectId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? status = null,
+        string? groupBy = null)
     {
         using var connectionRequest = CreateConnectionRequest();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
@@ -4590,7 +4613,7 @@ public sealed partial class MobileShellViewModel :
             cancellationToken);
         try
         {
-            return await Client.GetChatsAsync(offset, limit, query, projectId, linked.Token);
+            return await Client.GetChatsAsync(offset, limit, query, projectId, linked.Token, status, groupBy);
         }
         catch (OperationCanceledException) when (
             connectionRequest.IsCancellationRequested

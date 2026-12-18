@@ -95,6 +95,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         Guid ChatId, Dictionary<string, RemoteTranscriptItem> Items);
 
     public bool SupportsScopedPayloads => _capabilities.Contains(RemoteProtocol.Capabilities.ScopedPayloadsV1);
+    public bool SupportsChatStatusFilters => _capabilities.Contains(RemoteProtocol.Capabilities.ChatStatusFiltersV1);
 
     public LumiRemoteClient(
         string deviceId,
@@ -419,7 +420,9 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         int limit,
         string? query,
         Guid? projectId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? status = null,
+        string? groupBy = null)
     {
         var route =
             $"{RemoteProtocol.Routes.Chats}?offset={Math.Max(0, offset)}" +
@@ -428,6 +431,13 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             route += $"&q={Uri.EscapeDataString(query.Trim())}";
         if (projectId is { } id)
             route += $"&projectId={id}";
+        if (SupportsChatStatusFilters)
+        {
+            if (RemoteChatStatusFilters.Normalize(status) is { } normalizedStatus)
+                route += $"&status={Uri.EscapeDataString(normalizedStatus)}";
+            if (RemoteChatGroupBy.Normalize(groupBy) is { } normalizedGroupBy)
+                route += $"&groupBy={Uri.EscapeDataString(normalizedGroupBy)}";
+        }
 
         return GetAsync(route, RemoteJsonContext.Default.RemoteChatPage, cancellationToken);
     }

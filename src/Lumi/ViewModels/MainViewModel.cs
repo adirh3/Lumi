@@ -25,6 +25,12 @@ namespace Lumi.ViewModels;
 public class ChatGroup
 {
     public string Label { get; set; } = "";
+    public string? StatusKey { get; set; }
+    public bool HasStatusDot => StatusKey is not null;
+    public bool IsNeedsYouStatus => StatusKey == RemoteChatStatusFilters.NeedsYou;
+    public bool IsWorkingStatus => StatusKey == RemoteChatStatusFilters.Working;
+    public bool IsUnreadStatus => StatusKey == RemoteChatStatusFilters.Unread;
+    public bool IsReadStatus => StatusKey == RemoteChatStatusFilters.Read;
     public ObservableCollection<Chat> Chats { get; set; } = [];
 }
 
@@ -519,6 +525,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _isDarkTheme = settings.IsDarkTheme;
         _isCompactDensity = settings.IsCompactDensity;
         _isSidebarCollapsed = settings.SidebarCollapsed;
+        _isGroupedByStatus = settings.ChatListGroupByStatus;
         _userName = settings.UserName ?? "";
 #if DEBUG
         _isOnboarded = !forceOnboarding && (settings.IsOnboarded || skipOnboarding);
@@ -589,6 +596,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RefreshChatList,
             () => OpenNewChat(restoreDraftProject: false),
             () => _backgroundJobService.Reschedule());
+        MyLumi.PropertyChanged += OnMyLumiStatusPropertyChanged;
         SettingsVM.MyLumi = MyLumi;
         // Available even when already onboarded, for the --onboarding flag; someone who has been
         // through it before can leave it early.
@@ -1267,6 +1275,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
 
         _isDisposed = true;
+        if (MyLumi is not null)
+            MyLumi.PropertyChanged -= OnMyLumiStatusPropertyChanged;
         _attentionInbox.Changed -= RefreshUnreadState;
         _attentionInbox.Dispose();
         SetupsVM.TryRequested -= StartSetupDraft;
@@ -1886,6 +1896,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (_dataStore.FindChat(chat.ParentChatId) is { IsSubChatsExpanded: false } foldedParent)
                 foldedParent.CollapsedSubChatState = FoldedSubChatState(_dataStore.GetSubChats(foldedParent.Id));
+
+            if (e.PropertyName is not nameof(Chat.Title) and not nameof(Chat.IsPausePending))
+            {
+                if (HasActiveStatusFilter || IsGroupedByStatus)
+                    RebuildChatGroups();
+                else
+                    RefreshStatusCounts();
+            }
+
             ChatActivityOrReadStateChanged?.Invoke(chat.Id);
         }
     }
@@ -1958,124 +1977,257 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void RebuildChatGroups()
     {
-        MyLumi?.Refresh();
-        var chats = _dataStore.Data.Chats.Where(static chat => !chat.IsCompanion);
-
-        // Filter by project
-        if (SelectedProjectFilter.HasValue)
-            chats = chats.Where(c => c.ProjectId == SelectedProjectFilter.Value);
-
-        var visibleList = chats.ToList();
-        var families = new ChatFamilies(visibleList);
-
-        var allOrderedParents = families.Roots
-            .OrderByDescending(c => c.IsPinned)
-            .ThenByDescending(families.LatestActivity)
-            .ToList();
-        HasMoreChats = allOrderedParents.Count > _chatLoadLimit;
-        var orderedParents = allOrderedParents.Take(_chatLoadLimit).ToList();
-
-        // Compute the project folder badge shown under each chat row. Badges only appear in the
-        // "All projects" view (no active project filter). Setting these observable properties lets
-        // the sidebar bind directly to each Chat, so the badge stays correct across virtualization,
-        // container recycling, and group reshuffles (e.g. a chat bumped into "Today" on send).
-        // The folder wears the project's own hue, as the chat header and the launchpad do.
-        var showBadges = !SelectedProjectFilter.HasValue;
-        foreach (var parent in orderedParents)
+        _isRebuildingChatGroups = true;
+        try
         {
-            ChatTagsVM.ResolveTag(parent);
-            var name = showBadges ? GetProjectName(parent.ProjectId) : null;
-            parent.ProjectBadgeText = name;
-            parent.ShowProjectBadge = name is not null;
-            parent.ProjectBadgeColor = name is not null && parent.ProjectId is { } projectId
-                ? LaunchpadProjectBadge.HueFor(projectId).ToString()
-                : null;
-            parent.IsLastSubChat = false;
+            MyLumi?.Refresh();
+            var visibleList = GetProjectScopedChats();
+            RefreshStatusCounts(visibleList);
 
-            var children = families.SubChatsOf(parent);
-            if (children.Count > 0)
+            var showBadges = !SelectedProjectFilter.HasValue;
+            var groups = new List<ChatGroup>(5);
+            var rowsChanged = false;
+
+            if (SelectedStatusFilter is { } statusFilter)
             {
-                parent.SubChatCount = children.Count;
-                parent.CollapsedSubChatState = parent.IsSubChatsExpanded ? ChatListState.Idle : FoldedSubChatState(children);
+                var parentById = new Dictionary<Guid, Chat>(visibleList.Count);
+                foreach (var chat in visibleList)
+                    parentById[chat.Id] = chat;
 
-                for (var i = 0; i < children.Count; i++)
+                var matching = visibleList
+                    .Where(chat =>
+                        string.Equals(ClassifyChatStatus(chat), statusFilter, StringComparison.Ordinal)
+                        || chat.Id == _retainedFilteredChatId)
+                    .OrderByDescending(static chat => chat.IsPinned)
+                    .ThenByDescending(static chat => chat.UpdatedAt)
+                    .ToList();
+
+                HasMoreChats = matching.Count > _chatLoadLimit;
+                var visibleMatching = matching.Take(_chatLoadLimit).ToList();
+
+                foreach (var chat in visibleMatching)
                 {
-                    var child = children[i];
-                    ChatTagsVM.ResolveTag(child);
-                    child.ProjectBadgeText = null;
-                    child.ShowProjectBadge = false;
-                    child.ProjectBadgeColor = null;
-                    child.SubChatCount = 0;
-                    child.CollapsedSubChatState = ChatListState.Idle;
-                    child.IsLastSubChat = i == children.Count - 1;
+                    ChatTagsVM.ResolveTag(chat);
+                    Chat? parent = chat.ParentChatId is { } parentId
+                        ? (parentById.TryGetValue(parentId, out var scopedParent) ? scopedParent : _dataStore.FindChat(parentId))
+                        : null;
+                    var badgeProjectId = chat.ProjectId ?? parent?.ProjectId;
+                    var projectName = showBadges ? GetProjectName(badgeProjectId) : null;
+                    chat.ProjectBadgeText = projectName;
+                    chat.ShowProjectBadge = projectName is not null;
+                    chat.ProjectBadgeColor = projectName is not null && badgeProjectId is { } pid
+                        ? LaunchpadProjectBadge.HueFor(pid).ToString()
+                        : null;
+                    chat.IsNestedSubChat = false;
+                    chat.IsLastSubChat = false;
+                    chat.SubChatCount = 0;
+                    chat.CollapsedSubChatState = ChatListState.Idle;
+                    chat.FlatParentTitle = parent?.Title;
+                }
+
+                if (IsGroupedByStatus)
+                {
+                    AddGroup(StatusGroupLabel(statusFilter), visibleMatching, statusFilter);
+                }
+                else
+                {
+                    var now = DateTimeOffset.Now;
+                    var today = now.Date;
+                    var yesterday = today.AddDays(-1);
+                    var weekAgo = today.AddDays(-7);
+
+                    var pinnedChats = new List<Chat>();
+                    var todayChats = new List<Chat>();
+                    var yesterdayChats = new List<Chat>();
+                    var weekChats = new List<Chat>();
+                    var olderChats = new List<Chat>();
+
+                    foreach (var chat in visibleMatching)
+                    {
+                        if (chat.IsPinned)
+                        {
+                            pinnedChats.Add(chat);
+                        }
+                        else
+                        {
+                            var updatedDate = chat.UpdatedAt.Date;
+                            if (updatedDate == today)
+                                todayChats.Add(chat);
+                            else if (updatedDate == yesterday)
+                                yesterdayChats.Add(chat);
+                            else if (updatedDate < yesterday && updatedDate >= weekAgo)
+                                weekChats.Add(chat);
+                            else
+                                olderChats.Add(chat);
+                        }
+                    }
+
+                    AddGroup(Loc.ChatGroup_Pinned, pinnedChats);
+                    AddGroup(Loc.ChatGroup_Today, todayChats);
+                    AddGroup(Loc.ChatGroup_Yesterday, yesterdayChats);
+                    AddGroup(Loc.ChatGroup_Previous7Days, weekChats);
+                    AddGroup(Loc.ChatGroup_Older, olderChats);
                 }
             }
             else
             {
-                parent.SubChatCount = 0;
-                parent.CollapsedSubChatState = ChatListState.Idle;
-            }
-        }
+                var families = new ChatFamilies(visibleList);
+                var allOrderedParents = IsGroupedByStatus
+                    ? families.Roots
+                        .OrderBy(parent => RemoteChatStatusFilters.UrgencyRank(FamilyStatus(parent, families)))
+                        .ThenByDescending(static parent => parent.IsPinned)
+                        .ThenByDescending(families.LatestActivity)
+                        .ToList()
+                    : families.Roots
+                        .OrderByDescending(static c => c.IsPinned)
+                        .ThenByDescending(families.LatestActivity)
+                        .ToList();
 
-        // Group by time period using each family's latest activity so active sub-chats surface their parent.
-        var now = DateTimeOffset.Now;
-        var today = now.Date;
-        var yesterday = today.AddDays(-1);
-        var weekAgo = today.AddDays(-7);
+                HasMoreChats = allOrderedParents.Count > _chatLoadLimit;
+                var orderedParents = allOrderedParents.Take(_chatLoadLimit).ToList();
 
-        var pinnedChats = new List<Chat>();
-        var todayChats = new List<Chat>();
-        var yesterdayChats = new List<Chat>();
-        var weekChats = new List<Chat>();
-        var olderChats = new List<Chat>();
+                // Compute the project folder badge shown under each chat row. Badges only appear in the
+                // "All projects" view (no active project filter). Setting these observable properties lets
+                // the sidebar bind directly to each Chat, so the badge stays correct across virtualization,
+                // container recycling, and group reshuffles (e.g. a chat bumped into "Today" on send).
+                // The folder wears the project's own hue, as the chat header and the launchpad do.
+                foreach (var parent in orderedParents)
+                {
+                    ChatTagsVM.ResolveTag(parent);
+                    var name = showBadges ? GetProjectName(parent.ProjectId) : null;
+                    parent.ProjectBadgeText = name;
+                    parent.ShowProjectBadge = name is not null;
+                    parent.ProjectBadgeColor = name is not null && parent.ProjectId is { } projectId
+                        ? LaunchpadProjectBadge.HueFor(projectId).ToString()
+                        : null;
+                    parent.IsNestedSubChat = false;
+                    parent.IsLastSubChat = false;
+                    parent.FlatParentTitle = null;
 
-        foreach (var parent in orderedParents)
-        {
-            List<Chat> bucket;
-            if (parent.IsPinned)
-            {
-                bucket = pinnedChats;
-            }
-            else
-            {
-                var updatedDate = families.LatestActivity(parent).Date;
-                if (updatedDate == today)
-                    bucket = todayChats;
-                else if (updatedDate == yesterday)
-                    bucket = yesterdayChats;
-                else if (updatedDate < yesterday && updatedDate >= weekAgo)
-                    bucket = weekChats;
+                    var children = families.SubChatsOf(parent);
+                    if (children.Count > 0)
+                    {
+                        parent.SubChatCount = children.Count;
+                        parent.CollapsedSubChatState = parent.IsSubChatsExpanded ? ChatListState.Idle : FoldedSubChatState(children);
+
+                        for (var i = 0; i < children.Count; i++)
+                        {
+                            var child = children[i];
+                            ChatTagsVM.ResolveTag(child);
+                            child.ProjectBadgeText = null;
+                            child.ShowProjectBadge = false;
+                            child.ProjectBadgeColor = null;
+                            child.SubChatCount = 0;
+                            child.CollapsedSubChatState = ChatListState.Idle;
+                            child.IsNestedSubChat = true;
+                            child.IsLastSubChat = i == children.Count - 1;
+                            child.FlatParentTitle = null;
+                        }
+                    }
+                    else
+                    {
+                        parent.SubChatCount = 0;
+                        parent.CollapsedSubChatState = ChatListState.Idle;
+                    }
+                }
+
+                if (IsGroupedByStatus)
+                {
+                    var needsYouChats = new List<Chat>();
+                    var workingChats = new List<Chat>();
+                    var unreadChats = new List<Chat>();
+                    var readChats = new List<Chat>();
+
+                    foreach (var parent in orderedParents)
+                    {
+                        var bucket = FamilyStatus(parent, families) switch
+                        {
+                            RemoteChatStatusFilters.NeedsYou => needsYouChats,
+                            RemoteChatStatusFilters.Working => workingChats,
+                            RemoteChatStatusFilters.Unread => unreadChats,
+                            _ => readChats,
+                        };
+                        bucket.Add(parent);
+                        if (parent.IsSubChatsExpanded)
+                            bucket.AddRange(families.SubChatsOf(parent));
+                    }
+
+                    AddGroup(Loc.ChatStatus_NeedsYou, needsYouChats, RemoteChatStatusFilters.NeedsYou);
+                    AddGroup(Loc.ChatStatus_Working, workingChats, RemoteChatStatusFilters.Working);
+                    AddGroup(Loc.ChatStatus_Unread, unreadChats, RemoteChatStatusFilters.Unread);
+                    AddGroup(Loc.ChatStatus_Read, readChats, RemoteChatStatusFilters.Read);
+                }
                 else
-                    bucket = olderChats;
+                {
+                    // Group by time period using each family's latest activity so active sub-chats surface their parent.
+                    var now = DateTimeOffset.Now;
+                    var today = now.Date;
+                    var yesterday = today.AddDays(-1);
+                    var weekAgo = today.AddDays(-7);
+
+                    var pinnedChats = new List<Chat>();
+                    var todayChats = new List<Chat>();
+                    var yesterdayChats = new List<Chat>();
+                    var weekChats = new List<Chat>();
+                    var olderChats = new List<Chat>();
+
+                    foreach (var parent in orderedParents)
+                    {
+                        List<Chat> bucket;
+                        if (parent.IsPinned)
+                        {
+                            bucket = pinnedChats;
+                        }
+                        else
+                        {
+                            var updatedDate = families.LatestActivity(parent).Date;
+                            if (updatedDate == today)
+                                bucket = todayChats;
+                            else if (updatedDate == yesterday)
+                                bucket = yesterdayChats;
+                            else if (updatedDate < yesterday && updatedDate >= weekAgo)
+                                bucket = weekChats;
+                            else
+                                bucket = olderChats;
+                        }
+
+                        bucket.Add(parent);
+                        if (parent.IsSubChatsExpanded)
+                            bucket.AddRange(families.SubChatsOf(parent));
+                    }
+
+                    AddGroup(Loc.ChatGroup_Pinned, pinnedChats);
+                    AddGroup(Loc.ChatGroup_Today, todayChats);
+                    AddGroup(Loc.ChatGroup_Yesterday, yesterdayChats);
+                    AddGroup(Loc.ChatGroup_Previous7Days, weekChats);
+                    AddGroup(Loc.ChatGroup_Older, olderChats);
+                }
             }
 
-            bucket.Add(parent);
-            if (parent.IsSubChatsExpanded)
-                bucket.AddRange(families.SubChatsOf(parent));
+            SynchronizeCollection(ChatGroups, groups);
+            UpdateActiveSubChatParent();
+            OnPropertyChanged(nameof(ShowMyLumiRow));
+            OnPropertyChanged(nameof(ShowEmptyStatusFilterState));
+            // Retained groups can change their rows without an outer collection notification.
+            if (rowsChanged)
+                ChatSelectionSyncRequested?.Invoke(ActiveChatId);
+
+            void AddGroup(string label, List<Chat> items, string? statusKey = null)
+            {
+                if (items.Count == 0)
+                    return;
+
+                var group = ChatGroups.FirstOrDefault(candidate =>
+                                candidate.Label == label
+                                && string.Equals(candidate.StatusKey, statusKey, StringComparison.Ordinal))
+                            ?? new ChatGroup { Label = label, StatusKey = statusKey };
+                rowsChanged |= SynchronizeCollection(group.Chats, items);
+                groups.Add(group);
+            }
         }
-
-        var groups = new List<ChatGroup>(5);
-        var rowsChanged = false;
-        AddGroup(Loc.ChatGroup_Pinned, pinnedChats);
-        AddGroup(Loc.ChatGroup_Today, todayChats);
-        AddGroup(Loc.ChatGroup_Yesterday, yesterdayChats);
-        AddGroup(Loc.ChatGroup_Previous7Days, weekChats);
-        AddGroup(Loc.ChatGroup_Older, olderChats);
-        SynchronizeCollection(ChatGroups, groups);
-        UpdateActiveSubChatParent();
-        // Retained groups can change their rows without an outer collection notification.
-        if (rowsChanged)
-            ChatSelectionSyncRequested?.Invoke(ActiveChatId);
-
-        void AddGroup(string label, List<Chat> items)
+        finally
         {
-            if (items.Count == 0)
-                return;
-
-            var group = ChatGroups.FirstOrDefault(candidate => candidate.Label == label)
-                ?? new ChatGroup { Label = label };
-            rowsChanged |= SynchronizeCollection(group.Chats, items);
-            groups.Add(group);
+            _isRebuildingChatGroups = false;
         }
     }
 
@@ -2133,6 +2285,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (TryFocusDetachedChat(chat))
             return true;
 
+        // Keep a filtered chat pinned in the sidebar even when opening it clears its unread badge.
+        var previousRetained = _retainedFilteredChatId;
+        RetainFilteredChat(chat);
+        var assignedRetained = _retainedFilteredChatId;
+
         var visibleSurface = ChatVM;
         var shouldBridgeLoading = visibleSurface.CurrentChat?.Id != chat.Id;
         if (shouldBridgeLoading)
@@ -2153,13 +2310,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
             ShowChatSurface(surface);
             if (ChatVM.CurrentChat?.Id != chat.Id)
+            {
+                UpdateRetainedFilteredChatForActiveSelection(ChatVM.CurrentChat?.Id);
                 return false;
+            }
+
+            if (previousRetained != _retainedFilteredChatId && previousRetained.HasValue)
+                RebuildChatGroups();
         }
         catch (Exception ex) when (DataStore.IsDamage(ex))
         {
             // The next start repairs the database; until then this chat stays closed instead of crashing Lumi.
             if (shouldBridgeLoading)
                 visibleSurface.IsLoadingChat = false;
+            if (_retainedFilteredChatId == assignedRetained && _retainedFilteredChatId != previousRetained)
+            {
+                _retainedFilteredChatId = previousRetained;
+                RebuildChatGroups();
+            }
             NotificationService.Show(Loc.Recovery_UnreadableChatTitle, Loc.Recovery_UnreadableChatBody);
             ChatSelectionSyncRequested?.Invoke(ActiveChatId);
             return false;
@@ -2168,6 +2336,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             if (shouldBridgeLoading)
                 visibleSurface.IsLoadingChat = false;
+            if (_retainedFilteredChatId == assignedRetained && _retainedFilteredChatId != previousRetained)
+            {
+                _retainedFilteredChatId = previousRetained;
+                RebuildChatGroups();
+            }
             throw;
         }
 
@@ -3368,6 +3541,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedProjectFilterChanged(Guid? value)
     {
+        _retainedFilteredChatId = null;
         RefreshChatList();
         ChatVM.ActiveProjectFilterId = value;
 
@@ -3432,6 +3606,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         MyLumi?.NoteActiveChat(value);
         UpdateActiveSubChatParent();
+        UpdateRetainedFilteredChatForActiveSelection(value);
         if (SelectedNavIndex == 0)
             QueueNavigationRecord();
     }

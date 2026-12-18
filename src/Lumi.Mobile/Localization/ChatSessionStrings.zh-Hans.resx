@@ -945,4 +945,15 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>没有匹配的模型</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>{0}的说话方式</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>{0}聊天时使用的模型。速度快的模型能让聊天更流畅。</value></data>
+  <data name="ChatStatusNeedsYou" xml:space="preserve"><value>待你处理</value></data>
+  <data name="ChatStatusWorking" xml:space="preserve"><value>进行中</value></data>
+  <data name="ChatStatusUnread" xml:space="preserve"><value>未读</value></data>
+  <data name="ChatStatusRead" xml:space="preserve"><value>已读</value></data>
+  <data name="ChatStatusGroupByStatus" xml:space="preserve"><value>按状态分组</value></data>
+  <data name="ChatStatusGroupByDate" xml:space="preserve"><value>按日期分组</value></data>
+  <data name="ChatStatusEmptyTitle" xml:space="preserve"><value>没有符合此状态的对话</value></data>
+  <data name="ChatStatusEmptyDescription" xml:space="preserve"><value>尝试其他状态筛选，或显示全部对话。</value></data>
+  <data name="ChatStatusShowAll" xml:space="preserve"><value>显示全部</value></data>
+  <data name="ChatStatusFilterBar" xml:space="preserve"><value>按状态筛选对话</value></data>
+  <data name="ChatStatusPaused" xml:space="preserve"><value>已暂停</value></data>
 </root>

@@ -372,6 +372,12 @@ public static class RemoteProtocol
         /// </summary>
         public const string RepliesCommentsV1 = "replies-comments-v1";
 
+        /// <summary>
+        /// Server-side chat list status filtering (<c>status</c>), status grouping (<c>groupBy=status</c>),
+        /// and total per-status badge counts (<see cref="RemoteChatPage.StatusCounts"/>).
+        /// </summary>
+        public const string ChatStatusFiltersV1 = "chat-status-filters-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -397,7 +403,8 @@ public static class RemoteProtocol
             SubChatsV1,
             VoiceInputV1,
             ChatDefaultsV1,
-            RepliesCommentsV1
+            RepliesCommentsV1,
+            ChatStatusFiltersV1
         ];
     }
 

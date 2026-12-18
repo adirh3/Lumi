@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 
 namespace Lumi.ViewModels;
@@ -298,15 +299,22 @@ public partial class MainViewModel
     [RelayCommand]
     private void MarkAllChatsRead()
     {
+        if (SelectedStatusFilter == RemoteChatStatusFilters.Unread)
+            _retainedFilteredChatId = null;
+
         foreach (var chat in _dataStore.Data.Chats)
             chat.HasUnreadMessages = false;
 
         IsUnreadPanelOpen = false;
         RefreshUnreadState();
+        if (HasActiveStatusFilter || IsGroupedByStatus)
+            RebuildChatGroups();
+        else
+            RefreshStatusCounts();
     }
 
     /// <summary>
-    /// Opens <paramref name="chat"/> and changes the project filter only if it hides the chat.
+    /// Opens <paramref name="chat"/> and changes the project or status filter only if it hides the chat.
     /// </summary>
     public async Task<bool> RevealChatAsync(Chat chat)
     {
@@ -322,6 +330,9 @@ public partial class MainViewModel
                 _isRevealingChat = false;
             }
         }
+
+        if (HasActiveStatusFilter && !MatchesActiveStatusFilter(chat))
+            SelectedStatusFilter = null;
 
         try
         {

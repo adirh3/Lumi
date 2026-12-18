@@ -5,6 +5,188 @@
   <Style Selector="TextBlock.group-label.drawer-group-label">
     <Setter Property="Margin" Value="{DynamicResource Mobile.Drawer.GroupLabelMargin}" />
   </Style>
+  <Style Selector="StackPanel.group-header.drawer-group-header">
+    <Setter Property="Margin" Value="{DynamicResource Mobile.Drawer.GroupLabelMargin}" />
+  </Style>
+  <Style Selector="StackPanel.group-header.search-group-header">
+    <Setter Property="Margin" Value="12,14,12,4" />
+  </Style>
+  <Style Selector="StackPanel.group-header TextBlock.group-label">
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.group-status-dot">
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="3.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border.group-status-dot.needs-you">
+    <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
+  <Style Selector="Border.group-status-dot.working">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+    <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="Border.group-status-dot.unread">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border.group-status-dot.read">
+    <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Opacity" Value="0.65" />
+  </Style>
+
+  <!-- ══ Status filter strip & group-by-status toggle (48dp hit targets around 32dp capsules) ══ -->
+  <Style Selector="Button.status-filter-pill">
+    <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,-6,4,-6" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.status-filter-pill-surface">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.status-filter-pill TextBlock.status-filter-label">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.status-filter-pill:pressed Border.status-filter-pill-surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+  </Style>
+  <Style Selector="Button.status-filter-pill.active Border.status-filter-pill-surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Button.status-filter-pill.active TextBlock.status-filter-label,
+                   Button.status-filter-pill.active TextBlock.status-filter-count">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.status-filter-pill.needs-you.active Border.status-filter-pill-surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
+  <Style Selector="Button.status-filter-pill.needs-you.active TextBlock.status-filter-label,
+                   Button.status-filter-pill.needs-you.active TextBlock.status-filter-count">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
+  <Style Selector="Button.status-filter-pill.read.active Border.status-filter-pill-surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderStrong}" />
+  </Style>
+  <Style Selector="Button.status-filter-pill.read.active TextBlock.status-filter-label,
+                   Button.status-filter-pill.read.active TextBlock.status-filter-count">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Border.status-filter-dot">
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="3.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border.status-filter-dot.needs-you">
+    <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
+  <Style Selector="Border.status-filter-dot.working">
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+    <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="Border.status-filter-dot.read">
+    <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Opacity" Value="0.65" />
+  </Style>
+  <Style Selector="TextBlock.status-filter-count">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="Opacity" Value="0.82" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.status-group-toggle">
+    <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="2,-6,0,-6" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.status-group-toggle-surface">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.status-group-toggle:pressed Border.status-group-toggle-surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
+  </Style>
+  <Style Selector="Button.status-group-toggle.active Border.status-group-toggle-surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Button.status-group-toggle.active">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
+  </Style>
+  <Style Selector="sc|StrataLineIcon.status-group-icon">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="StrokeThickness" Value="1.8" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
+  <!-- Quiet parent subtitle shown on sub-chats flattened by a status filter or status grouping. -->
+  <Style Selector="PathIcon.drawer-flat-parent-icon">
+    <Setter Property="Width" Value="11" />
+    <Setter Property="Height" Value="11" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="TextBlock.drawer-flat-parent-title">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
 
   <!-- Search is a reading task, and the row is the only target. -->
   <Style Selector="Button.search-result">

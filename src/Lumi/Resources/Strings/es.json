@@ -1150,7 +1150,7 @@
   "Chat_EditPlaceholder": "Edita tu mensaje...",
   "Chat_EditTitle": "Editando mensaje",
   "Chat_EditStatus": "Al enviar, se reemplazan este mensaje y todo lo que sigue.",
-  "Chat_PreparingEditedResend": "Preparando el mensaje editado\u2026",
+  "Chat_PreparingEditedResend": "Preparando el mensaje editado…",
   "Chat_ResendChatBusy": "Está empezando otra respuesta en este chat, así que no se volvió a enviar el mensaje. Inténtalo cuando termine.",
   "Chat_ResendSaveFailed": "Lumi no pudo guardar el chat, así que no se volvió a enviar el mensaje. Comprueba el espacio libre en disco e inténtalo de nuevo.",
   "Chat_EditUnavailableMissingMessages": "No se pudieron leer algunos mensajes antiguos de este chat, así que sus mensajes no se pueden editar.",
@@ -4371,5 +4371,18 @@
   "Dialog_DeleteSubChatsMessagePlural": "Esto eliminará permanentemente \"{0}\" y sus {1} subchats.",
   "Dialog_DeleteAll": "Eliminar todo",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "Se eliminarán este chat y su subchat. ¿También quieres eliminar el worktree de Git y su rama?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "Se eliminarán este chat y sus {0} subchats. ¿También quieres eliminar el worktree de Git y su rama?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "Se eliminarán este chat y sus {0} subchats. ¿También quieres eliminar el worktree de Git y su rama?",
+  "ChatStatus_NeedsYou": "Requiere acción",
+  "ChatStatus_Working": "En curso",
+  "ChatStatus_Unread": "No leídos",
+  "ChatStatus_Read": "Leídos",
+  "ChatStatus_FilterTooltip_NeedsYou": "Mostrar chats que requieren tu respuesta o aprobación",
+  "ChatStatus_FilterTooltip_Working": "Mostrar chats activos, en segundo plano o en pausa",
+  "ChatStatus_FilterTooltip_Unread": "Mostrar chats no leídos",
+  "ChatStatus_FilterTooltip_Read": "Mostrar chats leídos",
+  "ChatStatus_GroupByStatus": "Agrupar por estado",
+  "ChatStatus_GroupByDate": "Agrupar por fecha",
+  "ChatStatus_EmptyFilter": "Ningún chat coincide con este estado",
+  "ChatStatus_ClearFilter": "Mostrar todos",
+  "ChatStatus_FilterBarAccessibleName": "Filtrar chats por estado"
 }
