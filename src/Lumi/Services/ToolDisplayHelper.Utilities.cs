@@ -84,6 +84,8 @@ public static partial class ToolDisplayHelper
             "manage_skills" => Loc.Tool_ManagingSkills,
             "manage_lumis" => Loc.Tool_ManagingAgents,
             "manage_mcps" => Loc.Tool_ManagingConnectors,
+            "manage_plugins" => Loc.Tool_ManagingPlugins,
+            "manage_settings" => Loc.Tool_ManagingSettings,
             "manage_memories" => Loc.Tool_ManagingMemories,
             "manage_current_chat" => string.Equals(ExtractJsonField(argsJson, "action"), "get", StringComparison.OrdinalIgnoreCase)
                 ? Loc.Tool_InspectingCurrentChat : Loc.Tool_UpdatingCurrentChat,

@@ -1884,17 +1884,45 @@ settings and run the real stream, writing what a phone would show to
 `LUMI_DEBUG_PRESENCE=away|locked|present` to stand in for leaving the desk.
 ### Lumi tool availability
 
-Lumi preloads its own tool definitions for new, resumed, and helper sessions,
-including background-job chats. This bypasses Copilot's deferred-tool discovery
-state getting stuck after an earlier successful lookup. The policy is applied
-centrally when building session configurations, after platform checks and agent
-tool restrictions. Tool names, schemas, handlers, and permission behavior are
-unchanged.
+You can ask Lumi to manage its own preferences and plugins. For example:
 
-External MCP tools retain Copilot's existing loading policy; tool search is not
-globally disabled. Preloading Lumi's tools adds their schemas to the model's
-context, trading some prompt size for reliable access. Website sign-in
-requirements are unchanged.
+- **“Switch Lumi to the system theme and turn off follow-up suggestions.”**
+  `manage_settings` lists supported keys, searches by familiar terms like
+  “font size” or “reply length”, and shows current values, defaults and choices.
+  Model choices identify the account when the same model is available through
+  multiple Copilot accounts. You can change or reset one preference at a time.
+  With **Use only your own accounts** on, resetting the default model selects
+  the first usable model from those accounts, or leaves the setting alone if
+  none is available. The tool covers appearance,
+  chat, notifications, default models and automatic AI features, not credentials,
+  permissions, sandbox rules or remote access.
+- **“Find a plugin for calendar planning and tell me what it adds.”**
+  `manage_plugins` searches ten results at a time, shows which plugins are
+  installed and can filter by that status. Even a direct Copilot installation
+  or a plugin no longer listed by a marketplace can be found and inspected.
+  Ask **“Which plugin marketplaces do I have?”**
+  (`marketplaces`) or **“Add github/copilot-plugins and show me its plugins”**
+  (`add_marketplace`, then `search`). A source can be a GitHub `owner/repo`,
+  a credential-free HTTPS Git URL, or an absolute path to a marketplace folder.
+  Adding a source doesn't turn on its plugins. `remove_marketplace` won't
+  remove default or managed sources or force-uninstall dependent plugins.
+  `refresh_marketplaces` refreshes one or all sources and checks installed
+  marketplace plugins for newer versions without installing updates. If a
+  version can't be verified, Lumi reports that rather than assuming it's current.
+  You can also ask to
+  install, update, enable, disable or uninstall a specific plugin. Plugins are
+  shared with Copilot CLI and can run code. Only install ones you trust.
+  Managed plugins are read-only; folder-backed plugins can be turned on or off
+  rather than updated or uninstalled. Copilot checks the chat's project or
+  worktree when listing plugins and deciding whether they can be turned on or off.
+
+Both tools follow the agent's tool selection and **Lumi's settings and data**
+approval rules. Approval cards show the action and target, including the
+requested value when changing a setting. Their definitions load on demand through Copilot tool search,
+not in the initial chat prompt. Chats offering either tool use search even for
+small tool sets, so eligible connector tools can also load on demand. Lumi
+still preloads its everyday tools on creation and resume, and helper sessions
+keep their own restricted tool lists.
 
 ### Private mobile web app with Microsoft Dev Tunnels
 

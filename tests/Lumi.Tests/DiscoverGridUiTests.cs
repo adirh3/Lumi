@@ -25,6 +25,42 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class DiscoverGridUiTests
 {
+    [Fact]
+    public async Task PluginTool_RefreshesLoadedGalleryWithoutStartingAnUnusedOne()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var fixture = new PluginCatalogFixture();
+            using var rpc = new PluginCatalogRpc();
+            var gallery = PluginGallery(fixture, rpc);
+            await gallery.RefreshInstalledPluginsAsync();
+            Assert.Empty(rpc.Calls);
+            await gallery.EnsureLoadedAsync();
+            var card = Assert.Single(gallery.PluginPreview);
+            Assert.True(card.IsAdded);
+            fixture.WriteCatalog("0.3.1");
+            await gallery.ApplyMarketplaceRefreshAsync(await fixture.Service(rpc).RefreshMarketplacesAsync(null, CancellationToken.None));
+            Assert.True(card.HasUpdate);
+            card.OpenCommand.Execute(null);
+            gallery.ResultMessage = Loc.Discover_PluginAdded;
+            gallery.PostInstallMessage = "Setup instructions";
+            await PluginTool.RunAsync(fixture.Service(rpc), "uninstall", card.Listing!.Spec);
+            await gallery.RefreshInstalledPluginsAsync();
+            Assert.False(card.IsAdded);
+            Assert.False(gallery.HasResult);
+            Assert.False(gallery.HasPostInstallMessage);
+            gallery.CloseDetailCommand.Execute(null);
+            Assert.Same(card, Assert.Single(gallery.PluginPreview));
+
+            rpc.OnMarketplaceAdd = () => rpc.MarketplaceAdd.SetResult("team-tools");
+            await PluginTool.RunAsync(fixture.Service(rpc), "add_marketplace", "contoso/plugin-catalog");
+            await gallery.RefreshInstalledPluginsAsync();
+            Assert.Contains(gallery.SourceRows, row => row.Title == "team-tools");
+            Assert.Contains(gallery.PluginPreview, item => item.Listing?.Marketplace == "team-tools");
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(null, true, "Update from source")]
     [InlineData("0.3.1", true, "Update to 0.3.1")]

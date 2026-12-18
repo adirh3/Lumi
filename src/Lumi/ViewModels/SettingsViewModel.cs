@@ -2488,7 +2488,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void Save() => _ = _dataStore.SaveAsync();
+    internal Task PendingSave { get; private set; } = Task.CompletedTask;
+    private void Save() => PendingSave = _dataStore.SaveAsync();
 
     // Destructive: only reached through ConfirmDangerAction, after the user confirms. Every chat is
     // marked deleted at once and the list empties; the stored chats are deleted in the background.

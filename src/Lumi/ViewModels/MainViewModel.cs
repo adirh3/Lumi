@@ -329,6 +329,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _ = RefreshExternalCapabilitiesAsync(force: true);
             _ = SetupsVM.RefreshAsync();
+            _ = DiscoverVM.RefreshInstalledPluginsAsync();
+        });
+
+    private void OnMarketplacesRefreshed(IReadOnlyList<Microsoft.Copilot.Rpc.MarketplaceRefreshEntry> results)
+        => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isDisposed)
+                _ = DiscoverVM.ApplyMarketplaceRefreshAsync(results);
         });
 
     partial void OnIsConnectedChanged(bool value) => DiscoverVM?.NotifyConnectionChanged(value);
@@ -580,6 +588,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             dataStore,
             async chatId => await OpenChatByIdAsync(chatId));
         SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore);
+        _chatSessionStore.SettingsWindows.Add(SettingsVM);
         SettingsVM.LoginVM = LoginVM;
         MyLumi = new MyLumiViewModel(
             dataStore,
@@ -801,6 +810,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AgentsVM.External.ManageInDiscoverRequested += ManageInDiscover;
         McpServersVM.External.ManageInDiscoverRequested += ManageInDiscover;
         _copilotService.PluginsChanged += OnPluginsChanged;
+        _copilotService.MarketplacesRefreshed += OnMarketplacesRefreshed;
 
         SkillsVM.ShareRequested += ShareVM.OpenFor;
         AgentsVM.ShareRequested += ShareVM.OpenFor;
@@ -1280,6 +1290,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _contextCuratorService.Changed -= OnContextCuratorChanged;
         _copilotService.ModelCatalogChanged -= OnModelCatalogChanged;
         _copilotService.PluginsChanged -= OnPluginsChanged;
+        _copilotService.MarketplacesRefreshed -= OnMarketplacesRefreshed;
         _chatSessionStore.SurfaceFeatureManagementStateChanged -= OnChatFeatureManagementStateChanged;
         _chatSessionStore.SurfaceApprovalsRemembered -= OnChatApprovalsRemembered;
         _chatOrchestrationService.ChatsChanged -= OnOrchestrationChatsChanged;
@@ -1298,6 +1309,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_ownsChatSurfaceRegistry)
             _chatSurfaceRegistry.Dispose();
         ChatTagsVM.Dispose();
+        _chatSessionStore.SettingsWindows.Remove(SettingsVM);
         SettingsVM.Dispose();
         MyLumi?.Dispose();
         _ = _settingsBrowserService.DisposeAsync();

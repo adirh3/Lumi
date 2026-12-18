@@ -280,7 +280,7 @@ public sealed class LightweightSessionOptions
 
         if (options.Tools is { Count: > 0 })
         {
-            config.Tools.Definitions = PreloadLumiTools(options.Tools);
+            config.Tools.Definitions = DescribeLumiTools(options.Tools);
             config.Tools.AvailableTools = options.Tools.Select(t => t.Name).ToList();
         }
         else
@@ -392,12 +392,14 @@ public sealed class LightweightSessionOptions
            && action.ValueKind == System.Text.Json.JsonValueKind.String
            && string.Equals(action.GetString()?.Trim(), "report_outcome", StringComparison.OrdinalIgnoreCase);
 
-    // Copilot can stop exposing deferred tools after an earlier lookup or a resume.
-    // Preload Lumi-owned functions only; MCP tools keep their separate loading policy.
-    private static List<AIFunctionDeclaration> PreloadLumiTools(List<AIFunction> tools)
-        => tools.ConvertAll<AIFunctionDeclaration>(tool => new PreloadedLumiTool(tool));
+    // Keep everyday tools available across lookups and resumes. Only these infrequent,
+    // explicitly requested operations go through Copilot's native tool search.
+    private static bool IsProgressive(string name) => name is "manage_settings" or "manage_plugins";
 
-    private sealed class PreloadedLumiTool(AIFunction innerFunction) : DelegatingAIFunction(innerFunction)
+    private static List<AIFunctionDeclaration> DescribeLumiTools(List<AIFunction> tools)
+        => tools.ConvertAll<AIFunctionDeclaration>(tool => new LumiTool(tool));
+
+    private sealed class LumiTool(AIFunction innerFunction) : DelegatingAIFunction(innerFunction)
     {
         public override IReadOnlyDictionary<string, object?> AdditionalProperties { get; } = Describe(innerFunction);
 
@@ -405,7 +407,7 @@ public sealed class LightweightSessionOptions
         {
             var properties = new Dictionary<string, object?>(function.AdditionalProperties, StringComparer.Ordinal)
             {
-                ["defer"] = CopilotToolDefer.Never
+                ["defer"] = IsProgressive(function.Name) ? CopilotToolDefer.Auto : CopilotToolDefer.Never
             };
             // Tools that only read or talk to the user run without approval in every mode.
             if (Permissions.ApprovalPolicy.SkipsApproval(function.Name))
@@ -529,7 +531,12 @@ public sealed class LightweightSessionOptions
             config.Agents.Definitions = customAgents;
 
         if (tools is { Count: > 0 })
-            config.Tools.Definitions = PreloadLumiTools(tools);
+        {
+            config.Tools.Definitions = DescribeLumiTools(tools);
+            // Auto alone still sends both schemas below the runtime's default 30-tool threshold.
+            if (tools.Any(static tool => IsProgressive(tool.Name)))
+                config.Tools.Search = new ToolSearchConfig { Enabled = true, DeferThreshold = 0 };
+        }
 
         if (mcpPlan is not null)
         {

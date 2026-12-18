@@ -2360,7 +2360,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         var customAgents = BuildCustomAgents(capabilities, agentName);
         var skillProvider = BuildLumiSkillProvider(activeAgent, capabilities);
-        var customTools = BuildCustomTools(chat.Id, activeAgent, skillProvider);
+        var customTools = BuildCustomTools(chat.Id, workDir, activeAgent, skillProvider);
         if (chat.IsCompanion)
             customTools.AddRange(BuildCompanionTools(chat.Id));
 

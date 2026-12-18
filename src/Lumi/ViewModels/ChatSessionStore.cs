@@ -118,6 +118,7 @@ public sealed class ChatSessionStore : IDisposable
     /// </summary>
     public event Action? SurfaceFeatureManagementStateChanged;
     internal BackgroundJobService? BackgroundJobs { get; set; }
+    internal List<SettingsViewModel> SettingsWindows { get; } = [];
 
     /// <summary>Raised when an approval card in any surface remembered an approval for a chat or project.</summary>
     public event Action? SurfaceApprovalsRemembered;
@@ -449,6 +450,7 @@ public sealed class ChatSessionStore : IDisposable
         {
             SendWithEnter = _dataStore.Data.Settings.SendWithEnter,
             OrchestrationService = OrchestrationService,
+            SettingsWindows = SettingsWindows,
             GetBackgroundJobService = () => BackgroundJobs
         };
         // Seed the model catalog from an already-populated surface. Surfaces acquired without a

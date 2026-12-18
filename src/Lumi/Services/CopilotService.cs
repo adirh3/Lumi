@@ -268,6 +268,11 @@ public partial class CopilotService : IAsyncDisposable
 
     public void NotifyPluginsChanged() => PluginsChanged?.Invoke();
 
+    // A catalog refresh changes version hints, not what is installed or loaded in a chat.
+    internal event Action<IReadOnlyList<Microsoft.Copilot.Rpc.MarketplaceRefreshEntry>>? MarketplacesRefreshed;
+    internal void NotifyMarketplacesRefreshed(IReadOnlyList<Microsoft.Copilot.Rpc.MarketplaceRefreshEntry> results)
+        => MarketplacesRefreshed?.Invoke(results);
+
     /// <summary>
     /// The Copilot runtime's home folder, where it keeps installed plugins and plugin sources. Lumi
     /// shares GitHub Copilot's folder (<c>COPILOT_HOME</c> when the user set one, as the runtime
