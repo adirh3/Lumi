@@ -2397,11 +2397,12 @@ public static class AiFeatureIds
     public const string FollowUps = "follow-ups";
     public const string Memories = "memories";
     public const string DailyBriefs = "daily-briefs";
+    public const string SideQuestions = "side-questions";
     public const string SharedPrompts = "shared-prompts";
     public const string Welcome = "welcome";
 
     public static readonly IReadOnlyList<string> All =
-        [ChatTitles, FollowUps, Memories, DailyBriefs, SharedPrompts, Welcome];
+        [ChatTitles, FollowUps, Memories, DailyBriefs, SideQuestions, SharedPrompts, Welcome];
 }
 
 public sealed record CopilotPrimaryAccount(string Id, string Login, string? Host);

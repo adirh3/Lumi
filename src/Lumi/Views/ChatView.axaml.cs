@@ -170,6 +170,7 @@ public partial class ChatView : UserControl
                 if (e.PreviousSize.Height <= 0 && e.NewSize.Height > 0) OnMessageJumpRequested();
             };
         _loadingOverlay = this.FindControl<Panel>("LoadingOverlay");
+        _sideChatHost = this.FindControl<ContentControl>("SideChatHost");
         ApplyAgentAutomationLandmarks();
 
         // Follow-up chips rise in one after another when a reply's suggestions arrive. The motion runs on
@@ -207,6 +208,8 @@ public partial class ChatView : UserControl
         AddHandler(StrataFileAttachment.OpenRequestedEvent, OnFileAttachmentOpenRequested);
         AddHandler(StrataFileAttachment.PreviewRequestedEvent, OnFileAttachmentPreviewRequested);
         AddHandler(StrataChatMessage.CopyRequestedEvent, OnCopyMessageRequested);
+        AddHandler(StrataChatMessage.PreparingContextMenuEvent, OnPreparingMessageMenu);
+        AddHandler(StrataChatMessage.AskRequestedEvent, OnSelectionAskRequested);
         AddHandler(StrataChatMessage.ForkRequestedEvent, OnForkRequested);
         AddHandler(StrataChatMessage.ReplyRequestedEvent, OnReplyRequested);
         AddHandler(StrataChatMessage.CommentRequestedEvent, OnCommentRequested);
@@ -424,6 +427,7 @@ public partial class ChatView : UserControl
     {
         DeactivateLaunchpad();
         HideRunningCard();
+        CloseSideChat();
         if (_subscribedVm is null) return;
         _subscribedVm.StopVoiceIfRecording();
         _subscribedVm.ScrollToEndRequested -= OnScrollToEndRequested;
@@ -598,7 +602,12 @@ public partial class ChatView : UserControl
         Dispatcher.UIThread.Post(SyncTranscriptPinnedState, DispatcherPriority.Loaded);
 
         if (focusComposer)
-            Dispatcher.UIThread.Post(FocusComposer, DispatcherPriority.Input);
+            Dispatcher.UIThread.Post(() =>
+            {
+                // A queued send can enter the transcript while the user types a side question.
+                if (_sideChatHost?.IsKeyboardFocusWithin != true)
+                    FocusComposer();
+            }, DispatcherPriority.Input);
     }
 
     private void OnUserMessageSent()
@@ -640,6 +649,7 @@ public partial class ChatView : UserControl
             if (chatReferenceChanged)
             {
                 HideRunningCard();
+                CloseSideChat();
                 ResetSearchState();
                 StopFlash();
                 ResetUserMessageNavigation();
