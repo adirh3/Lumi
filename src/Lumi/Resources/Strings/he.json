@@ -951,6 +951,7 @@
 
   "ChatHeader_TitleMenu": "אפשרויות שיחה",
   "ChatHeader_JumpToLive": "מעבר למה ש-Lumi עושה עכשיו",
+  "Chat_BackToYourMessage": "חזרה להודעה שלך",
   "TranscriptRail_Name": "מפת השיחה: ריחוף מציג את ההודעות שלך ואת מה ש-Lumi שאל אותך, ולחיצה על אחד מהם מעבירה אליו",
   "TranscriptRail_Attachments": "קבצים מצורפים",
   "TranscriptRail_Question": "שאלה",

@@ -755,6 +755,7 @@ public partial class ChatView : UserControl
             _transcript.Transitions = null;
         if (_userNavTarget is not null && _userNavGeneration != _chatShell?.ScrollGeneration)
             ResetUserMessageNavigation();
+        UpdateBackToMessage();
         SyncTranscriptPinnedState();
     }
 
@@ -1589,6 +1590,7 @@ public partial class ChatView : UserControl
         if (_searchBar is null || _searchInput is null) return;
 
         _searchBar.Classes.Add("open");
+        SetBackToMessage(null);
         if (!string.IsNullOrWhiteSpace(_searchInput.Text)) ExecuteSearch();
 
         Dispatcher.UIThread.Post(() =>

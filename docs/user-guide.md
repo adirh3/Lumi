@@ -543,6 +543,9 @@ Press **Enter** to open the focused chat and start typing. **Ctrl+Shift+I** (**�
 opens or closes the unread inbox when there are unread chats; **Tab** reaches its replies and
 **Esc** closes it.
 
+Scroll up through a long reply and **↑ Back to your message** appears below the chat header.
+Hover to preview what you wrote, or click to read from there. Scroll down and the button disappears.
+
 In the conversation or an empty message box, **Page Up/Down** page through the transcript.
 With a draft, use **Alt+Page Up/Down** (**⌥Page Up/Down**) to keep typing where you left off.
 Use **Home/End** with the conversation focused via F6, or **Ctrl+Home/End** (**⌘Home/End**) in an empty message
@@ -1221,6 +1224,9 @@ install starts with the welcome tour instead, and builds you run from source nev
 you've seen).
 
 ### Mobile conversations
+
+On Android and the mobile web app, scroll up through a long reply and tap **↑ Back to your message**
+below the header to read from the start. The button disappears when you reach your message or scroll down.
 
 When My Lumi is on, its avatar, name, and latest message sit just below the project picker,
 above chat history. It stays there whichever project you choose. Tap it to open your

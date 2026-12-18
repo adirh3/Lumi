@@ -943,6 +943,7 @@
   "Menu_Delete": "Supprimer",
   "ChatHeader_TitleMenu": "Options de la conversation",
   "ChatHeader_JumpToLive": "Voir ce que Lumi fait maintenant",
+  "Chat_BackToYourMessage": "Revenir à votre message",
   "TranscriptRail_Name": "Carte de la conversation : survolez pour voir vos messages et ce que Lumi vous a demandé, cliquez pour y accéder",
   "TranscriptRail_Attachments": "Pièces jointes",
   "TranscriptRail_Question": "Question",

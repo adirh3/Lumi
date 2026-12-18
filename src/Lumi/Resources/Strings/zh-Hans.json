@@ -943,6 +943,7 @@
   "Menu_Delete": "删除",
   "ChatHeader_TitleMenu": "聊天选项",
   "ChatHeader_JumpToLive": "跳转到 Lumi 当前正在做的事",
+  "Chat_BackToYourMessage": "返回你的消息",
   "TranscriptRail_Name": "对话地图：悬停查看你的消息和 Lumi 向你提出的问题，点击即可跳转",
   "TranscriptRail_Attachments": "附件",
   "TranscriptRail_Question": "问题",

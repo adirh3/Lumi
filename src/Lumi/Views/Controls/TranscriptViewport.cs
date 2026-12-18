@@ -42,6 +42,7 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
     private Task? _seekCommit;
     private bool _moved;
     private int _direction;
+    private long _upwardInputGeneration = -1;
     private Thickness _chrome;
     private double _laidOutTop;
     private Vector _offset;
@@ -53,6 +54,7 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
     internal TranscriptSurface? Surface => _surface;
     internal bool HasPendingWork => _moved || _continuation is not null || HasPendingVisibleWork && !IsMeasureValid;
     internal bool HasPendingOffset => _moved;
+    internal bool ReadingUp => _shell?.ScrollGeneration == _upwardInputGeneration;
     internal double LayoutOffset => _layoutOffset;
     internal bool PreparingFirstScreen { get; set; }
     internal bool HasPendingVisibleWork { get; private set; }
@@ -87,7 +89,13 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
             if (_publishing || !double.IsFinite(value.Y)) return;
             var y = Math.Clamp(value.Y, 0, Math.Max(0, Extent.Height - Viewport.Height));
             if (_offset.Y == y) return;
-            _shell?.OnViewportInput(reachedEnd: y == Extent.Height - Viewport.Height);
+            if (_shell is { } shell)
+            {
+                // Only native input advances the generation here, not a jump or a restored bookmark.
+                var before = shell.ScrollGeneration;
+                shell.OnViewportInput(reachedEnd: y == Extent.Height - Viewport.Height);
+                _upwardInputGeneration = y < _offset.Y && shell.ScrollGeneration != before ? shell.ScrollGeneration : -1;
+            }
             _direction = y > _offset.Y ? 1 : -1;
             _offset = new Vector(0, y);
             _moved = true;
@@ -217,6 +225,7 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
         _seekCommit = null;
         _moved = false;
         _direction = 0;
+        _upwardInputGeneration = -1;
         HasPendingVisibleWork = false;
         Children.Clear();
         _controls.Clear();

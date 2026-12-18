@@ -5546,6 +5546,23 @@
               </Border>
             </Panel>
 
+            <!-- Inside the header's existing 40px fade, without changing the reading line. -->
+            <Button x:Name="BackToMessageButton" Theme="{StaticResource StrataGlassButton}"
+                    Classes="header-pill" IsVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,-36"
+                    Height="32" CornerRadius="16" Padding="9,0,14,0"
+                    Background="{StaticResource ChatHeader.PillFillHover}"
+                    Click="OnBackToMessageClick" PointerWheelChanged="OnBackToMessageWheel"
+                    ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                    AutomationProperties.Name="{loc:Str Chat_BackToYourMessage}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ArrowUp}" Width="18" Height="18"
+                                   Foreground="{DynamicResource Brush.AccentDefault}" />
+                <TextBlock Grid.Column="1" Classes="header-pill-text" FontWeight="Medium"
+                           Foreground="{DynamicResource Brush.TextPrimary}" Text="{loc:Str Chat_BackToYourMessage}" />
+              </Grid>
+            </Button>
+
             <!-- My Lumi's header is a person's: their face, their name, and what they are doing now. -->
             <DockPanel x:Name="CompanionHeaderBar" Height="36" Margin="12,10,12,10" LastChildFill="False"
                        IsVisible="{Binding IsCompanionChat}">

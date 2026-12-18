@@ -943,6 +943,7 @@
   "Menu_Delete": "Удалить",
   "ChatHeader_TitleMenu": "Параметры чата",
   "ChatHeader_JumpToLive": "Перейти к текущей активности Lumi",
+  "Chat_BackToYourMessage": "Вернуться к своему сообщению",
   "TranscriptRail_Name": "Карта переписки: наведите указатель для просмотра ваших сообщений и вопросов, заданных Lumi, щелкните для перехода",
   "TranscriptRail_Attachments": "Вложения",
   "TranscriptRail_Question": "Вопрос",

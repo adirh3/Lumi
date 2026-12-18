@@ -951,6 +951,7 @@
 
   "ChatHeader_TitleMenu": "Chat options",
   "ChatHeader_JumpToLive": "Jump to what Lumi is doing now",
+  "Chat_BackToYourMessage": "Back to your message",
   "TranscriptRail_Name": "Conversation map: hover to see your messages and what Lumi asked you, click one to jump to it",
   "TranscriptRail_Attachments": "Attachments",
   "TranscriptRail_Question": "Question",

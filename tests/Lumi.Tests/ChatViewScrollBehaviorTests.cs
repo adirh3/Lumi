@@ -1444,6 +1444,80 @@ public sealed class ChatViewScrollBehaviorTests
     }
 
     [Fact]
+    public async Task BackToMessage_ScrollingUpOffersThePromptAndClickLandsItBelowTheHeader()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (window, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            var button = view.FindControl<Button>("BackToMessageButton")!;
+            var prompt = vm.TranscriptTurns.Single(t => t.Items.OfType<UserMessageItem>().Any(m => m.Content == "Question 11"));
+            var point = viewer.TranslatePoint(new Point(200, 240), window)!.Value;
+            Assert.False(button.IsVisible);
+
+            window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.Equal("Question 11", ToolTip.GetTip(button));
+            Assert.Equal(96, shell.ReadingLineInset, 1);
+            var center = button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
+
+            // The button doesn't swallow the wheel if it appears under the pointer.
+            var before = viewer.Offset.Y;
+            window.MouseWheel(center, new Vector(0, 1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            Assert.True(viewer.Offset.Y < before);
+            window.MouseWheel(center, new Vector(0, -1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+            Assert.False(shell.IsFollowingTail);
+
+            window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            window.MouseMove(center);
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.DoesNotContain(":focus-visible", viewer.Classes);
+            Assert.InRange(GetTurnViewportY(view, viewer, prompt.StableId)!.Value, shell.ReadingLineInset - 8, shell.ReadingLineInset + 8);
+            Assert.False(shell.IsFollowingTail);
+        }, arrange: chat => chat.Messages[^1].Content = string.Join("\n\n", Enumerable.Repeat("A long reply.", 90)));
+    }
+
+    [Fact]
+    public async Task BackToMessage_PassesAVisiblePromptBeforeOfferingTheOlderOne()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            var viewport = view.FindControl<TranscriptViewport>("Transcript")!;
+            var button = view.FindControl<Button>("BackToMessageButton")!;
+            var prompt = vm.TranscriptTurns.Single(t => t.Items.OfType<UserMessageItem>().Any(m => m.Content == "Question 11"));
+            var top = viewport.Surface!.Locate(prompt)!.Value.Top + viewport.ContentTop;
+            viewer.Offset = new Vector(0, top - shell.ReadingLineInset - 20);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+
+            viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y - viewer.Viewport.Height);
+            await SettleAsync(vm, view);
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.Equal("Question 10", ToolTip.GetTip(button));
+
+            shell.JumpToLatest();
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+            shell.PreserveViewport();
+            shell.ScrollToVerticalOffset(viewer.Offset.Y - 100);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+        }, arrange: chat => chat.Messages[^3].Content = chat.Messages[^1].Content =
+            string.Join("\n\n", Enumerable.Repeat("A long reply.", 90)));
+    }
+
+    [Fact]
     public async Task UserMessageShortcut_StepsBackThroughOlderExchangesThatAreOnlyInStorage()
     {
         using var session = HeadlessTestSession.Start();
