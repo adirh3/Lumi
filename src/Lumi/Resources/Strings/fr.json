@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "Fermer l’onglet",
   "Browser_Back": "Retour",
   "Browser_Refresh": "Actualiser",
+  "Browser_CommentHint": "Cliquez sur un élément ou faites glisser pour sélectionner une zone. La molette sélectionne le parent ou l’enfant. Échap pour quitter.",
+  "Browser_CommentUnavailable": "Impossible d’afficher la page ou la sélection. Vérifiez que l’onglet d’origine est ouvert et réessayez.",
   "Browser_CopyAddress": "Copier l’adresse",
   "Browser_Copied": "Copié",
   "Desktop_Title": "Bureau",

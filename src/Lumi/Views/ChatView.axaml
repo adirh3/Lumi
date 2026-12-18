@@ -7745,7 +7745,15 @@
                       <DataTemplate DataType="vm:PendingCommentItem">
                         <Border Classes="composer-comment">
                           <Grid ColumnDefinitions="Auto,*,Auto">
-                            <Border Classes="composer-comment-bar" Width="3" Margin="6,6,0,6" />
+                            <Border Classes="composer-comment-bar" Width="3" Margin="6,6,0,6"
+                                    IsVisible="{Binding !IsBrowserComment}" />
+                            <Border IsVisible="{Binding IsBrowserComment}" Background="{DynamicResource Brush.AccentSubtle}"
+                                    MinWidth="20" Height="20" CornerRadius="10,10,10,3" Margin="4,6,0,0"
+                                    VerticalAlignment="Top" Padding="4,0">
+                              <TextBlock Text="{Binding Number}" FontSize="11" FontWeight="SemiBold"
+                                         Foreground="{DynamicResource Brush.AccentDefault}"
+                                         VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            </Border>
                             <StackPanel Grid.Column="1" Spacing="2" Margin="9,6,4,7">
                               <Button Classes="subtle composer-comment-quote"
                                       Command="{Binding ShowSourceCommand}"

@@ -45,6 +45,7 @@ public partial class ChatViewModel
                 CopyCompanionText))
         {
             JobRunRows = () => _jobRunRows,
+            OpenBrowserComment = RequestBrowserCommentJump,
         };
 
     /// <summary>True when <paramref name="message"/> belongs to the chat's stored history, before its live tail.</summary>

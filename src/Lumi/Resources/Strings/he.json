@@ -1734,6 +1734,8 @@
   "Browser_CloseTab": "סגור לשונית",
   "Browser_Back": "חזרה",
   "Browser_Refresh": "רענן",
+  "Browser_CommentHint": "לחץ על רכיב או גרור לבחירת אזור. גלול כדי לבחור ברכיב האב או הבן. ליציאה לחץ על Esc.",
+  "Browser_CommentUnavailable": "לא ניתן להציג את הדף או את הבחירה. ודא שהלשונית המקורית פתוחה ונסה שוב.",
   "Browser_CopyAddress": "העתק כתובת",
   "Browser_Copied": "הועתק",
   "Desktop_Title": "שולחן העבודה",

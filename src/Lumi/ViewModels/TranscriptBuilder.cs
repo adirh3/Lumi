@@ -31,6 +31,7 @@ public partial class TranscriptBuilder
     private readonly Action? _subagentRunsChanged;
     private readonly Func<string, string>? _resolveFilePath;
     private readonly Action<MessageReply>? _openReplySourceAction;
+    internal Action<BrowserCommentSource>? OpenBrowserComment { get; init; }
     private readonly Action<string>? _openJobAction;
     private readonly Action<string>? _openFilePreviewAction;
     private readonly bool _foldProgressMessages;
@@ -1867,7 +1868,7 @@ public partial class TranscriptBuilder
                 _openSkillAction,
                 _sendSteeredNowAsync,
                 _openReplySourceAction,
-                _openChatAction);
+                _openChatAction) { OpenBrowserComment = OpenBrowserComment };
             if (!IsRebuildingTranscript && _dataStore.Data.Settings.ShowAnimations)
                 userItem.RequestEntranceAnimation();
             AppendToCurrentTurn(userItem, TurnStableIdFor($"message:{msgVm.Message.Id}"));

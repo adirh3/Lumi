@@ -63,6 +63,16 @@ public sealed class BrowserService : IAsyncDisposable
     public event Action? BrowserReady;
     public event Action? UrlChanged;
     public event Action? TabsChanged;
+    internal event Action<string>? CommentMessage;
+    internal long? CommentDocument => _activeTab?.CommentDocument;
+    internal Task<string> RunCommentScriptAsync(string tabId, string script)
+        => ResolveTab(tabId).ExecuteScriptAsync(script);
+
+    internal void OnCommentMessage(NativeBrowserTab tab, string text)
+    {
+        if (ReferenceEquals(tab, _activeTab) && tab.CommentDocument is not null)
+            CommentMessage?.Invoke(text);
+    }
     public event Action<string>? BrowserError;
 
     public IReadOnlyList<BrowserTabInfo> Tabs

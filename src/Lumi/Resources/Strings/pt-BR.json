@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "Fechar aba",
   "Browser_Back": "Voltar",
   "Browser_Refresh": "Atualizar",
+  "Browser_CommentHint": "Clique em um elemento ou arraste para selecionar uma área. Role para selecionar o elemento pai ou filho. Esc para sair.",
+  "Browser_CommentUnavailable": "Não foi possível mostrar a página ou a seleção. Confira se a aba original está aberta e tente novamente.",
   "Browser_CopyAddress": "Copiar endereço",
   "Browser_Copied": "Copiado",
   "Desktop_Title": "Desktop",

@@ -538,13 +538,14 @@ public sealed class MessageReply
 }
 
 /// <summary>
-/// A comment the user left on part of an earlier assistant message: the excerpt they selected and what they
-/// wrote about it. A message can carry several, each on its own excerpt.
+/// A comment on an answer or on a page in the chat's browser.
 /// </summary>
 public sealed class MessageComment
 {
-    /// <summary>Id of the assistant message the excerpt is from.</summary>
+    /// <summary>Id of the assistant message the excerpt is from, empty for a browser source.</summary>
     public Guid MessageId { get; set; }
+
+    public BrowserCommentSource? BrowserSource { get; init; }
 
     /// <summary>The selected excerpt.</summary>
     public string Quote { get; set; } = "";
@@ -558,11 +559,23 @@ public sealed class MessageComment
     public MessageComment Clone() => new()
     {
         MessageId = MessageId,
+        BrowserSource = BrowserSource,
         Quote = Quote,
         Text = Text,
         Author = Author
     };
 }
+
+/// <summary>A page element or a region in document CSS pixels. Only a region keeps image data.</summary>
+public sealed record BrowserCommentSource(
+    string TabId, string Url, string Title, string? Selector,
+    double X, double Y, double Width, double Height, string? CropBase64)
+{
+    // Valid only in the original document. The saved message and model retain the selector and page bounds.
+    [JsonIgnore] internal BrowserCommentAnchor? Anchor { get; init; }
+}
+
+internal sealed record BrowserCommentAnchor(string Id, double X, double Y);
 
 /// <summary>
 /// Another chat brought into a message as context. <see cref="Title"/> is the title when it was

@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "Tab schließen",
   "Browser_Back": "Zurück",
   "Browser_Refresh": "Aktualisieren",
+  "Browser_CommentHint": "Element anklicken oder Bereich aufziehen. Scrollen wählt das über- oder untergeordnete Element. Esc zum Beenden.",
+  "Browser_CommentUnavailable": "Seite oder Auswahl nicht verfügbar. Prüfe, ob der ursprüngliche Tab geöffnet ist, und versuche es erneut.",
   "Browser_CopyAddress": "Adresse kopieren",
   "Browser_Copied": "Kopiert",
   "Desktop_Title": "Desktop",

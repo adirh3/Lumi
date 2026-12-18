@@ -4126,6 +4126,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     cts.Token)
                 : string.Empty;
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
+            ApplyMessageAttachments(sendOptions, null, userMsg.Comments);
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
 
@@ -4900,9 +4901,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     internal static void ApplyMessageAttachments(
         MessageOptions sendOptions,
-        IEnumerable<Attachment>? attachments)
+        IEnumerable<Attachment>? attachments,
+        IReadOnlyList<MessageComment>? comments = null)
     {
         var materialized = attachments?.ToList();
+        if (comments is not null)
+        {
+            for (var i = 0; i < comments.Count; i++)
+            {
+                if (comments[i].BrowserSource?.CropBase64 is not { } crop)
+                    continue;
+                (materialized ??= []).Add(new AttachmentBlob
+                {
+                    DisplayName = $"comment-{i + 1}.png",
+                    MimeType = "image/png",
+                    Data = crop
+                });
+            }
+        }
         if (materialized is { Count: > 0 })
             sendOptions.Attachments = materialized;
     }
@@ -5426,7 +5442,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
 
-            ApplyMessageAttachments(sendOptions, attachments);
+            ApplyMessageAttachments(sendOptions, attachments, userMsg?.Comments);
 
             var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
                 sendSession,
@@ -7906,8 +7922,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 promptAdditions);
 
             resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
-            if (attachments.Count > 0)
-                resendOptions.Attachments = attachments;
+            ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
 
             localUserMessageCount = _dataStore.CountUserMessages(CurrentChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(CurrentChat);
@@ -7966,8 +7981,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills).ExternalSkillNames,
                         cts.Token);
                     resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
-                    if (attachments.Count > 0)
-                        resendOptions.Attachments = attachments;
+                    ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
                 }
                 else
                 {

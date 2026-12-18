@@ -1743,6 +1743,8 @@
   "Browser_CloseTab": "Close tab",
   "Browser_Back": "Back",
   "Browser_Refresh": "Refresh",
+  "Browser_CommentHint": "Click an element or drag an area. Scroll to select its parent or child. Esc to exit.",
+  "Browser_CommentUnavailable": "Couldn't show this page or selection. Check that the original tab is open and try again.",
   "Browser_CopyAddress": "Copy address",
   "Browser_Copied": "Copied",
   "Desktop_Title": "Desktop",

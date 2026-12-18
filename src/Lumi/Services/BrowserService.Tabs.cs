@@ -57,6 +57,29 @@ public sealed partial class BrowserService
     public string TabId { get; } = "tab-" + Guid.NewGuid().ToString("N");
     public string ActiveTabId => CaptureActiveTab().TabId;
     public event Action? TabsChanged;
+    internal event Action<string>? CommentMessage;
+
+    internal long? CommentDocument => _activeTab is { _initialized: true, _isNavigating: false } tab
+        ? tab._documentVersion : null;
+
+    internal Task<string> RunCommentScriptAsync(string tabId, string script)
+    {
+        var tab = ResolveTab(tabId);
+        return tab._webView is { } view
+            ? view.ExecuteScriptAsync(script).WaitAsync(TimeSpan.FromSeconds(5))
+            : throw new InvalidOperationException("The browser tab is not ready.");
+    }
+
+    private void OnCommentMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (_tabOwner?.CommentMessage is not { } receive || !ReferenceEquals(this, _tabOwner._activeTab)
+            || !ReferenceEquals(sender, _webView) || _isNavigating)
+            return;
+        // Other pages may post JSON objects instead of strings.
+        if (NativeBrowserLogic.TryReadString(e.WebMessageAsJson, out var text)
+            && text?.StartsWith(BrowserCommentScript.Prefix, StringComparison.Ordinal) == true)
+            receive(text);
+    }
 
     public IReadOnlyList<BrowserTabInfo> Tabs
     {

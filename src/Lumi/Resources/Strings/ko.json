@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "탭 닫기",
   "Browser_Back": "뒤로",
   "Browser_Refresh": "새로고침",
+  "Browser_CommentHint": "요소를 클릭하거나 드래그하여 영역을 선택하세요. 스크롤하여 상위 또는 하위 요소를 선택하고 Esc 키로 종료하세요.",
+  "Browser_CommentUnavailable": "페이지 또는 선택 영역을 표시할 수 없습니다. 원래 탭이 열려 있는지 확인한 후 다시 시도하세요.",
   "Browser_CopyAddress": "주소 복사",
   "Browser_Copied": "복사됨",
   "Desktop_Title": "데스크톱",

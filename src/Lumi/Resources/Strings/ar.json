@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "إغلاق علامة التبويب",
   "Browser_Back": "رجوع",
   "Browser_Refresh": "تحديث",
+  "Browser_CommentHint": "انقر على عنصر أو اسحب لتحديد منطقة. مرّر لتحديد العنصر الأب أو الابن. اضغط Esc للخروج.",
+  "Browser_CommentUnavailable": "تعذّر عرض الصفحة أو التحديد. تأكد من أن علامة التبويب الأصلية مفتوحة وحاول مجددًا.",
   "Browser_CopyAddress": "نسخ العنوان",
   "Browser_Copied": "تم النسخ",
   "Desktop_Title": "سطح المكتب",

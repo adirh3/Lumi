@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "Cerrar pestaña",
   "Browser_Back": "Atrás",
   "Browser_Refresh": "Actualizar",
+  "Browser_CommentHint": "Haz clic en un elemento o arrastra para marcar un área. Usa la rueda para elegir el elemento superior o inferior. Esc para salir.",
+  "Browser_CommentUnavailable": "No se pudo mostrar la página o la selección. Comprueba que la pestaña original esté abierta e inténtalo de nuevo.",
   "Browser_CopyAddress": "Copiar dirección",
   "Browser_Copied": "Copiado",
   "Desktop_Title": "Escritorio",

@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "关闭标签页",
   "Browser_Back": "返回",
   "Browser_Refresh": "刷新",
+  "Browser_CommentHint": "单击元素或拖动选择区域。滚动鼠标滚轮选择父元素或子元素。按 Esc 退出。",
+  "Browser_CommentUnavailable": "无法显示此页面或选区。请确认原标签页已打开，然后重试。",
   "Browser_CopyAddress": "复制地址",
   "Browser_Copied": "已复制",
   "Desktop_Title": "桌面",

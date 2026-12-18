@@ -1723,6 +1723,8 @@
   "Browser_CloseTab": "タブを閉じる",
   "Browser_Back": "戻る",
   "Browser_Refresh": "更新",
+  "Browser_CommentHint": "要素をクリックするかドラッグして範囲を選択します。ホイールで親要素と子要素を切り替え、Esc で終了します。",
+  "Browser_CommentUnavailable": "ページまたは選択範囲を表示できません。元のタブが開いていることを確認して、もう一度お試しください。",
   "Browser_CopyAddress": "アドレスをコピー",
   "Browser_Copied": "コピーしました",
   "Desktop_Title": "デスクトップ",

@@ -270,6 +270,19 @@ and the system WebKit browser on Linux/macOS. Native support is compiled out on
 Windows; the engines keep independent initialization, tab, and disposal code.
 The same browser tools provide navigation, safe element targeting, forms, JavaScript,
 uploads, tabs, and actual page screenshots on all three platforms.
+
+In the chat browser, **Comment** lets you click a page element (wheel up to its
+parent, down to its child) or drag over an area. Enter saves a note, Shift+Enter
+adds a line, and Esc or submitting the draft exits picking. During a capture,
+the outline stays outside the crop and the toolbar shows progress. Numbered
+pins follow the shared Comments tray, including any comments on answers. In the
+live page, a pin follows its element through a reorder or its region inside a
+scrolling panel. A pin edits or removes the note; its
+source in the tray returns to the original tab while that page is open.
+The page handles selection and marks, but the editor belongs to Lumi. Only a
+region carries a PNG: the next message attaches its clean crop as a numbered
+image alongside the page context, not the whole browser screenshot.
+
 Windows also provides browser phase-timing diagnostics and JavaScript promise
 awaiting with a bounded timeout. Windows also bounds individual WebView2 script
 replies (10 seconds by default), including the wait to dispatch them on the UI
