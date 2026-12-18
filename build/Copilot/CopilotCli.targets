@@ -1,4 +1,16 @@
 <Project>
+  <!-- The only unqualified DownloadFile calls in Lumi.csproj are the Copilot SDK's
+       manifest and archive. Bind those calls locally so an expired GitHub redirect
+       can be retried; the SDK still selects, verifies, extracts and caches the bundle. -->
+  <UsingTask TaskName="Lumi.Build.DownloadFile"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll"
+             Condition="'$(CopilotCliBinaryPath)' == '' And '$(CopilotSkipCliDownload)' != 'true'">
+    <Task>
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)DownloadFile.cs" />
+    </Task>
+  </UsingTask>
+
   <!-- npm release tarballs stamp extracted files with 1985-10-26, which defeats
        CopyToOutputDirectory="PreserveNewest" in referencing projects (e.g. Lumi.Tests)
        when upgrading from an older CLI or SDK version. Stamp each freshly extracted
@@ -17,7 +29,7 @@
   <!-- Lumi runs the official Microsoft.Copilot.SDK native runtime over spawned stdio
        (copilot[.exe] + runtime.node + bundled helpers) instead of the in-process FFI host.
        Prune only the duplicate in-process FFI library and duplicate wrapper copy so build,
-       test, and single-file publish outputs stay lean without overriding SDK acquisition. -->
+       test, and single-file publish outputs stay lean. -->
   <Target Name="_LumiPruneUnusedCopilotFfiContent"
           AfterTargets="_RegisterCopilotCliForCopyCore"
           Condition="'$(CopilotCliBinaryPath)' == '' And '$(_CopilotRid)' != ''">

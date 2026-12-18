@@ -685,8 +685,10 @@ After a successful build, independent test steps still run if another suite
 fails, so the same run reports CoreQA, packaging and platform-specific results.
 Any failed suite still fails the required **Validate** check.
 
-The Copilot SDK downloads and checks the native runtime against the release's
-SHA-256 manifest. The packaging tests start it, check protocol 4 and begin and
+The Copilot SDK checks the native runtime against the release's SHA-256 manifest.
+CoreQA exercises the desktop download task against loopback servers, including
+expired redirects, permanent errors and a deadline shared across retries.
+The packaging tests start the runtime, check protocol 4 and begin and
 cancel both sign-in methods without contacting GitHub. Requesting an actual
 device code is a separate opt-in integration test (`LUMI_INTEGRATION_TESTS=1`);
 it cancels the flow without authorizing an account.

@@ -50,8 +50,12 @@ feed credentials, or Node.js installation
 is needed to build Lumi.
 
 Lumi embeds the official SDK native Copilot runtime at the version selected by
-the SDK (`1.0.127`), downloaded and verified against GitHub's `SHA256SUMS.txt`
-by `Microsoft.Copilot.SDK`'s own build targets for every supported RID. This
+the SDK (`1.0.127`). `Microsoft.Copilot.SDK`'s build targets select the assets
+for each RID, verify the archive against GitHub's `SHA256SUMS.txt` and extract
+the bundle. The desktop project supplies a local `DownloadFile` task for those
+two requests. It retries transient failures at most twice within the original
+timeout and refreshes expired GitHub redirects (HTTP 618). A permanent HTTP
+error or checksum mismatch still fails the build without retrying. This
 version includes the [managed MCP policy settlement fix](https://github.com/github/copilot-cli/releases/tag/v1.0.127).
 Some history cursors issued by this runtime cannot be read by older runtimes after a
 downgrade. Explicitly re-enabling a chat's sandbox clears the runtime's session
@@ -114,8 +118,7 @@ retaining the child-process boundary instead of v2's in-process FFI host.
 [Lumi's Copilot build target](../build/Copilot/CopilotCli.targets) prunes only
 the duplicate in-process FFI library (`copilot_runtime.dll` /
 `libcopilot_runtime.*`) and duplicate wrapper copy (`copilot-runtime[.exe]`) so
-build, test and single-file publish outputs stay lean without overriding SDK
-download or checksum verification. Both protocol-4 sessions (with per-session
+build, test and single-file publish outputs stay lean. Both protocol-4 sessions (with per-session
 GitHub account isolation via `session.account.setActive`) and GitHub sign-in
 (`client.Rpc.Account.Authenticate`, device-code and browser OAuth) run through
 that same bundled runtime, using GitHub's first-party OAuth app and OS
