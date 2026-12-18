@@ -19,6 +19,7 @@ using Lumi.Services.Capabilities;
 using Lumi.Services.Context;
 using Lumi.Services.Discover;
 using Lumi.Services.Sharing;
+using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
 
@@ -64,7 +65,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _isRefreshingCopilotState;
     private bool _wasExternalOnly;
     private bool _isSyncingDefaultModelSelectionFromChat;
-    private (string? Prompt, Guid? ProjectId, ChatRunOptions RunOptions)? _parkedNewChat;
+    private sealed record NewChatDraft(string? Prompt, Guid? ProjectId, ChatRunOptions RunOptions,
+        string[] Attachments, StrataComposerChip[] Chats);
+    private NewChatDraft? _parkedNewChat;
 
     private const int ChatPageSize = 50;
     private int _chatLoadLimit = ChatPageSize;
@@ -1049,6 +1052,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ShowChatSurface(ChatViewModel surface)
     {
         var previous = ChatVM;
+        surface.ActiveProjectFilterId = SelectedProjectFilter;
         if (ReferenceEquals(previous, surface))
         {
             // Already this window's surface, so it already holds this window's display host.
@@ -1060,19 +1064,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         // The new-chat draft survives its surface, including a project picked independently of the sidebar.
-        if (surface.CurrentChat is null)
-        {
-            surface.PromptText = _parkedNewChat?.Prompt;
-            surface.SetDraftRunOptions(_parkedNewChat?.RunOptions ?? ChatRunOptions.None);
-            _parkedNewChat = null;
-        }
-        else if (previous.CurrentChat is null)
+        if (previous.CurrentChat is null && surface.CurrentChat is not null)
         {
             var prompt = previous.PromptText is { Length: > 0 } text ? text : null;
-            var projectId = SelectedProjectFilter is null ? previous.GetCurrentProject()?.Id : null;
+            var projectId = previous.ActiveProjectFilterId is null ? previous.GetCurrentProject()?.Id : null;
             var runOptions = previous.DraftRunOptions;
-            _parkedNewChat = prompt is not null || projectId.HasValue || runOptions != ChatRunOptions.None
-                ? (prompt, projectId, runOptions)
+            var hasDraft = prompt is not null || projectId.HasValue || runOptions != ChatRunOptions.None
+                || previous.PendingAttachments.Count > 0 || previous.ReferencedChatChips.Count > 0;
+            _parkedNewChat = hasDraft
+                ? new(prompt, projectId, runOptions, [.. previous.PendingAttachments],
+                    previous.ReferencedChatChips.OfType<StrataComposerChip>().ToArray())
                 : null;
         }
 
@@ -1968,26 +1969,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RebuildChatGroups();
     }
 
+    private ChatFamilies SidebarFamilies(Guid? projectId) =>
+        new(_dataStore.Data.Chats.Where(chat => !chat.IsCompanion
+            && (projectId is null || chat.ProjectId == projectId)).ToList());
+
+    private static IEnumerable<Chat> OrderedParents(ChatFamilies families) =>
+        families.Roots.OrderByDescending(c => c.IsPinned).ThenByDescending(families.LatestActivity);
+
     private void RebuildChatGroups()
     {
         MyLumi?.Refresh();
-        var chats = _dataStore.Data.Chats.Where(static chat => !chat.IsCompanion);
+        var families = SidebarFamilies(SelectedProjectFilter);
+        HasMoreChats = families.Roots.Count > _chatLoadLimit;
+        var orderedParents = OrderedParents(families).Take(_chatLoadLimit).ToList();
 
-        // Filter by project
-        if (SelectedProjectFilter.HasValue)
-            chats = chats.Where(c => c.ProjectId == SelectedProjectFilter.Value);
-
-        var visibleList = chats.ToList();
-        var families = new ChatFamilies(visibleList);
-
-        var allOrderedParents = families.Roots
-            .OrderByDescending(c => c.IsPinned)
-            .ThenByDescending(families.LatestActivity)
-            .ToList();
-        HasMoreChats = allOrderedParents.Count > _chatLoadLimit;
-        var orderedParents = allOrderedParents.Take(_chatLoadLimit).ToList();
-
-        // Compute the project folder badge shown under each chat row. Badges only appear in the
+        // Compute the project folder badge shown on each chat row. Badges only appear in the
         // "All projects" view (no active project filter). Setting these observable properties lets
         // the sidebar bind directly to each Chat, so the badge stays correct across virtualization,
         // container recycling, and group reshuffles (e.g. a chat bumped into "Today" on send).
@@ -2029,7 +2025,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        // Group by time period using each family's latest activity so active sub-chats surface their parent.
+        var groups = new List<ChatGroup>(5);
+        var rowsChanged = false;
+        foreach (var (label, items) in GroupFamilies(families, orderedParents))
+        {
+            if (items.Count == 0)
+                continue;
+
+            var group = ChatGroups.FirstOrDefault(candidate => candidate.Label == label)
+                ?? new ChatGroup { Label = label };
+            rowsChanged |= SynchronizeCollection(group.Chats, items);
+            groups.Add(group);
+        }
+        SynchronizeCollection(ChatGroups, groups);
+        UpdateActiveSubChatParent();
+        // Retained groups can change their rows without an outer collection notification.
+        if (rowsChanged)
+            ChatSelectionSyncRequested?.Invoke(ActiveChatId);
+    }
+
+    // A preview uses the same family ordering and folds, without setting any presentation state on a chat.
+    private static IEnumerable<(string Label, List<Chat> Chats)> GroupFamilies(
+        ChatFamilies families, IEnumerable<Chat> orderedParents)
+    {
         var now = DateTimeOffset.Now;
         var today = now.Date;
         var yesterday = today.AddDays(-1);
@@ -2062,33 +2080,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
 
             bucket.Add(parent);
-            if (parent.IsSubChatsExpanded)
+            if (!parent.IsSubChatsFolded)
                 bucket.AddRange(families.SubChatsOf(parent));
         }
 
-        var groups = new List<ChatGroup>(5);
-        var rowsChanged = false;
-        AddGroup(Loc.ChatGroup_Pinned, pinnedChats);
-        AddGroup(Loc.ChatGroup_Today, todayChats);
-        AddGroup(Loc.ChatGroup_Yesterday, yesterdayChats);
-        AddGroup(Loc.ChatGroup_Previous7Days, weekChats);
-        AddGroup(Loc.ChatGroup_Older, olderChats);
-        SynchronizeCollection(ChatGroups, groups);
-        UpdateActiveSubChatParent();
-        // Retained groups can change their rows without an outer collection notification.
-        if (rowsChanged)
-            ChatSelectionSyncRequested?.Invoke(ActiveChatId);
-
-        void AddGroup(string label, List<Chat> items)
-        {
-            if (items.Count == 0)
-                return;
-
-            var group = ChatGroups.FirstOrDefault(candidate => candidate.Label == label)
-                ?? new ChatGroup { Label = label };
-            rowsChanged |= SynchronizeCollection(group.Chats, items);
-            groups.Add(group);
-        }
+        yield return (Loc.ChatGroup_Pinned, pinnedChats);
+        yield return (Loc.ChatGroup_Today, todayChats);
+        yield return (Loc.ChatGroup_Yesterday, yesterdayChats);
+        yield return (Loc.ChatGroup_Previous7Days, weekChats);
+        yield return (Loc.ChatGroup_Older, olderChats);
     }
 
     private static bool SynchronizeCollection<T>(ObservableCollection<T> target, IReadOnlyList<T> desired)
@@ -2129,6 +2129,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ChatSessionStore.SetDraftProjectContext(ChatVM, projectId);
     }
 
+    private void ApplyFilterToCurrentChat()
+    {
+        ChatVM.ActiveProjectFilterId = SelectedProjectFilter;
+        if (ChatVM.CurrentChat is null)
+            SetDraftChatProjectContext(SelectedProjectFilter);
+    }
+
     /// <summary>
     /// The main window shows a new chat's draft: no chat, or one with nothing sent yet. A sub-chat, or its
     /// parent, isn't one even then: it is a chat of its family, in the sidebar before its first message.
@@ -2143,7 +2150,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             parent.IsSubChatsFolded = false;
 
         if (TryFocusDetachedChat(chat))
+        {
+            ChatVM.ActiveProjectFilterId = SelectedProjectFilter;
             return true;
+        }
 
         var visibleSurface = ChatVM;
         var shouldBridgeLoading = visibleSurface.CurrentChat?.Id != chat.Id;
@@ -2214,7 +2224,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
             && _dataStore.Data.Projects.Any(project => project.Id == parkedProjectId))
             projectId = parkedProjectId;
 
-        ShowChatSurface(AcquireDraftChatSurface(projectId));
+        var surface = AcquireDraftChatSurface(projectId);
+        if (_parkedNewChat is { } draft)
+        {
+            surface.PromptText = draft.Prompt;
+            surface.SetDraftRunOptions(draft.RunOptions);
+            // A fresh shared prompt or starter must never take the parked draft's files or chats.
+            if (restoreDraftProject)
+            {
+                foreach (var path in draft.Attachments)
+                    surface.AddAttachment(path);
+                foreach (var chip in draft.Chats)
+                    surface.ReferencedChatChips.Add(chip);
+            }
+            _parkedNewChat = null;
+        }
+        ShowChatSurface(surface);
     }
 
     /// <summary>
@@ -2262,10 +2287,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> ApplyChatNavigationEntryAsync(ChatNavigationState entry)
     {
-        if (SelectedProjectFilter != entry.ProjectFilterId)
-            SelectedProjectFilter = entry.ProjectFilterId;
-        else
-            ChatVM.ActiveProjectFilterId = entry.ProjectFilterId;
+        var filterChanged = SelectedProjectFilter != entry.ProjectFilterId;
+        SelectedProjectFilter = entry.ProjectFilterId;
+        if (filterChanged && ActiveChatId == entry.ChatId)
+        {
+            ApplyFilterToCurrentChat();
+            SelectedNavIndex = 0;
+            return true;
+        }
 
         if (entry.ChatId is not Guid chatId)
         {
@@ -3381,19 +3410,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedProjectFilterChanged(Guid? value)
     {
         RefreshChatList();
+
+        // A reveal already has a destination. Give it the new filter in ShowChatSurface,
+        // leaving the outgoing draft's own project intact until it is parked.
+        if (_isRevealingChat || _navigationHistory.IsRestoring)
+            return;
+
         ChatVM.ActiveProjectFilterId = value;
-
-        // A reveal moves the filter *to* an already-chosen chat, so the auto-open below would
-        // race it and win. The caller opens the chat itself right after.
-        if (_isRevealingChat)
-            return;
-
-        if (_navigationHistory.IsRestoring)
-        {
-            if (IsDraftOpen)
-                SetDraftChatProjectContext(value);
-            return;
-        }
 
         // If the current chat already belongs to the target project, keep it.
         if (ChatVM.CurrentChat is { } current && !IsDraftOpen && current.ProjectId == value)

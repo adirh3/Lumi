@@ -1568,6 +1568,7 @@
   "Project_DefaultBranchDetecting": "Detectando rama…",
   "Project_DefaultBranchUnknown": "Rama predeterminada no disponible",
   "ProjectSwitcher_OpenTooltip": "Filtrar chats por proyecto",
+  "ProjectSwitcher_SlideHint": "Haz clic para cambiar de proyecto o mantén pulsado y arrastra para ver sus chats",
   "ProjectSwitcher_AllProjects": "Todos los proyectos",
   "ProjectSwitcher_AllChats": "Todos los chats",
   "ProjectSwitcher_AllSubtitle": "{0} proyectos · {1} chats",

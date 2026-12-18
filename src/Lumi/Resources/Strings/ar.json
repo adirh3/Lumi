@@ -1568,6 +1568,7 @@
   "Project_DefaultBranchDetecting": "جارٍ اكتشاف الفرع…",
   "Project_DefaultBranchUnknown": "الفرع الافتراضي غير متاح",
   "ProjectSwitcher_OpenTooltip": "تصفية المحادثات حسب المشروع",
+  "ProjectSwitcher_SlideHint": "انقر للتبديل بين المشاريع، أو اضغط واسحب لمعاينة محادثاتها",
   "ProjectSwitcher_AllProjects": "كل المشاريع",
   "ProjectSwitcher_AllChats": "كل المحادثات",
   "ProjectSwitcher_AllSubtitle": "{0} من المشاريع · {1} من المحادثات",

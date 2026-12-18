@@ -1568,6 +1568,7 @@
   "Project_DefaultBranchDetecting": "Определение основной ветки…",
   "Project_DefaultBranchUnknown": "Основная ветка недоступна",
   "ProjectSwitcher_OpenTooltip": "Фильтровать чаты по проекту",
+  "ProjectSwitcher_SlideHint": "Нажмите для смены проекта или удерживайте и перемещайте указатель для просмотра чатов",
   "ProjectSwitcher_AllProjects": "Все проекты",
   "ProjectSwitcher_AllChats": "Все чаты",
   "ProjectSwitcher_AllSubtitle": "{0} проектов · {1} чатов",

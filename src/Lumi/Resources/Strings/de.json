@@ -1568,6 +1568,7 @@
   "Project_DefaultBranchDetecting": "Branch wird ermittelt…",
   "Project_DefaultBranchUnknown": "Standardbranch nicht verfügbar",
   "ProjectSwitcher_OpenTooltip": "Chats nach Projekt filtern",
+  "ProjectSwitcher_SlideHint": "Klicken, um das Projekt zu wechseln, oder gedrückt halten und ziehen, um die Chats anzusehen",
   "ProjectSwitcher_AllProjects": "Alle Projekte",
   "ProjectSwitcher_AllChats": "Alle Chats",
   "ProjectSwitcher_AllSubtitle": "{0} Projekte · {1} Chats",

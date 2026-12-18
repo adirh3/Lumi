@@ -1582,6 +1582,7 @@
   "Project_DefaultBranchDetecting": "Detecting branch\u2026",
   "Project_DefaultBranchUnknown": "Default branch unavailable",
   "ProjectSwitcher_OpenTooltip": "Filter chats by project",
+  "ProjectSwitcher_SlideHint": "Click to switch projects, or press and slide to preview their chats",
   "ProjectSwitcher_AllProjects": "All projects",
   "ProjectSwitcher_AllChats": "All chats",
   "ProjectSwitcher_AllSubtitle": "{0} projects · {1} chats",

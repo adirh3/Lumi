@@ -1583,6 +1583,7 @@
   "Project_DefaultBranchDetecting": "מזהה ענף\u2026",
   "Project_DefaultBranchUnknown": "ענף ברירת המחדל אינו זמין",
   "ProjectSwitcher_OpenTooltip": "סנן צ׳אטים לפי פרויקט",
+  "ProjectSwitcher_SlideHint": "לחיצה למעבר בין פרויקטים, או לחיצה וגרירה לתצוגה מקדימה של הצ׳אטים שלהם",
   "ProjectSwitcher_AllProjects": "כל הפרויקטים",
   "ProjectSwitcher_AllChats": "כל הצ׳אטים",
   "ProjectSwitcher_AllSubtitle": "{0} פרויקטים · {1} צ׳אטים",

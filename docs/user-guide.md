@@ -532,8 +532,9 @@ Library filters and previews, and Jobs. A new destination replaces forward histo
 are skipped. History keeps the latest 200 destinations rather than retaining every visit throughout
 a long session. These navigate pages, not undo edits. The embedded browser keeps its own history.
 
-If you type an unsent prompt in **New Chat** and open an existing conversation, **New Chat** or
-**Back** brings your text back in the same window, separate from the conversation's draft.
+If you open an existing conversation while drafting in **New Chat**, **New Chat** or **Back**
+brings your text, attachments and referenced chats back in the same window, separate from the
+conversation's draft.
 
 On desktop, switching back to a chat in the same window returns you to your place in the message.
 Leave a chat at the bottom to keep following new messages.
@@ -555,6 +556,8 @@ box, to jump to the beginning or the latest reply. **↑/↓** in an empty messa
 small step; **Ctrl+↑/↓** (**⌥⌘↑/↓**) jump between your messages. **Ctrl+L** (**⌘L**) returns
 focus to the message box. See **Settings → General → Keyboard** for the shortcut reference.
 The chat title menu also shows the shortcuts for **Duplicate chat** and **Open in new window**.
+To start a separate conversation, right-click the **New Chat** pencil in the sidebar and choose
+**New Chat in New Window**.
 
 Grayscale text antialiasing is scoped to exposed and floating glass surfaces: every sidebar section,
 the navigation bar and collapsed rail, the chat header and composer, follow-up chips and the paused bar,
@@ -566,19 +569,21 @@ This changes only glyph smoothing, not font hinting, baseline alignment or text 
 look slightly softer than LCD subpixel antialiasing at small sizes on low-DPI displays, so it is not a
 window-wide default. Chip and selection fills still provide contrast independently of text rendering.
 
-- **Projects** keep related chats together. The project switcher at the top of the chat list narrows
-  the list to a project, shown by its initial in its own color; while it shows every chat it says how
-  many projects you have, and each chat names its project beside a folder in that color.
-  Opened, it grows over the chat list into a scrollable list of up to 100 projects. Search to narrow
-  the list and reach projects beyond the first 100.
-  If the sidebar is on **All projects**, choosing a project in the new-chat composer sets the
-  project for that chat without narrowing the list.
-  Projects are set up in **Customize → Projects**: in that list the project you're in keeps its gear in
-  view and every other project shows one on hover, and its **New project** and **Manage projects** open
-  the section too.
-- **Chat tags** label individual chats without changing their project. Use **Tag → Manage tags** in a
-  chat's menu, or ask Lumi to create a tag and apply it to the chats you choose. Each chat can have
-  one tag.
+- **Projects** keep related chats together. Click **All chats** at the top of the sidebar to open
+  the project shelf. Recent projects stay at the top. Scroll to browse, or type to search all
+  projects and press Enter. Click or move focus outside the shelf, or press Esc, to dismiss it.
+  For a quick look, press and hold the switcher and slide over
+  the projects. The list previews their chats without opening them or marking replies read. Release
+  over a project to switch, or release outside the project buttons to cancel.
+  In **All chats**, clicking a title, project pill or tag opens that chat without filtering.
+  The **×** beside the current project returns to **All chats**. The shelf remembers your chat
+  and scroll position in each list, even if you left through a notification. Choosing a project in
+  the new-chat composer still sets the project for that chat without narrowing the list.
+  Set up projects in **Customize → Projects**. A project's gear on the shelf opens its settings;
+  **New project** and **Manage projects** open that section too.
+- **Chat tags** are colored tag icons with a name. They stay visible when
+  the list is narrowed to a project. Right-click a chat and choose **Tag** to apply or remove a tag,
+  or **Tag → Manage tags** to edit your tags. Each chat can have one tag.
 - **Memories** is a Settings page, listed under **Profile**. Settings reopens on the page used last,
   so it reopens Memories if that is where you left it. Its **Briefs** group, with its own chip beside the
   categories, holds Lumi's own account of where each project stands, and one across projects, which new
@@ -750,8 +755,7 @@ things you already have, and can be turned off under **Settings › General › 
 on macOS, which warns when apps read the clipboard). On Windows, this automatic check reads plain
 text in the background, so a slow clipboard owner cannot freeze Lumi when you switch back.
 
-**Share prompt** (above a completed assistant result, in its context menu, or under the sidebar's
-chat-actions `…` as **Share prompt from this chat**) turns the visible
+**Share prompt** (on a completed reply or in its context menu) turns the visible
 conversation through that result into an editable, standalone task. It uses the configured background
 model in a separate tool-free helper session, respecting BYOK routing and rate limits; it never sends in,
 forks, or changes the source chat. Final refinements, quoted context and answered questions are
@@ -977,9 +981,8 @@ line runs along its foot while it is still pausing. Your draft stays editable.
 Messages submitted while paused are visibly queued until the chat resumes, and so
 are messages queued above the composer before the pause (see below).
 That queue survives app restarts, retaining message order, attachments, and replies.
-The **… Chat actions** menu beside **New Chat** offers **Pause all chats** when
-chats are active and **Resume all chats** when chats are paused, across projects
-and detached windows. These are menu actions, not a standing sidebar toolbar.
+Right-click **New Chat** in the sidebar for **Pause all chats** when chats are active
+and **Resume all chats** when chats are paused. Both apply across projects and detached windows.
 New chats are not automatically paused.
 
 Pause interrupts the SDK's current turn, cancels its attached shell/agent tasks,

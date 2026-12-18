@@ -817,7 +817,7 @@ internal sealed class WorkspacePanelController : IDisposable
             _vm.RemoveVisibleDesktopPreviewHost();
     }
 
-    private static bool IsNativePage(WorkspacePage page)
+    internal static bool IsNativePage(WorkspacePage page)
         => page is WorkspacePage.Browser or WorkspacePage.FilePreview or WorkspacePage.App;
 
     /// <summary>Puts the current page's content on screen.</summary>

@@ -1568,6 +1568,7 @@
   "Project_DefaultBranchDetecting": "正在检测分支…",
   "Project_DefaultBranchUnknown": "无法获取默认分支",
   "ProjectSwitcher_OpenTooltip": "按项目筛选聊天",
+  "ProjectSwitcher_SlideHint": "点击切换项目，或按住并滑动以预览项目中的聊天",
   "ProjectSwitcher_AllProjects": "所有项目",
   "ProjectSwitcher_AllChats": "所有聊天",
   "ProjectSwitcher_AllSubtitle": "{0} 个项目 · {1} 个聊天",

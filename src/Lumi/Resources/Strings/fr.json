@@ -1568,6 +1568,7 @@
   "Project_DefaultBranchDetecting": "Détection de la branche…",
   "Project_DefaultBranchUnknown": "Branche par défaut indisponible",
   "ProjectSwitcher_OpenTooltip": "Filtrer les conversations par projet",
+  "ProjectSwitcher_SlideHint": "Cliquez pour changer de projet ou maintenez le bouton enfoncé et faites glisser pour voir les conversations",
   "ProjectSwitcher_AllProjects": "Tous les projets",
   "ProjectSwitcher_AllChats": "Toutes les conversations",
   "ProjectSwitcher_AllSubtitle": "{0} projets · {1} conversations",

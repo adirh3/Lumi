@@ -1568,6 +1568,7 @@
   "Project_DefaultBranchDetecting": "브랜치 확인 중…",
   "Project_DefaultBranchUnknown": "기본 브랜치를 확인할 수 없음",
   "ProjectSwitcher_OpenTooltip": "프로젝트별 채팅 필터",
+  "ProjectSwitcher_SlideHint": "클릭하여 프로젝트를 전환하거나 누른 채로 드래그하여 채팅을 미리 보세요",
   "ProjectSwitcher_AllProjects": "모든 프로젝트",
   "ProjectSwitcher_AllChats": "모든 채팅",
   "ProjectSwitcher_AllSubtitle": "프로젝트 {0}개 · 채팅 {1}개",

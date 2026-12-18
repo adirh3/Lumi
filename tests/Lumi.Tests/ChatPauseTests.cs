@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -527,12 +528,19 @@ public sealed class ChatPauseTests
             {
                 Dispatcher.UIThread.RunJobs();
                 Assert.Null(window.FindControl<Border>("ChatActivityBar"));
-                var actions = window.FindControl<Button>("ChatActionsButton")!;
-                var menu = Assert.IsType<MenuFlyout>(actions.Flyout);
-                menu.ShowAt(actions);
+                var newChat = window.FindControl<Button>("SidebarNewChatButton")!;
+                var menu = Assert.IsType<ContextMenu>(newChat.ContextMenu);
+                var point = newChat.TranslatePoint(new Point(newChat.Bounds.Width / 2, newChat.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
                 Dispatcher.UIThread.RunJobs();
+                Assert.True(menu.IsOpen);
+                var newWindow = menu.Items.OfType<MenuItem>().Single(item => item.Name == "NewChatInNewWindowMenuItem");
+                Assert.Same(vm.OpenNewChatInNewWindowCommand, newWindow.Command);
                 var pause = menu.Items.OfType<MenuItem>().Single(item => item.Name == "PauseAllChatsMenuItem");
                 var resume = menu.Items.OfType<MenuItem>().Single(item => item.Name == "ResumeAllChatsMenuItem");
+                Assert.Same(vm.PauseAllChatsCommand, pause.Command);
+                Assert.Same(vm.ResumeAllChatsCommand, resume.Command);
                 Assert.True(pause.IsVisible);
                 Assert.False(resume.IsVisible);
                 pause.Command!.Execute(null);
@@ -550,7 +558,8 @@ public sealed class ChatPauseTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(pause.IsVisible);
                 Assert.False(resume.IsVisible);
-                menu.Hide();
+                Assert.Same(newWindow, Assert.Single(menu.Items.OfType<Control>(), item => item.IsVisible));
+                menu.Close();
             }
             finally
             {

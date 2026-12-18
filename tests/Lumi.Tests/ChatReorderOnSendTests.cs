@@ -491,7 +491,63 @@ public class ChatReorderOnSendTests
     }
 
     [Fact]
-    public async Task ProjectSelectionRefreshesAnOpenPickerButDoesNotRebuildItsClosingRows()
+    public async Task ShelfRestoresTheOlderChatAndScrollPositionLeftThroughANotification()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var work = new Project { Name = "Work" };
+            var home = new Project { Name = "Home" };
+            var now = DateTimeOffset.Now;
+            var chats = Enumerable.Range(0, 60).Select(i => new Chat
+            {
+                Title = $"Work {i}", ProjectId = work.Id, UpdatedAt = now.AddSeconds(-i),
+                Messages = [new() { Role = "user", Content = "Question" }]
+            }).ToArray();
+            var notification = new Chat { Title = "Reply", ProjectId = home.Id, HasUnreadMessages = true };
+            var store = CreateDataStore([.. chats, notification]);
+            store.Data.Projects.AddRange([work, home]);
+            store.Data.Settings.IsOnboarded = true;
+            store.Data.Settings.ShowAnimations = false;
+            using var vm = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm };
+            window.Show();
+            try
+            {
+                vm.SelectProjectFilterCommand.Execute(work);
+                vm.LoadMoreChats();
+                var older = chats[52];
+                Assert.True(await vm.OpenChatByIdAsync(older.Id));
+                await DrainSidebarAsync(window);
+                var scroll = window.FindControl<ScrollViewer>("ChatListScroller")!;
+                // Stay clear of the end: reading the last notification grows the viewport.
+                scroll.Offset = new Avalonia.Vector(0, scroll.ScrollBarMaximum.Y - 100);
+                await DrainSidebarAsync(window);
+                var offset = scroll.Offset;
+                Assert.True(offset.Y > 0);
+
+                await vm.OpenUnreadChatCommand.ExecuteAsync(Assert.Single(vm.UnreadChats));
+                await DrainSidebarAsync(window);
+                Assert.Same(notification, vm.ChatVM.CurrentChat);
+                new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
+                await DrainSidebarAsync(window);
+                var button = window.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
+                    .OfType<Button>().Single(b => b.Tag is ProjectShelfEntry entry && entry.Project == work);
+                new ButtonAutomationPeer(button).Invoke();
+                await DrainSidebarAsync(window);
+
+                Assert.Same(older, vm.ChatVM.CurrentChat);
+                Assert.True(FindSidebarRow(window, older).IsSelected);
+                Assert.Equal(offset, scroll.Offset);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ProjectSelectionRefreshesAnOpenShelfAndReleasesItsRowsOnClose()
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
@@ -513,27 +569,23 @@ public class ChatReorderOnSendTests
                 await DrainSidebarAsync(window);
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await DrainSidebarAsync(window);
-                var results = window.FindControl<StackPanel>("ProjectFilterResults")!;
+                var results = window.FindControl<ItemsControl>("ProjectFilterResults")!;
 
                 vm.SelectedProjectFilter = home.Id;
                 await DrainSidebarAsync(window);
-                Assert.Contains(results.Children.OfType<Button>(), button =>
+                Assert.Contains(results.GetVisualDescendants().OfType<Button>(), button =>
                     button.Classes.Contains("selected")
                     && button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Home"));
 
-                var workRow = results.Children.OfType<Button>().Single(button =>
+                var workRow = results.GetVisualDescendants().OfType<Button>().Single(button =>
                     button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Work"));
-                var rows = results.Children.ToArray();
-                var changes = 0;
-                results.Children.CollectionChanged += (_, _) => changes++;
 
                 new ButtonAutomationPeer(workRow).Invoke();
                 await DrainSidebarAsync(window);
 
                 Assert.Equal(work.Id, vm.SelectedProjectFilter);
                 Assert.Equal("Work", window.FindControl<TextBlock>("ProjectSwitchTitleText")!.Text);
-                Assert.Equal(0, changes);
-                Assert.Equal(rows, results.Children);
+                Assert.Null(results.ItemsSource);
                 Assert.DoesNotContain("open", window.FindControl<Panel>("ProjectSwitcherRoot")!.Classes);
             }
             finally
