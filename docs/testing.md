@@ -40,7 +40,9 @@ The suite drives the real Lumi send path and bundled Copilot runtime with script
 inference and local MCP servers. It checks direct and proxied stdio, HTTP connector
 discovery from a workspace and an installed plugin, invocation arguments and results,
 and whether enabled and opted-out connectors stay that way after an idle session
-is resumed.
+is resumed. If the runtime defers the connector's schema, the scripted model uses
+native tool search, including after opt-out. A search result alone never counts as
+a successful invocation.
 
 For the on-demand Windows desktop memory budget and retention workload:
 
