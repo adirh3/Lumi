@@ -577,6 +577,35 @@
               </StackPanel>
             </Border>
 
+            <!-- Prompt & tool detail -->
+            <Border Classes="mg-section">
+              <DockPanel>
+                <ComboBox x:Name="AgentPromptDetailPicker"
+                          DockPanel.Dock="Right"
+                          VerticalAlignment="Center"
+                          Margin="16,0,0,0"
+                          Width="210"
+                          ItemsSource="{Binding PromptDetailOptions}"
+                          SelectedItem="{Binding SelectedEditPromptDetailOption, Mode=TwoWay}"
+                          AutomationProperties.Name="{loc:Str Setting_PromptDetail}">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PromptDetailOverrideOption">
+                      <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+                <DockPanel>
+                  <Border DockPanel.Dock="Left" Classes="mg-section-icon">
+                    <PathIcon Data="{StaticResource Icon.Layers}" />
+                  </Border>
+                  <StackPanel Spacing="1" VerticalAlignment="Center">
+                    <TextBlock Classes="mg-section-title" Text="{loc:Str Setting_PromptDetail}" />
+                    <TextBlock Classes="mg-section-caption" Text="{loc:Str Lumis_PromptDetailCaption}" />
+                  </StackPanel>
+                </DockPanel>
+              </DockPanel>
+            </Border>
+
             <!-- Tools -->
             <Border Classes="mg-section">
               <StackPanel Spacing="16">

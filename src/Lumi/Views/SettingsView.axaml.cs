@@ -474,6 +474,7 @@ public partial class SettingsView : UserControl, IDisposable
         [Loc.Setting_GlobalCustomInstructions] = vm => vm.RevertGlobalCustomInstructionsCommand.Execute(null),
         [Loc.Setting_PreferredModel] = vm => vm.RevertDefaultModelSelectionCommand.Execute(null),
         ["ResponseDetailSetting"] = vm => vm.RevertResponseDetailCommand.Execute(null),
+        ["PromptDetailSetting"] = vm => vm.RevertPromptDetailCommand.Execute(null),
         [Loc.Setting_BackgroundModel] = vm => vm.RevertBackgroundModelCommand.Execute(null),
         [Loc.Setting_UseMcpProxy] = vm => vm.RevertUseMcpProxyCommand.Execute(null),
         ["ImageGenerationSetting"] = vm => vm.RevertEnableImageGenerationCommand.Execute(null),

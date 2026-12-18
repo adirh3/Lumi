@@ -2316,6 +2316,33 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var activeAgent = chat.AgentId.HasValue
             ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)
             : null;
+
+        var selectedModel = ResolveSelectedModelForChat(chat);
+        var modelRoute = ResolveModelRouteForChat(selectedModel);
+        if (modelRoute.IsInvalidByok)
+        {
+            SetSessionSetupStatus(chat, Loc.Byok_Error_StaleModel);
+            return false;
+        }
+
+        var disableGitHubCapi = _dataStore.Data.Settings.UseBYOKOnly;
+        if (disableGitHubCapi && !modelRoute.IsByok)
+        {
+            // Non-BYOK model (no BYOK endpoint URL resolved) while the BYOK Only block is on. Refuse up
+            // front with a clear error instead of letting the request reach GitHub's endpoints
+            // (the chokepoint in CopilotService would also throw, but this gives a friendly,
+            // localized message).
+            SetSessionSetupStatus(chat, Loc.Byok_Error_ByokOnly);
+            return false;
+        }
+
+        var promptDetail = PromptDetailPolicy.Resolve(
+            _dataStore.Data.Settings,
+            activeAgent,
+            modelRoute.ByokModel,
+            chat.IsCompanion);
+        var isMinimalPrompt = promptDetail == PromptDetailLevel.Minimal;
+
         var (brief, activeChats) = ResolveChatStartContext(chat, project);
         var systemPrompt = SystemPromptBuilder.Build(
             _dataStore.Data.Settings,
@@ -2327,7 +2354,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _dataStore.SnapshotBackgroundJobs(),
             brief,
             activeChats,
-            isCompanion: chat.IsCompanion);
+            isCompanion: chat.IsCompanion,
+            promptDetail: promptDetail);
 
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
         using var mcpPlan = BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
@@ -2358,7 +2386,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             activeAgent,
             ResolveRoutedAgentName(capabilities, sdkAgentName));
 
-        var customAgents = BuildCustomAgents(capabilities, agentName);
+        var customAgents = isMinimalPrompt
+            ? (string.IsNullOrWhiteSpace(agentName)
+                ? []
+                : BuildCustomAgents(capabilities, agentName)
+                    .Where(a => string.Equals(a.Name, agentName, StringComparison.OrdinalIgnoreCase))
+                    .ToList())
+            : BuildCustomAgents(capabilities, agentName);
         var skillProvider = BuildLumiSkillProvider(activeAgent, capabilities);
         var customTools = BuildCustomTools(chat.Id, activeAgent, skillProvider);
         if (chat.IsCompanion)
@@ -2368,13 +2402,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var imagePlan = ResolveImageGenerationPlan();
         if (imagePlan is { Route: ImageGenerationRoute.Account, Account: { } imageAccount })
             customTools.Add(BuildAccountImageTool(chat.Id, imageAccount, _dataStore.Data.Settings));
+
+        if (isMinimalPrompt)
+            customTools = CompactToolDescriptions.Compact(customTools);
         var imageGeneration = BuildImageGenerationConfig(imagePlan, _dataStore.Data.Settings);
 
         // The native skill tool reads Lumi skills through the provider and discovers other sources.
         // Explicitly selected Lumi skills remain preloaded in the prompt.
         var skillRoots = capabilities.SessionSkillRoots.ToList();
 
-        var selectedModel = ResolveSelectedModelForChat(chat);
         var persistedEffort = ResolvePersistedReasoningEffortForChat(chat, selectedModel);
         // Record only a real effort: ResolvePersistedReasoningEffortForChat validates against the model
         // and returns null for one with no reasoning efforts, which would erase the chat's preference.
@@ -2424,33 +2460,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             }
         };
 
-        // Resolve the BYOK provider for the selected model (if any). When the user has a BYOK
-        // token selected, use its endpoint and model registration. A stale token must not
-        // silently route through Copilot.
-        var modelRoute = ResolveModelRouteForChat(selectedModel);
-        if (modelRoute.IsInvalidByok)
-        {
-            SetSessionSetupStatus(chat, Loc.Byok_Error_StaleModel);
-            return false;
-        }
-
         selectedModel = modelRoute.WireModelId;
         if (modelRoute.IsByok
             && !string.Equals(chat.LastModelUsed, modelRoute.SelectionToken, StringComparison.Ordinal))
         {
             chat.LastModelUsed = modelRoute.SelectionToken;
             _dataStore.MarkChatChanged(chat);
-        }
-
-        var disableGitHubCapi = _dataStore.Data.Settings.UseBYOKOnly;
-        if (disableGitHubCapi && !modelRoute.IsByok)
-        {
-            // Non-BYOK model (no BYOK endpoint URL resolved) while the BYOK Only block is on. Refuse up
-            // front with a clear error instead of letting the request reach GitHub's endpoints
-            // (the chokepoint in CopilotService would also throw, but this gives a friendly,
-            // localized message).
-            SetSessionSetupStatus(chat, Loc.Byok_Error_ByokOnly);
-            return false;
         }
 
         var providerSettingsVersion = _providerSettingsVersion;
@@ -2530,7 +2545,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
-                disableGitHubCapi: disableGitHubCapi);
+                disableGitHubCapi: disableGitHubCapi,
+                compactSession: isMinimalPrompt);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;
@@ -2548,7 +2564,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
-                disableGitHubCapi: disableGitHubCapi);
+                disableGitHubCapi: disableGitHubCapi,
+                compactSession: isMinimalPrompt);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;
@@ -2569,12 +2586,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             var runtime = GetOrCreateRuntimeState(chat.Id);
             runtime.ProviderSettingsVersion = providerSettingsVersion;
             runtime.SessionDisableGitHubCapi = disableGitHubCapi;
+            runtime.SessionPromptDetail = promptDetail;
             runtime.RegisteredByokModelIds = sessionProviderCatalog.RegisteredModels
                 .Select(static model => model.Id)
                 .ToHashSet(StringComparer.Ordinal);
             // Settings may have changed while Copilot was opening the session.
             if (runtime.ProviderSettingsVersion != _providerSettingsVersion
-                || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
+                || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly
+                || runtime.SessionPromptDetail != ResolveEffectivePromptDetail(chat))
             {
                 InvalidateSessionConfiguration(chat);
                 return false;
@@ -3280,6 +3299,23 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     // Apply the new level on a clean resume after any current work finishes.
     public void InvalidateResponseDetailSession() => InvalidateSessionConfiguration();
 
+    // Apply the new prompt & tool detail level on a clean resume after any current work finishes.
+    public void InvalidatePromptDetailSession() => InvalidateSessionConfiguration();
+
+    internal PromptDetailLevel ResolveEffectivePromptDetail(Chat chat, string? selectedModel = null)
+    {
+        var activeAgent = chat.AgentId.HasValue
+            ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)
+            : null;
+        var modelToken = selectedModel ?? ResolveSelectedModelForChat(chat);
+        var modelRoute = ResolveModelRouteForChat(modelToken);
+        return PromptDetailPolicy.Resolve(
+            _dataStore.Data.Settings,
+            activeAgent,
+            modelRoute.ByokModel,
+            chat.IsCompanion);
+    }
+
     internal void OnByokConfigurationChanged()
     {
         _providerSettingsVersion++;
@@ -3476,7 +3512,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            && (_pendingSessionInvalidations.Contains(chat.Id)
                || (_pendingSessionReconfigurations.Contains(chat.Id) && IsAssistantBusy(chat.Id))
                || (_runtimeStates.TryGetValue(chat.Id, out var runtime)
-                   && HasRunningTurnProviderMismatch(chat, runtime, requestedModel))
+                   && (HasRunningTurnProviderMismatch(chat, runtime, requestedModel)
+                       || (runtime.SessionPromptDetail is { } sessionPromptDetail
+                           && sessionPromptDetail != ResolveEffectivePromptDetail(chat, requestedModel))))
                || (_sessionCache.TryGetValue(chat.Id, out var session)
                    && _copilotService.WouldChangeGitHubAccount(session, requestedModel ?? ResolveSelectedModelForChat(chat))));
 
