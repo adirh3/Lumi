@@ -344,11 +344,19 @@ jobs:
       - name: Verify Windows publish
         shell: pwsh
         run: |
+          $native = "publish\runtimes\${{ matrix.rid }}\native"
+          $platform = "${{ matrix.rid }}".Replace('win-', 'win32-')
           $required = @(
             "publish\remote-web\index.html",
             "publish\remote-web\android.html",
             "publish\remote-web\_framework\dotnet.js",
-            "publish\runtimes\${{ matrix.rid }}\native\copilot.exe",
+            "$native\copilot.exe",
+            "$native\runtime.node",
+            "$native\copilot-launcher.exe",
+            "$native\copilot-sdk\index.js",
+            "$native\copilot-sdk\extension.js",
+            "$native\ripgrep\bin\$platform\rg.exe",
+            "$native\tgrep\bin\$platform\tgrep.exe",
             "publish\runtimes\${{ matrix.rid }}\whisper.dll",
             "publish\SDL2.dll"
           )
@@ -696,8 +704,12 @@ jobs:
           test -f publish-linux/remote-web/_framework/dotnet.js
           test -f publish-linux/libSDL2-2.0.so
           test -f "publish-linux/runtimes/${{ matrix.rid }}/libwhisper.so"
-          test -f "publish-linux/runtimes/${{ matrix.rid }}/native/copilot"
-          chmod +x "publish-linux/runtimes/${{ matrix.rid }}/native/copilot"
+          native="publish-linux/runtimes/${{ matrix.rid }}/native"
+          test -f "$native/runtime.node"
+          test -f "$native/copilot-sdk/index.js"
+          test -f "$native/copilot-sdk/extension.js"
+          chmod +x "$native/copilot" "$native/copilot-launcher" \
+            "$native/ripgrep/bin/${{ matrix.rid }}/rg" "$native/tgrep/bin/${{ matrix.rid }}/tgrep"
 
       - name: Download previous release (for delta generation)
         run: |
@@ -890,8 +902,13 @@ jobs:
           test -f "publish-$rid/remote-web/_framework/dotnet.js"
           test -f "publish-$rid/libSDL2-2.0.dylib"
           test -f "publish-$rid/runtimes/macos-${rid#osx-}/libwhisper.dylib"
-          test -f "publish-$rid/runtimes/$rid/native/copilot"
-          chmod +x "publish-$rid/runtimes/$rid/native/copilot"
+          native="publish-$rid/runtimes/$rid/native"
+          platform="darwin-${rid#osx-}"
+          test -f "$native/runtime.node"
+          test -f "$native/copilot-sdk/index.js"
+          test -f "$native/copilot-sdk/extension.js"
+          chmod +x "$native/copilot" "$native/copilot-launcher" \
+            "$native/ripgrep/bin/$platform/rg" "$native/tgrep/bin/$platform/tgrep"
 
       - name: Download previous release (for delta generation)
         run: |

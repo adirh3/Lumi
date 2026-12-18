@@ -233,7 +233,8 @@ public partial class ChatViewModel
                     throw new InvalidOperationException("The runtime did not apply the requested model.");
                 return true;
             }
-            catch (CopilotAccountUnavailableException)
+            catch (Exception ex) when (ex is CopilotAccountUnavailableException
+                or CopilotAccountReloadRequiredException)
             {
                 throw;
             }

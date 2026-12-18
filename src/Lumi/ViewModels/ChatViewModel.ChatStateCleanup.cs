@@ -1020,7 +1020,7 @@ public partial class ChatViewModel
     /// <summary>
     /// Starts an asynchronous release of a dropped Copilot session and tracks the in-flight task
     /// per chat. This is the single choke point for handing a session to disposal: releasing sends
-    /// <c>session.destroy</c>, which reaps the session's host process and its MCP subprocesses.
+    /// <c>session.detach</c>, which releases the session and its MCP subprocesses.
     /// Simply dropping a session reference instead orphans those MCP subprocesses forever, because
     /// <c>CopilotSession</c>'s finalizer only removes it from the client dictionary and never sends
     /// destroy. Recording the task in <see cref="_sessionReleaseTasks"/> lets a subsequent

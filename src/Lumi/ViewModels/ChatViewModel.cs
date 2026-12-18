@@ -4153,12 +4153,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
                 runOptions: runOptions);
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex)
+            || CopilotService.IsManagedPolicySettlementRace(ex)
+            || ex is CopilotAccountReloadRequiredException) && cts is not null && sendOptions is not null)
         {
             try
             {
                 var previousSessionId = targetChat.CopilotSessionId;
-                InvalidateLocalSessionCache(targetChat);
+                EvictSessionHandleForSameIdResume(targetChat, ex);
                 var ok = await EnsureSessionAsync(targetChat, cts.Token, allowCreateFallback: true);
                 if (!ok)
                     throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
@@ -5472,14 +5474,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex)
+            || CopilotService.IsManagedPolicySettlementRace(ex)
+            || ex is CopilotAccountReloadRequiredException) && cts is not null && sendOptions is not null)
         {
             // Stale session cache — evict and resume
             try
             {
                 StatusText = Loc.Status_Reconnecting;
                 var previousSessionId = targetChat.CopilotSessionId;
-                InvalidateLocalSessionCache(targetChat);
+                EvictSessionHandleForSameIdResume(targetChat, ex);
                 var ok = await EnsureSessionAsync(
                     targetChat, cts.Token, holdForConnectorSignIn: true, startingMessage: userMsg);
                 if (cts.IsCancellationRequested)
@@ -6015,7 +6019,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             ClearActiveSessionState();
         }
 
-        // Do not send session.destroy on invalidation: every caller intends an immediate same-ID
+        // Do not send session.detach on invalidation: every caller intends an immediate same-ID
         // resume, and destroy can hang on the unhealthy CLI that triggered recovery. Instead remove
         // the old handle from the SDK registry synchronously and retain it under Lumi ownership. A
         // successful same-ID resume adopts the server session; every abandonment path below releases
@@ -6035,6 +6039,42 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
 
         _sessionsPendingResume[chat.Id] = invalidatedSession;
+    }
+
+    private void EvictSessionHandleForSameIdResume(Chat chat, Exception cause)
+    {
+        if (cause is CopilotAccountReloadRequiredException)
+            ReleaseCachedSessionForSameIdResume(chat);
+        else
+            InvalidateLocalSessionCache(chat);
+    }
+
+    /// <summary>
+    /// Releases the cached session handle via <c>session.detach</c> while keeping
+    /// <see cref="Chat.CopilotSessionId"/> and in-flight turn tracking intact, so the next
+    /// <see cref="EnsureSessionAsync"/> performs a cold same-ID resume on the requested account.
+    /// </summary>
+    private void ReleaseCachedSessionForSameIdResume(Chat chat)
+    {
+        _sessionMcpPlans.Remove(chat.Id);
+        DisposeSessionSubscription(chat.Id);
+
+        if (CurrentChat?.Id == chat.Id
+            || string.Equals(_activeSession?.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
+        {
+            ClearActiveSessionState();
+        }
+
+        if (_sessionCache.Remove(chat.Id, out var session))
+            TrackSessionRelease(chat.Id, session);
+
+        if (_sessionsPendingResume.Remove(chat.Id, out var pendingSession)
+            && (session is null
+                || (!ReferenceEquals(pendingSession, session)
+                    && !string.Equals(pendingSession.SessionId, session.SessionId, StringComparison.Ordinal))))
+        {
+            TrackSessionRelease(chat.Id, pendingSession);
+        }
     }
 
     /// <summary>Clears the in-memory active session pointer.</summary>
@@ -7860,6 +7900,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     userMessage.Model,
                     selectedReasoningEffort,
                     selectedContextWindowTier);
+                if (CurrentChat?.Id != chatId)
+                    return;
                 if (!reconciled)
                 {
                     ClearPendingSessionInvalidation(chatId);
@@ -7868,12 +7910,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     _ctsSources[chatId] = cts;
                     historyRewound = false;
                     shouldReplayPrompt = true;
+                }
 
+                // An account switch can release only the handle, not the rewound history.
+                if (NeedsSessionSetup(resendChat))
+                {
                     var ok = await EnsureSessionAsync(
-                        CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
+                        resendChat, cts.Token, allowCreateFallback: !historyRewound,
+                        preserveMcpSelection: userMessage.HasMcpSelection);
                     if (!ok)
                     {
-                        AppendResendSessionUnavailable(CurrentChat);
+                        AppendResendSessionUnavailable(resendChat);
                         return;
                     }
                 }
@@ -7951,7 +7998,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 runOptions: newUserMsg.RunOptions);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && CurrentChat is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex)
+            || CopilotService.IsManagedPolicySettlementRace(ex)
+            || ex is CopilotAccountReloadRequiredException) && CurrentChat is not null)
         {
             // Stale session cache — evict and resume
             try
@@ -7960,7 +8009,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 if (cts is null) return;
                 StatusText = Loc.Status_Reconnecting;
                 var previousSessionId = CurrentChat.CopilotSessionId;
-                InvalidateLocalSessionCache(CurrentChat);
+                EvictSessionHandleForSameIdResume(CurrentChat, ex);
                 var ok = await EnsureSessionAsync(
                     CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
                 if (!ok)

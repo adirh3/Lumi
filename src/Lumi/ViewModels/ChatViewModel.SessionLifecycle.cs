@@ -404,7 +404,7 @@ public partial class ChatViewModel
         // A resume/create for this chat can hand us a new CopilotSession object for a *different*
         // server session than the one still cached here (the send guard only re-enters session setup
         // when the cached handle's id no longer matches, and create assigns a brand-new id).
-        // Overwriting the cache entry would drop that old session WITHOUT sending session.destroy,
+        // Overwriting the cache entry would drop that old session WITHOUT sending session.detach,
         // orphaning its host process and MCP subprocesses forever — GC never reaps them because
         // CopilotSession's finalizer only calls RemoveFromClient. Release it explicitly. We guard on
         // the server id: a same-id handle shares the one server session (and its MCP) with the
@@ -2666,7 +2666,15 @@ public partial class ChatViewModel
 
                         // Clear local session objects, but keep the persisted session ID so
                         // a later resume attempt can retry after the CLI/server recovers.
-                        DetachSessionAfterRemoteShutdown(chat, wasActive: _activeSession == session);
+                        if (!_sessionCache.TryGetValue(chat.Id, out var currentCached)
+                            || ReferenceEquals(currentCached, session))
+                        {
+                            DetachSessionAfterRemoteShutdown(chat, wasActive: _activeSession == session);
+                        }
+                        else
+                        {
+                            _copilotService.TryDetachSessionFromSdkRegistry(session);
+                        }
                         QueueSaveChat(chat, saveIndex: true, releaseIfInactive: CurrentChat?.Id != chat.Id, touchIndex: true);
 
                         // Session shutdown (even with error type) is a per-session event —
@@ -3418,10 +3426,14 @@ public partial class ChatViewModel
         DisposeSessionSubscription(chat.Id);
         // The session already ended server-side (SessionShutdownEvent), so its host runtime and MCP
         // subprocesses are already reaped — dropping the handle here leaks nothing, and a destroy RPC
-        // would just fail. The persisted CopilotSessionId is intentionally kept so a later send can
-        // resume once the CLI/server recovers.
+        // would just fail. Detach from the SDK's client registry too so a later same-ID resume is
+        // not rejected as "already tracked by this client". The persisted CopilotSessionId is kept
+        // so the next send can resume cleanly.
         if (_sessionCache.Remove(chat.Id, out var detachedSession))
+        {
+            _copilotService.TryDetachSessionFromSdkRegistry(detachedSession);
             ReleaseMcpProxyLease(chat.Id, detachedSession);
+        }
         if (wasActive)
             _activeSession = null;
 

@@ -94,7 +94,7 @@ public partial class CopilotService : IAsyncDisposable
     internal ByokRateLimiter ByokRateLimiter { get; } = new();
 
     // Tracks in-flight session releases keyed by SERVER SESSION ID, shared across every
-    // ChatViewModel surface. DisposeAsync sends session.destroy scoped to the session id but leaves
+    // ChatViewModel surface. DisposeAsync sends session.detach scoped to the session id but leaves
     // it resumable, so a destroy started by one (e.g. disposed/evicted) surface can still be in
     // flight when a *different* surface resumes the same id — and a late destroy would tear down the
     // freshly resumed live session. ResumeSessionAsync awaits any matching pending release first,
@@ -127,7 +127,7 @@ public partial class CopilotService : IAsyncDisposable
 
     /// <summary>
     /// Removes a session handle from the SDK client's strong registry without sending
-    /// <c>session.destroy</c>. Lumi uses this while replacing a local handle for the
+    /// <c>session.detach</c>. Lumi uses this while replacing a local handle for the
     /// same resumable server session; the caller must retain ownership until resume succeeds or the
     /// server session is explicitly abandoned.
     /// </summary>
@@ -743,16 +743,15 @@ public partial class CopilotService : IAsyncDisposable
         if (selection is not null)
             return selection;
 
-        var models = await GetModelsAsync(ct).ConfigureAwait(false);
+        var catalog = await GetModelCatalogAsync(ct).ConfigureAwait(false);
         if (await RefreshModelCatalogAsync(ct: ct).ConfigureAwait(false))
-            models = await GetModelsAsync(ct).ConfigureAwait(false);
+            catalog = await GetModelCatalogAsync(ct).ConfigureAwait(false);
 
-        var selected = SelectCheapestModelId(models)
+        var selected = SelectAutomaticBackgroundModel(catalog.Models, _settingsProvider?.Invoke(), catalog.DefaultAccountId)
             ?? throw new InvalidOperationException("No usable Copilot model is available for Lumi's AI features. Choose a model in Settings → AI Features.");
-        var selectedModel = models.First(model => model.Id == selected);
-        if (GetModelTokenCost(selectedModel) is null && GetModelCostMultiplier(selectedModel) is null)
-            Debug.WriteLine($"[Lumi] Background Auto selected {selected} by name; the catalog reports no comparable billing costs.");
-        return selected;
+        if (GetModelTokenCost(selected) is null && GetModelCostMultiplier(selected) is null)
+            Debug.WriteLine($"[Lumi] Background Auto selected {selected.Id} by name; the catalog reports no comparable billing costs.");
+        return selected.Id;
     }
 
     internal static bool IsModelEnabled(ModelInfo model)
@@ -778,24 +777,38 @@ public partial class CopilotService : IAsyncDisposable
         return NormalizeModelCost((input + output) * (1000d / batchSize));
     }
 
-    /// <summary>Cost always wins. Equal-cost models prefer the newest GPT Luna, then lightweight names.</summary>
     internal static string? SelectCheapestModelId(IEnumerable<ModelInfo> models)
+        => SelectAutomaticBackgroundModel(models, null, null)?.Id;
+
+    /// <summary>Cost always wins. Equal-cost models prefer the newest GPT Luna, then lightweight names.</summary>
+    internal static ModelInfo? SelectAutomaticBackgroundModel(
+        IEnumerable<ModelInfo> models, UserSettings? settings, string? defaultAccountId)
     {
+        // Bare choices belong to the original login. If it's gone, only a deliberate
+        // replacement default authorizes automatic work on a different account.
+        string? account = null;
+        if (settings?.CopilotPrimaryAccount is { } pinned && pinned.Id != defaultAccountId)
+        {
+            account = CopilotAccountSelection.AccountOf(settings.PreferredModel);
+            if (account is null)
+                return null;
+        }
+
         var available = models
-            .Where(static model => !string.IsNullOrWhiteSpace(model.Id)
-                && !string.Equals(model.Id, UserSettings.AutomaticBackgroundModel, StringComparison.OrdinalIgnoreCase)
+            .Where(model => !string.IsNullOrWhiteSpace(model.Id)
+                && (account is null ? !CopilotAccountSelection.IsQualified(model.Id)
+                    : CopilotAccountSelection.AccountOf(model.Id) == account)
+                && !string.Equals(CopilotAccountSelection.ModelOf(model.Id), UserSettings.AutomaticBackgroundModel, StringComparison.OrdinalIgnoreCase)
                 && !CopilotModelCatalog.IsAutoTierSelection(model.Id)
-                && !CopilotAccountSelection.IsQualified(model.Id)
                 && !ByokConfigHelper.IsByokModel(model.Id) && IsModelEnabled(model))
             .ToList();
         var useTokenPrices = available.Any(static model => GetModelTokenCost(model) is not null);
         return available
             .OrderBy(model => (useTokenPrices ? GetModelTokenCost(model) : GetModelCostMultiplier(model))
                 ?? double.PositiveInfinity)
-            .ThenByDescending(static model => GetLunaVersion(model.Id))
-            .ThenByDescending(static model => IsLightweightModelName(model.Id))
+            .ThenByDescending(static model => GetLunaVersion(CopilotAccountSelection.ModelOf(model.Id)!))
+            .ThenByDescending(static model => IsLightweightModelName(CopilotAccountSelection.ModelOf(model.Id)!))
             .ThenBy(static model => model.Id, StringComparer.OrdinalIgnoreCase)
-            .Select(static model => model.Id)
             .FirstOrDefault();
     }
 
@@ -827,7 +840,7 @@ public partial class CopilotService : IAsyncDisposable
         var toolCalling = ApplyProgrammaticToolCalling(config);
         var client = _client;
         var session = AccountBoundSelection(config, IsByokSessionModel(config)) is { } selection
-            ? await OpenOnGitHubAccountAsync(config, selection, () => client.CreateSessionAsync(config, ct), isResume: false, ct)
+            ? await OpenOnGitHubAccountAsync(client, config, selection, () => client.CreateSessionAsync(config, ct), isResume: false, ct)
             : await client.CreateSessionAsync(config, ct);
         _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);
         return session;
@@ -917,7 +930,7 @@ public partial class CopilotService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Moves a freshly forked session's state directory from the CLI's default base directory into
+    /// Moves a freshly forked session's state directory from the runtime's base directory into
     /// Lumi's config directory, so Lumi's normal resume (which pins <c>ConfigDirectory</c>) can find
     /// it. Best-effort: any failure leaves the fork where it is and the caller falls back to replay.
     /// </summary>
@@ -931,9 +944,11 @@ public partial class CopilotService : IAsyncDisposable
             if (Directory.Exists(target))
                 return;
 
-            var source = Path.Combine(
+            var runtimeSource = Path.Combine(RuntimeHomeDirectory, "session-state", forkedSessionId);
+            var fallbackSource = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                 ".copilot", "session-state", forkedSessionId);
+            var source = Directory.Exists(runtimeSource) ? runtimeSource : fallbackSource;
             if (!Directory.Exists(source))
                 return;
 
@@ -1165,14 +1180,14 @@ public partial class CopilotService : IAsyncDisposable
         var toolCalling = ApplyProgrammaticToolCalling(config);
         var client = RequireClient();
         var session = AccountBoundSelection(config, IsByokSessionModel(config)) is { } selection
-            ? await OpenOnGitHubAccountAsync(config, selection, () => client.ResumeSessionAsync(sessionId, config, ct), isResume: true, ct)
+            ? await OpenOnGitHubAccountAsync(client, config, selection, () => client.ResumeSessionAsync(sessionId, config, ct), isResume: true, ct)
             : await client.ResumeSessionAsync(sessionId, config, ct);
         _sessionProgrammaticToolCalling.AddOrUpdate(session, toolCalling);
         return session;
     }
 
     /// <summary>
-    /// Releases a dropped session (sends <c>session.destroy</c>, reaping its host process + MCP
+    /// Releases a dropped session (sends <c>session.detach</c>, reaping its host process + MCP
     /// subprocesses) while registering the in-flight release by server session id so a concurrent
     /// <see cref="ResumeSessionAsync"/> of the same id — potentially from a different ChatViewModel
     /// surface — waits for the destroy to finish first. Exceptions are swallowed so best-effort
@@ -1184,7 +1199,7 @@ public partial class CopilotService : IAsyncDisposable
     /// THREADING INVARIANT: expected to run on the same (UI) thread that drives
     /// <see cref="ResumeSessionAsync"/>. Two properties depend on it and would otherwise require a
     /// per-session-id lock: (1) the release is published into <c>_pendingReleasesBySessionId</c>
-    /// synchronously right after <c>session.destroy</c> is dispatched (no <c>await</c> in between),
+    /// synchronously right after <c>session.detach</c> is dispatched (no <c>await</c> in between),
     /// so a same-thread resume can never observe the destroy without also observing its registry
     /// entry; and (2) only one surface holds a given server session at a time, so releases of the
     /// same id never overlap (which is why awaiting the single tracked task per id is sufficient).
@@ -1383,13 +1398,17 @@ public partial class CopilotService : IAsyncDisposable
         if (_client is not { } client)
             return null;
 
-        var targetId = accountId ?? EffectivePrimaryCopilotAccountId ?? (await GetModelCatalogAsync(ct)).DefaultAccountId;
+        var catalog = CachedModelCatalog ?? await GetModelCatalogAsync(ct).ConfigureAwait(false);
+        var targetId = accountId ?? catalog.DefaultAccountId;
         if (!ReferenceEquals(client, _client))
             return null;
-        return targetId is null
-            ? await client.Rpc.Account.GetQuotaAsync(cancellationToken: ct)
+        var targetAccount = targetId is null
+            ? null
+            : catalog.Accounts.FirstOrDefault(account => account.Id == targetId);
+        return targetId is null || targetAccount is { IsSaved: false }
+            ? await client.Rpc.Account.GetQuotaAsync(cancellationToken: ct).ConfigureAwait(false)
             : await client.Rpc.Account.GetQuotaAsync(new Microsoft.Copilot.Rpc.AccountGetQuotaRequest
-                { AccountId = targetId }, ct);
+                { AccountId = targetId }, ct).ConfigureAwait(false);
     }
 
     // ── Sandbox API ──
@@ -1463,123 +1482,31 @@ public partial class CopilotService : IAsyncDisposable
     }
 
     /// <summary>
-    /// Launches the Copilot CLI login flow (OAuth device flow) and waits for completion.
-    /// When <paramref name="onDeviceCode"/> is provided, stdout/stderr are captured to
-    /// extract the one-time device code and verification URL, which are passed to the
-    /// callback. The browser is opened automatically.
-    /// When <paramref name="onDeviceCode"/> is null, falls back to UseShellExecute (legacy).
+    /// Runs the native SDK GitHub login flow and reconnects so the client activates the saved account.
+    /// When <paramref name="onDeviceCode"/> is provided, uses the OAuth device code flow and reports
+    /// the one-time code and verification URL while opening the browser.
+    /// When <paramref name="onDeviceCode"/> is null, uses the browser OAuth callback flow.
     /// </summary>
     public async Task<CopilotSignInResult> SignInAsync(
         Action<string, string>? onDeviceCode = null,
         CancellationToken ct = default)
     {
-        var cliPath = BundledRuntimePath;
-        if (cliPath is null) return CopilotSignInResult.CliNotFound;
-
-        if (onDeviceCode is null)
+        if (!IsConnected)
         {
-            // Legacy path: let the CLI handle everything
-            var legacyPsi = new ProcessStartInfo
-            {
-                FileName = cliPath,
-                Arguments = "--no-auto-update --disable-client-telemetry login",
-                UseShellExecute = true,
-            };
-            using var legacyProcess = Process.Start(legacyPsi);
-            if (legacyProcess is null) return CopilotSignInResult.Failed;
-            await legacyProcess.WaitForExitAsync(ct);
-            if (legacyProcess.ExitCode != 0) return CopilotSignInResult.Failed;
-            // Build a fresh client that loads the just-written credential (see ReconnectAfterSignInAsync).
-            await ReconnectAfterSignInAsync(ct);
-            return CopilotSignInResult.Success;
+            if (BundledRuntimePath is null)
+                return CopilotSignInResult.CliNotFound;
+            await ConnectAsync(ct: ct).ConfigureAwait(false);
         }
 
-        // The panel expects a device code; the CLI otherwise defaults to a browser callback on desktops.
-        var psi = new ProcessStartInfo
-        {
-            FileName = cliPath,
-            Arguments = "--no-auto-update login --device-code",
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-            CreateNoWindow = true,
-        };
-        psi.Environment["COPILOT_TELEMETRY_DISABLED"] = "true";
-
-        using var process = Process.Start(psi);
-        if (process is null) return CopilotSignInResult.Failed;
-        using var cancelLogin = ct.Register(() =>
-        {
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill();
-            }
-            catch (InvalidOperationException) when (process.HasExited) { }
-            catch (System.ComponentModel.Win32Exception ex)
-            {
-                Debug.WriteLine($"[Lumi] Could not stop the cancelled Copilot login: {ex.Message}");
-            }
-        });
-
-        string? deviceCode = null;
-        string? verificationUrl = null;
-        int notified = 0; // 0 = not yet, 1 = done (atomic flag)
-        var parseLock = new object();
-
-        void ProcessLine(string line)
-        {
-            lock (parseLock)
-            {
-                ParseDeviceCodeLine(line, ref deviceCode, ref verificationUrl);
-
-                if (deviceCode is not null && verificationUrl is not null
-                    && Interlocked.CompareExchange(ref notified, 1, 0) == 0)
-                {
-                    var code = deviceCode;
-                    var url = verificationUrl;
-                    onDeviceCode(code, url);
-                    OpenBrowser(url);
-                }
-            }
-        }
-
-        // Read both stdout and stderr — CLI may write to either
-        var outputTask = Task.Run(async () =>
-        {
-            string? line;
-            while ((line = await process.StandardOutput.ReadLineAsync(ct)) is not null)
-            {
-                ProcessLine(line);
-            }
-        }, ct);
-
-        var errorTask = Task.Run(async () =>
-        {
-            string? line;
-            while ((line = await process.StandardError.ReadLineAsync(ct)) is not null)
-            {
-                ProcessLine(line);
-            }
-        }, ct);
-
-        // Send Enter to proceed past "Press Enter to open..." prompt
-        try
-        {
-            await Task.Delay(500, ct);
-            await process.StandardInput.WriteLineAsync();
-        }
-        catch { /* best-effort */ }
-
-        await Task.WhenAll(outputTask, errorTask);
-        await process.WaitForExitAsync(ct);
-
-        if (process.ExitCode != 0)
-            return CopilotSignInResult.Failed;
+        var method = onDeviceCode is null
+            ? Microsoft.Copilot.Rpc.AuthenticateMethod.Web
+            : Microsoft.Copilot.Rpc.AuthenticateMethod.DeviceCode;
+        var result = await AuthenticateGitHubAccountAsync(method, onDeviceCode, ct).ConfigureAwait(false);
+        if (result != CopilotSignInResult.Success)
+            return result;
 
         // Build a fresh client that loads the just-written credential (see ReconnectAfterSignInAsync).
-        await ReconnectAfterSignInAsync(ct);
+        await ReconnectAfterSignInAsync(ct).ConfigureAwait(false);
         return CopilotSignInResult.Success;
     }
 
@@ -1606,32 +1533,6 @@ public partial class CopilotService : IAsyncDisposable
         catch
         {
             // Credential is valid; connection state is reconciled by the follow-up refresh.
-        }
-    }
-
-    private static void ParseDeviceCodeLine(string line, ref string? deviceCode, ref string? verificationUrl)
-    {
-        // The CLI outputs lines like:
-        //   "First copy your one-time code: XXXX-XXXX"
-        //   "Open https://github.com/login/device in your browser"
-        // or sometimes a combined message. We look for common patterns.
-
-        // Look for a code pattern like ABCD-ABCD (4+ alphanum, dash, 4+ alphanum)
-        if (deviceCode is null)
-        {
-            var codeMatch = System.Text.RegularExpressions.Regex.Match(
-                line, @"\b([A-Z0-9]{4,}-[A-Z0-9]{4,})\b");
-            if (codeMatch.Success)
-                deviceCode = codeMatch.Groups[1].Value;
-        }
-
-        // Look for a URL containing "login/device" or "github.com"
-        if (verificationUrl is null)
-        {
-            var urlMatch = System.Text.RegularExpressions.Regex.Match(
-                line, @"(https?://\S+)");
-            if (urlMatch.Success)
-                verificationUrl = urlMatch.Groups[1].Value;
         }
     }
 
@@ -1704,6 +1605,12 @@ public partial class CopilotService : IAsyncDisposable
 
     internal static string? BundledRuntimePath => FindBundledCliPath();
 
+    /// <summary>
+    /// Path to the bundled <c>copilot-sdk/</c> folder beside the native runtime executable, when present.
+    /// Required by standalone <c>copilot-runtime</c> sessions that enable extensions.
+    /// </summary>
+    internal static string? BundledExtensionSdkPath => FindBundledExtensionSdkPath();
+
     private static string? FindBundledCliPath()
     {
         var binary = OperatingSystem.IsWindows() ? "copilot.exe" : "copilot";
@@ -1712,28 +1619,77 @@ public partial class CopilotService : IAsyncDisposable
         // Check runtimes/{rid}/native/ (standard SDK output location)
         var rid = RuntimeInformation.RuntimeIdentifier;
         var runtimePath = Path.Combine(appDir, "runtimes", rid, "native", binary);
-        if (File.Exists(runtimePath)) return EnsureExecutable(runtimePath);
+        if (File.Exists(runtimePath)) return EnsureRuntimeExecutables(runtimePath);
 
         // Fallback: try portable rid
         var os = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "win" :
                  RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? "osx" : "linux";
         var arch = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
         var portablePath = Path.Combine(appDir, "runtimes", $"{os}-{arch}", "native", binary);
-        if (File.Exists(portablePath)) return EnsureExecutable(portablePath);
+        if (File.Exists(portablePath)) return EnsureRuntimeExecutables(portablePath);
 
         // Fallback: check app directory directly
         var directPath = Path.Combine(appDir, binary);
-        if (File.Exists(directPath)) return EnsureExecutable(directPath);
+        if (File.Exists(directPath)) return EnsureRuntimeExecutables(directPath);
 
         return null;
     }
 
+    private static string? FindBundledExtensionSdkPath()
+    {
+        if (BundledRuntimePath is not { } runtimePath
+            || Path.GetDirectoryName(runtimePath) is not { } nativeDir)
+            return null;
+
+        var sdkDir = Path.Combine(nativeDir, "copilot-sdk");
+        return File.Exists(Path.Combine(sdkDir, "index.js"))
+            && File.Exists(Path.Combine(sdkDir, "extension.js"))
+            ? sdkDir
+            : null;
+    }
+
     /// <summary>
-    /// Ensures a bundled Copilot executable carries the Unix executable bit before Lumi launches it.
-    /// Packaging archives (Velopack nupkg/zip) and cross-OS publishes can drop the bit on Linux/macOS.
-    /// Without it, the SDK's <c>Process.Start</c> fails with "Permission denied". No-op on Windows.
-    /// Best-effort: any failure leaves the file untouched so the spawn behaves as before.
+    /// Restores Unix execute bits on the bundled Copilot runtime and its helpers when
+    /// packaging archives or cross-OS publishes drop them. No-op on Windows.
     /// </summary>
+    private static string EnsureRuntimeExecutables(string runtimePath)
+    {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            return runtimePath;
+
+        EnsureExecutable(runtimePath);
+        if (Path.GetDirectoryName(runtimePath) is not { } nativeDir)
+            return runtimePath;
+
+        var launcher = Path.Combine(nativeDir, "copilot-launcher");
+        if (File.Exists(launcher))
+            EnsureExecutable(launcher);
+
+        EnsureNestedExecutables(Path.Combine(nativeDir, "ripgrep", "bin"), "rg");
+        EnsureNestedExecutables(Path.Combine(nativeDir, "tgrep", "bin"), "tgrep");
+        return runtimePath;
+    }
+
+    private static void EnsureNestedExecutables(string binRoot, string fileName)
+    {
+        if (!Directory.Exists(binRoot))
+            return;
+
+        try
+        {
+            foreach (var platformDir in Directory.EnumerateDirectories(binRoot))
+            {
+                var candidate = Path.Combine(platformDir, fileName);
+                if (File.Exists(candidate))
+                    EnsureExecutable(candidate);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning("[Copilot] Could not check helper executables under {0}: {1}", binRoot, ex.Message);
+        }
+    }
+
     private static string EnsureExecutable(string path)
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -1953,7 +1909,8 @@ public partial class CopilotService : IAsyncDisposable
 
         return message.Contains("session not found", StringComparison.OrdinalIgnoreCase)
             || message.Contains("session file not found", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("no persisted or in-memory events found", StringComparison.OrdinalIgnoreCase);
+            || message.Contains("no persisted or in-memory events found", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("has no saved events to resume", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -2082,6 +2039,7 @@ public partial class CopilotService : IAsyncDisposable
 
         ApplyRuntimeCacheIsolation(env, IsolatedRuntimeHome is null ? null : RuntimeCacheDirectory);
         ApplyAgentProcessEnvironment(env);
+        ApplyIntegrationIdentity(env);
         ApplySkillListingBudget(env);
         ApplyAutoReviewFeature(env);
         ApplyDynamicAutoTiersFeature(env);
@@ -2089,6 +2047,19 @@ public partial class CopilotService : IAsyncDisposable
         if (NativeBrowserLogic.IsEmbeddedBrowserAvailable)
             ApplyMcpAppsFeature(env);
         return env;
+    }
+
+    internal const string IntegrationIdVariable = "GITHUB_COPILOT_INTEGRATION_ID";
+    internal const string DefaultIntegrationId = "copilot-developer-cli";
+
+    /// <summary>
+    /// Preserves the Copilot CLI integration identity on CAPI requests when using the standalone
+    /// native runtime, so the user receives the same model catalog as the CLI unless overridden.
+    /// </summary>
+    internal static void ApplyIntegrationIdentity(IDictionary<string, string> environment)
+    {
+        if (!environment.TryGetValue(IntegrationIdVariable, out var existing) || string.IsNullOrWhiteSpace(existing))
+            environment[IntegrationIdVariable] = DefaultIntegrationId;
     }
 
     internal const string FeatureFlagsVariable = "COPILOT_CLI_ENABLED_FEATURE_FLAGS";

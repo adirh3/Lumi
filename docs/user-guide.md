@@ -187,10 +187,11 @@ Changes to your accounts or their model lists apply before the chat's next turn.
 The model picker shows just **GitHub Copilot** or **ChatGPT** when you have one
 account with that provider. If you add another, the headings identify each account,
 even when both offer the same model. Pick from the account you want to use in that
-chat. A change to another GitHub Copilot account takes effect on the next turn
-without starting a new chat.
+chat. Two chats can use different GitHub Copilot accounts at the same time.
+Changing accounts in a chat takes effect on the next turn without starting a new chat.
 If the selected GitHub account becomes unavailable, Lumi stops before sending and
-asks you to sign in or pick another. Pinned models stay at the top and show their
+asks you to sign in or pick another. Even if only one account remains, the picker
+names it so you can choose it explicitly. Pinned models stay at the top and show their
 account's name.
 
 The picker opens with search focused: type any combination of model name, ID or
@@ -839,7 +840,7 @@ still apply. Changes take effect on the next turn without interrupting ongoing w
 
 ### Copilot telemetry and idle sessions
 
-Lumi disables the bundled Copilot CLI's optional client telemetry, including during sign-in, and
+Lumi disables the bundled Copilot runtime's optional client telemetry, including during sign-in, and
 sets `EnableSessionTelemetry = false` on created, resumed and helper sessions. This is separate from
 local session journals, chat persistence, model requests and provider-side usage/accounting.
 Lumi does not configure an OpenTelemetry exporter.
@@ -2309,7 +2310,7 @@ fail explicitly; startup failures include the recent captured output.
 ## Tool approvals
 
 How much Lumi does on its own is one choice, enforced by GitHub Copilot's native permission
-controls (Microsoft.Copilot.SDK **2.0.11**, runtime **1.0.124**), never by asking the
+controls (Microsoft.Copilot.SDK **2.0.14**, runtime **1.0.127**), never by asking the
 model to check first. Lumi only chooses them and installs them again on every session create and
 resume, because the runtime keeps neither rules nor session approvals across a resume.
 

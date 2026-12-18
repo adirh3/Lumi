@@ -325,9 +325,10 @@ public partial class ChatViewModel
                 await PrepareSessionModelForTurnAsync(
                     chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
             }
-            catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex))
+            catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex)
+                || ex is CopilotAccountReloadRequiredException)
             {
-                InvalidateLocalSessionCache(chat);
+                EvictSessionHandleForSameIdResume(chat, ex);
                 if (!await EnsureSessionAsync(chat, setupToken, allowCreateFallback: false)
                     || !_sessionCache.TryGetValue(chat.Id, out resumedSession))
                     throw;

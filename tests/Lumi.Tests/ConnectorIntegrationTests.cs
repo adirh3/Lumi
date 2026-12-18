@@ -146,6 +146,7 @@ public sealed class ConnectorIntegrationTests
             GitHub = new ClientGitHubOptions { UseLoggedInUser = false },
             Models = new ClientModelOptions { RequestHandler = new ConnectorInference() },
             Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error },
+            Extensions = new ClientExtensionOptions { LaunchProvider = new CopilotExtensionLaunchProvider() },
         });
         await client.StartAsync(ct);
 

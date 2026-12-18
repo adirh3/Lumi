@@ -791,6 +791,13 @@ public partial class ChatViewModel
                 System.Diagnostics.Trace.TraceWarning("[Chat] {0}", ex.Message);
                 return false;
             }
+            catch (CopilotAccountReloadRequiredException)
+            {
+                // Like a queued pick, the change is accepted but takes effect at the next send.
+                // An edit must resume its rewound session, not treat this as a rejected model.
+                ReleaseCachedSessionForSameIdResume(chat);
+                return true;
+            }
             catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex))
             {
                 // The CLI latched a policy failure on this in-memory handle while switching accounts;

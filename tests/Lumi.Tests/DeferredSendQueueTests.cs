@@ -5819,7 +5819,7 @@ public sealed partial class DeferredSendQueueTests
             return AbortReply is null ? Result : await AbortReply.Task;
         }
 
-        [JsonRpcMethod("session.destroy", UseSingleObjectParameterDeserialization = true)]
+        [JsonRpcMethod("session.detach", UseSingleObjectParameterDeserialization = true)]
         public object Destroy(object request)
         {
             DestroyCount++;

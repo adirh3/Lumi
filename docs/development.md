@@ -43,18 +43,20 @@ git submodule update --init --recursive
 ### Build & Run
 
 The Copilot SDK is an official NuGet dependency: `Microsoft.Copilot.SDK`
-`2.0.11`, restored from NuGet.org. Its native skill-provider API is experimental.
+`2.0.14`, restored from NuGet.org. Its native skill-provider API is experimental.
 Avalonia is also restored from NuGet.org;
 no vendored package feed is needed. No SDK submodule, source build, patch step,
 feed credentials, or Node.js installation
 is needed to build Lumi.
 
-Lumi embeds the full Copilot CLI at the version selected by the SDK (`1.0.124`),
-with verified archive and executable hashes for every supported RID. Some history
-cursors issued by this runtime cannot be read by older runtimes after a downgrade.
-Explicitly re-enabling a chat's sandbox clears the runtime's session opt-out;
-ordinary policy updates preserve the opt-out. The runtime still applies managed
-policy to the supplied settings.
+Lumi embeds the official SDK native Copilot runtime at the version selected by
+the SDK (`1.0.127`), downloaded and verified against GitHub's `SHA256SUMS.txt`
+by `Microsoft.Copilot.SDK`'s own build targets for every supported RID. This
+version includes the [managed MCP policy settlement fix](https://github.com/github/copilot-cli/releases/tag/v1.0.127).
+Some history cursors issued by this runtime cannot be read by older runtimes after a
+downgrade. Explicitly re-enabling a chat's sandbox clears the runtime's session
+opt-out; ordinary policy updates preserve the opt-out. The runtime still applies
+managed policy to the supplied settings.
 
 Lumi implements the upstream `ISkillProvider` contract for native, lazy in-memory
 skill loading. The native `skill` tool handles activation alongside file-based
@@ -106,24 +108,34 @@ If a locally built package occupies the same version in the shared NuGet cache,
 restore with a separate `NUGET_PACKAGES` directory first; rebuilding alone will
 reuse the cached package.
 
-**GitHub sign-in and runtime:** [Lumi's CLI acquisition target](../build/Copilot/CopilotCli.targets)
-supplies one checksum-pinned full Copilot CLI through the SDK's
-`CopilotCliBinaryPath` override. The CLI handles both protocol-4 sessions over
-stdio and browser-based authorization via `copilot login --device-code` in the
-sign-in panel; Lumi does not ship
-the SDK's separate runtime bundle. Explicit stdio retains the child-process
-boundary instead of using v2's default in-process runtime. The full CLI pins
-cover all supported RIDs and verify both release archives and extracted
-executables. When switching an already-built worktree from a dual-runtime
-layout, use a fresh `--artifacts-path` for validation.
-The current full CLI does not expose `logout`, so Lumi uses the SDK account API
-to remove only the selected stored user. Existing credential selection and
-storage are unchanged; AI Models refreshes the shared sign-in display.
+**GitHub sign-in and runtime:** Lumi uses the official SDK's bundled native
+runtime (`copilot[.exe]` + `runtime.node` + bundled helpers) over spawned stdio,
+retaining the child-process boundary instead of v2's in-process FFI host.
+[Lumi's Copilot build target](../build/Copilot/CopilotCli.targets) prunes only
+the duplicate in-process FFI library (`copilot_runtime.dll` /
+`libcopilot_runtime.*`) and duplicate wrapper copy (`copilot-runtime[.exe]`) so
+build, test and single-file publish outputs stay lean without overriding SDK
+download or checksum verification. Both protocol-4 sessions (with per-session
+GitHub account isolation via `session.account.setActive`) and GitHub sign-in
+(`client.Rpc.Account.Authenticate`, device-code and browser OAuth) run through
+that same bundled runtime, using GitHub's first-party OAuth app and OS
+credential store; `client.Rpc.Account.Logout` removes only the selected stored
+user. A login inherited from the environment or GitHub CLI may be absent from
+`account.list`. Returning to it, or switching accounts with extensions running,
+releases the handle and resumes the same session ID. When the target isn't the
+startup login, Lumi binds the account and waits for its policy before attaching
+extensions on that same native session. Otherwise the runtime can supersede its
+own extension policy update and reject the turn as a managed MCP failure.
+If the original login disappears, bare model choices stay bound to it and the
+picker offers the remaining accounts explicitly, even for the same model.
+Standalone runtime sessions that enable extensions receive the bundled
+`copilot-sdk` folder through `SessionExtensionOptions.SdkPath`, and Lumi keeps
+`GITHUB_COPILOT_INTEGRATION_ID=copilot-developer-cli` by default so the CAPI
+model catalog matches Copilot CLI.
 No separately installed CLI, OAuth app, token store, or Node.js installation is
-required. Keep the package's runtime version, protocol and reviewed full-CLI
-pins in lockstep; updating only the package reference breaks the build.
-`CopilotSkipCliDownload` and `CopilotCliBinaryPath` remain available for
-controlled builds; the supplied binary must support both protocol 4 and login.
+required. For a mirrored build set `CopilotCliReleaseBaseUrl` to a mirror of
+the SDK's release assets, including `SHA256SUMS.txt`. A path to the runtime
+wrapper alone is not a substitute for the bundle.
 
 Model discovery reads the native `models.list` RPC rather than the SDK's
 connection-lifetime-cached flat helper, so the existing on-demand refresh can
@@ -152,24 +164,14 @@ use a different model; its events must not change the parent's composer or saved
 model preference.
 Image-only entries and the unauthenticated built-in ID inventory are not chat
 models. Provider availability and account policies still apply; Lumi does not
-add unavailable models or override the SDK's client identity.
+add unavailable models.
 
-**Updating Copilot:** choose a specific SDK version and update its `PackageReference`
-in `src/Lumi/Lumi.csproj`, then run the maintainer-only pin updater with Python 3.10+:
-
-```powershell
-python tools\update_copilot_cli_pins.py
-python tools\update_copilot_cli_pins.py --check
-```
-
-The script reads the matching CLI version from the official SDK package, verifies
-all eight platform archives against GitHub's release checksums, and replaces the
-pin file only after every executable passes its layout and hash checks. It reuses
-archives in the normal build cache when available; missing archives are downloaded
-temporarily. Review and commit the SDK reference and generated pins together.
-No SDK is repacked and no CLI binaries are committed. Python is needed only for
-this maintenance step, not for normal restore, build or publish. Focused updater
-tests run with `python -m unittest discover -s tools -p test_update_copilot_cli_pins.py`.
+**Updating Copilot:** choose a specific `Microsoft.Copilot.SDK` version and
+update its `PackageReference` in `src/Lumi/Lumi.csproj`, then rebuild and run
+`CopilotPackagingTests` and `CopilotAccountsIntegrationTests`. The SDK's own
+build targets fetch and SHA-256-verify the matching native runtime bundle for
+each platform automatically; no SDK is repacked and no runtime binaries are
+committed.
 
 Build from the repository root:
 
@@ -203,12 +205,13 @@ and leaves readable plain code rather than failing the control's type initialize
 The markdown code-block tests exercise missing dependencies in an isolated loader.
 
 Single-file desktop publishes keep managed assemblies in memory inside the host
-binary and place native libraries, Copilot CLI, and Whisper runtimes alongside it
+binary and place native libraries, the Copilot runtime bundle and Whisper alongside it
 instead of setting `IncludeAllContentForSelfExtract` or
 `IncludeNativeLibrariesForSelfExtract`. Self-extraction writes lazily-loaded
 assemblies into `%TEMP%\.net\Lumi`, where Windows temp cleanup can delete unlocked
 DLLs while Lumi stays running. `LumiKeepRuntimeAssetsOutsideSingleFile` marks
-content-copied `runtimes/` native binaries `ExcludeFromSingleFile` so they sit in
+content copied under `runtimes/` (including `runtime.node`, `copilot-sdk` and
+the search helpers) `ExcludeFromSingleFile` so these files sit in
 `AppContext.BaseDirectory` on every platform without `NETSDK1236`/`NETSDK1244`.
 
 Velopack 0.0.1298 can patch files but does not create missing parent directories
