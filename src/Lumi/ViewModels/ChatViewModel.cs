@@ -2730,6 +2730,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             {
                 throw;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 lastError = ex;
@@ -6543,21 +6547,26 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private async Task<string?> StopAfterPauseTransitionAsync(
         Chat chat, bool resolvePendingSteersAsFailed, Task<string?> pending)
     {
+        // Between detach and reattachment the original turn has already stopped and the continuation
+        // hasn't been submitted. Don't reopen the session just to abort it, undoing the cancellation.
+        var reattaching = GetOrCreateRuntimeState(chat.Id).IsContinuationTurn && !_sessionCache.ContainsKey(chat.Id);
         ReleaseChatCancellation(chat.Id, cancel: true);
         await pending;
-        return await StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false);
+        return await StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false,
+            resumeForAbort: !reattaching);
     }
 
     private Task<string?> StopGenerationWithIntentAsync(
         Chat chat,
         bool resolvePendingSteersAsFailed,
-        bool preservePause)
+        bool preservePause,
+        bool resumeForAbort = true)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
         if (runtime.StopOperation is { IsCompleted: false } pending)
             return pending;
 
-        var operation = runtime.StopOperation = StopGenerationCoreAsync(chat, resolvePendingSteersAsFailed, preservePause);
+        var operation = runtime.StopOperation = StopGenerationCoreAsync(chat, resolvePendingSteersAsFailed, preservePause, resumeForAbort);
         _ = operation.ContinueWith(
             _ =>
             {
@@ -6584,7 +6593,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private async Task<string?> StopGenerationCoreAsync(
         Chat chat,
         bool resolvePendingSteersAsFailed,
-        bool preservePause)
+        bool preservePause,
+        bool resumeForAbort)
     {
         var chatId = chat.Id;
         if (await TryStopManualContextCompactionAsync(chat))
@@ -6622,7 +6632,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         IReadOnlyList<Microsoft.Copilot.Rpc.TaskInfoShell> keptShells = [];
         try
         {
-            await AbortCachedTurnAsync(chat);
+            if (resumeForAbort || _sessionCache.ContainsKey(chatId))
+                await AbortCachedTurnAsync(chat);
             MarkAssistantIdle(runtime);
             if (_sessionCache.TryGetValue(chatId, out var session))
             {

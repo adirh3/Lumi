@@ -244,7 +244,7 @@ public partial class ChatViewModel
 
         PauseError = null;
         var continuationStarted = false;
-        var setupToken = reservation?.CancellationToken ?? CancellationToken.None;
+        var resumeToken = reservation?.CancellationToken ?? CancellationToken.None;
         try
         {
             if (paused)
@@ -286,17 +286,19 @@ public partial class ChatViewModel
                     NotifyChatPausePropertiesChanged();
             }
             if (!_copilotService.IsConnected)
-                await _copilotService.ConnectAsync(setupToken);
+                await _copilotService.ConnectAsync(resumeToken);
             if (_pendingSessionReconfigurations.Contains(chat.Id))
                 ReconfigureSession(chat);
             var restored = !NeedsSessionSetup(chat)
-                || await EnsureSessionAsync(chat, setupToken, allowCreateFallback: false);
-            setupToken.ThrowIfCancellationRequested();
+                || await EnsureSessionAsync(chat, resumeToken, allowCreateFallback: false);
+            resumeToken.ThrowIfCancellationRequested();
             if (!restored || !_sessionCache.TryGetValue(chat.Id, out var resumedSession))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
             var cancellation = new CancellationTokenSource();
             _ctsSources[chat.Id] = cancellation;
+            // Stop cancels and disposes this source, including during a same-ID account reload.
+            resumeToken = cancellation.Token;
             ClearManualStopRequested(chat.Id);
             BeginChatLifecycleTurn(chat);
             continuationStarted = true;
@@ -316,34 +318,36 @@ public partial class ChatViewModel
                 ApplyDisplayedRuntimeState(runtime);
                 NotifyChatPausePropertiesChanged();
             }
-            await AcquireByokRateSlotAsync(chat, cancellation.Token);
+            await AcquireByokRateSlotAsync(chat, resumeToken);
             // The interruption dropped a switch queued for the end of the turn: the work goes on with the pick.
 #pragma warning disable GHCP001
             var selection = ReadTurnModelSelection(chat);
             try
             {
                 await PrepareSessionModelForTurnAsync(
-                    chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
+                    chat, resumedSession, selection, resumeToken, waitForDeferred: false);
             }
             catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex)
                 || ex is CopilotAccountReloadRequiredException)
             {
+                resumeToken.ThrowIfCancellationRequested();
                 EvictSessionHandleForSameIdResume(chat, ex);
-                if (!await EnsureSessionAsync(chat, setupToken, allowCreateFallback: false)
+                if (!await EnsureSessionAsync(chat, resumeToken, allowCreateFallback: false)
                     || !_sessionCache.TryGetValue(chat.Id, out resumedSession))
                     throw;
                 selection = ReadTurnModelSelection(chat);
                 await PrepareSessionModelForTurnAsync(
-                    chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
+                    chat, resumedSession, selection, resumeToken, waitForDeferred: false);
             }
-            await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(resumedSession, cancellation.Token);
-            await resumedSession.Rpc.Queue.SetDrainPausedAsync(false, cancellation.Token);
+            await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(resumedSession, resumeToken);
+            await resumedSession.Rpc.Queue.SetDrainPausedAsync(false, resumeToken);
             while (selection != ReadTurnModelSelection(chat))
             {
                 selection = ReadTurnModelSelection(chat);
                 await PrepareSessionModelForTurnAsync(
-                    chat, resumedSession, selection, cancellation.Token, waitForDeferred: false);
+                    chat, resumedSession, selection, resumeToken, waitForDeferred: false);
             }
+            resumeToken.ThrowIfCancellationRequested();
             if (!IsCachedSessionReadyForUse(chat.Id))
                 throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
             if (!string.IsNullOrWhiteSpace(selection.Model))
@@ -357,16 +361,16 @@ public partial class ChatViewModel
                     Prompt = "Continue the interrupted work in this conversation. Use the existing plan and verify the result.",
                     AgentMode = AgentMode.Autopilot,
                     Source = MessageSource.Automation("lumi-resume")
-                }, cancellation.Token);
+                }, resumeToken);
             }
             else
-                await resumedSession.Rpc.SendMessagesAsync([], cancellationToken: cancellation.Token);
+                await resumedSession.Rpc.SendMessagesAsync([], cancellationToken: resumeToken);
 #pragma warning restore GHCP001
             chat.PauseContinuesAutopilot = false;
             QueueSaveChatIndex(chat);
             return null;
         }
-        catch (OperationCanceledException) when (setupToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (resumeToken.IsCancellationRequested)
         {
             return null;
         }

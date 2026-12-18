@@ -597,6 +597,67 @@ public sealed class CopilotAccountsIntegrationTests
     }
 
     [Fact]
+    public async Task StopDuringAccountSwitchDoesNotWaitForDetachOrReopenToAbortAnUnsentContinuation()
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await ui.Dispatch(async () =>
+        {
+            await using var runtime = new AccountRuntime(ambientOnlyPersonal: true, startWithWorkSaved: true);
+            await runtime.StartAsync(ct);
+            await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+            var copilot = TestCopilot.Shared;
+            var catalog = await copilot.GetModelCatalogAsync(ct);
+            var ambient = catalog.Accounts.Single(account => !account.IsSaved);
+            var personal = CopilotAccountSelection.For(ambient.Id, AccountRuntime.SharedModel);
+            var work = CopilotAccountSelection.For(catalog.Accounts.Single(account => account.IsSaved).Id, AccountRuntime.SharedModel);
+            var chat = new Chat { LastModelUsed = work };
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat],
+                Settings = new UserSettings { AutoSaveChats = false, AutoGenerateTitles = false, EnableMemoryAutoSave = false }
+            });
+            using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
+            using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities) { CurrentChat = chat };
+            vm.ApplyModelSelection(work, null);
+            vm.PromptText = "first";
+            await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.True(vm.IsBusy);
+            var sessionId = chat.CopilotSessionId;
+            Assert.NotNull(sessionId);
+            await vm.ConfigureBackgroundModelAsync(chat, personal, null, null);
+            Assert.True(vm.CanSwitchModelNow);
+
+            var release = runtime.HoldDetach = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var switching = vm.TrySwitchModelNowAsync(chat, personal);
+            try
+            {
+                await runtime.DetachStarted.Task.WaitAsync(ct);
+                Assert.Null(await vm.TryStopGenerationAsync().WaitAsync(TimeSpan.FromSeconds(5), ct));
+                Assert.Null(await switching.WaitAsync(ct));
+                Assert.Null(vm.PauseError);
+                Assert.False(vm.IsBusy);
+                Assert.False(chat.IsPaused);
+                Assert.False(chat.IsSessionActive);
+                Assert.Equal(1, runtime.Aborts);
+                Assert.Equal(0, runtime.Continuations);
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            vm.ApplyModelSelection(personal, null);
+            vm.PromptText = "next";
+            await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            Assert.Equal(1, runtime.CreatedSessions);
+            Assert.Equal((ambient.Id, AccountRuntime.SharedModel), runtime.Sent["next"]);
+        }, ct);
+    }
+
+    [Fact]
     public async Task CancellingAccountSignInLeavesTheOriginalAccountAndAllowsRetry()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -667,6 +728,10 @@ public sealed class CopilotAccountsIntegrationTests
         public CopilotClient Client { get; private set; } = null!;
         public TaskCompletionSource LoginWaiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ApproveLogin { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource DetachStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? HoldDetach { get; set; }
+        public int Aborts { get; private set; }
+        public int Continuations { get; private set; }
         public ConcurrentDictionary<string, (string Account, string Model)> Sent { get; } = new();
         public ConcurrentDictionary<string, string> ExtensionOwners { get; } = new();
         public int CreatedSessions { get; private set; }
@@ -969,9 +1034,34 @@ public sealed class CopilotAccountsIntegrationTests
             return new { messageId = Guid.NewGuid().ToString() };
         }
 
-        [JsonRpcMethod("session.detach", UseSingleObjectParameterDeserialization = true)]
-        public object Detach(Dictionary<string, object> request)
+        [JsonRpcMethod("session.abort", UseSingleObjectParameterDeserialization = true)]
+        public object Abort(object _)
         {
+            Aborts++;
+            return new { success = true };
+        }
+
+        [JsonRpcMethod("session.tasks.list", UseSingleObjectParameterDeserialization = true)]
+        public object Tasks(object _) => new { tasks = Array.Empty<object>() };
+
+        [JsonRpcMethod("session.queue.setDrainPaused", UseSingleObjectParameterDeserialization = true)]
+        public object SetDrainPaused(object _) => new { };
+
+        [JsonRpcMethod("session.sendMessages", UseSingleObjectParameterDeserialization = true)]
+        public object Continue(object _)
+        {
+            Continuations++;
+            return new { messageIds = Array.Empty<string>() };
+        }
+
+        [JsonRpcMethod("session.detach", UseSingleObjectParameterDeserialization = true)]
+        public async Task<object> Detach(Dictionary<string, object> request)
+        {
+            if (HoldDetach is { } hold)
+            {
+                DetachStarted.TrySetResult();
+                await hold.Task;
+            }
             if (request.TryGetValue("sessionId", out var raw) && raw is string id)
             {
                 _sessions.TryRemove(id, out _);
