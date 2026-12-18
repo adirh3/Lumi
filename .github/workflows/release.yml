@@ -68,6 +68,11 @@ on:
         required: false
         default: false
         type: boolean
+      target_ref:
+        description: 'Optional commit SHA or branch to build and tag (defaults to the dispatched ref)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   id-token: write
@@ -80,6 +85,7 @@ jobs:
       version: ${{ steps.validate.outputs.version }}
       base_version: ${{ steps.validate.outputs.base_version }}
       android_version_code: ${{ steps.validate.outputs.android_version_code }}
+      release_sha: ${{ steps.validate.outputs.release_sha }}
     steps:
       - name: Validate release inputs
         id: validate
@@ -89,6 +95,10 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           DRY_RUN: ${{ inputs.dry_run }}
           RELEASE_REF: ${{ github.ref }}
+          TARGET_REF: ${{ inputs.target_ref }}
+          DEFAULT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [[ "$PRERELEASE" == "true" ]]; then
@@ -106,6 +116,19 @@ jobs:
             echo "::error::Production releases must be dispatched from main."
             exit 1
           fi
+          release_sha="$DEFAULT_SHA"
+          if [[ -n "$TARGET_REF" ]]; then
+            if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ || "$TARGET_REF" == *".."* ]]; then
+              echo "::error::Invalid target_ref: $TARGET_REF"
+              exit 1
+            fi
+            release_sha="$(gh api "repos/$GH_REPO/commits/$TARGET_REF" --jq .sha)"
+            if [[ ! "$release_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Could not resolve target_ref '$TARGET_REF' to a commit SHA."
+              exit 1
+            fi
+          fi
+          echo "Release commit SHA: $release_sha"
           base_version="${REQUESTED_VERSION%%-*}"
           IFS='.' read -r major minor patch <<< "$base_version"
           android_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
@@ -116,6 +139,7 @@ jobs:
           echo "version=$REQUESTED_VERSION" >> "$GITHUB_OUTPUT"
           echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
           echo "android_version_code=$android_code" >> "$GITHUB_OUTPUT"
+          echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
 
   extended-ui-qa:
     name: Extended UI QA
@@ -125,6 +149,7 @@ jobs:
     uses: ./.github/workflows/browser-native-validation.yml
     with:
       concurrency_group: release-ui-${{ github.run_id }}
+      ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
 
   # The Avalonia PWA is platform-neutral. Build it once so every desktop package contains
   # byte-for-byte identical web assets matched to this release commit.
@@ -138,6 +163,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 11
@@ -225,7 +251,7 @@ jobs:
       - name: Upload release PWA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: BrowserPublish\wwwroot
           if-no-files-found: error
           retention-days: 7
@@ -243,6 +269,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RELEASE_VERSION: ${{ needs.validate_release_inputs.outputs.version }}
+      RELEASE_SHA: ${{ needs.validate_release_inputs.outputs.release_sha }}
       PRERELEASE: ${{ inputs.prerelease }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -255,7 +282,7 @@ jobs:
             EXTRA_ARGS+=(--prerelease)
           fi
           gh release create "v$RELEASE_VERSION" \
-            --target "$GITHUB_SHA" \
+            --target "$RELEASE_SHA" \
             --title "Lumi v$RELEASE_VERSION" \
             --notes "" \
             --draft \
@@ -283,6 +310,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       # Velopack's vpk CLI is multi-targeted; its tool host selects the net9.0 build when a
@@ -310,7 +338,7 @@ jobs:
       - name: Add PWA to Windows publish
         uses: actions/download-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: publish\remote-web
 
       - name: Verify Windows publish
@@ -433,6 +461,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 11
@@ -621,6 +650,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 9 (runtime for the Velopack vpk CLI)
@@ -655,7 +685,7 @@ jobs:
       - name: Add PWA to Linux publish
         uses: actions/download-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: publish-linux/remote-web
 
       - name: Verify Linux publish
@@ -751,6 +781,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 9 (runtime for the Velopack vpk CLI)
@@ -847,7 +878,7 @@ jobs:
       - name: Add PWA to macOS publish
         uses: actions/download-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: publish-${{ matrix.rid }}/remote-web
 
       - name: Verify macOS publish
