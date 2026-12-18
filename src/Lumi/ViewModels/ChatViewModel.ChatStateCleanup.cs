@@ -718,7 +718,12 @@ public partial class ChatViewModel
 
         var viewModel = ResolveQueuedViewModel(message);
         if (viewModel is not null)
+        {
             Messages.Remove(viewModel);
+            _transcriptBuilder.RemoveUserMessage(message);
+            if (IsWorkspaceUserMessage(viewModel))
+                RebuildWorkspacePanel();
+        }
     }
 
     private void ReleaseChatCancellation(Guid chatId, bool cancel)

@@ -102,7 +102,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         IReadOnlySet<string> RunningBackgroundToolCallIds,
         string? TranscriptVersion = null,
         int UnacknowledgedTailCount = 0,
-        bool IsUnchanged = false);
+        bool IsUnchanged = false,
+        bool CanTakeBackSteers = false);
 
     private sealed record ActivityCapture(
         Chat Chat,
@@ -2083,6 +2084,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             var runningBackgroundToolCallIds =
                 (owner ?? _main.ChatVM).GetRunningBackgroundShellIds(chatId);
             var status = RemoteProjector.BuildStatus(_dataStore, owner ?? _main.ChatVM, chat);
+            var canTakeBackSteers = RemoteProjector.ResolveSteerOwner(_main, chatId) is not null;
             if (scoped)
             {
                 status.DetailsVersion = RemoteContentVersions.StatusDetails(status);
@@ -2106,7 +2108,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     settings.ShowToolCalls,
                     workingDirectory,
                     runningBackgroundToolCallIds,
-                    status);
+                    status,
+                    canTakeBackSteers);
                 if (string.Equals(version, knownVersion, StringComparison.Ordinal))
                 {
                     // The phone already renders exactly this projection: skip the clone, the
@@ -2140,7 +2143,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 workingDirectory,
                 runningBackgroundToolCallIds,
                 version,
-                unacknowledgedTailCount);
+                unacknowledgedTailCount,
+                CanTakeBackSteers: canTakeBackSteers);
         });
 
         if (capture is null)
@@ -2240,7 +2244,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             capture.RunningBackgroundToolCallIds,
             imagePaths,
             jobRunRows,
-            startsInQuietJobRun);
+            startsInQuietJobRun,
+            capture.CanTakeBackSteers);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
         if (scoped)

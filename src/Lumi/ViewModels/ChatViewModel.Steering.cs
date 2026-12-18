@@ -7,13 +7,53 @@ using Lumi.Models;
 using Lumi.Services;
 
 using ChatMessage = Lumi.Models.ChatMessage;
+using QueueWithdrawMessageResult = Microsoft.Copilot.Rpc.QueueWithdrawMessageResult;
 
 namespace Lumi.ViewModels;
 
+/// <summary>What to do with a message taken back before the running reply reads it.</summary>
+public enum PendingSteerAction
+{
+    /// <summary>Back into the composer, to change it and send it again.</summary>
+    Edit,
+
+    /// <summary>Into the queue, to be sent after the reply.</summary>
+    Queue,
+
+    /// <summary>Dropped unsent.</summary>
+    Cancel
+}
+
+/// <summary>What became of a message the user asked back from the running reply.</summary>
+internal enum SteerWithdrawal
+{
+    /// <summary>Nothing changed: the reply had read it, or it wasn't waiting any more.</summary>
+    NotTaken,
+
+    /// <summary>Taken back unread, even when that meant stopping the turn it had just started.</summary>
+    Taken,
+
+    /// <summary>Asking for it stopped the turn it had started, but the reply had already read it, so it stays.</summary>
+    ReplyStopped
+}
+
 public partial class ChatViewModel
 {
-    // UI-thread only. Entries remain pending until the agent consumes the steer or the turn terminates.
-    private readonly Dictionary<Guid, List<ChatMessageViewModel>> _pendingSteerConfirmations = new();
+    // UI-thread only. Entries remain pending until the agent consumes the steer, it is taken back, or the
+    // turn terminates.
+    private readonly Dictionary<Guid, List<PendingSteer>> _pendingSteerConfirmations = new();
+
+    /// <summary>A steer the session holds for its next step.</summary>
+    private sealed class PendingSteer(ChatMessageViewModel message)
+    {
+        public ChatMessageViewModel Message { get; } = message;
+
+        /// <summary>The id the session gave the steer, which its echo carries once read. Null until the send returns.</summary>
+        public string? SessionMessageId { get; set; }
+
+        /// <summary>Asks the session to hand the steer back unread; set once the session has accepted it.</summary>
+        public Func<Task<QueueWithdrawMessageResult>>? Withdraw { get; set; }
+    }
 
     private void RestoreQueuedExternalModelSelection(Chat chat, ChatMessage? message)
     {
@@ -194,6 +234,9 @@ public partial class ChatViewModel
 
             var referencedContext = await BuildReferencedChatsContextAsync(userMsg, token);
             var interactionContext = await BuildInteractionContextAsync(activeChat, token);
+            // What the prompt uses up once, given back if the steer is taken back unread.
+            var takenSkills = CurrentChat?.Id == chatId ? _pendingSkillInjections.ToList() : [];
+            var jobsWereStale = _staleBackgroundJobPromptChats.Contains(chatId);
             var sendOptions = new MessageOptions
             {
                 Prompt = skillDirectives + ComposeModelPrompt(prompt, userMsg) + referencedContext
@@ -234,9 +277,21 @@ public partial class ChatViewModel
 
             // Register only at submission: an idle/turn-end event during preparation can't confirm
             // an unsent steer, but a consumption event from SendAsync must find it.
-            RegisterPendingSteer(chatId, messageViewModel);
-            await session.SendAsync(sendOptions, token);
-            if (isCurrent && CurrentChat?.Id == chatId)
+            var pending = RegisterPendingSteer(chatId, messageViewModel);
+            var sessionMessageId = await session.SendAsync(sendOptions, token);
+            pending.SessionMessageId = sessionMessageId;
+            List<string> takenExternalSkills = isCurrent && CurrentChat?.Id == chatId
+                ? [.. _pendingExternalSkillInjections]
+                : [];
+            pending.Withdraw = async () =>
+            {
+                var withdrawal = await WithdrawFromSessionAsync(chatId,
+                    () => session.Rpc.Queue.WithdrawMessageAsync(sessionMessageId, sendOptions.Prompt));
+                if (withdrawal.Removed)
+                    RestorePromptAdditions(chatId, takenSkills, takenExternalSkills, jobsWereStale);
+                return withdrawal;
+            };
+            if (takenExternalSkills.Count > 0)
                 ClearPendingExternalSkillInjections();
             return SteerResult.Submitted;
         }
@@ -479,7 +534,7 @@ public partial class ChatViewModel
         return runtime.PendingModelSwitch is not null;
     }
 
-    private void RegisterPendingSteer(Guid chatId, ChatMessageViewModel message)
+    private PendingSteer RegisterPendingSteer(Guid chatId, ChatMessageViewModel message)
     {
         if (!_pendingSteerConfirmations.TryGetValue(chatId, out var pendingMessages))
         {
@@ -487,7 +542,9 @@ public partial class ChatViewModel
             _pendingSteerConfirmations[chatId] = pendingMessages;
         }
 
-        pendingMessages.Add(message);
+        var pending = new PendingSteer(message);
+        pendingMessages.Add(pending);
+        return pending;
     }
 
     private void UnregisterPendingSteer(Guid chatId, ChatMessageViewModel message)
@@ -495,12 +552,16 @@ public partial class ChatViewModel
         if (!_pendingSteerConfirmations.TryGetValue(chatId, out var pendingMessages))
             return;
 
-        pendingMessages.Remove(message);
+        pendingMessages.RemoveAll(pending => pending.Message == message);
         if (pendingMessages.Count == 0)
             _pendingSteerConfirmations.Remove(chatId);
     }
 
-    private void ConfirmOldestPendingSteer(Guid chatId)
+    /// <summary>
+    /// Marks the steer the session just read as steered: the one its echo names, or, while a steer's send hasn't
+    /// returned its id, the oldest such steer. An echo naming none of them confirms nothing.
+    /// </summary>
+    private void ConfirmPendingSteer(Guid chatId, string? sessionMessageId)
     {
         if (!_pendingSteerConfirmations.TryGetValue(chatId, out var pendingMessages)
             || pendingMessages.Count == 0)
@@ -508,8 +569,17 @@ public partial class ChatViewModel
             return;
         }
 
-        var message = pendingMessages[0];
-        pendingMessages.RemoveAt(0);
+        // A runtime that doesn't name the message reads its steers in the order they were sent.
+        var index = sessionMessageId is null
+            ? 0
+            : pendingMessages.FindIndex(pending => pending.SessionMessageId == sessionMessageId);
+        if (index < 0)
+            index = pendingMessages.FindIndex(pending => pending.SessionMessageId is null);
+        if (index < 0)
+            return;
+
+        var message = pendingMessages[index].Message;
+        pendingMessages.RemoveAt(index);
         if (pendingMessages.Count == 0)
             _pendingSteerConfirmations.Remove(chatId);
 
@@ -527,8 +597,8 @@ public partial class ChatViewModel
         if (!_pendingSteerConfirmations.Remove(chatId, out var pendingMessages))
             return;
 
-        foreach (var message in pendingMessages)
-            SetPendingSteerState(message, resolvedState);
+        foreach (var pending in pendingMessages)
+            SetPendingSteerState(pending.Message, resolvedState);
     }
 
     private void SetPendingSteerState(ChatMessageViewModel pending, MessageSteerState state)
@@ -641,5 +711,118 @@ public partial class ChatViewModel
         var error = await StopGenerationInternal(chat, resolvePendingSteersAsFailed: true);
         ApplyStopError(chat.Id, error);
         return error;
+    }
+
+    /// <summary>
+    /// Takes back a message still on its way into the running reply, before the agent reads it, without
+    /// interrupting the reply. Cancel drops it, Queue sends it after the reply, and Edit puts it back in the
+    /// composer through the queue's own Edit. The session hands a steer back only until its next step reads
+    /// it; one that already started a turn comes back only by stopping that turn.
+    /// </summary>
+    internal async Task<SteerWithdrawal> WithdrawPendingSteerAsync(ChatMessage message, PendingSteerAction action)
+    {
+        if (CurrentChat is not { } chat
+            || !chat.Messages.Contains(message)
+            || !(message.SteerDelivery is MessageSteerState.Steering
+                 || (message.SteerDelivery is MessageSteerState.Queued
+                     && message.CanSendNowWhenQueued
+                     && IsQueuedBusySend(chat.Id, message))))
+            return SteerWithdrawal.NotTaken;
+
+        if (message.SteerDelivery is MessageSteerState.Steering)
+        {
+            var pending = _pendingSteerConfirmations.GetValueOrDefault(chat.Id)
+                ?.Find(steer => ReferenceEquals(steer.Message.Message, message));
+            QueueWithdrawMessageResult withdrawal;
+            try
+            {
+                if (pending?.Withdraw is not { } withdraw)
+                    return SteerWithdrawal.NotTaken;
+                withdrawal = await withdraw();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[Steer] Withdraw failed for chat {chat.Id}: {ex.Message}");
+                return SteerWithdrawal.NotTaken;
+            }
+
+            if (!withdrawal.Removed)
+            {
+                // Read before the session got the request: its echo confirms it as ever.
+                if (!withdrawal.Interrupted)
+                    return SteerWithdrawal.NotTaken;
+
+                // The turn it started stopped, but the reply had read it first, so it stays in that turn.
+                UnregisterPendingSteer(chat.Id, pending.Message);
+                SetPendingSteerState(pending.Message, MessageSteerState.Steered);
+                return SteerWithdrawal.ReplyStopped;
+            }
+
+            UnregisterPendingSteer(chat.Id, pending.Message);
+        }
+
+        RemoveQueuedBusySend(chat.Id, message);
+        QueueSaveChat(chat, saveIndex: true);
+        ChatUpdated?.Invoke();
+        if (action is PendingSteerAction.Cancel)
+            return SteerWithdrawal.Taken;
+
+        AddWaitingSend(chat, message);
+        if (action is PendingSteerAction.Edit)
+            EditQueuedSend(message);
+        else if (CanStartTurnOnReadySession(chat))
+            ScheduleQueuedBusySendDrain(chat.Id);
+        return SteerWithdrawal.Taken;
+    }
+
+    /// <summary>
+    /// Asks the session for a steer back. One that already started a turn comes back only by interrupting that
+    /// turn, and its abort can arrive before the answer, so an abort while the answer is out is the user's stop,
+    /// as is one after an answer that says the turn was interrupted, unless another turn has begun since.
+    /// </summary>
+    private async Task<QueueWithdrawMessageResult> WithdrawFromSessionAsync(
+        Guid chatId, Func<Task<QueueWithdrawMessageResult>> withdraw)
+    {
+        var runtime = GetOrCreateRuntimeState(chatId);
+        long turn;
+        lock (runtime)
+        {
+            runtime.SteerWithdrawalsInFlight++;
+            turn = runtime.LifecycleTurnSequence;
+        }
+
+        QueueWithdrawMessageResult? withdrawal = null;
+        try
+        {
+            return withdrawal = await withdraw();
+        }
+        finally
+        {
+            lock (runtime)
+            {
+                runtime.SteerWithdrawalsInFlight--;
+                if (withdrawal?.Interrupted == true && runtime.LifecycleTurnSequence == turn)
+                    runtime.ManualStopRequested = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives a steer taken back unread what its prompt used up once (skills added since the last message,
+    /// the background jobs note), so the next message carries them, minus skills deselected since.
+    /// </summary>
+    private void RestorePromptAdditions(
+        Guid chatId, List<Guid> skills, List<string> externalSkills, bool jobsWereStale)
+    {
+        if (CurrentChat?.Id == chatId)
+        {
+            _pendingSkillInjections.AddRange(skills.Except(_pendingSkillInjections));
+            _pendingExternalSkillInjections.AddRange(
+                externalSkills.Except(_pendingExternalSkillInjections, StringComparer.OrdinalIgnoreCase));
+            PrunePendingSkillInjections();
+        }
+
+        if (jobsWereStale)
+            _staleBackgroundJobPromptChats.Add(chatId);
     }
 }

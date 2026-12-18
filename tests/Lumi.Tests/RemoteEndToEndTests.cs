@@ -2654,6 +2654,61 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public Task APendingSteerIsOfferedForTakingBackOnlyWhileThePcShowsItsChat() => RunAsync(async rig =>
+    {
+        var code = rig.Server.BeginPairing();
+        var paired = await rig.Client.PairAsync(rig.BaseUrl, code, CancellationToken.None);
+        Assert.True(paired.Ok, paired.Error);
+        Assert.NotNull(await rig.Client.GetSnapshotAsync(CancellationToken.None));
+
+        var chat = rig.DataStore.Data.Chats.Single(candidate => candidate.Title == "Busy chat");
+        var other = rig.DataStore.Data.Chats.Single(candidate => candidate.Title == "Other chat");
+        rig.Main.ChatVM.CurrentChat = chat;
+        GetPrivateField<Dictionary<Guid, ChatRuntimeState>>(rig.Main.ChatVM, "_runtimeStates")[chat.Id] =
+            new ChatRuntimeState { Chat = chat, IsBusy = true, TurnInProgress = true, IsStreaming = true };
+        var steered = await rig.Client.SendCommandAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SendMessage)
+                .With("chatId", chat.Id.ToString())
+                .With("message", "use tea")
+                .With("steer", "true"),
+            CancellationToken.None);
+        Assert.True(steered.Ok, steered.Error);
+
+        async Task<RemoteTranscriptItem> SteerAsync() => Assert.Single(
+            Assert.IsType<RemoteTranscript>(await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None))
+                .Turns.SelectMany(turn => turn.Items),
+            item => item.Text == "use tea");
+
+        var shown = await SteerAsync();
+        Assert.True(shown.CanWithdraw);
+        Assert.True(shown.CanEditSteer);
+
+        // The PC moves on to another chat while the steer still waits: nothing there can take it back now.
+        rig.Main.ChatVM.CurrentChat = other;
+        var unshown = await SteerAsync();
+        Assert.False(unshown.CanWithdraw);
+        Assert.False(unshown.CanEditSteer);
+        var refused = await rig.Client.SendCommandAsync(
+            new RemoteCommand(RemoteProtocol.Actions.RemoveSteeredMessage)
+                .With("chatId", chat.Id.ToString())
+                .With("messageId", unshown.Id),
+            CancellationToken.None);
+        Assert.False(refused.Ok);
+        Assert.Equal(Loc.Remote_ChatLiveSurfaceActivationFailed, refused.Error);
+        Assert.Single(chat.Messages, message => message.Content == "use tea");
+    },
+    seed: data =>
+    {
+        foreach (var title in new[] { "Busy chat", "Other chat" })
+        {
+            var chat = new Chat { Title = title, UpdatedAt = DateTimeOffset.Now };
+            chat.Messages.Add(new ChatMessage { Role = "user", Content = "initial" });
+            chat.MessageCount = 1;
+            data.Chats.Add(chat);
+        }
+    });
+
+    [Fact]
     public Task TimedOutNewChatRetryReturnsTheOriginalFailureWithoutCreatingAnotherBlankChat() =>
         RunAsync(async rig =>
         {

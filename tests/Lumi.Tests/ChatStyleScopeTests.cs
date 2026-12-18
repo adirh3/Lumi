@@ -70,7 +70,9 @@ public sealed class ChatStyleScopeTests
         var prompt = panel.GetVisualDescendants().OfType<StrataChatMessage>().Single(m => m.Role == StrataChatRole.User);
         var user = Assert.IsType<UserMessageItem>(prompt.DataContext);
         var parts = panel.GetVisualDescendants().OfType<Control>();
-        Assert.DoesNotContain(parts, c => c.Name is "EditSourceMarker" or "SteerBadge" or "SteerSendNow" or "PART_EditBox");
+        Assert.DoesNotContain(parts, c => c.Name is "EditSourceMarker" or "SteerBadge" or "SteerSendNow" or "SteerActions" or "PART_EditBox");
+        var foreignAction = new Button { Classes = { "steer-icon" } };
+        chat.FindControl<Panel>("ChatPanel")!.Children.Add(foreignAction);
 
         user.UpdateEditState(user.Message.Id, isBusy: false);
         Pump(window);
@@ -84,9 +86,20 @@ public sealed class ChatStyleScopeTests
         Assert.Same(user.SendNowCommand, send.Command);
         var badge = Assert.IsType<Border>(parts.Single(c => c.Name == "SteerBadge"));
         Assert.Contains("steering", badge.Classes);
+        var actions = parts.OfType<Button>().Where(c => c.Name is "SteerEdit" or "SteerMoveToQueue" or "SteerCancel").ToArray();
+        Assert.Equal([PendingSteerAction.Edit, PendingSteerAction.Queue, PendingSteerAction.Cancel],
+            actions.Select(action => (PendingSteerAction)action.CommandParameter!));
+        Assert.All(actions, action =>
+        {
+            Assert.True(action.IsEffectivelyVisible);
+            Assert.Same(user.WithdrawSteerCommand, action.Command);
+            Assert.Equal(23, action.Width);
+        });
+        Assert.True(double.IsNaN(foreignAction.Width));
         user.Source.SteerState = MessageSteerState.Steered;
         Pump(window);
         Assert.False(send.IsEffectivelyVisible);
+        Assert.All(actions, action => Assert.False(action.IsEffectivelyVisible));
         Assert.Contains("delivered", badge.Classes);
         Assert.Same(user, prompt.DataContext);
     });
