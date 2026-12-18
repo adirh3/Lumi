@@ -59,7 +59,7 @@ public partial class ChatView : UserControl
 
     private ChatViewModel? _subscribedVm;
     private Chat? _lastObservedCurrentChat;
-    private int _initialTranscriptTailSyncVersion;
+    private int _transcriptOpenVersion;
 
     // ── Ctrl+F search state ──
     private Border? _searchBar;
@@ -360,7 +360,7 @@ public partial class ChatView : UserControl
             vm.SubagentRunShowRequested += OnSubagentRunShowRequested;
             Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
             Dispatcher.UIThread.Post(OnMessageJumpRequested, DispatcherPriority.Loaded);
-            QueueInitialTranscriptTailSyncIfNeeded(vm);
+            QueueTranscriptOpenIfNeeded(vm);
         }
 
         UpdateTranscriptReveal();
@@ -449,7 +449,7 @@ public partial class ChatView : UserControl
         _realizingTranscript = false;
         _subscribedVm = null;
         _lastObservedCurrentChat = null;
-        _initialTranscriptTailSyncVersion++;
+        _transcriptOpenVersion++;
     }
 
     private void EnsureTranscriptScrollViewer()
@@ -623,8 +623,8 @@ public partial class ChatView : UserControl
         }
         _realizingTranscript = true;
         UpdateTranscriptReveal();
-        var syncVersion = ++_initialTranscriptTailSyncVersion;
-        await OpenTranscriptAtLatestAsync(focusComposer: true, searchAfterOpen: true, syncVersion);
+        var syncVersion = ++_transcriptOpenVersion;
+        await OpenTranscriptAsync(focusComposer: true, searchAfterOpen: true, syncVersion);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -690,19 +690,20 @@ public partial class ChatView : UserControl
         _transcript.Opacity = ready ? 1 : 0;
     }
 
-    private void QueueInitialTranscriptTailSyncIfNeeded(ChatViewModel viewModel)
+    private void QueueTranscriptOpenIfNeeded(ChatViewModel viewModel)
     {
         if (viewModel.CurrentChat is null || viewModel.TranscriptTurns.Count == 0 && !viewModel.HasTranscriptHistory)
             return;
 
         _realizingTranscript = true;
-        var syncVersion = ++_initialTranscriptTailSyncVersion;
+        var syncVersion = ++_transcriptOpenVersion;
+        var generation = _chatShell?.ScrollGeneration;
         Dispatcher.UIThread.Post(
-            () => _ = OpenTranscriptAtLatestAsync(focusComposer: false, searchAfterOpen: false, syncVersion),
+            () => _ = OpenTranscriptAsync(focusComposer: false, searchAfterOpen: false, syncVersion, generation),
             DispatcherPriority.Loaded);
     }
 
-    private async Task OpenTranscriptAtLatestAsync(bool focusComposer, bool searchAfterOpen, int syncVersion)
+    private async Task OpenTranscriptAsync(bool focusComposer, bool searchAfterOpen, int syncVersion, long? generationAtBind = null)
     {
         if (_subscribedVm is null || _chatShell is null)
             return;
@@ -710,24 +711,28 @@ public partial class ChatView : UserControl
         try
         {
             var ready = await EnsureTranscriptScrollViewerReadyAsync();
-            if (!ready || _subscribedVm is null || _chatShell is null || syncVersion != _initialTranscriptTailSyncVersion)
+            if (!ready || _subscribedVm is null || _chatShell is null || syncVersion != _transcriptOpenVersion)
                 return;
 
             var chatShell = _chatShell;
             var viewModel = _subscribedVm;
-            if (viewModel.CurrentChat is null)
+            if (viewModel.CurrentChat is not { } chat)
                 return;
 
-            if (chatShell.IsFollowingTail) chatShell.RequestInitialBottom();
+            if (generationAtBind == chatShell.ScrollGeneration && _readingPositions.TryGetValue(chat, out var position)
+                && BeginJump() is { } jump)
+                await jump.RestoreAsync(position);
+            else if (chatShell.IsFollowingTail)
+                chatShell.RequestInitialBottom();
             var generation = chatShell.ScrollGeneration;
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
             // Only this surface's visible content gates the reveal, not overscan or a second window.
             var deadline = Environment.TickCount64 + 2000;
-            while (syncVersion == _initialTranscriptTailSyncVersion && Environment.TickCount64 < deadline
+            while (syncVersion == _transcriptOpenVersion && Environment.TickCount64 < deadline
                 && _transcript is { HasPendingVisibleWork: true, Viewport.Height: > 0 }
                 && (_transcript.HasPendingWork || viewModel.TranscriptHistory.HasPendingWork))
                 await Task.Delay(8);
-            if (syncVersion != _initialTranscriptTailSyncVersion || !ReferenceEquals(viewModel, _subscribedVm)) return;
+            if (syncVersion != _transcriptOpenVersion || !ReferenceEquals(viewModel, _subscribedVm)) return;
             SyncTranscriptPinnedState();
             if (focusComposer && chatShell.IsFollowingTail && generation == chatShell.ScrollGeneration) FocusComposer();
             if (searchAfterOpen && _searchBar?.Classes.Contains("open") == true) ExecuteSearch();
@@ -736,7 +741,7 @@ public partial class ChatView : UserControl
         {
             // Only the newest open clears the gate; a superseded open leaves it set for whichever open
             // replaced it (that one clears it once its own realization completes).
-            if (syncVersion == _initialTranscriptTailSyncVersion && _subscribedVm is not null)
+            if (syncVersion == _transcriptOpenVersion && _subscribedVm is not null)
             {
                 _realizingTranscript = false;
                 UpdateTranscriptReveal();

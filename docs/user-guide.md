@@ -532,6 +532,9 @@ a long session. These navigate pages, not undo edits. The embedded browser keeps
 If you type an unsent prompt in **New Chat** and open an existing conversation, **New Chat** or
 **Back** brings your text back in the same window, separate from the conversation's draft.
 
+On desktop, switching back to a chat in the same window returns you to your place in the message.
+Leave a chat at the bottom to keep following new messages.
+
 **Keyboard navigation in Chats.** Press **F6** to cycle between the chat list, conversation, and
 message box; **Shift+F6** goes the other way. Hidden areas are skipped. In the list, **↑/↓** move
 across date groups and **Home/End** move to the first or last loaded row without opening it.

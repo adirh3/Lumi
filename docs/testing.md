@@ -464,6 +464,12 @@ abandoned work without canceling another window. Check the final visual Y, not j
 Ctrl+F keeps cumulative hit counts per stored exchange; scrolling in and out of results doesn't
 rebuild the hit list. In My Lumi, check that sent bubbles match and hidden cues and progress do not.
 
+When switching desktop chats, compare the message's position relative to the reading line,
+not the scroll offset of the whole transcript. The window keeps just a message ID and a vertical
+offset. Check returning after work folds above the message or its exchange returns to storage.
+Text reflow inside a message can change which words occupy that offset. New input wins over a
+pending restore, and a chat left at the bottom still follows new text.
+
 The index records which subtrees contain messages, receipts or cards. A dense rail coalesces
 overlapping marks for drawing only. `DenseRail_AnUndrawnMessageCanStillBePreviewedAndClicked`
 checks an actual pick between painted ticks, and the 50,000-row document test measures index

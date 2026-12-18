@@ -37,6 +37,7 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
     private TranscriptTurn? _requested;
     private long _requestGeneration;
     private Slot? _landing;
+    private double? _landingOffset;
     private DispatcherOperation? _continuation;
     private Task? _seekCommit;
     private bool _moved;
@@ -138,12 +139,13 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
         return RequestTurn(turn, _shell.ScrollGeneration);
     }
 
-    internal bool RequestTurn(TranscriptTurn turn, long generation)
+    internal bool RequestTurn(TranscriptTurn turn, long generation, double? withinTurn = null)
     {
         if (_shell is null || _surface?.Locate(turn) is not { Height: > 0 } row
-            || !_shell.TryScrollToVerticalOffset(row.Top + ContentTop - _shell.ReadingLineInset, generation)) return false;
+            || !_shell.TryScrollToVerticalOffset(row.Top + ContentTop - _shell.ReadingLineInset + (withinTurn ?? 0), generation)) return false;
         _requestGeneration = generation;
         _landing = row.Slot;
+        _landingOffset = withinTurn;
         _requested = turn;
         _anchor = null;
         InvalidateMeasure();
@@ -278,7 +280,10 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
         var document = _surface.Document;
         document.SetColumnWidth(size.Width);
         var following = _shell?.IsFollowingTail == true;
-        var requested = _shell?.ScrollGeneration == _requestGeneration ? _requested : null;
+        var requestCurrent = _shell?.ScrollGeneration == _requestGeneration;
+        var requested = requestCurrent ? _requested : null;
+        // The estimated end can clamp a bookmark short until the rest of the visible band is measured.
+        var destination = requestCurrent && (requested is not null || _landingOffset.HasValue) ? _landing : null;
         var offset = Position();
         // Hydrate ahead of realization. A row between these two edges can supply the
         // incoming template without a detach or a separate pool of hidden controls.
@@ -353,8 +358,8 @@ public sealed class TranscriptViewport : Panel, IStrataTranscriptViewport
         {
             var limit = Math.Max(0, document.Extent + ContentTop + ContentBottom - size.Height);
             if (following) return limit;
-            if (requested is not null && _surface.Locate(requested) is { } landing)
-                return Math.Clamp(landing.Top + ContentTop - _shell!.ReadingLineInset, 0, limit);
+            if (destination is not null && document.Locate(destination) is { } landing)
+                return Math.Clamp(landing.Top + ContentTop - _shell!.ReadingLineInset + (_landingOffset ?? 0), 0, limit);
             var y = _anchor is { } anchor ? document.RestoreOffset(anchor) + ContentTop - _laidOutTop : _offset.Y;
             return Math.Clamp(y, 0, limit);
         }
