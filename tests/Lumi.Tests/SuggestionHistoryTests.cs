@@ -56,6 +56,56 @@ public class SuggestionHistoryTests
         Assert.Null(await store.FindPromptCompletionAsync("Run t", Guid.NewGuid(), CancellationToken.None));
     }
 
+    [Theory]
+    [InlineData("current ch", "current changes")]
+    [InlineData("Please REVIEW the curr", "Please REVIEW the current changes")]
+    [InlineData("Please check the curr", "Please check the current changes")]
+    [InlineData("Please check the current changes", null)]
+    [InlineData("Please check the cu", "Please check the current changes")]
+    [InlineData("Please check cu", null)]
+    [InlineData("preview", null)]
+    [InlineData("view", null)]
+    [InlineData("Please #curr", null)]
+    public async Task PromptCompletion_ContinuesMatchingWordsWithoutReplacingTheOpening(string draft, string? expected)
+    {
+        var chat = new Chat
+        {
+            Messages =
+            [
+                new() { Role = "user", Content = "Review the current changes" },
+                new() { Role = "user", Content = "Review the current changes" }
+            ]
+        };
+        var store = new DataStore(new AppData { Chats = [chat] });
+
+        Assert.Equal(expected, await store.FindPromptCompletionAsync(draft, null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task PromptCompletion_PrefersMoreMatchingWordsThenTheStartOfAPromptOverFrequency()
+    {
+        var chat = new Chat();
+        foreach (var (text, count) in new[]
+        {
+            ("Review the current changes", 2),
+            ("Check the current branch", 3),
+            ("Current status please", 4),
+            ("Show current tasks", 5),
+            ("Changes since yesterday", 2)
+        })
+            for (var i = 0; i < count; i++)
+                chat.Messages.Add(new ChatMessage { Role = "user", Content = text });
+        var store = new DataStore(new AppData { Chats = [chat] });
+
+        Assert.Equal("Please review the current changes",
+            await store.FindPromptCompletionAsync("Please review the curr", null, CancellationToken.None));
+        Assert.Equal("Please show me the current branch",
+            await store.FindPromptCompletionAsync("Please show me the curr", null, CancellationToken.None));
+        Assert.Equal("Current status please",
+            await store.FindPromptCompletionAsync("Curr", null, CancellationToken.None));
+        Assert.Null(await store.FindPromptCompletionAsync("Please review the current changes", null, CancellationToken.None));
+    }
+
     [Fact]
     public async Task SuggestionHistory_ConcurrentSurfacesShareOneSnapshot()
     {

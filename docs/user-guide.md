@@ -926,10 +926,11 @@ composer without sending, ready to edit. This replaces any text already in the c
 
 ### Reuse a prompt
 
-Start typing a short, single-line prompt you've sent more than once. Lumi can show the rest in muted text
-right after the caret, using recent chat history from the same project (or from chats outside projects if you're not in one).
-Press **Tab** on desktop or tap **Use** inside the message field on your phone. The full prompt goes into your
-draft so you can edit it before sending. Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
+Lumi can finish a phrase from a short, single-line prompt you've sent more than once in the same project
+(or outside projects if you're not in one). You can start in the middle or use your own opening. For example,
+if you often send “Review the current changes”, typing “Please check the curr” suggests “ent changes” in muted text.
+Press **Tab** on desktop or tap **Use** on your phone to append just the suggested text without sending.
+Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
 Matching runs on your PC without an AI model; your paired phone asks the PC for a match.
 
 ### Chat header and coding chats
