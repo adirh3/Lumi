@@ -5268,6 +5268,53 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal([("two", 1), ("three", 2)], host.ViewModel.QueuedSends.Select(item => (item.Text, item.Position)));
     }
 
+    [Fact]
+    public async Task SessionReleaseCleanup_CompletesWithoutPostingToUiDispatcher_AndNeverRacesHeadlessStartup()
+    {
+        var trackRelease = typeof(ChatViewModel)
+            .GetMethod("TrackPendingSessionRelease", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var releaseGateField = typeof(ChatViewModel)
+            .GetField("_sessionReleaseGate", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var releaseTasksField = typeof(ChatViewModel)
+            .GetField("_sessionReleaseTasks", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        // Verify completion clears tracking directly without relying on Dispatcher.UIThread.Post.
+        using (var host = DeferredSendHost.Create())
+        {
+            var pendingRelease = new TaskCompletionSource();
+            trackRelease.Invoke(host.ViewModel, [host.Chat.Id, pendingRelease.Task]);
+            var releaseGate = releaseGateField.GetValue(host.ViewModel)!;
+            var releaseTasks = (Dictionary<Guid, Task>)releaseTasksField.GetValue(host.ViewModel)!;
+            bool trackedBefore;
+            lock (releaseGate)
+                trackedBefore = releaseTasks.ContainsKey(host.Chat.Id);
+            Assert.True(trackedBefore);
+
+            await Task.Run(() => pendingRelease.SetResult());
+            bool trackedAfter;
+            lock (releaseGate)
+                trackedAfter = releaseTasks.ContainsKey(host.Chat.Id);
+            Assert.False(trackedAfter);
+        }
+
+        // Exercise rapid non-headless session cleanup/disposal immediately followed by headless startup.
+        for (var i = 0; i < 8; i++)
+        {
+            using (var host = DeferredSendHost.Create())
+            using (var rpc = new AbortRpc())
+            {
+                host.AttachSession(rpc);
+                host.CleanupSession();
+            }
+
+            using var ui = HeadlessTestSession.Start();
+            await ui.Dispatch(() =>
+            {
+                Assert.True(Dispatcher.UIThread.CheckAccess());
+            }, CancellationToken.None);
+        }
+    }
+
     private sealed partial class DeferredSendHost : IDisposable
     {
         private DeferredSendHost(ChatViewModel viewModel, Chat chat)

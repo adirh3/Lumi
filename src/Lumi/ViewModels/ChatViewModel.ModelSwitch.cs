@@ -337,14 +337,20 @@ public partial class ChatViewModel
         if (previousChatId is { } previousId && previousId != chat.Id)
             NotifyModelSwitchChanged(previousId);
         _ = Task.Delay(ModelSwitchAppliedDuration, cancellation.Token).ContinueWith(
-            _ => Dispatcher.UIThread.Post(() =>
+            _ =>
             {
-                if (_isDisposed || !ReferenceEquals(_modelSwitchAppliedCts, cancellation))
+                if (_isDisposed || cancellation.IsCancellationRequested)
                     return;
 
-                _modelSwitchApplied = null;
-                NotifyModelSwitchChanged(chat.Id);
-            }),
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isDisposed || !ReferenceEquals(_modelSwitchAppliedCts, cancellation))
+                        return;
+
+                    _modelSwitchApplied = null;
+                    NotifyModelSwitchChanged(chat.Id);
+                });
+            },
             cancellation.Token,
             TaskContinuationOptions.OnlyOnRanToCompletion,
             TaskScheduler.Default);

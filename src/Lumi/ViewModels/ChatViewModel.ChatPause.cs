@@ -482,11 +482,17 @@ public partial class ChatViewModel
     private void TrackChatPauseGate(ChatRuntimeState runtime)
     {
         runtime.PauseGate.SetPaused(runtime.Chat?.IsPaused == true);
-        runtime.PauseGate.WaitingChanged += () => Dispatcher.UIThread.Post(() =>
+        runtime.PauseGate.WaitingChanged += () =>
         {
-            if (runtime.Chat is { } chat
-                && _runtimeStates.GetValueOrDefault(chat.Id) == runtime)
-                RefreshChatPauseState(runtime);
-        });
+            if (_isDisposed)
+                return;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isDisposed && runtime.Chat is { } chat
+                    && _runtimeStates.GetValueOrDefault(chat.Id) == runtime)
+                    RefreshChatPauseState(runtime);
+            });
+        };
     }
 }
