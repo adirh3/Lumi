@@ -129,8 +129,10 @@ releases the handle and resumes the same session ID. When the target isn't the
 startup login, Lumi binds the account and waits for its policy before attaching
 extensions on that same native session. Otherwise the runtime can supersede its
 own extension policy update and reject the turn as a managed MCP failure.
-If the original login disappears, bare model choices stay bound to it and the
-picker offers the remaining accounts explicitly, even for the same model.
+If the pinned login becomes unavailable outside Lumi, bare model choices stay
+bound to it and the picker offers the remaining accounts explicitly, even for
+the same model. Explicitly signing out of the primary in Lumi still clears that
+pin: an older chat with a bare model ID can then use the remaining default login.
 Standalone runtime sessions that enable extensions receive the bundled
 `copilot-sdk` folder through `SessionExtensionOptions.SdkPath`, and Lumi keeps
 `GITHUB_COPILOT_INTEGRATION_ID=copilot-developer-cli` by default so the CAPI

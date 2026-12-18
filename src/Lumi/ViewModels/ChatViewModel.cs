@@ -6048,7 +6048,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private void EvictSessionHandleForSameIdResume(Chat chat, Exception cause)
     {
         if (cause is CopilotAccountReloadRequiredException)
+        {
+            // The account check ran before submission. Pause must hold the original prompt,
+            // not abort it and send an empty continuation. The retry records its own ordinal.
+            ClearPendingTurnTracking(chat.Id);
             ReleaseCachedSessionForSameIdResume(chat);
+        }
         else
             InvalidateLocalSessionCache(chat);
     }
@@ -6539,9 +6544,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return Task.FromResult<string?>(Loc.Get("Chat_PreparingEditedResend"));
 
         var runtime = GetOrCreateRuntimeState(chat.Id);
-        return runtime.PauseResumeOperation is { IsCompleted: false } pending
-            ? StopAfterPauseTransitionAsync(chat, resolvePendingSteersAsFailed, pending)
-            : StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false);
+        if (runtime.PauseResumeOperation is { IsCompleted: false } pending)
+            return StopAfterPauseTransitionAsync(chat, resolvePendingSteersAsFailed, pending);
+
+        var preparingSend = runtime.IsBusy && _ctsSources.ContainsKey(chat.Id) && !HasSubmittedCopilotTurn(runtime);
+        return StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false,
+            resumeForAbort: !preparingSend);
     }
 
     private async Task<string?> StopAfterPauseTransitionAsync(

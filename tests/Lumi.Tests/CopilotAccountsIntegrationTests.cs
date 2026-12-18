@@ -596,8 +596,8 @@ public sealed class CopilotAccountsIntegrationTests
         }, ct);
     }
 
-    [Fact]
-    public async Task StopDuringAccountSwitchDoesNotWaitForDetachOrReopenToAbortAnUnsentContinuation()
+    private static async Task WithSavedAccountChatAsync(
+        Func<ChatViewModel, Chat, AccountRuntime, string, CancellationToken, Task> exercise)
     {
         using var ui = HeadlessTestSession.Start();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -621,27 +621,49 @@ public sealed class CopilotAccountsIntegrationTests
             using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
             using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities) { CurrentChat = chat };
             vm.ApplyModelSelection(work, null);
-            vm.PromptText = "first";
-            await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
-            Assert.True(vm.IsBusy);
+            Assert.True(await vm.EnsureSessionAsync(chat, ct));
+            await exercise(vm, chat, runtime, personal, ct);
+        }, ct);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task StopDuringAccountReloadDoesNotWaitForDetachOrReopenToAbortUnsentWork(bool switchNow)
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
             var sessionId = chat.CopilotSessionId;
-            Assert.NotNull(sessionId);
-            await vm.ConfigureBackgroundModelAsync(chat, personal, null, null);
-            Assert.True(vm.CanSwitchModelNow);
+            if (switchNow)
+            {
+                vm.PromptText = "first";
+                await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+                Assert.True(vm.IsBusy);
+                await vm.ConfigureBackgroundModelAsync(chat, personal, null, null);
+                Assert.True(vm.CanSwitchModelNow);
+            }
+            else
+            {
+                vm.ApplyModelSelection(personal, null);
+                vm.PromptText = "cancel before sending";
+            }
 
             var release = runtime.HoldDetach = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            var switching = vm.TrySwitchModelNowAsync(chat, personal);
+            var switching = switchNow ? vm.TrySwitchModelNowAsync(chat, personal) : null;
+            var pending = switching ?? vm.SendMessageCommand.ExecuteAsync(null);
             try
             {
                 await runtime.DetachStarted.Task.WaitAsync(ct);
                 Assert.Null(await vm.TryStopGenerationAsync().WaitAsync(TimeSpan.FromSeconds(5), ct));
-                Assert.Null(await switching.WaitAsync(ct));
+                await pending.WaitAsync(ct);
+                if (switching is not null)
+                    Assert.Null(await switching);
                 Assert.Null(vm.PauseError);
                 Assert.False(vm.IsBusy);
                 Assert.False(chat.IsPaused);
                 Assert.False(chat.IsSessionActive);
-                Assert.Equal(1, runtime.Aborts);
+                Assert.Equal(switchNow ? 1 : 0, runtime.Aborts);
                 Assert.Equal(0, runtime.Continuations);
+                Assert.DoesNotContain("cancel before sending", runtime.Sent.Keys);
             }
             finally
             {
@@ -653,9 +675,75 @@ public sealed class CopilotAccountsIntegrationTests
             await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
             Assert.Equal(sessionId, chat.CopilotSessionId);
             Assert.Equal(1, runtime.CreatedSessions);
-            Assert.Equal((ambient.Id, AccountRuntime.SharedModel), runtime.Sent["next"]);
-        }, ct);
-    }
+            Assert.Equal((CopilotAccountSelection.AccountOf(personal), AccountRuntime.SharedModel), runtime.Sent["next"]);
+        });
+
+    [Fact]
+    public Task PauseDuringAccountReloadHoldsTheOriginalPromptUntilResume()
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
+            var sessionId = chat.CopilotSessionId;
+            vm.ApplyModelSelection(personal, null);
+            vm.PromptText = "do not lose this request";
+            var release = runtime.HoldDetach = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sending = vm.SendMessageCommand.ExecuteAsync(null);
+            try
+            {
+                await runtime.DetachStarted.Task.WaitAsync(ct);
+                Assert.Null(await vm.TrySetChatPausedAsync(chat, true).WaitAsync(TimeSpan.FromSeconds(5), ct));
+                Assert.False(chat.PauseNeedsContinuation);
+                release.TrySetResult();
+                while (chat.IsPausePending)
+                    await Task.Delay(10, ct);
+                Assert.Empty(runtime.Sent);
+                Assert.False(sending.IsCompleted);
+                Assert.Null(await vm.TrySetChatPausedAsync(chat, false).WaitAsync(ct));
+                await sending.WaitAsync(ct);
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            Assert.Equal(0, runtime.Aborts);
+            Assert.Equal(0, runtime.Continuations);
+            Assert.Equal("do not lose this request", Assert.Single(runtime.Sent).Key);
+            Assert.Equal(CopilotAccountSelection.AccountOf(personal), runtime.Sent["do not lose this request"].Account);
+        });
+
+    [Fact]
+    public Task SendStartingDuringAnIdleAccountPickOwnsTheReload()
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
+            var sessionId = chat.CopilotSessionId;
+            var releasePick = runtime.HoldAccountRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseHistory = runtime.HoldHistoryRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                var picking = vm.ConfigureBackgroundModelAsync(chat, personal, null, null);
+                await runtime.AccountReadStarted.Task.WaitAsync(ct);
+                vm.ApplyModelSelection(personal, null);
+                vm.PromptText = "send immediately";
+                var sending = vm.SendMessageCommand.ExecuteAsync(null);
+                await runtime.HistoryReadStarted.Task.WaitAsync(ct);
+                releasePick.TrySetResult();
+                await picking.WaitAsync(ct);
+                Assert.True(vm.HasLiveCopilotRuntimeForCurrentChat());
+                releaseHistory.TrySetResult();
+                await sending.WaitAsync(ct);
+            }
+            finally
+            {
+                releasePick.TrySetResult();
+                releaseHistory.TrySetResult();
+            }
+
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            Assert.Equal(sessionId, Assert.Single(runtime.DestroyedSessions));
+            Assert.Equal(CopilotAccountSelection.AccountOf(personal), runtime.Sent["send immediately"].Account);
+            Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
+        });
 
     [Fact]
     public async Task CancellingAccountSignInLeavesTheOriginalAccountAndAllowsRetry()
@@ -730,6 +818,10 @@ public sealed class CopilotAccountsIntegrationTests
         public TaskCompletionSource ApproveLogin { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource DetachStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? HoldDetach { get; set; }
+        public TaskCompletionSource AccountReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? HoldAccountRead { get; set; }
+        public TaskCompletionSource HistoryReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? HoldHistoryRead { get; set; }
         public int Aborts { get; private set; }
         public int Continuations { get; private set; }
         public ConcurrentDictionary<string, (string Account, string Model)> Sent { get; } = new();
@@ -941,7 +1033,15 @@ public sealed class CopilotAccountsIntegrationTests
         }
 
         [JsonRpcMethod("session.account.getActive", UseSingleObjectParameterDeserialization = true)]
-        public object Active(Dictionary<string, object> request) => AccountFor(_sessions[(string)request["sessionId"]].Account);
+        public async Task<object> Active(Dictionary<string, object> request)
+        {
+            if (HoldAccountRead is { } hold)
+            {
+                AccountReadStarted.TrySetResult();
+                await hold.Task;
+            }
+            return AccountFor(_sessions[(string)request["sessionId"]].Account);
+        }
 
         [JsonRpcMethod("session.extensions.list", UseSingleObjectParameterDeserialization = true)]
         public object Extensions(Dictionary<string, object> request)
@@ -987,13 +1087,21 @@ public sealed class CopilotAccountsIntegrationTests
         public object ReadPlan(object _) => new { exists = false };
 
         [JsonRpcMethod("session.getMessages", UseSingleObjectParameterDeserialization = true)]
-        public object Messages(object _) => new
+        public async Task<object> Messages(object _)
         {
-            events = new[] { "retained", "original" }.Select(content => new
+            if (HoldHistoryRead is { } hold)
             {
-                id = Guid.NewGuid(), type = "user.message", timestamp = DateTimeOffset.UtcNow, data = new { content }
-            })
-        };
+                HistoryReadStarted.TrySetResult();
+                await hold.Task;
+            }
+            return new
+            {
+                events = new[] { "retained", "original" }.Select(content => new
+                {
+                    id = Guid.NewGuid(), type = "user.message", timestamp = DateTimeOffset.UtcNow, data = new { content }
+                })
+            };
+        }
 
         [JsonRpcMethod("session.history.rewind", UseSingleObjectParameterDeserialization = true)]
         public object Rewind(Dictionary<string, object> request)

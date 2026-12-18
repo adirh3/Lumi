@@ -793,9 +793,10 @@ public partial class ChatViewModel
             }
             catch (CopilotAccountReloadRequiredException)
             {
-                // Like a queued pick, the change is accepted but takes effect at the next send.
-                // An edit must resume its rewound session, not treat this as a rejected model.
-                ReleaseCachedSessionForSameIdResume(chat);
+                // A send can take ownership while the picker awaits the account RPC. It will
+                // recheck the pick before submission; never detach its handle underneath it.
+                if (ReferenceEquals(_sessionCache.GetValueOrDefault(chat.Id), session) && !IsChatRuntimeActive(chat.Id))
+                    ReleaseCachedSessionForSameIdResume(chat);
                 return true;
             }
             catch (Exception ex) when (CopilotService.IsManagedPolicySettlementRace(ex))
