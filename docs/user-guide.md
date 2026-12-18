@@ -687,6 +687,11 @@ tooltip says so in words. It opens the chat's connector list, in the window like
 - **Find more** opens Discover's connectors, and **Manage** opens Customize > Connectors. Without any
   connectors the list invites you to find some, and while Lumi is still discovering them it says so.
 
+If **Starting connectors…** is taking a while, choose **Skip remaining** beside it to continue the
+reply. Lumi stops the pending connections for this session without changing your saved choices.
+Ready connectors stay connected, though Copilot may not offer their tools until your next message.
+To retry a skipped connector now, switch it off and back on in **Connectors**.
+
 ### When a connector can't start
 
 A connector that fails in a chat never interrupts the conversation. The composer's connector button gets

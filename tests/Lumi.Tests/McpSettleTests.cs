@@ -69,6 +69,25 @@ public sealed class McpSettleTests
     }
 
     [Fact]
+    public void SkipOnlyTargetsEnabledConnectorsObservedStartingByTheRuntime()
+    {
+        static Microsoft.Copilot.Rpc.McpConfiguredServer Entry(string name, string? status, bool enabled = true)
+            => new()
+            {
+                Name = name, Enabled = enabled,
+                Live = status is null ? null : new() { Status = new McpServerStatus(status) },
+            };
+
+        var inventory = new[]
+        {
+            Entry("Pending_server", "pending"), Entry("discovered", "starting"), Entry("ready", "connected"),
+            Entry("sign-in", "needs-auth"), Entry("off", "not_configured", enabled: false),
+            Entry("unobserved", null), Entry("failed", "failed"), Entry("stopped", "stopped"),
+        };
+        Assert.Equal(["Pending_server", "discovered"], inventory.Where(ChatViewModel.IsStartingConnector).Select(s => s.Name));
+    }
+
+    [Fact]
     public void HasRemoteMcpServers_TrueWhenAnyServerIsHttp()
     {
         var servers = new Dictionary<string, McpServerConfig>

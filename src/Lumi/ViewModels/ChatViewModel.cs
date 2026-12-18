@@ -259,7 +259,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         bool holdForSignIn,
         CancellationToken ct)
     {
-        var check = CheckMcpServerStatusAsync(session, chatId, configuredServers, usesProxy, holdForSignIn, ct);
+        var skip = new CancellationTokenSource();
+        var check = CheckMcpServerStatusAsync(session, chatId, configuredServers, usesProxy, holdForSignIn, skip.Token, ct);
+        _ = ShowMcpStartupActionAsync(session, chatId, check, skip, ct);
         return HasRemoteMcpServers(configuredServers) ? check : Task.CompletedTask;
     }
 
@@ -271,12 +273,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// within milliseconds of the event, and reading the list can't miss an event fired before we
     /// subscribed or misread two events raised in the same millisecond.
     /// </summary>
-    private async Task CheckMcpServerStatusAsync(
+    /// <returns>True if the budget expired while the runtime might still be loading connectors.</returns>
+    private async Task<bool> CheckMcpServerStatusAsync(
         CopilotSession session,
         Guid chatId,
         IReadOnlyDictionary<string, McpServerConfig> configuredServers,
         bool usesProxy,
         bool holdForSignIn,
+        CancellationToken skip,
         CancellationToken ct)
     {
         var observedStatuses = _activeMcpStatuses.GetOrAdd(
@@ -295,7 +299,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // The budget has to cap the whole check, not just the sleeps: a status handler can probe a failed
         // HTTP endpoint and ListAsync can stall, and this now runs before the user's first message.
-        using var settleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var settleCts = CancellationTokenSource.CreateLinkedTokenSource(ct, skip);
         var settleBudget = ResolveMcpSettleBudget(usesProxy);
         settleCts.CancelAfter(settleBudget);
         var settleCt = settleCts.Token;
@@ -321,6 +325,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 foreach (var server in evaluation.ToHandle)
                 {
+                    settleCt.ThrowIfCancellationRequested();
                     var stopWaiting = await HandleMcpServerStatusAsync(
                         session, chatId, server.Name, server.Status, server.Error, settleCt).ConfigureAwait(false);
                     RecordMcpStatusHandlingResult(server, stopWaiting, handledStatuses, handedOff);
@@ -369,13 +374,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 }
                 else if (!evaluation.KeepWaiting)
                 {
-                    return;
+                    return false;
                 }
 
                 await Task.Delay(McpSettlePollInterval, settleCt).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && !skip.IsCancellationRequested)
         {
             var timedOutServers = GetUnsettledMcpServerNames(configuredServers.Keys, observedStatuses);
             Debug.WriteLine(
@@ -390,8 +395,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 foreach (var serverName in timedOutServers)
                 {
-                    if (observedStatuses.TryGetValue(serverName, out var latestStatus)
-                        && !IsMcpStatusSettling(latestStatus))
+                    if (IsMcpSkipped(chatId, serverName)
+                        || observedStatuses.TryGetValue(serverName, out var latestStatus) && !IsMcpStatusSettling(latestStatus))
                     {
                         continue;
                     }
@@ -407,6 +412,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                             ResolveMcpDefinition(chatId, serverName)));
                 }
             });
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -427,6 +433,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (signInWait is not null)
                 EndMcpSignInWait(chatId, signInWait);
         }
+        return false;
     }
 
     /// <summary>Shows that the chat's message is waiting for the user to sign in, with the way to skip it.</summary>
@@ -446,7 +453,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         runtime.StatusText = status;
         if (CurrentChat?.Id == chatId)
             StatusText = status;
-        ApplyMcpSignInWaitAction();
+        ApplyMcpWaitAction();
     }
 
     /// <summary>Ends a sign-in wait, putting back the status it replaced unless something newer took over.</summary>
@@ -465,20 +472,21 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     StatusText = previous;
             }
 
-            ApplyMcpSignInWaitAction();
+            ApplyMcpWaitAction();
         });
     }
 
-    /// <summary>Offers "Send without signing in" beside the typing indicator while the shown chat waits.</summary>
-    private void ApplyMcpSignInWaitAction()
+    private void ApplyMcpWaitAction()
     {
-        var offer = CurrentChat is { } chat
+        var signingIn = CurrentChat is { } chat
             && _mcpSignInWaits.TryGetValue(chat.Id, out var wait)
             && wait.StatusText is not null
             && !wait.IsSkipped;
-        _transcriptBuilder.SetTypingIndicatorAction(
-            offer ? Loc.Chat_SendWithoutSignIn : null,
-            offer ? SendWithoutSignInCommand : null);
+        if (signingIn)
+            _transcriptBuilder.SetTypingIndicatorAction(Loc.Chat_SendWithoutSignIn, SendWithoutSignInCommand);
+        else
+            _transcriptBuilder.SetTypingIndicatorAction(Loc.Chat_SkipRemainingConnectors, SkipConnectorStartupCommand);
+        OnPropertyChanged(nameof(SkipConnectorStartupCommand));
     }
 
     /// <summary>Sends the waiting message now, without the connector the user hasn't signed in to.</summary>
@@ -487,7 +495,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         if (CurrentChat is { } chat && _mcpSignInWaits.TryGetValue(chat.Id, out var wait))
             wait.Skip();
-        ApplyMcpSignInWaitAction();
+        ApplyMcpWaitAction();
     }
 
     /// <summary>
@@ -1856,6 +1864,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         if (IsBusy && !IsPaused)
             _transcriptBuilder.UpdateTypingIndicatorLabel(value);
+        if (CurrentChat is { } chat && _runtimeStates.GetValueOrDefault(chat.Id)?.SkipConnectorStartup is not null)
+            ApplyMcpWaitAction();
         if (IsResumePending)
             OnPropertyChanged(nameof(PauseStatusDescription));
         OnPropertyChanged(nameof(HeaderActivityText));
@@ -2704,8 +2714,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 if (mcpPlan.Servers is { Count: > 0 })
                 {
-                    if (HasRemoteMcpServers(mcpPlan.Servers))
-                        SetSessionSetupStatus(chat, Loc.Status_ConnectingMcp);
+                    SetSessionSetupStatus(chat, Loc.Status_ConnectingMcp);
                     await BeginMcpServerStatusCheckAsync(
                         session, chat.Id, mcpPlan.Servers, mcpPlan.UsesProxy, holdForConnectorSignIn, ct);
                 }

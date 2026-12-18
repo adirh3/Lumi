@@ -22,6 +22,8 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
         private Task? _disposeTask;
         private TaskCompletionSource<object?>? _disposeCompletion;
         private readonly Dictionary<string, McpDiscoverySession> _clients = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _skippedClients = new(StringComparer.Ordinal);
+        private CancellationTokenSource _startup = new();
         private readonly McpDiscoverySession _eagerClient = new(false);
         private string? _persistentClientToken;
 
@@ -53,16 +55,41 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
             return _persistentClientToken;
         }
 
-        public void RemoveClient(string? token)
+        public void RemoveClient(string token)
         {
-            if (token is not null)
-                _clients.Remove(token);
+            _clients.Remove(token);
+            _skippedClients.Remove(token);
+            CancelUnwantedStartup();
+        }
+
+        public void SetStartupSkipped(string token, bool skipped)
+        {
+            if (!_clients.ContainsKey(token))
+                return;
+
+            if (skipped)
+                _skippedClients.Add(token);
+            else
+                _skippedClients.Remove(token);
+            CancelUnwantedStartup();
+        }
+
+        private void CancelUnwantedStartup()
+        {
+            // A skipped chat keeps its lease for retry. Cancel the handshake and any initialize
+            // requests queued behind it only once nobody still wants this startup.
+            if (HasPersistentOwner || _skippedClients.Count == 0 || _skippedClients.Count != SessionLeaseCount)
+                return;
+
+            _startup.Cancel();
+            _startup.Dispose();
+            _startup = new();
         }
 
         public McpProxyRegistrationLease? TryAcquireLease(string? clientToken)
         {
             var client = _eagerClient;
-            if (clientToken is not null && !_clients.TryGetValue(clientToken, out client))
+            if (clientToken is not null && (_skippedClients.Contains(clientToken) || !_clients.TryGetValue(clientToken, out client)))
                 return null;
             lock (_leaseGate)
             {
@@ -70,7 +97,7 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
                     return null;
 
                 _activeLeases++;
-                return new McpProxyRegistrationLease(this, client);
+                return new McpProxyRegistrationLease(this, client, _startup.Token);
             }
         }
 
@@ -121,7 +148,10 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
         }
 
         private Task StartDisposeLocked()
-            => _disposeTask ??= Connection.DisposeAsync().AsTask();
+        {
+            _startup.Dispose();
+            return _disposeTask ??= Connection.DisposeAsync().AsTask();
+        }
 
         private static async ValueTask CompleteDisposeAsync(Task disposeTask, TaskCompletionSource<object?> disposeCompletion)
         {
@@ -139,12 +169,13 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
     }
 
     private sealed class McpProxyRegistrationLease(
-        McpProxyRegistration registration, McpDiscoverySession client) : IAsyncDisposable
+        McpProxyRegistration registration, McpDiscoverySession client, CancellationToken startup) : IAsyncDisposable
     {
         private int _disposed;
 
         public McpProxyRegistration Registration { get; } = registration;
         public McpDiscoverySession Client { get; } = client;
+        public CancellationToken Startup { get; } = startup;
 
         public ValueTask DisposeAsync()
             => Interlocked.Exchange(ref _disposed, 1) == 0
@@ -180,6 +211,7 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
         }
 
         public McpHttpServerConfig ServerConfig { get; }
+        internal Action<bool>? SetStartupSkipped { get; init; }
 
         public Task ReleaseAsync()
         {

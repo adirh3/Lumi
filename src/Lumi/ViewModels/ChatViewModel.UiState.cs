@@ -1351,8 +1351,7 @@ public partial class ChatViewModel
         IsSessionActive = value?.IsSessionActive == true;
         NotifyChatPausePropertiesChanged();
         SyncQueuedSends();
-        // A message waiting for a connector sign-in belongs to its own chat.
-        ApplyMcpSignInWaitAction();
+        ApplyMcpWaitAction();
         BackgroundActivityText = Loc.Get("Chat_BackgroundActivity");
         ResetBackgroundActivityItems();
 
@@ -1619,28 +1618,22 @@ public partial class ChatViewModel
         if (args.Action == NotifyCollectionChangedAction.Remove && args.OldItems is not null)
         {
             var removed = args.OldItems.OfType<StrataComposerChip>().Select(chip => chip.Name).ToList();
-            ForgetMcpIssues(removed);
-            foreach (var item in args.OldItems)
+            foreach (var name in removed)
             {
-                if (item is StrataComposerChip chip)
-                {
-                    ActiveMcpServerNames.Remove(chip.Name);
-                    // Unchecking in the picker removes the chip directly rather than going through
-                    // RemoveMcpByName, so the live session has to be told here too — a resume cannot
-                    // stop a server that is already running.
-                    _ = SetMcpEnabledOnSessionAsync(chip.Name, enabled: false);
-                }
+                ActiveMcpServerNames.Remove(name);
+                _ = SetMcpEnabledOnSessionAsync(name, enabled: false);
             }
+            ForgetMcpIssues(removed);
             SyncActiveMcpsToChat();
             return;
         }
 
         if (args.Action == NotifyCollectionChangedAction.Reset)
         {
-            ForgetMcpIssues(null);
             foreach (var name in ActiveMcpServerNames.ToList())
                 _ = SetMcpEnabledOnSessionAsync(name, enabled: false);
 
+            ForgetMcpIssues(null);
             ActiveMcpServerNames.Clear();
             SyncActiveMcpsToChat();
         }

@@ -3102,16 +3102,15 @@ public partial class ChatViewModel
                     break;
 
                 case SessionMcpServerStatusChangedEvent mcpStatusChanged:
-                    // Live MCP lifecycle: keep the composer chip in sync as servers connect, drop, or
-                    // need auth mid-conversation, and drive interactive OAuth when a remote server
-                    // requests it. Fire-and-forget; the handler marshals its own UI updates.
-                    _ = HandleMcpServerStatusAsync(
-                        session,
-                        chat.Id,
-                        mcpStatusChanged.Data.ServerName,
-                        mcpStatusChanged.Data.Status,
-                        mcpStatusChanged.Data.Error,
-                        CancellationToken.None);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        var data = mcpStatusChanged.Data;
+                        // A cancelled connection also reports Failed. Don't probe or sign a
+                        // skipped connector back in; switching it on clears the skip.
+                        if (IsAuthoritativeSession() && !IsMcpSkipped(chat.Id, data.ServerName))
+                            _ = HandleMcpServerStatusAsync(session, chat.Id, data.ServerName,
+                                data.Status, data.Error, CancellationToken.None);
+                    });
                     break;
 
                 case SamplingRequestedEvent samplingRequested:

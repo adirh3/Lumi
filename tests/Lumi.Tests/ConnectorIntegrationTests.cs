@@ -4,10 +4,12 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Copilot;
+using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
 using Lumi.ViewModels;
+using StrataTheme.Controls;
 using Xunit;
 using FakeMcp = Lumi.Tests.LazyMcpRuntimeTests.FakeMcp;
 
@@ -20,6 +22,52 @@ public sealed class ConnectorIntegrationTests
     private const string Model = "lumi-connectors-test";
     private const string ConfiguredServer = "github-mcp-server";
     private const string DiscoveredServer = "connector-discovery-test";
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SkipConnectorStartupStopsOnlyPendingConnectors(bool useProxy)
+    {
+        using var slow = new FakeMcp("slow-initialize");
+        await WithChatAsync(Source.Configured, useProxy, async (vm, chat, server, ct) =>
+        {
+            Assert.Null(vm.SkipConnectorStartupCommand);
+            var send = SendAndCheckAsync(vm, chat, server, "skip", invokeConnector: null, ct);
+            try
+            {
+                while (!send.IsCompleted && (vm.SkipConnectorStartupCommand is null
+                       || server.Messages("tools/list").Length == 0 || slow.Messages("initialize").Length == 0))
+                    await Task.Delay(50, ct);
+
+                var indicator = Assert.Single(vm.TranscriptTurns.SelectMany(turn => turn.Items).OfType<TypingIndicatorItem>());
+                Assert.Equal(Loc.Status_ConnectingMcp, indicator.Label);
+                Assert.Equal(Loc.Chat_SkipRemainingConnectors, indicator.ActionLabel);
+                Assert.NotNull(indicator.ActionCommand);
+                indicator.ActionCommand.Execute(null);
+                await send.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                Assert.Null(vm.SkipConnectorStartupCommand);
+                Assert.Contains("Slow connector", vm.ActiveMcpServerNames);
+                var skipped = Assert.Single(vm.ActiveMcpChips.OfType<StrataComposerChip>(), c => c.Name == "Slow connector");
+                Assert.False(skipped.HasError, $"{skipped.ErrorMessage} {skipped.ErrorDetails}");
+                Assert.Equal(Loc.Connector_Issue_Skipped, skipped.StatusMessage);
+                await slow.WaitForLatestProcessExitAsync().WaitAsync(TimeSpan.FromSeconds(5), ct);
+            }
+            finally
+            {
+                slow.SetBehavior("static");
+            }
+            await SendAndCheckAsync(vm, chat, server, "again", invokeConnector: true, ct);
+            Assert.Single(server.Starts);
+            Assert.Empty(slow.Messages("tools/list"));
+
+            vm.RemoveMcpByName("Slow connector");
+            vm.AddMcpServer("Slow connector");
+            await slow.WaitForMessageCountAsync("tools/list", 1);
+            Assert.Null(Assert.Single(vm.ActiveMcpChips.OfType<StrataComposerChip>(),
+                c => c.Name == "Slow connector").StatusMessage);
+            Assert.Single(server.Starts);
+        }, slow);
+    }
 
     [SkippableTheory]
     [InlineData(false)]
@@ -59,7 +107,8 @@ public sealed class ConnectorIntegrationTests
         });
 
     private static async Task WithChatAsync(
-        Source source, bool useProxy, Func<ChatViewModel, Chat, FakeMcp, CancellationToken, Task> exercise)
+        Source source, bool useProxy, Func<ChatViewModel, Chat, FakeMcp, CancellationToken, Task> exercise,
+        FakeMcp? slow = null)
     {
         Assert.True(DataStore.UsesIsolatedProfile);
         var root = Path.Combine(TestProfile.Root, $"connectors-{Guid.NewGuid():N}");
@@ -166,6 +215,15 @@ public sealed class ConnectorIntegrationTests
                     ],
                 }
             });
+            if (slow is not null)
+            {
+                var local = slow.Definition().Config;
+                store.Data.McpServers.Add(new McpServer
+                {
+                    Name = "Slow connector", IsEnabled = true, Timeout = 30_000,
+                    Command = local.Command, Args = local.Args!.ToList(), Env = new(local.Env!), Tools = ["other"],
+                });
+            }
             await using var connection = new TestCopilot.SimulatedConnection(client);
             using var catalog = new CapabilityCatalog(new LumiCapabilityProvider(store),
                 new CopilotSdkCapabilityProvider(() => client),
@@ -181,7 +239,7 @@ public sealed class ConnectorIntegrationTests
     }
 
     private static async Task SendAndCheckAsync(
-        ChatViewModel vm, Chat chat, FakeMcp server, string turn, bool invokeConnector, CancellationToken ct)
+        ChatViewModel vm, Chat chat, FakeMcp server, string turn, bool? invokeConnector, CancellationToken ct)
     {
         var marker = $"{turn}_{Guid.NewGuid():N}";
         var previousMessages = chat.Messages.Count;
@@ -209,7 +267,8 @@ public sealed class ConnectorIntegrationTests
                 $"Connector turn ended with {evt.EventType}: {evt.Detail}\n{reply}");
             var calls = server.Messages("tools/call").Skip(previousCalls).ToArray();
 
-            if (invokeConnector)
+            // After a skip, the runtime may publish ready tools only on the next turn.
+            if (invokeConnector ?? (reply != "CONNECTOR_NOT_OFFERED"))
             {
                 Assert.Contains($"CONNECTOR_RESULT tool_{marker}", reply, StringComparison.Ordinal);
                 var call = Assert.Single(calls).GetProperty("params");
