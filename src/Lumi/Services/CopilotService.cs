@@ -1140,7 +1140,7 @@ public partial class CopilotService : IAsyncDisposable
     /// THREADING INVARIANT: callers are expected to be UI-thread-serialized with
     /// <see cref="ReleaseSessionAsync"/> — Lumi drives all Copilot session lifecycle (create,
     /// resume, release) on the Avalonia UI thread, which is also why <c>ChatViewModel._sessionCache</c>
-    /// and <c>_sessionReleaseTasks</c> can be plain (non-concurrent) dictionaries. That serialization
+    /// can be a plain (non-concurrent) dictionary. That serialization
     /// is what lets the destroy-before-resume gate below stay lock-free: on a single thread a release
     /// publishes itself into <c>_pendingReleasesBySessionId</c> synchronously before returning, so a
     /// later resume of the SAME id always observes the in-flight destroy and waits for it here. If

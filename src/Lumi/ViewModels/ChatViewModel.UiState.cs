@@ -2003,11 +2003,14 @@ public partial class ChatViewModel
                 return;
             }
 
+            if (_isDisposed || token.IsCancellationRequested)
+                return;
+
             // Marshal back to the UI thread so the synchronous prefix of the refresh
             // (which mutates bound observable state) does not run off-thread.
             Dispatcher.UIThread.Post(() =>
             {
-                if (token.IsCancellationRequested)
+                if (_isDisposed || token.IsCancellationRequested)
                     return;
                 _lastLiveGitRefreshUtc = DateTime.UtcNow;
                 QueueRefreshCodingProjectState();

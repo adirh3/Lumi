@@ -657,10 +657,16 @@ public partial class ChatViewModel
         var cts = _modelSelectionSyncCts;
         var token = cts.Token;
         _ = Task.Delay(75, token).ContinueWith(
-            async _ => await Dispatcher.UIThread.InvokeAsync(() =>
-                CurrentChat?.Id == chat.Id
-                    ? SwitchModelMidSessionAsync(modelId, reasoningEffort, contextTier, token)
-                    : Task.FromResult(false)),
+            async _ =>
+            {
+                if (_isDisposed || token.IsCancellationRequested)
+                    return;
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                    !_isDisposed && CurrentChat?.Id == chat.Id
+                        ? SwitchModelMidSessionAsync(modelId, reasoningEffort, contextTier, token)
+                        : Task.FromResult(false));
+            },
             token,
             TaskContinuationOptions.OnlyOnRanToCompletion,
             TaskScheduler.Default).Unwrap();

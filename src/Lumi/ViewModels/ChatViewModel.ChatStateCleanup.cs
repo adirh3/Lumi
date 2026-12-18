@@ -14,7 +14,7 @@ namespace Lumi.ViewModels;
 public partial class ChatViewModel
 {
     private static readonly TimeSpan McpProxyLeaseReleaseGracePeriod = TimeSpan.FromSeconds(30);
-    private bool _isDisposed;
+    private volatile bool _isDisposed;
     internal event Action<Guid, Task>? McpProxyReleaseStarted;
     private readonly Dictionary<Guid, HashSet<PendingMcpProxyPlanTracker>> _pendingMcpProxyPlanTrackers = [];
 
@@ -581,23 +581,33 @@ public partial class ChatViewModel
 
     private void TrackMcpProxyRelease(Guid chatId, Task releaseTask)
     {
-        var barrierTask = _mcpProxyReleaseTasks.TryGetValue(chatId, out var pendingTask)
-            ? Task.WhenAll(pendingTask, releaseTask)
-            : releaseTask;
-        _mcpProxyReleaseTasks[chatId] = barrierTask;
+        Task barrierTask;
+        lock (_sessionReleaseGate)
+        {
+            barrierTask = _mcpProxyReleaseTasks.TryGetValue(chatId, out var pendingTask)
+                ? Task.WhenAll(pendingTask, releaseTask)
+                : releaseTask;
+            _mcpProxyReleaseTasks[chatId] = barrierTask;
+        }
+
         McpProxyReleaseStarted?.Invoke(chatId, barrierTask);
         _ = barrierTask.ContinueWith(
-            completedTask => Dispatcher.UIThread.Post(() =>
+            completedTask =>
             {
                 if (!completedTask.IsCompletedSuccessfully)
                     return;
 
-                if (_mcpProxyReleaseTasks.TryGetValue(chatId, out var trackedTask)
-                    && ReferenceEquals(trackedTask, barrierTask))
+                lock (_sessionReleaseGate)
                 {
-                    _mcpProxyReleaseTasks.Remove(chatId);
+                    if (_mcpProxyReleaseTasks.TryGetValue(chatId, out var trackedTask)
+                        && ReferenceEquals(trackedTask, barrierTask))
+                    {
+                        _mcpProxyReleaseTasks.Remove(chatId);
+                    }
                 }
-            }),
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
     }
 
@@ -1036,16 +1046,23 @@ public partial class ChatViewModel
     /// </summary>
     private void TrackPendingSessionRelease(Guid chatId, Task releaseTask)
     {
-        _sessionReleaseTasks[chatId] = releaseTask;
+        lock (_sessionReleaseGate)
+            _sessionReleaseTasks[chatId] = releaseTask;
+
         _ = releaseTask.ContinueWith(
-            _ => Dispatcher.UIThread.Post(() =>
+            _ =>
             {
-                if (_sessionReleaseTasks.TryGetValue(chatId, out var trackedTask)
-                    && ReferenceEquals(trackedTask, releaseTask))
+                lock (_sessionReleaseGate)
                 {
-                    _sessionReleaseTasks.Remove(chatId);
+                    if (_sessionReleaseTasks.TryGetValue(chatId, out var trackedTask)
+                        && ReferenceEquals(trackedTask, releaseTask))
+                    {
+                        _sessionReleaseTasks.Remove(chatId);
+                    }
                 }
-            }),
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
     }
 
@@ -1276,7 +1293,10 @@ public partial class ChatViewModel
                 pendingPlan.RequestCleanup();
         }
 
-        var hasPendingRelease = _mcpProxyReleaseTasks.TryGetValue(chatId, out var pendingRelease);
+        Task? pendingRelease;
+        bool hasPendingRelease;
+        lock (_sessionReleaseGate)
+            hasPendingRelease = _mcpProxyReleaseTasks.TryGetValue(chatId, out pendingRelease);
         var hasProxyLease =
             (_sessionCache.TryGetValue(chatId, out var cachedSession)
              && _mcpProxyLeasesBySession.ContainsKey(cachedSession))
@@ -1297,14 +1317,23 @@ public partial class ChatViewModel
     }
 
     internal Task AwaitPendingMcpProxyReleaseAsync(Guid chatId)
-        => _mcpProxyReleaseTasks.TryGetValue(chatId, out var releaseTask)
-            ? releaseTask
-            : Task.CompletedTask;
+    {
+        lock (_sessionReleaseGate)
+        {
+            return _mcpProxyReleaseTasks.TryGetValue(chatId, out var releaseTask)
+                ? releaseTask
+                : Task.CompletedTask;
+        }
+    }
 
     private async Task AwaitPendingSessionReleaseAsync(Guid chatId, CancellationToken ct)
     {
-        if (!_sessionReleaseTasks.TryGetValue(chatId, out var releaseTask))
-            return;
+        Task? releaseTask;
+        lock (_sessionReleaseGate)
+        {
+            if (!_sessionReleaseTasks.TryGetValue(chatId, out releaseTask))
+                return;
+        }
 
         try
         {
@@ -1318,12 +1347,6 @@ public partial class ChatViewModel
         {
             Debug.WriteLine($"[Lumi] Failed while waiting for released session for chat {chatId}: {ex.Message}");
         }
-
-        // Do NOT remove from _sessionReleaseTasks here: after ConfigureAwait(false) this runs on a
-        // thread-pool thread, and _sessionReleaseTasks is a plain Dictionary mutated everywhere else
-        // on the UI thread — touching it here would be a cross-thread mutation that can corrupt it.
-        // Removal is already owned by TrackSessionRelease's completion continuation, which marshals
-        // back to the UI thread and drops the entry (guarded by the same ReferenceEquals check).
     }
 
     internal void ReleaseIdleCachedChatRuntime()

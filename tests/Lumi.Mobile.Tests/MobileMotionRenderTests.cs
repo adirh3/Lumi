@@ -128,9 +128,18 @@ public sealed class MobileMotionRenderTests
                 var bounds = host.Bounds;
                 var compositionVisual = Avalonia.Rendering.Composition.ElementComposition.GetElementVisual(host);
                 Assert.NotNull(compositionVisual);
-                // A queued animation is not yet a rendered one. Await this host's pending batch before
-                // occupying the UI thread, otherwise a fast suite can leave playback uncommitted.
-                await compositionVisual.Compositor.RequestCommitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                // A queued animation is not yet a rendered one. Flush this host's pending composition
+                // batch(es) synchronously before occupying the UI thread so playback is committed
+                // without waiting on real-time DispatcherTimer ticks while the short fade runs out.
+                var committed = compositionVisual.Compositor.RequestCommitAsync();
+                var commitWait = Stopwatch.StartNew();
+                while (!committed.IsCompleted && commitWait.Elapsed < TimeSpan.FromSeconds(5))
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    if (!committed.IsCompleted)
+                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                }
+                await committed.WaitAsync(TimeSpan.FromSeconds(5));
                 var transitionCount = host.Transitions?.Count ?? 0;
                 var samples = new List<(double Brightness, double Y)>();
                 var elapsed = Stopwatch.StartNew();

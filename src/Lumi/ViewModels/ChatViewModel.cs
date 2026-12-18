@@ -945,6 +945,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// abandonment path explicitly releases it so its MCP subprocesses are reaped.
     /// </summary>
     private readonly Dictionary<Guid, CopilotSession> _sessionsPendingResume = new();
+    /// <summary>Serializes reads and completion cleanup of <see cref="_sessionReleaseTasks"/> and <see cref="_mcpProxyReleaseTasks"/> without touching the UI dispatcher.</summary>
+    private readonly object _sessionReleaseGate = new();
     /// <summary>Tracks SDK session disposal in progress so resume waits until the prior handle is released.</summary>
     private readonly Dictionary<Guid, Task> _sessionReleaseTasks = new();
     /// <summary>Tracks proxy-backed releases until their child processes have fully retired.</summary>
@@ -6492,16 +6494,22 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         var operation = runtime.StopOperation = StopGenerationCoreAsync(chat, resolvePendingSteersAsFailed, preservePause);
         _ = operation.ContinueWith(
-            _ => Dispatcher.UIThread.Post(() =>
+            _ =>
             {
-                // The store must reevaluate ownership after the stop guard, not only after SDK idle.
-                if (!_isDisposed)
+                if (_isDisposed)
+                    return;
+
+                Dispatcher.UIThread.Post(() =>
                 {
-                    OnPropertyChanged(nameof(IsSessionActive));
-                    OnPropertyChanged(nameof(ShowContinuationStatus));
-                    NotifyPermissionPropertiesChanged();
-                }
-            }),
+                    // The store must reevaluate ownership after the stop guard, not only after SDK idle.
+                    if (!_isDisposed)
+                    {
+                        OnPropertyChanged(nameof(IsSessionActive));
+                        OnPropertyChanged(nameof(ShowContinuationStatus));
+                        NotifyPermissionPropertiesChanged();
+                    }
+                });
+            },
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -7300,6 +7308,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             if (beforeRelease is not null)
                 await beforeRelease;
+
+            if (_isDisposed)
+                return;
 
             if (Dispatcher.UIThread.CheckAccess())
                 ReleaseInactiveChatState(chat, unloadMessages: persisted, expectedMessageCount: persistedMessageCount);
