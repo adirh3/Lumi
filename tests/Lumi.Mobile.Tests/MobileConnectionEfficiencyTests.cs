@@ -697,6 +697,80 @@ public sealed class MobileConnectionEfficiencyTests
         Assert.False(shell.Chat.IsConfirmingTranscript);
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task AnEarlyReadBindsTheOpenToTheMarkItShowsButOnlyItsConfirmationAcknowledgesIt(
+        bool shownWithMark,
+        bool markedAgain)
+    {
+        using var temp = new TempDirectory();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reads = new ListedReads();
+        reads.Chats[first] = ("v-first", "First");
+        reads.Chats[second] = ("v-second", "Second");
+        var shownMark = shownWithMark ? Guid.NewGuid() : (Guid?)null;
+        var desktopMark = shownMark;
+        var desktop = new EfficiencyDesktop
+        {
+            Snapshot = new RemoteSnapshot { HostName = "TEST-PC", IsConnected = true, ActiveChatId = first },
+            // Each read of the chat carries the manual unread mark the desktop holds at that moment.
+            TranscriptResponder = async (chatId, known) =>
+            {
+                var transcript = await reads.Answer(chatId, known);
+                if (chatId == second)
+                    transcript.Status!.MobileUnreadMark = desktopMark;
+                return transcript;
+            }
+        };
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.ChatReadStateV1);
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        await shell.StartAsync();
+        await WaitUntilAsync(() => AnswerText(shell) == "First" && !shell.Chat.IsLoading);
+
+        // The early read shows the chat, unconfirmed, as it was then: nothing is acknowledged yet.
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.SubscriptionAnswer = () => subscribed.Task;
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => AnswerText(shell) == "Second" && !shell.Chat.IsLoading);
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+        Assert.Empty(MarksOf(desktop, second));
+
+        // Before the desktop confirms the chat, it is marked unread there with a mark the phone never showed.
+        var newMark = Guid.NewGuid();
+        if (markedAgain)
+        {
+            var statusVersion = shell.Chat.StatusVersion;
+            desktopMark = newMark;
+            desktop.Push(RemoteProtocol.Events.ChatStatus, JsonSerializer.Serialize(
+                new RemoteChatStatus { ChatId = second, HasUnreadMessages = true, MobileUnreadMark = newMark },
+                RemoteJsonContext.Default.RemoteChatStatus));
+            await WaitUntilAsync(() => shell.Chat.StatusVersion != statusVersion);
+        }
+
+        subscribed.SetResult();
+        await WaitUntilAsync(() => !shell.Chat.IsConfirmingTranscript);
+        if (!markedAgain)
+        {
+            // The confirmation acknowledges the mark the open showed.
+            await WaitUntilAsync(() => MarksOf(desktop, second).Length == 1);
+            Assert.Equal(shownMark, Assert.Single(MarksOf(desktop, second)).GetGuid("mobileUnreadMark"));
+            return;
+        }
+
+        // The new mark stays: the confirmation does not clear it ...
+        await Task.Delay(100);
+        Assert.Empty(MarksOf(desktop, second));
+        Assert.True(shell.Chat.HasUnreadMessages);
+
+        // ... until the chat is opened again.
+        OpenChat(shell, second);
+        await WaitUntilAsync(() => MarksOf(desktop, second).Length == 1);
+        Assert.Equal(newMark, Assert.Single(MarksOf(desktop, second)).GetGuid("mobileUnreadMark"));
+    }
+
     [Fact]
     public async Task AnEarlyReadTheDesktopCannotConfirmDropsItsTurnsBeforeAnythingActsOnThem()
     {

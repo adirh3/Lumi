@@ -3609,15 +3609,12 @@ public sealed partial class MobileShellViewModel :
 
     private bool CanReadChatTranscript => IsChatTranscriptVisible && !Chat.IsLoading;
 
-    private async Task MarkChatReadAsync(RemoteChatStatus status, TranscriptRefreshRequest request, int messageCount)
+    /// <summary>
+    /// Binds a deliberate reopen to the mark of the first visible transcript, or to its absence, even when a status
+    /// push overtook it. False for a mark that transcript did not show: a later read must not take it.
+    /// </summary>
+    private bool BindMobileUnreadMark(Guid? mark)
     {
-        if (!CanReadChatTranscript)
-            return;
-
-        var chatId = request.ChatId;
-        // Bind a deliberate reopen to the first visible transcript, even when a status push
-        // overtook it. A later background refresh must not take a different mark.
-        var mark = status.MobileUnreadMark;
         if (mark is null)
             _mobileUnreadToAcknowledge = null;
         else if (_mobileUnreadToAcknowledge == Guid.Empty)
@@ -3625,8 +3622,31 @@ public sealed partial class MobileShellViewModel :
         else if (_mobileUnreadToAcknowledge != mark)
         {
             _mobileUnreadToAcknowledge = null;
-            return;
+            return false;
         }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A read made before the subscription acknowledges nothing, but what it shows binds the open: a mark set after
+    /// the chat appeared, before the read that confirms it, stays unread.
+    /// </summary>
+    private void BindShownUnreadMark(RemoteChatStatus status)
+    {
+        if (CanReadChatTranscript)
+            BindMobileUnreadMark(status.MobileUnreadMark);
+    }
+
+    private async Task MarkChatReadAsync(RemoteChatStatus status, TranscriptRefreshRequest request, int messageCount)
+    {
+        if (!CanReadChatTranscript)
+            return;
+
+        var chatId = request.ChatId;
+        var mark = status.MobileUnreadMark;
+        if (!BindMobileUnreadMark(mark))
+            return;
 
         // A delayed status can describe an earlier read. Only an exact mark is safe to
         // acknowledge across that race: the desktop checks both its ID and the message count.
@@ -4014,7 +4034,9 @@ public sealed partial class MobileShellViewModel :
 
                         Chat.IsLoading = false;
                         // A read made before the subscription confirms nothing.
-                        if (!queueFullRefresh && !request.PrecedesSubscription)
+                        if (!queueFullRefresh && request.PrecedesSubscription)
+                            BindShownUnreadMark(transcript.Status);
+                        else if (!queueFullRefresh)
                         {
                             Chat.IsConfirmingTranscript = false;
                             _ = MarkChatReadAsync(transcript.Status, request, Chat.ReadThroughMessageCount);
@@ -4031,7 +4053,9 @@ public sealed partial class MobileShellViewModel :
                         // notification, never goes on its account.
                         Chat.IsConfirmingTranscript = request.PrecedesSubscription;
                         Chat.IsLoading = false;
-                        if (!request.PrecedesSubscription && transcript.IsLatestWindow)
+                        if (request.PrecedesSubscription && transcript.IsLatestWindow)
+                            BindShownUnreadMark(transcript.Status);
+                        else if (transcript.IsLatestWindow)
                         {
                             _ = MarkChatReadAsync(transcript.Status, request,
                                 transcript.ReadThroughMessageCount ?? transcript.TotalRawMessageCount);
