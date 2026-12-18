@@ -5830,16 +5830,27 @@ public sealed partial class DeferredSendQueueTests
         public async Task<object> GetEvents(object request)
         {
             EventsRequests.Release();
+            if (EventsSource is { } source)
+                return source();
             return EventsReply is null ? new { events = Array.Empty<object>() } : await EventsReply.Task;
         }
 
         /// <summary>The mode of every history rewind asked of the session, in order.</summary>
         public List<string> RewindModes { get; } = [];
 
+        /// <summary>The event every history rewind went back to before, in order.</summary>
+        public List<string> RewindEventIds { get; } = [];
+
         [JsonRpcMethod("session.history.rewind", UseSingleObjectParameterDeserialization = true)]
-        public object Rewind(Dictionary<string, object> request)
+        public async Task<object> Rewind(Dictionary<string, object> request)
         {
             RewindModes.Add(Assert.IsType<string>(request["mode"]));
+            RewindEventIds.Add(Assert.IsType<string>(request["eventId"]));
+            if (Interlocked.Exchange(ref _heldRewind, null) is { } held)
+            {
+                RewindReceived.TrySetResult();
+                await held.Task;
+            }
             return new { outcome = "success", restoredFiles = new[] { "notes.md" }, skippedFiles = Array.Empty<object>() };
         }
 
@@ -5917,6 +5928,8 @@ public sealed partial class DeferredSendQueueTests
                 Newtonsoft.Json.JsonConvert.SerializeObject(request)));
             LastSendMode = request.GetValueOrDefault("mode") is { } mode ? Assert.IsType<string>(mode) : null;
             SendReceived.TrySetResult();
+            if (Interlocked.Exchange(ref _nextSendFailure, null) is { } failure)
+                throw new InvalidOperationException(failure);
             if (SendCount == 1 && FirstSendReply is { } reply)
                 await reply;
             if (SendCount == 2)
