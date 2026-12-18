@@ -1530,8 +1530,9 @@ keyboard toolbar. Android browsers resize the app above the keyboard, as Android
 apps do, instead of panning the whole page up to the editor.
 Pairing and other browser fields scroll into view when the keyboard reduces their
 available space, keeping the keyboard open and the caret in place.
-Native browser editors use at least 16 CSS pixels to avoid Safari's automatic focus zoom
-and horizontal panning.
+When you reply, comment or edit a message, the browser keeps the caret in the visible
+editor. Text fields use at least 16 CSS pixels to avoid Safari's automatic focus zoom
+without disabling pinch zoom.
 Browser chrome and startup backgrounds follow the selected Light, Dark, or System theme.
 The .NET 11 PWA needs a browser with
 [WebAssembly exception references](https://caniuse.com/mdn-webassembly_exceptionsfinal):

@@ -948,6 +948,47 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
+    public async Task BrowserEditorKeepsProgrammaticFocusOffTheCanvasAndItsHiddenInput()
+    {
+        var presenter = new RecordingNativeTextInputOverlayPresenter();
+        MobilePlatformServices.TextInputOverlayPresenter = presenter;
+        try
+        {
+            await Run((shell, window) =>
+            {
+                Pair(shell);
+                OpenChat(shell);
+                Pump(window);
+                var editor = Assert.IsType<TextBox>(Named(window, "PART_Input"));
+                var native = Assert.Single(presenter.Sessions,
+                    session => session.IsShown && session.Options.Placeholder == editor.PlaceholderText);
+
+                // Avalonia's browser root focuses the canvas on any unhandled GotFocus.
+                window.GotFocus += (_, e) =>
+                {
+                    if (e.Source == editor)
+                        native.Blur();
+                };
+                Assert.True(editor.Focus());
+                Pump(window);
+                Assert.True(native.FocusRequested);
+                Assert.False(InputMethod.GetIsInputMethodEnabled(editor));
+                native.SimulateText("Reply", 2);
+                Pump(window);
+                Assert.Equal("Reply", shell.Chat.PromptText);
+                Assert.Equal(2, editor.CaretIndex);
+
+                NativeTextInputOverlay.SetIsEnabled(editor, false);
+                Assert.True(InputMethod.GetIsInputMethodEnabled(editor));
+            });
+        }
+        finally
+        {
+            MobilePlatformServices.ResetTextInputOverlayPresenter(presenter);
+        }
+    }
+
+    [Fact]
     public async Task BrowserBlurUpdatesTheCaretWithoutTakingFocusBack()
     {
         var presenter = new RecordingNativeTextInputOverlayPresenter();
