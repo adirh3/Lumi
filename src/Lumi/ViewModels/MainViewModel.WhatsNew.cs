@@ -146,6 +146,14 @@ public partial class MainViewModel
                 SettingsVM.ShowSetting(SettingsViewModel.PermissionsPageIndex, "SandboxGroup");
                 SelectedNavIndex = 7;
                 return true;
+            case WhatsNewDestination.MyLumiSettings:
+                SettingsVM.ShowSetting(0, "MyLumiGroup");
+                SelectedNavIndex = 7;
+                return true;
+            case WhatsNewDestination.AiAccountsSettings:
+                SettingsVM.ShowSetting(SettingsViewModel.AiModelsPageIndex, "AiAccountsGroup");
+                SelectedNavIndex = 7;
+                return true;
             default:
                 return false;
         }
