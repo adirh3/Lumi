@@ -321,7 +321,12 @@ public sealed class ConnectorIntegrationTests
             var result = messages.Skip(lastUser + 1).LastOrDefault(message => message.GetProperty("role").GetString() == "tool");
             var value = $"tool_{marker}";
             var excluded = marker.StartsWith("excluded_", StringComparison.Ordinal);
-            var call = !excluded && offered && result.ValueKind == JsonValueKind.Undefined;
+            // A deferred connector is advertised only after lookup. Search once, including on
+            // the opt-out turn, so a hidden but still discoverable tool can't pass as disabled.
+            var search = !offered && result.ValueKind == JsonValueKind.Undefined
+                && functions.Any(function => function.GetProperty("name").GetString() == "tool_search_tool");
+            var call = search || (!excluded && offered && (result.ValueKind == JsonValueKind.Undefined
+                || result.GetProperty("tool_call_id").GetString() == $"find_{marker}"));
             object delta;
             if (call)
             {
@@ -332,8 +337,12 @@ public sealed class ConnectorIntegrationTests
                     {
                         new
                         {
-                            index = 0, id = marker, type = "function",
-                            function = new { name = echo.GetProperty("name").GetString(), arguments = JsonSerializer.Serialize(new { value }) }
+                            index = 0, id = search ? $"find_{marker}" : marker, type = "function",
+                            function = new
+                            {
+                                name = search ? "tool_search_tool" : echo.GetProperty("name").GetString(),
+                                arguments = search ? """{"query":"echo"}""" : JsonSerializer.Serialize(new { value })
+                            }
                         }
                     }
                 };
