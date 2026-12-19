@@ -355,6 +355,8 @@ public static class RemoteProtocol
         /// (<see cref="Actions.DeleteChat"/> with <c>subChatCount</c>).
         /// </summary>
         public const string SubChatsV1 = "sub-chats-v1";
+        /// <summary>Project-scoped filter counts, any-of tags, status and status grouping on the paged chat list.</summary>
+        public const string ChatFiltersV1 = "chat-filters-v1";
 
         /// <summary>
         /// The PC turns the phone's voice into text: the phone streams what it records to <see cref="Routes.Voice"/>,
@@ -395,6 +397,7 @@ public static class RemoteProtocol
             CompanionChatV1,
             CompanionSetupV1,
             SubChatsV1,
+            ChatFiltersV1,
             VoiceInputV1,
             ChatDefaultsV1,
             RepliesCommentsV1

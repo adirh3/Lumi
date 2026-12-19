@@ -95,7 +95,7 @@
   <Thickness x:Key="Mobile.Setup.ContentMargin">24,28,24,24</Thickness>
   <Thickness x:Key="Mobile.Drawer.RowMargin">10,1</Thickness>
   <Thickness x:Key="Mobile.Drawer.RowPadding">12,10</Thickness>
-  <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">24,14,24,6</Thickness>
+  <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">39,14,24,6</Thickness>
   <!-- A header sits as far below the top of its surface as it sits in from the side, inside an island
        or on the canvas. Where islands rest beside lists, a list's header starts one island gap lower
        (CanvasHeaderInset), so it shares its line with the island's beside it; on a phone the header row

@@ -2274,4 +2274,19 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>一致するモデルがありません</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>{0}の話し方</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>{0}が話すときに使うモデルです。速いモデルほどチャットが軽快になります。</value></data>
+  <data name="ChatFilters" xml:space="preserve"><value>チャットの絞り込み</value></data>
+  <data name="FilterChatsNamed" xml:space="preserve"><value>チャットを絞り込む：{0}</value></data>
+  <data name="SearchProjects" xml:space="preserve"><value>プロジェクトを検索…</value></data>
+  <data name="SearchProjectsAndTags" xml:space="preserve"><value>プロジェクトとタグを検索…</value></data>
+  <data name="FilterTags" xml:space="preserve"><value>タグ</value></data>
+  <data name="FilterStatus" xml:space="preserve"><value>状態</value></data>
+  <data name="FilterNeedsYou" xml:space="preserve"><value>回答待ち</value></data>
+  <data name="FilterRead" xml:space="preserve"><value>既読</value></data>
+  <data name="FilterUnread" xml:space="preserve"><value>未読</value></data>
+  <data name="GroupByStatus" xml:space="preserve"><value>状態別にグループ化</value></data>
+  <data name="ClearChatFilters" xml:space="preserve"><value>フィルターを解除</value></data>
+  <data name="NoMatchingChatFilters" xml:space="preserve"><value>条件に一致するチャットがありません。</value></data>
+  <data name="NoFilterChoices" xml:space="preserve"><value>一致するプロジェクトやタグがありません</value></data>
+  <data name="ShowOneChat" xml:space="preserve"><value>1 件のチャットを表示</value></data>
+  <data name="ShowChatCount" xml:space="preserve"><value>{0:N0} 件のチャットを表示</value></data>
 </root>

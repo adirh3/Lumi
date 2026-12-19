@@ -91,13 +91,45 @@ internal static class RemoteProjector
         };
     }
 
+    private static RemoteChatTag ProjectTag(ChatTag tag) =>
+        new(tag.Id, BoundRequired(tag.Name, RemoteProtocol.MobileMetadataTextLimit), tag.Color);
+
+    public static RemoteChatFilterOptions BuildChatFilterOptions(DataStore store, Guid? projectId)
+    {
+        var options = new RemoteChatFilterOptions();
+        var tags = store.Data.ChatTags.ToDictionary(tag => tag.Id,
+            tag => new RemoteChatTagCounts(ProjectTag(tag), []));
+        var recent = new Dictionary<Guid, DateTimeOffset>();
+        foreach (var chat in store.Data.Chats)
+        {
+            if (chat.IsCompanion)
+                continue;
+            if (chat.ProjectId is { } id && recent.GetValueOrDefault(id) < chat.UpdatedAt)
+                recent[id] = chat.UpdatedAt;
+            if (projectId.HasValue && chat.ProjectId != projectId)
+                continue;
+
+            var status = ChatListFilter.StatusOf(chat);
+            options.Statuses[status] = options.Statuses.GetValueOrDefault(status) + 1;
+            if (chat.TagId is { } tagId && tags.TryGetValue(tagId, out var tag))
+                tag.Counts[status] = tag.Counts.GetValueOrDefault(status) + 1;
+        }
+        options.Tags = [.. tags.Values.OrderBy(t => t.Tag.Name, StringComparer.CurrentCultureIgnoreCase)];
+        options.RecentProjects = [.. store.Data.Projects.OrderByDescending(p => recent.GetValueOrDefault(p.Id, p.CreatedAt))
+            .Take(8).Select(p => p.Id)];
+        return options;
+    }
+
     public static RemoteChatPage BuildChatPage(
         DataStore dataStore,
         MainViewModel main,
         int offset,
         int limit,
         string? query,
-        Guid? projectId)
+        Guid? projectId,
+        ChatListFilter filter = default,
+        bool groupByStatus = false,
+        Guid? retained = null)
     {
         var context = ChatProjectionContext.Create(dataStore, main);
         offset = Math.Max(0, offset);
@@ -105,11 +137,11 @@ internal static class RemoteProjector
         query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
 
         // My Lumi leads the pinned chats while it is on (off, its conversation waits out of sight, as on the PC).
-        var companionShown = dataStore.Data.Settings.MyLumi.Enabled;
+        var companionShown = dataStore.Data.Settings.MyLumi.Enabled && filter == default;
         var listed = dataStore.Data.Chats
             .Where(chat => !chat.IsCompanion || companionShown && projectId is null)
             .Where(chat => projectId is null || chat.ProjectId == projectId)
-            .Where(chat => query is null || MatchesQuery(chat, query, context))
+            .Where(chat => query is null || filter.Matches(chat) && MatchesQuery(chat, query, context))
             .ToList();
         // The list nests sub-chats under their parents as the PC's sidebar does; search results stand alone, as the
         // PC's search lists them. Each entry carries the chat heading its family, which decides its group.
@@ -125,14 +157,11 @@ internal static class RemoteProjector
             ]
             :
             [
-                .. families.Roots
-                    .OrderByDescending(chat => chat.IsCompanion)
-                    .ThenByDescending(chat => chat.IsPinned)
-                    .ThenByDescending(families.LatestActivity)
+                .. MainViewModel.OrderedParents(families, filter, groupByStatus, retained)
                     .SelectMany(root => families.SubChatsOf(root).Prepend(root).Select(chat => (chat, root)))
             ];
         var start = Math.Min(offset, matching.Count);
-        var end = Math.Min(matching.Count, offset + limit);
+        var end = start + Math.Min(matching.Count - start, limit);
         // A family comes whole, so the phone never shows a parent without its sub-chats.
         while (end < matching.Count && !ReferenceEquals(matching[end].Chat, matching[end].Root))
             end++;
@@ -147,14 +176,27 @@ internal static class RemoteProjector
             Loc.ChatGroup_Older
         ];
         var buckets = new List<RemoteChat>?[labels.Length];
-        foreach (var entry in pageChats)
-            (buckets[GroupIndex(entry.Root)] ??= []).Add(BuildChat(entry.Chat, context));
+        var byStatus = groupByStatus && families is not null;
+        var index = 0;
+        Chat? previous = null;
+        foreach (var (chat, root) in pageChats)
+        {
+            if (previous != root)
+                index = GroupIndex(root);
+            (buckets[index] ??= []).Add(BuildChat(chat, context));
+            previous = root;
+        }
 
         var groups = new List<RemoteChatGroup>();
         for (var i = 0; i < labels.Length; i++)
         {
-            if (buckets[i] is { } chats)
-                groups.Add(new RemoteChatGroup { Label = labels[i], Chats = chats });
+            if (buckets[i] is not { } chats)
+                continue;
+            ChatFilterStatus? status = byStatus && i > 0 ? (ChatFilterStatus)(i - 1) : null;
+            groups.Add(new RemoteChatGroup
+            {
+                Label = status is { } key ? ChatListFilter.Label(key) : labels[i], Status = status, Chats = chats
+            });
         }
 
         return new RemoteChatPage
@@ -164,6 +206,7 @@ internal static class RemoteProjector
             HasMore = end < matching.Count,
             Query = query,
             ProjectId = projectId,
+            FilterVersion = context.FilterVersion,
             PinnedGroupLabel = Loc.ChatGroup_Pinned,
             TodayGroupLabel = Loc.ChatGroup_Today,
             Groups = groups
@@ -174,6 +217,8 @@ internal static class RemoteProjector
         {
             if (root.IsPinned || root.IsCompanion)
                 return 0;
+            if (byStatus)
+                return 1 + (int)MainViewModel.FamilyStatus(families!, root, filter, retained)!.Value;
 
             var date = (families?.LatestActivity(root) ?? root.UpdatedAt).Date;
             return date == today ? 1
@@ -186,7 +231,9 @@ internal static class RemoteProjector
     private static bool MatchesQuery(Chat chat, string query, ChatProjectionContext context)
     {
         if (chat.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || (chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+            || (chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || chat.TagId is { } tagId && context.Tags.TryGetValue(tagId, out var tag)
+                && tag.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -219,6 +266,7 @@ internal static class RemoteProjector
             Title = chat.Title,
             ProjectId = chat.ProjectId,
             ProjectName = project?.Name,
+            Tag = chat.TagId is { } tagId ? context.Tags.GetValueOrDefault(tagId) : null,
             AgentId = chat.AgentId,
             AgentName = agent?.Name,
             AgentGlyph = agent?.IconGlyph,
@@ -226,6 +274,7 @@ internal static class RemoteProjector
             UpdatedAt = chat.UpdatedAt,
             IsPinned = chat.IsPinned,
             IsRunning = isRunning,
+            IsPaused = chat.IsPaused,
             IsSessionActive = owner?.IsSessionActive == true
                               || chat.IsSessionActive || chat.IsRunning || isRunning,
             HasUnreadMessages = chat.HasUnreadMessages,
@@ -273,6 +322,8 @@ internal static class RemoteProjector
 
     private sealed record ChatProjectionContext(
         Dictionary<Guid, Project> Projects,
+        Dictionary<Guid, RemoteChatTag> Tags,
+        string FilterVersion,
         Dictionary<Guid, LumiAgent> Agents,
         Dictionary<Guid, ChatViewModel> Owners,
         Dictionary<Guid, Chat> Parents,
@@ -290,11 +341,30 @@ internal static class RemoteProjector
             if (main.ChatVM.CurrentChat is { } current)
                 owners[current.Id] = main.ChatVM;
 
+            // An older chat can enter a filter without changing any first-page row. Ignore
+            // activity timestamps and tool progress: they must not make phones re-read a list.
+            var version = new RemoteContentHash();
+            var tags = dataStore.Data.ChatTags.ToDictionary(tag => tag.Id, ProjectTag);
+            foreach (var tag in tags.Values)
+            {
+                version.Add(tag.Id);
+                version.Add(tag.Name);
+                version.Add(tag.Color);
+            }
             var subChatCounts = new Dictionary<Guid, int>();
             foreach (var chat in dataStore.Data.Chats)
             {
                 if (chat.ParentChatId is { } parentId)
                     subChatCounts[parentId] = subChatCounts.GetValueOrDefault(parentId) + 1;
+                if (chat.IsCompanion)
+                    continue;
+                version.Add(chat.Id);
+                version.Add(chat.Title);
+                version.Add(chat.TagId);
+                version.Add(chat.ProjectId);
+                version.Add(chat.ParentChatId);
+                version.Add(chat.IsPinned);
+                version.Add((int)ChatListFilter.StatusOf(chat));
             }
 
             var parents = new Dictionary<Guid, Chat>(subChatCounts.Count);
@@ -309,6 +379,8 @@ internal static class RemoteProjector
 
             return new ChatProjectionContext(
                 dataStore.Data.Projects.ToDictionary(static project => project.Id),
+                tags,
+                RemoteContentHash.Format(version.Value),
                 dataStore.Data.Agents.ToDictionary(static agent => agent.Id),
                 owners,
                 parents,
@@ -428,11 +500,12 @@ internal static class RemoteProjector
         {
             ChatId = chatId,
             IsBusy = isBusy,
+            IsPaused = chat.IsPaused,
             IsStreaming = isStreaming,
             // Only while the run works: a run decided quiet stays current until the next message, and an idle
             // frame that still said so would hide Lumi typing the reply to that message.
             IsQuietJobRun = (isBusy || isStreaming) && chatVm.IsJobRunQuiet(chat),
-            IsAwaitingInput = chat.IsAwaitingInput,
+            IsAwaitingInput = chat.IsAwaitingInput || chat.IsAwaitingApproval,
             ReplyAwaitsInput = chat.ReplyAwaitsInput,
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
                               || isActive && (chatVm.IsSessionActive || chatVm.IsBusy || chatVm.IsStreaming),
@@ -2948,6 +3021,7 @@ internal static class RemoteProjector
         {
             ChatId = transcript.Status.ChatId,
             IsBusy = transcript.Status.IsBusy,
+            IsPaused = transcript.Status.IsPaused,
             IsStreaming = transcript.Status.IsStreaming,
             IsQuietJobRun = transcript.Status.IsQuietJobRun,
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
@@ -3268,6 +3342,7 @@ internal static class RemoteProjector
         {
             ChatId = status.ChatId,
             IsBusy = status.IsBusy,
+            IsPaused = status.IsPaused,
             IsStreaming = status.IsStreaming,
             IsQuietJobRun = status.IsQuietJobRun,
             IsAwaitingInput = status.IsAwaitingInput,

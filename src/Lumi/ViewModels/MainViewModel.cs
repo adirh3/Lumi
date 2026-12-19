@@ -1987,24 +1987,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
         new(_dataStore.Data.Chats.Where(chat => !chat.IsCompanion
             && (projectId is null || chat.ProjectId == projectId)).ToList());
 
-    private IEnumerable<Chat> OrderedParents(ChatFamilies families, ChatListFilter filter, Guid? retained = null)
+    internal static IEnumerable<Chat> OrderedParents(
+        ChatFamilies families, ChatListFilter filter, bool groupByStatus, Guid? retained = null)
     {
-        if (filter == default && !ChatListGroupByStatus)
-            return families.Roots.OrderByDescending(c => c.IsPinned).ThenByDescending(families.LatestActivity);
+        if (filter == default && !groupByStatus)
+            return families.Roots.OrderByDescending(PinRank).ThenByDescending(families.LatestActivity);
 
         return families.Roots.Select(root => (Root: root, Status: FamilyStatus(families, root, filter, retained)))
             .Where(family => family.Status is not null)
-            .OrderByDescending(family => family.Root.IsPinned)
-            .ThenBy(family => ChatListGroupByStatus && !family.Root.IsPinned ? family.Status : null)
+            .OrderByDescending(family => PinRank(family.Root))
+            .ThenBy(family => groupByStatus && !family.Root.IsPinned ? family.Status : null)
             .ThenByDescending(family => families.LatestActivity(family.Root))
             .Select(family => family.Root);
+
+        // The phone also receives My Lumi, ahead of every pinned family.
+        static int PinRank(Chat chat) => chat.IsCompanion ? 2 : chat.IsPinned ? 1 : 0;
     }
 
     private void RebuildChatGroups()
     {
         MyLumi?.Refresh();
         var families = SidebarFamilies(SelectedProjectFilter);
-        var orderedParents = OrderedParents(families, ChatFilter, _retainedStatusMatch).Take(_chatLoadLimit + 1).ToList();
+        var orderedParents = OrderedParents(families, ChatFilter, ChatListGroupByStatus, _retainedStatusMatch)
+            .Take(_chatLoadLimit + 1).ToList();
         HasMoreChats = orderedParents.Count > _chatLoadLimit;
         if (HasMoreChats)
             orderedParents.RemoveAt(_chatLoadLimit);

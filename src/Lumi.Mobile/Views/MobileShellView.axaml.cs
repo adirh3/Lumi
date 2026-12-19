@@ -731,12 +731,16 @@ public partial class MobileShellView : UserControl
         base.OnDataContextChanged(e);
 
         if (_placeSource is not null)
+        {
             _placeSource.PropertyChanged -= OnShellPlaceChanged;
+            _placeSource.ChatList.ScopeChanged -= ResetDrawerScroll;
+        }
         _placeSource = DataContext as MobileShellViewModel;
         if (_placeSource is not null)
         {
             _lastPlace = _placeSource.Place;
             _placeSource.PropertyChanged += OnShellPlaceChanged;
+            _placeSource.ChatList.ScopeChanged += ResetDrawerScroll;
         }
 
         // A fresh view model has no insets yet; re-publish whatever the OS already told us.
@@ -770,6 +774,9 @@ public partial class MobileShellView : UserControl
     private MobilePlace _lastPlace;
     private bool _landPlaceChange;
 
+    private void ResetDrawerScroll() =>
+        this.FindControl<MobileDrawerView>("DrawerContent")?.FindControl<ScrollViewer>("DrawerScroll")?.ScrollToHome();
+
     /// <summary>
     /// Moving between places swaps the page in place, as a tab bar does, while the places' highlight
     /// glides to the new place. On a phone the chat list is the drawer, so going to or from Chats would
@@ -778,6 +785,16 @@ public partial class MobileShellView : UserControl
     /// </summary>
     private void OnShellPlaceChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // A short screen may still be scrolled down to Status, hiding every search match.
+        if (e.PropertyName is nameof(MobileShellViewModel.FilterSearch) or nameof(MobileShellViewModel.IsProjectPickerOpen)
+            && sender is MobileShellViewModel { IsProjectPickerOpen: true })
+        {
+            this.FindControl<ScrollViewer>("FilterChoicesScroll")?.ScrollToHome();
+            this.FindControl<ScrollViewer>("PickerProjectsScroll")?.ScrollToHome();
+            this.FindControl<ScrollViewer>("PickerTagsScroll")?.ScrollToHome();
+            return;
+        }
+
         if (e.PropertyName == nameof(MobileShellViewModel.Layout))
         {
             PlaceModelSettings();

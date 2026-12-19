@@ -72,6 +72,7 @@ public sealed partial class ProjectPickViewModel : ObservableObject
     public required Guid Id { get; init; }
 
     public required string Name { get; init; }
+    public IBrush FolderBrush => new SolidColorBrush(ChatIdentityMark.HueFor(Id));
 }
 
 /// <summary>
@@ -342,6 +343,8 @@ public sealed partial class MobileShellViewModel :
         _settings = _store.Load();
         Strings.Load(_settings.Language);
         _language = Strings.Language;
+        ChatScopeTitle = ChatScopeDescription = Strings.Get("AllChats");
+        PickerStatuses = Enum.GetValues<ChatFilterStatus>().Select(status => new ChatFilterChoice(status)).ToArray();
         _sendWithEnter = _settings.SendWithEnter;
         _post = post ?? (action => Dispatcher.UIThread.Post(action));
 
@@ -894,9 +897,7 @@ public sealed partial class MobileShellViewModel :
         if (project is null)
             return;
 
-        ActiveProjectId = project.Id;
-        SyncBlankProjectSelection();
-        IsProjectPickerOpen = false;
+        CommitProjectPick(project.Id);
 
         // Stay in the drawer: the point of picking a project is to then choose one of ITS chats,
         // and closing here would make the user reopen the drawer to do it.
@@ -913,10 +914,11 @@ public sealed partial class MobileShellViewModel :
     public bool HasActiveProject => ActiveProjectId.HasValue;
 
     /// <summary>The chat list's title, as the desktop's project switcher names it.</summary>
-    public string ProjectSwitcherTitle => ActiveProject ?? Strings.Get("AllChats");
+    public string ProjectSwitcherTitle => ChatScopeTitle;
 
     /// <summary>"4 projects" beside All chats; nothing once one project is the lens.</summary>
-    public string ProjectSwitcherMeta => HasActiveProject || Projects.Count == 0
+    public string ProjectSwitcherMeta => HiddenFilterCount > 0 ? $"+{HiddenFilterCount}"
+        : HasActiveProject || ChatList.HasChatFilters || Projects.Count == 0
         ? ""
         : Projects.Count == 1 ? Strings.Get("ProjectCountOne") : Strings.Get("ProjectCountMany", Projects.Count);
 
@@ -946,9 +948,12 @@ public sealed partial class MobileShellViewModel :
 
     private void NotifyProjectSwitcherChanged()
     {
+        DescribeChatScope();
         OnPropertyChanged(nameof(ProjectSwitcherTitle));
         OnPropertyChanged(nameof(ProjectSwitcherMeta));
         OnPropertyChanged(nameof(ProjectSwitcherMark));
+        OnPropertyChanged(nameof(ChatScopeDescription));
+        OnPropertyChanged(nameof(HasChatScope));
     }
 
     public bool CanChangeProjectScope => IsPaired;
@@ -967,12 +972,9 @@ public sealed partial class MobileShellViewModel :
 
     partial void OnActiveProjectIdChanged(Guid? value)
     {
-        ChatList.ProjectFilterId = value;
-        if (Page == MobilePage.Search)
-            SearchChatList.ProjectFilterId = value;
+        ApplyChatScope();
         OnPropertyChanged(nameof(ActiveProject));
         OnPropertyChanged(nameof(HasActiveProject));
-        NotifyProjectSwitcherChanged();
         SyncProjectSelection();
 
         SyncBlankProjectSelection();
@@ -989,12 +991,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     [RelayCommand]
-    private void ClearProject()
-    {
-        ActiveProjectId = null;
-        SyncBlankProjectSelection();
-        IsProjectPickerOpen = false;
-    }
+    private void ClearProject() => CommitProjectPick(null);
 
     private void SyncProjectSelection()
     {
@@ -1027,6 +1024,8 @@ public sealed partial class MobileShellViewModel :
             OnPropertyChanged(nameof(HasProjects));
             OnPropertyChanged(nameof(ActiveProject));
             NotifyProjectSwitcherChanged();
+            if (IsProjectPickerOpen)
+                SearchFilterChoices();
         }
 
         SyncProjectSelection();
@@ -1279,8 +1278,7 @@ public sealed partial class MobileShellViewModel :
         SupportsChatReadState && CanManageOpenChat && Chat.HasUnreadMessages.HasValue;
 
     /// <summary>
-    /// The open chat's summary when the list's loaded pages may not hold it: the PC's open chat the phone adopted on
-    /// connecting, or a search result it opened.
+    /// The open chat's last known summary, even when its row has left the filtered list.
     /// </summary>
     private RemoteChat? _adoptedChatSummary;
 
@@ -1438,7 +1436,7 @@ public sealed partial class MobileShellViewModel :
     private void OpenSearch()
     {
         var previous = CaptureNavigation();
-        SearchChatList.ProjectFilterId = ChatList.ProjectFilterId;
+        SearchChatList.SetScope(ChatList.ProjectFilterId, _chatFilter with { GroupByStatus = false }, reload: false);
         SearchChatList.SearchText = "";
         SearchChatList.Apply(ChatList.SnapshotLoadedGroups());
         Page = MobilePage.Search;
@@ -1938,7 +1936,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     private bool LoadsUnfilteredListFromStream => Client.SupportsScopedPayloads
-        && IsDrawerVisible && ChatList.ProjectFilterId is null && string.IsNullOrWhiteSpace(ChatList.SearchText);
+        && IsDrawerVisible && ChatList.UsesUnfilteredPage;
 
     partial void OnIsSidebarCollapsedChanged(bool value)
     {
@@ -2957,6 +2955,7 @@ public sealed partial class MobileShellViewModel :
         IsConnectionOffline = false;
         IsDisconnectConfirmationOpen = false;
         _canAdoptDesktopActiveChat = true;
+        ResetChatFilters();
         ActiveProjectId = null;
         ResetTranscriptNavigation();
         Chat.ResetHostState();
@@ -3225,6 +3224,8 @@ public sealed partial class MobileShellViewModel :
     private void ApplySnapshot(RemoteSnapshot snapshot, SnapshotSource source)
     {
         NotifyChatCapabilities();
+        if (!snapshot.IsPartial)
+            RestoreFilterPreference();
         var shouldAdoptDesktopChat =
             _canAdoptDesktopActiveChat &&
             !Chat.HasChat &&
@@ -3260,7 +3261,7 @@ public sealed partial class MobileShellViewModel :
         {
             if (chats is not null && chatsChanged)
             {
-                if (string.IsNullOrWhiteSpace(ChatList.SearchText) && ChatList.ProjectFilterId is null)
+                if (ChatList.UsesUnfilteredPage)
                     ChatList.Apply(chats);
                 else
                 {
@@ -3443,6 +3444,7 @@ public sealed partial class MobileShellViewModel :
             IsSessionActive = true,
             HasUnreadMessages = Chat.ChatId == chatId && Chat.HasUnreadMessages == true,
             LastModelUsed = Chat.Model,
+            Tag = summary?.Tag,
             ParentChatId = summary?.ParentChatId,
             ParentChatTitle = summary?.ParentChatTitle,
             SubChatCount = summary?.SubChatCount ?? 0
@@ -4404,10 +4406,17 @@ public sealed partial class MobileShellViewModel :
                         foreach (var removedChatId in page.RemovedChatIds)
                             OnChatRemoved(removedChatId);
                         UpdateSendReconciliationCandidates(page);
-                        // Pushes update rows in place; filtered lists and search results only
-                        // refresh the rows they show, instead of downloading the list again.
+                        if (Chat.HasChat && page.Groups.SelectMany(g => g.Chats).FirstOrDefault(c => c.Id == Chat.ChatId) is { } current)
+                            _adoptedChatSummary = current;
+                        // The stream always carries All chats, never the phone's filtered window.
                         var replace = page.ReplaceFirstPage && LoadsUnfilteredListFromStream;
                         ChatList.ApplyLive(page, replace: replace);
+                        if (page.FilterVersion != _pickerFilterVersion)
+                        {
+                            _pickerFilterVersion = page.FilterVersion;
+                            if (IsProjectPickerOpen)
+                                _ = LoadFilterOptionsAsync();
+                        }
                         // Opening the drawer switches off transcript status pushes. Its first page
                         // can be the only confirmation of a read-state change during that handoff.
                         if (replace && IsDrawerOverlay && ChatList.FindLoadedChat(Chat.ChatId) is { } covered
@@ -4450,6 +4459,7 @@ public sealed partial class MobileShellViewModel :
                 static void ApplyListState(ChatListViewModel list, RemoteChatListState state)
                 {
                     list.SetRunning(state.ChatId, state.IsRunning);
+                    list.SetPaused(state.ChatId, state.IsPaused);
                     list.SetSessionActive(state.ChatId, state.IsSessionActive);
                     list.SetAwaitingUser(state.ChatId, state.IsAwaitingInput, state.ReplyAwaitsInput);
                 }
@@ -4479,6 +4489,8 @@ public sealed partial class MobileShellViewModel :
                         Chat.ApplyStatus(status);
                         ChatList.SetRunning(status.ChatId, status.IsBusy || status.IsStreaming);
                         SearchChatList.SetRunning(status.ChatId, status.IsBusy || status.IsStreaming);
+                        ChatList.SetPaused(status.ChatId, status.IsPaused);
+                        SearchChatList.SetPaused(status.ChatId, status.IsPaused);
                         ChatList.SetSessionActive(
                             status.ChatId,
                             status.IsSessionActive || status.IsBusy || status.IsStreaming);
@@ -4735,20 +4747,28 @@ public sealed partial class MobileShellViewModel :
 
     public Task RefreshCatalogsAsync() => RefreshSnapshotAsync();
 
-    public async Task<RemoteChatPage?> GetChatPageAsync(
+    public Task<RemoteChatPage?> GetChatPageAsync(
         int offset,
         int limit,
         string? query,
         Guid? projectId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        GetChatPageAsync(offset, limit, query, projectId, default, cancellationToken);
+
+    public async Task<RemoteChatPage?> GetChatPageAsync(
+        int offset, int limit, string? query, Guid? projectId, RemoteChatFilter filter, CancellationToken cancellationToken)
     {
+#if DEBUG
+        if (PreviewChatGroups is { } preview)
+            return DesignPreview.Page(preview, query, projectId, filter);
+#endif
         using var connectionRequest = CreateConnectionRequest();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
             connectionRequest.Token,
             cancellationToken);
         try
         {
-            return await Client.GetChatsAsync(offset, limit, query, projectId, linked.Token);
+            return await Client.GetChatsAsync(offset, limit, query, projectId, filter, linked.Token);
         }
         catch (OperationCanceledException) when (
             connectionRequest.IsCancellationRequested

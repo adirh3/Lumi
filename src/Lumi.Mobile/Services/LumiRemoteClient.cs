@@ -199,6 +199,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         _capabilities.Contains(RemoteProtocol.Capabilities.ChatReferencesV1);
     public bool SupportsSubChats =>
         _capabilities.Contains(RemoteProtocol.Capabilities.SubChatsV1);
+    public bool SupportsChatFilters =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.ChatFiltersV1);
     public bool SupportsVoice =>
         _capabilities.Contains(RemoteProtocol.Capabilities.VoiceInputV1);
     public bool SupportsRepliesAndComments =>
@@ -424,7 +426,19 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         int limit,
         string? query,
         Guid? projectId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        GetChatsAsync(offset, limit, query, projectId, default, cancellationToken);
+
+    internal Task<RemoteChatFilterOptions?> GetChatFilterOptionsAsync(Guid? projectId, CancellationToken cancellationToken)
+    {
+        var route = $"{RemoteProtocol.Routes.Chats}?filters=true";
+        if (projectId is { } id)
+            route += $"&projectId={id}";
+        return GetAsync(route, RemoteJsonContext.Default.RemoteChatFilterOptions, cancellationToken);
+    }
+
+    internal Task<RemoteChatPage?> GetChatsAsync(
+        int offset, int limit, string? query, Guid? projectId, RemoteChatFilter filter, CancellationToken cancellationToken)
     {
         var route =
             $"{RemoteProtocol.Routes.Chats}?offset={Math.Max(0, offset)}" +
@@ -433,6 +447,17 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             route += $"&q={Uri.EscapeDataString(query.Trim())}";
         if (projectId is { } id)
             route += $"&projectId={id}";
+        if (SupportsChatFilters)
+        {
+            if (filter.TagIds is { Count: > 0 } tags)
+                route += $"&tagIds={string.Join(",", tags)}";
+            if (filter.Status is { } status)
+                route += $"&status={status}";
+            if (filter.GroupByStatus)
+                route += "&groupBy=status";
+            if (filter.Retain is { } retained)
+                route += $"&retain={retained}";
+        }
 
         return GetAsync(route, RemoteJsonContext.Default.RemoteChatPage, cancellationToken);
     }

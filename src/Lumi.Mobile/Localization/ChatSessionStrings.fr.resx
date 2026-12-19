@@ -946,4 +946,19 @@
   <data name="CompanionNoModels" xml:space="preserve"><value>Aucun modèle correspondant</value></data>
   <data name="CompanionTalksLabel" xml:space="preserve"><value>Comment {0} parle</value></data>
   <data name="CompanionModelDescription" xml:space="preserve"><value>Le modèle avec lequel {0} parle. Un modèle rapide garde la conversation fluide.</value></data>
+  <data name="ChatFilters" xml:space="preserve"><value>Filtres de discussion</value></data>
+  <data name="FilterChatsNamed" xml:space="preserve"><value>Filtrer les discussions : {0}</value></data>
+  <data name="SearchProjects" xml:space="preserve"><value>Rechercher des projets…</value></data>
+  <data name="SearchProjectsAndTags" xml:space="preserve"><value>Rechercher des projets et des étiquettes…</value></data>
+  <data name="FilterTags" xml:space="preserve"><value>Étiquettes</value></data>
+  <data name="FilterStatus" xml:space="preserve"><value>État</value></data>
+  <data name="FilterNeedsYou" xml:space="preserve"><value>Besoin de vous</value></data>
+  <data name="FilterRead" xml:space="preserve"><value>Lues</value></data>
+  <data name="FilterUnread" xml:space="preserve"><value>Non lues</value></data>
+  <data name="GroupByStatus" xml:space="preserve"><value>Grouper par état</value></data>
+  <data name="ClearChatFilters" xml:space="preserve"><value>Effacer les filtres</value></data>
+  <data name="NoMatchingChatFilters" xml:space="preserve"><value>Aucune conversation ne correspond à ces filtres.</value></data>
+  <data name="NoFilterChoices" xml:space="preserve"><value>Aucun projet ni aucune étiquette ne correspond</value></data>
+  <data name="ShowOneChat" xml:space="preserve"><value>Voir 1 discussion</value></data>
+  <data name="ShowChatCount" xml:space="preserve"><value>Voir {0:N0} discussions</value></data>
 </root>

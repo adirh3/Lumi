@@ -2,12 +2,38 @@ namespace Lumi.Remote.Protocol;
 
 using System.Text.Json.Serialization;
 
+// Also the order of status groups on both screens. Labels belong to the device showing them.
+[JsonConverter(typeof(JsonStringEnumConverter<ChatFilterStatus>))]
+public enum ChatFilterStatus { NeedsYou, Working, Unread, Read }
+
+public sealed record RemoteChatTag(Guid Id, string Name, string Color);
+
+/// <summary>One phone's history query. A retained row has just been opened and marked read.</summary>
+public readonly record struct RemoteChatFilter(
+    IReadOnlyList<Guid>? TagIds = null, ChatFilterStatus? Status = null, bool GroupByStatus = false, Guid? Retain = null)
+{
+    public bool HasFilters => TagIds is { Count: > 0 } || Status.HasValue;
+    public bool IsActive => HasFilters || GroupByStatus;
+}
+
+/// <summary>A chat has at most one tag, so the phone can add the selected rows without double counting.</summary>
+public sealed record RemoteChatTagCounts(RemoteChatTag Tag, Dictionary<ChatFilterStatus, int> Counts);
+
+/// <summary>Requested only while the phone's filter sheet is open. No chat bodies or per-chat index.</summary>
+public sealed class RemoteChatFilterOptions
+{
+    public List<Guid> RecentProjects { get; set; } = [];
+    public List<RemoteChatTagCounts> Tags { get; set; } = [];
+    public Dictionary<ChatFilterStatus, int> Statuses { get; set; } = [];
+}
+
 public sealed class RemoteChat
 {
     public Guid Id { get; set; }
     public string Title { get; set; } = "";
     public Guid? ProjectId { get; set; }
     public string? ProjectName { get; set; }
+    public RemoteChatTag? Tag { get; set; }
     public Guid? AgentId { get; set; }
     public string? AgentName { get; set; }
     public string? AgentGlyph { get; set; }
@@ -16,6 +42,8 @@ public sealed class RemoteChat
     public bool IsPinned { get; set; }
     /// <summary>The main assistant is working; background activity alone does not set this.</summary>
     public bool IsRunning { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPaused { get; set; }
     /// <summary>The session has active work, including attached background processes or agents.</summary>
     public bool IsSessionActive { get; set; }
     public bool HasUnreadMessages { get; set; }
@@ -99,6 +127,7 @@ public sealed record RemoteCompanionColor(string Id, string From, string To);
 public sealed class RemoteChatGroup
 {
     public string Label { get; set; } = "";
+    public ChatFilterStatus? Status { get; set; }
     public List<RemoteChat> Chats { get; set; } = [];
 }
 
@@ -110,6 +139,8 @@ public sealed class RemoteChatPage
     public bool HasMore { get; set; }
     public string? Query { get; set; }
     public Guid? ProjectId { get; set; }
+    /// <summary>Membership across pages, independent of the current query and of streaming progress.</summary>
+    public string? FilterVersion { get; set; }
     public string PinnedGroupLabel { get; set; } = "Pinned";
     public string TodayGroupLabel { get; set; } = "Today";
     public List<RemoteChatGroup> Groups { get; set; } = [];
@@ -135,12 +166,18 @@ public sealed record RemoteChatListState(
     bool IsSessionActive,
     bool? HasUnreadMessages,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool IsAwaitingInput = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ReplyAwaitsInput = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ReplyAwaitsInput = false)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPaused { get; init; }
+}
 
 /// <summary>Live per-chat runtime state pushed on <see cref="RemoteProtocol.Events.ChatStatus"/>.</summary>
 public sealed class RemoteChatStatus
 {
     public Guid ChatId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsPaused { get; set; }
     /// <summary>The main assistant is working, independently of background session activity.</summary>
     public bool IsBusy { get; set; }
     public bool IsStreaming { get; set; }

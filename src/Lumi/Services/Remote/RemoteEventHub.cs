@@ -288,7 +288,8 @@ internal sealed class RemoteEventHub : IDisposable
                 status.IsSessionActive || status.IsBusy || status.IsStreaming,
                 status.HasUnreadMessages,
                 status.IsAwaitingInput,
-                status.ReplyAwaitsInput));
+                status.ReplyAwaitsInput,
+                status.IsPaused));
 
         static byte[] StatusFrameBytes(RemoteChatStatus value) =>
             Encoding.UTF8.GetBytes(new RemoteEventFrame(
@@ -330,12 +331,16 @@ internal sealed class RemoteEventHub : IDisposable
         Title = chat.Title,
         ProjectId = chat.ProjectId,
         ProjectName = chat.ProjectName,
+        Tag = chat.Tag,
         AgentId = chat.AgentId,
         AgentName = chat.AgentName,
         AgentGlyph = chat.AgentGlyph,
         IsPinned = chat.IsPinned,
         IsRunning = chat.IsRunning,
+        IsPaused = chat.IsPaused,
         IsSessionActive = chat.IsSessionActive,
+        IsAwaitingInput = chat.IsAwaitingInput,
+        ReplyAwaitsInput = chat.ReplyAwaitsInput,
         HasUnreadMessages = chat.HasUnreadMessages,
         LastModelUsed = chat.LastModelUsed,
         IsCompanion = chat.IsCompanion,
@@ -416,7 +421,7 @@ internal sealed class RemoteEventHub : IDisposable
 
         _main.PropertyChanged += OnMainPropertyChanged;
         _main.SettingsVM.PropertyChanged += OnSettingsPropertyChanged;
-        _main.ChatGroups.CollectionChanged += OnChatGroupsChanged;
+        _main.ChatFilterCountsChanged += MarkChatsDirty;
         _main.MyLumi.PropertyChanged += OnMyLumiChanged;
         _main.MyLumi.Profile.PropertyChanged += OnMyLumiProfileChanged;
         _main.ChatDeleted += OnChatDeleted;
@@ -439,7 +444,7 @@ internal sealed class RemoteEventHub : IDisposable
     {
         _main.PropertyChanged -= OnMainPropertyChanged;
         _main.SettingsVM.PropertyChanged -= OnSettingsPropertyChanged;
-        _main.ChatGroups.CollectionChanged -= OnChatGroupsChanged;
+        _main.ChatFilterCountsChanged -= MarkChatsDirty;
         _main.MyLumi.PropertyChanged -= OnMyLumiChanged;
         _main.MyLumi.Profile.PropertyChanged -= OnMyLumiProfileChanged;
         _main.ChatDeleted -= OnChatDeleted;
@@ -574,6 +579,7 @@ internal sealed class RemoteEventHub : IDisposable
                 BroadcastConnection();
                 break;
             case nameof(MainViewModel.ActiveChatId):
+            case nameof(MainViewModel.FilterTags):
                 MarkChatsDirty();
                 break;
             case nameof(MainViewModel.ChatVM):
@@ -584,8 +590,6 @@ internal sealed class RemoteEventHub : IDisposable
                 break;
         }
     }
-
-    private void OnChatGroupsChanged(object? sender, NotifyCollectionChangedEventArgs e) => MarkChatsDirty();
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -944,6 +948,7 @@ internal sealed class RemoteEventHub : IDisposable
         chat.Title,
         chat.UpdatedAt,
         chat.ProjectId,
+        chat.TagId,
         chat.AgentId,
         chat.IsPinned,
         chat.HasUnreadMessages,
@@ -1244,6 +1249,7 @@ internal sealed class RemoteEventHub : IDisposable
         string Title,
         DateTimeOffset UpdatedAt,
         Guid? ProjectId,
+        Guid? TagId,
         Guid? AgentId,
         bool IsPinned,
         bool HasUnreadMessages,

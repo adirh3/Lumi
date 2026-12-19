@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Localization;
@@ -17,8 +19,28 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CompanionPreview))]
     private string? _preview;
-    [ObservableProperty] private Guid? _projectId;
-    [ObservableProperty] private string? _projectName;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ProjectBrush))]
+    private Guid? _projectId;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    private string? _projectName;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TagBrush))]
+    [NotifyPropertyChangedFor(nameof(TagName))]
+    [NotifyPropertyChangedFor(nameof(HasTag))]
+    [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    private RemoteChatTag? _tag;
+    [ObservableProperty] private bool _showProjectBadge;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
+    [NotifyPropertyChangedFor(nameof(StateDotPulses))]
+    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
+    [NotifyPropertyChangedFor(nameof(ShowsPause))]
+    [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
+    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
+    private bool _isPaused;
     [ObservableProperty] private Guid? _agentId;
     [ObservableProperty] private string? _agentName;
     [ObservableProperty] private string _agentGlyph = "";
@@ -54,6 +76,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(StateDotPulses))]
     [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(CompanionPreview))]
+    [NotifyPropertyChangedFor(nameof(ShowsPause))]
     private bool _isAwaitingInput;
     /// <summary>The latest reply ends with a form or a pick the user hasn't answered.</summary>
     [ObservableProperty]
@@ -108,7 +131,15 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     public bool HasAgent => !string.IsNullOrWhiteSpace(AgentName);
 
-    public bool HasBackgroundActivity => IsSessionActive && !IsRunning;
+    public IBrush ProjectBrush => new ImmutableSolidColorBrush(ChatIdentityMark.HueFor(ProjectId.GetValueOrDefault()));
+    public string? TagName => Tag?.Name;
+    public bool HasTag => Tag is not null;
+    public IBrush TagBrush => TagBrushFor(Tag?.Color);
+    internal static IBrush TagBrushFor(string? color) =>
+        new ImmutableSolidColorBrush(Color.TryParse(color, out var parsed) ? parsed : Color.Parse("#6E8BFF"));
+
+    public bool ShowsPause => IsPaused && !IsAwaitingInput;
+    public bool HasBackgroundActivity => IsSessionActive && !IsRunning && !IsPaused;
 
     public StrataAvatarPresence CompanionPresence =>
         IsRunning || IsSessionActive ? StrataAvatarPresence.Busy : StrataAvatarPresence.Online;
@@ -144,7 +175,8 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     // The row's one dot, in the desktop's order (Chat.ListState): waiting on the user now (orange,
     // pulsing), working (blue, pulsing), a reply that asks for input (orange), unread (blue).
-    private ChatRowSignal Signal => SignalOf(IsAwaitingInput, IsRunning, HasUnreadMessages, ReplyAwaitsInput);
+    private ChatRowSignal Signal => ShowsPause ? ChatRowSignal.None
+        : SignalOf(IsAwaitingInput, IsRunning, HasUnreadMessages, ReplyAwaitsInput);
     public bool ShowsStateDot => Signal != ChatRowSignal.None;
     public bool StateDotNeedsYou => Signal >= ChatRowSignal.ReplyNeedsYou;
     public bool StateDotPulses => Signal is ChatRowSignal.Working or ChatRowSignal.NeedsYouNow;
@@ -158,7 +190,8 @@ public sealed partial class ChatListItemViewModel : ObservableObject
         : ChatRowSignal.None;
 
     internal static ChatRowSignal SignalOf(RemoteChat chat) =>
-        SignalOf(chat.IsAwaitingInput, chat.IsRunning, chat.HasUnreadMessages, chat.ReplyAwaitsInput);
+        chat.IsPaused && !chat.IsAwaitingInput ? ChatRowSignal.None
+            : SignalOf(chat.IsAwaitingInput, chat.IsRunning, chat.HasUnreadMessages, chat.ReplyAwaitsInput);
 
     /// <summary>The background ring shows only once nothing louder is.</summary>
     public bool ShowsBackgroundActivity => HasBackgroundActivity && !HasUnreadMessages && !IsAwaitingInput;
@@ -166,8 +199,10 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     public string ReadStateActionLabel => Strings.Get(HasUnreadMessages ? "MarkAsRead" : "MarkAsUnread");
 
     public string AccessibilityName => Title
+        + (HasProject ? $", {ProjectName}" : "")
+        + (Tag is not null ? $", {Tag.Name}" : "")
         + (IsAwaitingInput || StateDotNeedsYou ? Strings.Get("WaitingForYouSuffix") : "")
-        + (IsRunning && !IsAwaitingInput ? Strings.Get("RunningSuffix") : "")
+        + (ShowsPause ? $", {Strings.Get("Paused")}" : IsRunning && !IsAwaitingInput ? Strings.Get("RunningSuffix") : "")
         + (HasBackgroundActivity ? $", {ChatSessionStrings.ReadyWithBackgroundActivity}" : "")
         + (HasUnreadMessages ? Strings.Get("UnreadSuffix") : "");
 
@@ -182,11 +217,13 @@ public sealed partial class ChatListItemViewModel : ObservableObject
         Preview = chat.Preview;
         ProjectId = chat.ProjectId;
         ProjectName = chat.ProjectName;
+        Tag = chat.Tag;
         AgentId = chat.AgentId;
         AgentName = chat.AgentName;
         AgentGlyph = chat.AgentGlyph ?? "";
         IsPinned = chat.IsPinned;
         IsRunning = chat.IsRunning;
+        IsPaused = chat.IsPaused;
         IsSessionActive = chat.IsSessionActive || chat.IsRunning;
         HasUnreadMessages = chat.HasUnreadMessages;
         IsAwaitingInput = chat.IsAwaitingInput;
@@ -253,6 +290,9 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     private long _reloadGeneration;
     private bool _serverPaged;
     private bool _serverHasMore;
+    private string? _filterVersion;
+    private Guid? _retainedChatId;
+    private bool _pendingFilterRefresh;
     private int _loadedChatCount;
     private int _visibleLimit = InitialVisibleChatLimit;
     private int _totalChatCount;
@@ -285,11 +325,42 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     /// on Lumi desktop and in ChatGPT: the project becomes the lens you are working through, not just
     /// a label attached to the next message.
     /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(EmptyDescription))]
+    public Guid? ProjectFilterId
+    {
+        get => _projectFilterId;
+        set => SetScope(value, Filter);
+    }
     private Guid? _projectFilterId;
 
-    partial void OnProjectFilterIdChanged(Guid? value) => QueueServerReload(debounce: false);
+    internal RemoteChatFilter Filter { get; private set; }
+    private bool TracksFilterChanges => Filter.IsActive || HasSearchQuery;
+    internal bool UsesUnfilteredPage => ProjectFilterId is null && !TracksFilterChanges;
+    public bool HasChatFilters => Filter.HasFilters;
+    internal event Action? ScopeChanged;
+
+    internal void SetScope(Guid? projectId, RemoteChatFilter filter, bool reload = true)
+    {
+        var filterChanged = Filter != filter;
+        Filter = filter;
+        if (!SetProperty(ref _projectFilterId, projectId, nameof(ProjectFilterId)) && !filterChanged)
+            return;
+
+        _retainedChatId = null;
+        _filterVersion = null;
+        _pendingFilterRefresh = false;
+        InvalidateServerPage();
+        if (filterChanged)
+        {
+            OnPropertyChanged(nameof(HasChatFilters));
+            OnPropertyChanged(nameof(EmptyTitle));
+        }
+        OnPropertyChanged(nameof(EmptyDescription));
+        if (reload)
+        {
+            ScopeChanged?.Invoke();
+            QueueServerReload(debounce: false);
+        }
+    }
 
     public ChatListViewModel(IRemoteCommandSink sink, bool showCompanionShortcut = false)
     {
@@ -324,10 +395,11 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public bool ShowEmptyState => IsEmpty && !IsRefreshing && string.IsNullOrEmpty(LoadErrorText);
 
-    public string EmptyTitle => Strings.Get(HasSearchQuery ? "NoChatsFound" : "NextIdeaStartsHere");
+    public string EmptyTitle => Strings.Get(HasSearchQuery || HasChatFilters ? "NoChatsFound" : "NextIdeaStartsHere");
 
     public string EmptyDescription => HasSearchQuery
         ? Strings.Get("TryDifferentSearch")
+        : HasChatFilters ? Strings.Get("NoMatchingChatFilters")
         : ProjectFilterId.HasValue
             ? Strings.Get("ProjectEmptyChats")
             : Strings.Get("EmptyChatsDescription");
@@ -385,17 +457,42 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             ChatRemoved?.Invoke(removedId);
     }
 
-    public void Apply(RemoteChatPage page, bool reset = true)
+    public void Apply(RemoteChatPage page, bool reset = true) => ApplyPage(page, reset, keepOrder: false);
+
+    private void ApplyPage(RemoteChatPage page, bool reset, bool keepOrder)
     {
-        ApplyCompanionPage(page);
+        if (!Filter.HasFilters)
+            ApplyCompanionPage(page);
         LoadErrorText = null;
         _serverPaged = true;
         _pinnedGroupLabel = page.PinnedGroupLabel;
         _todayGroupLabel = page.TodayGroupLabel;
+        var previous = _source;
         if (reset)
+        {
             _source = [];
+            _filterVersion = page.FilterVersion;
+        }
 
         MergePage(page);
+        if (keepOrder)
+        {
+            // Leave new matches in their server slots, including older rows filling the tail.
+            // Only the surviving rows keep their relative order, even across page boundaries.
+            foreach (var group in _source)
+            {
+                if (previous.FirstOrDefault(old => old.Label == group.Label) is not { } before)
+                    continue;
+                var arrivals = group.Chats.ToDictionary(chat => chat.Id);
+                var kept = new Queue<RemoteChat>();
+                foreach (var old in before.Chats)
+                    if (arrivals.Remove(old.Id, out var current))
+                        kept.Enqueue(current);
+                for (var i = 0; i < group.Chats.Count; i++)
+                    if (!arrivals.ContainsKey(group.Chats[i].Id))
+                        group.Chats[i] = kept.Dequeue();
+            }
+        }
         _loadedChatCount = _source.Sum(group => group.Chats.Count);
         _visibleLimit = _loadedChatCount;
         _serverHasMore = page.HasMore;
@@ -413,6 +510,9 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     /// </summary>
     public void ApplyLive(RemoteChatPage page, bool replace = false)
     {
+        var changed = page.FilterVersion is not null && page.FilterVersion != _filterVersion;
+        if (changed)
+            _filterVersion = page.FilterVersion;
         lock (_livePagesDuringReads)
         {
             _liveSequence++;
@@ -425,6 +525,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         }
 
         ApplyLivePage(page, replace);
+        if (changed && TracksFilterChanges)
+            RefreshFilteredWindow();
     }
 
     /// <summary>
@@ -468,7 +570,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     private void ApplyLivePage(RemoteChatPage page, bool replace)
     {
-        if (replace && ProjectFilterId is null && string.IsNullOrWhiteSpace(SearchText))
+        if (replace && UsesUnfilteredPage)
             Apply(page);
         else
         {
@@ -540,7 +642,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         _pinnedGroupLabel = page.PinnedGroupLabel;
         _todayGroupLabel = page.TodayGroupLabel;
         var query = SearchText.Trim();
-        var filtered = query.Length > 0 || ProjectFilterId is not null;
+        var filtered = !UsesUnfilteredPage;
         var rowLeft = false;
 
         if (_showCompanionShortcut && !page.IsPatch && CompanionChat is null &&
@@ -617,7 +719,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
         Rebuild();
         if (filtered && rowLeft)
-            QueueServerReload(debounce: false);
+        {
+            if (TracksFilterChanges)
+                RefreshFilteredWindow();
+            else
+                QueueServerReload(debounce: false);
+        }
     }
 
     /// <summary>A group for an arriving row: Pinned leads, date groups follow newest first.</summary>
@@ -664,6 +771,15 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             chat.IsRunning = isRunning;
         if (FindChat(chatId) is { } realized)
             realized.IsRunning = isRunning;
+        RefreshFoldedParentOf(chatId);
+    }
+
+    internal void SetPaused(Guid chatId, bool isPaused)
+    {
+        if (FindLoadedChat(chatId) is { } chat)
+            chat.IsPaused = isPaused;
+        if (FindChat(chatId) is { } row)
+            row.IsPaused = isPaused;
         RefreshFoldedParentOf(chatId);
     }
 
@@ -715,6 +831,13 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public void PromoteChat(RemoteChat incoming, bool isNewChat = false)
     {
+        // Only the PC can place a family in a filtered or status-grouped window. Never manufacture
+        // a Today group or insert an untagged draft while waiting for the live update.
+        if (Filter.IsActive && !incoming.IsCompanion)
+        {
+            SetRunning(incoming.Id, incoming.IsRunning);
+            return;
+        }
         var existing = TakeLoadedChat(incoming.Id) ??
             (_companionSummary?.Id == incoming.Id ? _companionSummary : null);
         var promoted = new RemoteChat
@@ -726,6 +849,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             Preview = incoming.Preview ?? existing?.Preview,
             ProjectId = incoming.ProjectId ?? existing?.ProjectId,
             ProjectName = incoming.ProjectName ?? existing?.ProjectName,
+            Tag = incoming.Tag ?? existing?.Tag,
             AgentId = incoming.AgentId ?? existing?.AgentId,
             AgentName = incoming.AgentName ?? existing?.AgentName,
             AgentGlyph = incoming.AgentGlyph ?? existing?.AgentGlyph,
@@ -747,7 +871,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         if (_showCompanionShortcut && promoted.IsCompanion)
         {
             SetCompanion(promoted);
-            if (ProjectFilterId is not null)
+            if (ProjectFilterId is not null || Filter.HasFilters)
                 return;
         }
         // A sub-chat at work brings its family up, as the PC lists it: right under its parent, in the parent's group
@@ -828,10 +952,36 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             _todayGroupLabel = todayGroup.Label;
     }
 
-    partial void OnSearchTextChanged(string value) => QueueServerReload(debounce: true);
+    partial void OnSearchTextChanged(string value)
+    {
+        InvalidateServerPage();
+        QueueServerReload(debounce: true);
+    }
+
+    // A refresh of the same list can keep its rows on failure. A different scope cannot
+    // reuse either those rows or their paging cursor, even if the first request fails.
+    private void InvalidateServerPage()
+    {
+        if (!_serverPaged || _pageSink is null)
+            return;
+        _source.Clear();
+        _serverHasMore = false;
+        _loadedChatCount = 0;
+        _totalChatCount = 0;
+        OnPropertyChanged(nameof(TotalChats));
+        Rebuild();
+    }
 
     partial void OnSelectedChatIdChanged(Guid oldValue, Guid newValue)
     {
+        var previous = _retainedChatId;
+        _retainedChatId = !HasSearchQuery && Filter.Status is ChatFilterStatus.Unread or ChatFilterStatus.NeedsYou
+            && FindLoadedChat(newValue) is { HasUnreadMessages: true } opening
+            && (Filter.TagIds is not { Count: > 0 } ids || opening.Tag is { } tag && ids.Contains(tag.Id))
+            && ChatListItemViewModel.SignalOf(opening) == (Filter.Status == ChatFilterStatus.Unread
+                ? ChatRowSignal.Unread : ChatRowSignal.ReplyNeedsYou) ? newValue : null;
+        if (previous.HasValue)
+            RefreshFilteredWindow();
         if (FindChat(oldValue) is { } oldChat)
             oldChat.IsSelected = false;
 
@@ -938,6 +1088,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
                 chat.IsSelected = sourceChat.Id == SelectedChatId;
                 LayOutFamily(chat, sourceChat, subChats);
+                chat.ShowProjectBadge = chat.HasProject && !chat.IsNested && !ProjectFilterId.HasValue;
 
                 if (j < target.Count && ReferenceEquals(target[j], chat))
                     continue;
@@ -980,11 +1131,15 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             return false;
         }
 
-        return query.Length == 0 ||
-               chat.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-               (chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
-               (chat.ProjectName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
+        return MatchesQuery(chat, query);
     }
+
+    internal static bool MatchesQuery(RemoteChat chat, string query) =>
+        query.Length == 0 ||
+        chat.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+        (chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+        (chat.ProjectName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+        (chat.Tag?.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false);
 
     /// <summary>Folds a parent's sub-chats away, or brings them back, as its pill does on the PC.</summary>
     [RelayCommand]
@@ -1063,7 +1218,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private async Task LoadMoreChatsAsync()
     {
-        if (!HasMoreChats)
+        if (IsRefreshing || !HasMoreChats)
             return;
 
         if (_serverPaged && _pageSink is not null)
@@ -1082,6 +1237,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
                     ChatPageSize,
                     query,
                     projectId,
+                    Filter with { Retain = _retainedChatId },
                     cancellationToken);
                 if (page is not null
                     && generation == Volatile.Read(ref _reloadGeneration)
@@ -1106,7 +1262,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             finally
             {
                 if (generation == Volatile.Read(ref _reloadGeneration))
-                    IsRefreshing = false;
+                    FinishRefresh();
             }
             return;
         }
@@ -1135,7 +1291,27 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         _ = ReloadServerAsync(debounce);
     }
 
-    private async Task ReloadServerAsync(bool debounce)
+    private void RefreshFilteredWindow()
+    {
+        if (_pageSink is null)
+            return;
+        if (IsRefreshing)
+            _pendingFilterRefresh = true;
+        else
+            _ = ReloadServerAsync(debounce: true, preserveWindow: true);
+    }
+
+    private void FinishRefresh()
+    {
+        IsRefreshing = false;
+        if (_pendingFilterRefresh && TracksFilterChanges)
+        {
+            _pendingFilterRefresh = false;
+            RefreshFilteredWindow();
+        }
+    }
+
+    private async Task ReloadServerAsync(bool debounce, bool preserveWindow = false)
     {
         var generation = Interlocked.Increment(ref _reloadGeneration);
         var current = new CancellationTokenSource();
@@ -1153,27 +1329,40 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             if (debounce)
                 await Task.Delay(200, cancellationToken);
 
-            var page = await _pageSink!.GetChatPageAsync(
-                0,
-                InitialVisibleChatLimit,
-                SearchText,
-                ProjectFilterId,
-                cancellationToken);
-            if (page is not null
-                && generation == Volatile.Read(ref _reloadGeneration)
-                && !cancellationToken.IsCancellationRequested
-                && page.Offset == 0
-                && string.Equals(page.Query ?? "", SearchText.Trim(), StringComparison.Ordinal)
-                && page.ProjectId == ProjectFilterId)
+            // This request includes any changes that arrived during the debounce.
+            _pendingFilterRefresh = false;
+            var requested = preserveWindow ? Math.Max(InitialVisibleChatLimit, _loadedChatCount) : InitialVisibleChatLimit;
+            var filter = Filter with { Retain = _retainedChatId };
+            RemoteChatPage? window = null;
+            var offset = 0;
+            do
             {
-                Apply(page);
-                applied = true;
+                var page = await _pageSink!.GetChatPageAsync(offset, Math.Min(requested - offset, RemoteProtocol.MaxChatPageSize),
+                    SearchText, ProjectFilterId, filter, cancellationToken);
+                if (generation != Volatile.Read(ref _reloadGeneration) || cancellationToken.IsCancellationRequested)
+                    return;
+                if (page is null || page.Offset != offset || page.ProjectId != ProjectFilterId
+                    || !string.Equals(page.Query ?? "", SearchText.Trim(), StringComparison.Ordinal))
+                {
+                    LoadErrorText = Strings.Get("UpdateChatsFailed");
+                    return;
+                }
+                if (window is null)
+                    window = page;
+                else
+                {
+                    window.Groups.AddRange(page.Groups);
+                    window.HasMore = page.HasMore;
+                    window.TotalCount = page.TotalCount;
+                }
+                var received = page.Groups.Sum(group => group.Chats.Count);
+                if (!page.HasMore || received == 0)
+                    break;
+                offset += received;
             }
-            else if (page is null && generation == Volatile.Read(ref _reloadGeneration)
-                     && !cancellationToken.IsCancellationRequested)
-            {
-                LoadErrorText = Strings.Get("UpdateChatsFailed");
-            }
+            while (offset < requested);
+            ApplyPage(window, reset: true, keepOrder: preserveWindow);
+            applied = true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1182,7 +1371,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         {
             EndFirstPageRead(readStartedAt, applied);
             if (generation == Volatile.Read(ref _reloadGeneration))
-                IsRefreshing = false;
+                FinishRefresh();
         }
     }
 
@@ -1194,11 +1383,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         _source.RemoveAll(group => group.Chats.Count == 0);
         foreach (var incomingGroup in page.Groups)
         {
+            var label = incomingGroup.Status is { } status ? Strings.FilterStatus(status) : incomingGroup.Label;
             var target = _source.FirstOrDefault(group =>
-                string.Equals(group.Label, incomingGroup.Label, StringComparison.Ordinal));
+                string.Equals(group.Label, label, StringComparison.Ordinal));
             if (target is null)
             {
-                target = new RemoteChatGroup { Label = incomingGroup.Label };
+                target = new RemoteChatGroup { Label = label, Status = incomingGroup.Status };
                 _source.Add(target);
             }
 
@@ -1256,4 +1446,9 @@ public interface IRemoteChatPageSink
         string? query,
         Guid? projectId,
         CancellationToken cancellationToken);
+
+    Task<RemoteChatPage?> GetChatPageAsync(
+        int offset, int limit, string? query, Guid? projectId, RemoteChatFilter filter, CancellationToken cancellationToken) =>
+        filter.IsActive ? throw new NotSupportedException("This chat page source does not support filters.")
+            : GetChatPageAsync(offset, limit, query, projectId, cancellationToken);
 }

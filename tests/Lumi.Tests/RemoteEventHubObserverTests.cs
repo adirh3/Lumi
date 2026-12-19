@@ -19,6 +19,56 @@ namespace Lumi.Tests;
 public sealed class RemoteEventHubObserverTests
 {
     [Fact]
+    public async Task PhoneFiltersCountAndPageTheWholeHistoryWithoutChangingTheDesktop()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var project = new Project { Name = "Work" };
+            var review = new ChatTag { Name = "Review", Color = "#35C2A8" };
+            var bug = new ChatTag { Name = "Bug" };
+            var parent = new Chat { ProjectId = project.Id, UpdatedAt = DateTimeOffset.UnixEpoch };
+            var child = new Chat { ProjectId = project.Id, ParentChatId = parent.Id, TagId = bug.Id,
+                IsAwaitingApproval = true, UpdatedAt = DateTimeOffset.UnixEpoch };
+            var paused = new Chat { ProjectId = project.Id, TagId = review.Id, IsPaused = true };
+            var hidden = new Chat { TagId = bug.Id, HasUnreadMessages = true };
+            var store = new DataStore(new AppData
+            {
+                Projects = [project], ChatTags = [review, bug],
+                Chats = [parent, child, paused, hidden, .. Enumerable.Range(1, 1700)
+                    .Select(_ => new Chat { ProjectId = project.Id })]
+            });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            main.SetChatFilter(new(Status: ChatFilterStatus.Unread));
+            var options = RemoteProjector.BuildChatFilterOptions(store, project.Id);
+            Assert.Equal(1701, options.Statuses[ChatFilterStatus.Read]);
+            Assert.Equal(1, options.Tags.Single(t => t.Tag.Id == bug.Id).Counts[ChatFilterStatus.NeedsYou]);
+            var filter = new ChatListFilter([review.Id, bug.Id]);
+            var first = RemoteProjector.BuildChatPage(store, main, 0, 1, null, project.Id, filter, true);
+            Assert.Equal(3, first.TotalCount);
+            Assert.True(first.HasMore);
+            Assert.Equal(ChatFilterStatus.NeedsYou, Assert.Single(first.Groups).Status);
+            Assert.Equal([parent.Id, child.Id], first.Groups[0].Chats.Select(c => c.Id));
+            var next = RemoteProjector.BuildChatPage(store, main, 2, 1, null, project.Id, filter, true);
+            Assert.False(next.HasMore);
+            Assert.Equal(ChatFilterStatus.Working, Assert.Single(next.Groups).Status);
+            var row = Assert.Single(next.Groups[0].Chats);
+            Assert.True(row.IsPaused);
+            Assert.Equal(review.Color, row.Tag?.Color);
+            var search = RemoteProjector.BuildChatPage(store, main, 0, 5, "bug", project.Id, filter);
+            Assert.Equal(child.Id, Assert.Single(Assert.Single(search.Groups).Chats).Id);
+            Assert.Same(hidden, Assert.Single(main.ChatGroups.SelectMany(g => g.Chats)));
+
+            child.IsAwaitingApproval = false;
+            var changed = RemoteProjector.BuildChatPage(store, main, 0, 1, null, null);
+            Assert.NotEqual(first.FilterVersion, changed.FilterVersion);
+            child.UpdatedAt = DateTimeOffset.Now;
+            Assert.Equal(changed.FilterVersion, RemoteProjector.BuildChatPage(store, main, 0, 1, null, null).FilterVersion);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TurningMyLumiOffPublishesItsAbsenceWithoutDeletingItOrChangingProjectPaging()
     {
         using var session = HeadlessTestSession.Start();

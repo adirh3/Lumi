@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using Lumi.Converters;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.ViewModels;
 using Lumi.Views.Management;
 using StrataTheme.Animation;

@@ -145,6 +145,97 @@ public sealed class ChatListStableOrderTests
     }
 
     [Fact]
+    public async Task FailedFilterChangeCannotAppendFromThePreviousPageCursor()
+    {
+        var first = Page(Group("Today", Row("Other chat", -1)));
+        first.HasMore = true;
+        first.TotalCount = 2;
+        var sink = new PageSink { Fail = true };
+        using var list = new ChatListViewModel(sink);
+        list.Apply(first);
+
+        var tag = new RemoteChatTag(Guid.NewGuid(), "Review", "#A78BFA");
+        list.SetScope(null, new([tag.Id]));
+        Assert.NotNull(list.LoadErrorText);
+
+        var match = Row("Review this", -2);
+        match.Tag = tag;
+        sink.Fail = false;
+        sink.Next = Page(Group("Today", match));
+        await list.LoadMoreChatsCommand.ExecuteAsync(null);
+        Assert.Equal(1, sink.Requests);
+        Assert.False(list.HasMoreChats);
+        Assert.NotNull(list.LoadErrorText);
+        Assert.Empty(Rows(list));
+
+        await list.RetryLoadCommand.ExecuteAsync(null);
+        Assert.Equal(0, sink.LastOffset);
+        Assert.Null(list.LoadErrorText);
+        Assert.Equal(match.Id, Assert.Single(Rows(list)).Id);
+    }
+
+    [Fact]
+    public async Task OlderUnreadChatFillsTheEndOfThePageWhenAReplyIsRead()
+    {
+        var replies = Enumerable.Range(1, 121).Select(i => Updated(Row($"Chat {i}", -i), -i, unread: true)).ToList();
+        var first = Page(Group("Unread", [.. replies.Take(120)]));
+        first.TotalCount = replies.Count;
+        first.HasMore = true;
+        var sink = new PageSink { Next = first };
+        using var list = new ChatListViewModel(sink);
+        list.SetScope(null, new(Status: ChatFilterStatus.Unread));
+        var original = Rows(list);
+
+        replies.RemoveAt(119);
+        sink.Next = Page(Group("Unread", [.. replies]));
+        list.ApplyLive(new RemoteChatPage { IsPatch = true, FilterVersion = "read" });
+        await WaitUntilAsync(() => sink.Requests == 2 && !list.IsRefreshing);
+        var refreshed = Rows(list);
+        Assert.Equal(replies[^1].Id, refreshed[^1].Id);
+        Assert.Equal(original.Take(119), refreshed.Take(119));
+    }
+
+    [Fact]
+    public async Task AStatusChangeRefreshesAllLoadedPagesWithoutShufflingOrDroppingTheOpenedReply()
+    {
+        var chats = Enumerable.Range(1, 250).Select(i => Updated(Row($"Chat {i}", -i), -i, unread: true)).ToList();
+        var version = "before";
+        var sink = new PageSink
+        {
+            Filtered = (offset, limit, filter) =>
+            {
+                var matches = chats.Where(c => c.HasUnreadMessages || c.Id == filter.Retain).ToList();
+                var page = Page(Group("Unread", [.. matches.Skip(offset).Take(limit)]));
+                page.TotalCount = matches.Count;
+                page.HasMore = offset + limit < matches.Count;
+                page.FilterVersion = version;
+                return page;
+            }
+        };
+        using var list = new ChatListViewModel(sink);
+        list.SetScope(null, new(Status: ChatFilterStatus.Unread));
+        await list.LoadMoreChatsCommand.ExecuteAsync(null);
+        await list.LoadMoreChatsCommand.ExecuteAsync(null);
+        var original = Rows(list);
+        Assert.Equal(250, original.Count);
+
+        list.SelectedChatId = original[^1].Id;
+        list.SetUnread(list.SelectedChatId, false);
+        chats.Reverse();
+        chats.RemoveAt(1);
+        chats.Insert(0, Updated(Row("New reply", 0), 0, unread: true));
+        version = "after";
+        list.ApplyLive(new RemoteChatPage { IsPatch = true, FilterVersion = version });
+        await WaitUntilAsync(() => !list.IsRefreshing && list.FindChat(chats[0].Id) is not null);
+
+        Assert.Equal("New reply", Rows(list)[0].Title);
+        Assert.Equal(original.Where(row => row != original[^2]), Rows(list).Skip(1));
+        Assert.True(original[^1].IsSelected);
+        Assert.False(original[^1].HasUnreadMessages);
+        Assert.False(list.HasMoreChats);
+    }
+
+    [Fact]
     public async Task MyLumiKeepsItsOwnSpotAcrossProjectPagesAndLiveUpdates()
     {
         var projectId = Guid.NewGuid();
@@ -268,6 +359,8 @@ public sealed class ChatListStableOrderTests
         private int _requests;
 
         public RemoteChatPage? Next { get; set; }
+        public bool Fail { get; set; }
+        public Func<int, int, RemoteChatFilter, RemoteChatPage>? Filtered { get; init; }
 
         public int Requests => Volatile.Read(ref _requests);
         public int LastOffset { get; private set; }
@@ -279,6 +372,14 @@ public sealed class ChatListStableOrderTests
             Task.FromResult(new RemoteUploadResponse { Ok = true });
 
         public Task<RemoteChatPage?> GetChatPageAsync(
+            int offset, int limit, string? query, Guid? projectId, RemoteChatFilter filter, CancellationToken cancellationToken)
+        {
+            if (Filtered is not null)
+                Next = Filtered(offset, limit, filter);
+            return GetChatPageAsync(offset, limit, query, projectId, cancellationToken);
+        }
+
+        public Task<RemoteChatPage?> GetChatPageAsync(
             int offset,
             int limit,
             string? query,
@@ -287,6 +388,8 @@ public sealed class ChatListStableOrderTests
         {
             Interlocked.Increment(ref _requests);
             LastOffset = offset;
+            if (Fail)
+                return Task.FromResult<RemoteChatPage?>(null);
             var page = Next ?? new RemoteChatPage();
             page.Offset = offset;
             page.Query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();

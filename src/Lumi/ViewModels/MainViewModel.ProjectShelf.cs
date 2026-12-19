@@ -90,7 +90,8 @@ public partial class MainViewModel
         var rows = new List<ProjectChatPreviewRow>();
         var selected = SelectedProjectFilter == projectId || filter != default ? ActiveChatId
             : _shelfPlaces.GetValueOrDefault(projectId ?? Guid.Empty).ChatId;
-        foreach (var (heading, chats) in GroupFamilies(families, OrderedParents(families, filter).Take(limit), filter))
+        var parents = OrderedParents(families, filter, ChatListGroupByStatus).Take(limit);
+        foreach (var (heading, chats) in GroupFamilies(families, parents, filter))
         {
             foreach (var chat in chats)
             {

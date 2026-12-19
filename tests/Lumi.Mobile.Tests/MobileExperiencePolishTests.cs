@@ -581,6 +581,95 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             }
         });
 
+#if DEBUG
+    [Theory]
+    [InlineData(360)]
+    [InlineData(984)]
+    public Task ChatFiltersAreTouchReachableAndCombineWithoutChangingTheOpenChat(double width) =>
+        RunUiAsync(width, async (shell, view, window) =>
+        {
+            shell.IsNavigationOpen = true;
+            var current = shell.Chat.ChatId;
+            await Task.Delay(260);
+            PumpFrame(window);
+            Tap(window, Required<Button>(view, "DrawerProjectButton"));
+            await Task.Delay(290);
+            PumpFrame(window);
+            var tags = Required<ItemsControl>(view, "TagFilterChoices");
+            var states = Required<ItemsControl>(view, "StatusFilterChoices");
+            Button Choice(ItemsControl host, string label) => host.GetVisualDescendants().OfType<Button>()
+                .Single(b => b.DataContext is ChatFilterChoice choice && choice.Name == label);
+            void Pick(Button button)
+            {
+                Assert.True(button.Bounds.Height >= 48 && button.Bounds.Width >= 48, $"{button} {button.Bounds}");
+                button.BringIntoView();
+                PumpFrame(window);
+                TouchTap(window, HitPoint(window, button, null));
+                PumpFrame(window);
+            }
+
+            var search = Required<TextBox>(view, "ChatFilterSearch");
+            Assert.Equal("Search projects and tags…", search.PlaceholderText);
+            search.Text = "rev";
+            PumpFrame(window);
+            Assert.Empty(shell.PickerRows);
+            Pick(Choice(tags, "Review"));
+            search.Text = "";
+            PumpFrame(window);
+            Pick(Choice(tags, "Bug"));
+            Assert.Equal(2, shell.PickerTags.Count(tag => tag.IsSelected));
+            var working = Choice(states, "Working");
+            Assert.Equal(1, Assert.IsType<ChatFilterChoice>(working.DataContext).Count);
+            Pick(working);
+            Assert.False(shell.DraftGroupByStatus);
+            Pick(Required<ToggleSwitch>(view, "GroupChatsByStatus"));
+            Assert.True(shell.IsProjectPickerOpen);
+            Assert.False(shell.ChatList.HasChatFilters);
+            Assert.Equal("Show 1 chat", shell.ShowFilteredChatsLabel);
+            Pick(Required<Button>(view, "ShowFilteredChatsButton"));
+            Assert.False(shell.IsProjectPickerOpen);
+            Assert.Equal(current, shell.Chat.ChatId);
+            var group = Assert.Single(shell.ChatList.Groups);
+            Assert.Equal("Working", group.Label);
+            Assert.Equal("Mobile glass redesign", Assert.Single(group.Chats).Title);
+            Assert.Equal("Review · Bug · Working", shell.ChatScopeDescription);
+            Assert.NotNull(shell.ChatList.CompanionChat);
+        }, setup: DesignPreview.Apply);
+
+    [Fact]
+    public Task ShortDrawerShowsSearchMatchesAndNewResultsEvenAfterScrollingToTheEnd() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            window.Height = 374;
+            shell.IsNavigationOpen = true;
+            await Task.Delay(260);
+            PumpFrame(window);
+            var history = Required<ScrollViewer>(view, "DrawerScroll");
+            history.ScrollToEnd();
+            PumpFrame(window);
+            Assert.True(history.Offset.Y > 0);
+
+            Tap(window, Required<Button>(view, "DrawerProjectButton"));
+            await Task.Delay(290);
+            PumpFrame(window);
+            var choices = Required<ScrollViewer>(view, "FilterChoicesScroll");
+            choices.ScrollToEnd();
+            PumpFrame(window);
+            Assert.True(choices.Offset.Y > 0);
+            Required<TextBox>(view, "ChatFilterSearch").Text = "fluent";
+            PumpFrame(window);
+
+            var project = Assert.Single(Required<ItemsControl>(view, "ProjectPickerList")
+                .GetVisualDescendants().OfType<Button>());
+            Tap(window, project);
+            await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
+            PumpFrame(window);
+            Assert.Equal("Fluent Search", shell.ActiveProject);
+            Assert.Equal(0, history.Offset.Y);
+            Assert.NotEmpty(shell.ChatList.Groups);
+        }, setup: DesignPreview.Apply);
+#endif
+
     [Fact]
     public Task ProjectPickerKeepsLargeCatalogsVirtualizedAndAvoidsTheBookHinge() =>
         RunUiAsync(884, async (shell, view, window) =>
@@ -599,6 +688,11 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var list = Required<ItemsControl>(sheet, "ProjectPickerList");
             var realized = list.GetVisualDescendants().OfType<Button>().Count();
             Assert.InRange(realized, 1, 40);
+            Assert.False(Required<Button>(sheet, "ShowFilteredChatsButton").IsEffectivelyVisible);
+            Required<TextBox>(sheet, "ChatFilterSearch").Text = "399";
+            Pump(window);
+            var result = Assert.Single(list.GetVisualDescendants().OfType<Button>());
+            Assert.Equal("Project 399", Assert.IsType<ProjectPickViewModel>(result.DataContext).Name);
             Assert.True(shell.IsModalSheetPresented);
             shell.GoBackCommand.Execute(null);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));

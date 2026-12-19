@@ -4,11 +4,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.ViewModels;
-
-// Also the order of the groups when the sidebar is grouped by status.
-internal enum ChatFilterStatus { NeedsYou, Working, Unread, Read }
 
 internal sealed class ChatFilterCounts
 {
@@ -160,7 +158,7 @@ public partial class MainViewModel
     }
 
     // Both filters must match the same chat. Keep its family together, even when folded.
-    private static ChatFilterStatus? FamilyStatus(ChatFamilies families, Chat root, ChatListFilter filter, Guid? retained)
+    internal static ChatFilterStatus? FamilyStatus(ChatFamilies families, Chat root, ChatListFilter filter, Guid? retained)
     {
         ChatFilterStatus? result = null;
         Consider(root);

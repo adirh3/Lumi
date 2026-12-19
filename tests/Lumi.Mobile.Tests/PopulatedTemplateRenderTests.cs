@@ -165,10 +165,10 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.DoesNotContain(rows[0].GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Text is { Length: > 0 } value && (value.EndsWith('m') || value.EndsWith('h') || value == "now")
                             && text.IsEffectivelyVisible && !ReferenceEquals(text, title));
-                Assert.True(dot.TranslatePoint(new Point(dot.Bounds.Width, 0), rows[0])!.Value.X
-                            <= title.TranslatePoint(default, rows[0])!.Value.X);
-                // Search keeps a second line (where the chat lives and its last reply) to recognise a
-                // match by; the chat list is one line.
+                var gap = title.TranslatePoint(default, rows[0])!.Value.X
+                          - dot.TranslatePoint(new Point(dot.Bounds.Width, 0), rows[0])!.Value.X;
+                Assert.InRange(gap, 8, 12);
+                // Search keeps the preview; the short drawer title and its project share a line.
                 TextBlock? preview = search ? Part<TextBlock>("conversation-preview") : null;
                 Border? project = search ? Part<Border>("project-chip") : null;
                 TextBlock? working = search ? Part<TextBlock>("conversation-working") : null;
@@ -177,6 +177,8 @@ public sealed class PopulatedTemplateRenderTests
                     Assert.DoesNotContain(rows[0].GetVisualDescendants().OfType<Control>(),
                         part => part.Classes.Contains("conversation-preview") || part.Classes.Contains("project-chip")
                                 || part.Classes.Contains("conversation-working"));
+                    Assert.Equal("Lumi", Part<Border>("history-project")
+                        .GetVisualDescendants().OfType<TextBlock>().Single().Text);
                     Assert.InRange(rows[0].Bounds.Height, 48, 52);
                     var titleCentre = title.TranslatePoint(new Point(0, title.Bounds.Height / 2), rows[0])!.Value.Y;
                     var dotCentre = dot.TranslatePoint(new Point(0, dot.Bounds.Height / 2), rows[0])!.Value.Y;
@@ -210,15 +212,19 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.Equal(StrataTheme.Animation.LifecycleOpacityPulseEasing.Linear,
                     StrataTheme.Animation.LifecycleOpacityPulse.GetEasing(dot));
 
-                // Rows without a mark share one text axis; a marked title steps past its dot, as on the desktop.
+                // Drawer titles stay aligned as a mark comes and goes. Search keeps its inline dot.
                 var plainTitle = Assert.Single(rows[1].GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Classes.Contains("conversation-title"));
                 var olderTitle = Assert.Single(rows[2].GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Classes.Contains("conversation-title"));
                 Assert.Equal(plainTitle.TranslatePoint(default, rows[1])!.Value.X,
                     olderTitle.TranslatePoint(default, rows[2])!.Value.X, precision: 1);
-                Assert.InRange(title.TranslatePoint(default, rows[0])!.Value.X
-                               - plainTitle.TranslatePoint(default, rows[1])!.Value.X, 12, 18);
+                var indent = title.TranslatePoint(default, rows[0])!.Value.X
+                             - plainTitle.TranslatePoint(default, rows[1])!.Value.X;
+                if (search)
+                    Assert.InRange(indent, 12, 18);
+                else
+                    Assert.Equal(0, indent, 1);
                 var vm = Assert.IsType<ChatListItemViewModel>(rows[0].DataContext);
                 Assert.Equal(vm.AccessibilityName, Avalonia.Automation.AutomationProperties.GetName(rows[0]));
 

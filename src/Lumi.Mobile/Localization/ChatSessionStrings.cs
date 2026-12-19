@@ -32,6 +32,15 @@ public static class ChatSessionStrings
     public static string Get(string key, params object?[] arguments) =>
         string.Format(CultureInfo.CurrentCulture, Get(key), arguments);
 
+    internal static string FilterStatus(ChatFilterStatus status) => status switch
+    {
+        ChatFilterStatus.NeedsYou => Get("FilterNeedsYou"),
+        ChatFilterStatus.Working => Get("Working"),
+        ChatFilterStatus.Unread => Get("FilterUnread"),
+        ChatFilterStatus.Read => Get("FilterRead"),
+        _ => throw new ArgumentOutOfRangeException(nameof(status))
+    };
+
     /// <summary>Only the protocol-generated suffix is presentation text; the original payload stays unchanged.</summary>
     public static string? LocalizeMobileTruncation(string? value) =>
         value?.EndsWith(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal) == true

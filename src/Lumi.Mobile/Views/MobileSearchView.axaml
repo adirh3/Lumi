@@ -125,12 +125,12 @@
                       HorizontalAlignment="Stretch"
                       Margin="{DynamicResource Mobile.Page.ContentMargin}">
 
-            <Border IsVisible="{Binding HasActiveProject}" Classes="mobile-card" Padding="12,4" Margin="0,0,0,12">
+            <Border IsVisible="{Binding HasChatScope}" Classes="mobile-card" Padding="12,4" Margin="0,0,0,12">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Text="{Binding ActiveProject, StringFormat={loc:Str InProjectNamed}}" Classes="supporting"
+                <TextBlock Text="{Binding ChatScopeDescription}" Classes="supporting"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxLines="1" />
                 <Button Grid.Column="1" Classes="touch subtle" Content="{loc:Str AllChats}"
-                        Command="{Binding ClearProjectCommand}" />
+                        Command="{Binding ClearChatFiltersCommand}" />
               </Grid>
             </Border>
 
@@ -186,6 +186,7 @@
                               Classes.needs-you="{Binding StateDotNeedsYou}"
                               IsVisible="{Binding ShowsStateDot}"
                               sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
+                      <PathIcon Classes="chat-row-pause" IsVisible="{Binding ShowsPause}" />
                       <TextBlock Grid.Column="1" Text="{Binding Title}" Classes="conversation-title"
                                  FontSize="{DynamicResource Font.SizeBody}"
                                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -199,6 +200,7 @@
                             <Binding Path="IsRunning" />
                             <Binding Path="IsSubChat" />
                             <Binding Path="HasProject" />
+                            <Binding Path="HasTag" />
                             <Binding Path="Preview" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
                           </MultiBinding>
                         </DockPanel.IsVisible>
@@ -219,6 +221,12 @@
                             <TextBlock Text="{Binding ProjectName}" />
                           </StackPanel>
                         </Border>
+                        <Grid DockPanel.Dock="Left" ColumnDefinitions="Auto,*" ColumnSpacing="3" MaxWidth="110"
+                              IsVisible="{Binding HasTag}" Margin="0,0,6,0">
+                          <sc:StrataLineIcon Width="15" Height="15" Data="{x:Static sc:StrataIcons.Tag}"
+                                             StrokeThickness="1.9" Foreground="{Binding TagBrush}" />
+                          <TextBlock Grid.Column="1" Text="{Binding TagName}" Classes="history-meta" />
+                        </Grid>
                         <TextBlock Classes="conversation-preview"
                                    Text="{Binding Preview}" IsVisible="{Binding !IsRunning}" />
                       </DockPanel>

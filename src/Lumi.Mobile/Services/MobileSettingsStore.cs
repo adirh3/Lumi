@@ -89,6 +89,8 @@ public sealed class MobileConnectionSettings
     /// <summary>Docked sidebar collapsed on a tablet or unfolded foldable.</summary>
     public bool IsSidebarCollapsed { get; set; }
 
+    public bool ChatListGroupByStatus { get; set; }
+
     /// <summary>The PC may notify this phone while the user is away from it. Off until the user turns it on.</summary>
     public bool NotificationsEnabled { get; set; }
 

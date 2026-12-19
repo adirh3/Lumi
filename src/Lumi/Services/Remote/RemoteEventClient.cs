@@ -44,6 +44,7 @@ internal sealed class RemoteEventClient : IDisposable
     private readonly SemaphoreSlim _signal = new(0);
     private RemoteChatPageFrames? _pendingChatPage;
     private Dictionary<Guid, ulong>? _deliveredChatRows;
+    private string? _deliveredFilterVersion;
     private Guid? _deliveredCompanionId;
     private bool _replaceChatPage;
     private string? _catalogVersion;
@@ -598,8 +599,11 @@ internal sealed class RemoteEventClient : IDisposable
         _deliveredListActivity[chatId] = frames.ListActivity;
         if (listOnly && UsesScopedPayloads)
         {
-            var (isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput) = frames.ListActivity;
-            var state = new RemoteChatListState(chatId, isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput);
+            var (isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput, paused) = frames.ListActivity;
+            var state = new RemoteChatListState(chatId, isRunning, isSessionActive, unread, awaitingInput, replyAwaitsInput)
+            {
+                IsPaused = paused
+            };
             return Encoding.UTF8.GetBytes(new RemoteEventFrame(
                 RemoteProtocol.Events.ChatListState,
                 JsonSerializer.Serialize(state, RemoteJsonContext.Default.RemoteChatListState)).ToWire());
@@ -626,6 +630,8 @@ internal sealed class RemoteEventClient : IDisposable
         if (frames is null)
             return null;
 
+        var filtersChanged = _deliveredFilterVersion != frames.Page.FilterVersion;
+        _deliveredFilterVersion = frames.Page.FilterVersion;
         if (_replaceChatPage)
         {
             _replaceChatPage = false;
@@ -652,7 +658,7 @@ internal sealed class RemoteEventClient : IDisposable
         foreach (var removed in frames.Page.RemovedChatIds)
             _deliveredChatRows.Remove(removed);
 
-        if (changed.Count == 0 && frames.Page.RemovedChatIds.Count == 0)
+        if (changed.Count == 0 && frames.Page.RemovedChatIds.Count == 0 && !filtersChanged)
             return null;
 
         foreach (var chatId in changed)
@@ -666,6 +672,7 @@ internal sealed class RemoteEventClient : IDisposable
             HasMore = page.HasMore,
             Query = page.Query,
             ProjectId = page.ProjectId,
+            FilterVersion = page.FilterVersion,
             PinnedGroupLabel = page.PinnedGroupLabel,
             TodayGroupLabel = page.TodayGroupLabel,
             IsPatch = true,
@@ -717,7 +724,8 @@ internal sealed record RemoteStatusFrames(
 
 /// <summary>The running, unread and waiting-on-the-user markers a phone's chat-list row shows for a chat.</summary>
 internal readonly record struct ChatListActivity(
-    bool IsRunning, bool IsSessionActive, bool? HasUnreadMessages, bool IsAwaitingInput = false, bool ReplyAwaitsInput = false);
+    bool IsRunning, bool IsSessionActive, bool? HasUnreadMessages, bool IsAwaitingInput = false,
+    bool ReplyAwaitsInput = false, bool IsPaused = false);
 
 /// <summary>The desktop's current first chat page with a content hash per row.</summary>
 internal sealed record RemoteChatPageFrames(
@@ -731,6 +739,7 @@ internal sealed record RemoteChatPageFrames(
         var page = new RemoteChatPage
         {
             TotalCount = Page.TotalCount,
+            FilterVersion = Page.FilterVersion,
             HasMore = Page.HasMore,
             PinnedGroupLabel = Page.PinnedGroupLabel,
             TodayGroupLabel = Page.TodayGroupLabel,
@@ -756,6 +765,7 @@ internal sealed record RemoteChatPageFrames(
             HasMore = Page.HasMore,
             Query = Page.Query,
             ProjectId = Page.ProjectId,
+            FilterVersion = Page.FilterVersion,
             PinnedGroupLabel = Page.PinnedGroupLabel,
             TodayGroupLabel = Page.TodayGroupLabel,
             Groups = Page.Groups,

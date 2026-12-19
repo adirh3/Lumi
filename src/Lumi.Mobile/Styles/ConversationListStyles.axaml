@@ -101,17 +101,32 @@
   <Style Selector="Border.chat-row-dot.needs-you">
     <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
   </Style>
+  <Style Selector="PathIcon.chat-row-pause">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="Margin" Value="0,0,6,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Data" Value="M2 2h4v12H2z M10 2h4v12h-4z" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
   <Style Selector="PathIcon.chat-row-pin">
     <Setter Property="Width" Value="14" />
     <Setter Property="Height" Value="14" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
   </Style>
-  <!--
-    ══ Chat rows ═══════════════════════════════════════════════════════════════════════════════
-    One line, as the desktop's sidebar rows: a dot while Lumi works or a reply waits, the title, and
-    a quiet pin. The date groups already say when; a list of titles scans like the desktop's.
-  -->
+  <Style Selector="Border.history-project">
+    <Setter Property="Padding" Value="6,2" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBlock.history-meta">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
   <Style Selector="Button.drawer-conversation">
     <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
     <Setter Property="Padding" Value="14,6,14,6" />
@@ -166,7 +181,7 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="2,0" />
-    <Setter Property="Margin" Value="-2,-6,-8,-6" />
+    <Setter Property="Margin" Value="5,-6,-8,-6" />
     <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
     <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
     <Setter Property="VerticalAlignment" Value="Center" />

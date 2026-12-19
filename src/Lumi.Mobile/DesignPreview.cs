@@ -12,6 +12,56 @@ namespace Lumi.Mobile;
 /// </summary>
 public static class DesignPreview
 {
+    // The simulator has no paired PC. Its small fixture has no sub-chats and fits in one page.
+    private static ChatFilterStatus StatusOf(RemoteChat chat) => ChatListItemViewModel.SignalOf(chat) switch
+    {
+        ChatRowSignal.NeedsYouNow or ChatRowSignal.ReplyNeedsYou => ChatFilterStatus.NeedsYou,
+        ChatRowSignal.Working => ChatFilterStatus.Working,
+        ChatRowSignal.Unread => ChatFilterStatus.Unread,
+        _ when chat.IsSessionActive || chat.IsPaused => ChatFilterStatus.Working,
+        _ => ChatFilterStatus.Read
+    };
+
+    internal static RemoteChatFilterOptions FilterOptions(IReadOnlyList<RemoteChatGroup> groups, Guid? project)
+    {
+        var all = groups.SelectMany(g => g.Chats).Where(c => !c.IsCompanion).ToList();
+        var scoped = all.Where(c => project is null || c.ProjectId == project).ToList();
+        return new RemoteChatFilterOptions
+        {
+            Statuses = Counts(scoped),
+            RecentProjects = [.. all.Select(c => c.ProjectId).OfType<Guid>().Distinct()],
+            Tags = [.. all.Select(c => c.Tag).OfType<RemoteChatTag>().Distinct().OrderBy(t => t.Name)
+                .Select(t => new RemoteChatTagCounts(t, Counts(scoped.Where(c => c.Tag == t))))]
+        };
+
+        static Dictionary<ChatFilterStatus, int> Counts(IEnumerable<RemoteChat> rows) =>
+            rows.GroupBy(StatusOf).ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    internal static RemoteChatPage Page(IReadOnlyList<RemoteChatGroup> groups, string? query, Guid? project, RemoteChatFilter filter)
+    {
+        var page = new RemoteChatPage { ProjectId = project, Query = query?.Trim() };
+        var rows = groups.SelectMany(group => group.Chats.Select(c => (Chat: c, group.Label)))
+            .Where(x => (project is null || x.Chat.ProjectId == project)
+                && (filter.TagIds is not { Count: > 0 } ids || x.Chat.Tag is { } tag && ids.Contains(tag.Id))
+                && (filter.Status is null || filter.Status == StatusOf(x.Chat) || filter.Retain == x.Chat.Id)
+                && (!x.Chat.IsCompanion || !filter.HasFilters)
+                && ChatListViewModel.MatchesQuery(x.Chat, page.Query ?? ""));
+        if (filter.GroupByStatus)
+            rows = rows.OrderBy(x => x.Chat.IsCompanion || x.Chat.IsPinned ? -1 : (int)StatusOf(x.Chat));
+        foreach (var row in rows)
+        {
+            ChatFilterStatus? status = filter.GroupByStatus && !row.Chat.IsPinned && !row.Chat.IsCompanion
+                ? filter.Status ?? StatusOf(row.Chat) : null;
+            var label = status?.ToString() ?? row.Label;
+            if (page.Groups.Count == 0 || page.Groups[^1].Label != label)
+                page.Groups.Add(new RemoteChatGroup { Label = label, Status = status });
+            page.Groups[^1].Chats.Add(row.Chat);
+            page.TotalCount++;
+        }
+        return page;
+    }
+
     /// <summary>
     /// Opens one of the design chat's files in its preview pane, as a tap on its chip does, so each
     /// kind of file can be judged at every size (simulator <c>--open-file</c>, Android <c>lumi.open_file</c>).
@@ -106,18 +156,23 @@ public static class DesignPreview
         shell.Chat.ApplyLibraryCatalogs(library, reconcileProjectSelection: false);
 
         var now = DateTimeOffset.Now;
+        var review = new RemoteChatTag(Guid.NewGuid(), "Review", "#A78BFA");
+        var bug = new RemoteChatTag(Guid.NewGuid(), "Bug", "#FB7185");
+        var idea = new RemoteChatTag(Guid.NewGuid(), "Idea", "#35C2A8");
         RemoteChat Chat(string title, RemoteProject? project, string? preview, TimeSpan age,
-            bool running = false, bool unread = false, bool pinned = false) => new()
+            bool running = false, bool unread = false, bool pinned = false,
+            RemoteChatTag? tag = null, bool waiting = false) => new()
         {
             Id = Guid.NewGuid(), Title = title, ProjectId = project?.Id, ProjectName = project?.Name,
+            Tag = tag, IsAwaitingInput = waiting,
             Preview = preview, UpdatedAt = now - age, IsRunning = running, IsSessionActive = running,
             HasUnreadMessages = unread, IsPinned = pinned, MessageCount = 12, LastModelUsed = "gpt-6.1-sol"
         };
-        var open = Chat("Fix keyboard gap on resume", lumi, "Fixed — clears cached insets", TimeSpan.FromMinutes(24));
+        var open = Chat("Fix keyboard gap on resume", lumi, "Fixed — clears cached insets", TimeSpan.FromMinutes(24), tag: bug);
         var companion = Chat("Mika", null, "I found a new anime for your list ✨", TimeSpan.FromMinutes(8), unread: true);
         companion.IsCompanion = true;
         companion.Companion = new() { Name = "Mika", Glyph = "🌙", ColorId = "violet" };
-        shell.ChatList.Apply(
+        shell.PreviewChatGroups =
         [
             new RemoteChatGroup { Label = "Pinned", Chats = [companion, Chat("Daily plan", null, "3 meetings, gym at 19:00", TimeSpan.FromHours(9), pinned: true)] },
             new RemoteChatGroup
@@ -125,10 +180,10 @@ public static class DesignPreview
                 Label = "Today",
                 Chats =
                 [
-                    Chat("Mobile glass redesign", lumi, null, TimeSpan.FromSeconds(20), running: true),
+                    Chat("Mobile glass redesign", lumi, null, TimeSpan.FromSeconds(20), running: true, tag: review),
                     open,
-                    Chat("Crash triage: indexer timeout", fluent, "3 crashes share one stack", TimeSpan.FromHours(2), unread: true),
-                    Chat("Lisbon weekend itinerary", travel, "Day 1: Alfama walk", TimeSpan.FromHours(5))
+                    Chat("Crash triage: indexer timeout", fluent, "3 crashes share one stack", TimeSpan.FromHours(2), unread: true, tag: bug),
+                    Chat("Lisbon weekend itinerary", travel, "Day 1: Alfama walk", TimeSpan.FromHours(5), tag: idea)
                 ]
             },
             new RemoteChatGroup
@@ -137,7 +192,7 @@ public static class DesignPreview
                 Chats =
                 [
                     Chat("Expense dashboard from CSV", home, "Dashboard ready", TimeSpan.FromHours(28)),
-                    Chat("PR review: composer focus", lumi, "2 suggestions", TimeSpan.FromHours(30)),
+                    Chat("PR review: composer focus", lumi, "2 suggestions", TimeSpan.FromHours(30), tag: review, waiting: true),
                     Chat("Anime night picks", null, "Frieren, Dandadan", TimeSpan.FromHours(31))
                 ]
             },
@@ -159,16 +214,19 @@ public static class DesignPreview
                     Chat("Avalonia text layout PR", lumi, null, TimeSpan.FromDays(6))
                 ]
             }
-        ]);
+        ];
 
         // A PC whose picker has pins, costs, context sizes, a model that still has to be enabled and
         // one on a connected account.
         shell.Client.UsePreviewCapabilities(
+            RemoteProtocol.Capabilities.ChatFiltersV1,
             RemoteProtocol.Capabilities.ModelPinsV1,
             RemoteProtocol.Capabilities.MessageEditingV1,
             RemoteProtocol.Capabilities.CompanionSetupV1,
             RemoteProtocol.Capabilities.RunOptionsV1,
             RemoteProtocol.Capabilities.RepliesCommentsV1);
+        shell.RestoreFilterPreference();
+        shell.ChatList.Apply(Page(shell.PreviewChatGroups, null, null, shell.ChatList.Filter));
         shell.Chat.RefreshReplyCapabilities();
         var chatSettings = new RemoteSettings
         {

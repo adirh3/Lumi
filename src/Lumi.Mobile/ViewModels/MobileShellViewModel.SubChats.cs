@@ -73,6 +73,8 @@ public sealed partial class MobileShellViewModel
     private void RefreshOpenChatFamily()
     {
         var summary = CanManageOpenChat ? OpenChatSummary : null;
+        if (summary is not null)
+            _adoptedChatSummary = summary;
         OpenChatParentId = summary?.ParentChatId;
         OpenChatParentTitle = summary?.ParentChatTitle;
     }
@@ -133,7 +135,7 @@ public sealed partial class MobileShellViewModel
     private void OpenNewSubChat(Guid subChatId, ChatListItemViewModel from)
     {
         var title = Strings.Get("NewSubChat");
-        ChatList.PromoteChat(new RemoteChat
+        var created = new RemoteChat
         {
             Id = subChatId,
             Title = title,
@@ -146,7 +148,9 @@ public sealed partial class MobileShellViewModel
             UpdatedAt = DateTimeOffset.Now,
             ParentChatId = from.ParentChatId ?? from.Id,
             ParentChatTitle = from.ParentChatId is null ? from.Title : from.ParentChatTitle
-        }, isNewChat: true);
+        };
+        ChatList.PromoteChat(created, isNewChat: true);
+        _adoptedChatSummary = created;
         OnChatActivated(subChatId, title, from.LastModelUsed);
     }
 

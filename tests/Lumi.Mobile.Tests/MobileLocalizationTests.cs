@@ -644,6 +644,8 @@ public sealed class MobileLocalizationTests
         Assert.Equal("he", ChatSessionStrings.Language);
         Assert.False(reopened.LanguageRestartRequired);
         Assert.Equal("חיבור הטלפון", reopened.Connect.PairActionText);
+        Assert.Equal("כל השיחות", reopened.ProjectSwitcherTitle);
+        Assert.Equal("לא נקראו", reopened.PickerStatuses.Single(item => item.Status == ChatFilterStatus.Unread).Name);
         Assert.Contains("כישורים", reopened.Library.SectionNames);
         Assert.Equal("גבוה", MobileChatViewModel.EffortDisplay("high"));
         Assert.Equal("ברירת מחדל", MobileChatViewModel.ContextDisplay("Default"));

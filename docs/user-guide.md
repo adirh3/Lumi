@@ -1436,8 +1436,9 @@ where they are (running, unread, title, preview); new chats appear at the top, p
 moves a chat, and the desktop's most-recent-first order returns when the list is opened
 again, filtered or reloaded after a reconnect. Like the desktop sidebar, a chat you send to
 moves up. A running chat no longer updates the list at every agent step: the phone hears
-when it starts and finishes, or when something its row shows changes, and filtered lists
-and search results update their rows instead of downloading the list again.
+when it starts and finishes, or when something its row shows changes. When a chat can enter
+or leave a tag or status filter, Lumi refreshes the pages you have loaded, keeping chats
+that stay in the same group in place.
 
 The phone app is laid out like the desktop, in its calm graphite. The desktop's text is Segoe UI,
 which may not ship outside Windows, so the phone bundles **Inter 4** (rsms/inter, SIL Open Font
@@ -1456,17 +1457,28 @@ name. Moving to another place glides the highlight over to it while the names tr
 desktop's bar does. The glide sets off with its first frame and eases in over the next few, so a page
 building the first time it shows can't make it jump. The new place's page takes over in place: the
 chat list no longer slides across the screen for it. The chat list is titled **Lumi**, with the title bar's glass search and
-**New chat** buttons at its top right, then the project switcher, a glass pill built as a chat's
-title pill is: the project's mark, its name, how many projects there are and a chevron. The chat list
+**New chat** buttons at its top right, then a glass pill showing **All chats** or your selection. The chat list
 is home: it opens first, a chat opens over it, and Back or a swipe from anywhere returns to it.
-The project switcher filters history without moving the open chat, and stays available while a
-message is sending. For a blank chat it also selects the destination until the first send starts;
+
+Tap **All chats** to search projects and tags. Tap a project to switch straight to its chats,
+or choose several tags and one status, then **Show chats**. **Bug** and **Review** match either
+tag; adding **Working** narrows those matches to chats doing work, paused or running in the
+background. Counts cover the whole project, not just what the phone has loaded. Close the sheet
+without applying to keep the current list, or tap **Clear filters** to return to **All chats**.
+Search follows the current filters, even when you return to your search with Back.
+**Group by status** is off by default. Turning it on replaces dates
+with status headings, keeping pins first and sub-chats with their parent. The phone remembers
+this choice separately from the PC. My Lumi stays above the list. With an older PC the pill
+still switches projects.
+
+Switching projects filters history without moving the open chat, even while a message is
+sending. For a blank chat it also selects the destination until the first send starts;
 choosing **All projects** clears that destination. A chat with no project uses no project's
 instructions, even if the PC's sidebar is viewing one. Its own saved checkout is kept independently
 of the project.
-Each row is the desktop's: the chat's title, led by a dot that pulses while Lumi works and stays
-while a reply waits, with a ring while background work runs and a quiet pin on pinned chats; the
-date groups say when. The open chat wears the desktop's neutral wash and short accent pipe.
+The project's pill and colored tag share the title's last line. A dot pulses while Lumi works and
+stays while a reply waits, a ring marks background work and a pause sign marks paused chats.
+The open chat wears the desktop's neutral wash and short accent pipe.
 Search results keep a second line with the chat's project and last reply, to recognise a
 match by. A chat's header is the desktop's: a glass title pill with the chat's mark, its title and,
 in the room the title leaves, its project, which opens its details sheet (it also pins, renames

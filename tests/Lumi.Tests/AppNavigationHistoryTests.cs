@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
 using Lumi.Services.Discover;

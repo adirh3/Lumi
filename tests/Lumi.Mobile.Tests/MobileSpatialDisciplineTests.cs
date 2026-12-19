@@ -230,6 +230,7 @@ public sealed class MobileSpatialDisciplineTests
                             {
                                 Id = Guid.NewGuid(),
                                 Title = $"Chat {index + 1}",
+                                IsRunning = index == 0,
                                 ProjectName = index == 0 ? "Lumi" : null
                             })
                         ]
@@ -272,11 +273,16 @@ public sealed class MobileSpatialDisciplineTests
 
                 var chatTitle = chatButton.GetVisualDescendants().OfType<TextBlock>()
                     .Single(text => text.Classes.Contains("conversation-title"));
-                Assert.Equal(24, Left(chatTitle, drawer), 1);
+                var heading = drawer.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.Classes.Contains("drawer-group-label"));
+                var dot = Required<Border>(chatButton, "ChatRowDot");
+                Assert.Equal(24, Left(dot, drawer), 1);
+                Assert.Equal(Left(heading, drawer), Left(chatTitle, drawer), 1);
+                Assert.InRange(Left(chatTitle, drawer) - Left(dot, drawer) - dot.Bounds.Width, 8, 12);
                 Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>());
                 AssertInteractiveMinimum(drawer, 48);
 
-                _output.WriteLine("Navigation surfaces use a 16dp control gutter, 12dp rows and a 24dp text axis.");
+                _output.WriteLine("The 24dp state gutter leaves chat titles aligned with group headings.");
             });
     }
 

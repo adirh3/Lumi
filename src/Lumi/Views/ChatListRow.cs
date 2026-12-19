@@ -4,6 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 
+#if LUMI_MOBILE
+namespace Lumi.Mobile.Layout;
+#else
 namespace Lumi.Views;
 
 /// <summary>
@@ -23,6 +26,7 @@ public sealed class ChatListRow
 
     public static void SetIsSubChat(Control control, bool value) => control.SetValue(IsSubChatProperty, value);
 }
+#endif
 
 /// <summary>Use the end of the title's last line for its labels. A row never needs a third line.</summary>
 public sealed class ChatRowContent : Panel
