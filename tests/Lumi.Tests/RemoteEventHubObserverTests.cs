@@ -1876,4 +1876,127 @@ public sealed class RemoteEventHubObserverTests
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
     }
+
+    [Fact]
+    public async Task ChatTagChanges_PublishLiveChatAndLibraryUpdates()
+    {
+        using var session = HeadlessTestSession.Start();
+        ExceptionDispatchInfo? failure = null;
+
+        await session.Dispatch(async () =>
+        {
+            CancellationTokenSource? cancellation = null;
+            Task? writer = null;
+            MainViewModel? main = null;
+            try
+            {
+                var tag = new ChatTag { Name = "Focus", Color = "#6E8BFF" };
+                var chat = Chat("Roadmap");
+                var dataStore = new DataStore(new AppData { ChatTags = [tag], Chats = [chat] });
+                main = new MainViewModel(
+                    dataStore,
+                    TestCopilot.Shared,
+                    new UpdateService(),
+                    initializeCopilotOnStartup: false);
+                main.ChatVM.CurrentChat = chat;
+                using var hub = new RemoteEventHub(dataStore, main, () => []);
+                Dispatcher.UIThread.RunJobs();
+
+                var stream = new RecordingStream();
+                using var client = hub.AddClient(
+                    stream,
+                    "tags-observer",
+                    subscription: new RemoteEventSubscription
+                    {
+                        Generation = 1,
+                        IncludeChatList = true,
+                        IncludeLibrary = true,
+                        ChatRowPatches = true,
+                        IsForeground = true
+                    });
+                cancellation = new CancellationTokenSource();
+                writer = client.RunAsync(cancellation.Token);
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+
+                // 1. Assigning a tag to a chat pushes the updated tag metadata on the chat row.
+                var afterInit = stream.Text.Length;
+                chat.TagId = tag.Id;
+                await dataStore.SaveAsync();
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+
+                var assignUpdate = stream.Text[afterInit..];
+                Assert.True(CountEvent(assignUpdate, RemoteProtocol.Events.Chats) >= 1, assignUpdate);
+                var assignedChat = Assert.Single(LastPage(assignUpdate).Groups.SelectMany(group => group.Chats));
+                Assert.Equal(tag.Id, assignedChat.TagId);
+                Assert.Equal("Focus", assignedChat.TagName);
+                Assert.Equal("#6E8BFF", assignedChat.TagColor);
+
+                // 2. Renaming & recoloring the tag pushes both the catalog update and the affected chat row.
+                var afterAssign = stream.Text.Length;
+                tag.Name = "Priority";
+                tag.Color = "#FB7185";
+                dataStore.NotifyChatTagCatalogChanged(tag.Id);
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+
+                var renameUpdate = stream.Text[afterAssign..];
+                Assert.Equal(1, CountEvent(renameUpdate, RemoteProtocol.Events.Library));
+                Assert.Equal(1, CountEvent(renameUpdate, RemoteProtocol.Events.Chats));
+                var renamedCatalogTag = Assert.Single(LastLibrary(renameUpdate).ChatTags);
+                Assert.Equal("Priority", renamedCatalogTag.Name);
+                Assert.Equal("#FB7185", renamedCatalogTag.Color);
+                var renamedChat = Assert.Single(LastPage(renameUpdate).Groups.SelectMany(group => group.Chats));
+                Assert.Equal("Priority", renamedChat.TagName);
+                Assert.Equal("#FB7185", renamedChat.TagColor);
+
+                // 3. Deleting the tag clears both the library catalog and the chat row's tag fields.
+                var afterRename = stream.Text.Length;
+                dataStore.Data.ChatTags.Remove(tag);
+                dataStore.NotifyChatTagCatalogChanged(tag.Id);
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+
+                var deleteUpdate = stream.Text[afterRename..];
+                Assert.Equal(1, CountEvent(deleteUpdate, RemoteProtocol.Events.Library));
+                Assert.Equal(1, CountEvent(deleteUpdate, RemoteProtocol.Events.Chats));
+                Assert.Empty(LastLibrary(deleteUpdate).ChatTags);
+                var clearedChat = Assert.Single(LastPage(deleteUpdate).Groups.SelectMany(group => group.Chats));
+                Assert.Null(clearedChat.TagId);
+                Assert.Null(clearedChat.TagName);
+                Assert.Null(clearedChat.TagColor);
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+            finally
+            {
+                cancellation?.Cancel();
+                if (writer is not null)
+                    Pump(writer);
+                cancellation?.Dispose();
+                main?.Dispose();
+            }
+        }, CancellationToken.None);
+
+        failure?.Throw();
+
+        static RemoteChatPage LastPage(string wire)
+        {
+            var frame = wire.Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+                .Last(entry => entry.StartsWith($"event: {RemoteProtocol.Events.Chats}\n", StringComparison.Ordinal));
+            var json = frame.Split('\n').Single(line => line.StartsWith("data: ", StringComparison.Ordinal))[6..];
+            return JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteChatPage)!;
+        }
+
+        static RemoteLibrary LastLibrary(string wire)
+        {
+            var frame = wire.Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+                .Last(entry => entry.StartsWith($"event: {RemoteProtocol.Events.Library}\n", StringComparison.Ordinal));
+            var json = frame.Split('\n').Single(line => line.StartsWith("data: ", StringComparison.Ordinal))[6..];
+            return JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteLibrary)!;
+        }
+    }
 }

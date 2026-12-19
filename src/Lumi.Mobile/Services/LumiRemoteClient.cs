@@ -419,7 +419,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         int limit,
         string? query,
         Guid? projectId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Guid? tagId = null)
     {
         var route =
             $"{RemoteProtocol.Routes.Chats}?offset={Math.Max(0, offset)}" +
@@ -428,6 +429,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             route += $"&q={Uri.EscapeDataString(query.Trim())}";
         if (projectId is { } id)
             route += $"&projectId={id}";
+        if (tagId is { } selectedTagId)
+            route += $"&tagId={selectedTagId}";
 
         return GetAsync(route, RemoteJsonContext.Default.RemoteChatPage, cancellationToken);
     }

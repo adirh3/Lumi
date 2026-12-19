@@ -97,7 +97,8 @@ internal static class RemoteProjector
         int offset,
         int limit,
         string? query,
-        Guid? projectId)
+        Guid? projectId,
+        Guid? tagId = null)
     {
         var context = ChatProjectionContext.Create(dataStore, main);
         offset = Math.Max(0, offset);
@@ -107,13 +108,14 @@ internal static class RemoteProjector
         // My Lumi leads the pinned chats while it is on (off, its conversation waits out of sight, as on the PC).
         var companionShown = dataStore.Data.Settings.MyLumi.Enabled;
         var listed = dataStore.Data.Chats
-            .Where(chat => !chat.IsCompanion || companionShown && projectId is null)
+            .Where(chat => !chat.IsCompanion || companionShown && projectId is null && tagId is null)
             .Where(chat => projectId is null || chat.ProjectId == projectId)
+            .Where(chat => tagId is null || (chat.TagId == tagId && context.ChatTags.ContainsKey(tagId.Value)))
             .Where(chat => query is null || MatchesQuery(chat, query, context))
             .ToList();
         // The list nests sub-chats under their parents as the PC's sidebar does; search results stand alone, as the
         // PC's search lists them. Each entry carries the chat heading its family, which decides its group.
-        var families = query is null ? new ChatFamilies(listed) : null;
+        var families = query is null && tagId is null ? new ChatFamilies(listed) : null;
         List<(Chat Chat, Chat Root)> matching = families is null
             ?
             [
@@ -164,6 +166,7 @@ internal static class RemoteProjector
             HasMore = end < matching.Count,
             Query = query,
             ProjectId = projectId,
+            TagId = tagId,
             PinnedGroupLabel = Loc.ChatGroup_Pinned,
             TodayGroupLabel = Loc.ChatGroup_Today,
             Groups = groups
@@ -191,9 +194,16 @@ internal static class RemoteProjector
             return true;
         }
 
-        return chat.ProjectId is { } projectId
-               && context.Projects.TryGetValue(projectId, out var project)
-               && project.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
+        if (chat.ProjectId is { } projectId
+            && context.Projects.TryGetValue(projectId, out var project)
+            && project.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return chat.TagId is { } tagId
+               && context.ChatTags.TryGetValue(tagId, out var tag)
+               && tag.Name.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     public static RemoteChat BuildChat(DataStore dataStore, Chat chat, MainViewModel main)
@@ -211,6 +221,9 @@ internal static class RemoteProjector
             : null;
         var parent = chat.ParentChatId is { } parentId
             ? context.Parents.GetValueOrDefault(parentId)
+            : null;
+        var tag = chat.TagId is { } tagId
+            ? context.ChatTags.GetValueOrDefault(tagId)
             : null;
 
         return new RemoteChat
@@ -237,7 +250,10 @@ internal static class RemoteProjector
             Companion = chat.IsCompanion ? BuildCompanionProfile() : null,
             ParentChatId = parent?.Id,
             ParentChatTitle = parent?.Title,
-            SubChatCount = context.SubChatCounts.GetValueOrDefault(chat.Id)
+            SubChatCount = context.SubChatCounts.GetValueOrDefault(chat.Id),
+            TagId = tag?.Id,
+            TagName = tag is not null ? BoundRequired(tag.Name, RemoteProtocol.MobileMetadataTextLimit) : null,
+            TagColor = tag?.Color
         };
     }
 
@@ -274,6 +290,7 @@ internal static class RemoteProjector
     private sealed record ChatProjectionContext(
         Dictionary<Guid, Project> Projects,
         Dictionary<Guid, LumiAgent> Agents,
+        Dictionary<Guid, ChatTag> ChatTags,
         Dictionary<Guid, ChatViewModel> Owners,
         Dictionary<Guid, Chat> Parents,
         Dictionary<Guid, int> SubChatCounts)
@@ -307,9 +324,14 @@ internal static class RemoteProjector
                 }
             }
 
+            var chatTags = new Dictionary<Guid, ChatTag>(dataStore.Data.ChatTags.Count);
+            foreach (var tag in dataStore.Data.ChatTags)
+                chatTags.TryAdd(tag.Id, tag);
+
             return new ChatProjectionContext(
                 dataStore.Data.Projects.ToDictionary(static project => project.Id),
                 dataStore.Data.Agents.ToDictionary(static agent => agent.Id),
+                chatTags,
                 owners,
                 parents,
                 subChatCounts);
@@ -644,6 +666,12 @@ internal static class RemoteProjector
                 IsEnabled = job.IsEnabled,
                 LastRunStatus = BoundRequired(job.LifecycleDisplay, RemoteProtocol.MobileMetadataTextLimit),
                 NextRunAt = job.NextRunAt
+            }).ToList(),
+            ChatTags = data.ChatTags.Select(tag => new RemoteChatTag
+            {
+                Id = tag.Id,
+                Name = BoundRequired(tag.Name, RemoteProtocol.MobileMetadataTextLimit),
+                Color = tag.Color
             }).ToList()
         };
     }

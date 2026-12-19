@@ -47,6 +47,26 @@ public sealed class RemoteChat
     /// <summary>How many sub-chats the chat has. Deleting it deletes them too.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int SubChatCount { get; set; }
+
+    /// <summary>Optional custom tag assigned to this chat.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? TagId { get; set; }
+
+    /// <summary>Display name of <see cref="TagId"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TagName { get; set; }
+
+    /// <summary>Hex colour of <see cref="TagId"/> (e.g. "#6E8BFF").</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TagColor { get; set; }
+}
+
+/// <summary>A user-defined colour tag that can label chats.</summary>
+public sealed class RemoteChatTag
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Color { get; set; } = "#6E8BFF";
 }
 
 /// <summary>My Lumi's name and face as the user set them.</summary>
@@ -110,6 +130,8 @@ public sealed class RemoteChatPage
     public bool HasMore { get; set; }
     public string? Query { get; set; }
     public Guid? ProjectId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? TagId { get; set; }
     public string PinnedGroupLabel { get; set; } = "Pinned";
     public string TodayGroupLabel { get; set; } = "Today";
     public List<RemoteChatGroup> Groups { get; set; } = [];

@@ -428,6 +428,7 @@ public sealed class RemoteLibrary
     public List<RemoteMemory> Memories { get; set; } = [];
     public List<RemoteMcpServer> McpServers { get; set; } = [];
     public List<RemoteJob> Jobs { get; set; } = [];
+    public List<RemoteChatTag> ChatTags { get; set; } = [];
 }
 
 /// <summary>Full, untruncated content for one editable library resource.</summary>
