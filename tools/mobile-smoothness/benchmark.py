@@ -29,6 +29,7 @@ SCENARIOS = [
     "nav-jobs", "nav-customize", "nav-settings", "nav-chats",
     "composer-plain", "composer-rich", "composer-code",
     "scroll-reveal-cold", "scroll-reveal-retained",
+    "send-plain", "send-rich",
 ]
 TRANSCRIPT_STROKES = 4
 REVEAL_STROKES = 12
@@ -123,6 +124,7 @@ def cadence(stamps, refresh_ms, minimum=3):
     missed = [max(0, round(gap / refresh_ms) - 1) for gap in gaps]
     return {
         "frames": len(stamps),
+        "rateHz": 1000 * len(gaps) / (stamps[-1] - stamps[0]),
         "gapP50Ms": percentile(gaps, .5),
         "gapP95Ms": percentile(gaps, .95),
         "gapMaxMs": max(gaps),
@@ -157,11 +159,23 @@ def validate_measurement(state, scenario):
                          f"{row.get('error') if row else 'no measurement'}")
     if row.get("inputToReadyMs") is None or row["inputToReadyMs"] < 0:
         raise ValueError("Missing input-to-content-ready evidence")
-    if scenario.startswith("switch-") and (
-            row.get("inputToActionableMs") is None or row["inputToActionableMs"] < row["inputToReadyMs"]):
-        raise ValueError("Missing evidence that the opened chat was confirmed and could be acted on")
     if row["activeEndMs"] <= row["startMs"]:
         raise ValueError("Empty active measurement window")
+    if scenario.startswith(("switch-", "send-")):
+        phases = (["inputToTranscriptMs", "inputToTailMs", "inputToUncoveredMs", "inputToReadyMs",
+                   "inputToActionableMs"] if scenario.startswith("switch-")
+                  else ["inputToReadyMs", "inputToConfirmationMs", "inputToStreamMs", "inputToReplyMs"])
+        if any(row.get(key) is None or not 0 <= row[key] <= row["activeEndMs"] - row["startMs"]
+               for key in phases):
+            raise ValueError(f"Missing or invalid {scenario} phase evidence")
+        if scenario.startswith("switch-"):
+            if row["inputToActionableMs"] < row["inputToReadyMs"]:
+                raise ValueError("Switch was marked actionable before it was visible")
+            if not row["inputToTranscriptMs"] <= row["inputToTailMs"] <= row["inputToReadyMs"] \
+                    or row["inputToUncoveredMs"] > row["inputToReadyMs"]:
+                raise ValueError("Switch readiness preceded the destination's layout or the drawer closing")
+        elif any(row[a] >= row[b] for a, b in zip(phases, phases[1:])):
+            raise ValueError("Send must show the optimistic bubble, confirmation, stream and final answer in order")
     if scenario.startswith("scroll-"):
         if row["travel"] < 150 or row["gestureUpdates"] < 1 or row.get("inputToScrollMs") is None:
             raise ValueError("The real touch gesture did not scroll the intended content")
@@ -190,6 +204,38 @@ def validate_measurement(state, scenario):
     if state["loadedTurns"] > 24:
         raise ValueError("The fixture bypassed bounded initial transcript loading")
     return row, frames
+
+
+def send_motion(row, frames):
+    if not all(frame.get("tailError") is not None and math.isfinite(frame["tailError"]) for frame in frames):
+        raise ValueError("Incomplete send layout evidence")
+    if row["softKeyboardExpected"] and (max(frame["keyboardInset"] for frame in frames) < 1
+                                        or frames[-1]["keyboardInset"] >= 1):
+        raise ValueError("Send did not exercise a real keyboard dismissal")
+    visible = [i for i, frame in enumerate(frames) if frame.get("bubbleBottom") is not None]
+    if not visible or visible[-1] != len(frames) - 1 or abs(frames[-1]["tailError"]) > 1:
+        raise ValueError("The sent bubble and reply did not settle at the tail")
+    positions = [frames[i]["bubbleBottom"] for i in visible]
+    if not all(map(math.isfinite, positions)) or frames[visible[0]]["timeMs"] >= row["startMs"] + row["inputToConfirmationMs"]:
+        raise ValueError("No measured optimistic bubble before the PC confirmed it")
+    history = [frame["historyShift"] for frame in frames if frame.get("historyShift") is not None]
+    if len(history) < 2 or not all(map(math.isfinite, history)):
+        raise ValueError("Missing the previous answer's position during send")
+    history.insert(0, 0)
+    peak = overshoot = 0
+    for shift in history:
+        peak = max(peak, shift)
+        overshoot = max(overshoot, peak - shift)
+    # This reply only grows. Its user's bubble moves up, never back down, relative to
+    # the composer. Ignore sub-DIP layout rounding, not a page rolling out above it.
+    return {
+        "peakTailErrorDip": max(abs(frame["tailError"]) for frame in frames),
+        "historyOvershootDip": overshoot,
+        "largestHistoryStepDip": max(abs(b - a) for a, b in zip(history, history[1:])),
+        "bubbleBacktrackDip": sum(b - a for a, b in zip(positions, positions[1:]) if b - a > 1),
+        "missingBubbleFrames": len(frames) - visible[0] - len(visible),
+        "bubbleReplacements": row["bubbleReplacements"],
+    }
 
 
 def trace_swaps(events, start, end):
@@ -322,6 +368,7 @@ def summarize(state, refresh_ms, render_stamps, changed):
         "contentFrameGaps": content,
         "renderOutputGaps": render,
         "renderedFrames": len(render_stamps),
+        "sendMotion": send_motion(row, frames) if row["scenario"].startswith("send-") else None,
         "coalescedUiSamples": coalesced_ui_samples,
         "blankP95": percentile([frame["blankFraction"] for frame in frames], .95),
         "blankMax": max(frame["blankFraction"] for frame in frames),
@@ -431,15 +478,19 @@ async def browser_trial(args, root, output, trial, slowdown=False):
                 }""", timeout=10000)
                 control_and_canvas_ready_ms = (time.monotonic() - navigation_started) * 1000
                 cdp = await context.new_cdp_session(page)
+                if args.cpu_rate != 1:
+                    await cdp.send("Emulation.setCPUThrottlingRate", {"rate": args.cpu_rate})
                 identity = await page.evaluate("""() => {
                     const canvas=document.querySelector('#out canvas.avalonia-canvas');
                     const box=canvas.getBoundingClientRect();
                     const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+                    const debug=gl?.getExtension('WEBGL_debug_renderer_info');
                     return {width:box.width,height:box.height,pixels:[canvas.width,canvas.height],dpr:devicePixelRatio,
                         hidden:document.hidden,worker:window.lumiWorkerFrames?.state??'normal',
                         browserViewport:[innerWidth,innerHeight],
-                        gpu:gl?gl.getParameter(gl.RENDERER):'unreported'};
+                        gpu:gl?gl.getParameter(debug?.UNMASKED_RENDERER_WEBGL??gl.RENDERER):'unreported'};
                 }""")
+                identity["cpuRate"] = args.cpu_rate
                 (output / f"metadata-{trial}.json").write_text(json.dumps(identity), encoding="utf-8")
                 if identity["hidden"] or identity["browserViewport"][0] < args.width \
                     or identity["browserViewport"][1] < args.height \
@@ -562,9 +613,9 @@ class Android:
         self.args = args
         self.port = args.port
 
-    def adb(self, *arguments, binary=False):
+    def adb(self, *arguments, binary=False, timeout=30):
         return subprocess.check_output([str(self.args.adb), "-s", self.args.serial, *arguments],
-                                       text=not binary, timeout=30)
+                                       text=not binary, timeout=timeout)
 
     def command(self, request):
         with socket.create_connection(("127.0.0.1", self.port), timeout=30) as client:
@@ -592,7 +643,6 @@ def android_trial(args, output, trial, slowdown=False):
     device.adb("shell", "am", "force-stop", "com.lumi.mobile.smoothness")
     device.adb("shell", "monkey", "-p", "com.lumi.mobile.smoothness", "-c",
                "android.intent.category.LAUNCHER", "1")
-    device.adb("forward", f"tcp:{args.port}", "tcp:47692")
     deadline = time.monotonic() + 30
     while True:
         try:
@@ -752,7 +802,7 @@ def compare_reports(first, second):
         b = [row for trial in second["trials"] for row in trial["rows"] if row["scenario"] == scenario]
         if not a or not b:
             raise ValueError(f"Missing scenario: {scenario}")
-        changes.append({
+        change = {
             "scenario": scenario,
             "readyBeforeMs": statistics.median(row["measurement"]["inputToReadyMs"] for row in a),
             "readyAfterMs": statistics.median(row["measurement"]["inputToReadyMs"] for row in b),
@@ -764,13 +814,22 @@ def compare_reports(first, second):
                 if row["renderOutputGaps"] is not None) if all(row["renderOutputGaps"] is not None for row in a) else None,
             "renderGap95AfterMs": statistics.median(row["renderOutputGaps"]["gapP95Ms"] for row in b
                 if row["renderOutputGaps"] is not None) if all(row["renderOutputGaps"] is not None for row in b) else None,
-        })
+        }
+        for name, samples in (("Before", a), ("After", b)):
+            if scenario.startswith("send-"):
+                for key in samples[0]["sendMotion"]:
+                    change[key + name] = statistics.median(row["sendMotion"][key] for row in samples)
+            if scenario.startswith("scroll-"):
+                change["contentHz" + name] = statistics.median(row["contentFrameGaps"]["rateHz"] for row in samples)
+        changes.append(change)
     return changes
 
 def write_report(output, report):
     (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     rows = [row for trial in report["trials"] for row in trial["rows"]]
     table = []
+    sends = []
+    switches = []
     for scenario in report["scenarios"]:
         group = [row for row in rows if row["scenario"] == scenario]
         if not group:
@@ -782,8 +841,22 @@ def write_report(output, report):
         rendered = f"{statistics.median(outputs):.1f}" if outputs else "single redraw"
         stable = report.get("controls", {}).get("repeatableByScenario", {}).get(scenario)
         stability = "yes" if stable else "no" if stable is False else "not established"
+        content_rate = (f"{statistics.median(row['contentFrameGaps']['rateHz'] for row in group):.1f}"
+                        if scenario.startswith("scroll-") else "—")
+        if scenario.startswith("send-"):
+            worst_case = [max(row["sendMotion"][key] for row in group)
+                          for key in ("largestHistoryStepDip", "historyOvershootDip", "peakTailErrorDip",
+                                      "bubbleBacktrackDip", "missingBubbleFrames", "bubbleReplacements")]
+            sends.append(f"<tr><td>{html.escape(scenario)}</td>" +
+                         "".join(f"<td>{value:.1f}</td>" for value in worst_case) + "</tr>")
+        if scenario.startswith("switch-"):
+            phases = [statistics.median(row["measurement"][key] for row in group)
+                      for key in ("inputToTranscriptMs", "inputToTailMs", "inputToUncoveredMs", "inputToReadyMs",
+                                  "inputToActionableMs")]
+            switches.append(f"<tr><td>{html.escape(scenario)}</td>" +
+                            "".join(f"<td>{value:.1f}</td>" for value in phases) + "</tr>")
         table.append((max(ready, worst), f"<tr><td>{html.escape(scenario)}</td><td>{ready:.1f}</td>"
-                      f"<td>{gap:.1f}</td><td>{worst:.1f}</td><td>{rendered}</td>"
+                      f"<td>{content_rate}</td><td>{gap:.1f}</td><td>{worst:.1f}</td><td>{rendered}</td>"
                       f"<td>{max(row['blankP95'] for row in group):.1%}</td><td>{stability}</td></tr>"))
     keyboard_rows = []
     for scenario in report["scenarios"]:
@@ -798,16 +871,6 @@ def write_report(output, report):
         keyboard_rows.append(f"<tr><td>{html.escape(scenario)}</td><td>{timing('inputToFocusMs')}</td>"
                              f"<td>{timing('inputToKeyboardRequestMs')}</td>"
                              f"<td>{timing('inputToKeyboardReportedMs')}</td></tr>")
-    open_rows = []
-    for scenario in report["scenarios"]:
-        group = [row for row in rows if row["scenario"] == scenario]
-        if not scenario.startswith("switch-") or not group:
-            continue
-        def median(key):
-            values = [row["measurement"].get(key) for row in group]
-            return f"{statistics.median(values):.1f}" if all(value is not None for value in values) else "not available"
-        open_rows.append(f"<tr><td>{html.escape(scenario)}</td><td>{median('inputToReadyMs')}</td>"
-                         f"<td>{median('inputToActionableMs')}</td></tr>")
     network = (f"<p>Simulated PC: subscriptions answered {report.get('subscriptionMs') or 0} ms late, "
                f"transcript reads {report.get('transcriptMs') or 0} ms late.</p>")
     errors = "".join(f"<li>{html.escape(error)}</li>" for error in report["errors"])
@@ -830,14 +893,21 @@ th{{color:#b7b8cf}}code{{word-break:break-all}}a{{color:#a4b9ff}}p{{line-height:
 these are not physical touch-to-photon measurements. Rows are ranked by readiness/worst content gap.</p>
 {startup_html}
 {network}
-<table><tr><th>Action</th><th>Ready p95</th><th>Content gap p95<br>(median run)</th>
+<table><tr><th>Action</th><th>Ready p95</th><th>Moving<br>updates/s</th><th>Content gap p95<br>(median run)</th>
 <th>Worst content gap<br>(median run)</th><th>Rendered gap p95</th><th>Unbuilt viewport p95</th><th>Repeatable</th></tr>
 {''.join(row for _,row in sorted(table,reverse=True))}</table><ul>{errors}</ul>
-<h2>Opening a chat</h2>
-<p>Visible: the opened chat's latest turns are laid out. Actionable: the PC has also confirmed that
-transcript is current, so sending, editing and answering are allowed. Medians across all runs.</p>
-<table><tr><th>Action</th><th>Visible (median)</th><th>Actionable (median)</th></tr>
-{''.join(open_rows)}</table>
+<h2>Switch timeline</h2>
+<p>Median ms from touch. Loading the destination, laying out the newest turn and closing the drawer can overlap.
+Visible is when the chat is ready to read. Actionable also requires PC confirmation for sending, editing and answering.</p>
+<table><tr><th>Action</th><th>Data</th><th>Tail laid out</th><th>Drawer closed</th><th>Visible</th>
+<th>Actionable</th></tr>{''.join(switches)}</table>
+<h2>Send stability</h2>
+<p>Ready measures the optimistic bubble with Thinking. Worst trial through PC confirmation, streaming and final layout.
+Previous-answer motion excludes the keyboard; tail and bubble positions are relative to the unobscured reading edge.
+These are layout observations, not render-thread entrance effects.</p>
+<table><tr><th>Action</th><th>Largest history step (DIP)</th><th>Overshoot (DIP)</th>
+<th>Peak tail error (DIP)</th><th>Bubble backtrack (DIP)</th>
+<th>Missing frames</th><th>Bubble replacements</th></tr>{''.join(sends)}</table>
 <h2>Composer and keyboard</h2>
 <p>Focus, Lumi's native IME request, and the OS-reported keyboard opening are separate timings.
 The keyboard report is an inset notification, not the first visible keyboard pixel.
@@ -853,6 +923,7 @@ compare identical environments and frozen builds, not the fastest isolated trial
 
 async def run(args):
     args.output.mkdir(parents=True, exist_ok=False)
+    forwarded = False
     report = {
         "platform": args.platform, "fixture": None, "configuration": None, "scenarios": args.scenarios,
         "warmup": args.warmup,
@@ -878,7 +949,9 @@ async def run(args):
                                               text=True, timeout=30)
             if not re.search(r"^package: name='com\.lumi\.mobile\.smoothness'", badging, re.MULTILINE):
                 raise ValueError("Refusing to install anything except the isolated com.lumi.mobile.smoothness APK")
-            device.adb("install", "-r", str(args.apk))
+            device.adb("install", "-r", str(args.apk), timeout=120)
+            device.adb("forward", "--no-rebind", f"tcp:{args.port}", "tcp:47692")
+            forwarded = True
         for trial in range(args.repeats):
             result = await browser_trial(args, args.web_root, args.output, str(trial)) if args.platform == "pwa" else \
                 await asyncio.to_thread(android_trial, args, args.output, str(trial))
@@ -901,7 +974,7 @@ async def run(args):
     except Exception as error:
         report["errors"].append(str(error))
     finally:
-        if args.platform == "android":
+        if forwarded:
             try:
                 Android(args).adb("forward", "--remove", f"tcp:{args.port}")
                 Android(args).adb("shell", "am", "force-stop", "com.lumi.mobile.smoothness")
@@ -942,6 +1015,7 @@ def main():
     parser.add_argument("--width", type=int, default=390)
     parser.add_argument("--height", type=int, default=844)
     parser.add_argument("--dpr", type=float, default=0, help="Native Chromium scale override; 0 uses the display's own scale")
+    parser.add_argument("--cpu-rate", type=float, default=1, help="PWA-only Chromium CPU slowdown after startup (1 = native)")
     parser.add_argument("--refresh-hz", type=float)
     parser.add_argument("--workerframes", choices=("0", "1", "clock"), default="0")
     parser.add_argument("--subscription-ms", type=int, default=0,
@@ -962,6 +1036,8 @@ def main():
         return 0
     if args.repeats < 3 or not 0 <= args.warmup <= 5:
         parser.error("At least three repetitions and 0-5 warmups are required")
+    if not 1 <= args.cpu_rate <= 20 or (args.platform != "pwa" and args.cpu_rate != 1):
+        parser.error("--cpu-rate must be 1-20 and applies only to the PWA")
     prefixes = [value.strip() for value in args.filter.split(",") if value.strip()]
     args.scenarios = [scenario for scenario in SCENARIOS if not prefixes or any(scenario.startswith(p) for p in prefixes)]
     if not args.scenarios:

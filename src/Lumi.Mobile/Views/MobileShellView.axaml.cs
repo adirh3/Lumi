@@ -146,10 +146,12 @@ public partial class MobileShellView : UserControl
 
     private void OnDrawerPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        // The drawer has just begun settling toward its new state; a change of place lands it there.
+        // A different conversation already has its own entrance. As with a change of place,
+        // don't queue it behind a second, full-screen slide of the list over an empty canvas.
         if (e.Property == StrataNavigationDrawer.IsOpenProperty
-            && _landPlaceChange
-            && sender is StrataNavigationDrawer landing)
+            && sender is StrataNavigationDrawer landing
+            && (_landPlaceChange || landing is { IsModal: true, IsOpen: false }
+                && DataContext is MobileShellViewModel { IsChatPage: true, Chat.IsInitialLoading: true }))
             landing.CompleteMotion();
 
         // A docked list starts sliding from where it is: the chat's island follows it from there, not
@@ -771,8 +773,8 @@ public partial class MobileShellView : UserControl
     /// <summary>
     /// Moving between places swaps the page in place, as a tab bar does, while the places' highlight
     /// glides to the new place. On a phone the chat list is the drawer, so going to or from Chats would
-    /// otherwise slide the whole list across the screen; it lands at once instead. Opening a chat from the
-    /// list, search, Back and the swipe keep their movement, since none of them changes the place.
+    /// otherwise slide the whole list across the screen; it lands at once instead. The same applies
+    /// when loading a different chat. Returning to the mounted chat and swiping keep their movement.
     /// </summary>
     private void OnShellPlaceChanged(object? sender, PropertyChangedEventArgs e)
     {

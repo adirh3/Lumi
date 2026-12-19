@@ -1639,9 +1639,11 @@ history selection remains instantaneous to avoid a previous-row highlight flash.
 Sending still shows the local bubble and Thinking before network I/O; motion never delays
 send, Stop, steering, or the native keyboard.
 Entrances run on the render thread, so queued UI work cannot consume their playback time or
-shift scroll anchors. Chat switches finish closing the drawer before realizing heavy markdown,
-then reveal the settled viewport; the animation does not run unseen behind the drawer or during
-the initial layout. Rendered-pixel tests check partial-opacity frames and visible travel.
+shift scroll anchors. Picking a different chat from the full-screen list goes straight
+to the conversation's entrance, without waiting for a second slide. Swiping the list
+and returning to the chat already on screen keep their usual movement. The new
+conversation appears when its visible messages are ready. Rendered-pixel tests check
+partial-opacity frames and visible travel.
 Chat details and the model picker live in the shell's modal overlay, alongside the project picker,
 not inside the conversation's clipping and layout subtree. The overlay follows the conversation
 pane's bounds, including docked navigation and foldable insets, while keeping the chat's native

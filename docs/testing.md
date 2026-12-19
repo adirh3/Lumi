@@ -114,7 +114,8 @@ plain conversation, rich markdown with compact work, and long highlighted code.
 The logical code history is tens of megabytes; it is not constructed in memory.
 
 The catalog covers transcript/chat-list/model-list **touch scrolling and flings**,
-switching to a different plain/rich/code chat, opening model/project/title sheets,
+switching to a different plain/rich/code chat, sending a short or multiline draft,
+opening model/project/title sheets,
 and moving between Chats, Jobs, Customize, and Settings. Setup, warmups and initial
 scroll positioning are excluded. Model opening uses a draft, as the compact
 composer exposes its model while composing. Measured input goes through Chromium's
@@ -145,6 +146,24 @@ boundary because those editors do not route their touches through the Avalonia c
 the first keyboard-opening cost. Other composer cases are warmed as configured.
 This is an app-cold tap, not a claim that Android's separate keyboard service or
 the device itself was restarted.
+
+`--filter switch,send,scroll-reveal-cold` targets the conversation path. Switches
+time the selected chat's data, laid-out last turn, uncovered viewport and readiness
+separately. These milestones can overlap. The presentation trace follows the new
+hosts, not just controls that existed when the tap was armed.
+
+`send-plain` and `send-rich` prepare a focused draft at the end of a full page.
+The measured tap hits the production Send button. The in-memory PC confirms the
+request ID after 400 ms, then sends work, a streaming answer, a text delta and
+completion through the event stream at the mobile stream interval. With simulated
+network delays, the fixture also allows for the transcript round trip after
+confirmation and after the first answer, before advancing the script. It drops whole
+exchanges to stay within the page budget and renumbers turns as `RemoteProjector`
+does. The plain case rolls twice. A run needs the optimistic bubble with Thinking,
+confirmation, appended text while streaming and the final answer in order, with
+the keyboard closed and the tail settled. The scripted response time isn't a
+model-speed measurement. Android starts with the real IME open; a desktop browser
+does not simulate an OS keyboard.
 
 `--filter scroll-reveal` specifically measures presentation hitches, not just
 motion within an already-built answer. A mixed, bounded page includes questions,
@@ -265,7 +284,7 @@ The keyboard hide/show regression pauses a glide on Jobs and Settings, checks it
 then verifies that dismissing the keyboard restores the selected place's highlight and label.
 Strata's motion tests also check that the switch-knob bounce changes pixels without remeasuring its row.
 
-`--filter scroll`, `--filter switch`, `--filter popup`, `--filter nav`, and
+`--filter scroll`, `--filter switch`, `--filter send`, `--filter popup`, `--filter nav`, and
 `--filter composer` select
 catalog prefixes (comma-separated). The default is three fresh app/browser runs
 with one unmeasured warmup per action. `--repeats` cannot be less than three.
@@ -275,6 +294,9 @@ The PWA uses an actual headed browser surface with a fixed 390 × 844 CSS/DIP
 app viewport, not emulated browser DPR. `--width`, `--height`, and an optional
 native Chromium `--dpr` override select a form factor. `--workerframes 1` exercises
 bitmap worker presentation separately from the benchmark's normal-renderer default.
+`--cpu-rate 2` applies Chromium's 2× CPU slowdown **after** startup to stress
+main-thread work. This isn't a particular phone's CPU. The measured viewport
+identity includes the slowdown and the renderer where the browser exposes it.
 `--workerframes clock` (URL: `?workerframes=clock`) keeps the worker clock,
 touch resampling and retained drawing buffer, but presents the WebGL canvas
 directly without copying it to the worker. This is the fallback for the bundled
@@ -298,9 +320,21 @@ Adjacent UI observations with the same clock timestamp are coalesced into one in
   require an external camera or platform presentation trace with content correlation.
 - **Content frame gaps:** changing transcript offsets sampled at UI frame
   opportunities. A busy UI cannot look smooth merely because an unrelated glow
-  keeps drawing. Scrolling also records travel and the viewport's unbuilt fraction
+  keeps drawing. `rateHz` is intervals divided by elapsed seconds for the channel
+  in question. Only for scroll actions is the content channel the rate of moving
+  updates; on taps it records UI opportunities. Scrolling also records travel and
+  the unbuilt fraction of the viewport clear of the floating bars
   (p95, maximum and time-weighted exposure); a short blank interval cannot disappear
   simply because it occupies less than five percent of the samples.
+- **Send motion:** `inputToReadyMs` is the optimistic bubble, not the scripted reply.
+  `historyShift` tracks the previous answer's bottom on screen, subtracting the
+  moving keyboard/safe area. `historyOvershootDip` is its largest reversal after
+  moving up. `largestHistoryStepDip` includes intentional space for new rows too.
+  `tailError` and `bubbleBottom` are relative to the reading edge above the
+  composer. `sendMotion` reports peak absolute tail error, downward backtracking
+  over one DIP, missing bubble samples after its first appearance, and replacements
+  of its visual host. These are layout samples, not compositor-only transforms.
+  A raw offset can change by a whole page while the same words stay still.
 - **Composer/keyboard:** real touch to the first UI frame observing editor focus,
   native IME request and the
   OS-reported keyboard inset are separate timings. The latter is not the first
@@ -360,9 +394,9 @@ controls rather than selecting the fastest trial or relaxing the threshold.
 This host-sensitive development benchmark is not a new required PR/release gate.
 Fixture/build configuration comes from the app that actually ran, not a driver
 label. Warmup settings, geometry, runtime identity and refresh cadence must agree
-across every trial, not only the first. The input-batch marker changes the fixture
-contract to v5: freeze new matching references rather than comparing older reports
-to the reviewed collector.
+across every trial, not only the first. The combined send, switch and conditional
+read observations require the v11 fixture on both builds. Freeze new matching
+references rather than comparing older reports to the new collector.
 
 Touch moves may be coalesced while the UI is busy. The driver requires a real
 scroll gesture and sufficient travel, not an artificially high delivered-move

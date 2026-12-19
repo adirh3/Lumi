@@ -2415,16 +2415,19 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var editor = Assert.IsType<NativeComposerEditorHost>(composer.EditorContent);
             shell.Chat.PromptText = "Start a new conversation";
             editor.FocusAtEnd();
+            editor.SetContentHeightFromNative(108);
             await Task.Delay(340);
             Pump(window);
             Assert.Equal(Guid.Empty, shell.Chat.ChatId);
             Assert.True(editor.IsInputFocused);
+            Assert.Equal(108, editor.Height);
 
             try
             {
                 Tap(window, Required<Button>(composer, "PART_SendButton"));
                 Assert.False(editor.IsInputFocused);
                 Assert.True(composer.IsCompact);
+                Assert.Equal(NativeComposerEditorHost.MinimumEditorHeight, editor.Height);
                 var command = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.True(command.GetBool("newChat"));
                 Assert.Null(command.Get("chatId"));
@@ -4280,6 +4283,26 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.True(chatShell.HasNewContent);
             Assert.Equal(0, scroll.Offset.Y);
             return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task PickingAnotherChatUsesTheConversationEntranceInsteadOfTwoTransitions() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            shell.IsDrawerOpen = true;
+            await Task.Delay(240);
+            PumpFrame(window);
+            var drawer = Required<StrataNavigationDrawer>(view, "NavDrawer");
+            Assert.Equal(1, drawer.Progress);
+
+            shell.OpenListedChatCommand.Execute(new ChatListItemViewModel(new RemoteChat
+            {
+                Id = Guid.NewGuid(), Title = "Another chat"
+            }));
+            Assert.Equal(0, drawer.Progress);
+            var surface = Required<Border>(view, "ChatTranscriptSideInset");
+            Assert.False(surface.IsHitTestVisible);
+            Assert.Equal(0, surface.Opacity);
         });
 
     [Fact]

@@ -946,7 +946,10 @@ options. Add `--model-switch-preview` to `--design-preview` to see a queued mode
 in the chat. Omit the preview flag to test an actual paired connection.
 
 Mobile sends clear the composer and show the user bubble and Thinking before
-waiting for pending configuration requests. Sending closes the keyboard; on Android
+waiting for pending configuration requests. A send measures the local bubble
+instead of a placeholder and commits the compact toolbar and cleared native
+editor height in that layout. The usual focus and typing transitions remain.
+Sending closes the keyboard; on Android
 the composer and conversation follow the keyboard's own slide frame by frame
 (`InputPaneStateEventArgs` duration and easing) instead of jumping to where it ends.
 An Android composer tap requests the IME as soon as its native editor has focus,
@@ -971,8 +974,14 @@ the bubble does not construct an invisible desktop toolbar and inline editor.
 The bubble and metadata keep the same role styling; desktop messages keep their
 default theme. Welcome, follow-up and answer-action helper styles are scoped to
 their named surfaces rather than attaching inactive styling to every new card.
-Prefetch always waits for layout and the next frame, including requests that
-arrive while an otherwise empty prefetch queue is being measured.
+Mobile answers use Strata's virtualized Markdown path: text is measured on first
+layout and syntax colours can follow. The old page hides its snapshots before
+detachment, so an inherited theme change doesn't rebuild departing answers.
+Only the visible turns gate the chat entrance. Offscreen prefetch starts after
+the first viewport, prepares one display row per frame with one height reservation
+for the turn, and finishes immediately when it comes near the viewport. Prefetch
+waits for layout and the next frame even if the queue was empty during measure.
+See the [mobile smoothness benchmark](testing.md#mobile-smoothness-benchmark).
 Configuration and send commands still
 share their transport gate; Stop cancels a send still waiting for that gate and
 returns its draft without dispatching it. Status updates received while a composer
@@ -984,8 +993,10 @@ changing it. Agent command replies and live agent status carry an ordering stamp
 so a queued status from before a confirmed change cannot bring back the old chip.
 The desktop's `RequestId` confirms the optimistic
 bubble in place, preserving its control and render-thread entrance; an older
-in-flight transcript must not detach it. Confirmation removes expired history and
-inserts missing turns around retained controls when the bounded tail rolls forward.
+in-flight transcript must not detach it. Turn numbers are page-relative, not
+message identities. On confirmation and later rolls of the latest window the
+phone aligns surviving turns by their first message IDs, takes their new page
+numbers, and removes or inserts exchanges around the retained controls.
 New visible rows are hidden before their
 first paint and revealed after layout, rather than starting motion in a
 background-priority callback. An idle status received during a transcript fetch

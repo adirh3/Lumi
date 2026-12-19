@@ -19,7 +19,7 @@ namespace Lumi.Mobile.Views;
 /// </summary>
 /// <remarks>
 /// Turns about to be seen are built at once. Turns further out are prepared ahead of the viewport,
-/// one per frame and nearest first (see <see cref="ChatDetailView.RequestRealization"/>), so a
+/// one row per frame and nearest first (see <see cref="ChatDetailView.RequestRealization"/>), so a
 /// fling meets built turns instead of building several in one frame. Content is hidden well past
 /// the band it is built in, and released when its bounded transcript page leaves the tree.
 /// </remarks>
@@ -43,7 +43,8 @@ internal sealed class TranscriptTurnView : Decorator
     private int _version;
     private Action? _updateAction;
 
-    internal bool IsRealized => _items?.IsVisible == true;
+    internal bool IsPreparing { get; private set; }
+    internal bool IsRealized => !IsPreparing && _items?.IsVisible == true;
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
     internal static event Action<TranscriptTurnView, string, double>? PresentationMeasured;
 #endif
@@ -55,7 +56,7 @@ internal sealed class TranscriptTurnView : Decorator
     private bool HasViewport =>
         _viewport.Width > 0 && _viewport.Height > 0 && double.IsFinite(_viewport.Height);
 
-    private bool IsNearViewport => IsWithin(EntranceBand);
+    private bool IsNearViewport => IsWithin(_chat?.IsAwaitingChatEntrance == true ? 0 : EntranceBand);
 
     /// <summary>How far this turn is from the viewport, for building the nearest turns first.</summary>
     internal double ViewportDistance
@@ -112,6 +113,7 @@ internal sealed class TranscriptTurnView : Decorator
         _updateAction = null;
         _updateQueued = false;
         _itemsDirty = false;
+        IsPreparing = false;
         _chat?.CancelRealization(this);
         if (_attached && _turn is not null)
             _turn.DisplayItems.CollectionChanged -= OnItemsChanged;
@@ -134,6 +136,10 @@ internal sealed class TranscriptTurnView : Decorator
         _chat = this.FindAncestorOfType<ChatDetailView>();
         if (_turn is not null)
             _turn.DisplayItems.CollectionChanged += OnItemsChanged;
+        // A local send always reveals the tail. Measure its bubble on the very first
+        // layout instead of scrolling to an estimate and correcting it on the next one.
+        if (_turn?.Id == MobileChatViewModel.EchoTurnId)
+            Realize();
         QueueUpdate();
     }
 
@@ -144,6 +150,7 @@ internal sealed class TranscriptTurnView : Decorator
         _updateAction = null;
         _updateQueued = false;
         _itemsDirty = false;
+        IsPreparing = false;
         _chat?.CancelRealization(this);
         _chat = null;
         if (_turn is not null)
@@ -157,26 +164,34 @@ internal sealed class TranscriptTurnView : Decorator
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (!IsRealized)
+        if (_items?.IsVisible != true)
             return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : 0, _reservedHeight);
 
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         var started = PresentationMeasured is null ? 0 : Stopwatch.GetTimestamp();
 #endif
         var measured = base.MeasureOverride(availableSize);
-        _reservedHeight = measured.Height;
+        // Keep one reservation until the whole turn is ready. A partial measurement
+        // above the reader must not pull the page up and down between slices.
+        if (!IsPreparing)
+            _reservedHeight = measured.Height;
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         if (started != 0)
             PresentationMeasured?.Invoke(this, "measure", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 #endif
-        return measured;
+        return measured.WithHeight(_reservedHeight);
     }
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         _itemsDirty = true;
-        if (IsRealized)
-            QueueUpdate();
+        if (_items?.IsVisible != true)
+            return;
+        QueueUpdate();
+        // Disposal clears the rows before their logical parent goes away. Hide the snapshot
+        // now so inherited theme changes on detach don't reparse/highlight the outgoing chat.
+        if (e.Action == NotifyCollectionChangedAction.Reset && _turn?.DisplayItems.Count == 0)
+            _items.IsVisible = false;
     }
 
     internal void QueueUpdate()
@@ -223,7 +238,7 @@ internal sealed class TranscriptTurnView : Decorator
             if (_itemsDirty)
                 RefreshItems();
         }
-        else if (chat is null || IsWithin(EntranceBand))
+        else if (chat is null || IsNearViewport)
         {
             // Content about to be seen appears at once, never one turn per frame.
             Realize();
@@ -236,35 +251,46 @@ internal sealed class TranscriptTurnView : Decorator
     }
 
     /// <summary>Builds or restores this turn's content; false when there was nothing to do.</summary>
-    internal bool Realize()
+    internal bool Realize(bool ahead = false)
     {
-        if (!_attached || _turn is null || IsRealized || !IsWithin(RealizeBand)
+        if (!_attached || _turn is null || IsRealized
+            || (_turn.Id != MobileChatViewModel.EchoTurnId && !IsWithin(RealizeBand))
             || _chat?.ShouldDeferTranscriptRealization == true)
             return false;
 
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         var started = PresentationMeasured is null ? 0 : Stopwatch.GetTimestamp();
-        var cold = _items is null;
+        var phase = _items is null ? "cold" : IsPreparing ? "slice" : "retained";
 #endif
         if (_items is null)
         {
+            IsPreparing = ahead && _turn.DisplayItems.Count > 1;
             _items = new ItemsControl
             {
                 DataContext = _turn,
-                ItemsSource = new ObservableCollection<TranscriptItemViewModel>(_turn.DisplayItems),
+                ItemsSource = IsPreparing
+                    ? new ObservableCollection<TranscriptItemViewModel> { _turn.DisplayItems[0] }
+                    : new ObservableCollection<TranscriptItemViewModel>(_turn.DisplayItems),
                 IsVisible = false
             };
             _items.ContainerPrepared += OnContainerPrepared;
             Child = _items;
             _itemsDirty = false;
         }
-        else if (_itemsDirty)
+        else if (IsPreparing && ahead && !_itemsDirty
+                 && _items.ItemsSource is ObservableCollection<TranscriptItemViewModel> snapshot)
+        {
+            snapshot.Add(_turn.DisplayItems[snapshot.Count]);
+            IsPreparing = snapshot.Count < _turn.DisplayItems.Count;
+            InvalidateMeasure();
+        }
+        else if (_itemsDirty || IsPreparing)
             RefreshItems();
         _items.IsVisible = true;
         _chat?.QueueChatEntrance();
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         if (started != 0)
-            PresentationMeasured?.Invoke(this, cold ? "cold" : "retained",
+            PresentationMeasured?.Invoke(this, phase,
                 Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 #endif
         return true;
@@ -277,6 +303,7 @@ internal sealed class TranscriptTurnView : Decorator
     private void RefreshItems()
     {
         _itemsDirty = false;
+        IsPreparing = false;
         if (_items is null || _turn is null)
             return;
 
@@ -284,6 +311,7 @@ internal sealed class TranscriptTurnView : Decorator
         // Existing item properties remain live, while retained markdown defers offscreen rebuilding.
         if (_items.ItemsSource is ObservableCollection<TranscriptItemViewModel> snapshot)
             TranscriptTurnViewModel.SynchronizeDisplayItems(snapshot, _turn.DisplayItems);
+        InvalidateMeasure();
     }
 
     private void OnContainerPrepared(object? sender, ContainerPreparedEventArgs e)

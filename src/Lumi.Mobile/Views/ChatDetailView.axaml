@@ -17,7 +17,10 @@
              sc:StrataTextSelection.IsTouchSelectionEnabled="False"
              Background="Transparent">
 
-  <UserControl.Styles>
+  <UserControl.Resources>
+    <!-- As on desktop, keep each bar's rules on that bar. Otherwise Avalonia tests all of
+         them against every descendant of every new message, even on a cold fling. -->
+    <Styles x:Key="Chat.FrameStyles">
     <Style Selector="sc|StrataChatShell.mobile /template/ Border#PART_HeaderContainer">
       <Setter Property="Padding" Value="0" />
     </Style>
@@ -90,6 +93,8 @@
       <Setter Property="Opacity" Value="1" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.HeaderStyles">
     <Style Selector="Border#BackgroundSessionStatus.floating-status">
       <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
@@ -159,6 +164,8 @@
       <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.ContextStyles">
     <!-- What the message carries: host context chips and attachments inside the composer. -->
     <Style Selector="ScrollViewer#ComposerContextScroll.composer-context">
       <Setter Property="Margin" Value="2,0,0,0" />
@@ -246,6 +253,8 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Margin" Value="2,0,-2,0" />
     </Style>
+    </Styles>
+    <Styles x:Key="Chat.StrategyStyles">
     <Style Selector="#AddSheet Border.row-tile.strategy sc|StrataLineIcon,
                      #ContextPickerSheet Border.row-tile.strategy sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
@@ -271,6 +280,13 @@
       <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    </Styles>
+    <Styles x:Key="Chat.ComposerStyles">
+    <!-- Sending replaces the toolbar with the working line in one layout. Normal
+         focus changes still glide between the expanded and compact editor. -->
+    <Style Selector="sc|StrataChatComposer.submitting /template/ :is(Panel)#PART_ComposerLayout">
+      <Setter Property="Transitions" Value="{x:Null}" />
     </Style>
     <Style Selector="#ComposerContext TextBlock.context-chip-name">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
@@ -354,6 +370,8 @@
       <Setter Property="StrokeThickness" Value="2" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.SharedStyles">
     <!-- The voice sheet: what setting voice typing up means, each fact with its line icon, and the download's bar. -->
     <Style Selector="sc|StrataLineIcon.voice-fact">
       <Setter Property="Width" Value="20" />
@@ -691,6 +709,8 @@
     <Style Selector="Path#StarterDialScrim.message-menu-scrim.shown, Path#MessageMenuScrim.message-menu-scrim.shown">
       <Setter Property="Opacity" Value="1" />
     </Style>
+    </Styles>
+    <Styles x:Key="Chat.MessageMenuStyles">
     <Style Selector="Panel#MessageMenuSurface.message-menu-surface">
       <Setter Property="Opacity" Value="0" />
       <Setter Property="RenderTransform" Value="scale(0.92)" />
@@ -785,6 +805,8 @@
       <Setter Property="RenderTransform" Value="scale(1.15)" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.JumpStyles">
     <!-- The jump-to-latest control floats over moving history, so it is the floating glass with its own
          frost, drawn 44 dp inside its 48 dp target as the other glass buttons are, and a press lowers
          it as it does them. -->
@@ -806,6 +828,8 @@
       <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlassPressed}" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.WelcomeStyles">
     <!--
       ══ The new chat ══
       The desktop's launchpad at phone scale. What waits on the user sits at the top as one quiet capsule; Lumi's mark
@@ -966,6 +990,8 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.SendMenuStyles">
     <!--
       ══ Send menu ══
       Strata's send menu (Send to steer, Add to queue when the PC can queue, Stop & send, Stop session),
@@ -989,6 +1015,8 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.QueueAndSuggestionsStyles">
     <!--
       ══ Queued messages ══
       The desktop's queue at thumb size, on the composer's glass: what the PC sends once this reply
@@ -1240,6 +1268,8 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.SetupStyles">
     <!--
       ══ The starters ══
       On the composer, as on the desktop: the starters the user kept, by their names, then the places Lumi learned they
@@ -1512,6 +1542,8 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.WaitingStyles">
     <!-- The launchpad's sheets: a waiting chat's state, a starter's heading and notes, its icons and models, a place's pin. -->
     <Style Selector="sc|StrataBottomSheet#LaunchpadNeedsYouSheet Border.launchpad-sheet-dot">
       <Setter Property="Width" Value="8" />
@@ -1526,6 +1558,8 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    </Styles>
+    <Styles x:Key="Chat.SetupSheetStyles">
     <Style Selector="sc|StrataBottomSheet#LaunchpadSetupSheet TextBlock.launchpad-sheet-heading">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeSubtitle}" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -1653,6 +1687,8 @@
       <Setter Property="Margin" Value="16,8,16,12" />
     </Style>
 
+    </Styles>
+    <Styles x:Key="Chat.TranscriptStyles">
     <Style Selector="Button#EarlierActivityButton.transcript-nav, #NewerActivityControls Button.transcript-nav">
       <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="Padding" Value="14,8" />
@@ -2122,9 +2158,8 @@
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
       <Setter Property="RenderTransform" Value="scale(0.99)" />
     </Style>
-  </UserControl.Styles>
+    </Styles>
 
-  <UserControl.Resources>
     <ControlTheme x:Key="PromptCompletionActionTheme" TargetType="Button">
       <Setter Property="Focusable" Value="False" />
       <Setter Property="MinWidth" Value="64" />
@@ -2263,6 +2298,16 @@
     </ControlTheme>
   </UserControl.Resources>
 
+  <UserControl.Styles>
+    <StaticResource ResourceKey="Chat.FrameStyles" />
+    <StaticResource ResourceKey="Chat.StrategyStyles" />
+    <StaticResource ResourceKey="Chat.SharedStyles" />
+    <StaticResource ResourceKey="Chat.JumpStyles" />
+    <StaticResource ResourceKey="Chat.SendMenuStyles" />
+    <StaticResource ResourceKey="Chat.WaitingStyles" />
+    <StaticResource ResourceKey="Chat.TranscriptStyles" />
+  </UserControl.Styles>
+
   <UserControl.DataTemplates>
 
     <!-- The user's turn: the desktop's bubble with what they attached inside, and its time under it once tapped
@@ -2280,18 +2325,24 @@
           <sc:StrataChatMessage.Content>
             <StackPanel Spacing="8">
               <!-- What this message replies to, then the comments it went with, as the desktop's bubble shows them. -->
-              <Border x:Name="UserReplyQuote" Classes="sent-quote" IsVisible="{Binding HasQuote}">
-                <Grid ColumnDefinitions="3,*">
-                  <Border Classes="sent-quote-bar" />
-                  <StackPanel Grid.Column="1" Spacing="1" Margin="9,6,10,7">
-                    <StackPanel Orientation="Horizontal" Spacing="5">
-                      <sc:StrataLineIcon Classes="sent-quote-icon" Data="{x:Static sc:StrataIcons.Reply}" />
-                      <TextBlock Classes="sent-quote-author" Text="{Binding QuoteAuthor}" />
-                    </StackPanel>
-                    <TextBlock Classes="sent-quote-text" Text="{Binding QuoteText}" MaxLines="2" />
-                  </StackPanel>
-                </Grid>
-              </Border>
+              <ContentControl Content="{Binding}" IsVisible="{Binding HasQuote}" HorizontalContentAlignment="Stretch">
+                <ContentControl.ContentTemplate>
+                  <DataTemplate x:DataType="vm:UserTurnItemViewModel">
+                    <Border x:Name="UserReplyQuote" Classes="sent-quote">
+                      <Grid ColumnDefinitions="3,*">
+                        <Border Classes="sent-quote-bar" />
+                        <StackPanel Grid.Column="1" Spacing="1" Margin="9,6,10,7">
+                          <StackPanel Orientation="Horizontal" Spacing="5">
+                            <sc:StrataLineIcon Classes="sent-quote-icon" Data="{x:Static sc:StrataIcons.Reply}" />
+                            <TextBlock Classes="sent-quote-author" Text="{Binding QuoteAuthor}" />
+                          </StackPanel>
+                          <TextBlock Classes="sent-quote-text" Text="{Binding QuoteText}" MaxLines="2" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ContentControl.ContentTemplate>
+              </ContentControl>
               <ItemsControl x:Name="UserComments" ItemsSource="{Binding Comments}" IsVisible="{Binding HasComments}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
@@ -2529,7 +2580,7 @@
              pinned to it, and a card border here would just be a bubble by another name.
              A long press (or a double tap) selects words in place, with handles and a bar of actions; the words
              the next message comments on stay marked, and a tap on them opens their comment. -->
-        <sc:StrataMarkdown x:Name="AnswerMarkdown"
+        <views:TranscriptMarkdown x:Name="AnswerMarkdown"
                            Markdown="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
                            InteractionStates="{Binding InteractionStates}"
                            InteractionLanguage="{Binding InteractionLanguage}"
@@ -2563,18 +2614,23 @@
         </ItemsControl>
 
         <!-- Where the answer came from: the desktop's sources chip, opening the list. -->
-        <Button x:Name="SourcesChip" Classes="transcript-chip"
-                IsVisible="{Binding HasSources}"
-                Command="{Binding OpenSourcesCommand}"
-                AutomationProperties.Name="{Binding SourceCountText}">
-          <DockPanel>
-            <sc:StrataLineIcon DockPanel.Dock="Left" Classes="chip-icon" Data="{x:Static sc:StrataIcons.Globe}" />
-            <sc:StrataLineIcon DockPanel.Dock="Right" Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
-            <TextBlock DockPanel.Dock="Left" Classes="chip-label" Text="{Binding SourceCountText}" />
-            <TextBlock Classes="chip-meta" Text="{Binding SourceDomains}"
-                       IsVisible="{Binding SourceDomains, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          </DockPanel>
-        </Button>
+        <ContentControl Content="{Binding}" IsVisible="{Binding HasSources}" HorizontalContentAlignment="Stretch">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:AssistantItemViewModel">
+              <Button x:Name="SourcesChip" Classes="transcript-chip"
+                      Command="{Binding OpenSourcesCommand}"
+                      AutomationProperties.Name="{Binding SourceCountText}">
+                <DockPanel>
+                  <sc:StrataLineIcon DockPanel.Dock="Left" Classes="chip-icon" Data="{x:Static sc:StrataIcons.Globe}" />
+                  <sc:StrataLineIcon DockPanel.Dock="Right" Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
+                  <TextBlock DockPanel.Dock="Left" Classes="chip-label" Text="{Binding SourceCountText}" />
+                  <TextBlock Classes="chip-meta" Text="{Binding SourceDomains}"
+                             IsVisible="{Binding SourceDomains, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </DockPanel>
+              </Button>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
 
         <!-- The everyday actions on a finished answer, then which model answered and when, as on the
              desktop: glyphs a short step apart, then the footer. Each action keeps a full 48dp target, so
@@ -2830,6 +2886,9 @@
 
       <sc:StrataChatShell.Header>
         <Panel x:Name="ChatHeaderLayer">
+          <Panel.Styles>
+            <StaticResource ResourceKey="Chat.HeaderStyles" />
+          </Panel.Styles>
         <!-- While the conversation passes under the floating top bar it dissolves into a frosted veil
              that covers the bar and fades out just below it, as on the desktop and the other pages.
              The bar's controls are glass of their own. -->
@@ -3127,6 +3186,11 @@
 
       <sc:StrataChatShell.Composer>
         <Panel x:Name="ComposerLayer">
+          <Panel.Styles>
+            <StaticResource ResourceKey="Chat.ContextStyles" />
+            <StaticResource ResourceKey="Chat.ComposerStyles" />
+            <StaticResource ResourceKey="Chat.QueueAndSuggestionsStyles" />
+          </Panel.Styles>
         <!-- Scrim while history passes under the floating composer, which is glass of its own. It
              reaches the island's edges; the island itself keeps clear of the gesture bar and keyboard. -->
         <Panel x:Name="BottomEdgeMaterial" Classes="chrome-edge" VerticalAlignment="Bottom"
@@ -3583,6 +3647,11 @@
       </sc:StrataChatShell.Composer>
     </sc:StrataChatShell>
 
+    <Panel>
+      <Panel.Styles>
+        <StaticResource ResourceKey="Chat.WelcomeStyles" />
+        <StaticResource ResourceKey="Chat.SetupStyles" />
+      </Panel.Styles>
     <!-- A blank chat stays local until the first send. The welcome yields to the keyboard.
          What waits on the user sits at the top; Lumi's mark, the greeting, the tabs and their starters gather in the
          presence; the setups row sits on the composer, in the thumb's reach. Its margin tracks the bars (code-behind),
@@ -3868,6 +3937,7 @@
           </StackPanel>
         </ScrollViewer>
       </Canvas>
+    </Panel>
     </Panel>
     </Panel>
     </layout:Island>
@@ -4502,6 +4572,9 @@
                           SheetMargin="{Binding SafeAreaSheetMargin}"
                           Title="{Binding SetupSheetTitle}"
                           AutomationProperties.Name="{Binding SetupSheetAccessibleName}">
+      <sc:StrataBottomSheet.Styles>
+        <StaticResource ResourceKey="Chat.SetupSheetStyles" />
+      </sc:StrataBottomSheet.Styles>
       <Border Padding="{Binding SafeAreaSides}">
         <Panel>
           <DockPanel IsVisible="{Binding !IsChoosingStarterPlace}">
@@ -4901,6 +4974,9 @@
     <Panel x:Name="MessageMenuLayer" FlowDirection="LeftToRight"
            IsVisible="{Binding Chat.IsMessageMenuOpen}"
            SizeChanged="OnMessageMenuLayerSizeChanged">
+      <Panel.Styles>
+        <StaticResource ResourceKey="Chat.MessageMenuStyles" />
+      </Panel.Styles>
       <Border x:Name="MessageMenuDismissArea" Background="Transparent"
               PointerPressed="OnMessageMenuDismissPressed" />
       <Path x:Name="MessageMenuScrim" Classes="message-menu-scrim" IsHitTestVisible="False" />

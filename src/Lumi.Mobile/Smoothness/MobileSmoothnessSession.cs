@@ -16,7 +16,8 @@ namespace Lumi.Mobile.Smoothness;
 
 internal sealed record SmoothnessRequest(string Operation, string? Scenario = null, int StallMs = 0);
 internal sealed record SmoothnessTarget(double X, double Y, double Width, double Height, double Scale);
-internal sealed record SmoothnessFrame(double TimeMs, double Offset, double BlankFraction, double KeyboardInset = 0);
+internal sealed record SmoothnessFrame(double TimeMs, double Offset, double BlankFraction, double KeyboardInset = 0,
+    double? TailError = null, double? BubbleBottom = null, double? HistoryShift = null);
 internal sealed record SmoothnessPresentation(double TimeMs, string TurnId, string[] Kinds, string Phase,
     double DurationMs, double ViewportDistance, int VisualCount = 0);
 
@@ -28,6 +29,13 @@ internal sealed class SmoothnessMeasurement
     public double? InputToReadyMs { get; set; }
     /// <summary>For switches, when the opened chat is shown and the PC has confirmed it, so it can be acted on.</summary>
     public double? InputToActionableMs { get; set; }
+    public double? InputToTranscriptMs { get; set; }
+    public double? InputToTailMs { get; set; }
+    public double? InputToUncoveredMs { get; set; }
+    public double? InputToConfirmationMs { get; set; }
+    public double? InputToStreamMs { get; set; }
+    public double? InputToReplyMs { get; set; }
+    public int BubbleReplacements { get; set; }
     public double? InputToScrollMs { get; set; }
     public double? InputToFocusMs { get; set; }
     public double? InputToKeyboardRequestMs { get; set; }
@@ -88,11 +96,14 @@ internal sealed class MobileSmoothnessSession : IDisposable
         "popup-model", "popup-project", "popup-title",
         "nav-jobs", "nav-customize", "nav-settings", "nav-chats",
         "composer-empty", "composer-plain", "composer-rich", "composer-code",
-        "scroll-reveal-cold", "scroll-reveal-retained"
+        "scroll-reveal-cold", "scroll-reveal-retained",
+        "send-plain", "send-rich"
     ];
     private readonly MobileShellView _view;
     private readonly MobileShellViewModel _shell;
     private readonly TopLevel _root;
+    private readonly StrataChatShell _chatShell;
+    private readonly ItemsControl _transcript;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Func<double> _nativeClock;
     private readonly bool _softKeyboardExpected;
@@ -123,6 +134,9 @@ internal sealed class MobileSmoothnessSession : IDisposable
             ?? throw new InvalidOperationException("The benchmark shell is not mounted.");
         _root = TopLevel.GetTopLevel(view)
             ?? throw new InvalidOperationException("A headed renderer is required.");
+        var chat = view.FindControl<ChatDetailView>("ChatSurface")!;
+        _chatShell = chat.FindControl<StrataChatShell>("ChatShell")!;
+        _transcript = chat.FindControl<ItemsControl>("Transcript")!;
         _nativeClock = nativeClock ?? (() => Stopwatch.GetTimestamp() * 1000d / Stopwatch.Frequency);
         _softKeyboardExpected = softKeyboardExpected;
         _nativeEditorHitTest = nativeEditorHitTest;
@@ -158,12 +172,23 @@ internal sealed class MobileSmoothnessSession : IDisposable
                         throw new ArgumentOutOfRangeException(nameof(request.StallMs));
                     if (request.Scenario != _scenario)
                         throw new InvalidDataException("The armed scenario must match the prepared surface.");
+                    if (_sendText is not null)
+                    {
+                        if (!_chatShell.IsPinnedToBottom || !TailIsLaidOut()
+                            || _chatShell.GetUnobscuredTranscriptBounds(_transcript, _transcript) is not { } area
+                            || _softKeyboardExpected && !ComposerReady())
+                            throw new InvalidOperationException("Send must start on a realized, pinned tail with its editor ready.");
+                        _restingTail = _transcript.Bounds.Height - area.Bottom;
+                        _historyItem = _shell.Chat.Turns[^1].DisplayItems[^1].Id;
+                        _historyBottom = HistoryBottom()
+                            ?? throw new InvalidOperationException("The answer above the send is not visible.");
+                    }
                     _stallMs = request.StallMs;
                     _measurement = new SmoothnessMeasurement
                     {
                         Scenario = request.Scenario ?? _scenario,
                         SoftKeyboardExpected = _softKeyboardExpected
-                            && _scenario.StartsWith("composer-", StringComparison.Ordinal)
+                            && (_sendText is not null || _scenario.StartsWith("composer-", StringComparison.Ordinal))
                     };
                     _releasedMs = null;
                     _previousOffset = _scroll?.Offset.Y ?? 0;
@@ -193,6 +218,11 @@ internal sealed class MobileSmoothnessSession : IDisposable
     }
 
     private string _scenario = "";
+    private string? _sendText;
+    private Guid? _switchTo;
+    private double _restingTail;
+    private double _historyBottom;
+    private string? _historyItem;
 
     private async Task PrepareAsync(string scenario)
     {
@@ -202,6 +232,14 @@ internal sealed class MobileSmoothnessSession : IDisposable
         _measurement = null;
         _target = null;
         _scenario = scenario;
+        _switchTo = null;
+        _sentBubble = null;
+        _sendText = scenario switch
+        {
+            "send-plain" => "How does this work?",
+            "send-rich" => "Compare these steps.\nExplain each trade-off.\nWhich one is best?",
+            _ => null
+        };
         await WaitAsync(() => _shell.IsConnected && _shell.IsHostReady && _shell.ChatList.Groups.Count > 0
             && _shell.Chat.AvailableModels.Count == MobileSmoothnessFixture.ModelCount && _shell.Projects.Count == 20,
             "The in-memory PC did not bootstrap.");
@@ -221,7 +259,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
         _composerInput = _composer?.GetVisualDescendants().OfType<TextBox>()
             .FirstOrDefault(input => input.Name == "PART_Input");
         _scroll = null;
-        if (reveal && _shell.Chat.ChatId == MobileSmoothnessFixture.ChatId(index))
+        if ((reveal || _sendText is not null) && _shell.Chat.ChatId == MobileSmoothnessFixture.ChatId(index))
         {
             _shell.ChatList.NewChatCommand.Execute(null);
             await WaitAsync(() => _shell.Chat.ChatId == Guid.Empty && !_shell.IsDrawerMoving,
@@ -263,6 +301,12 @@ internal sealed class MobileSmoothnessSession : IDisposable
         // Compact mobile chrome exposes the model while a draft is being composed.
         if (scenario == "popup-model")
             _shell.Chat.PromptText = "Benchmark draft";
+        if (_sendText is not null)
+        {
+            _shell.Chat.PromptText = _sendText;
+            chatView.FocusSmoothnessComposer();
+            await WaitAsync(ComposerReady, "The send draft's editor or keyboard did not settle.");
+        }
         // Setup is excluded from measurement. Keep the exact same starting position for every repetition.
         _scroll = scenario switch
         {
@@ -305,10 +349,18 @@ internal sealed class MobileSmoothnessSession : IDisposable
         else if (scenario.StartsWith("switch-", StringComparison.Ordinal))
         {
             var id = MobileSmoothnessFixture.ChatId(index);
+            _switchTo = id;
             target = _view.GetVisualDescendants().OfType<Button>().First(button =>
                 button.IsEffectivelyVisible && button.DataContext is ChatListItemViewModel chat && chat.Id == id);
-            _ready = () => _shell.Chat.ChatId == id && !_shell.Chat.IsLoading
+            _ready = () => _shell.Chat.ChatId == id && !_shell.Chat.IsLoading && TailIsLaidOut()
                 && chatView.CanAnimateArrival && !_shell.IsNavigationCoveringContent;
+        }
+        else if (_sendText is not null)
+        {
+            target = Find<Button>("PART_SendButton");
+            _ready = () => _shell.Chat.ShowThinking && _shell.Chat.PromptText.Length == 0
+                && _sentBubble is { IsArrangeValid: true, IsMeasureValid: true }
+                && _measurement?.Frames[^1].BubbleBottom is <= 1;
         }
         else if (scenario.StartsWith("composer-", StringComparison.Ordinal))
         {
@@ -373,7 +425,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
                 view.ViewportDistance, view.GetVisualDescendants().Count()));
         }
         if (_measurement is not { Complete: false, StartMs: > 0 } measurement
-            || !_turns.Contains(view) || view.DataContext is not TranscriptTurnViewModel turn)
+            || !_view.IsVisualAncestorOf(view) || view.DataContext is not TranscriptTurnViewModel turn)
             return;
         if (measurement.Presentations.Count >= 2000)
         {
@@ -497,12 +549,81 @@ internal sealed class MobileSmoothnessSession : IDisposable
             _releasedMs = Now;
     }
 
+    private TranscriptTurnView? TurnFromEnd(int distance) => _transcript.ItemCount < distance ? null
+        : _transcript.ContainerFromIndex(_transcript.ItemCount - distance)?.GetVisualDescendants()
+            .OfType<TranscriptTurnView>().FirstOrDefault();
+
+    private bool TailIsLaidOut() => _chatShell.CurrentDistanceFromBottom < 1
+        && TurnFromEnd(1) is { IsRealized: true, IsMeasureValid: true, IsArrangeValid: true, Bounds.Height: > 0 } tail
+        && ReferenceEquals(tail.DataContext, _shell.Chat.Turns.LastOrDefault())
+        && _chatShell.GetUnobscuredTranscriptBounds(tail, tail) is { } area
+        && area.Intersects(new Rect(tail.Bounds.Size));
+
+    // The last answer should make room for a send once, not overshoot and then drop back
+    // down while the expanded composer collapses. Remove only the keyboard/safe-area motion.
+    private double? HistoryBottom()
+    {
+        var distance = _shell.Chat.Turns.LastOrDefault()?.DisplayItems.LastOrDefault()?.Id == _historyItem ? 1 : 2;
+        if (TurnFromEnd(distance) is not { IsRealized: true, DataContext: TranscriptTurnViewModel turn } host
+            || turn.DisplayItems.LastOrDefault()?.Id != _historyItem)
+            return null;
+        return host.TranslatePoint(new Point(0, host.Bounds.Height), _root)?.Y + _shell.ComposerSafeAreaBottom.Bottom;
+    }
+
+    private Control? _sentBubble;
+
+    private SmoothnessFrame SendFrame(SmoothnessMeasurement measurement, double now, Rect area)
+    {
+        // Relative to the reading edge, not Offset: a rolling page can shed thousands of DIPs
+        // above the reader, and the composer moves with the keyboard. Neither is a visible jump.
+        var error = _transcript.Bounds.Height - area.Bottom - _restingTail;
+        double? bubbleBottom = null;
+        if (TurnFromEnd(1) is { IsRealized: true, Child: ItemsControl items, DataContext: TranscriptTurnViewModel turn }
+            && items.ContainerFromIndex(0) is { Bounds.Height: > 0, IsEffectivelyVisible: true,
+                DataContext: UserTurnItemViewModel user } bubble && user.Text == _sendText
+            && bubble.TranslatePoint(new Point(0, bubble.Bounds.Height), _transcript) is { } point && point.Y > area.Top)
+        {
+            if (_sentBubble is not null && !ReferenceEquals(_sentBubble, bubble))
+                measurement.BubbleReplacements++;
+            _sentBubble = bubble;
+            bubbleBottom = point.Y - area.Bottom;
+            if (user.Id == MobileSmoothnessFixture.SentUserId)
+            {
+                var elapsed = now - measurement.StartMs;
+                measurement.InputToConfirmationMs ??= elapsed;
+                if (turn.DisplayItems.LastOrDefault() is AssistantItemViewModel answer)
+                {
+                    if (answer.IsStreaming && answer.Text == MobileSmoothnessFixture.ReplyStart + MobileSmoothnessFixture.ReplyEnd)
+                        measurement.InputToStreamMs ??= elapsed;
+                    if (answer.IsFinalAnswer && !_shell.Chat.IsWorking && !_shell.IsKeyboardOpen
+                        && answer.Text == MobileSmoothnessFixture.ReplyStart + MobileSmoothnessFixture.ReplyEnd
+                        && items.ContainerFromIndex(items.ItemCount - 1) is { Bounds.Height: > 0 } last
+                        && ReferenceEquals(last.DataContext, answer) && TailIsLaidOut() && _root.IsArrangeValid)
+                        measurement.InputToReplyMs ??= elapsed;
+                }
+            }
+        }
+        return new(now, _chatShell.VerticalOffset, 0, _view.SmoothnessKeyboardInset, error, bubbleBottom,
+            _historyBottom - HistoryBottom());
+    }
+
     private void OnFrame(int version)
     {
         if (_disposed || version != _version || _measurement is not { Complete: false } measurement)
             return;
         var now = Now;
-        var switching = _scenario.StartsWith("switch-", StringComparison.Ordinal);
+        var switching = _switchTo is not null;
+        if (_switchTo is { } id && _shell.Chat.ChatId == id)
+        {
+            if (!_shell.IsNavigationCoveringContent)
+                measurement.InputToUncoveredMs ??= now - measurement.StartMs;
+            if (!_shell.Chat.IsLoading && _shell.Chat.Turns.Count > 0)
+            {
+                measurement.InputToTranscriptMs ??= now - measurement.StartMs;
+                if (measurement.InputToTailMs is null && TailIsLaidOut())
+                    measurement.InputToTailMs = now - measurement.StartMs;
+            }
+        }
         if (_scenario.StartsWith("composer-", StringComparison.Ordinal) && ComposerFocused())
             measurement.InputToFocusMs ??= now - measurement.StartMs;
         var offset = _scroll?.Offset.Y ?? 0;
@@ -513,8 +634,18 @@ internal sealed class MobileSmoothnessSession : IDisposable
             _lastMovementMs = now;
         }
         _previousOffset = offset;
-        measurement.Frames.Add(new(now, offset, BlankFraction(),
-            _scenario.StartsWith("composer-", StringComparison.Ordinal) ? _view.SmoothnessKeyboardInset : 0));
+        if (_sendText is not null)
+        {
+            if (_chatShell.GetUnobscuredTranscriptBounds(_transcript, _transcript) is not { } area)
+            {
+                Fail("Lost the transcript during send.");
+                return;
+            }
+            measurement.Frames.Add(SendFrame(measurement, now, area));
+        }
+        else
+            measurement.Frames.Add(new(now, offset, BlankFraction(),
+                _scenario.StartsWith("composer-", StringComparison.Ordinal) ? _view.SmoothnessKeyboardInset : 0));
         if (_stallMs > 0 && measurement.InjectedStallMs == 0
             && measurement.GestureUpdates > 0 && measurement.Frames.Count >= 3)
         {
@@ -524,7 +655,8 @@ internal sealed class MobileSmoothnessSession : IDisposable
             while (Now < until)
                 Thread.SpinWait(64);
         }
-        if (_ready?.Invoke() == true && _root.IsMeasureValid && _root.IsArrangeValid)
+        if ((measurement.InputToReadyMs is null || switching && measurement.InputToActionableMs is null)
+            && _ready?.Invoke() == true && _root.IsMeasureValid && _root.IsArrangeValid)
         {
             measurement.InputToReadyMs ??= now - measurement.StartMs;
             // A chat shown from a read made before its subscription can be acted on once the PC confirms it.
@@ -537,11 +669,12 @@ internal sealed class MobileSmoothnessSession : IDisposable
             return;
         }
         var scroll = _scroll is not null;
-        // A switch settles from the moment its chat can be acted on, which is when it is ready for other scenarios.
+        var settleFrom = switching ? measurement.InputToActionableMs
+            : _sendText is not null ? measurement.InputToReplyMs : measurement.InputToReadyMs;
         if (measurement.InputFinishedMs > 0 && _releasedMs is not null && measurement.InputToReadyMs is not null
-            && (!switching || measurement.InputToActionableMs is not null)
-            && now - Math.Max(measurement.InputFinishedMs, scroll ? _lastMovementMs
-                : measurement.StartMs + (measurement.InputToActionableMs ?? measurement.InputToReadyMs.Value)) >= 450)
+            && settleFrom is not null
+            && now - Math.Max(measurement.InputFinishedMs,
+                scroll ? _lastMovementMs : measurement.StartMs + settleFrom.Value) >= 450)
         {
             measurement.ActiveEndMs = scroll ? _lastMovementMs : now;
             measurement.EndMs = now;
@@ -560,17 +693,17 @@ internal sealed class MobileSmoothnessSession : IDisposable
         if (_scroll is null || !_scenario.StartsWith("scroll-", StringComparison.Ordinal)
             || _scenario is "scroll-chats" or "scroll-models")
             return 0;
-        var height = _scroll.Viewport.Height;
-        if (height <= 0)
+        if (_chatShell.GetUnobscuredTranscriptBounds(_transcript, _transcript) is not { Height: > 0 } area)
             return 1;
         var blank = 0d;
         foreach (var turn in _turns)
         {
-            if (turn.IsRealized || turn.TranslatePoint(default, _scroll) is not { } point)
+            if (turn.IsRealized && turn.Child is { Bounds.Height: > 0 }
+                || turn.TranslatePoint(default, _transcript) is not { } point)
                 continue;
-            blank += Math.Max(0, Math.Min(height, point.Y + turn.Bounds.Height) - Math.Max(0, point.Y));
+            blank += Math.Max(0, Math.Min(area.Bottom, point.Y + turn.Bounds.Height) - Math.Max(area.Top, point.Y));
         }
-        return Math.Clamp(blank / height, 0, 1);
+        return Math.Clamp(blank / area.Height, 0, 1);
     }
 
     private void Fail(string error)

@@ -2,6 +2,7 @@
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Smoothness;
@@ -16,6 +17,77 @@ namespace Lumi.Mobile.Tests;
 [Collection("Headless mobile UI")]
 public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("?subscription-ms=230&transcript-ms=200")]
+    public async Task SendFollowsTheBubbleThroughConfirmationStreamingAndARollingWindow(string query)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            await using var shell = MobileSmoothnessFixture.CreateShell(query);
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 390, Height = 844, Content = view };
+            try
+            {
+                window.Show();
+                await shell.StartAsync();
+                using var benchmark = new MobileSmoothnessSession(view);
+                var preparation = benchmark.CommandAsync("""{"operation":"prepare","scenario":"send-plain"}""");
+                while (!preparation.IsCompleted)
+                    await Pump();
+                using var prepared = JsonDocument.Parse(await preparation);
+                Assert.Equal(JsonValueKind.Null, prepared.RootElement.GetProperty("error").ValueKind);
+                var target = prepared.RootElement.GetProperty("target");
+                var point = new Avalonia.Point(target.GetProperty("x").GetDouble(), target.GetProperty("y").GetDouble());
+                var firstIndex = shell.Chat.WindowStartMessageIndex;
+                using var armed = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"arm","scenario":"send-plain"}"""));
+                Assert.Equal(JsonValueKind.Null, armed.RootElement.GetProperty("error").ValueKind);
+                window.TouchEnd(window.TouchBegin(point), point);
+                Assert.True(shell.Chat.ShowThinking);
+                var echo = shell.Chat.Turns[^1];
+                await benchmark.CommandAsync("""{"operation":"finish-input"}""");
+                var deadline = DateTime.UtcNow.AddSeconds(6);
+                while (DateTime.UtcNow < deadline)
+                {
+                    await Pump();
+                    var state = JsonSerializer.Deserialize(await benchmark.CommandAsync("""{"operation":"read"}"""),
+                        SmoothnessJsonContext.Default.SmoothnessState)!;
+                    if (state.Measurement is not { Complete: true } measurement)
+                        continue;
+                    Assert.Null(measurement.Error);
+                    Assert.True(measurement.InputToReadyMs < measurement.InputToConfirmationMs);
+                    Assert.True(measurement.InputToConfirmationMs < measurement.InputToStreamMs);
+                    Assert.True(measurement.InputToStreamMs < measurement.InputToReplyMs);
+                    Assert.True(shell.Chat.WindowStartMessageIndex > firstIndex + 2);
+                    Assert.Equal(MobileSmoothnessFixture.SentUserId, shell.Chat.Turns[^1].Items[0].Id);
+                    Assert.Contains(measurement.Frames, frame => frame.BubbleBottom is not null);
+                    Assert.InRange(Math.Abs(measurement.Frames[^1].TailError!.Value), 0, 1);
+                    Assert.Same(echo, shell.Chat.Turns[^1]);
+                    Assert.Equal(0, measurement.BubbleReplacements);
+                    var beforeConfirmation = measurement.Frames
+                        .Where(frame => frame.TimeMs < measurement.StartMs + measurement.InputToConfirmationMs
+                                        && frame.HistoryShift.HasValue)
+                        .Select(frame => frame.HistoryShift!.Value).ToList();
+                    Assert.NotEmpty(beforeConfirmation);
+                    Assert.InRange(beforeConfirmation.Max() - beforeConfirmation[^1], 0, 1);
+                    return;
+                }
+                Assert.Fail($"Did not finish the send. Last turn: {shell.Chat.Turns[^1].Id}; " +
+                    $"working: {shell.Chat.IsWorking}; error: {shell.Chat.ErrorText ?? shell.Chat.TranscriptErrorText}");
+
+                async Task Pump()
+                {
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    await Task.Delay(16);
+                }
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task PreparationWaitsForItsRenderedTouchTargetWithoutReplayingInput()
     {

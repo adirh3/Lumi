@@ -4,6 +4,7 @@ using System.Net.Http;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using System.Threading.Channels;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
@@ -13,7 +14,7 @@ namespace Lumi.Mobile.Smoothness;
 /// <summary>A deterministic, paged PC in memory. No model, pairing, disk profile or real network is used.</summary>
 internal sealed class MobileSmoothnessFixture : HttpMessageHandler
 {
-    internal const string Version = "mobile-smoothness-v9";
+    internal const string Version = "mobile-smoothness-v11";
     internal const int ChatCount = 1800;
     internal const int TurnCount = 6000;
     internal const int ModelCount = 72;
@@ -27,6 +28,14 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         RemoteProtocol.Capabilities.ModelPinsV1,
         RemoteProtocol.Capabilities.ChatReferencesV1
     ];
+
+    internal const string SentUserId = "sent-user";
+    internal const string ReplyStart = "The chat stays in place.";
+    internal const string ReplyEnd = "\n\nThe latest answer is **ready**.";
+    private enum Phase { Confirm, Start, Append, Finish }
+    private sealed record Reply(Guid ChatId, string RequestId, string Message, Phase Phase);
+    private readonly Channel<Reply> _updates = Channel.CreateBounded<Reply>(4);
+    private volatile Reply? _reply;
 
     internal static Guid ChatId(int index) => new(index + 1, 0, 0, new byte[8]);
     private static Guid ProjectId(int index) => new(index + 1, 1, 0, new byte[8]);
@@ -64,9 +73,12 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
     internal static MobileShellViewModel CreateShell(string query)
     {
         var fixture = new MobileSmoothnessFixture(query);
-        return new MobileShellViewModel(
+        var shell = new MobileShellViewModel(
             new LumiRemoteClient("smoothness-fixture", "Smoothness fixture", fixture),
             store: new MemorySettings());
+        // Each activation starts with the same bounded window, including after a warmup send.
+        shell.Chat.ChatSurfaceReset += () => fixture._reply = null;
+        return shell;
     }
 
     private sealed class MemorySettings : IMobileSettingsStore
@@ -112,7 +124,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             case RemoteProtocol.Routes.Events:
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = new StreamContent(new EventStream(Encoding.UTF8.GetBytes(
+                    Content = new StreamContent(new EventStream(this, Encoding.UTF8.GetBytes(
                         new RemoteEventFrame(RemoteProtocol.Events.Snapshot,
                             JsonSerializer.Serialize(Snapshot(), RemoteJsonContext.Default.RemoteSnapshot)).ToWire())))
                     {
@@ -131,7 +143,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             case RemoteProtocol.Routes.Transcript:
                 if (_transcriptDelayMs > 0)
                     await Task.Delay(_transcriptDelayMs, cancellationToken);
-                return Json(Transcript(Guid.Parse(query["chatId"]), Number("limit", 48),
+                return Json(CurrentTranscript(Guid.Parse(query["chatId"]), Number("limit", 48),
                     query.ContainsKey("beforeMessageIndex") ? Number("beforeMessageIndex", 0) : null,
                     query.GetValueOrDefault("known")),
                     RemoteJsonContext.Default.RemoteTranscript);
@@ -139,8 +151,15 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 var bytes = await request.Content!.ReadAsByteArrayAsync(cancellationToken);
                 var command = JsonSerializer.Deserialize(bytes, RemoteJsonContext.Default.RemoteCommand)
                     ?? throw new InvalidDataException("Missing fixture command.");
-                // Only the existing read/selection paths exercised by these scenarios are supported.
-                if (command.Action is not (RemoteProtocol.Actions.OpenChat
+                if (command.Action == RemoteProtocol.Actions.SendMessage)
+                {
+                    if (command.GetGuid("chatId") is not { } id || command.RequestId is not { Length: > 0 } requestId
+                        || command.Get("message") is not { Length: > 0 } message)
+                        throw new InvalidDataException("A benchmark send needs a chat, request id and message.");
+                    foreach (var phase in Enum.GetValues<Phase>())
+                        await _updates.Writer.WriteAsync(new(id, requestId, message, phase), cancellationToken);
+                }
+                else if (command.Action is not (RemoteProtocol.Actions.OpenChat
                     or RemoteProtocol.Actions.ConfigureChat or RemoteProtocol.Actions.PinModel))
                     throw new InvalidDataException($"Unexpected benchmark command: {command.Action}.");
                 return Json(new RemoteCommandResult { Ok = true, RequestId = command.RequestId },
@@ -148,6 +167,96 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             default:
                 throw new InvalidDataException($"Unexpected benchmark route: {uri.AbsolutePath}.");
         }
+    }
+
+    private RemoteTranscript CurrentTranscript(Guid chatId, int limit, int? before, string? known)
+    {
+        if (before is not null || _reply is not { } reply || reply.ChatId != chatId)
+            return Transcript(chatId, limit, before, known);
+
+        // A version from the opening read must never suppress the send or its next phase.
+        var page = Transcript(chatId, limit);
+        var finished = reply.Phase == Phase.Finish;
+        page.Revision = 2 + (int)reply.Phase;
+        page.TranscriptVersion = $"{page.TranscriptVersion}:{reply.RequestId}:{page.Revision}";
+        page.Status.IsBusy = !finished;
+        page.Status.IsStreaming = !finished && reply.Phase != Phase.Confirm;
+        if (known == page.TranscriptVersion)
+        {
+            page.IsUnchanged = true;
+            page.Turns.Clear();
+            return page;
+        }
+
+        var sent = new RemoteTranscriptTurn
+        {
+            IsSettled = finished, FinalAnswerId = finished ? "sent-answer" : null,
+            Items = [new()
+            {
+                Id = SentUserId, RequestId = reply.RequestId, Kind = RemoteProtocol.ItemKinds.User,
+                Text = reply.Message, Timestamp = Date.AddSeconds(TurnCount * 2)
+            }]
+        };
+        if (reply.Phase != Phase.Confirm)
+        {
+            sent.Items.Add(new()
+            {
+                Id = "sent-work", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "sent-work",
+                Status = "Completed", Label = "Checked the viewport", ActionCount = 2, DurationMs = 180
+            });
+            sent.Items.Add(new()
+            {
+                Id = "sent-answer", Kind = RemoteProtocol.ItemKinds.Assistant, IsStreaming = !finished,
+                Text = reply.Phase == Phase.Start ? ReplyStart : ReplyStart + ReplyEnd,
+                Author = "Lumi", Timestamp = Date.AddSeconds(TurnCount * 2 + 2)
+            });
+        }
+
+        // The compact PC admits whole exchanges. Adding work after acknowledgement can roll
+        // another old exchange off the page while the same sent bubble is still on screen.
+        page.Turns.Add(sent);
+        while (page.Turns.Count > 1 && page.Turns.Sum(turn => turn.Items.Count) > limit)
+        {
+            page.Turns.RemoveAt(0);
+            page.WindowStartMessageIndex += 2;
+        }
+        // RemoteProjector numbers turns within each returned page. Only the item ids survive a roll.
+        for (var i = 0; i < page.Turns.Count; i++)
+            page.Turns[i].Id = $"turn-{i}";
+        page.WindowEndMessageIndex += sent.Items.Count;
+        page.TotalRawMessageCount = page.WindowEndMessageIndex;
+        return page;
+    }
+
+    private async Task<byte[]> NextEventAsync(CancellationToken token)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+        wait.CancelAfter(TimeSpan.FromSeconds(25));
+        Reply reply;
+        try { reply = await _updates.Reader.ReadAsync(wait.Token); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return Encoding.UTF8.GetBytes(new RemoteEventFrame("ping", "{}").ToWire());
+        }
+
+        // Confirmation and the first answer each trigger a read. Leave room for its simulated
+        // round trip before issuing the next phase so the phone sees the same workload.
+        var delay = reply.Phase == Phase.Confirm ? 400 : RemoteProtocol.MobileStreamIntervalMs;
+        if (reply.Phase is Phase.Start or Phase.Append)
+            delay += _transcriptDelayMs;
+        await Task.Delay(delay, token);
+        _reply = reply;
+        var frame = reply.Phase == Phase.Append
+            ? new RemoteEventFrame(RemoteProtocol.Events.StreamDelta, JsonSerializer.Serialize(new RemoteStreamDelta
+            {
+                ChatId = reply.ChatId, ItemId = "sent-answer", Offset = ReplyStart.Length, Text = ReplyEnd
+            }, RemoteJsonContext.Default.RemoteStreamDelta))
+            : new RemoteEventFrame(RemoteProtocol.Events.TranscriptInvalidated,
+                JsonSerializer.Serialize(new RemoteTranscriptInvalidated
+                {
+                    ChatId = reply.ChatId, RevisionEpoch = Version, Revision = 2 + (int)reply.Phase
+                }, RemoteJsonContext.Default.RemoteTranscriptInvalidated));
+        return Encoding.UTF8.GetBytes(frame.ToWire());
     }
 
     private static HttpResponseMessage Json<T>(T value, JsonTypeInfo<T> type)
@@ -286,7 +395,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 items.Add(MixedItem(index, turn));
             return new RemoteTranscriptTurn
             {
-                Id = $"{index}-turn-{turn}", FinalAnswerId = answerId, IsSettled = true, Items = items
+                Id = $"turn-{turn - start}", FinalAnswerId = answerId, IsSettled = true, Items = items
             };
         }).ToList();
         return new()
@@ -383,8 +492,9 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         return item;
     }
 
-    private sealed class EventStream(byte[] bootstrap) : Stream
+    private sealed class EventStream(MobileSmoothnessFixture pc, byte[] bootstrap) : Stream
     {
+        private byte[] _chunk = bootstrap;
         private int _position;
         public override bool CanRead => true;
         public override bool CanSeek => false;
@@ -393,15 +503,13 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         public override long Position { get => _position; set => throw new NotSupportedException(); }
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
-            if (_position == bootstrap.Length)
+            if (_position == _chunk.Length)
             {
-                await Task.Delay(TimeSpan.FromSeconds(25), cancellationToken);
-                var ping = Encoding.UTF8.GetBytes(new RemoteEventFrame("ping", "{}").ToWire());
-                ping.CopyTo(buffer);
-                return ping.Length;
+                _chunk = await pc.NextEventAsync(cancellationToken);
+                _position = 0;
             }
-            var count = Math.Min(buffer.Length, bootstrap.Length - _position);
-            bootstrap.AsMemory(_position, count).CopyTo(buffer);
+            var count = Math.Min(buffer.Length, _chunk.Length - _position);
+            _chunk.AsMemory(_position, count).CopyTo(buffer);
             _position += count;
             return count;
         }

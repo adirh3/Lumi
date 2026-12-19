@@ -437,6 +437,7 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
                 var shell = view.FindControl<StrataChatShell>("ChatShell")!;
                 var scroll = shell.TranscriptScrollViewer!;
                 AssertAtBottom(shell, "before reading");
+                var initial = CaptureReaderAnchor(view);
                 var bottomOffset = shell.VerticalOffset;
                 var generation = shell.ScrollGeneration;
                 shell.NotifyTranscriptLayoutChanged();
@@ -464,7 +465,15 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
                 await PumpAsync();
                 Assert.True(shell.ScrollGeneration > generation);
                 Assert.False(shell.IsFollowingTail);
-                Assert.True(shell.VerticalOffset < bottomOffset - 10);
+                var initialY = ReaderAnchorY(view, initial.TurnId);
+                output.WriteLine($"Input moved {initial.TurnId} by {initialY - initial.Y:F1} DIP, " +
+                    $"offset changed by {shell.VerticalOffset - bottomOffset:F1}, tail gap {shell.CurrentDistanceFromBottom:F1}");
+                // Finishing turns above the viewport can increase the absolute offset even
+                // on a swipe up. Check what moved on screen and how far we left the tail.
+                Assert.True(initialY > initial.Y + 10);
+                Assert.True(shell.CurrentDistanceFromBottom > 10);
+                if (input == "touch")
+                    Assert.InRange(shell.CurrentDistanceFromBottom, 119, 121);
                 var readerAnchor = CaptureReaderAnchor(view);
 
                 var composer = view.FindControl<StrataChatComposer>("Composer")!;
@@ -822,14 +831,20 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
         return (id, anchor.Y);
     }
 
-    private void AssertReaderAnchor(ChatDetailView view, (string TurnId, double Y) expected)
+    private static double ReaderAnchorY(ChatDetailView view, string turnId)
     {
         var scroll = view.FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
         var anchor = view.FindControl<ItemsControl>("Transcript")!.GetRealizedContainers()
-            .Single(control => control.DataContext is TranscriptTurnViewModel turn && turn.Id == expected.TurnId);
+            .Single(control => control.DataContext is TranscriptTurnViewModel turn && turn.Id == turnId);
+        return anchor.TranslatePoint(default, scroll)!.Value.Y;
+    }
+
+    private void AssertReaderAnchor(ChatDetailView view, (string TurnId, double Y) expected)
+    {
+        var scroll = view.FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
         // Estimated heights outside a virtualized viewport may change its numeric offset.
         // The reader's actual message must stay at the same screen position.
-        var y = anchor.TranslatePoint(default, scroll)!.Value.Y;
+        var y = ReaderAnchorY(view, expected.TurnId);
         output.WriteLine($"Reader {expected.TurnId}: y={y:F1} (was {expected.Y:F1}), offset={scroll.Offset.Y:F1}, " +
             $"extent={scroll.Extent.Height:F1}, anchor={(scroll.CurrentAnchor?.DataContext as TranscriptTurnViewModel)?.Id}");
         Assert.InRange(Math.Abs(y - expected.Y), 0, 1);

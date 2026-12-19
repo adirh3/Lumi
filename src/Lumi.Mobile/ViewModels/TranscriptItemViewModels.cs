@@ -1392,8 +1392,15 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
 
     internal void AdoptServerIdentity(string turnId, string userId)
     {
-        Id = turnId;
         Items[0].AdoptServerIdentity(userId);
+        SetPageId(turnId);
+    }
+
+    internal void SetPageId(string turnId)
+    {
+        if (Id == turnId)
+            return;
+        Id = turnId;
         OnPropertyChanged(nameof(Id));
     }
 

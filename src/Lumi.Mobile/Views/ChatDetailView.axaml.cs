@@ -388,9 +388,10 @@ public partial class ChatDetailView : UserControl
     {
         if (e.Property == StrataChatComposer.PromptTextProperty)
         {
-            _nativeComposerEditor?.SetCurrentValue(
-                NativeComposerEditorHost.TextProperty,
-                e.GetNewValue<string?>() ?? "");
+            var prompt = e.GetNewValue<string?>() ?? "";
+            _nativeComposerEditor?.SetCurrentValue(NativeComposerEditorHost.TextProperty, prompt);
+            if (prompt.Length == 0 && _composer?.Classes.Contains("submitting") == true)
+                _nativeComposerEditor?.CollapseAfterSend();
             UpdateComposerFocus();
         }
         else if (e.Property == StrataChatComposer.SendWithEnterProperty && _nativeComposerEditor is not null)
@@ -459,7 +460,19 @@ public partial class ChatDetailView : UserControl
         _promptCompletion?.Refresh();
     }
 
-    private void OnComposerActionRequested(object? sender, RoutedEventArgs e) => ReleaseComposerFocus();
+    private void OnComposerActionRequested(object? sender, RoutedEventArgs e)
+    {
+        // Strata raises this synchronously before the command clears the draft. If the
+        // toolbar shrinks after the bubble lands, the entire conversation bounces back.
+        if (sender is StrataChatComposer composer
+            && (e.RoutedEvent == StrataChatComposer.SendRequestedEvent
+                || e.RoutedEvent == StrataChatComposer.StopAndSendRequestedEvent))
+        {
+            composer.Classes.Add("submitting");
+            Dispatcher.UIThread.Post(() => composer.Classes.Remove("submitting"), DispatcherPriority.Loaded);
+        }
+        ReleaseComposerFocus();
+    }
 
     /// <summary>
     /// While blanks are left the send button walks them, so the menu stays shut and the hold's release
@@ -712,6 +725,7 @@ public partial class ChatDetailView : UserControl
 
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
     internal void ResetSmoothnessComposerFocus() => ReleaseComposerFocus();
+    internal void FocusSmoothnessComposer() => FocusComposerAtEnd();
 #endif
 
     /// <summary>
@@ -1592,7 +1606,7 @@ public partial class ChatDetailView : UserControl
         {
             if (_awaitingChatEntrance && !ShouldDeferTranscriptRealization)
             {
-                foreach (var turn in this.GetVisualDescendants().OfType<TranscriptTurnView>())
+                foreach (var turn in TranscriptHosts())
                     turn.QueueUpdate();
             }
             QueueChatEntrance();
@@ -1835,6 +1849,10 @@ public partial class ChatDetailView : UserControl
                 transcript.IsHitTestVisible = true;
             _transcriptEntrance?.Reveal();
             PlayWelcomeEntrance();
+            // Hand the first complete viewport to the renderer before preparing the row
+            // above it. On WebAssembly even deferred highlighting can share this thread.
+            if (_pendingRealizations.Count > 0 && !_awaitingRealizationLayout)
+                WaitForRealizationFrame();
         }, DispatcherPriority.Background);
     }
 
@@ -1853,9 +1871,8 @@ public partial class ChatDetailView : UserControl
     }
 
     /// <summary>
-    /// Prepares a transcript turn ahead of the viewport, one turn per frame and nearest first.
-    /// Several turns built together are measured in one pass, which is what made a fling stall for a
-    /// long frame.
+    /// Prepares a transcript turn ahead of the viewport, one row per frame and nearest first.
+    /// Once inside the entrance band the turn finishes immediately, even in a fast fling.
     /// </summary>
     internal void RequestRealization(TranscriptTurnView turn)
     {
@@ -1879,7 +1896,7 @@ public partial class ChatDetailView : UserControl
     {
         _realizationQueued = false;
         // Preparing turns ahead can wait for the drawer to settle (see OnShellPropertyChanged).
-        if (_shell?.IsDrawerMoving == true)
+        if (_shell?.IsDrawerMoving == true || _awaitingChatEntrance || _awaitingRealizationLayout)
             return;
 
         while (_pendingRealizations.Count > 0)
@@ -1892,8 +1909,10 @@ public partial class ChatDetailView : UserControl
             }
 
             _pendingRealizations.Remove(next);
-            if (!next.Realize())
+            if (!next.Realize(ahead: true))
                 continue;
+            if (next.IsPreparing)
+                _pendingRealizations.Add(next);
 
             // A new request can arrive while this turn is measured, even when the queue is empty now.
             // Keep the frame boundary for those requests too.
@@ -1906,6 +1925,12 @@ public partial class ChatDetailView : UserControl
     private void OnRealizationLayoutUpdated(object? sender, EventArgs e)
     {
         LayoutUpdated -= OnRealizationLayoutUpdated;
+        WaitForRealizationFrame();
+    }
+
+    private void WaitForRealizationFrame()
+    {
+        _awaitingRealizationLayout = true;
         var version = _realizationVersion;
         if (TopLevel.GetTopLevel(this) is { } topLevel)
             topLevel.RequestAnimationFrame(_ => OnRealizationFrame(version));
@@ -1931,18 +1956,33 @@ public partial class ChatDetailView : UserControl
         _realizationVersion++;
     }
 
+    private IEnumerable<TranscriptTurnView> TranscriptHosts()
+    {
+        // Stop at the lightweight host; walking an already built markdown tree can
+        // visit hundreds of descendants just to find the next turn.
+        for (var i = 0; i < _transcript.ItemCount; i++)
+            if (_transcript.ContainerFromIndex(i) is ContentPresenter { Child: TranscriptTurnView host })
+                yield return host;
+    }
+
     private bool IsChatReadyForEntrance()
     {
         if (!_awaitingChatEntrance || !this.IsAttachedToVisualTree()
-            || _shell is not { IsChatPage: true, HasPageOverlay: false, IsDrawerMoving: false }
-            || _shell.Chat.IsLoading || (!_shell.CanDockDrawer && _shell.IsDrawerPresented)
+            || _shell is not { IsChatPage: true, HasPageOverlay: false }
+            || _shell.Chat.IsLoading || ShouldDeferTranscriptRealization
             || this.FindControl<Border>("ChatTranscriptSideInset") is not { } transcript
             || !transcript.IsMeasureValid || !transcript.IsArrangeValid
             || (Shell is { IsFollowingTail: true, CurrentDistanceFromBottom: >= 1 }))
             return false;
 
-        return transcript.GetVisualDescendants().OfType<TranscriptTurnView>()
-            .All(turn => turn.IsReadyForEntrance);
+        var ready = 0;
+        foreach (var host in TranscriptHosts())
+        {
+            if (!host.IsReadyForEntrance)
+                return false;
+            ready++;
+        }
+        return ready == _shell.Chat.Turns.Count;
     }
 
     /// <summary>

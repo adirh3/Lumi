@@ -2670,6 +2670,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             _revisionEpoch = incomingEpoch;
         _revision = transcript.Revision;
         _transcriptVersion = transcript.IsLatestWindow ? transcript.TranscriptVersion : null;
+        var tailMoved = IsLatestWindow && transcript.IsLatestWindow
+            && WindowStartMessageIndex != transcript.WindowStartMessageIndex;
         Title = transcript.Title;
         WindowStartMessageIndex = transcript.WindowStartMessageIndex;
         WindowEndMessageIndex = transcript.WindowEndMessageIndex;
@@ -2706,19 +2708,28 @@ public sealed partial class MobileChatViewModel : ObservableObject
             ClearPendingEchoes();
         }
 
-        var confirmedTurnIds = echo is not null && confirmedEcho is not null
-            ? transcript.Turns.Select(turn => turn.Id).ToHashSet(StringComparer.Ordinal)
-            : null;
-        if (confirmedTurnIds is not null)
+        // The PC numbers turns within each page. After a roll, "turn-23" can be yesterday's
+        // last answer OR the new echo. Match surviving exchanges by their first message instead.
+        var alignTail = Turns.Count > 0 && (tailMoved || echo is not null && confirmedEcho is not null);
+        if (alignTail)
         {
-            // Removing expired history shifts the surviving containers without detaching the bubble.
+            var pageIds = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var incoming in transcript.Turns)
+                if (incoming.Items.FirstOrDefault()?.Id is { Length: > 0 } first)
+                    pageIds[first] = incoming.Id;
+
             for (var index = Turns.Count - 1; index >= 0; index--)
             {
-                if (confirmedTurnIds.Contains(Turns[index].Id))
+                var turn = Turns[index];
+                if (ReferenceEquals(turn, pendingEcho))
                     continue;
-                var removed = Turns[index];
+                if (turn.Items.FirstOrDefault()?.Id is { Length: > 0 } first && pageIds.TryGetValue(first, out var pageId))
+                {
+                    turn.SetPageId(pageId);
+                    continue;
+                }
                 Turns.RemoveAt(index);
-                removed.Dispose();
+                turn.Dispose();
             }
         }
 
@@ -2765,7 +2776,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
             if (i < Turns.Count)
             {
-                if (confirmedTurnIds?.Contains(Turns[i].Id) == true)
+                if (alignTail)
                     Turns.Insert(i, created);
                 else
                 {
@@ -4339,7 +4350,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     }
 
     /// <summary>Identifies the local bubble until the desktop confirms its request.</summary>
-    private const string EchoTurnId = "__pending_echo__";
+    internal const string EchoTurnId = "__pending_echo__";
     private string? _pendingEchoRequestId;
 
     private TranscriptTurnViewModel? AddPendingEcho(
@@ -4524,8 +4535,15 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void DisposeTurns()
     {
-        foreach (var turn in Turns)
-            turn.Dispose();
+        // The following Turns.Clear detaches observers once for the page. Do not rescan
+        // every remaining item for each individual turn's disposal.
+        IsApplyingTranscript = true;
+        try
+        {
+            foreach (var turn in Turns)
+                turn.Dispose();
+        }
+        finally { IsApplyingTranscript = false; }
     }
 
     /// <summary>

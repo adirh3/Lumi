@@ -14,6 +14,7 @@ class MeasurementTests(unittest.TestCase):
     def test_cadence_is_refresh_relative_and_does_not_hide_a_stall(self):
         row = benchmark.cadence([0, 10, 20, 120, 130], 10)
         self.assertEqual(9, row["missedRefreshes"])
+        self.assertAlmostEqual(4000 / 130, row["rateHz"])
         self.assertEqual(100, row["gapMaxMs"])
         self.assertEqual(1, row["hitchesOver50Ms"])
         for stamps in ([], [0], [0, 1], [0, 1, 1], [0, 2, 1], [0, 1, float("nan")]):
@@ -103,6 +104,47 @@ class MeasurementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark.compare_reports({"complete": False}, {"complete": False})
 
+    def test_send_distinguishes_a_jump_from_keyboard_motion_and_paging(self):
+        measurement = {
+            "scenario": "send-plain", "complete": True, "inputToReadyMs": 10, "startMs": 0, "activeEndMs": 80,
+            "inputToConfirmationMs": 25, "inputToStreamMs": 60, "inputToReplyMs": 70,
+            "softKeyboardExpected": True, "bubbleReplacements": 0,
+            "frames": [{"timeMs": i * 10, "keyboardInset": inset, "offset": offset, "blankFraction": 0,
+                        "bubbleBottom": y, "tailError": 0, "historyShift": 0}
+                       for i, (inset, offset, y) in enumerate([
+                           (280, 9000, None), (160, 8880, -10), (0, 8720, -10), (0, 7510, -10),
+                           (0, 6550, -50), (0, 6550, -50), (0, 6570, -70), (0, 6610, -110)])]}
+        state = {"fixture": "fixture", "configuration": "Release", "loadedTurns": 23, "measurement": measurement}
+        def motion():
+            return benchmark.summarize(state, 10, [0, 10, 20], .2)["sendMotion"]
+        self.assertTrue(all(value == 0 for value in motion().values()))
+        measurement["frames"][1]["historyShift"] = 110
+        for frame in measurement["frames"][2:]:
+            frame["historyShift"] = 70
+        measurement["frames"][3].update(tailError=65, bubbleBottom=55)
+        measurement["frames"][4]["bubbleBottom"] = None
+        measurement["bubbleReplacements"] = 1
+        self.assertEqual({"largestHistoryStepDip": 110, "historyOvershootDip": 40,
+                          "peakTailErrorDip": 65, "bubbleBacktrackDip": 65, "missingBubbleFrames": 1,
+                          "bubbleReplacements": 1}, motion())
+        for field in ("inputToConfirmationMs", "inputToStreamMs", "inputToReplyMs"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                benchmark.validate_measurement(dict(state, measurement=dict(measurement, **{field: None})), "send-plain")
+        measurement["frames"][-1]["keyboardInset"] = 100
+        with self.assertRaises(ValueError):
+            motion()
+
+    def test_switch_cannot_finish_on_a_drawer_or_empty_layout(self):
+        measurement = {
+            "scenario": "switch-code", "complete": True, "inputToReadyMs": 90, "startMs": 1, "activeEndMs": 150,
+            "inputToTranscriptMs": 25, "inputToTailMs": 80, "inputToUncoveredMs": 70, "inputToActionableMs": 130,
+            "frames": [{"timeMs": i} for i in (40, 100)]}
+        state = {"loadedTurns": 24, "measurement": measurement}
+        benchmark.validate_measurement(state, "switch-code")
+        for field in ("inputToTailMs", "inputToUncoveredMs"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                benchmark.validate_measurement(dict(state, measurement=dict(measurement, **{field: 120})), "switch-code")
+
     def test_comparisons_reject_unmatched_measured_workloads_and_later_trials(self):
         trial = {
             "viewport": {"width": 390, "height": 844}, "refreshMs": 1000 / 60,
@@ -181,6 +223,7 @@ class MeasurementTests(unittest.TestCase):
     def test_a_chat_switch_must_prove_the_opened_chat_became_actionable(self):
         measurement = {
             "scenario": "switch-plain", "complete": True, "inputToReadyMs": 200,
+            "inputToTranscriptMs": 80, "inputToTailMs": 120, "inputToUncoveredMs": 190,
             "startMs": 0, "activeEndMs": 700, "frames": [{"timeMs": 10}, {"timeMs": 30}]}
         state = {"loadedTurns": 24, "measurement": measurement}
         with self.assertRaises(ValueError):
