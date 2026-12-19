@@ -18,6 +18,7 @@ public enum WorkspaceCategory
     All,
     Plan,
     Agents,
+    Jobs,
     Changes,
     Files,
     Edits,

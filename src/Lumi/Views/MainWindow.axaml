@@ -1860,6 +1860,26 @@
                             Command="{Binding MyLumi.OpenCommand}"
                             AutomationProperties.Name="{Binding MyLumi.Profile.DisplayName}"
                             AutomationProperties.HelpText="{Binding MyLumi.PreviewText}">
+                      <Button.ContextMenu>
+                        <ContextMenu x:CompileBindings="False" Opening="OnMyLumiContextMenuOpening">
+                          <MenuItem x:Name="PauseChatJobsMenuItem"
+                                    Header="{loc:Str Menu_PauseJobs}"
+                                    IsVisible="False"
+                                    AutomationProperties.Name="{loc:Str Menu_PauseJobs}">
+                            <MenuItem.Icon>
+                              <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem x:Name="ResumeChatJobsMenuItem"
+                                    Header="{loc:Str Menu_ResumeJobs}"
+                                    IsVisible="False"
+                                    AutomationProperties.Name="{loc:Str Menu_ResumeJobs}">
+                            <MenuItem.Icon>
+                              <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
+                            </MenuItem.Icon>
+                          </MenuItem>
+                        </ContextMenu>
+                      </Button.ContextMenu>
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                         <ctrl:CompanionAvatarView Width="24" Height="24" VerticalAlignment="Center"
                                                   Presence="{Binding MyLumi.Presence}" />
@@ -2076,6 +2096,26 @@
                                                    ToolTip.Tip="{loc:Str Chat_ResumeTooltip}">
                                            <MenuItem.Icon>
                                              <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" />
+                                           </MenuItem.Icon>
+                                         </MenuItem>
+                                         <MenuItem x:Name="PauseChatJobsMenuItem"
+                                                   Header="{loc:Str Menu_PauseJobs}"
+                                                   IsVisible="False"
+                                                   Command="{Binding $parent[Window].DataContext.PauseChatJobsCommand}"
+                                                   CommandParameter="{Binding}"
+                                                   AutomationProperties.Name="{loc:Str Menu_PauseJobs}">
+                                           <MenuItem.Icon>
+                                             <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
+                                           </MenuItem.Icon>
+                                         </MenuItem>
+                                         <MenuItem x:Name="ResumeChatJobsMenuItem"
+                                                   Header="{loc:Str Menu_ResumeJobs}"
+                                                   IsVisible="False"
+                                                   Command="{Binding $parent[Window].DataContext.ResumeChatJobsCommand}"
+                                                   CommandParameter="{Binding}"
+                                                   AutomationProperties.Name="{loc:Str Menu_ResumeJobs}">
+                                           <MenuItem.Icon>
+                                             <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
                                            </MenuItem.Icon>
                                          </MenuItem>
                                          <MenuItem x:Name="TogglePinChatMenuItem"

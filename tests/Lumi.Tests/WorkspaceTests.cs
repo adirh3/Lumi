@@ -920,6 +920,197 @@ public sealed class WorkspaceTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData("en")]
+    [InlineData("he")]
+    public async Task AttachedJobsShowInWorkspaceAndJumpToTheJob(string language)
+    {
+        using var session = HeadlessTestSession.Start();
+
+        await session.Dispatch(async () =>
+        {
+            Loc.Load(language);
+            try
+            {
+                var data = CreateAppData();
+                data.Settings.WorkspacePanelOpen = true;
+                var chatA = new Chat { Title = "Hotel search" };
+                var chatB = new Chat { Title = "Other chat" };
+                data.Chats.Add(chatA);
+                data.Chats.Add(chatB);
+
+                var pausedJob = new BackgroundJob
+                {
+                    ChatId = chatA.Id,
+                    Name = "Paused watcher",
+                    Description = "Checks weekly flights",
+                    TriggerType = BackgroundJobTriggerTypes.Time,
+                    ScheduleType = BackgroundJobScheduleTypes.Daily,
+                    DailyTime = "09:00",
+                    IsEnabled = false,
+                };
+                var enabledJob = new BackgroundJob
+                {
+                    ChatId = chatA.Id,
+                    Name = "Morning hotel check",
+                    Description = "Watches London prices",
+                    TriggerType = BackgroundJobTriggerTypes.Time,
+                    ScheduleType = BackgroundJobScheduleTypes.Daily,
+                    DailyTime = "08:00",
+                    IsEnabled = true,
+                    NextRunAt = DateTimeOffset.Now.AddHours(2),
+                };
+                var failedJob = new BackgroundJob
+                {
+                    ChatId = chatA.Id,
+                    Name = "Broken feed check",
+                    TriggerType = BackgroundJobTriggerTypes.Time,
+                    ScheduleType = BackgroundJobScheduleTypes.Interval,
+                    IntervalMinutes = 60,
+                    IsEnabled = true,
+                    LastRunStatus = BackgroundJobRunStatuses.Failed,
+                    LastRunAt = DateTimeOffset.Now.AddMinutes(-5),
+                };
+                var runningJob = new BackgroundJob
+                {
+                    ChatId = chatA.Id,
+                    Name = "Live price poll",
+                    TriggerType = BackgroundJobTriggerTypes.Time,
+                    ScheduleType = BackgroundJobScheduleTypes.Interval,
+                    IntervalMinutes = 30,
+                    IsEnabled = true,
+                    IsRunning = true,
+                    LastRunStatus = BackgroundJobRunStatuses.Running,
+                };
+                var otherChatJob = new BackgroundJob
+                {
+                    ChatId = chatB.Id,
+                    Name = "Unrelated job",
+                    IsEnabled = true,
+                };
+
+                data.BackgroundJobs.AddRange([pausedJob, enabledJob, failedJob, runningJob, otherChatJob]);
+
+                var dataStore = new DataStore(data);
+                using var main = new MainViewModel(dataStore, TestCopilot.Shared, new UpdateService());
+                var chatVm = main.ChatVM;
+                chatVm.CurrentChat = chatA;
+
+                // Only chatA's jobs appear, sorted running → failing → enabled → paused, previewing top 3.
+                Assert.True(chatVm.HasWorkspaceContent);
+                Assert.False(chatVm.ShowWorkspaceEmptyState);
+                Assert.Equal(4, chatVm.WorkspaceJobs.TotalCount);
+                Assert.True(chatVm.WorkspaceJobs.HasMore);
+                Assert.Equal(
+                    [runningJob.Id, failedJob.Id, enabledJob.Id],
+                    chatVm.WorkspaceJobs.Items.Select(static item => item.JobId));
+
+                var jobsChip = chatVm.WorkspaceCategories.Single(static chip => chip.Category == WorkspaceCategory.Jobs);
+                Assert.True(jobsChip.IsAvailable);
+                Assert.True(jobsChip.IsLive);
+                Assert.Equal("4", jobsChip.CountLabel);
+                Assert.Equal(Loc.Workspace_Jobs, jobsChip.Title);
+
+                // Narrowing to Jobs shows all 4, including the paused job.
+                chatVm.SelectWorkspaceCategoryCommand.Execute(WorkspaceCategory.Jobs);
+                Assert.Equal(4, chatVm.WorkspaceJobs.Items.Count);
+                Assert.Equal(pausedJob.Id, chatVm.WorkspaceJobs.Items[3].JobId);
+                Assert.True(chatVm.WorkspaceJobs.Items[0].IsRunning);
+                Assert.True(chatVm.WorkspaceJobs.Items[1].IsFailed);
+                Assert.True(chatVm.WorkspaceJobs.Items[2].IsActiveTile);
+                Assert.True(chatVm.WorkspaceJobs.Items[3].IsPaused);
+                Assert.Equal("Morning hotel check", chatVm.WorkspaceJobs.Items[2].Name);
+
+                // Workspace search matches attached jobs by name and description.
+                chatVm.WorkspaceSearchText = "London";
+                Assert.Single(chatVm.WorkspaceJobs.Items);
+                Assert.Equal(enabledJob.Id, chatVm.WorkspaceJobs.Items[0].JobId);
+                chatVm.WorkspaceSearchText = "";
+
+                // Render the overview and click a job row to jump straight to that job on the Jobs page.
+                var overview = new WorkspaceOverview { DataContext = chatVm };
+                var window = new Window { Width = 360, Height = 700, Content = overview };
+                window.Show();
+                try
+                {
+                    await PumpAsync();
+                    var section = overview.FindControl<WorkspaceSectionView>("WsJobs")!;
+                    Assert.True(section.IsVisible);
+                    var rows = section.GetVisualDescendants().OfType<Button>()
+                        .Where(static button => button.Name == "WsJobRow").ToList();
+                    Assert.Equal(4, rows.Count);
+
+                    var enabledRow = rows.Single(row => ((WorkspaceJobItem)row.DataContext!).JobId == enabledJob.Id);
+                    enabledRow.Command!.Execute(enabledRow.CommandParameter);
+
+                    Assert.Equal(1, main.SelectedNavIndex);
+                    Assert.Equal(enabledJob.Id, main.JobsVM.SelectedJob?.Id);
+                    Assert.True(main.JobsVM.IsEditing);
+                }
+                finally
+                {
+                    window.Close();
+                }
+
+                // Switching chats swaps the list; a new draft clears it and hides the chip.
+                chatVm.CurrentChat = chatB;
+                Assert.Equal(1, chatVm.WorkspaceJobs.TotalCount);
+                Assert.Equal(otherChatJob.Id, chatVm.WorkspaceJobs.Items[0].JobId);
+                Assert.False(jobsChip.IsLive);
+
+                chatVm.CurrentChat = null;
+                Assert.Equal(0, chatVm.WorkspaceJobs.TotalCount);
+                Assert.False(jobsChip.IsAvailable);
+                Assert.Equal(WorkspaceCategory.All, chatVm.WorkspaceCategory);
+            }
+            finally
+            {
+                Loc.Load("en");
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DeletingSourceChatRemovesDeletedJobFromTargetChatWorkspace()
+    {
+        using var session = HeadlessTestSession.Start();
+
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var data = CreateAppData();
+            var targetChat = new Chat { Title = "Target chat" };
+            var sourceChat = new Chat { Title = "Source chat" };
+            data.Chats.AddRange([targetChat, sourceChat]);
+
+            var watcherJob = new BackgroundJob
+            {
+                ChatId = targetChat.Id,
+                SourceChatId = sourceChat.Id,
+                Name = "Watch source chat",
+                TriggerType = BackgroundJobTriggerTypes.ChatEvent,
+                ChatEventTypes = [ChatLifecycleEventTypes.Idle],
+                IsEnabled = true,
+            };
+            data.BackgroundJobs.Add(watcherJob);
+
+            var store = new DataStore(data);
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService());
+            main.ChatVM.CurrentChat = targetChat;
+
+            var jobsChip = main.ChatVM.WorkspaceCategories.Single(static chip => chip.Category == WorkspaceCategory.Jobs);
+            Assert.Equal(1, main.ChatVM.WorkspaceJobs.TotalCount);
+            Assert.True(jobsChip.IsAvailable);
+
+            await main.DeleteChatKeepingWorktreeAsync(sourceChat);
+
+            Assert.Empty(store.SnapshotBackgroundJobs());
+            Assert.Equal(0, main.ChatVM.WorkspaceJobs.TotalCount);
+            Assert.Empty(main.ChatVM.WorkspaceJobs.Items);
+            Assert.False(jobsChip.IsAvailable);
+        }, CancellationToken.None);
+    }
+
     private static void ClickBack(ChatWorkspaceView workspace)
         => workspace.FindControl<Button>("WorkspaceBackButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 

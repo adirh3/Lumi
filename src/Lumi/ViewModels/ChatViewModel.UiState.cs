@@ -1344,6 +1344,7 @@ public partial class ChatViewModel
         }
         RefreshPermissionRequests(showInTranscript: false);
         NotifyPermissionPropertiesChanged();
+        RefreshWorkspaceJobs();
         OnPropertyChanged(nameof(IsAwaitingInput));
         _launchpadBaseline = null;
         ResetContextDetailsForChatChange(value);

@@ -105,6 +105,12 @@ public partial class ChatView
         {
             switch (item.Name)
             {
+                case "ChatTitlePauseJobsItem":
+                    ChatMenuBuilder.UpdateJobItems(item, null, main, chat);
+                    break;
+                case "ChatTitleResumeJobsItem":
+                    ChatMenuBuilder.UpdateJobItems(null, item, main, chat);
+                    break;
                 case "ChatTitleRenameItem":
                     Bind(item, detached?.StartRenameChatCommand ?? main.StartRenameChatCommand);
                     break;
@@ -149,6 +155,24 @@ public partial class ChatView
             item.Command = command;
             item.CommandParameter = chat;
         }
+    }
+
+    private void OnCompanionMenuOpening(object? sender, EventArgs e)
+    {
+        var windowContext = TopLevel.GetTopLevel(this)?.DataContext;
+        var detached = windowContext as ChatWindowViewModel;
+        var main = windowContext as MainViewModel ?? detached?.ChatActions;
+        if (sender is not MenuFlyout menu
+            || _subscribedVm?.CurrentChat is not { } chat
+            || main is null)
+            return;
+
+        var pauseItem = menu.Items.OfType<MenuItem>().FirstOrDefault(static item => item.Name == "CompanionPauseJobsItem");
+        var resumeItem = menu.Items.OfType<MenuItem>().FirstOrDefault(static item => item.Name == "CompanionResumeJobsItem");
+        ChatMenuBuilder.UpdateJobItems(pauseItem, resumeItem, main, chat);
+
+        if (menu.Items.OfType<Separator>().FirstOrDefault(static separator => separator.Name == "CompanionJobsSeparator") is { } divider)
+            divider.IsVisible = pauseItem?.IsVisible == true || resumeItem?.IsVisible == true;
     }
 
     private Geometry? FindIconGeometry(string resourceKey)

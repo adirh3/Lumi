@@ -46,6 +46,7 @@ public partial class ChatViewModel
     private const int PlanPreviewSteps = 3;
 
     private readonly Dictionary<Guid, CachedAssistantLinks> _assistantLinkCache = [];
+    private readonly Dictionary<Guid, WorkspaceJobItem> _workspaceJobItems = [];
 
     // Reverse index (activity seed → owning turn StableId), rebuilt with the panel. The activity
     // timeline uses it to resolve each row's transcript jump target in O(1). Without it, every
@@ -59,6 +60,12 @@ public partial class ChatViewModel
     // ── Overview sections (newest first) ──
     public WorkspaceSection<SubagentToolCallItem> WorkspaceAgents { get; } = new(WorkspaceCategory.Agents, 2,
         static (run, q) => Contains(run.DisplayName, q) || Contains(run.Title, q) || Contains(run.ModelDisplayName, q));
+    public WorkspaceSection<WorkspaceJobItem> WorkspaceJobs { get; } = new(WorkspaceCategory.Jobs, 3,
+        static (job, q) => Contains(job.Name, q)
+            || Contains(job.Description, q)
+            || Contains(job.ScheduleText, q)
+            || Contains(job.StatusText, q)
+            || Contains(job.MetaText, q));
     public WorkspaceSection<GitFileChangeViewModel> WorkspaceGitFiles { get; } = new(WorkspaceCategory.Changes, 3,
         static (file, q) => Contains(file.RelativePath, q));
     public WorkspaceSection<FileAttachmentItem> WorkspaceFiles { get; } = new(WorkspaceCategory.Files, 3,
@@ -78,7 +85,7 @@ public partial class ChatViewModel
     /// searched with the rest but never counts as chat content (it must not auto-open the panel).</summary>
     private IWorkspaceSection[] ChatContentSections => _chatContentSections ??=
     [
-        WorkspaceAgents, WorkspaceApps, WorkspaceFiles, WorkspaceEdits, WorkspaceSkills,
+        WorkspaceAgents, WorkspaceJobs, WorkspaceApps, WorkspaceFiles, WorkspaceEdits, WorkspaceSkills,
         WorkspaceLinks, WorkspaceSources, WorkspaceMessages, WorkspaceActivity,
     ];
 
@@ -109,6 +116,7 @@ public partial class ChatViewModel
         new(WorkspaceCategory.All, Loc.Workspace_All),
         new(WorkspaceCategory.Plan, Loc.Workspace_Plan, opensPage: true),
         new(WorkspaceCategory.Agents, Loc.Workspace_Agents),
+        new(WorkspaceCategory.Jobs, Loc.Workspace_Jobs),
         new(WorkspaceCategory.Changes, Loc.Workspace_Changes),
         new(WorkspaceCategory.Apps, Loc.Workspace_Apps),
         new(WorkspaceCategory.Files, Loc.Workspace_Files),
@@ -168,9 +176,12 @@ public partial class ChatViewModel
             chip.IsAvailable = IsWorkspaceCategoryAvailable(chip.Category);
             chip.IsSelected = chip.Category == WorkspaceCategory;
             chip.CountLabel = SectionFor(chip.Category)?.CountLabel;
-            chip.IsLive = chip.Category == WorkspaceCategory.Agents && HasRunningSubagents;
+            chip.IsLive = (chip.Category == WorkspaceCategory.Agents && HasRunningSubagents)
+                || (chip.Category == WorkspaceCategory.Jobs && HasRunningAttachedJobs);
         }
     }
+
+    private bool HasRunningAttachedJobs => _workspaceJobItems.Values.Any(static job => job.IsRunning);
 
     private bool IsWorkspaceCategoryAvailable(WorkspaceCategory category) => category switch
     {
@@ -272,6 +283,62 @@ public partial class ChatViewModel
             NotifyWorkspaceVisibilityChanged();
         else
             RefreshWorkspaceCategories();
+    }
+
+    // ── Jobs attached to this chat ──
+    /// <summary>Refreshes the Workspace's list of background jobs attached to the current chat.</summary>
+    internal void RefreshWorkspaceJobs(bool notify = true)
+    {
+        var hadJobs = WorkspaceJobs.TotalCount > 0;
+        var chatId = CurrentChat?.Id;
+        var ordered = new List<WorkspaceJobItem>();
+        var kept = new HashSet<Guid>();
+
+        if (chatId is { } targetChatId)
+        {
+            var now = DateTimeOffset.Now;
+            foreach (var job in _dataStore.SnapshotBackgroundJobs())
+            {
+                if (job.ChatId != targetChatId)
+                    continue;
+
+                kept.Add(job.Id);
+                if (!_workspaceJobItems.TryGetValue(job.Id, out var item))
+                {
+                    item = new WorkspaceJobItem(id => RequestOpenAutomations(id));
+                    _workspaceJobItems[job.Id] = item;
+                }
+
+                item.Update(job, now);
+                ordered.Add(item);
+            }
+
+            ordered.Sort(static (left, right) =>
+            {
+                var groupCompare = left.SortGroup.CompareTo(right.SortGroup);
+                if (groupCompare != 0)
+                    return groupCompare;
+
+                var nextRunCompare = (left.NextRunAt ?? DateTimeOffset.MaxValue)
+                    .CompareTo(right.NextRunAt ?? DateTimeOffset.MaxValue);
+                if (nextRunCompare != 0)
+                    return nextRunCompare;
+
+                var nameCompare = StringComparer.CurrentCultureIgnoreCase.Compare(left.Name, right.Name);
+                return nameCompare != 0 ? nameCompare : left.JobId.CompareTo(right.JobId);
+            });
+        }
+
+        foreach (var staleId in _workspaceJobItems.Keys.Where(id => !kept.Contains(id)).ToList())
+            _workspaceJobItems.Remove(staleId);
+
+        WorkspaceJobs.SetItems(ordered);
+        if (!notify)
+            return;
+
+        NotifyWorkspaceVisibilityChanged();
+        if (hadJobs != (WorkspaceJobs.TotalCount > 0))
+            WorkspaceContentChanged?.Invoke();
     }
 
     // ── Search ──
@@ -383,6 +450,7 @@ public partial class ChatViewModel
     internal void RebuildWorkspacePanel()
     {
         RefreshAppItems();
+        RefreshWorkspaceJobs(notify: false);
         var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var deliverables = new List<FileAttachmentItem>();
         var seenSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1014,5 +1082,81 @@ public partial class WorkspaceActivityItem : ObservableObject
     {
         if (CanJump)
             _jumpAction?.Invoke(TargetTurnStableId);
+    }
+}
+
+/// <summary>
+/// A background job attached to the current chat, shown in the Workspace so the user can see its
+/// state at a glance and jump straight to it on the Jobs page. Updated in place on the UI thread
+/// whenever jobs change so existing visual rows stay stable.
+/// </summary>
+public sealed class WorkspaceJobItem : ObservableObject
+{
+    public WorkspaceJobItem(Action<Guid> open)
+    {
+        OpenCommand = new RelayCommand(() => open(JobId));
+    }
+
+    public Guid JobId { get; private set; }
+    public string Name { get; private set; } = "";
+    public string Description { get; private set; } = "";
+    public string ScheduleText { get; private set; } = "";
+    public string StatusText { get; private set; } = "";
+    public string MetaText { get; private set; } = "";
+    public bool IsRunning { get; private set; }
+    public bool IsEnabled { get; private set; }
+    public bool IsFailed { get; private set; }
+    public bool IsPaused { get; private set; }
+    public bool IsActiveTile => IsRunning || (IsEnabled && !IsFailed);
+    public IRelayCommand OpenCommand { get; }
+
+    internal DateTimeOffset? NextRunAt { get; private set; }
+
+    /// <summary>Display priority: running first, then enabled &amp; failing, enabled, paused.</summary>
+    internal int SortGroup => IsRunning ? 0 : IsFailed ? 1 : IsEnabled ? 2 : 3;
+
+    internal void Update(BackgroundJob job, DateTimeOffset now)
+    {
+        lock (job.SyncRoot)
+        {
+            JobId = job.Id;
+            Name = string.IsNullOrWhiteSpace(job.Name) ? Loc.Jobs_WakeFallbackName : job.Name;
+            Description = job.Description ?? "";
+            ScheduleText = job.ScheduleDisplay;
+            NextRunAt = job.NextRunAt;
+            IsRunning = job.IsRunning;
+            IsEnabled = job.IsEnabled;
+            IsFailed = !job.IsRunning && job.IsEnabled && job.IsLifecycleFailed;
+            IsPaused = !job.IsEnabled && !job.IsRunning;
+            StatusText = BuildStatusText(job, IsFailed, now);
+            MetaText = BuildMetaText(StatusText, ScheduleText);
+        }
+
+        OnPropertyChanged(string.Empty);
+    }
+
+    private static string BuildStatusText(BackgroundJob job, bool isFailed, DateTimeOffset now)
+    {
+        if (job.IsRunning)
+            return job.LifecycleDisplay;
+        if (isFailed)
+            return job.LastRunAt is { } failedAt
+                ? job.LifecycleDisplay + " · " + ManagementText.Relative(failedAt)
+                : job.LifecycleDisplay;
+        if (!job.IsEnabled)
+            return job.ActivationDisplay;
+        if (job.NextRunAt is { } nextRun)
+            return Loc.Get("Jobs_NextRunAt", LaunchpadPlanner.FormatRunTime(nextRun, now));
+        return job.ActivationDisplay;
+    }
+
+    private static string BuildMetaText(string statusText, string scheduleText)
+    {
+        if (string.IsNullOrWhiteSpace(statusText))
+            return scheduleText;
+        if (string.IsNullOrWhiteSpace(scheduleText)
+            || string.Equals(statusText, scheduleText, StringComparison.OrdinalIgnoreCase))
+            return statusText;
+        return $"{statusText} · {scheduleText}";
     }
 }

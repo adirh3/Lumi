@@ -174,6 +174,7 @@ public static class WorkspaceIcons
     {
         WorkspaceCategory.Plan => Plan,
         WorkspaceCategory.Agents => Agents,
+        WorkspaceCategory.Jobs => Clock,
         WorkspaceCategory.Changes => Changes,
         WorkspaceCategory.Files => Files,
         WorkspaceCategory.Edits => Edits,

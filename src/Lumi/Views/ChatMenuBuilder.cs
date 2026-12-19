@@ -27,6 +27,24 @@ internal static class ChatMenuBuilder
             icon.Data = icons(chat.IsPinned ? "Icon.PinOff" : "Icon.Pin");
     }
 
+    /// <summary>Shows "Pause jobs" and/or "Resume jobs" when the chat has attached jobs in those states.</summary>
+    public static void UpdateJobItems(MenuItem? pauseItem, MenuItem? resumeItem, MainViewModel vm, Chat chat)
+    {
+        if (pauseItem is not null)
+        {
+            pauseItem.IsVisible = vm.CanPauseChatJobs(chat);
+            pauseItem.Command = vm.PauseChatJobsCommand;
+            pauseItem.CommandParameter = chat;
+        }
+
+        if (resumeItem is not null)
+        {
+            resumeItem.IsVisible = vm.CanResumeChatJobs(chat);
+            resumeItem.Command = vm.ResumeChatJobsCommand;
+            resumeItem.CommandParameter = chat;
+        }
+    }
+
     /// <summary>Lists "No tag", every tag (checking the chat's own) and the tag manager.</summary>
     public static void PopulateTagMenu(MenuItem tagMenu, MainViewModel vm, Chat chat, Func<string, Geometry?> icons,
         ICommand? manageTagsCommand = null)

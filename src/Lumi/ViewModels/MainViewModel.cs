@@ -602,7 +602,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             action => _chatSessionStore.ApplyToSurfaces(action),
             RefreshChatList,
             () => OpenNewChat(restoreDraftProject: false),
-            () => _backgroundJobService.Reschedule());
+            () =>
+            {
+                _backgroundJobService.Reschedule();
+                RefreshFeatureManagementUi(preserveJobsEditor: true);
+                _backgroundJobService.NotifyJobsChanged();
+            });
         SettingsVM.MyLumi = MyLumi;
         // Available even when already onboarded, for the --onboarding flag; someone who has been
         // through it before can leave it early.
@@ -1807,6 +1812,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         RefreshChatList();
         RefreshProjectRunningState();
+        _chatSessionStore.ApplyToSurfaces(static surface => surface.RefreshWorkspaceJobs());
         NotifyRunningJobs();
     }
 
@@ -2658,10 +2664,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (deletedActiveChat)
             ClearMainChatSurface();
 
+        var removedJobs = 0;
         foreach (var member in family)
         {
             _dataStore.Data.Chats.Remove(member);
-            _dataStore.RemoveBackgroundJobsForChat(member.Id);
+            removedJobs += _dataStore.RemoveBackgroundJobsForChat(member.Id);
             _navigationHistory.RemoveChat(member.Id);
             _dataStore.MarkChatDeleted(member.Id);
             await _dataStore.DeleteChatFileAsync(member.Id);
@@ -2669,6 +2676,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         _backgroundJobService.Reschedule();
         await _dataStore.SaveAsync();
+        if (removedJobs > 0)
+        {
+            JobsVM.RefreshFromStore(preserveEditorBuffer: true);
+            _chatSessionStore.ApplyToSurfaces(static surface => surface.RefreshWorkspaceJobs());
+            NotifyRunningJobs();
+            _backgroundJobService.NotifyJobsChanged();
+        }
         RefreshChatList();
         foreach (var member in family)
             ChatDeleted?.Invoke(member.Id);

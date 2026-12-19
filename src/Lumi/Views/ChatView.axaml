@@ -5614,7 +5614,20 @@
                     <MenuFlyout Placement="BottomEdgeAlignedRight"
                                 VerticalOffset="-4"
                                 FlyoutPresenterTheme="{StaticResource ChatTitleMenuPresenter}"
-                                ItemContainerTheme="{StaticResource ChatTitleMenuItem}">
+                                ItemContainerTheme="{StaticResource ChatTitleMenuItem}"
+                                Opening="OnCompanionMenuOpening">
+                      <MenuItem x:Name="CompanionPauseJobsItem" Header="{loc:Str Menu_PauseJobs}" IsVisible="False">
+                        <MenuItem.Icon>
+                          <PathIcon Data="{StaticResource Chat.Icon.Pause}" Width="15" Height="15" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem x:Name="CompanionResumeJobsItem" Header="{loc:Str Menu_ResumeJobs}" IsVisible="False">
+                        <MenuItem.Icon>
+                          <PathIcon Data="{StaticResource Chat.Icon.Play}" Width="15" Height="15" FlowDirection="LeftToRight" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <Separator x:Name="CompanionJobsSeparator" Margin="6" Background="{StaticResource ChatHeader.MenuDivider}"
+                                 IsVisible="False" />
                       <MenuItem x:Name="CompanionEditProfileItem" Header="{loc:Str MyLumi_MenuEditProfile}"
                                 Command="{Binding EditCompanionProfileCommand}">
                         <MenuItem.Icon>
@@ -6284,6 +6297,16 @@
                                     FlyoutPresenterTheme="{StaticResource ChatTitleMenuPresenter}"
                                     ItemContainerTheme="{StaticResource ChatTitleMenuItem}"
                                     Opening="OnChatTitleMenuOpening">
+                          <MenuItem x:Name="ChatTitlePauseJobsItem" Header="{loc:Str Menu_PauseJobs}" IsVisible="False">
+                            <MenuItem.Icon>
+                              <PathIcon Data="{StaticResource Chat.Icon.Pause}" Width="15" Height="15" />
+                            </MenuItem.Icon>
+                          </MenuItem>
+                          <MenuItem x:Name="ChatTitleResumeJobsItem" Header="{loc:Str Menu_ResumeJobs}" IsVisible="False">
+                            <MenuItem.Icon>
+                              <PathIcon Data="{StaticResource Chat.Icon.Play}" Width="15" Height="15" FlowDirection="LeftToRight" />
+                            </MenuItem.Icon>
+                          </MenuItem>
                           <MenuItem x:Name="ChatTitleRenameItem" Header="{loc:Str Menu_Rename}">
                             <MenuItem.Icon>
                               <PathIcon Data="{DynamicResource Icon.Rename}" Width="15" Height="15" />

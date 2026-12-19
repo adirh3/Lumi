@@ -2014,7 +2014,10 @@ public partial class ChatViewModel
         RefreshFeatureCatalogState(result);
 
         if (result.BackgroundJobsChanged)
+        {
             _staleBackgroundJobPromptChats.Add(sourceChatId);
+            RefreshWorkspaceJobs();
+        }
         FeatureCatalogChanged?.Invoke(this, result);
         FeatureManagementStateChanged?.Invoke();
     }

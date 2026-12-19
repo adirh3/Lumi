@@ -2852,9 +2852,37 @@ public partial class MainWindow : DpiAwareWindow
         if ((menu.Tag as Chat ?? menu.DataContext as Chat) is Chat chat)
         {
             UpdateChatPinMenuItem(menu, chat);
+            UpdateChatJobMenuItems(menu, chat);
             TryPopulateChatTagSubmenu(menu, chat);
             TryPopulateMoveToProjectSubmenu(menu, chat);
         }
+    }
+
+    private void OnMyLumiContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        DismissChatHoverPreview();
+        if (sender is not ContextMenu menu
+            || DataContext is not MainViewModel vm
+            || vm.MyLumi.Chat is not { } chat)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        UpdateChatJobMenuItems(menu, chat);
+        if (!menu.Items.OfType<MenuItem>().Any(static item => item.IsVisible))
+            e.Cancel = true;
+    }
+
+    private void UpdateChatJobMenuItems(ContextMenu menu, Chat chat)
+    {
+        if (DataContext is not MainViewModel vm) return;
+
+        var pauseMenu = menu.Items.OfType<MenuItem>()
+            .FirstOrDefault(item => item.Name == "PauseChatJobsMenuItem");
+        var resumeMenu = menu.Items.OfType<MenuItem>()
+            .FirstOrDefault(item => item.Name == "ResumeChatJobsMenuItem");
+        ChatMenuBuilder.UpdateJobItems(pauseMenu, resumeMenu, vm, chat);
     }
 
     private void UpdateChatPinMenuItem(ContextMenu menu, Chat chat)

@@ -306,6 +306,9 @@ public sealed class BackgroundJobService : IDisposable
         }
     }
 
+    /// <summary>Broadcasts external job edits (e.g. chat-menu bulk pause/resume or chat deletion) to all windows.</summary>
+    public void NotifyJobsChanged() => JobsChanged?.Invoke();
+
     private void OnChatEventPublished(ChatLifecycleEvent chatEvent)
         => _ = DispatchChatEventSafelyAsync(chatEvent);
 
