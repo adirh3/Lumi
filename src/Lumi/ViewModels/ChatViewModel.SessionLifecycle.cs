@@ -899,7 +899,8 @@ public partial class ChatViewModel
                     nextTranscript,
                     nextReasoning,
                     payload.Prompt,
-                    entriesJson);
+                    entriesJson,
+                    payload.Run);
 
                 if (string.Equals(toolMsg.Content, nextContent, StringComparison.Ordinal))
                     return;
@@ -2723,6 +2724,7 @@ public partial class ChatViewModel
                     {
                     var displayName = subStart.Data.AgentDisplayName ?? subStart.Data.AgentName ?? Loc.Chat_BackgroundAgent;
                     MarkSessionBackgroundActive(runtime);
+                    var run = new SubagentRunReference(session.SessionId, subStart.AgentId, subStart.Data.ToolCallId);
                     var subagentPayload = BuildSubagentPayloadJson(
                         description: string.Empty,
                         agentName: subStart.Data.AgentName,
@@ -2730,7 +2732,8 @@ public partial class ChatViewModel
                         agentDescription: subStart.Data.AgentDescription,
                         mode: string.Empty,
                         transcript: GetSubagentStream(subagentAssistantStreams, subStart.Data.ToolCallId)?.SnapshotOrNull(),
-                        reasoning: GetSubagentStream(subagentReasoningStreams, subStart.Data.ToolCallId)?.SnapshotOrNull());
+                        reasoning: GetSubagentStream(subagentReasoningStreams, subStart.Data.ToolCallId)?.SnapshotOrNull(),
+                        run: run);
 
                     // The SDK fires ToolExecutionStartEvent before SubagentStartedEvent
                     // with the same ToolCallId — reuse that message instead of duplicating.
@@ -2758,7 +2761,8 @@ public partial class ChatViewModel
                             transcript: existingTranscript,
                             reasoning: existingReasoning,
                             prompt: existingPayload.Prompt,
-                            entriesJson: existingPayload.EntriesJson);
+                            entriesJson: existingPayload.EntriesJson,
+                            run: run);
                         existing.Author = displayName;
                         if (IsDisplayedSession())
                         {

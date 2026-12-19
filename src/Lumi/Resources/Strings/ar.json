@@ -1803,6 +1803,8 @@
   "Subagent_StatusDone": "تم",
   "Subagent_StatusFailed": "فشل",
   "Subagent_StatusStopped": "متوقف",
+  "Subagent_StatusInterrupted": "انقطع",
+  "Subagent_StatusWaiting": "في الانتظار",
   "Subagent_OneStep": "خطوة 1",
   "Subagent_Steps": "{0} من الخطوات",
   "Subagent_OpenTranscriptTip": "فتح تشغيل الوكيل",

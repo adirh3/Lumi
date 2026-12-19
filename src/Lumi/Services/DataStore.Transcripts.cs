@@ -1015,6 +1015,13 @@ public partial class DataStore
         }
     }
 
+    internal ChatMessage? FindAttachedHistoryMessage(Chat chat, long seq)
+    {
+        var state = GetTranscriptState(chat.Id);
+        lock (state)
+            return state.AttachedHistory.GetValueOrDefault(seq);
+    }
+
     /// <summary>
     /// Stops tracking shown older messages. One that still holds an edit storage has not received
     /// stays attached — the chat keeps the edit, and a later read of its exchange returns it — and is

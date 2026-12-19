@@ -1803,6 +1803,8 @@
   "Subagent_StatusDone": "완료",
   "Subagent_StatusFailed": "실패",
   "Subagent_StatusStopped": "중지됨",
+  "Subagent_StatusInterrupted": "중단됨",
+  "Subagent_StatusWaiting": "대기 중",
   "Subagent_OneStep": "1단계",
   "Subagent_Steps": "{0}단계",
   "Subagent_OpenTranscriptTip": "에이전트 실행 열기",

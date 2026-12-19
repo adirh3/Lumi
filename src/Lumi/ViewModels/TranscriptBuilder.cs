@@ -629,12 +629,12 @@ public partial class TranscriptBuilder
         {
             "Completed" => StrataAiToolCallStatus.Completed,
             "Failed" => StrataAiToolCallStatus.Failed,
-            "Stopped" => StrataAiToolCallStatus.Stopped,
+            "Stopped" or "Interrupted" or "Idle" or "Unknown" => StrataAiToolCallStatus.Stopped,
             _ => StrataAiToolCallStatus.InProgress
         };
 
     private static bool IsTerminalToolStatus(string? status)
-        => status is "Completed" or "Failed" or "Stopped";
+        => status is "Completed" or "Failed" or "Stopped" or "Interrupted" or "Idle" or "Unknown";
 
     // A rebuilt live card still needs its completion; a stored exchange is only a snapshot.
     private bool FollowsToolUpdates(StrataAiToolCallStatus status)
@@ -1481,7 +1481,7 @@ public partial class TranscriptBuilder
                 if (args.PropertyName != nameof(ChatMessageViewModel.ToolStatus))
                     return;
 
-                subagent.Status = MapToolStatus(msgVm.ToolStatus);
+                SetSubagentPresentationStatus(subagent, msgVm.ToolStatus);
                 subagent.ErrorText = FailureReason(msgVm.Message);
                 if (subagent.Status is not StrataAiToolCallStatus.InProgress)
                     subagent.DurationMs = msgVm.Message.ToolDurationMs ?? 0;
@@ -1536,6 +1536,23 @@ public partial class TranscriptBuilder
             ? run
             : null;
 
+    internal void RefreshSubagentStatus(SubagentToolCallItem run, ChatMessage message, bool includeDetail = false)
+    {
+        SetSubagentPresentationStatus(run, message.ToolStatus);
+        run.StartedAt = message.ToolStartedAt ?? message.Timestamp;
+        run.DurationMs = message.ToolDurationMs ?? 0;
+        run.ErrorText = FailureReason(message);
+        if (includeDetail)
+            run.ApplyDetail(SubagentPayload.Parse(message.Content));
+        UpdateSubagentState(run);
+    }
+
+    private static void SetSubagentPresentationStatus(SubagentToolCallItem run, string? status)
+    {
+        run.UpdateReportedStatus(status);
+        run.Status = MapToolStatus(status);
+    }
+
     /// <summary>Directly updates the reasoning text on a subagent card (called from live streaming flush).</summary>
     public void UpdateSubagentReasoningText(string toolCallId, string? text)
     {
@@ -1552,7 +1569,7 @@ public partial class TranscriptBuilder
         if (!_subagentsByToolCallId.TryGetValue(toolCallId, out var subagent))
             return;
 
-        subagent.Status = MapToolStatus(status);
+        SetSubagentPresentationStatus(subagent, status);
         if (durationMs is > 0 && subagent.Status is not StrataAiToolCallStatus.InProgress)
             subagent.DurationMs = durationMs.Value;
         if (subagent.Status == StrataAiToolCallStatus.Failed && !string.IsNullOrWhiteSpace(error))
@@ -1600,6 +1617,7 @@ public partial class TranscriptBuilder
         subagent.ModelDisplayName = ChatViewModel.FormatModelDisplay(modelId);
 
         subagent.StartedAt = message.ToolStartedAt ?? message.Timestamp;
+        subagent.UpdateReportedStatus(message.ToolStatus);
         subagent.DurationMs = message.ToolDurationMs ?? 0;
         subagent.ErrorText = FailureReason(message);
         if (KeepsRunDetailInStorage)
@@ -1717,8 +1735,9 @@ public partial class TranscriptBuilder
             switch (agent.Status)
             {
                 case StrataAiToolCallStatus.Completed:
-                case StrataAiToolCallStatus.Stopped:
                     completed++;
+                    break;
+                case StrataAiToolCallStatus.Stopped:
                     break;
                 case StrataAiToolCallStatus.Failed:
                     failed++;
@@ -1743,10 +1762,10 @@ public partial class TranscriptBuilder
             ? string.Format(Loc.ToolGroup_MetaFailed, completed, total, failed)
             : running > 0
                 ? string.Format(Loc.ToolGroup_MetaRunning, completed, total, running)
-                : string.Format(Loc.ToolGroup_MetaDone, completed, total);
+                : completed > 0 ? string.Format(Loc.ToolGroup_MetaDone, completed, total) : null;
 
         var done = completed + failed;
-        group.ProgressValue = IsRebuildingTranscript || total == 0
+        group.ProgressValue = IsRebuildingTranscript || total == 0 || running == 0 && done < total
             ? -1
             : Math.Clamp((done * 100d) / total, 0d, 100d);
     }

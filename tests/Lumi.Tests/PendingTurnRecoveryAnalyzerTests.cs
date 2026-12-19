@@ -319,6 +319,21 @@ public sealed class PendingTurnRecoveryAnalyzerTests
     }
 
     [Fact]
+    public void AnalyzePersistedLog_CancelledSubagentStaysStoppedWhenItsWrapperReturns()
+    {
+        var analysis = PendingTurnRecoveryAnalyzer.AnalyzePersistedLog(
+        [
+            """{"type":"user.message","data":{"content":"start"}}""",
+            """{"type":"subagent.started","data":{"toolCallId":"agent-1"}}""",
+            """{"type":"subagent.completed","data":{"toolCallId":"agent-1","cancelled":true}}""",
+            """{"type":"tool.execution_complete","data":{"toolCallId":"agent-1","success":true}}""",
+        ], expectedSessionUserMessageCount: 1);
+
+        Assert.Contains("agent-1", analysis.StoppedToolCallIds);
+        Assert.DoesNotContain("agent-1", analysis.CompletedToolCallIds);
+    }
+
+    [Fact]
     public void Analyze_FlagsAssistantTurnEnded_WhenTurnEndsWithoutIdle()
     {
         var events = new SessionEvent[]

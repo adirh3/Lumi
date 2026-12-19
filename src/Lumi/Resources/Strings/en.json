@@ -1826,6 +1826,8 @@
   "Subagent_StatusDone": "Done",
   "Subagent_StatusFailed": "Failed",
   "Subagent_StatusStopped": "Stopped",
+  "Subagent_StatusInterrupted": "Interrupted",
+  "Subagent_StatusWaiting": "Waiting",
   "Subagent_OneStep": "1 step",
   "Subagent_Steps": "{0} steps",
   "Subagent_OpenTranscriptTip": "Open agent run",

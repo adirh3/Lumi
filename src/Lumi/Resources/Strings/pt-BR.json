@@ -1803,6 +1803,8 @@
   "Subagent_StatusDone": "Concluído",
   "Subagent_StatusFailed": "Falhou",
   "Subagent_StatusStopped": "Interrompido",
+  "Subagent_StatusInterrupted": "Execução interrompida",
+  "Subagent_StatusWaiting": "Aguardando",
   "Subagent_OneStep": "1 passo",
   "Subagent_Steps": "{0} passos",
   "Subagent_OpenTranscriptTip": "Abrir execução do agente",

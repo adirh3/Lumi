@@ -2051,7 +2051,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         string? transcript = null,
         string? reasoning = null,
         string? prompt = null,
-        string? entriesJson = null)
+        string? entriesJson = null,
+        SubagentRunReference? run = null)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -2076,6 +2077,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 writer.WriteRawValue(entriesJson);
             }
 
+            if (run is not null)
+            {
+                writer.WritePropertyName("recovery");
+                JsonSerializer.Serialize(writer, run, AppDataJsonContext.Default.SubagentRunReference);
+            }
             writer.WriteEndObject();
         }
 
@@ -2935,6 +2941,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _isBulkLoadingMessages = true;
             try
             {
+                var unverifiedTail = MarkUnownedTailSubagentsUnverified(chat);
                 Messages.Clear();
                 foreach (var msg in GetDisplayMessagesForChat(chat))
                     Messages.Add(new ChatMessageViewModel(msg));
@@ -2969,6 +2976,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 // Rebuild transcript items from the fully loaded message list before
                 // re-enabling live incremental transcript processing.
                 RebuildTranscript();
+                if (unverifiedTail)
+                    QueueSaveChat(chat, saveIndex: false);
                 // The Workspace and Agents index list older exchanges too; read their rows.
                 StartWorkspaceHistoryLoad(chat);
             }

@@ -146,6 +146,7 @@ public partial class ChatViewModel
             return;
 
         _isDisposed = true;
+        ResetWorkspaceHistory();
         _gitRefreshCts.Cancel();
         _gitRefreshCts.Dispose();
         _modelSwitchAppliedCts?.Cancel();

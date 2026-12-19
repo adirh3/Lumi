@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Reflection;
 using System.Runtime.Serialization;
 using System.Threading.Tasks;
+using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -178,6 +179,22 @@ public sealed class TranscriptBuilderSubagentTests
         Assert.False(subagent.IsActive);
     }
 
+    [Theory]
+    [InlineData("Completed")]
+    [InlineData("Failed")]
+    public void AuthoritativeOutcome_ReplacesWaitingBadge(string status)
+    {
+        var builder = CreateBuilder();
+        var waiting = CreateToolVm("agent-1", "task", "Idle", "{}");
+        var subagent = Assert.IsType<SubagentToolCallItem>(
+            Assert.Single(Assert.Single(builder.Rebuild([waiting])).Items));
+        Assert.Equal(Loc.Get("Subagent_StatusWaiting"), subagent.StatusText);
+
+        builder.UpdateSubagentToolStatus("agent-1", status);
+
+        Assert.Equal(status == "Completed" ? Loc.Subagent_StatusDone : Loc.Subagent_StatusFailed, subagent.StatusText);
+    }
+
     [Fact]
     public void LiveGroup_PartialCompletionKeepsOnlyRunningWorkActive()
     {
@@ -229,15 +246,18 @@ public sealed class TranscriptBuilderSubagentTests
         builder.UpdateSubagentToolStatus("agent-1", "Stopped");
         Assert.True(group.IsActive);
         Assert.True(group.IsExpanded);
-        Assert.Equal(1, group.DoneCount);
+        Assert.Equal(0, group.DoneCount);
         Assert.Equal(1, group.RunningCount);
 
         builder.UpdateSubagentToolStatus("agent-2", "Stopped");
 
         Assert.False(group.IsActive);
         Assert.False(group.IsExpanded);
-        Assert.Equal(2, group.DoneCount);
+        Assert.Equal(0, group.DoneCount);
         Assert.Equal(0, group.RunningCount);
+        Assert.Equal(string.Format(Loc.SubagentGroup_Finished, 2), group.HeaderLabel);
+        Assert.Null(group.Meta);
+        Assert.False(group.ShowDoneBadge);
     }
 
     [Fact]

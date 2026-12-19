@@ -1815,6 +1815,8 @@
   "Subagent_StatusDone": "הושלם",
   "Subagent_StatusFailed": "נכשל",
   "Subagent_StatusStopped": "הופסק",
+  "Subagent_StatusInterrupted": "נקטע",
+  "Subagent_StatusWaiting": "ממתין",
   "Subagent_OneStep": "צעד אחד",
   "Subagent_Steps": "{0} צעדים",
   "Subagent_OpenTranscriptTip": "פתיחת הרצת הסוכן",

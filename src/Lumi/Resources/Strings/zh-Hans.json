@@ -1803,6 +1803,8 @@
   "Subagent_StatusDone": "完成",
   "Subagent_StatusFailed": "失败",
   "Subagent_StatusStopped": "已停止",
+  "Subagent_StatusInterrupted": "已中断",
+  "Subagent_StatusWaiting": "等待中",
   "Subagent_OneStep": "1 个步骤",
   "Subagent_Steps": "{0} 个步骤",
   "Subagent_OpenTranscriptTip": "打开智能体运行记录",
