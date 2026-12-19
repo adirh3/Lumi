@@ -2150,6 +2150,8 @@
   "Byok_Status_RateLimited": "Limite de pedidos atingido — esperando…",
   "Settings_Byok_Advanced": "Avançado",
   "Settings_Byok_ReasoningSection": "Raciocínio",
+  "Settings_Byok_SupportsVision": "Suporta visão (imagens)",
+  "Settings_Byok_SupportsVisionHint": "Permite que anexos de imagem e ferramentas de inspeção visual enviem imagens para este modelo.",
   "Settings_Byok_SupportsReasoningEffort": "Suporta esforço de raciocínio",
   "Settings_Byok_SupportedReasoningEfforts": "IDs de esforço compatíveis",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",

@@ -484,4 +484,130 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.False(vm.HasByokCredentialStoreEntry);
         Assert.False(vm.IsByokValidationVisible);
     }
+
+    [Fact]
+    public void EditingByokModel_AppliesProviderVisionDefaultsAndPersistsExplicitToggle()
+    {
+        var chatGpt = new ByokEndpoint
+        {
+            Id = "chatgpt-1",
+            Name = "ChatGPT",
+            ConnectionProviderId = ProviderCatalog.ChatGptId,
+            ProviderType = "openai",
+            BaseUrl = "https://chatgpt.com/backend-api/codex",
+            WireApi = "responses",
+            ApiKeyMode = ByokApiKeyMode.None
+        };
+        var custom = new ByokEndpoint
+        {
+            Id = "custom-1",
+            Name = "LM Studio",
+            ProviderType = "openai",
+            BaseUrl = "http://localhost:1234/v1",
+            WireApi = "completions",
+            ApiKeyMode = ByokApiKeyMode.None
+        };
+        var chatGptModel = new ByokModel { Id = "m-chatgpt", EndpointId = chatGpt.Id, ModelId = "gpt-5.4", DisplayName = "GPT-5.4" };
+        var customModel = new ByokModel { Id = "m-custom", EndpointId = custom.Id, ModelId = "qwen-vl", DisplayName = "Qwen VL" };
+        var data = new AppData();
+        data.Settings.ByokEndpoints.Add(chatGpt);
+        data.Settings.ByokEndpoints.Add(custom);
+        data.Settings.ByokModels.Add(chatGptModel);
+        data.Settings.ByokModels.Add(customModel);
+        using var vm = CreateVm(data: data);
+
+        // ChatGPT model with null SupportsVision reflects the provider default (true) without mutating null until toggled.
+        vm.SelectedByokModel = chatGptModel;
+        Assert.True(vm.EditingByokSupportsVision);
+        Assert.Null(vm.EditingByokModel!.SupportsVision);
+
+        // Explicitly disabling vision on a ChatGPT model persists false and overrides the provider default.
+        vm.EditingByokSupportsVision = false;
+        vm.SaveByokModelCommand.Execute(null);
+        Assert.False(chatGptModel.SupportsVision);
+        Assert.False(ByokConfigHelper.WithProviderModelDefaults(chatGptModel, chatGpt).SupportsVision);
+
+        // Re-opening preserves explicit false; re-enabling persists true.
+        vm.SelectedByokModel = chatGptModel;
+        Assert.False(vm.EditingByokSupportsVision);
+        vm.EditingByokSupportsVision = true;
+        vm.SaveByokModelCommand.Execute(null);
+        Assert.True(chatGptModel.SupportsVision);
+
+        // Custom model with null SupportsVision renders unchecked (false) and stays null if untouched.
+        vm.SelectedByokModel = customModel;
+        Assert.False(vm.EditingByokSupportsVision);
+        Assert.Null(vm.EditingByokModel!.SupportsVision);
+        vm.EditingByokModel.DisplayName = "Qwen VL Renamed";
+        vm.SaveByokModelCommand.Execute(null);
+        Assert.Null(customModel.SupportsVision);
+
+        // Enabling vision on a custom model persists true and advertises Vision in SDK capabilities.
+        vm.SelectedByokModel = customModel;
+        vm.EditingByokSupportsVision = true;
+        vm.SaveByokModelCommand.Execute(null);
+        Assert.True(customModel.SupportsVision);
+        var capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(customModel, contextTier: null);
+        Assert.True(capabilities?.Supports?.Vision);
+    }
+
+    [Fact]
+    public void EditingByokModel_SwitchingEndpointUpdatesUnsetVisionDefault_WithoutOverridingExplicitChoice()
+    {
+        var custom = new ByokEndpoint { Id = "custom-1", Name = "Local", BaseUrl = "http://localhost:1234/v1" };
+        var chatGpt = new ByokEndpoint
+        {
+            Id = "chatgpt-1",
+            Name = "ChatGPT",
+            ConnectionProviderId = ProviderCatalog.ChatGptId,
+            ProviderType = "openai",
+            BaseUrl = "https://chatgpt.com/backend-api/codex",
+            WireApi = "responses",
+            ApiKeyMode = ByokApiKeyMode.None
+        };
+        var data = new AppData();
+        data.Settings.ByokEndpoints.Add(custom);
+        data.Settings.ByokEndpoints.Add(chatGpt);
+        using var vm = CreateVm(data: data);
+
+        vm.AddByokModelCommand.Execute(null);
+        Assert.Equal(custom.Id, vm.EditingByokModel!.EndpointId);
+        Assert.False(vm.EditingByokSupportsVision);
+        Assert.Null(vm.EditingByokModel.SupportsVision);
+
+        // Switching to ChatGPT reflects the provider vision default while still unset.
+        vm.EditingByokModel.EndpointId = chatGpt.Id;
+        Assert.True(vm.EditingByokSupportsVision);
+        Assert.Null(vm.EditingByokModel.SupportsVision);
+
+        // Switching back to custom reverts the unset toggle to false.
+        vm.EditingByokModel.EndpointId = custom.Id;
+        Assert.False(vm.EditingByokSupportsVision);
+
+        // Once explicitly enabled, switching endpoints or duplicating preserves the explicit choice.
+        vm.EditingByokSupportsVision = true;
+        Assert.True(vm.EditingByokModel.SupportsVision);
+        vm.EditingByokModel.EndpointId = chatGpt.Id;
+        Assert.True(vm.EditingByokSupportsVision);
+        vm.EditingByokModel.EndpointId = custom.Id;
+        Assert.True(vm.EditingByokSupportsVision);
+        vm.DuplicateByokModelCommand.Execute(null);
+        Assert.True(vm.EditingByokSupportsVision);
+        Assert.True(vm.EditingByokModel!.SupportsVision);
+
+        // Starting AddByokModel when ChatGPT is the default endpoint still resets when switching to a custom endpoint.
+        vm.CloseByokModelCommand.Execute(null);
+        var chatGptFirstData = new AppData();
+        chatGptFirstData.Settings.ByokEndpoints.Add(chatGpt);
+        chatGptFirstData.Settings.ByokEndpoints.Add(custom);
+        using var chatGptFirstVm = CreateVm(data: chatGptFirstData);
+        chatGptFirstVm.AddByokModelCommand.Execute(null);
+        Assert.Equal(chatGpt.Id, chatGptFirstVm.EditingByokModel!.EndpointId);
+        Assert.True(chatGptFirstVm.EditingByokSupportsVision);
+        Assert.Null(chatGptFirstVm.EditingByokModel.SupportsVision);
+
+        chatGptFirstVm.EditingByokModel.EndpointId = custom.Id;
+        Assert.False(chatGptFirstVm.EditingByokSupportsVision);
+        Assert.Null(chatGptFirstVm.EditingByokModel.SupportsVision);
+    }
 }

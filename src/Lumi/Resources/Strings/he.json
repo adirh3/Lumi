@@ -2175,6 +2175,8 @@
   "Byok_Status_RateLimited": "הגעת למגבלת קצב — ממתין…",
   "Settings_Byok_Advanced": "מתקדם",
   "Settings_Byok_ReasoningSection": "חשיבה",
+  "Settings_Byok_SupportsVision": "תומך בראייה (תמונות)",
+  "Settings_Byok_SupportsVisionHint": "מאפשר שליחת תמונות וכלי בדיקה חזותיים למודל זה.",
   "Settings_Byok_SupportsReasoningEffort": "תומך ברמת מאמץ חשיבה",
   "Settings_Byok_SupportedReasoningEfforts": "מזהי רמות מאמץ נתמכות",
   "Settings_Byok_SupportedReasoningEffortsPlaceholder": "low, medium, high",
