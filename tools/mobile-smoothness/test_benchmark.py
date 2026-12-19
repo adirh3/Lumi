@@ -145,6 +145,33 @@ class MeasurementTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 benchmark.validate_measurement(dict(state, measurement=dict(measurement, **{field: 120})), "switch-code")
 
+    def test_intermittent_send_motion_cannot_hide_behind_stable_timing_or_medians(self):
+        def report(overshoots):
+            rows = [{
+                "scenario": "send-plain", "fixture": "fixture", "configuration": "Release",
+                "measurement": {"inputToReadyMs": 30}, "contentFrameGaps": {"gapP95Ms": 16},
+                "renderOutputGaps": None,
+                "sendMotion": {"historyOvershootDip": overshoot, "missingBubbleFrames": 0, "bubbleReplacements": 0}
+            } for overshoot in overshoots]
+            return {"complete": True, "controls": benchmark.controls(rows, None),
+                    "scenarios": ["send-plain"], "fixture": "fixture", "configuration": "Release",
+                    "trials": [{"refreshMs": 16, "rows": [row]} for row in rows]}
+
+        before = report([20, 20, 20])
+        jump = report([0, 0, 110])
+        self.assertFalse(jump["controls"]["repeatableByScenario"]["send-plain"])
+        with self.assertRaisesRegex(ValueError, "unstable"):
+            benchmark.compare_reports(before, jump)
+        after = report([0, 0, .5])
+        change, = benchmark.compare_reports(before, after)
+        self.assertEqual(0, change["historyOvershootDipAfter"])
+        self.assertEqual(.5, change["historyOvershootDipWorstAfter"])
+        for key in ("missingBubbleFrames", "bubbleReplacements"):
+            rows = [trial["rows"][0] for trial in copy.deepcopy(after["trials"])]
+            rows[-1]["sendMotion"][key] = 1
+            with self.subTest(key=key):
+                self.assertFalse(benchmark.controls(rows, None)["repeatable"])
+
     def test_comparisons_reject_unmatched_measured_workloads_and_later_trials(self):
         trial = {
             "viewport": {"width": 390, "height": 844}, "refreshMs": 1000 / 60,
@@ -241,7 +268,8 @@ class MeasurementTests(unittest.TestCase):
                 "scenario": "scroll-rich", "complete": True, "error": None,
                 "inputToReadyMs": 16, "inputToScrollMs": 16, "startMs": 0, "activeEndMs": 32,
                 "travel": 270, "gestureUpdates": 2,
-                "frames": [{"timeMs": time, "offset": -time, "blankFraction": 0} for time in (0, 16, 32)]
+                "frames": [{"timeMs": time, "offset": -time, "contentOffset": -time, "blankFraction": 0}
+                           for time in (0, 16, 32)]
             }
         }
         self.assertEqual(2, benchmark.validate_measurement(state, "scroll-rich")[0]["gestureUpdates"])
@@ -256,7 +284,8 @@ class MeasurementTests(unittest.TestCase):
                 "scenario": "scroll-rich", "complete": True, "error": None,
                 "inputToReadyMs": 16, "inputToScrollMs": 16, "startMs": 0, "activeEndMs": 32,
                 "travel": 270, "gestureUpdates": 2,
-                "frames": [{"timeMs": time, "offset": -time, "blankFraction": 0} for time in (0, 16, 32)]}}
+                "frames": [{"timeMs": time, "offset": -time, "contentOffset": -time, "blankFraction": 0}
+                           for time in (0, 16, 32)]}}
         result = benchmark.summarize(state, 16, [0, 16, 32], .2)
         self.assertEqual("actual-fixture", result["fixture"])
         self.assertEqual("Debug", result["configuration"])
@@ -268,7 +297,7 @@ class MeasurementTests(unittest.TestCase):
                 "scenario": "scroll-rich", "complete": True, "error": None,
                 "inputToReadyMs": 16, "inputToScrollMs": 16, "startMs": 0, "activeEndMs": 32,
                 "travel": 270, "gestureUpdates": 4,
-                "frames": [{"timeMs": time, "offset": offset, "blankFraction": 0}
+                "frames": [{"timeMs": time, "offset": offset, "contentOffset": offset, "blankFraction": 0}
                            for time, offset in ((0, 0), (16, 0), (16, 160), (32, 270))]
             }
         }
@@ -282,12 +311,24 @@ class MeasurementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark.summarize(state, 16, [0, 16, 32], .2)
 
+    def test_layout_compensation_is_not_a_content_update(self):
+        frames = [{"timeMs": time, "offset": offset, "contentOffset": position, "blankFraction": 0}
+                  for time, offset, position in [(0, 0, 0), (16, 110, 110), (32, 315, 110), (80, 415, 210)]]
+        state = {"fixture": "fixture", "configuration": "Release", "loadedTurns": 16, "measurement": {
+            "scenario": "scroll-rich", "complete": True, "inputToReadyMs": 16, "inputToScrollMs": 16,
+            "startMs": 0, "activeEndMs": 80, "travel": 210, "gestureUpdates": 2, "frames": frames}}
+        result = benchmark.summarize(state, 16, [0, 16, 32, 80], .2)
+        self.assertEqual(4, result["uiFrameOpportunities"]["frames"])
+        self.assertEqual(3, result["contentFrameGaps"]["frames"])
+        self.assertEqual(64, result["contentFrameGaps"]["gapMaxMs"])
+
     def test_reveal_workload_proves_cold_builds_and_retained_return_separately(self):
         state = {"loadedTurns": 16, "measurement": {
             "scenario": "scroll-reveal-cold", "complete": True, "error": None,
             "inputToReadyMs": 16, "inputToScrollMs": 16, "startMs": 0, "activeEndMs": 32,
             "travel": 3000, "gestureUpdates": 4,
-            "frames": [{"timeMs": time, "offset": -time, "blankFraction": 0} for time in (0, 16, 32)],
+            "frames": [{"timeMs": time, "offset": -time, "contentOffset": -time, "blankFraction": 0}
+                       for time in (0, 16, 32)],
             "presentations": [{"turnId": str(i), "phase": "cold"} for i in range(3)]}}
         benchmark.validate_measurement(state, "scroll-reveal-cold")
         state["measurement"]["presentations"].pop()

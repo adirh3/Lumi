@@ -201,6 +201,9 @@ def validate_measurement(state, scenario):
     minimum = 3 if scenario.startswith("scroll-") else 2
     if len(frames) < minimum:
         raise ValueError(f"The action produced fewer than {minimum} UI-frame samples")
+    if scenario.startswith("scroll-") and any(
+            frame.get("contentOffset") is None or not math.isfinite(frame["contentOffset"]) for frame in frames):
+        raise ValueError("Missing measured content positions during scrolling")
     if state["loadedTurns"] > 24:
         raise ValueError("The fixture bypassed bounded initial transcript loading")
     return row, frames
@@ -304,6 +307,7 @@ def controls(rows, slowed):
     }
     ready_spreads = {}
     actionable_spreads = {}
+    unstable_send_metrics = {}
     for scenario in groups:
         if not scenario.startswith("scroll-"):
             values = [row["measurement"]["inputToReadyMs"] for row in rows if row["scenario"] == scenario]
@@ -311,8 +315,17 @@ def controls(rows, slowed):
         actionable = [row["measurement"].get("inputToActionableMs") for row in rows if row["scenario"] == scenario]
         if scenario.startswith("switch-") and all(value is not None for value in actionable):
             actionable_spreads[scenario] = (max(actionable) - min(actionable)) / max(statistics.median(actionable), 1)
+        if scenario.startswith("send-"):
+            motions = [row["sendMotion"] for row in rows if row["scenario"] == scenario]
+            for key in motions[0]:
+                values = [motion[key] for motion in motions]
+                # Ignore layout rounding, but never round away a lost or replaced bubble.
+                tolerance = max(1, .20 * statistics.median(values)) if key.endswith("Dip") else 0
+                if max(values) - min(values) > tolerance:
+                    unstable_send_metrics.setdefault(scenario, []).append(key)
     repeatable_by_scenario = {
         key: value <= .20 and ready_spreads.get(key, 0) <= .20 and actionable_spreads.get(key, 0) <= .20
+             and key not in unstable_send_metrics
         for key, value in spreads.items()
     }
     measurement = slowed["measurement"] if slowed else {}
@@ -326,6 +339,7 @@ def controls(rows, slowed):
         "spreadByScenario": spreads,
         "readySpreadByScenario": ready_spreads,
         "actionableSpreadByScenario": actionable_spreads,
+        "unstableSendMetricsByScenario": unstable_send_metrics,
         "repeatableByScenario": repeatable_by_scenario,
         "maximumAllowedSpread": .20,
         "repeatable": all(repeatable_by_scenario.values()),
@@ -345,14 +359,15 @@ def summarize(state, refresh_ms, render_stamps, changed):
     frames = distinct_frames
     opportunities = cadence([frame["timeMs"] for frame in frames], refresh_ms,
                             3 if row["scenario"].startswith("scroll-") else 2)
-    # Repeated identical offsets do not make a frozen transcript smooth just because its glow renders.
-    moving = [frames[0]["timeMs"]]
-    previous = frames[0]["offset"]
-    for frame in frames[1:]:
-        if abs(frame["offset"] - previous) > .2:
-            moving.append(frame["timeMs"])
-            previous = frame["offset"]
-    content = cadence(moving, refresh_ms) if row["scenario"].startswith("scroll-") else opportunities
+    content = opportunities
+    if row["scenario"].startswith("scroll-"):
+        moving = [frames[0]["timeMs"]]
+        previous = frames[0]["contentOffset"]
+        for frame in frames[1:]:
+            if abs(frame["contentOffset"] - previous) > .2:
+                moving.append(frame["timeMs"])
+                previous = frame["contentOffset"]
+        content = cadence(moving, refresh_ms)
     if not render_stamps:
         raise ValueError(f"No rendered output during {row['scenario']}")
     required = 3 if row["scenario"].startswith("scroll-") else 2
@@ -570,7 +585,7 @@ async def browser_action(page, cdp, scenario, output, label, slowdown):
     finished = await page.evaluate("request=>lumiSmoothness.command(request)", {"operation": "finish-input"})
     if finished.get("error"):
         raise ValueError(finished["error"])
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + armed["actionTimeoutMs"] / 1000 + 5
     while True:
         await asyncio.sleep(.15)
         state = await page.evaluate("""async () => {
@@ -818,7 +833,9 @@ def compare_reports(first, second):
         for name, samples in (("Before", a), ("After", b)):
             if scenario.startswith("send-"):
                 for key in samples[0]["sendMotion"]:
-                    change[key + name] = statistics.median(row["sendMotion"][key] for row in samples)
+                    values = [row["sendMotion"][key] for row in samples]
+                    change[key + name] = statistics.median(values)
+                    change[key + "Worst" + name] = max(values)
             if scenario.startswith("scroll-"):
                 change["contentHz" + name] = statistics.median(row["contentFrameGaps"]["rateHz"] for row in samples)
         changes.append(change)

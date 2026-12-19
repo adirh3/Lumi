@@ -17,7 +17,7 @@ namespace Lumi.Mobile.Smoothness;
 internal sealed record SmoothnessRequest(string Operation, string? Scenario = null, int StallMs = 0);
 internal sealed record SmoothnessTarget(double X, double Y, double Width, double Height, double Scale);
 internal sealed record SmoothnessFrame(double TimeMs, double Offset, double BlankFraction, double KeyboardInset = 0,
-    double? TailError = null, double? BubbleBottom = null, double? HistoryShift = null);
+    double? TailError = null, double? BubbleBottom = null, double? HistoryShift = null, double? ContentOffset = null);
 internal sealed record SmoothnessPresentation(double TimeMs, string TurnId, string[] Kinds, string Phase,
     double DurationMs, double ViewportDistance, int VisualCount = 0);
 
@@ -65,6 +65,7 @@ internal sealed class SmoothnessState
     public string Fixture { get; set; } = MobileSmoothnessFixture.Version;
     public string[] Scenarios { get; set; } = MobileSmoothnessSession.Scenarios;
     public SmoothnessTarget? Target { get; set; }
+    public int ActionTimeoutMs { get; set; }
     public SmoothnessMeasurement? Measurement { get; set; }
     public List<SmoothnessPresentation> PreparationPresentations { get; set; } = [];
     public int ChatCount { get; set; } = MobileSmoothnessFixture.ChatCount;
@@ -115,7 +116,9 @@ internal sealed class MobileSmoothnessSession : IDisposable
     private ScrollViewer? _scroll;
     private TranscriptTurnView[] _turns = [];
     private Func<bool>? _ready;
-    private double _previousOffset;
+    private TranscriptTurnView? _scrollAnchor;
+    private double _anchorY;
+    private double _previousContentOffset;
     private double _lastMovementMs;
     private double? _releasedMs;
     private int _gen2;
@@ -149,6 +152,13 @@ internal sealed class MobileSmoothnessSession : IDisposable
     }
 
     private double Now => _clock.Elapsed.TotalMilliseconds;
+
+    // Opening overlaps the subscription and first read, then confirms. A send has three
+    // successive reads: confirmation, first answer and final answer.
+    private const int DefaultTimeoutMs = 15_000;
+    private const int OpenTimeoutMs = DefaultTimeoutMs + 2 * MobileSmoothnessFixture.MaxDelayMs;
+    private int ActionTimeoutMs => _sendText is not null ? DefaultTimeoutMs + 3 * MobileSmoothnessFixture.MaxDelayMs
+        : _switchTo is not null ? OpenTimeoutMs : DefaultTimeoutMs;
 
     public async Task<string> CommandAsync(string json)
     {
@@ -191,7 +201,8 @@ internal sealed class MobileSmoothnessSession : IDisposable
                             && (_sendText is not null || _scenario.StartsWith("composer-", StringComparison.Ordinal))
                     };
                     _releasedMs = null;
-                    _previousOffset = _scroll?.Offset.Y ?? 0;
+                    _scrollAnchor = null;
+                    _previousContentOffset = SampleScroll().ContentOffset;
                     _gen2 = GC.CollectionCount(2);
                     _version++;
                     break;
@@ -201,8 +212,9 @@ internal sealed class MobileSmoothnessSession : IDisposable
                     active.InputFinishedMs = Now;
                     break;
                 case "read":
-                    if (_measurement is { Complete: false, StartMs: > 0 } measurement && Now - measurement.StartMs > 15000)
-                        Fail("The action did not reach visible, settled content within 15 seconds.");
+                    if (_measurement is { Complete: false, StartMs: > 0 } measurement
+                        && Now - measurement.StartMs > ActionTimeoutMs)
+                        Fail($"The action did not reach visible, settled content within {ActionTimeoutMs} ms.");
                     break;
                 default:
                     throw new InvalidDataException($"Unknown benchmark operation: {request.Operation}.");
@@ -280,7 +292,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
             _shell.ChatList.OpenChatCommand.Execute(row);
             await WaitAsync(() => _shell.Chat.ChatId == row.Id && !_shell.Chat.IsLoading
                 && !_shell.Chat.IsConfirmingTranscript
-                && chatView.CanAnimateArrival && !_shell.IsDrawerMoving, "The setup chat did not appear.");
+                && chatView.CanAnimateArrival && !_shell.IsDrawerMoving, "The setup chat did not appear.", OpenTimeoutMs);
         }
         if (scenario.StartsWith("switch-", StringComparison.Ordinal) || scenario is "scroll-chats" or "popup-project"
             || scenario.StartsWith("nav-", StringComparison.Ordinal))
@@ -447,9 +459,9 @@ internal sealed class MobileSmoothnessSession : IDisposable
                 border.Name == "PART_Sheet" && border.Bounds.Height > 0);
     }
 
-    private async Task WaitAsync(Func<bool> predicate, string failure)
+    private async Task WaitAsync(Func<bool> predicate, string failure, int timeoutMs = DefaultTimeoutMs)
     {
-        var deadline = Now + 15000;
+        var deadline = Now + timeoutMs;
         while (!predicate())
         {
             if (Now > deadline)
@@ -626,14 +638,6 @@ internal sealed class MobileSmoothnessSession : IDisposable
         }
         if (_scenario.StartsWith("composer-", StringComparison.Ordinal) && ComposerFocused())
             measurement.InputToFocusMs ??= now - measurement.StartMs;
-        var offset = _scroll?.Offset.Y ?? 0;
-        if (Math.Abs(offset - _previousOffset) > 0.2)
-        {
-            measurement.InputToScrollMs ??= now - measurement.StartMs;
-            measurement.Travel += Math.Abs(offset - _previousOffset);
-            _lastMovementMs = now;
-        }
-        _previousOffset = offset;
         if (_sendText is not null)
         {
             if (_chatShell.GetUnobscuredTranscriptBounds(_transcript, _transcript) is not { } area)
@@ -644,8 +648,20 @@ internal sealed class MobileSmoothnessSession : IDisposable
             measurement.Frames.Add(SendFrame(measurement, now, area));
         }
         else
-            measurement.Frames.Add(new(now, offset, BlankFraction(),
-                _scenario.StartsWith("composer-", StringComparison.Ordinal) ? _view.SmoothnessKeyboardInset : 0));
+        {
+            var (contentOffset, blank) = SampleScroll();
+            var movement = Math.Abs(contentOffset - _previousContentOffset);
+            if (movement > 0.2)
+            {
+                measurement.InputToScrollMs ??= now - measurement.StartMs;
+                measurement.Travel += movement;
+                _lastMovementMs = now;
+            }
+            _previousContentOffset = contentOffset;
+            measurement.Frames.Add(new(now, _scroll?.Offset.Y ?? 0, blank,
+                _scenario.StartsWith("composer-", StringComparison.Ordinal) ? _view.SmoothnessKeyboardInset : 0,
+                ContentOffset: _scroll is null ? null : contentOffset));
+        }
         if (_stallMs > 0 && measurement.InjectedStallMs == 0
             && measurement.GestureUpdates > 0 && measurement.Frames.Count >= 3)
         {
@@ -663,7 +679,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
             if (switching && !_shell.Chat.IsConfirmingTranscript)
                 measurement.InputToActionableMs ??= now - measurement.StartMs;
         }
-        if (now - measurement.StartMs > 15000 || measurement.Frames.Count > 3000)
+        if (now - measurement.StartMs > ActionTimeoutMs || measurement.Frames.Count > ActionTimeoutMs / 5)
         {
             Fail("The measured action did not finish with valid frame/readiness evidence.");
             return;
@@ -688,22 +704,43 @@ internal sealed class MobileSmoothnessSession : IDisposable
         _root.RequestAnimationFrame(_ => OnFrame(version));
     }
 
-    private double BlankFraction()
+    private (double ContentOffset, double BlankFraction) SampleScroll()
     {
-        if (_scroll is null || !_scenario.StartsWith("scroll-", StringComparison.Ordinal)
-            || _scenario is "scroll-chats" or "scroll-models")
-            return 0;
-        if (_chatShell.GetUnobscuredTranscriptBounds(_transcript, _transcript) is not { Height: > 0 } area)
-            return 1;
+        if (_scroll is null || _scenario is "scroll-chats" or "scroll-models")
+            return (_scroll?.Offset.Y ?? 0, 0);
+        if (_chatShell.GetUnobscuredTranscriptBounds(_transcript, _scroll) is not { Height: > 0 } area)
+            return (_previousContentOffset, 1);
+
+        // Measure the previous frame's visible turn in viewport coordinates before handing
+        // off to the most visible turn. Layout above it can change Offset without moving it.
+        var position = _scrollAnchor is null ? 0 : _previousContentOffset;
+        TranscriptTurnView? next = null;
+        var nextY = 0d;
+        var mostVisible = 0d;
         var blank = 0d;
         foreach (var turn in _turns)
         {
-            if (turn.IsRealized && turn.Child is { Bounds.Height: > 0 }
-                || turn.TranslatePoint(default, _transcript) is not { } point)
+            if (turn.TranslatePoint(default, _scroll) is not { } point)
                 continue;
-            blank += Math.Max(0, Math.Min(area.Bottom, point.Y + turn.Bounds.Height) - Math.Max(area.Top, point.Y));
+            if (ReferenceEquals(turn, _scrollAnchor))
+                position += _anchorY - point.Y;
+            var visible = Math.Min(area.Bottom, point.Y + turn.Bounds.Height) - Math.Max(area.Top, point.Y);
+            if (visible <= 0)
+                continue;
+            if (!turn.IsRealized || turn.Child is not { Bounds.Height: > 0 })
+                blank += visible;
+            else if (visible > mostVisible)
+            {
+                mostVisible = visible;
+                next = turn;
+                nextY = point.Y;
+            }
         }
-        return Math.Clamp(blank / area.Height, 0, 1);
+        if (next is null)
+            return (_previousContentOffset, 1);
+        _scrollAnchor = next;
+        _anchorY = nextY;
+        return (position, Math.Clamp(blank / area.Height, 0, 1));
     }
 
     private void Fail(string error)
@@ -723,6 +760,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
     private string SerializeState() => JsonSerializer.Serialize(new SmoothnessState
     {
         Target = _target,
+        ActionTimeoutMs = ActionTimeoutMs,
         Measurement = _measurement is { Complete: true } ? _measurement : _measurement is null ? null
             : new SmoothnessMeasurement
             {

@@ -135,7 +135,9 @@ records two times: `inputToReadyMs`, when the opened chat is shown, and
 `inputToActionableMs`, when the PC has also confirmed that transcript, so sending,
 editing, answering and paging are allowed. A chat shown from the read made alongside its
 subscription is visible before it is actionable; the run settles from the later
-mark. `--compare` rejects reports whose simulated delays differ.
+mark. Setup and switching allow for the two network waits, and a send for its
+three successive reads, in addition to the 15-second action budget. The delays
+stay in the measurements. `--compare` rejects reports whose simulated delays differ.
 
 Transcript scrolling uses four consecutive real strokes, including their fling,
 so it crosses turns that were not built during setup rather than only moving within
@@ -318,8 +320,12 @@ Adjacent UI observations with the same clock timestamp are coalesced into one in
   It includes the normal loading path, not the setup. It is **not hardware
   input-to-photon latency**; scanout, touch-controller delay and pixel response
   require an external camera or platform presentation trace with content correlation.
-- **Content frame gaps:** changing transcript offsets sampled at UI frame
-  opportunities. A busy UI cannot look smooth merely because an unrelated glow
+- **Content frame gaps:** `contentOffset` tracks the on-screen displacement of a
+  visible transcript turn between UI frame opportunities, switching anchors after
+  measuring each step. It drives scroll latency, travel, cadence and settling.
+  A layout correction above the reader can change the raw `offset` without
+  moving any words. Chat and model lists use their scroll offsets. A busy UI
+  cannot look smooth merely because an unrelated glow
   keeps drawing. `rateHz` is intervals divided by elapsed seconds for the channel
   in question. Only for scroll actions is the content channel the rate of moving
   updates; on taps it records UI opportunities. Scrolling also records travel and
@@ -386,6 +392,10 @@ The report retains repeatability separately from completion: per-scenario
 content-gap p95 spread exceeding 20% is noisy, not a certified improvement.
 Discrete actions also require repeatable input-to-ready latency; regular frame
 opportunities alone cannot certify highly variable chat switching or keyboard opening.
+For sends, the range of each motion measure must be within 20% of its median
+or one DIP of layout rounding, whichever is larger. Missing bubble frames and
+replacements must match exactly. `unstableSendMetricsByScenario` identifies
+inconsistent measures; `comparison.json` includes worst cases as well as medians.
 Per-action repeatability is retained alongside the overall result.
 Comparisons reject incomplete evidence, mismatched collectors/environments and
 unstable runs. **Exit 0** is a complete, repeatable run; **1** is incomplete or
@@ -394,8 +404,8 @@ controls rather than selecting the fastest trial or relaxing the threshold.
 This host-sensitive development benchmark is not a new required PR/release gate.
 Fixture/build configuration comes from the app that actually ran, not a driver
 label. Warmup settings, geometry, runtime identity and refresh cadence must agree
-across every trial, not only the first. The combined send, switch and conditional
-read observations require the v11 fixture on both builds. Freeze new matching
+across every trial, not only the first. The visible-motion, send, switch and
+conditional read observations require the v12 fixture on both builds. Freeze new matching
 references rather than comparing older reports to the new collector.
 
 Touch moves may be coalesced while the UI is busy. The driver requires a real

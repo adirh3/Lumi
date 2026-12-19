@@ -1,6 +1,7 @@
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -234,12 +235,23 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 var target = prepared.RootElement.GetProperty("target");
                 var x = target.GetProperty("x").GetDouble();
                 var y = target.GetProperty("y").GetDouble();
+                var scroll = view.FindControl<ChatDetailView>("ChatSurface")!
+                    .FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
+                var turns = scroll.GetVisualDescendants().OfType<TranscriptTurnView>().ToArray();
+                var tail = turns[^1];
+                var tailY = tail.TranslatePoint(default, scroll)!.Value.Y;
+                var offset = scroll.Offset.Y;
                 await benchmark.CommandAsync("""{"operation":"arm","scenario":"scroll-plain"}""");
                 benchmark.ObserveHostTouch(x, y, pressed: true);
                 benchmark.ObserveHostTouch(x, y, pressed: false);
+                await Pump();
+                // Finishing an offscreen turn changes the offset, not the words on screen.
+                turns[0].Height = turns[0].Bounds.Height + 205;
                 var gap = System.Diagnostics.Stopwatch.StartNew();
                 while (gap.Elapsed < TimeSpan.FromMilliseconds(650))
                     await Pump();
+                Assert.InRange(scroll.Offset.Y - offset, 204, 206);
+                Assert.InRange(Math.Abs(tail.TranslatePoint(default, scroll)!.Value.Y - tailY), 0, 1);
                 using var pending = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"read"}"""));
                 Assert.False(pending.RootElement.GetProperty("measurement").GetProperty("complete").GetBoolean());
                 using var finish = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"finish-input"}"""));
@@ -252,8 +264,10 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                     if (!state.RootElement.GetProperty("measurement").GetProperty("complete").GetBoolean())
                         continue;
                     // This deliberately motionless contract test must fail coverage, not report a fast scroll.
-                    Assert.Contains("did not move enough real content",
-                        state.RootElement.GetProperty("measurement").GetProperty("error").GetString());
+                    var measurement = state.RootElement.GetProperty("measurement");
+                    Assert.Contains("did not move enough real content", measurement.GetProperty("error").GetString());
+                    Assert.Equal(0, measurement.GetProperty("travel").GetDouble());
+                    Assert.Equal(JsonValueKind.Null, measurement.GetProperty("inputToScrollMs").ValueKind);
                     return;
                 }
                 Assert.Fail("The completed input batch did not settle.");

@@ -14,7 +14,8 @@ namespace Lumi.Mobile.Smoothness;
 /// <summary>A deterministic, paged PC in memory. No model, pairing, disk profile or real network is used.</summary>
 internal sealed class MobileSmoothnessFixture : HttpMessageHandler
 {
-    internal const string Version = "mobile-smoothness-v11";
+    internal const string Version = "mobile-smoothness-v12";
+    internal const int MaxDelayMs = 10_000;
     internal const int ChatCount = 1800;
     internal const int TurnCount = 6000;
     internal const int ModelCount = 72;
@@ -55,10 +56,10 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             switch (pair[0])
             {
                 case "subscription-ms":
-                    _subscriptionDelayMs = Math.Min(value, 10_000);
+                    _subscriptionDelayMs = Math.Min(value, MaxDelayMs);
                     break;
                 case "transcript-ms":
-                    _transcriptDelayMs = Math.Min(value, 10_000);
+                    _transcriptDelayMs = Math.Min(value, MaxDelayMs);
                     break;
             }
         }
