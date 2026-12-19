@@ -29,6 +29,135 @@ public sealed class SettingsCustomizationTests
             new FakeSecureKeyStore());
 
     [Fact]
+    public async Task SettingsTool_OnlyDisclosesRequestedPreferencesAndUsesLiveSettings()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var data = new AppData();
+            data.Settings.GlobalCustomInstructions = "private instructions";
+            data.Settings.PreferredModel = "fixture-model";
+            var store = new DataStore(data);
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            MainViewModel Window() => new(store, TestCopilot.Shared, new UpdateService(),
+                chatSessionStore: sessions, chatSurfaceRegistry: registry, startBackgroundJobs: false);
+            using var first = Window();
+            using var second = Window();
+            var tool = Assert.Single(ChatViewModelAgentRoutingTests.InvokeBuildCustomTools(first.ChatVM,
+                new LumiAgent { ToolNames = ["manage_settings"] }));
+            async Task<string> Run(string action, string? key = null, string? value = null)
+            {
+                var result = await tool.InvokeAsync(new() { ["action"] = action, ["key"] = key, ["value"] = value });
+                return Assert.IsType<System.Text.Json.JsonElement>(result).GetString()!;
+            }
+
+            var index = await Run("list");
+            Assert.Contains("PreferredModel", index);
+            Assert.DoesNotContain("fixture-model", index);
+            Assert.DoesNotContain("Byok", index);
+            Assert.DoesNotContain("private instructions", await Run("get", "GlobalCustomInstructions"));
+            Assert.DoesNotContain("PreferredModel", await Run("list", "appearance"));
+            Assert.Contains("ShowToolCalls=true", await Run("list", "tool calls"));
+            Assert.Contains("UiScalePercent=", await Run("search", "font size"));
+            Assert.Contains("SuggestFollowUps=", await Run("list", "follow-up suggestions"));
+            Assert.Contains("supported key", await Run("reset", "font size"));
+            Assert.Contains("ocean", await Run("get", "AccentColor"));
+            Assert.Contains("Invalid value", await Run("set", "AccentColor", "invented"));
+            Assert.Contains("Invalid value", await Run("set", "PreferredModel", "made-up"));
+            Assert.Equal("fixture-model", data.Settings.PreferredModel);
+            Assert.Contains("supported key", await Run("set", "DefaultApprovalMode", "FullAccess"));
+            Assert.Contains("Invalid value", await Run("set", "SendWithEnter", "maybe"));
+            Assert.True(data.Settings.SendWithEnter);
+
+            Assert.Contains("true -> false", await Run("set", "sendWithEnter", "false"));
+            Assert.False(data.Settings.SendWithEnter);
+            Assert.False(first.SettingsVM.SendWithEnter);
+            Assert.False(second.SettingsVM.SendWithEnter);
+            Assert.False(second.ChatVM.SendWithEnter);
+            Assert.Contains("false -> true", await Run("reset", "SendWithEnter"));
+            Assert.True(second.ChatVM.SendWithEnter);
+            Assert.Equal("fixture-model", data.Settings.PreferredModel);
+            Assert.Contains("system", await Run("set", "Theme", "system"));
+            Assert.True(data.Settings.FollowSystemTheme);
+            Assert.Contains("Restart", await Run("set", "Language", "he"));
+            Assert.Equal("he", data.Settings.Language);
+            Assert.True(first.SettingsVM.NeedsRestart);
+
+            second.SettingsVM.SendWithEnter = false;
+            second.Dispose();
+            Assert.False(data.Settings.SendWithEnter);
+            Assert.Contains("false -> true", await Run("reset", "SendWithEnter"));
+            Assert.True(data.Settings.SendWithEnter);
+            Assert.True(first.ChatVM.SendWithEnter);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SettingsTool_ResetsToAUsableOwnModelAndDistinguishesCopilotAccounts()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var endpoint = new ByokEndpoint { Id = "test", Name = "Local", ProviderType = "openai",
+                BaseUrl = "http://127.0.0.1:11434/v1", ApiKeyMode = ByokApiKeyMode.None };
+            var model = new ByokModel { EndpointId = endpoint.Id, ModelId = "fixture", DisplayName = "Fixture" };
+            var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [model] };
+            var store = new DataStore(new AppData { Settings = settings });
+            using var vm = CreateViewModel(store);
+            var personal = new CopilotAccountInfo("opaque-1", "personal", "https://github.com");
+            var work = new CopilotAccountInfo("opaque-2", "work", "https://github.com");
+            var a = CopilotAccountSelection.For(personal.Id, "gpt-6-luna");
+            var b = CopilotAccountSelection.For(work.Id, "gpt-6-luna");
+            var own = ByokConfigHelper.BuildModelToken(model);
+            vm.UpdateModelCapabilities([new() { Id = a }, new() { Id = b }], accounts: [personal, work]);
+            vm.UpdateAvailableModels([a, b, own]);
+            foreach (var key in new[] { "PreferredModel", "BackgroundModel" })
+            {
+                var choices = await SettingsTool.RunAsync(settings, [vm], "get", key, null);
+                Assert.Contains($"@personal) [{a}]", choices);
+                Assert.Contains($"@work) [{b}]", choices);
+            }
+
+            vm.PreferredModel = a;
+            settings.UseBYOKOnly = true;
+            await SettingsTool.RunAsync(settings, [vm], "reset", "PreferredModel", null);
+            using var draft = new ChatViewModel(store, TestCopilot.Shared);
+            Assert.Equal(own, draft.SelectedModel);
+            settings.ByokModels.Clear();
+            Assert.Contains("No change", await SettingsTool.RunAsync(settings, [vm], "reset", "PreferredModel", null));
+            Assert.Equal(own, settings.PreferredModel);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SettingsTool_ModelChoicesPairNamesWithTokensWithoutExposingAccountDetails()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var endpoint = new ByokEndpoint { Id = "local", Name = "Studio", BaseUrl = "https://private.test/v1",
+                ApiKey = "hidden-key", ApiKeyMode = ByokApiKeyMode.Stored };
+            var model = new ByokModel { EndpointId = endpoint.Id, ModelId = "test", DisplayName = "Studio · Helper" };
+            var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [model] };
+            using var vm = CreateViewModel(new DataStore(new AppData { Settings = settings }));
+            var token = ByokConfigHelper.BuildModelToken(model);
+            vm.UpdateAvailableModels([token]);
+            foreach (var key in new[] { "PreferredModel", "BackgroundModel" })
+            {
+                var choices = await SettingsTool.RunAsync(settings, [vm], "get", key, null);
+                Assert.Contains($"Helper (Studio) [{token}]", choices);
+                Assert.DoesNotContain("private.test", choices);
+                Assert.DoesNotContain("hidden-key", choices);
+            }
+            await SettingsTool.RunAsync(settings, [vm], "set", "BackgroundModel", token);
+            Assert.Equal(token, settings.BackgroundModel);
+            await SettingsTool.RunAsync(settings, [vm], "reset", "BackgroundModel", null);
+            Assert.Equal(UserSettings.AutomaticBackgroundModel, settings.BackgroundModel);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task AccentPalette_IsOneMergedDictionarySwappedWhole()
     {
         using var session = HeadlessTestSession.Start();

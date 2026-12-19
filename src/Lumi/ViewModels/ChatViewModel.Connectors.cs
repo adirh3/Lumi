@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Copilot;
@@ -35,6 +37,133 @@ public partial class ChatViewModel
 {
     /// <summary>Issues reported by each chat's current session, keyed by connector name. UI thread only.</summary>
     private readonly Dictionary<Guid, Dictionary<string, McpConnectorIssue>> _mcpIssues = new();
+
+    public IRelayCommand? SkipConnectorStartupCommand
+        => CurrentChat is { } chat && _runtimeStates.TryGetValue(chat.Id, out var runtime)
+           && runtime.StatusText == Loc.Status_ConnectingMcp
+            ? runtime.SkipConnectorStartup : null;
+
+    // ListAsync can block on startup itself. ListConfiguredAsync observes the load without starting anything.
+    private static async Task<string[]> StartingConnectorsAsync(CopilotSession session, CancellationToken ct)
+    {
+        Microsoft.Copilot.Rpc.McpConfiguredServerList inventory;
+        try
+        {
+            inventory = await session.Rpc.Mcp.ListConfiguredAsync(ct);
+        }
+        catch (RemoteRpcException ex) when (ex.Message.Contains("changed during inventory", StringComparison.Ordinal))
+        {
+            // Copilot rejected a snapshot that straddled a change in the live server list.
+            await Task.Delay(McpSettlePollInterval, ct);
+            inventory = await session.Rpc.Mcp.ListConfiguredAsync(ct);
+        }
+        return inventory.Servers.Where(IsStartingConnector).Select(server => server.Name).ToArray();
+    }
+
+    private async Task ShowMcpStartupActionAsync(
+        CopilotSession session, Guid chatId, Task<bool> check, CancellationTokenSource skip, CancellationToken ct)
+    {
+        using var lifetime = skip;
+        if (!Dispatcher.UIThread.CheckAccess() || !_runtimeStates.TryGetValue(chatId, out var runtime))
+            return;
+
+        bool IsWaiting() => (runtime.IsBusy || runtime.IsResuming) && !ct.IsCancellationRequested
+            && _sessionCache.GetValueOrDefault(chatId) == session;
+
+        AsyncRelayCommand? action = null;
+        try
+        {
+            // No extra RPC or flashing button on a warm start.
+            if (await Task.WhenAny(check, Task.Delay(500, ct)) == check || !IsWaiting())
+                return;
+            var pending = await StartingConnectorsAsync(session, ct);
+            if (pending.Length == 0 || check.IsCompleted || !IsWaiting())
+                return;
+
+            action = new AsyncRelayCommand(() => SkipStartingConnectorsAsync(session, chatId, runtime, skip, ct));
+            runtime.SkipConnectorStartup = action;
+            if (CurrentChat?.Id == chatId)
+                ApplyMcpWaitAction();
+
+            // On timeout Copilot may still be holding a submitted turn for this load.
+            if (!await check)
+                return;
+            while (IsWaiting() && !skip.IsCancellationRequested && runtime.StatusText == Loc.Status_ConnectingMcp
+                   && (await StartingConnectorsAsync(session, ct)).Length > 0)
+                await Task.Delay(500, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is RemoteRpcException or IOException or InvalidOperationException or TimeoutException)
+        {
+            Trace.TraceWarning("[MCP] Could not observe connector startup for {0}: {1}", chatId, ex.Message);
+        }
+        finally
+        {
+            if (action is not null && runtime.SkipConnectorStartup == action)
+            {
+                runtime.SkipConnectorStartup = null;
+                if (CurrentChat?.Id == chatId)
+                    ApplyMcpWaitAction();
+            }
+            if (IsWaiting() && runtime.StatusText == Loc.Status_ConnectingMcp && runtime.Chat is { } chat)
+                SetSessionSetupStatus(chat, runtime.IsResuming ? Loc.Status_Resuming : Loc.Status_Thinking);
+        }
+    }
+
+    internal static bool IsStartingConnector(Microsoft.Copilot.Rpc.McpConfiguredServer server)
+        => server.Enabled && server.Live is { } live && IsMcpStatusSettling(live.Status);
+
+    private bool IsMcpSkipped(Guid chatId, string name)
+        => _mcpIssues.TryGetValue(chatId, out var issues)
+           && issues.GetValueOrDefault(ResolveMcpDisplayName(chatId, name))?.Kind == McpConnectorIssueKind.Skipped;
+
+    private async Task SkipStartingConnectorsAsync(
+        CopilotSession session, Guid chatId, ChatRuntimeState runtime, CancellationTokenSource skip, CancellationToken ct)
+    {
+        try
+        {
+            // Re-read on click: a connector may have finished since the action appeared.
+            var pending = await StartingConnectorsAsync(session, ct);
+            if (pending.Length == 0 || _sessionCache.GetValueOrDefault(chatId) != session
+                || runtime.SkipConnectorStartup is null || runtime.StatusText != Loc.Status_ConnectingMcp)
+                return;
+            var disabling = Task.WhenAll(pending.Select(name => DisableStartingConnectorAsync(session, chatId, name, ct)));
+            skip.Cancel();
+            // Disable can queue behind the load. Only a submitted turn can release that wait.
+            while (!disabling.IsCompleted && _sessionCache.GetValueOrDefault(chatId) == session)
+            {
+                if ((await session.Rpc.Mcp.MoveLoadingToBackgroundAsync(ct)).MovedToBackground)
+                    break;
+                await Task.WhenAny(disabling, Task.Delay(McpSettlePollInterval, ct));
+            }
+            await disabling;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is RemoteRpcException or IOException or InvalidOperationException or TimeoutException)
+        {
+            Trace.TraceWarning("[MCP] Could not skip connector startup for {0}: {1}", chatId, ex.Message);
+        }
+    }
+
+    private async Task DisableStartingConnectorAsync(CopilotSession session, Guid chatId, string name, CancellationToken ct)
+    {
+        SetMcpChipError(chatId, name, new(McpConnectorIssueKind.Skipped, Loc.Connector_Issue_Skipped, ""));
+        try
+        {
+            if (_mcpProxyLeasesBySession.TryGetValue(session, out var lease)
+                && ResolveMcpConfig(chatId, name) is McpHttpServerConfig config)
+                lease.SetStartupSkipped(config, true);
+            await session.Rpc.Mcp.DisableAsync(name, cancellationToken: ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is RemoteRpcException or IOException or InvalidOperationException or TimeoutException)
+        {
+            Trace.TraceWarning("[MCP] Could not skip {0} for {1}: {2}", name, chatId, ex.Message);
+            if (_sessionCache.GetValueOrDefault(chatId) == session && IsMcpSkipped(chatId, name))
+                SetMcpChipError(chatId, name, new(McpConnectorIssueKind.Failed, Loc.Connector_Issue_SkipFailed, ""));
+        }
+    }
+
     /// <summary>Raised when the user asks Lumi to fix a connector. The window that shows this chat opens the repair chat.</summary>
     public event Func<McpRepairRequest, Task>? McpRepairRequested;
     /// <summary>Raised to find new connectors in Discover or to manage them in Customize.</summary>

@@ -946,7 +946,7 @@ public sealed class SandboxTests
         [JsonRpcMethod("session.permissions.configure", UseSingleObjectParameterDeserialization = true)]
         public object ConfigurePermissions(JObject request) => new { success = true };
 
-        [JsonRpcMethod("session.destroy", UseSingleObjectParameterDeserialization = true)]
+        [JsonRpcMethod("session.detach", UseSingleObjectParameterDeserialization = true)]
         public object Destroy(JObject request) => new { };
 
         public void Dispose()

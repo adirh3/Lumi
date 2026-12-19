@@ -144,6 +144,7 @@
   <data name="CopyAnswer" xml:space="preserve"><value>답변 복사</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>답변 공유</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>모델, 추론 수준, 컨텍스트, 계획, 작업 공간 및 채팅 작업</value></data>
+  <data name="BackToYourMessage" xml:space="preserve"><value>내 메시지로 돌아가기</value></data>
   <data name="EarlierActivity" xml:space="preserve"><value>이전 활동</value></data>
   <data name="ReturnToLatest" xml:space="preserve"><value>최신 내용으로 이동</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>대화 불러오는 중</value></data>

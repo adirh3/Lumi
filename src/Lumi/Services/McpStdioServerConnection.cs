@@ -74,15 +74,15 @@ internal sealed partial class McpStdioServerConnection : IAsyncDisposable
     internal static int GetInitializeTimeoutMilliseconds(int requestTimeoutMilliseconds)
         => Math.Min(requestTimeoutMilliseconds, InitializeTimeoutMilliseconds);
 
-    private CancellationTokenSource CreateInitializeTimeoutSource(CancellationToken cancellationToken)
+    private CancellationTokenSource CreateInitializeTimeoutSource(CancellationToken cancellationToken, CancellationToken startup = default)
     {
-        var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, startup);
         timeoutCts.CancelAfter(GetInitializeTimeoutMilliseconds(_timeoutMilliseconds));
         return timeoutCts;
     }
 
     public async Task<string?> HandleClientMessageAsync(
-        McpDiscoverySession client, string body, CancellationToken cancellationToken)
+        McpDiscoverySession client, string body, CancellationToken startup, CancellationToken cancellationToken)
     {
         using var document = JsonDocument.Parse(body);
         var message = document.RootElement.Clone();
@@ -108,8 +108,12 @@ internal sealed partial class McpStdioServerConnection : IAsyncDisposable
             try
             {
                 var initParams = message.TryGetProperty("params", out var p) ? p.Clone() : (JsonElement?)null;
-                var initResult = await EnsureInitializedAsync(client, initParams, cancellationToken).ConfigureAwait(false);
+                var initResult = await EnsureInitializedAsync(client, initParams, startup, cancellationToken).ConfigureAwait(false);
                 return JsonRpc.Response(clientId, initResult);
+            }
+            catch (OperationCanceledException) when (startup.IsCancellationRequested)
+            {
+                return JsonRpc.Error(clientId, -32000, "Connector startup skipped.");
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -209,9 +213,9 @@ internal sealed partial class McpStdioServerConnection : IAsyncDisposable
     }
 
     private async Task<JsonElement> EnsureInitializedAsync(
-        McpDiscoverySession client, JsonElement? clientParams, CancellationToken cancellationToken)
+        McpDiscoverySession client, JsonElement? clientParams, CancellationToken startup, CancellationToken cancellationToken)
     {
-        using var initializeCts = CreateInitializeTimeoutSource(cancellationToken);
+        using var initializeCts = CreateInitializeTimeoutSource(cancellationToken, startup);
         var initializeCt = initializeCts.Token;
         await _lifecycleLock.WaitAsync(initializeCt).ConfigureAwait(false);
         try

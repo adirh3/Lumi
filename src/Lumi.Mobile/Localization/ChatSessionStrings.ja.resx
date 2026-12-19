@@ -364,6 +364,9 @@
   <data name="ChatDetailsHelp" xml:space="preserve">
     <value>モデル、推論の強度、コンテキスト、計画、作業場所、チャットの操作</value>
   </data>
+  <data name="BackToYourMessage" xml:space="preserve">
+    <value>自分のメッセージに戻る</value>
+  </data>
   <data name="EarlierActivity" xml:space="preserve">
     <value>以前のアクティビティ</value>
   </data>

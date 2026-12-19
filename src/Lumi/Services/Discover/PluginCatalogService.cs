@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 
 namespace Lumi.Services.Discover;
@@ -59,6 +60,7 @@ public sealed record PluginInstallation(
     bool IsFolderBacked = false)
 {
     public string Spec => string.IsNullOrEmpty(Marketplace) ? Name : $"{Name}@{Marketplace}";
+    internal string? Description { get; init; }
 }
 
 public sealed record PluginInstallOutcome(PluginInstallation? Plugin, string? PostInstallMessage, string? Warning);
@@ -139,12 +141,19 @@ public sealed class PluginCatalogService
     /// <summary>How long the runtime gets to report a stopped download and remove its staging folder.</summary>
     internal TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
+    // Keep the runtime's shared inventory (chat sessions have an isolated config directory),
+    // but resolve repository overlays and enablement guards in the owning chat's checkout.
+    internal string? WorkingDirectory { get; init; }
+    internal Action<IReadOnlyList<MarketplaceRefreshEntry>>? MarketplacesRefreshed { get; init; }
+
     /// <summary>False until the Copilot runtime is connected.</summary>
     public bool IsAvailable => _client() is not null;
 
     public async Task<IReadOnlyList<PluginMarketplace>> ListMarketplacesAsync(CancellationToken cancellationToken)
     {
-        var result = await Client.Rpc.Plugins.Marketplaces.ListAsync(cancellationToken).ConfigureAwait(false);
+        var markets = Client.Rpc.Plugins.Marketplaces;
+        var result = await (WorkingDirectory is null ? markets.ListAsync(cancellationToken)
+            : markets.ListAsync(new() { WorkingDirectory = WorkingDirectory }, cancellationToken)).ConfigureAwait(false);
         return (result?.Marketplaces ?? [])
             .Where(static marketplace => marketplace.Available != false)
             .Select(static marketplace => new PluginMarketplace(
@@ -157,10 +166,14 @@ public sealed class PluginCatalogService
     }
 
     /// <summary>Every plugin a marketplace offers.</summary>
-    public async Task<IReadOnlyList<PluginListing>> BrowseAsync(PluginMarketplace marketplace, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<PluginListing>> BrowseAsync(PluginMarketplace marketplace, CancellationToken cancellationToken)
+        => BrowseAsync(marketplace, includeMetadata: true, cancellationToken);
+
+    internal async Task<IReadOnlyList<PluginListing>> BrowseAsync(
+        PluginMarketplace marketplace, bool includeMetadata, CancellationToken cancellationToken)
     {
         var browse = Client.Rpc.Plugins.Marketplaces.BrowseAsync(marketplace.Name, cancellationToken);
-        var catalog = marketplace.Repository is { } repository
+        var catalog = includeMetadata && marketplace.Repository is { } repository
             ? ReadMarketplaceManifestAsync(repository, cancellationToken)
             : Task.FromResult<IReadOnlyList<MarketplaceListing>>([]);
 
@@ -205,7 +218,7 @@ public sealed class PluginCatalogService
 
     public async Task<IReadOnlyList<PluginInstallation>> ListInstalledAsync(CancellationToken cancellationToken)
     {
-        var result = await Client.Rpc.Plugins.ListAsync(cancellationToken).ConfigureAwait(false);
+        var result = await PluginInstallLocator.ListAsync(Client, WorkingDirectory, cancellationToken).ConfigureAwait(false);
         return (result?.Plugins ?? [])
             .Where(static plugin => plugin.Installed != false && !string.IsNullOrWhiteSpace(plugin.Name))
             .Select(static plugin => new PluginInstallation(
@@ -216,13 +229,13 @@ public sealed class PluginCatalogService
                 plugin.DirectSourceId,
                 plugin.Managed == true,
                 PluginInstallLocator.Root(plugin) is not null,
-                !string.IsNullOrEmpty(plugin.InstalledFrom)))
+                !string.IsNullOrEmpty(plugin.InstalledFrom)) { Description = plugin.Description })
             .ToArray();
     }
 
     public async Task<PluginInstallOutcome> InstallAsync(PluginListing listing, CancellationToken cancellationToken)
     {
-        var result = await Client.Rpc.Plugins.InstallAsync(listing.Spec, null, cancellationToken).ConfigureAwait(false);
+        var result = await Client.Rpc.Plugins.InstallAsync(listing.Spec, WorkingDirectory, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
 
         var installed = await FindInstalledAsync(listing.Name, listing.Marketplace, cancellationToken).ConfigureAwait(false);
@@ -234,14 +247,14 @@ public sealed class PluginCatalogService
     {
         await Client.Rpc.Plugins.UninstallAsync(plugin.Spec, plugin.DirectSourceId, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
-        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+        return await FindInstalledAsync(plugin, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<PluginUpdateOutcome> UpdateAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
         var result = await Client.Rpc.Plugins.UpdateAsync(plugin.Spec, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
-        var updated = await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+        var updated = await FindInstalledAsync(plugin, cancellationToken).ConfigureAwait(false);
         return new PluginUpdateOutcome(result?.PreviousVersion, result?.NewVersion, updated);
     }
 
@@ -252,9 +265,9 @@ public sealed class PluginCatalogService
     /// </summary>
     public async Task<PluginInstallation?> EnableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
-        await Client.Rpc.Plugins.EnableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
+        await Client.Rpc.Plugins.EnableAsync([plugin.DirectSourceId ?? plugin.Spec], WorkingDirectory, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
-        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+        return await FindInstalledAsync(plugin, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -263,10 +276,15 @@ public sealed class PluginCatalogService
     /// </summary>
     public async Task<PluginInstallation?> DisableAsync(PluginInstallation plugin, CancellationToken cancellationToken)
     {
-        await Client.Rpc.Plugins.DisableAsync([plugin.Spec], null, cancellationToken).ConfigureAwait(false);
+        await Client.Rpc.Plugins.DisableAsync([plugin.DirectSourceId ?? plugin.Spec], WorkingDirectory, cancellationToken).ConfigureAwait(false);
         _pluginsChanged();
-        return await FindInstalledAsync(plugin.Name, plugin.Marketplace, cancellationToken).ConfigureAwait(false);
+        return await FindInstalledAsync(plugin, cancellationToken).ConfigureAwait(false);
     }
+
+    private async Task<PluginInstallation?> FindInstalledAsync(PluginInstallation plugin, CancellationToken ct)
+        => plugin.DirectSourceId is { } id
+            ? (await ListInstalledAsync(ct).ConfigureAwait(false)).FirstOrDefault(p => p.DirectSourceId == id)
+            : await FindInstalledAsync(plugin.Name, plugin.Marketplace, ct).ConfigureAwait(false);
 
     /// <summary>
     /// The runtime's current record of one plugin, or null when it no longer lists it. Its
@@ -294,9 +312,8 @@ public sealed class PluginCatalogService
         IProgress<MarketplaceDownloadProgress?>? progress = null)
     {
         source = source.Trim();
-        var client = Client;
         var before = _downloads?.Snapshot() ?? new HashSet<string>();
-        var add = AddedNameAsync(client.Rpc.Plugins.Marketplaces.AddAsync(source, null, CancellationToken.None), source);
+        var add = AddedNameAsync(Client.Rpc.Plugins.Marketplaces.AddAsync(source, WorkingDirectory, CancellationToken.None), source);
         MarketplaceDownloadProgress? last = null;
         var sinceChange = Stopwatch.StartNew();
         var stalled = false;
@@ -346,8 +363,13 @@ public sealed class PluginCatalogService
     }
 
     /// <summary>The marketplace's name once the runtime has added it: as its answer names it, else the source.</summary>
-    private static async Task<string> AddedNameAsync(Task<Microsoft.Copilot.Rpc.MarketplaceAddResult> add, string source)
-        => (await add.ConfigureAwait(false))?.Name ?? source;
+    private async Task<string> AddedNameAsync(Task<Microsoft.Copilot.Rpc.MarketplaceAddResult> add, string source)
+    {
+        var name = (await add.ConfigureAwait(false))?.Name ?? source;
+        // A folder source can register plugins even if its caller already stopped waiting.
+        _pluginsChanged();
+        return name;
+    }
 
     /// <summary>
     /// Stops an add's download and gives the runtime time to report the failure and remove its staging
@@ -390,23 +412,45 @@ public sealed class PluginCatalogService
     public async Task<MarketplaceRemoveOutcome> RemoveMarketplaceAsync(string name, CancellationToken cancellationToken)
     {
         var result = await Client.Rpc.Plugins.Marketplaces.RemoveAsync(name, false, cancellationToken).ConfigureAwait(false);
+        if (result?.Removed == true)
+            _pluginsChanged();
         return new MarketplaceRemoveOutcome(result?.Removed == true, result?.DependentPlugins?.ToArray() ?? []);
     }
 
     /// <summary>Fetches every marketplace again and forgets cached catalogs and previews.</summary>
     public async Task RefreshAsync(CancellationToken cancellationToken)
     {
+        await RefreshMarketplacesAsync(null, cancellationToken).ConfigureAwait(false);
+        if (RefreshError is { } error)
+            throw new InvalidOperationException(error);
+    }
+
+    internal string? RefreshError => _failedRefreshes.Count == 0 ? null
+        : Loc.Get(nameof(Loc.Discover_RefreshFailed), string.Join(", ", _failedRefreshes));
+
+    internal async Task<IReadOnlyList<MarketplaceRefreshEntry>> RefreshMarketplacesAsync(
+        string? name, CancellationToken cancellationToken)
+    {
+        var result = await Client.Rpc.Plugins.Marketplaces.RefreshAsync(new() { Name = name }, cancellationToken).ConfigureAwait(false);
+        var entries = result?.Results?.ToArray() ?? [];
+        if (name is null)
+            _failedRefreshes.Clear();
+        ApplyRefresh(entries);
+        MarketplacesRefreshed?.Invoke(entries);
+        return entries;
+    }
+
+    internal void ApplyRefresh(IReadOnlyList<MarketplaceRefreshEntry> entries)
+    {
         _manifests.Clear();
         _contents.Clear();
-        var result = await Client.Rpc.Plugins.Marketplaces.RefreshAsync(new(), cancellationToken).ConfigureAwait(false);
-        _failedRefreshes.Clear();
-        foreach (var entry in result?.Results ?? [])
+        foreach (var entry in entries)
         {
-            if (!entry.Success)
+            if (entry.Success)
+                _failedRefreshes.Remove(entry.Name);
+            else
                 _failedRefreshes.Add(entry.Name);
         }
-        if (_failedRefreshes.Count > 0)
-            throw new InvalidOperationException(Loc.Get(nameof(Loc.Discover_RefreshFailed), string.Join(", ", _failedRefreshes)));
     }
 
     /// <summary>What a plugin adds, read from its repository before it is installed.</summary>
@@ -461,6 +505,11 @@ public sealed class PluginCatalogService
 /// </summary>
 public static class PluginInstallLocator
 {
+    internal static Task<PluginListResult> ListAsync(CopilotClient client, string? workingDirectory, CancellationToken ct)
+        => workingDirectory is null
+            ? client.Rpc.Plugins.ListAsync(ct)
+            : client.Rpc.Plugins.ListWithOptionsAsync(new() { WorkingDirectory = workingDirectory }, ct);
+
     /// <summary>The plugin's folder, or null when Copilot reports none or the folder is gone.</summary>
     public static string? Root(Microsoft.Copilot.Rpc.InstalledPluginInfo plugin)
         => Directory.Exists(plugin.RootPath) ? plugin.RootPath : null;

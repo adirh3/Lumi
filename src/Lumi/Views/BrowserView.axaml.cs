@@ -108,6 +108,7 @@ public partial class BrowserView : UserControl
         // update in place rather than being rebuilt under the pointer.
         ReleaseBrowserService(clearTabs: !ReferenceEquals(browserService, _browserService));
         _browserService = browserService;
+        AttachComments();
 #if !WINDOWS
         _browserService.UseHostLayerFor(this);
 #endif
@@ -155,6 +156,8 @@ public partial class BrowserView : UserControl
 
     private void ReleaseBrowserService(bool clearTabs)
     {
+        if (clearTabs)
+            DetachComments();
         if (_browserService is not null)
         {
             _browserService.BrowserReady -= OnBrowserReady;
@@ -176,6 +179,7 @@ public partial class BrowserView : UserControl
     /// <summary>Hides the current browser service's controller overlay.</summary>
     public void HideCurrentController()
     {
+        ExitCommentMode();
         _browserService?.SetControllerVisible(false);
     }
 
@@ -306,6 +310,7 @@ public partial class BrowserView : UserControl
             UpdateWebViewBounds();
             UpdateTabs();
             UpdateUrl();
+            SyncCommentPage();
         });
     }
 
@@ -318,6 +323,7 @@ public partial class BrowserView : UserControl
                 return;
             UpdateTabs();
             UpdateUrl();
+            SyncCommentPage();
             UpdateWebViewBounds();
         });
     }

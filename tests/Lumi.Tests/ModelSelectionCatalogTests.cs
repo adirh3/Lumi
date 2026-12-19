@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
@@ -578,7 +577,14 @@ public sealed class ModelSelectionCatalogTests
                 ContextTokenLimitSource = ContextTokenLimitSource.Session
             };
 
-            InvokeApplySessionModelState(viewModel, chat, runtime, wireModelId, eventTier, eventEffort);
+            InvokeApplySessionModelState(
+                viewModel,
+                chat,
+                runtime,
+                wireModelId,
+                eventTier,
+                eventEffort,
+                reportedProviderId: ByokConfigHelper.GetSessionProviderName(model.EndpointId));
 
             Assert.Equal(token, chat.LastModelUsed);
             Assert.Equal(token, runtime.ActiveModelId);
@@ -634,13 +640,14 @@ public sealed class ModelSelectionCatalogTests
         ChatRuntimeState runtime,
         string modelId,
         string? sessionContextTier,
-        string? reasoningEffort = null)
-    {
-        var method = typeof(ChatViewModel).GetMethod(
-            "ApplySessionModelState",
-            BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new InvalidOperationException("ApplySessionModelState was not found.");
-
-        method.Invoke(viewModel, [chat, runtime, modelId, reasoningEffort, sessionContextTier, true]);
-    }
+        string? reasoningEffort = null,
+        string? reportedProviderId = null)
+        => viewModel.ApplySessionModelState(
+            chat,
+            runtime,
+            modelId,
+            reasoningEffort,
+            sessionContextTier,
+            updateDisplayed: true,
+            reportedProviderId: reportedProviderId);
 }

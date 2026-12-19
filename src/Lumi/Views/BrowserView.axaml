@@ -164,7 +164,7 @@
     </Style>
 
     <!-- ── New tab, back and refresh: quiet icons that light up on hover. ── -->
-    <Style Selector="Button.browser-chrome-button">
+    <Style Selector=":is(Button).browser-chrome-button">
       <Setter Property="Width" Value="28" />
       <Setter Property="Height" Value="28" />
       <Setter Property="MinWidth" Value="0" />
@@ -177,7 +177,17 @@
       <Setter Property="ToolTip.Placement" Value="Top" />
       <Setter Property="ToolTip.VerticalOffset" Value="-6" />
     </Style>
-    <Style Selector="Button.browser-chrome-button PathIcon">
+    <Style Selector="ToggleButton#BrowserCommentToggle">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ToggleButton#BrowserCommentToggle /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+    <Style Selector="ToggleButton#BrowserCommentToggle:not(:checked):pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    </Style>
+    <Style Selector=":is(Button).browser-chrome-button PathIcon">
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
@@ -188,8 +198,11 @@
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Button.browser-chrome-button:pointerover PathIcon">
+    <Style Selector=":is(Button).browser-chrome-button:pointerover PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="ToggleButton#BrowserCommentToggle:checked PathIcon">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="Border#UrlBar:not(.motion-disabled) Button#NewBrowserTab:pointerover PathIcon">
       <Setter Property="RenderTransform" Value="rotate(90deg)" />
@@ -363,7 +376,7 @@
           </Button>
         </Grid>
 
-        <Grid ColumnDefinitions="Auto,Auto,*" Height="28">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Height="28">
           <Button x:Name="BackButton"
                   Classes="subtle browser-chrome-button"
                   ToolTip.Tip="{loc:Str Browser_Back}"
@@ -401,6 +414,24 @@
               </StackPanel>
             </Grid>
           </Button>
+          <Grid x:Name="BrowserCommentCapture" Grid.Column="3" IsVisible="False"
+                Margin="4,0" MaxWidth="144" VerticalAlignment="Center" RowDefinitions="Auto,Auto" RowSpacing="2">
+            <TextBlock Classes="caption" Text="{loc:Str Tool_TakingScreenshot}" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource Brush.TextSecondary}" />
+            <ProgressBar Grid.Row="1" Height="2" MinHeight="0" IsIndeterminate="{Binding #BrowserCommentCapture.IsVisible}" />
+          </Grid>
+          <ToggleButton x:Name="BrowserCommentToggle" Grid.Column="4" Margin="4,0,0,0"
+                        IsVisible="False" Classes="browser-chrome-button"
+                        AutomationProperties.Name="{loc:Str Chat_Comment}"
+                        Click="OnCommentToggle">
+            <ToolTip.Tip>
+              <StackPanel MaxWidth="238" Spacing="3">
+                <TextBlock Text="{loc:Str Chat_Comment}" FontWeight="SemiBold" />
+                <TextBlock Text="{loc:Str Browser_CommentHint}" TextWrapping="Wrap" />
+              </StackPanel>
+            </ToolTip.Tip>
+            <PathIcon Data="{x:Static vm:WorkspaceIcons.Messages}" />
+          </ToggleButton>
         </Grid>
         <TextBlock x:Name="BrowserErrorText" IsVisible="False" TextWrapping="Wrap" Margin="4,0"
                    Classes="caption" Foreground="{DynamicResource Brush.TextSecondary}" />

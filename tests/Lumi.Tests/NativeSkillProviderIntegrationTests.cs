@@ -231,19 +231,24 @@ public sealed class NativeSkillProviderIntegrationTests
         await client.StartAsync(ct);
         var capabilities = new CopilotSdkCapabilityProvider(() => client);
 
-        await client.Rpc.Plugins.Marketplaces.AddAsync(source, null, ct);
+        var catalog = new PluginCatalogService(() => client, static () => { }) { WorkingDirectory = root };
+        Assert.Contains("identifier=lumi-folder-source",
+            await PluginTool.RunAsync(catalog, "add_marketplace", source, cancellationToken: ct));
+        Assert.Contains("lumi-folder-source", await PluginTool.RunAsync(catalog, "marketplaces", cancellationToken: ct));
+        Assert.Contains("folder-control@lumi-folder-source",
+            await PluginTool.RunAsync(catalog, "search", "lumi-folder-source", "folder-control", cancellationToken: ct));
+        Assert.Contains("already configured", await PluginTool.RunAsync(catalog, "add_marketplace", source, cancellationToken: ct));
         Assert.False(Assert.Single((await client.Rpc.Plugins.ListAsync(ct)).Plugins,
             plugin => plugin.Name == "folder-control").Enabled);
         var off = await capabilities.LoadAsync(new CapabilityQuery([root]), ct);
         Assert.True(off.IsAvailable);
         Assert.Empty(off.SessionPluginRoots!);
 
-        await client.Rpc.Plugins.EnableAsync(["folder-control@lumi-folder-source"], null, ct);
+        Assert.Contains("enabled", await PluginTool.RunAsync(catalog, "enable", "folder-control@lumi-folder-source", cancellationToken: ct));
         await client.Rpc.Plugins.EnableAsync(["folder-missing@lumi-folder-source"], null, ct);
         var on = await capabilities.LoadAsync(new CapabilityQuery([root]), ct);
         Assert.True(on.IsAvailable);
         Assert.Equal(pluginRoot, Assert.Single(on.SessionPluginRoots!), CapabilityQuery.DirectoryComparer);
-        var catalog = new PluginCatalogService(() => client, static () => { });
         var installed = await catalog.ListInstalledAsync(ct);
         var control = Assert.Single(installed, plugin => plugin.Name == "folder-control");
         Assert.True(control.IsAvailable);

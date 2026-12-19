@@ -364,6 +364,9 @@
   <data name="ChatDetailsHelp" xml:space="preserve">
     <value>النموذج وجهد الاستدلال والسياق والخطة ومساحة العمل وإجراءات المحادثة</value>
   </data>
+  <data name="BackToYourMessage" xml:space="preserve">
+    <value>العودة إلى رسالتك</value>
+  </data>
   <data name="EarlierActivity" xml:space="preserve">
     <value>نشاط سابق</value>
   </data>

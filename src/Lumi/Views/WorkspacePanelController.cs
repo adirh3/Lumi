@@ -15,6 +15,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
+using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
@@ -411,6 +412,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private void WireViewModel()
     {
         _vm.BrowserShowRequested += OnBrowserShowRequested;
+        _vm.BrowserCommentJumpRequested += OnBrowserCommentJump;
         _vm.BrowserHideRequested += OnBrowserHideRequested;
         _vm.DesktopShowRequested += OnDesktopShowRequested;
         _vm.DesktopHideRequested += OnDesktopHideRequested;
@@ -435,6 +437,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private void UnwireViewModel()
     {
         _vm.BrowserShowRequested -= OnBrowserShowRequested;
+        _vm.BrowserCommentJumpRequested -= OnBrowserCommentJump;
         _vm.BrowserHideRequested -= OnBrowserHideRequested;
         _vm.DesktopShowRequested -= OnDesktopShowRequested;
         _vm.DesktopHideRequested -= OnDesktopHideRequested;
@@ -466,6 +469,18 @@ internal sealed class WorkspacePanelController : IDisposable
     }
 
     private void OnBrowserShowRequested(Guid chatId) => PostIfActive(() => ShowBrowser(chatId));
+    private async void OnBrowserCommentJump(BrowserCommentSource source)
+    {
+        if (_vm.CurrentChat is not { } chat || _canShowBrowserPanel?.Invoke(chat.Id) == false)
+            return;
+        if (_vm.GetBrowserServiceForChat(chat.Id) is null)
+        {
+            _vm.StatusText = Loc.Get("Browser_CommentUnavailable");
+            return;
+        }
+        if (await ShowBrowserAsync(chat.Id) && _vm.CurrentChat == chat)
+            await _browserView!.RevealCommentAsync(source);
+    }
     private void OnAppShowRequested(EmbeddedAppItem item) => PostIfActive(() => _ = ShowAppAsync(item));
     private void OnAppHideRequested() => PostIfActive(() => ClosePage(WorkspacePage.App));
     private void OnBrowserHideRequested() => PostIfActive(() => ClosePage(WorkspacePage.Browser));
@@ -802,7 +817,7 @@ internal sealed class WorkspacePanelController : IDisposable
             _vm.RemoveVisibleDesktopPreviewHost();
     }
 
-    private static bool IsNativePage(WorkspacePage page)
+    internal static bool IsNativePage(WorkspacePage page)
         => page is WorkspacePage.Browser or WorkspacePage.FilePreview or WorkspacePage.App;
 
     /// <summary>Puts the current page's content on screen.</summary>
@@ -1031,7 +1046,7 @@ internal sealed class WorkspacePanelController : IDisposable
         if (browserService is null)
             return false;
 
-        _browserView ??= new BrowserView();
+        _browserView ??= new BrowserView { CommentOwner = _vm };
         var alreadyShown = IsBrowserOpen;
         var shown = Navigate(WorkspacePage.Browser, _browserView);
 

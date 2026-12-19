@@ -652,6 +652,30 @@ public class CopilotIntegrationTests : IAsyncLifetime
     }
 
     [SkippableFact]
+    public async Task Authentication_CanRequestAndCancelGitHubDeviceCode()
+    {
+        SkipIfDisabled();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var auth = _service.Client!.Rpc.Account.Authenticate;
+        var flow = await auth.BeginAsync(new Microsoft.Copilot.Rpc.AccountAuthenticateBeginRequestGitHub
+        {
+            Method = Microsoft.Copilot.Rpc.AuthenticateMethod.DeviceCode
+        }, timeout.Token);
+        try
+        {
+            var step = await auth.AdvanceAsync(flow.FlowId, cancellationToken: timeout.Token);
+            var code = Assert.IsType<Microsoft.Copilot.Rpc.AccountAuthenticateStepDeviceCode>(step);
+            Assert.False(string.IsNullOrWhiteSpace(code.UserCode));
+            Assert.False(string.IsNullOrWhiteSpace(code.VerificationUri));
+        }
+        finally
+        {
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await auth.CancelAsync(flow.FlowId, cancel.Token);
+        }
+    }
+
+    [SkippableFact]
     public async Task Authentication_DisconnectInvalidatesOwnedSessions()
     {
         SkipIfDisabled();
@@ -709,7 +733,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
             Assert.False((await client.GetAuthStatusAsync(timeout.Token)).IsAuthenticated);
             Assert.Empty((await client.Rpc.Account.GetAllUsersAsync(timeout.Token))!);
 
-            var result = await client.Rpc.Account.LogoutAsync(
+            await client.Rpc.Account.LogoutAsync(
                 authInfo: new Microsoft.Copilot.Rpc.AuthIdentity
                 {
                     Type = Microsoft.Copilot.Rpc.AuthInfoType.User,
@@ -718,8 +742,6 @@ public class CopilotIntegrationTests : IAsyncLifetime
                 },
                 cancellationToken: timeout.Token);
 
-            Assert.NotNull(result);
-            Assert.False(result.HasMoreUsers);
             Assert.False((await client.GetAuthStatusAsync(timeout.Token)).IsAuthenticated);
         }
         finally
@@ -1087,9 +1109,10 @@ public class CopilotIntegrationTests : IAsyncLifetime
             }
             else
             {
-                // An unexpected native close must remain resumable too.
+                // An unexpected native close must remain resumable too (the native runtime may
+                // proactively emit SessionShutdownEvent and detach the handle, while keeping the id).
                 await _service.Client!.Rpc.Sessions.CloseAsync(sessionId!, cancellationToken: deadline.Token);
-                Assert.True(viewModel.HasLiveCopilotRuntimeForCurrentChat());
+                Assert.Equal(sessionId, chat.CopilotSessionId);
             }
             if (!savedHistoryExists)
             {
@@ -1318,7 +1341,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
             else
             {
                 await _service.Client!.Rpc.Sessions.CloseAsync(sessionId!, cancellationToken: deadline.Token);
-                Assert.True(viewModel.HasLiveCopilotRuntimeForCurrentChat());
+                Assert.Equal(sessionId, chat.CopilotSessionId);
             }
             viewModel.RegisterSkillIdByName(skillName);
             Assert.Contains(skillName, chat.ActiveExternalSkillNames);
@@ -1630,7 +1653,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
         }, "resume_probe", "Get the completion marker. Retry this tool if it was interrupted.");
         var config = SessionConfigBuilder.BuildLightweight(new LightweightSessionOptions
         {
-            Model = "gpt-5-mini",
+            Model = await _service.GetBackgroundModelIdAsync(),
             SystemPrompt = "Call resume_probe and reply with its returned marker. Retry if interrupted.",
             Tools = [tool],
             Streaming = true
@@ -3255,7 +3278,14 @@ public class CopilotIntegrationTests : IAsyncLifetime
     {
         SkipIfDisabled();
 
-        var config = SimpleConfig("You are a helpful assistant.");
+        // Point outside the Lumi repository so ambient .github/agents files are not discovered.
+        var config = SessionConfigBuilder.Build(
+            systemPrompt: "You are a helpful assistant.",
+            model: null, workingDirectory: TestProfile.Root, mcpPlan: null,
+            skillDirectories: null,
+            customAgents: null, tools: null,
+            reasoningEffort: null, userInputHandler: null,
+            onPermission: null, hooks: null);
         var session = await _service.CreateSessionAsync(config);
 
         var result = await session.Rpc.Agent.ListAsync();
@@ -3280,7 +3310,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
 
         var config = SessionConfigBuilder.Build(
             systemPrompt: "You are a helpful assistant.",
-            model: null, workingDirectory: null, mcpPlan: null,
+            model: null, workingDirectory: TestProfile.Root, mcpPlan: null,
             skillDirectories: null,
             customAgents: customAgents, tools: null,
             reasoningEffort: null, userInputHandler: null,
@@ -3637,10 +3667,16 @@ public class CopilotIntegrationTests : IAsyncLifetime
         var (_, teachSub) = await SendAndWait(fork, $"Remember a second word: {branchOnly}. Reply only: OK");
         teachSub.Dispose();
 
+        // Don't give the original session the very word it mustn't know.
+        Assert.Contains((await fork.GetEventsAsync()).OfType<UserMessageEvent>(),
+            message => message.Data.Content.Contains(branchOnly, StringComparison.Ordinal));
+        Assert.DoesNotContain((await original.GetEventsAsync()).OfType<UserMessageEvent>(),
+            message => message.Data.Content.Contains(branchOnly, StringComparison.Ordinal));
         var (isolation, isolationSub) = await SendAndWait(original,
-            $"Do you know the word {branchOnly}? Answer YES or NO only.");
+            "List every magic word I asked you to remember. Reply with just the words.");
         isolationSub.Dispose();
-        Assert.DoesNotContain("YES", isolation, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(magic, isolation, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(branchOnly, isolation, StringComparison.OrdinalIgnoreCase);
 
         await fork.DisposeAsync();
         await original.DisposeAsync();

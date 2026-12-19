@@ -16,13 +16,12 @@ instead of a public issue or pull request.
 |---|---|
 | Git | Clone with submodules; Strata is part of the build. |
 | [.NET 11 SDK](https://dotnet.microsoft.com/download) | CI currently uses the `11.0.x` preview channel. Check `dotnet --info` if the SDK cannot target `net11.0`. There is no repository `global.json` pin. |
-| Internet access for the first build | NuGet restores packages, and the build acquires the checksum-pinned official Copilot CLI. Building does not require an AI account. |
+| Internet access for the first build | NuGet restores packages, and the Copilot SDK downloads and verifies its matching native runtime. Building does not require an AI account. |
 
 An IDE is optional. Node.js, Python, Android tools and a separately installed
 Copilot CLI are **not** required for the ordinary desktop build. Node.js is used
-when rebuilding the embedded-app bridge or running JavaScript canvas extensions;
-Python 3.10+ is used for the Copilot pin-maintenance script. Android and PWA
-development have [additional tooling](docs/development.md#mobile-development).
+when rebuilding the embedded-app bridge or running JavaScript canvas extensions.
+Android and PWA development have [additional tooling](docs/development.md#mobile-development).
 PowerShell 7 (`pwsh`) is needed for the Windows CI-style batch test command below.
 
 ## Fork, clone and branch

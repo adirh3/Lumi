@@ -52,6 +52,7 @@ $isolatedClasses = @(
     "Lumi.Tests.BackdropGpuLifecycleTests",
     "Lumi.Tests.BrowserServiceIntegrationTests",
     "Lumi.Tests.BrowserScriptJobIntegrationTests",
+    "Lumi.Tests.BrowserBackgroundRenderingTests",
     "Lumi.Tests.NativeWindowPlacementTests",
     "Lumi.Tests.ChatViewClipboardTests",
     "Lumi.Tests.ChatViewScrollBehaviorTests",

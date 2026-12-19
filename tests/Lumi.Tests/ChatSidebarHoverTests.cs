@@ -27,9 +27,11 @@ public sealed class ChatSidebarHoverTests
         await session.Dispatch(async () =>
         {
             Loc.Load(language);
+            var project = new Project { Name = "Blog" };
             var answered = new Chat
             {
                 Title = "Deploy the blog",
+                ProjectId = project.Id,
                 HasUnreadMessages = true,
                 Messages =
                 [
@@ -45,6 +47,7 @@ public sealed class ChatSidebarHoverTests
             var data = new AppData
             {
                 Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, ShowAnimations = false },
+                Projects = [project],
                 Chats = [answered, unanswered],
             };
             using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
@@ -128,6 +131,9 @@ public sealed class ChatSidebarHoverTests
 
                 // The pointer can travel into the card and act there without the card closing.
                 await RenderCardAsync();
+                var badge = RowFor(answered).GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ProjectBadge");
+                window.MouseMove(badge.TranslatePoint(new Point(badge.Bounds.Width / 2, badge.Bounds.Height / 2), window)!.Value);
+                Assert.True(preview.IsOpen);
                 window.MouseMove(card.TranslatePoint(new Point(card.Bounds.Width / 2, 8), window)!.Value);
                 await Task.Delay(450);
                 Assert.True(preview.IsOpen);

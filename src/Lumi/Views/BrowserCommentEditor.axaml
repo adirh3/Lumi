@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:Lumi.Localization"
+        x:Class="Lumi.Views.BrowserCommentEditor"
+        Title="{loc:Str Chat_Comment}"
+        WindowDecorations="None" WindowStartupLocation="Manual"
+        CanResize="False" ShowInTaskbar="False"
+        TransparencyLevelHint="Transparent" Background="Transparent"
+        SizeToContent="WidthAndHeight">
+  <!-- Use StrataChatMessage's editor styles. An owned window cannot blur the webview behind
+       it, so use the solid version of the same surface rather than tinting unblurred text. -->
+  <Border x:Name="PART_CommentEditor" Classes="strata-comment-editor"
+          Background="{DynamicResource Brush.Surface1}" Margin="24">
+    <StackPanel Spacing="8" Margin="10">
+      <TextBox x:Name="BrowserCommentBox" Classes="strata-comment-input"
+               AcceptsReturn="True" TextWrapping="Wrap"
+               PlaceholderText="{loc:Str Chat_CommentPlaceholder}"
+               AutomationProperties.Name="{loc:Str Chat_CommentPlaceholder}" />
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+        <Button x:Name="BrowserCommentRemove" Classes="subtle strata-comment-action strata-comment-remove"
+                Content="{loc:Str Chat_CommentRemove}" Click="OnRemove" />
+        <Button Grid.Column="2" Classes="subtle strata-comment-action"
+                Content="{loc:Str Common_Cancel}" Click="OnCancel" />
+        <Button x:Name="BrowserCommentSubmit" Grid.Column="3" Classes="accent strata-comment-action"
+                Click="OnSubmit" />
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>
