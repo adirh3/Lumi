@@ -3401,7 +3401,13 @@ public partial class ChatViewModel
             CancelPendingQuestions(chat);
 
         ReleaseSessionResources(chatId, cancelActiveRequest: true);
-        _runtimeStates.Remove(chatId);
+        if (_runtimeStates.Remove(chatId, out var runtime))
+        {
+            runtime.IsSwitchingModel = false;
+            MarkSessionEnded(runtime);
+            if (CurrentChat?.Id == chatId)
+                ApplyDisplayedRuntimeState(runtime);
+        }
         _pendingWorktreeCreations.Remove(chatId);
         lock (_chatLifecycleEventSync)
         {
