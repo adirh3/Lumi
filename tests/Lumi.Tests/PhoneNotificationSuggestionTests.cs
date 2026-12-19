@@ -86,9 +86,90 @@ public sealed class PhoneNotificationSuggestionTests
         Assert.Equal(["Run the tests"], Assert.Single(rig.Center.Delivered).Suggestions);
     });
 
+    [Fact]
+    public Task UnfinishedChat_DoesNotDeliverReplyNotification_WhileQuestionsStillNotify() => RunAsync((rig, time) =>
+    {
+        var chat = Assert.Single(rig.Data.Chats);
+        rig.Data.Settings.SuggestFollowUps = false;
+
+        // Background work keeping the session active suppresses reply notifications.
+        chat.IsSessionActive = true;
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Started background process."));
+        Assert.Empty(rig.Center.Delivered);
+        Assert.Equal(0, rig.Center.WaitingCount);
+
+        // Blocking questions still notify while the chat is active.
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Question, "Continue?", "q-1"));
+        Assert.Equal("Continue?", Assert.Single(rig.Center.Delivered).Text);
+        rig.Events.ResolveAttention(ChatId, "q-1");
+        Assert.Empty(rig.Center.Delivered);
+
+        // Paused or queued chats also suppress reply notifications.
+        chat.IsSessionActive = false;
+        chat.IsPaused = true;
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Paused."));
+        Assert.Empty(rig.Center.Delivered);
+
+        chat.IsPaused = false;
+        chat.WaitingSends.Add(new ChatMessage { Role = "user", Content = "Next step" });
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Intermediate."));
+        Assert.Empty(rig.Center.Delivered);
+
+        // A pending reply waiting for suggestions is dropped if the chat resumes working before delivery.
+        chat.WaitingSends.Clear();
+        rig.Data.Settings.SuggestFollowUps = true;
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Maybe done."));
+        Assert.Equal(1, rig.Center.WaitingCount);
+
+        chat.IsSessionActive = true;
+        time.Advance(PhoneNotificationCenter.SuggestionWait);
+        Dispatcher.UIThread.RunJobs();
+        rig.Events.PublishSuggestions(ChatId, ["Next"]);
+        Assert.Empty(rig.Center.Delivered);
+        Assert.Equal(0, rig.Center.WaitingCount);
+    });
+
+    [Fact]
+    public Task QuietJobRunDoesNotDropEarlierPendingReply_AndKeptDetachedShellStillNotifies() => RunAsync((rig, _) =>
+    {
+        var chat = Assert.Single(rig.Data.Chats);
+        rig.Data.Settings.SuggestFollowUps = false;
+        var getRuntime = typeof(ChatViewModel).GetMethod(
+            "GetOrCreateRuntimeState",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var runtime = (ChatRuntimeState)getRuntime.Invoke(rig.Main.ChatVM, [chat.Id])!;
+
+        // A reply waits while the user is active at the PC; a silent job waking the chat must not drop it.
+        rig.Presence.State = new DesktopPresenceState(TimeSpan.Zero, false);
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Earlier finished reply."));
+        Assert.Equal(1, rig.Center.WaitingCount);
+
+        var wake = new ChatMessage { Role = "user", Content = "Quiet check" };
+        chat.Messages.Add(wake);
+        runtime.JobRun = new JobRunState
+        {
+            JobId = Guid.NewGuid(),
+            Delivery = BackgroundJobNoChangeBehaviors.Silent,
+            Wake = wake
+        };
+        runtime.IsBusy = true;
+
+        rig.Presence.State = Away;
+        rig.Center.Evaluate();
+        Assert.Equal("Earlier finished reply.", Assert.Single(rig.Center.Delivered).Text);
+
+        // Once settled with only a detached shell kept from an earlier Stop, finished replies still deliver.
+        runtime.JobRun = null;
+        runtime.IsBusy = false;
+        runtime.KeptDetachedShellIds.Add("dev-server");
+        runtime.IsSessionActive = true;
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Done alongside server."));
+        Assert.Equal("Done alongside server.", Assert.Single(rig.Center.Delivered).Text);
+    });
+
     private static readonly DesktopPresenceState Away = new(TimeSpan.FromHours(1), false);
 
-    private sealed record Rig(PhoneNotificationCenter Center, ChatEventHub Events, AppData Data, FakePresence Presence);
+    private sealed record Rig(PhoneNotificationCenter Center, ChatEventHub Events, AppData Data, FakePresence Presence, MainViewModel Main);
 
     private sealed class FakePresence : IDesktopPresenceProbe
     {
@@ -113,7 +194,7 @@ public sealed class PhoneNotificationSuggestionTests
             var presence = new FakePresence();
             using var center = new PhoneNotificationCenter(dataStore, main, () => null, presence, time, () => false);
             center.Attach("run-1");
-            body(new Rig(center, main.ChatEvents, data, presence), time);
+            body(new Rig(center, main.ChatEvents, data, presence, main), time);
         }, CancellationToken.None);
     }
 }

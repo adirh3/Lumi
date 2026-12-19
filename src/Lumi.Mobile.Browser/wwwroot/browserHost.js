@@ -547,15 +547,6 @@ document.addEventListener('selectionchange', () => {
         publishCompletionEligibility(id, input);
 });
 
-document.addEventListener('focusin', event => {
-    if (activeNativeTextInputId !== undefined
-        && event.target?.classList?.contains('avalonia-input-element')) {
-        queueMicrotask(() => focusNativeTextInput(
-            activeNativeTextInputId,
-            getNativeTextInputCaretIndex(activeNativeTextInputId)));
-    }
-}, true);
-
 document.addEventListener('pointerdown', event => {
     if (activeNativeTextInputId === undefined)
         return;

@@ -1,12 +1,15 @@
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Capabilities;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
 using Lumi.Views.Controls;
@@ -44,9 +47,9 @@ public sealed class CopilotAccountsIntegrationTests
         Assert.Empty(await client.Rpc.Account.ListAsync(ct));
         await using var session = await client.CreateSessionAsync(
             SessionConfigBuilder.BuildLightweight(new LightweightSessionOptions { SystemPrompt = "" }), ct);
-        Assert.Null(await session.Rpc.Accounts.GetActiveAsync(ct));
+        Assert.Null(await session.Rpc.Account.GetActiveAsync(ct));
         var unavailable = await Assert.ThrowsAsync<Microsoft.Copilot.RemoteRpcException>(
-            () => session.Rpc.Accounts.SetActiveAsync("lumi-fixture-unavailable", ct));
+            () => session.Rpc.Account.SetActiveAsync("lumi-fixture-unavailable", ct));
         Assert.NotEqual(-32601, unavailable.ErrorCode); // The runtime rejected the account, not the RPC.
     }
 
@@ -92,7 +95,7 @@ public sealed class CopilotAccountsIntegrationTests
                 await signingIn.WaitAsync(ct);
                 await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
                 Assert.False(vm.HasGitHubError, vm.GitHubError);
-                Assert.Equal("work", (await runtime.Client.GetAuthStatusAsync(ct)).Login);
+                Assert.Equal("personal", (await runtime.Client.GetAuthStatusAsync(ct)).Login);
                 Assert.Equal("github:personal", store.Data.Settings.CopilotPrimaryAccount?.Id);
                 Assert.Equal(AccountRuntime.SharedModel, store.Data.Settings.PreferredModel);
                 Assert.Contains("personal", vm.GitHubDescription);
@@ -125,7 +128,7 @@ public sealed class CopilotAccountsIntegrationTests
                 Assert.False(copilot.WouldChangeGitHubAccount(personal, AccountRuntime.SharedModel));
                 Assert.False(copilot.WouldChangeGitHubAccount(personal, personalModel));
                 Assert.True(copilot.WouldChangeGitHubAccount(personal, workModel));
-                // Simulate Copilot CLI 1.0.124's managed-policy settlement race on the first open:
+                // Simulate a managed-policy settlement race on the first open:
                 // OpenOnGitHubAccountAsync deletes the poisoned session and retries cleanly once.
                 runtime.FailNextAwaitApplied = true;
                 var work = await copilot.CreateSessionAsync(Create(workModel), ct);
@@ -133,12 +136,12 @@ public sealed class CopilotAccountsIntegrationTests
                 await work.SendAsync(new MessageOptions { Prompt = "work" }, ct);
 
                 // Picking the other account for the same model settles managed policy before and after switching,
-                // without creating a new session.
+                // without creating a new session or affecting sibling sessions.
                 runtime.SessionOps.Clear();
                 await copilot.SelectGitHubAccountAsync(personal, workModel, ct);
                 Assert.Equal(["awaitApplied", "setActive:github:work", "awaitApplied"], runtime.SessionOps);
                 await personal.SendAsync(new MessageOptions { Prompt = "switched" }, ct);
-                Assert.Equal(4, runtime.CreatedSessions); // Sign-in + personal + failed work + clean retry.
+                Assert.Equal(3, runtime.CreatedSessions); // personal + failed work + clean retry (authenticate uses no session).
                 Assert.Equal(("github:work", AccountRuntime.SharedModel), runtime.Sent["switched"]);
                 await copilot.SelectGitHubAccountAsync(personal, AccountRuntime.SharedModel, ct);
                 await personal.SendAsync(new MessageOptions { Prompt = "switch back" }, ct);
@@ -181,8 +184,10 @@ public sealed class CopilotAccountsIntegrationTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task MultiProviderCatalog_BindsGitHubAccountModelsAndSkipsBindingForByokModels()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MultiProviderCatalog_BindsGitHubAccountModelsAndSkipsBindingForByokModels(bool extensions)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
@@ -218,10 +223,12 @@ public sealed class CopilotAccountsIntegrationTests
             // Opening on a qualified GitHub account with a populated BYOK catalog must still bind the account.
             var workConfig = SessionConfigBuilder.Build(
                 null, workModel, TestProfile.Root, null, null, null, null, null, null, null, null,
-                enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: false);
+                enableCapabilityDiscovery: extensions, byokCatalog: catalog, disableGitHubCapi: false);
+            workConfig.Extensions.Enabled = extensions;
             var workSession = await copilot.CreateSessionAsync(workConfig, ct);
             Assert.True(copilot.HasTrackedAccount(workSession));
             Assert.Equal("github:work", copilot.GetAppliedAccountId(workSession));
+            Assert.Equal(extensions ? "github:work" : null, runtime.ExtensionOwners.GetValueOrDefault(workSession.SessionId));
             await workSession.SendAsync(new MessageOptions { Prompt = "work-with-catalog" }, ct);
             Assert.Equal(("github:work", AccountRuntime.SharedModel), runtime.Sent["work-with-catalog"]);
 
@@ -230,10 +237,16 @@ public sealed class CopilotAccountsIntegrationTests
             await copilot.ReleaseSessionAsync(workSession);
             var resumeConfig = SessionConfigBuilder.BuildForResume(
                 null, workModel, TestProfile.Root, null, null, null, null, null, null, null, null,
-                enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: false);
+                enableCapabilityDiscovery: extensions, byokCatalog: catalog, disableGitHubCapi: false);
+            resumeConfig.Extensions.Enabled = extensions;
             var resumed = await copilot.ResumeSessionAsync(workSession.SessionId, resumeConfig, ct);
             Assert.True(runtime.LastResumeCapiEnabled);
+            Assert.Equal(workSession.SessionId, resumed.SessionId);
+            Assert.Equal(extensions ? "github:work" : null, runtime.ExtensionOwners.GetValueOrDefault(resumed.SessionId));
             Assert.Equal("github:work", copilot.GetAppliedAccountId(resumed));
+            if (extensions)
+                await Assert.ThrowsAsync<CopilotAccountReloadRequiredException>(
+                    () => copilot.SelectGitHubAccountAsync(resumed, AccountRuntime.SharedModel, ct));
             await copilot.ReleaseSessionAsync(resumed);
 
             // Opening on a BYOK model must NOT run GitHub account binding even when multiple GitHub accounts exist.
@@ -342,30 +355,493 @@ public sealed class CopilotAccountsIntegrationTests
         }));
     }
 
+    [Fact]
+    public async Task AmbientAccountCoexistsWithSavedAccountForCatalogQuotaAndSessionReload()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await using var runtime = new AccountRuntime(ambientOnlyPersonal: true, startWithWorkSaved: true);
+        await runtime.StartAsync(ct);
+        await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+        var copilot = TestCopilot.Shared;
+        var store = new DataStore(new AppData
+        {
+            Settings = new UserSettings
+            {
+                PreferredModel = AccountRuntime.SharedModel, EnableMemoryAutoSave = false, AutoSaveChats = false
+            }
+        });
+        copilot.SetSettingsProvider(() => store.Data.Settings);
+        try
+        {
+            var catalog = await copilot.GetModelCatalogAsync(ct);
+            Assert.Equal(2, catalog.Accounts.Count);
+            var ambient = catalog.Accounts.Single(account => account.Login == "personal");
+            var saved = catalog.Accounts.Single(account => account.Login == "work");
+            Assert.Equal("https://github.com:personal", ambient.Id);
+            Assert.False(ambient.IsSaved);
+            Assert.Equal("github:work", saved.Id);
+            Assert.True(saved.IsSaved);
+            Assert.Equal(ambient.Id, catalog.DefaultAccountId);
+
+            // Ambient account catalog comes from ambient models.list; saved account catalog from selectionId.
+            Assert.Contains(catalog.Models, model => model.Id == "claude-haiku-5.5");
+            Assert.Contains(catalog.Models, model => model.Id == CopilotAccountSelection.For(ambient.Id, "claude-haiku-5.5"));
+            Assert.Contains(catalog.Models, model => model.Id == CopilotAccountSelection.For(saved.Id, "gpt-5.5"));
+
+            // Ambient quota uses no-arg account.getQuota; saved quota passes accountId.
+            var ambientQuota = await copilot.GetAccountQuotaAsync(ct);
+            var savedQuota = await copilot.GetAccountQuotaAsync(saved.Id, ct);
+            Assert.Equal(100L, CopilotAccountUsage.FromQuota(ambientQuota)?.Total);
+            Assert.Equal(20L, CopilotAccountUsage.FromQuota(savedQuota)?.Total);
+            Assert.Contains("<ambient>", runtime.QuotaAccountIds);
+            Assert.Contains(saved.Id, runtime.QuotaAccountIds);
+
+            CreateSessionOptions Create(string model) => SessionConfigBuilder.Build(
+                null, model, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false);
+
+            var workModel = CopilotAccountSelection.For(saved.Id, AccountRuntime.SharedModel);
+            var personalModel = CopilotAccountSelection.For(ambient.Id, AccountRuntime.SharedModel);
+
+            // Opening on ambient account inherits it without calling setActive; opening on saved calls setActive
+            // only on that session without disturbing the ambient sibling.
+            var ambientSession = await copilot.CreateSessionAsync(Create(personalModel), ct);
+            Assert.DoesNotContain(runtime.SessionOps, op => op.StartsWith("setActive:", StringComparison.Ordinal));
+            var workSession = await copilot.CreateSessionAsync(Create(workModel), ct);
+            await ambientSession.SendAsync(new MessageOptions { Prompt = "ambient-concurrent" }, ct);
+            await workSession.SendAsync(new MessageOptions { Prompt = "work-concurrent" }, ct);
+            Assert.Equal((ambient.Id, AccountRuntime.SharedModel), runtime.Sent["ambient-concurrent"]);
+            Assert.Equal((saved.Id, AccountRuntime.SharedModel), runtime.Sent["work-concurrent"]);
+
+            // Switching a live session from saved back to ambient-only requests a cold same-ID resume.
+            await Assert.ThrowsAsync<CopilotAccountReloadRequiredException>(
+                () => copilot.SelectGitHubAccountAsync(workSession, personalModel, ct));
+
+            // Verify ChatViewModel's picker switch releases the cached handle (sending session.detach)
+            // while preserving CopilotSessionId for a cold same-ID resume on the next send.
+            var chat = new Chat { CopilotSessionId = workSession.SessionId, LastModelUsed = workModel };
+            store.Data.Chats.Add(chat);
+            using var chatVm = new ChatViewModel(store, copilot);
+            chatVm.CurrentChat = chat;
+            var sessionCache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
+                .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(chatVm)!;
+            sessionCache[chat.Id] = workSession;
+            chatVm.SelectedModel = personalModel;
+            var switchMethod = typeof(ChatViewModel)
+                .GetMethod("SwitchChatModelMidSessionAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task<bool>)switchMethod.Invoke(chatVm, [chat, personalModel, null, null, ct, false])!;
+            Assert.Equal(workSession.SessionId, chat.CopilotSessionId);
+            Assert.False(sessionCache.ContainsKey(chat.Id));
+            var awaitRelease = typeof(CopilotService)
+                .GetMethod("AwaitPendingReleaseAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await (Task)awaitRelease.Invoke(copilot, [workSession.SessionId, ct])!;
+            Assert.Contains(workSession.SessionId, runtime.DestroyedSessions);
+
+            var sessionId = workSession.SessionId;
+            runtime.SessionOps.Clear();
+            var resumedOnAmbient = await copilot.ResumeSessionAsync(sessionId, SessionConfigBuilder.BuildForResume(
+                null, personalModel, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false), ct);
+            Assert.Equal(sessionId, resumedOnAmbient.SessionId);
+            Assert.DoesNotContain(runtime.SessionOps, op => op.StartsWith("setActive:", StringComparison.Ordinal));
+            await resumedOnAmbient.SendAsync(new MessageOptions { Prompt = "resumed-ambient" }, ct);
+            Assert.Equal((ambient.Id, AccountRuntime.SharedModel), runtime.Sent["resumed-ambient"]);
+
+            await copilot.ReleaseSessionAsync(resumedOnAmbient);
+            await copilot.ReleaseSessionAsync(ambientSession);
+        }
+        finally
+        {
+            copilot.SetSettingsProvider(null);
+        }
+    }
+
+    [Fact]
+    public async Task MissingPinnedLoginLeavesTheRemainingAccountSelectableWithoutRedirectingOldChats()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var runtime = new AccountRuntime();
+        await runtime.StartAsync(ct);
+        await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+        var copilot = TestCopilot.Shared;
+        var original = new CopilotPrimaryAccount("https://github.com:temporary", "temporary", "https://github.com");
+        var settings = new UserSettings { CopilotPrimaryAccount = original, PreferredModel = AccountRuntime.SharedModel };
+        copilot.SetSettingsProvider(() => settings);
+        try
+        {
+            var catalog = await copilot.GetModelCatalogAsync(ct);
+            var remaining = Assert.Single(catalog.Accounts);
+            var rows = new ObservableCollection<ModelOption>();
+            ModelOptionCatalog.SyncOptions(rows, catalog.Models.Select(model => model.Id), settings,
+                ModelOptionCatalog.BuildMetadata(catalog.Models, catalog.Accounts, catalog.DefaultAccountId));
+            var pick = Assert.Single(rows, option => option.DisplayName == "GPT 6 Luna");
+            Assert.Equal(CopilotAccountSelection.For(remaining.Id, AccountRuntime.SharedModel), pick.Id);
+            Assert.DoesNotContain(settings.PreferredModel, pick.SelectionAliases);
+            Assert.Contains("@personal", pick.ProviderName);
+
+            CreateSessionOptions Create(string model) => SessionConfigBuilder.Build(
+                null, model, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false);
+            await Assert.ThrowsAsync<CopilotAccountUnavailableException>(() => copilot.CreateSessionAsync(Create(settings.PreferredModel), ct));
+            await Assert.ThrowsAsync<CopilotAccountUnavailableException>(() => copilot.CreateSessionAsync(
+                Create(CopilotAccountSelection.For(original.Id, AccountRuntime.SharedModel)), ct));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => copilot.GetBackgroundModelIdAsync(ct));
+            Assert.Equal(0, runtime.CreatedSessions);
+            await using var session = await copilot.CreateSessionAsync(Create(pick.Id), ct);
+            await session.SendAsync(new MessageOptions { Prompt = "explicit" }, ct);
+            Assert.Equal((remaining.Id, AccountRuntime.SharedModel), runtime.Sent["explicit"]);
+            await copilot.GetAccountQuotaAsync(ct);
+            Assert.Equal(remaining.Id, Assert.Single(runtime.QuotaAccountIds));
+
+            using var accounts = new EasyConnectViewModel(new DataStore(new AppData { Settings = settings }),
+                copilot, new FakeSecureKeyStore(), () => { })
+            {
+                LoginVM = new GitHubLoginViewModel(copilot) { GitHubLogin = remaining.Login, IsAuthenticated = true }
+            };
+            Assert.True(accounts.CanMakeGitHubDefault);
+            await accounts.MakeGitHubDefaultCommand.ExecuteAsync(null);
+            Assert.Equal(remaining.Id, CopilotAccountSelection.AccountOf(settings.PreferredModel));
+            Assert.True(accounts.IsGitHubDefault);
+            Assert.Equal(original, settings.CopilotPrimaryAccount);
+
+            var helper = await copilot.BuildLightweightSessionConfigAsync(new() { SystemPrompt = "Helper" }, ct);
+            Assert.Equal(pick.Id, helper.Model);
+            await using var helperSession = await copilot.CreateSessionAsync(helper, ct);
+            await helperSession.SendAsync(new MessageOptions { Prompt = "automatic" }, ct);
+            Assert.Equal((remaining.Id, AccountRuntime.SharedModel), runtime.Sent["automatic"]);
+            await Assert.ThrowsAsync<CopilotAccountUnavailableException>(() => copilot.CreateSessionAsync(Create(AccountRuntime.SharedModel), ct));
+        }
+        finally
+        {
+            copilot.SetSettingsProvider(null);
+        }
+    }
+
+    [Fact]
+    public async Task RemovingAnotherLoginKeepsTheExplicitReplacementForAMissingPrimary()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var runtime = new AccountRuntime { WorkSaved = true };
+        await runtime.StartAsync(ct);
+        await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+        var copilot = TestCopilot.Shared;
+        var preferred = CopilotAccountSelection.For("github:personal", AccountRuntime.SharedModel);
+        var settings = new UserSettings
+        {
+            CopilotPrimaryAccount = new("https://github.com:temporary", "temporary", "https://github.com"),
+            PreferredModel = preferred
+        };
+        copilot.SetSettingsProvider(() => settings);
+        try
+        {
+            await copilot.GetModelCatalogAsync(ct);
+            using var accounts = new EasyConnectViewModel(new DataStore(new AppData { Settings = settings }),
+                copilot, new FakeSecureKeyStore(), () => { })
+            {
+                LoginVM = new GitHubLoginViewModel(copilot) { GitHubLogin = "personal", IsAuthenticated = true }
+            };
+            await Assert.Single(accounts.GitHubAccounts).SignOutCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Empty(accounts.GitHubAccounts);
+            Assert.Equal(preferred, settings.PreferredModel);
+            Assert.Contains((await copilot.GetModelCatalogAsync(ct)).Models, m => m.Id == settings.PreferredModel);
+        }
+        finally
+        {
+            copilot.SetSettingsProvider(null);
+        }
+    }
+
+    [Fact]
+    public async Task EditingEarlierAmbientTurnAfterUsingSavedAccountKeepsTheRewoundSession()
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await ui.Dispatch(async () =>
+        {
+            await using var runtime = new AccountRuntime(ambientOnlyPersonal: true, startWithWorkSaved: true);
+            await runtime.StartAsync(ct);
+            await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+            var copilot = TestCopilot.Shared;
+            var catalog = await copilot.GetModelCatalogAsync(ct);
+            var ambient = catalog.Accounts.Single(account => !account.IsSaved);
+            var personal = CopilotAccountSelection.For(ambient.Id, AccountRuntime.SharedModel);
+            var work = CopilotAccountSelection.For(catalog.Accounts.Single(account => account.IsSaved).Id, AccountRuntime.SharedModel);
+            var edited = new ChatMessage { Role = "user", Content = "original", Model = personal };
+            var chat = new Chat
+            {
+                LastModelUsed = work,
+                Messages = [new() { Role = "user", Content = "retained", Model = personal }, edited]
+            };
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat],
+                Settings = new UserSettings { AutoSaveChats = false, AutoGenerateTitles = false, EnableMemoryAutoSave = false }
+            });
+            using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
+            using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities) { CurrentChat = chat };
+            Assert.True(await vm.EnsureSessionAsync(chat, ct));
+            var sessionId = chat.CopilotSessionId;
+            Assert.NotNull(sessionId);
+            edited.Content = "corrected";
+            await vm.ResendFromMessageAsync(edited, wasEdited: true).WaitAsync(ct);
+
+            Assert.Equal(sessionId, runtime.RewoundSessionId);
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            Assert.Equal(1, runtime.CreatedSessions);
+            Assert.Equal((ambient.Id, AccountRuntime.SharedModel), runtime.Sent["corrected"]);
+        }, ct);
+    }
+
+    private static async Task WithSavedAccountChatAsync(
+        Func<ChatViewModel, Chat, AccountRuntime, string, CancellationToken, Task> exercise)
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await ui.Dispatch(async () =>
+        {
+            await using var runtime = new AccountRuntime(ambientOnlyPersonal: true, startWithWorkSaved: true);
+            await runtime.StartAsync(ct);
+            await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+            var copilot = TestCopilot.Shared;
+            var catalog = await copilot.GetModelCatalogAsync(ct);
+            var ambient = catalog.Accounts.Single(account => !account.IsSaved);
+            var personal = CopilotAccountSelection.For(ambient.Id, AccountRuntime.SharedModel);
+            var work = CopilotAccountSelection.For(catalog.Accounts.Single(account => account.IsSaved).Id, AccountRuntime.SharedModel);
+            var chat = new Chat { LastModelUsed = work };
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat],
+                Settings = new UserSettings { AutoSaveChats = false, AutoGenerateTitles = false, EnableMemoryAutoSave = false }
+            });
+            using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
+            using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities) { CurrentChat = chat };
+            vm.ApplyModelSelection(work, null);
+            Assert.True(await vm.EnsureSessionAsync(chat, ct));
+            await exercise(vm, chat, runtime, personal, ct);
+        }, ct);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task StopDuringAccountReloadDoesNotWaitForDetachOrReopenToAbortUnsentWork(bool switchNow)
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
+            var sessionId = chat.CopilotSessionId;
+            if (switchNow)
+            {
+                vm.PromptText = "first";
+                await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+                Assert.True(vm.IsBusy);
+                await vm.ConfigureBackgroundModelAsync(chat, personal, null, null);
+                Assert.True(vm.CanSwitchModelNow);
+            }
+            else
+            {
+                vm.ApplyModelSelection(personal, null);
+                vm.PromptText = "cancel before sending";
+            }
+
+            var release = runtime.HoldDetach = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var switching = switchNow ? vm.TrySwitchModelNowAsync(chat, personal) : null;
+            var pending = switching ?? vm.SendMessageCommand.ExecuteAsync(null);
+            try
+            {
+                await runtime.DetachStarted.Task.WaitAsync(ct);
+                Assert.Null(await vm.TryStopGenerationAsync().WaitAsync(TimeSpan.FromSeconds(5), ct));
+                await pending.WaitAsync(ct);
+                if (switching is not null)
+                    Assert.Null(await switching);
+                Assert.Null(vm.PauseError);
+                Assert.False(vm.IsBusy);
+                Assert.False(chat.IsPaused);
+                Assert.False(chat.IsSessionActive);
+                Assert.Equal(switchNow ? 1 : 0, runtime.Aborts);
+                Assert.Equal(0, runtime.Continuations);
+                Assert.DoesNotContain("cancel before sending", runtime.Sent.Keys);
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            vm.ApplyModelSelection(personal, null);
+            vm.PromptText = "next";
+            await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            Assert.Equal(1, runtime.CreatedSessions);
+            Assert.Equal((CopilotAccountSelection.AccountOf(personal), AccountRuntime.SharedModel), runtime.Sent["next"]);
+        });
+
+    [Fact]
+    public Task PauseDuringAccountReloadHoldsTheOriginalPromptUntilResume()
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
+            var sessionId = chat.CopilotSessionId;
+            vm.ApplyModelSelection(personal, null);
+            vm.PromptText = "do not lose this request";
+            var release = runtime.HoldDetach = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sending = vm.SendMessageCommand.ExecuteAsync(null);
+            try
+            {
+                await runtime.DetachStarted.Task.WaitAsync(ct);
+                Assert.Null(await vm.TrySetChatPausedAsync(chat, true).WaitAsync(TimeSpan.FromSeconds(5), ct));
+                Assert.False(chat.PauseNeedsContinuation);
+                release.TrySetResult();
+                while (chat.IsPausePending)
+                    await Task.Delay(10, ct);
+                Assert.Empty(runtime.Sent);
+                Assert.False(sending.IsCompleted);
+                Assert.Null(await vm.TrySetChatPausedAsync(chat, false).WaitAsync(ct));
+                await sending.WaitAsync(ct);
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            Assert.Equal(0, runtime.Aborts);
+            Assert.Equal(0, runtime.Continuations);
+            Assert.Equal("do not lose this request", Assert.Single(runtime.Sent).Key);
+            Assert.Equal(CopilotAccountSelection.AccountOf(personal), runtime.Sent["do not lose this request"].Account);
+        });
+
+    [Fact]
+    public Task SendStartingDuringAnIdleAccountPickOwnsTheReload()
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
+            var sessionId = chat.CopilotSessionId;
+            var releasePick = runtime.HoldAccountRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseHistory = runtime.HoldHistoryRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                var picking = vm.ConfigureBackgroundModelAsync(chat, personal, null, null);
+                await runtime.AccountReadStarted.Task.WaitAsync(ct);
+                vm.ApplyModelSelection(personal, null);
+                vm.PromptText = "send immediately";
+                var sending = vm.SendMessageCommand.ExecuteAsync(null);
+                await runtime.HistoryReadStarted.Task.WaitAsync(ct);
+                releasePick.TrySetResult();
+                await picking.WaitAsync(ct);
+                Assert.True(vm.HasLiveCopilotRuntimeForCurrentChat());
+                releaseHistory.TrySetResult();
+                await sending.WaitAsync(ct);
+            }
+            finally
+            {
+                releasePick.TrySetResult();
+                releaseHistory.TrySetResult();
+            }
+
+            Assert.Equal(sessionId, chat.CopilotSessionId);
+            Assert.Equal(sessionId, Assert.Single(runtime.DestroyedSessions));
+            Assert.Equal(CopilotAccountSelection.AccountOf(personal), runtime.Sent["send immediately"].Account);
+            Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
+        });
+
+    [Fact]
+    public async Task CancellingAccountSignInLeavesTheOriginalAccountAndAllowsRetry()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var runtime = new AccountRuntime();
+        await runtime.StartAsync(ct);
+        await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+        var copilot = TestCopilot.Shared;
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        var pending = copilot.AddGitHubAccountAsync((_, _) => { }, attempt.Token);
+        await runtime.LoginWaiting.Task.WaitAsync(ct);
+        attempt.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(ct));
+        Assert.Equal("add-work", runtime.CancelledFlowId);
+        Assert.Equal("personal", Assert.Single((await copilot.GetModelCatalogAsync(ct)).Accounts).Login);
+
+        runtime.ApproveLogin.TrySetResult();
+        Assert.Equal(CopilotSignInResult.Success, await copilot.AddGitHubAccountAsync((_, _) => { }, ct));
+        Assert.Equal(2, (await copilot.GetModelCatalogAsync(ct)).Accounts.Count);
+    }
+
+    [Fact]
+    public async Task NativeAuthenticateSupportsWebFlowAndDeclinesPlaintextStorageWithoutConsent()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var runtime = new AccountRuntime();
+        await runtime.StartAsync(ct);
+        await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+        var copilot = TestCopilot.Shared;
+
+        // Browser OAuth flow completes cleanly without requiring a device-code callback.
+        runtime.ApproveLogin.TrySetResult();
+        var webResult = await copilot.AuthenticateGitHubAccountAsync(AuthenticateMethod.Web, onDeviceCode: null, ct);
+        Assert.Equal(CopilotSignInResult.Success, webResult);
+        Assert.Equal(AuthenticateMethod.Web.Value, runtime.LastAuthMethod);
+
+        // When secure storage is unavailable, Lumi declines plaintext persistence explicitly instead of saving plaintext.
+        runtime.RequirePlaintextConsent = true;
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            copilot.AuthenticateGitHubAccountAsync(AuthenticateMethod.DeviceCode, (_, _) => { }, ct));
+        Assert.Contains("plaintext", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(false, runtime.LastAllowPlaintext);
+    }
+
     // The real SDK talks to this server; its account, model and session RPCs are the test boundary.
     private sealed class AccountRuntime : IAsyncDisposable
     {
         internal const string SharedModel = "gpt-6-luna";
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
         private readonly ConcurrentDictionary<string, (string Account, string Model)> _sessions = new();
+        private readonly bool _ambientOnlyPersonal;
+        private readonly string _personalId;
         private TcpClient? _socket;
         private JsonRpc? _rpc;
         private bool _workSaved;
+        private int _authAdvanceCount;
+
+        public AccountRuntime(bool ambientOnlyPersonal = false, bool startWithWorkSaved = false)
+        {
+            _ambientOnlyPersonal = ambientOnlyPersonal;
+            _personalId = ambientOnlyPersonal ? "https://github.com:personal" : "github:personal";
+            _workSaved = startWithWorkSaved;
+            _ambientAccount = _personalId;
+        }
 
         public CopilotClient Client { get; private set; } = null!;
         public TaskCompletionSource LoginWaiting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ApproveLogin { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource DetachStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? HoldDetach { get; set; }
+        public TaskCompletionSource AccountReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? HoldAccountRead { get; set; }
+        public TaskCompletionSource HistoryReadStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource? HoldHistoryRead { get; set; }
+        public int Aborts { get; private set; }
+        public int Continuations { get; private set; }
         public ConcurrentDictionary<string, (string Account, string Model)> Sent { get; } = new();
+        public ConcurrentDictionary<string, string> ExtensionOwners { get; } = new();
         public int CreatedSessions { get; private set; }
         public bool IgnoreAccountSwitch { get; set; }
         public bool FailNextAwaitApplied { get; set; }
         public bool AllowModelOnCreate { get; set; }
         public bool WorkSaved { get => _workSaved; set => _workSaved = value; }
+        public bool RequirePlaintextConsent { get; set; }
+        public string? CancelledFlowId { get; private set; }
+        public string? LastAuthMethod { get; private set; }
+        public bool? LastAllowPlaintext { get; private set; }
         public string? LastCreatedModel { get; private set; }
+        public string? RewoundSessionId { get; private set; }
         public bool? LastResumeCapiEnabled { get; private set; }
         public ConcurrentQueue<string> QuotaAccountIds { get; } = new();
+        public ConcurrentQueue<string> DestroyedSessions { get; } = new();
         public List<string> SessionOps { get; } = [];
-        private string _ambientAccount = "github:personal";
+        private readonly string _ambientAccount;
 
         public async Task StartAsync(CancellationToken ct)
         {
@@ -384,48 +860,91 @@ public sealed class CopilotAccountsIntegrationTests
             await starting;
         }
 
-        private static object Account(string login) => new
+        private object AccountFor(string accountId)
         {
-            accountId = "github:" + login, login, host = "https://github.com",
-            kind = AccountKind.GitHub.Value, authSource = "user", health = "available", supportsInference = true,
-        };
+            var login = accountId.EndsWith(":personal", StringComparison.Ordinal) ? "personal" : "work";
+            return new
+            {
+                accountId, login, host = "https://github.com",
+                kind = AccountKind.GitHub.Value,
+                authSource = _ambientOnlyPersonal && login == "personal" ? "COPILOT_GITHUB_TOKEN" : "user",
+                health = "available", supportsInference = true,
+            };
+        }
 
         [JsonRpcMethod("ping", UseSingleObjectParameterDeserialization = true)]
         public object Ping(object _) => new { protocolVersion = 4 };
 
         [JsonRpcMethod("auth.getStatus")]
-        public object Auth() => new { isAuthenticated = true, login = _workSaved ? "work" : "personal", host = "https://github.com", authType = "user" };
+        public object Auth() => new
+        {
+            isAuthenticated = true, login = "personal", host = "https://github.com",
+            authType = _ambientOnlyPersonal ? "env" : "user"
+        };
 
         [JsonRpcMethod("models.list", UseSingleObjectParameterDeserialization = true)]
         public object Models(Dictionary<string, object>? request = null)
         {
-            var selector = request?.GetValueOrDefault("selectionId");
-            var extra = Equals(selector, "personal-credential") ? "claude-haiku-5.5" : "gpt-5.5";
+            var selector = request?.GetValueOrDefault("selectionId") as string;
+            var extra = selector is null || selector == "personal-credential" ? "claude-haiku-5.5" : "gpt-5.5";
             return new { models = new[] { new { id = SharedModel, name = "GPT 6 Luna" }, new { id = extra, name = extra } } };
         }
 
         [JsonRpcMethod("account.list")]
-        public object Accounts() => _workSaved ? new[] { Account("personal"), Account("work") } : new[] { Account("personal") };
+        public object Accounts()
+        {
+            var list = new List<object>();
+            if (!_ambientOnlyPersonal)
+                list.Add(AccountFor(_personalId));
+            if (_workSaved)
+                list.Add(AccountFor("github:work"));
+            return list.ToArray();
+        }
 
         [JsonRpcMethod("account.getAllUsers")]
-        public object AllUsers() => (_workSaved ? new[] { "personal", "work" } : new[] { "personal" }).Select(login => new
+        public object AllUsers()
         {
-            selectionId = $"{login}-credential", authInfo = new { type = "user", login, host = "https://github.com" }
-        }).ToArray();
+            var list = new List<object>
+            {
+                new
+                {
+                    selectionId = "personal-credential",
+                    authInfo = new { type = _ambientOnlyPersonal ? "env" : "user", login = "personal", host = "https://github.com" }
+                }
+            };
+            if (_workSaved)
+            {
+                list.Add(new
+                {
+                    selectionId = "work-credential",
+                    authInfo = new { type = "user", login = "work", host = "https://github.com" }
+                });
+            }
+            return list.ToArray();
+        }
 
         [JsonRpcMethod("account.getQuota", UseSingleObjectParameterDeserialization = true)]
         public object Quota(Dictionary<string, object>? request = null)
         {
             var accountId = request?.GetValueOrDefault("accountId") as string;
             if (accountId is not null)
+            {
+                if (_ambientOnlyPersonal && accountId == _personalId)
+                    throw new InvalidOperationException("Selected authentication is no longer available");
                 QuotaAccountIds.Enqueue(accountId);
+            }
+            else
+            {
+                QuotaAccountIds.Enqueue("<ambient>");
+            }
+            var isPersonal = accountId is null || accountId == _personalId;
             return new AccountGetQuotaResult
             {
                 QuotaSnapshots = new Dictionary<string, AccountQuotaSnapshot>
                 {
                     ["premium_interactions"] = new()
                     {
-                        EntitlementRequests = accountId == "github:personal" ? 100 : 20,
+                        EntitlementRequests = isPersonal ? 100 : 20,
                         UsedRequests = 5, RemainingPercentage = 75, IsUnlimitedEntitlement = false,
                         Overage = 0, OverageAllowedWithExhaustedQuota = false, UsageAllowedWithExhaustedQuota = false
                     }
@@ -433,36 +952,55 @@ public sealed class CopilotAccountsIntegrationTests
             };
         }
 
-        [JsonRpcMethod("session.accounts.login.begin", UseSingleObjectParameterDeserialization = true)]
+        [JsonRpcMethod("account.authenticate.begin", UseSingleObjectParameterDeserialization = true)]
         public object Begin(Dictionary<string, object> request)
         {
-            Assert.Equal(LoginProviderKind.GitHub.Value, request["kind"]);
-            Assert.Equal(AuthLoginMethod.DeviceCode.Value, request["method"]);
-            Assert.False(request.TryGetValue("mode", out var mode) && Equals(mode, AuthLoginMode.SelectAccount.Value),
-                "This login provider does not support identity selection.");
-            return new
-            {
-                flowId = "add-work",
-                step = new { kind = "device-code", userCode = "ABCD-1234", verificationUri = "", expiresIn = 900, interval = 5 }
-            };
+            Assert.Equal("gitHub", request["kind"]);
+            LastAuthMethod = (string)request["method"];
+            Assert.True(LastAuthMethod == AuthenticateMethod.DeviceCode.Value
+                || LastAuthMethod == AuthenticateMethod.Web.Value);
+            _authAdvanceCount = 0;
+            return new { flowId = "add-work" };
         }
 
-        [JsonRpcMethod("session.accounts.login.advance", UseSingleObjectParameterDeserialization = true)]
-        public async Task<object> Advance(object _, CancellationToken ct)
+        [JsonRpcMethod("account.authenticate.advance", UseSingleObjectParameterDeserialization = true)]
+        public async Task<object> Advance(Dictionary<string, object> request, CancellationToken ct)
         {
+            Assert.Equal("add-work", request["flowId"]);
+            if (request.TryGetValue("allowPlaintext", out var rawPlaintext) && rawPlaintext is bool decision)
+            {
+                LastAllowPlaintext = decision;
+                if (!decision)
+                    return new { kind = "failed", reason = AccountAuthenticateFailure.StorageDeclined.Value, message = "Plaintext credential storage declined." };
+            }
+            var stepIndex = Interlocked.Increment(ref _authAdvanceCount);
+            if (stepIndex == 1)
+            {
+                return LastAuthMethod == AuthenticateMethod.Web.Value
+                    ? new { kind = "open-url", url = "" }
+                    : new { kind = "device-code", userCode = "ABCD-1234", verificationUri = "", expiresIn = 900, interval = 5 };
+            }
+            if (RequirePlaintextConsent && stepIndex == 2)
+                return new { kind = "plaintext-consent-required" };
             LoginWaiting.TrySetResult();
             await ApproveLogin.Task.WaitAsync(ct);
             _workSaved = true;
-            _ambientAccount = "github:work";
-            return new { kind = "completed", result = new { status = "completed", login = "work" } };
+            return new { kind = "completed", account = AccountFor("github:work") };
+        }
+
+        [JsonRpcMethod("account.authenticate.cancel", UseSingleObjectParameterDeserialization = true)]
+        public object Cancel(Dictionary<string, object> request)
+        {
+            CancelledFlowId = (string)request["flowId"];
+            return new { };
         }
 
         [JsonRpcMethod("account.logout", UseSingleObjectParameterDeserialization = true)]
-        public object Logout(Dictionary<string, object> request)
+        public object? Logout(Dictionary<string, object> request)
         {
             Assert.Equal("github:work", request["accountId"]);
             _workSaved = false;
-            return new { hasMoreUsers = true };
+            return null;
         }
 
         [JsonRpcMethod("session.create", UseSingleObjectParameterDeserialization = true)]
@@ -475,6 +1013,9 @@ public sealed class CopilotAccountsIntegrationTests
             CreatedSessions++;
             var id = (string)request["sessionId"];
             _sessions[id] = (_ambientAccount, model ?? SharedModel);
+            if (request.GetValueOrDefault("extensions") is Newtonsoft.Json.Linq.JObject extensions
+                && (bool?)extensions["enabled"] == true)
+                ExtensionOwners[id] = _ambientAccount;
             return new { sessionId = id };
         }
 
@@ -484,12 +1025,27 @@ public sealed class CopilotAccountsIntegrationTests
             LastResumeCapiEnabled = (bool?)request.SelectToken("github.capi.enabled")
                 ?? (bool?)request.SelectToken("capi.enabled");
             var id = (string)request["sessionId"]!;
-            _sessions[id] = (_ambientAccount, SharedModel);
+            // Cold resume (after session.detach) starts on the ambient account; warm resume keeps its binding.
+            _sessions.TryAdd(id, (_ambientAccount, SharedModel));
+            if ((bool?)request.SelectToken("extensions.enabled") == true)
+                ExtensionOwners[id] = _sessions[id].Account;
             return new { sessionId = id };
         }
 
-        [JsonRpcMethod("session.accounts.getActive", UseSingleObjectParameterDeserialization = true)]
-        public object Active(Dictionary<string, object> request) => Account(_sessions[(string)request["sessionId"]].Account[7..]);
+        [JsonRpcMethod("session.account.getActive", UseSingleObjectParameterDeserialization = true)]
+        public async Task<object> Active(Dictionary<string, object> request)
+        {
+            if (HoldAccountRead is { } hold)
+            {
+                AccountReadStarted.TrySetResult();
+                await hold.Task;
+            }
+            return AccountFor(_sessions[(string)request["sessionId"]].Account);
+        }
+
+        [JsonRpcMethod("session.extensions.list", UseSingleObjectParameterDeserialization = true)]
+        public object Extensions(Dictionary<string, object> request)
+            => new { configured = ExtensionOwners.ContainsKey((string)request["sessionId"]), extensions = Array.Empty<object>() };
 
         [JsonRpcMethod("session.managedSettings.awaitApplied", UseSingleObjectParameterDeserialization = true)]
         public object AwaitApplied(object _)
@@ -503,18 +1059,17 @@ public sealed class CopilotAccountsIntegrationTests
             return new { };
         }
 
-        [JsonRpcMethod("session.accounts.setActive", UseSingleObjectParameterDeserialization = true)]
+        [JsonRpcMethod("session.account.setActive", UseSingleObjectParameterDeserialization = true)]
         public object Select(Dictionary<string, object> request)
         {
             var id = (string)request["sessionId"];
             var account = (string)request["accountId"];
-            Assert.True(account == "github:personal" || (account == "github:work" && _workSaved));
+            if (_ambientOnlyPersonal && account == _personalId)
+                throw new InvalidOperationException("Selected authentication is no longer available");
+            Assert.True(account == _personalId || (account == "github:work" && _workSaved));
             SessionOps.Add($"setActive:{account}");
             if (!IgnoreAccountSwitch)
-            {
                 _sessions[id] = (account, _sessions[id].Model);
-                _ambientAccount = account;
-            }
             return new { };
         }
 
@@ -528,6 +1083,55 @@ public sealed class CopilotAccountsIntegrationTests
             return new { modelId = model, status = "changed" };
         }
 
+        [JsonRpcMethod("session.plan.read", UseSingleObjectParameterDeserialization = true)]
+        public object ReadPlan(object _) => new { exists = false };
+
+        [JsonRpcMethod("session.getMessages", UseSingleObjectParameterDeserialization = true)]
+        public async Task<object> Messages(object _)
+        {
+            if (HoldHistoryRead is { } hold)
+            {
+                HistoryReadStarted.TrySetResult();
+                await hold.Task;
+            }
+            return new
+            {
+                events = new[] { "retained", "original" }.Select(content => new
+                {
+                    id = Guid.NewGuid(), type = "user.message", timestamp = DateTimeOffset.UtcNow, data = new { content }
+                })
+            };
+        }
+
+        [JsonRpcMethod("session.history.rewind", UseSingleObjectParameterDeserialization = true)]
+        public object Rewind(Dictionary<string, object> request)
+        {
+            RewoundSessionId = (string)request["sessionId"];
+            return new { outcome = "success", restoredFiles = Array.Empty<object>(), skippedFiles = Array.Empty<object>() };
+        }
+
+        [JsonRpcMethod("session.permissions.setRequired", UseSingleObjectParameterDeserialization = true)]
+        public object SetRequired(object _) => new { success = true };
+
+        [JsonRpcMethod("session.permissions.setMode", UseSingleObjectParameterDeserialization = true)]
+        public object SetMode(Dictionary<string, object> request) => new { success = true, mode = request["mode"] };
+
+        [JsonRpcMethod("session.permissions.resetSessionApprovals", UseSingleObjectParameterDeserialization = true)]
+        public object ResetApprovals(object _) => new { success = true };
+
+        [JsonRpcMethod("session.permissions.configure", UseSingleObjectParameterDeserialization = true)]
+        public object ConfigurePermissions(object _) => new { success = true };
+
+        [JsonRpcMethod("session.permissions.pendingRequests", UseSingleObjectParameterDeserialization = true)]
+        public object PendingRequests(object _) => new { items = Array.Empty<object>() };
+
+        [JsonRpcMethod("session.model.getCurrent", UseSingleObjectParameterDeserialization = true)]
+        public object GetCurrentModel(Dictionary<string, object> request)
+        {
+            var id = (string)request["sessionId"];
+            return new { modelId = _sessions.TryGetValue(id, out var state) ? state.Model : SharedModel };
+        }
+
         [JsonRpcMethod("session.options.update", UseSingleObjectParameterDeserialization = true)]
         public object UpdateOptions(object _) => new { success = true };
 
@@ -538,8 +1142,42 @@ public sealed class CopilotAccountsIntegrationTests
             return new { messageId = Guid.NewGuid().ToString() };
         }
 
-        [JsonRpcMethod("session.destroy", UseSingleObjectParameterDeserialization = true)]
-        public object Destroy(object _) => new { };
+        [JsonRpcMethod("session.abort", UseSingleObjectParameterDeserialization = true)]
+        public object Abort(object _)
+        {
+            Aborts++;
+            return new { success = true };
+        }
+
+        [JsonRpcMethod("session.tasks.list", UseSingleObjectParameterDeserialization = true)]
+        public object Tasks(object _) => new { tasks = Array.Empty<object>() };
+
+        [JsonRpcMethod("session.queue.setDrainPaused", UseSingleObjectParameterDeserialization = true)]
+        public object SetDrainPaused(object _) => new { };
+
+        [JsonRpcMethod("session.sendMessages", UseSingleObjectParameterDeserialization = true)]
+        public object Continue(object _)
+        {
+            Continuations++;
+            return new { messageIds = Array.Empty<string>() };
+        }
+
+        [JsonRpcMethod("session.detach", UseSingleObjectParameterDeserialization = true)]
+        public async Task<object> Detach(Dictionary<string, object> request)
+        {
+            if (HoldDetach is { } hold)
+            {
+                DetachStarted.TrySetResult();
+                await hold.Task;
+            }
+            if (request.TryGetValue("sessionId", out var raw) && raw is string id)
+            {
+                _sessions.TryRemove(id, out _);
+                ExtensionOwners.TryRemove(id, out _);
+                DestroyedSessions.Enqueue(id);
+            }
+            return new { };
+        }
 
         [JsonRpcMethod("session.delete", UseSingleObjectParameterDeserialization = true)]
         public object Delete(object _) => new { success = true };

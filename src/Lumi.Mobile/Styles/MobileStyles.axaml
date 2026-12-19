@@ -84,6 +84,11 @@
     <Setter Property="behaviors:NativeTextInputOverlay.IsEnabled" Value="True" />
   </Style>
 
+  <!-- The browser editor owns the IME. Avalonia's hidden input would take focus back as the caret moves. -->
+  <Style Selector="TextBox.native-input-overlay">
+    <Setter Property="InputMethod.IsInputMethodEnabled" Value="False" />
+  </Style>
+
   <Style Selector="sc|StrataChatMessage /template/ TextBox#PART_EditBox">
     <Setter Property="behaviors:NativeTextInputOverlay.ForwardEnterKey" Value="True" />
   </Style>
@@ -177,10 +182,19 @@
     <Setter Property="Height" Value="48" />
   </Style>
 
-  <Style Selector=":is(sc|StrataMarkdown) Button.strata-md-quote-copy">
+  <!-- A quote's copy chip stays compact in its top-trailing corner; only its touch target grows to 48dp. -->
+  <Style Selector=":is(sc|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy">
     <Setter Property="MinWidth" Value="48" />
     <Setter Property="MinHeight" Value="48" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="Margin" Value="0,-11,-8,-11" />
+    <Setter Property="Opacity" Value="0.85" />
     <Setter Property="behaviors:TouchScrollClickGuard.IsEnabled" Value="True" />
+  </Style>
+  <Style Selector=":is(sc|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy /template/ Panel#PART_Chip">
+    <Setter Property="MinWidth" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Margin" Value="0,8,4,0" />
   </Style>
 
   <Style Selector="Button.nav-item">

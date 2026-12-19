@@ -127,6 +127,7 @@ jobs:
           --filter
           "(FullyQualifiedName~Lumi.Tests.CopilotPackagingTests
           |FullyQualifiedName~Lumi.Tests.VoiceInputPackagingTests
+          |FullyQualifiedName=Lumi.Tests.UIAutomationTests.Dispose_WhenUnused_DoesNotLoadFlaUIUia3
           |FullyQualifiedName~Lumi.Tests.UpdateServiceSafetyTests.UpdateChannel_)"
 
       - name: Test (cross-platform runtime behavior)

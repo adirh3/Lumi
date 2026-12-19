@@ -969,7 +969,7 @@ public sealed class ProviderConnectionTests
         vm.Providers.Single(card => card.Profile.Id == "openai").OpenCommand.Execute(null);
         Assert.False(vm.MakeDefault);
         Assert.True(vm.CanToggleDefault);
-        Assert.DoesNotContain(vm.Providers, card => card.Profile.IsCopilot);
+        Assert.Contains(vm.Providers, card => card.Profile.IsCopilot);
     }
 
     [Fact]

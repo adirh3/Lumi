@@ -397,7 +397,9 @@ public sealed class ChatViewClipboardTests
     [InlineData("public.html")]
     [InlineData("text/markdown")]
     [InlineData("Rich Text Format")]
-    public async Task Paste_RichContentPreservesLinksAndFormattingAlongsideAnOfficePreview(string format)
+    [InlineData("text/html", true)]
+    public async Task Paste_RichContentPreservesLinksAndFormattingAlongsideAnOfficePreview(
+        string format, bool inSideChat = false)
     {
         using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
         await session.Dispatch(async () =>
@@ -431,6 +433,14 @@ public sealed class ChatViewClipboardTests
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
                 await window.Clipboard!.SetDataAsync(clipboard);
                 var composer = view.FindControl<StrataChatComposer>("Composer")!;
+                var side = inSideChat ? vm.CreateSideChat(new Chat()) : null;
+                if (side is not null)
+                {
+                    var host = view.FindControl<ContentControl>("SideChatHost")!;
+                    host.Content = side;
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                    composer = host.FindDescendantOfType<StrataChatComposer>()!;
+                }
                 var input = composer.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "PART_Input");
                 input.Text = "before selected after";
                 input.SelectionStart = 15;
@@ -446,7 +456,9 @@ public sealed class ChatViewClipboardTests
                     await Task.Delay(10, timeout.Token);
 
                 Assert.Equal($"before {markdown} after", input.Text);
-                Assert.Equal(input.Text, vm.PromptText);
+                Assert.Equal(input.Text, side is null ? vm.PromptText : side.Draft);
+                if (side is not null)
+                    Assert.True(string.IsNullOrEmpty(vm.PromptText));
                 Assert.Empty(vm.PendingAttachments);
                 Assert.Equal(7 + markdown.Length, input.CaretIndex);
             }

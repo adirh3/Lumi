@@ -55,7 +55,7 @@ public partial class MainWindow
 
     private void OnChatListHoverMoved(object? sender, PointerEventArgs e)
     {
-        if (e.Pointer.Type != PointerType.Mouse || e.Source is not Visual source)
+        if (_isProjectSwitcherOpen || e.Pointer.Type != PointerType.Mouse || e.Source is not Visual source)
             return;
 
         var row = source.FindAncestorOfType<ListBoxItem>(includeSelf: true);
@@ -138,13 +138,15 @@ public partial class MainWindow
         _ = ShowChatHoverPreviewAsync(vm, row, card, delay, token);
     }
 
-    private static bool HasChatRowToolTip(Visual source, ListBoxItem row)
+    private bool HasChatRowToolTip(Visual source, ListBoxItem row)
     {
-        // The small project/tag badges still show their own tips.
+        // Badges have their own tips, but also lie on the way to the row's open card.
         for (var visual = source; visual is not null && !ReferenceEquals(visual, row); visual = visual.GetVisualParent())
         {
-            if (visual is Control control && ToolTip.GetTip(control) is not null)
+            if (visual is Button)
                 return true;
+            if (visual is Control control && ToolTip.GetTip(control) is not null)
+                return !ReferenceEquals(row, _chatHoverRow) || !ChatHoverPreview.IsOpen;
         }
         return false;
     }

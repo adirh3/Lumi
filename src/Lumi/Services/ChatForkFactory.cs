@@ -306,6 +306,8 @@ public static class ChatForkFactory
         copy.IsStreaming = false;
         copy.IsPendingPausedSend = false;
         copy.ToolStatus = NormalizeToolStatus(copy.ToolStatus);
+        if (copy.ToolName is { } tool && ToolDisplayHelper.IsSubagentTool(tool))
+            copy.Content = new SubagentRunReference(IsHistoricalCopy: true).InPayload(copy.Content);
         if (copy.InteractionReceipt is { Status: "Submitted" or "Working" } receipt)
             receipt.Status = "Stopped";
         return copy;

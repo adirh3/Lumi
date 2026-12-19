@@ -201,7 +201,7 @@ public partial class ChatViewModel
                     + interactionContext,
                 Mode = Microsoft.Copilot.Rpc.SendMode.Immediate.Value
             };
-            ApplyMessageAttachments(sendOptions, attachments);
+            ApplyMessageAttachments(sendOptions, attachments, userMsg.Comments);
 
             // SendAsync confirms queue acceptance; the event stream confirms actual consumption.
             await AcquireByokRateSlotAsync(activeChat, token);

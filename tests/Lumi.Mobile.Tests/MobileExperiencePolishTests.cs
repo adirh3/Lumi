@@ -4120,6 +4120,87 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             return Task.CompletedTask;
         });
 
+    [Theory]
+    [InlineData(360, false)]
+    [InlineData(884, true)]
+    public Task BackToMessage_TouchLandsTheCurrentPromptWithoutRepinning(double width, bool companion) =>
+        RunUiAsync(width, (shell, view, window) =>
+        {
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, IsCompanion = companion, IsLatestWindow = true,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "earlier",
+                    Items = [new() { Id = "previous", Kind = RemoteProtocol.ItemKinds.User, Text = "First question" },
+                             new() { Id = "short", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Earlier answer" }]
+                }, new RemoteTranscriptTurn
+                {
+                    Id = "current",
+                    Items = [new() { Id = "prompt", Kind = RemoteProtocol.ItemKinds.User, Text = "Tell me more" },
+                             new() { Id = "long", Kind = RemoteProtocol.ItemKinds.Assistant,
+                                 Text = string.Join("\n\n", Enumerable.Repeat("A paragraph of the long reply.", 65)) }]
+                }]
+            });
+            var chat = Required<StrataChatShell>(view, "ChatShell");
+            var scroll = chat.TranscriptScrollViewer!;
+            var button = Required<Button>(view, "BackToMessageButton");
+            var frost = Required<Panel>(view, "TopEdgeMaterial");
+            chat.JumpToLatest();
+            PumpFrame(window);
+            Assert.False(button.IsVisible);
+            var restingFrost = frost.Bounds.Height;
+            var readingLine = chat.ReadingLineInset;
+
+            var center = scroll.TranslatePoint(new Rect(scroll.Bounds.Size).Center, window)!.Value;
+            Touch(window, [center, center + new Vector(0, 40), center + new Vector(0, 110)]);
+            PumpFrame(window);
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.True(button.Bounds.Height >= 48);
+            Assert.Equal(readingLine, chat.ReadingLineInset);
+            Assert.True(frost.Bounds.Height >= button.Bounds.Bottom);
+            var point = AssertReaches(window, button, new Rect(button.Bounds.Size).Center);
+            // A drag isn't a tap. A tap while the transcript is still gliding ends that fling.
+            Touch(window, [point, point + new Vector(1, 14)], at: 3000);
+            Assert.True(button.IsVisible);
+            TouchTap(window, point, at: 5000);
+            PumpFrame(window);
+
+            Assert.False(button.IsVisible);
+            Assert.Equal(restingFrost, frost.Bounds.Height);
+            Assert.False(chat.IsFollowingTail);
+            var turn = Required<ItemsControl>(view, "Transcript").ContainerFromIndex(1)!;
+            Assert.InRange(turn.TranslatePoint(default, scroll)!.Value.Y, chat.ReadingLineInset - 1, chat.ReadingLineInset + 1);
+            Assert.Contains(turn.GetVisualDescendants(), child => child is Control c && c.Classes.Contains("reply-flash"));
+
+            scroll.Offset = scroll.Offset.WithY(scroll.Offset.Y + 350);
+            PumpFrame(window);
+            Assert.False(button.IsVisible);
+            scroll.Offset = scroll.Offset.WithY(scroll.Offset.Y - 50);
+            PumpFrame(window);
+            Assert.True(button.IsVisible);
+
+            // A swipe beginning on the pill scrolls the reply, even when reversing hides the pill.
+            var before = scroll.Offset.Y;
+            point = AssertReaches(window, button, new Rect(button.Bounds.Size).Center);
+            Touch(window, [point, point + new Vector(0, 40), point + new Vector(0, 150)], at: 7000);
+            PumpFrame(window);
+            Assert.InRange(before - scroll.Offset.Y, 100, 190);
+            Assert.True(button.IsVisible);
+            before = scroll.Offset.Y;
+            Touch(window, [point, point - new Vector(0, 20), point - new Vector(0, 70)], at: 9000);
+            PumpFrame(window);
+            Assert.InRange(scroll.Offset.Y - before, 50, 90);
+            Assert.False(button.IsVisible);
+
+            scroll.Offset = scroll.Offset.WithY(scroll.Offset.Y - 30);
+            PumpFrame(window);
+            Assert.True(button.IsVisible);
+            shell.Chat.Reset(Guid.NewGuid(), "Another chat");
+            Assert.False(button.IsVisible);
+            return Task.CompletedTask;
+        });
+
     [Fact]
     public Task ReapplyingAnUnchangedTranscriptDoesNotInventUnreadContent() =>
         RunUiAsync(360, (shell, view, window) =>

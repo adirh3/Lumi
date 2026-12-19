@@ -1444,6 +1444,80 @@ public sealed class ChatViewScrollBehaviorTests
     }
 
     [Fact]
+    public async Task BackToMessage_ScrollingUpOffersThePromptAndClickLandsItBelowTheHeader()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (window, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            var button = view.FindControl<Button>("BackToMessageButton")!;
+            var prompt = vm.TranscriptTurns.Single(t => t.Items.OfType<UserMessageItem>().Any(m => m.Content == "Question 11"));
+            var point = viewer.TranslatePoint(new Point(200, 240), window)!.Value;
+            Assert.False(button.IsVisible);
+
+            window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.Equal("Question 11", ToolTip.GetTip(button));
+            Assert.Equal(96, shell.ReadingLineInset, 1);
+            var center = button.TranslatePoint(new Rect(button.Bounds.Size).Center, window)!.Value;
+
+            // The button doesn't swallow the wheel if it appears under the pointer.
+            var before = viewer.Offset.Y;
+            window.MouseWheel(center, new Vector(0, 1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            Assert.True(viewer.Offset.Y < before);
+            window.MouseWheel(center, new Vector(0, -1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+            Assert.False(shell.IsFollowingTail);
+
+            window.MouseWheel(point, new Vector(0, 1), RawInputModifiers.None);
+            await SettleAsync(vm, view);
+            window.MouseMove(center);
+            window.MouseDown(center, MouseButton.Left);
+            window.MouseUp(center, MouseButton.Left);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+            Assert.Same(viewer, window.FocusManager?.GetFocusedElement());
+            Assert.DoesNotContain(":focus-visible", viewer.Classes);
+            Assert.InRange(GetTurnViewportY(view, viewer, prompt.StableId)!.Value, shell.ReadingLineInset - 8, shell.ReadingLineInset + 8);
+            Assert.False(shell.IsFollowingTail);
+        }, arrange: chat => chat.Messages[^1].Content = string.Join("\n\n", Enumerable.Repeat("A long reply.", 90)));
+    }
+
+    [Fact]
+    public async Task BackToMessage_PassesAVisiblePromptBeforeOfferingTheOlderOne()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            var viewport = view.FindControl<TranscriptViewport>("Transcript")!;
+            var button = view.FindControl<Button>("BackToMessageButton")!;
+            var prompt = vm.TranscriptTurns.Single(t => t.Items.OfType<UserMessageItem>().Any(m => m.Content == "Question 11"));
+            var top = viewport.Surface!.Locate(prompt)!.Value.Top + viewport.ContentTop;
+            viewer.Offset = new Vector(0, top - shell.ReadingLineInset - 20);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+
+            viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y - viewer.Viewport.Height);
+            await SettleAsync(vm, view);
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.Equal("Question 10", ToolTip.GetTip(button));
+
+            shell.JumpToLatest();
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+            shell.PreserveViewport();
+            shell.ScrollToVerticalOffset(viewer.Offset.Y - 100);
+            await SettleAsync(vm, view);
+            Assert.False(button.IsVisible);
+        }, arrange: chat => chat.Messages[^3].Content = chat.Messages[^1].Content =
+            string.Join("\n\n", Enumerable.Repeat("A long reply.", 90)));
+    }
+
+    [Fact]
     public async Task UserMessageShortcut_StepsBackThroughOlderExchangesThatAreOnlyInStorage()
     {
         using var session = HeadlessTestSession.Start();
@@ -2479,6 +2553,287 @@ public sealed class ChatViewScrollBehaviorTests
     }
 
     [Fact]
+    public async Task SwitchingChats_ResumesInsideTheGrowingAnswerButFollowsTheOtherChat()
+    {
+        using var session = HeadlessTestSession.Start();
+        await DispatchAsync(session, async () =>
+        {
+            var reading = CreateLongChat(1);
+            var following = CreateLongChat(1);
+            var body = string.Join("\n\n", Enumerable.Range(1, 100).Select(i => $"Paragraph {i} of the answer."));
+            foreach (var chat in new[] { reading, following })
+            {
+                chat.Messages[^1].Content = body;
+                chat.Messages[^1].IsStreaming = true;
+            }
+
+            var data = new AppData
+            {
+                Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false, ShowAnimations = false },
+                Chats = [reading, following]
+            };
+            using var main = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false);
+            var view = new ChatView();
+            view.Bind(StyledElement.DataContextProperty, new Avalonia.Data.Binding(nameof(MainViewModel.ChatVM)) { Source = main });
+            var window = new Window { Width = 1100, Height = 820, Content = view };
+            window.Show();
+            try
+            {
+                async Task Open(Chat chat)
+                {
+                    Assert.True(await main.OpenChatByIdAsync(chat.Id));
+                    await SettleAsync(main.ChatVM, view);
+                }
+
+                await Open(reading);
+                var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+                var viewer = shell.TranscriptScrollViewer!;
+                var viewport = view.FindControl<TranscriptViewport>("Transcript")!;
+                var answer = main.ChatVM.TranscriptTurns.Single(turn => turn.Items.OfType<AssistantMessageItem>().Any());
+                var stream = main.ChatVM.Messages[^1];
+                const string paragraph = "Paragraph 50 of the answer.";
+                viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y + MarkerY(viewer, paragraph) - shell.ReadingLineInset + 3);
+                await SettleAsync(main.ChatVM, view);
+                var before = viewport.Find(answer)!.Bounds;
+                var beforeY = MarkerY(viewer, paragraph);
+                Assert.True(before.Top < -viewer.Viewport.Height);
+                Assert.False(shell.IsFollowingTail);
+
+                await Open(following);
+                Assert.True(shell.IsFollowingTail);
+                var tail = main.ChatVM.Messages[^1];
+                var end = viewer.Offset.Y;
+                stream.Message.Content += "\n\n" + body;
+                stream.NotifyContentChanged();
+                await Open(reading);
+                Assert.False(shell.IsFollowingTail);
+                var after = viewport.Find(answer)!.Bounds;
+                Assert.True(after.Height > before.Height + viewer.Viewport.Height);
+                Assert.InRange(MarkerY(viewer, paragraph) - beforeY, -1, 1);
+
+                tail.Message.Content += "\n\n" + body;
+                tail.NotifyContentChanged();
+                await Open(following);
+                Assert.True(shell.IsFollowingTail);
+                Assert.Equal(0, shell.CurrentDistanceFromBottom, 4);
+                Assert.True(viewer.Offset.Y > end + viewer.Viewport.Height);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReturningAfterStreamCompletion_KeepsTheAnswerWhenEarlierWorkFolds()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            var viewport = view.FindControl<TranscriptViewport>("Transcript")!;
+            void Append(ChatMessage message)
+            {
+                vm.CurrentChat!.Messages.Add(message);
+                vm.Messages.Add(new ChatMessageViewModel(message));
+            }
+
+            Append(new ChatMessage { Role = "user", Content = "Explain the results." });
+            Append(new ChatMessage { Role = "assistant", Content = string.Concat(Enumerable.Repeat("Checking the source. ", 60)) });
+            Append(new ChatMessage { Role = "tool", ToolName = "view", ToolCallId = "check", ToolStatus = "Completed", Content = "{}" });
+            Append(new ChatMessage { Role = "reasoning", Content = "Comparing the results." });
+            var prose = string.Concat(Enumerable.Repeat("The results show the following pattern. ", 180));
+            const string marker = "start-of-the-interpretation";
+            Append(new ChatMessage
+            {
+                Role = "assistant", IsStreaming = true,
+                Content = $"## Analysis\n\n{prose}\n\n## Interpretation\n\n{marker}\n\n{prose}"
+            });
+            var stream = vm.Messages[^1];
+            var turn = vm.TranscriptTurns[^1];
+            await SettleAsync(vm, view);
+            viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y + MarkerY(viewer, marker) - shell.ReadingLineInset + 3);
+            await SettleAsync(vm, view);
+            var before = MarkerY(viewer, marker);
+            Assert.InRange(before, shell.ReadingLineInset - 5, shell.ReadingLineInset);
+            var height = viewport.Find(turn)!.Bounds.Height;
+
+            view.DataContext = null;
+            stream.Message.IsStreaming = false;
+            stream.NotifyStreamingEnded();
+            Assert.IsType<TurnSummaryItem>(turn.Items[0]);
+            view.DataContext = vm;
+            await SettleAsync(vm, view);
+            Assert.True(viewport.Find(turn)!.Bounds.Height < height);
+            Assert.InRange(MarkerY(viewer, marker) - before, -1, 1);
+        });
+    }
+
+    [Fact]
+    public async Task ReturningNearTheEnd_WaitsForTheFollowingCommentsToBeMeasured()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var viewport = view.FindControl<TranscriptViewport>("Transcript")!;
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            var answer = vm.TranscriptTurns[^1];
+            var followUp = new ChatMessage
+            {
+                Role = "user", Content = "A few questions.",
+                Comments = Enumerable.Range(1, 7).Select(i => new MessageComment
+                {
+                    MessageId = vm.CurrentChat!.Messages[^1].Id,
+                    Quote = $"Excerpt {i}", Text = "Can you clarify this?\nHow does it affect the result?"
+                }).ToList()
+            };
+            vm.CurrentChat!.Messages.Add(followUp);
+            vm.Messages.Add(new ChatMessageViewModel(followUp));
+            await SettleAsync(vm, view);
+            Assert.True(viewport.RequestTurn(answer));
+            await SettleAsync(vm, view);
+            viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y + viewport.Find(answer)!.Bounds.Bottom - shell.ReadingLineInset - 180);
+            await SettleAsync(vm, view);
+            var before = viewport.Find(answer)!.Bounds.Bottom;
+            Assert.InRange(before - shell.ReadingLineInset, 178, 182);
+            Assert.True(shell.CurrentDistanceFromBottom > 0);
+
+            view.DataContext = null;
+            view.DataContext = vm;
+            await SettleAsync(vm, view);
+            Assert.InRange(viewport.Find(answer)!.Bounds.Bottom - before, -1, 1);
+        }, arrange: chat => chat.Messages[^1].Content = string.Concat(Enumerable.Repeat("An example from the answer. ", 350)));
+    }
+
+    private static double MarkerY(ScrollViewer viewer, string marker)
+    {
+        foreach (var block in StrataTextSelection.TextBlocksIn(viewer))
+        {
+            var index = StrataTextSelection.GetSelectableText(block).IndexOf(marker, StringComparison.Ordinal);
+            if (index < 0) continue;
+            var line = block.TextLayout.HitTestTextPosition(index);
+            return block.TranslatePoint(new Point(0, line.Y + block.Padding.Top), viewer)!.Value.Y;
+        }
+        throw new InvalidOperationException($"Expected a rendered line containing {marker}.");
+    }
+
+    [Fact]
+    public async Task ReturningToAReleasedExchange_RestoresTheSameLineOfTheStoredAnswer()
+    {
+        using var session = HeadlessTestSession.Start();
+        const string marker = "reading-position-marker";
+        var answerId = Guid.Empty;
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            var exchange = vm.TranscriptHistory.Segments[2];
+
+            vm.RequestMessageJump(answerId);
+            await WaitForAsync(() => StrataTextSelection.TextBlocksIn(viewer)
+                .Any(t => StrataTextSelection.GetSelectableText(t).Contains(marker, StringComparison.Ordinal)));
+            await SettleAsync(vm, view);
+            viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y + MarkerY(viewer, marker) - shell.ReadingLineInset + 3);
+            await SettleAsync(vm, view);
+            var before = MarkerY(viewer, marker);
+            Assert.InRange(before, shell.ReadingLineInset - 5, shell.ReadingLineInset);
+
+            view.DataContext = null;
+            vm.ReleaseIdleHistory();
+            Assert.False(exchange.IsHydrated);
+            view.DataContext = vm;
+            await SettleAsync(vm, view);
+            Assert.False(shell.IsFollowingTail);
+            Assert.True(exchange.IsHydrated);
+            Assert.InRange(MarkerY(viewer, marker) - before, -1, 1);
+        }, arrange: chat =>
+        {
+            var prose = string.Concat(Enumerable.Repeat("This sentence wraps across the column. ", 200));
+            chat.Messages[5].Content = prose + "\n\n" + marker + "\n\n" + prose;
+            answerId = chat.Messages[5].Id;
+        });
+    }
+
+    [Fact]
+    public async Task ReturningAfterTheLiveAnswerRolledIntoHistory_FindsTheTurnThatStartedWithATool()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y - viewer.Viewport.Height);
+            await SettleAsync(vm, view);
+            var before = CaptureShownTurnAnchor(view, viewer)!.Value;
+            Assert.StartsWith("turn:tool:", before.StableId);
+            Assert.True(before.ViewportY < -viewer.Viewport.Height);
+            view.DataContext = null;
+
+            var chat = vm.CurrentChat!;
+            var next = new ChatMessage { Role = "user", Content = "Next question" };
+            chat.Messages.Add(next);
+            vm.Messages.Add(new ChatMessageViewModel(next));
+            await vm.RollTailIntoHistoryAsync(chat);
+            Assert.Same(next, Assert.Single(chat.Messages));
+            vm.ReleaseIdleHistory();
+
+            view.DataContext = vm;
+            await SettleAsync(vm, view);
+            Assert.False(shell.IsFollowingTail);
+            Assert.InRange(GetTurnViewportY(view, viewer, before.StableId)!.Value - before.ViewportY, -1, 1);
+        }, arrange: chat =>
+        {
+            var answer = chat.Messages[^1];
+            chat.Messages.RemoveAt(chat.Messages.Count - 1);
+            chat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "view", ToolCallId = "read", ToolStatus = "Completed", Content = "{}" });
+            for (var i = 0; i < ChatViewModel.TailRollThreshold; i++)
+                chat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "report_intent", ToolCallId = $"intent-{i}", ToolStatus = "Completed" });
+            answer.Content = string.Join("\n\n", Enumerable.Range(0, 120).Select(i => $"Line {i} of a long answer."));
+            chat.Messages.Add(answer);
+        });
+    }
+
+    [Fact]
+    public async Task ReturningToAChat_MessageLinkAndJumpToLatestTakePrecedenceOverTheSavedPosition()
+    {
+        using var session = HeadlessTestSession.Start();
+        var link = Guid.Empty;
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+            viewer.ScrollToHome();
+            await SettleAsync(vm, view);
+            view.DataContext = null;
+            vm.ReleaseIdleHistory();
+            view.DataContext = vm;
+            vm.RequestMessageJump(link);
+            await SettleAsync(vm, view);
+            Assert.InRange(GetTurnViewportY(view, viewer, $"turn:message:{link}")!.Value, shell.ReadingLineInset - 8, shell.ReadingLineInset + 8);
+
+            view.DataContext = null;
+            vm.ReleaseIdleHistory();
+            // Go to latest after the saved exchange has been read, but before its pending jump can land.
+            var interrupted = false;
+            vm.TranscriptHistory.ExchangeChanged += GoToLatest;
+            view.DataContext = vm;
+            await SettleAsync(vm, view);
+            vm.TranscriptHistory.ExchangeChanged -= GoToLatest;
+            Assert.True(interrupted);
+            Assert.True(shell.IsFollowingTail);
+            Assert.Equal(0, shell.CurrentDistanceFromBottom, 4);
+
+            view.DataContext = null;
+            view.DataContext = vm;
+            await SettleAsync(vm, view);
+            Assert.True(shell.IsFollowingTail);
+            Assert.Equal(0, shell.CurrentDistanceFromBottom, 4);
+
+            void GoToLatest(TranscriptHistorySegment segment, TranscriptHistory.Mutation change)
+            {
+                if (segment != vm.TranscriptHistory.Segments[4] || change != TranscriptHistory.Mutation.Hydrate) return;
+                interrupted = true;
+                shell.JumpToLatest();
+            }
+        }, arrange: chat => link = chat.Messages.Single(m => m.Content == "Question 4").Id);
+    }
+
+    [Fact]
     public async Task SwitchingLoadedSurfaces_StartsAtLatest_AndReattachingRestoresNavigation()
     {
         using var session = HeadlessTestSession.Start();
@@ -2519,6 +2874,14 @@ public sealed class ChatViewScrollBehaviorTests
                 await WaitUntilAsync(() => !shell.IsFollowingTail && viewer.Offset.Y < 1);
                 await SettleAsync(right, view);
                 Assert.True(view.FindControl<TranscriptViewport>("Transcript")!.Find(right.TranscriptTurns[0])?.ShowsContent);
+
+                shell.NotifyTranscriptContentChanged();
+                Assert.True(shell.HasNewContent);
+                view.DataContext = left;
+                await SettleAsync(left, view);
+                Assert.False(shell.IsFollowingTail);
+                Assert.Equal(0, viewer.Offset.Y, 4);
+                Assert.False(shell.HasNewContent);
             }
             finally { window.Close(); }
         }, CancellationToken.None);

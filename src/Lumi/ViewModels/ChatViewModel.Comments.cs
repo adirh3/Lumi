@@ -30,6 +30,7 @@ public sealed partial class PendingCommentItem : ObservableObject
 
     /// <summary>The excerpt on one line.</summary>
     public string QuotePreview => MessageCommentFormatter.BuildQuotePreview(Comment);
+    public bool IsBrowserComment => Comment.BrowserSource is not null;
 
     /// <summary>What the user wrote; empty when the comment only points at its excerpt.</summary>
     [ObservableProperty]
@@ -82,7 +83,7 @@ public sealed partial class PendingCommentItem : ObservableObject
 }
 
 /// <summary>
-/// Comments: notes the user leaves on parts of Lumi's answers by selecting text and choosing Comment. They gather
+/// Comments: notes the user leaves on parts of Lumi's answers or pages in the chat browser. They gather
 /// above the composer and go together with the next message, which can be sent with nothing typed. Like a reply's
 /// quote they are composer state: kept per chat, brought back when a message carrying them is edited, and taken by
 /// whichever send path creates the next message from the composer.
@@ -105,6 +106,8 @@ public partial class ChatViewModel
 
     /// <summary>Raised when a comment in the composer starts being edited, so the view can focus its editor.</summary>
     public event Action<PendingCommentItem>? CommentEditStarted;
+    internal event Action<BrowserCommentSource>? BrowserCommentJumpRequested;
+    internal event Action? ComposerDraftSubmitted;
 
     private void InitializeComments()
         => PendingComments.CollectionChanged += OnPendingCommentsChanged;
@@ -144,9 +147,41 @@ public partial class ChatViewModel
         if (comment is null)
             return;
 
-        var existing = PendingComments.FirstOrDefault(item =>
-            item.Comment.MessageId == comment.MessageId
-            && string.Equals(item.Comment.Quote, comment.Quote, StringComparison.Ordinal));
+        AddOrUpdateComment(comment);
+    }
+
+    internal void AddBrowserComment(BrowserCommentSource source, string quote, string? text)
+    {
+        if (CurrentChat is null || IsCompanionChat)
+            return;
+
+        AddOrUpdateComment(new MessageComment
+        {
+            BrowserSource = source,
+            Quote = quote,
+            Text = MessageCommentFormatter.NormalizeText(text)
+        });
+    }
+
+    internal PendingCommentItem? FindBrowserComment(BrowserCommentSource source)
+    {
+        if (source.Selector is null)
+            return PendingComments.FirstOrDefault(item => item.Comment.BrowserSource == source);
+
+        return PendingComments.FirstOrDefault(item => item.Comment.BrowserSource is { Selector: not null } other
+            && source.TabId == other.TabId && source.Url == other.Url
+            && (source.Anchor is { } anchor ? anchor.Id == other.Anchor?.Id : source.Selector == other.Selector));
+    }
+
+    private PendingCommentItem? FindComment(MessageComment comment)
+        => comment.BrowserSource is { } source
+            ? FindBrowserComment(source)
+            : PendingComments.FirstOrDefault(item => item.Comment.BrowserSource is null
+                && item.Comment.MessageId == comment.MessageId && item.Comment.Quote == comment.Quote);
+
+    private void AddOrUpdateComment(MessageComment comment)
+    {
+        var existing = FindComment(comment);
         if (existing is not null)
         {
             if (comment.Text.Length > 0)
@@ -201,15 +236,23 @@ public partial class ChatViewModel
         FocusComposerRequested?.Invoke();
     }
 
-    /// <summary>Scrolls to a comment's excerpt and selects it, as a reply's quote does.</summary>
+    internal void RequestBrowserCommentJump(BrowserCommentSource source) => BrowserCommentJumpRequested?.Invoke(source);
+
     internal void RequestCommentSourceJump(MessageComment comment)
-        => ReplySourceJumpRequested?.Invoke(new MessageReply
+    {
+        if (comment.BrowserSource is { } source)
+        {
+            RequestBrowserCommentJump(source);
+            return;
+        }
+        ReplySourceJumpRequested?.Invoke(new MessageReply
         {
             MessageId = comment.MessageId,
             Quote = comment.Quote,
             IsSelection = true,
             Author = comment.Author
         });
+    }
 
     /// <summary>The composer's comments, as copies for a snapshot; null when there are none.</summary>
     private List<MessageComment>? PeekPendingComments()
@@ -221,7 +264,13 @@ public partial class ChatViewModel
     /// </summary>
     private List<MessageComment>? TakePendingComments(Guid chatId)
     {
-        if (CurrentChat?.Id != chatId || PendingComments.Count == 0)
+        if (CurrentChat?.Id != chatId)
+            return null;
+
+        // All local sends take the draft here, including steering and messages queued for later.
+        // A queued message reaching the transcript later must not end a new picking session.
+        ComposerDraftSubmitted?.Invoke();
+        if (PendingComments.Count == 0)
             return null;
 
         var comments = PendingComments.Select(static item => item.Comment).ToList();
@@ -249,8 +298,7 @@ public partial class ChatViewModel
     {
         foreach (var comment in comments ?? [])
         {
-            if (PendingComments.Any(item => item.Comment.MessageId == comment.MessageId
-                                            && string.Equals(item.Comment.Quote, comment.Quote, StringComparison.Ordinal)))
+            if (FindComment(comment) is not null)
                 continue;
             PendingComments.Add(new PendingCommentItem(comment.Clone(), this));
         }
@@ -276,6 +324,7 @@ public partial class ChatViewModel
     private void UpdateCommentHighlights(IEnumerable<TranscriptTurn> turns)
     {
         var byMessage = PendingComments
+            .Where(static item => item.Comment.BrowserSource is null)
             .GroupBy(static item => item.Comment.MessageId)
             .ToDictionary(
                 static group => group.Key,

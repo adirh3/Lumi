@@ -2454,7 +2454,8 @@ public sealed partial class MobileShellViewModel :
             // stream's own snapshot, and a revoked token answers that request with 401. Skipping the
             // handshake saves a round trip on every resume.
             var startStream = true;
-            if (!Client.HasCompatibleBootstrap)
+            var skipHandshake = Client.HasCompatibleBootstrap;
+            if (!skipHandshake)
             {
                 RemoteHello? hello = null;
                 try
@@ -2464,7 +2465,7 @@ public sealed partial class MobileShellViewModel :
                     {
                         try
                         {
-                            hello = await Client.HelloAsync(baseUrl, request.Token);
+                            hello = await Client.HelloAsync(baseUrl, request.Token, firstAttempt: failures == 0);
                         }
                         catch (OperationCanceledException) when (!request.IsCancellationRequested)
                         {
@@ -2521,7 +2522,7 @@ public sealed partial class MobileShellViewModel :
                 }
                 else if (_isApplicationActive)
                 {
-                    await Client.StartEventStreamAsync(BuildEventSubscription());
+                    await Client.StartEventStreamAsync(BuildEventSubscription(), skippedHandshake: skipHandshake);
                 }
             }
         }

@@ -41,6 +41,20 @@
     <Style Selector="sc|StrataChatMessage.mobile-message:user:focus-visible /template/ Border#PART_Bubble">
       <Setter Property="BoxShadow" Value="inset 0 0 0 2 #A6818CF8" />
     </Style>
+    <Style Selector="sc|StrataChatMessage.mobile-message:user.reply-flash /template/ Border#PART_Bubble,
+                     sc|StrataChatBubble.reply-flash /template/ Border#PART_Bubble">
+      <Setter Property="BoxShadow" Value="inset 0 0 0 2 #D0818CF8, inset 0 0 12 2 #60818CF8" />
+    </Style>
+    <!-- Extend the existing frost, not the header's layout, while the pill covers the first lines. -->
+    <Style Selector="Panel#TopEdgeMaterial">
+      <Setter Property="Margin" Value="{DynamicResource Mobile.Chat.TopEdgeMargin}" />
+    </Style>
+    <Style Selector="Panel#TopEdgeMaterial.message-jump">
+      <Setter Property="Margin" Value="0,0,0,-68" />
+    </Style>
+    <Style Selector="Button#BackToMessageButton.floating-action /template/ Border#PART_Surface">
+      <Setter Property="Margin" Value="2,5" />
+    </Style>
     <!-- The desktop's hover toolbar beside a message never shows on a phone, so it must not keep its
          room either: it would squeeze every bubble into a narrow column. -->
     <Style Selector="sc|StrataChatMessage.mobile-message /template/ Border#PART_ActionLayer">
@@ -2808,6 +2822,7 @@
     <sc:StrataChatShell x:Name="ChatShell"
                        Classes="mobile"
                        ExtendsTranscriptBehindChrome="True"
+                       ReadingLineGap="{DynamicResource Mobile.Chat.EdgeFadeLength}"
                        IsVisible="{Binding !Chat.IsGitChangesOpen}"
                         IsOnline="{Binding IsLive}"
                         IsStreaming="{Binding Chat.IsStreaming}">
@@ -2817,7 +2832,8 @@
         <!-- While the conversation passes under the floating top bar it dissolves into a frosted veil
              that covers the bar and fades out just below it, as on the desktop and the other pages.
              The bar's controls are glass of their own. -->
-        <Panel x:Name="TopEdgeMaterial" Classes="chrome-edge" Margin="{DynamicResource Mobile.Chat.TopEdgeMargin}">
+        <Panel x:Name="TopEdgeMaterial" Classes="chrome-edge"
+               Classes.message-jump="{Binding #BackToMessageButton.IsVisible}">
           <sc:StrataBackdropBlur x:Name="TopEdgeFrost" Classes="chrome-frost" Fade="Bottom"
                                  FadeLength="{DynamicResource Mobile.Chat.EdgeFadeLength}" />
           <Border x:Name="TopEdgeTint" Background="{DynamicResource Brush.IslandEdgeTop}" />
@@ -2998,6 +3014,20 @@
         </Panel>
         </StackPanel>
         </Border>
+        <Button x:Name="BackToMessageButton" Classes="floating-action" IsVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="16,0,16,-44"
+                Height="{DynamicResource Touch.MinTarget}" Padding="11,0,16,0"
+                behaviors:TouchScrollClickGuard.IsEnabled="True"
+                AutomationProperties.Name="{loc:Str BackToYourMessage}"
+                Click="OnBackToMessageClick" PointerWheelChanged="OnBackToMessageWheel">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+            <sc:StrataLineIcon Width="21" Height="21" Data="{x:Static sc:StrataIcons.ArrowUp}"
+                               Foreground="{DynamicResource Brush.AccentDefault}" />
+            <TextBlock Grid.Column="1" Text="{loc:Str BackToYourMessage}" FontWeight="Medium"
+                       FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.TextPrimary}"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </Grid>
+        </Button>
         </Panel>
       </sc:StrataChatShell.Header>
 

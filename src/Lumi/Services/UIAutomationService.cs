@@ -26,7 +26,8 @@ public sealed partial class UIAutomationService : IDisposable
 {
     private static readonly object DesktopLock = new();
     private const int MaxCachedElements = 2048;
-    private UIA3Automation? _automation;
+    // Typed as IDisposable so disposing an unused service never JIT-loads FlaUI.UIA3.
+    private IDisposable? _automation;
     private bool _disposed;
     private readonly Dictionary<int, IndexedElement> _elementCache = new();
     private readonly Dictionary<string, int> _runtimeIds = new();
@@ -38,13 +39,14 @@ public sealed partial class UIAutomationService : IDisposable
 
     private UIA3Automation GetAutomation()
     {
-        if (_automation is not null) return _automation;
-        _automation = new UIA3Automation
+        if (_automation is UIA3Automation existing) return existing;
+        var automation = new UIA3Automation
         {
             ConnectionTimeout = TimeSpan.FromSeconds(2),
             TransactionTimeout = TimeSpan.FromSeconds(5)
         };
-        return _automation;
+        _automation = automation;
+        return automation;
     }
 
     private static readonly TimeSpan DesktopBusyTimeout = TimeSpan.FromSeconds(30);

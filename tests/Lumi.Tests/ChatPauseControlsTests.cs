@@ -118,18 +118,19 @@ public sealed class ChatPauseControlsTests
     }
 
     [Fact]
-    public void BulkActions_AreInTheChatActionsMenu_NotAStandingToolbar()
+    public void BulkActions_AreInTheNewChatContextMenu_NotAStandingToolbar()
     {
         var view = LoadView("MainWindow.axaml");
-        var actions = Named(view, "ChatActionsButton");
+        var actions = Named(view, "SidebarNewChatButton").Descendants(Avalonia + "ContextMenu").Single();
         Assert.DoesNotContain(view.Descendants(),
-            element => (string?)element.Attribute(Xaml + "Name") == "ChatActivityBar");
+            element => (string?)element.Attribute(Xaml + "Name") is "ChatActivityBar" or "ChatActionsButton");
         var pause = Named(view, "PauseAllChatsMenuItem");
         Assert.Contains(actions, pause.Ancestors());
         Assert.Equal("{Binding PauseAllChatsCommand}", Attribute(pause, "Command"));
         Assert.Equal("{Binding CanPauseAllChats}", Attribute(pause, "IsVisible"));
 
         var resume = Named(view, "ResumeAllChatsMenuItem");
+        Assert.Contains(actions, resume.Ancestors());
         Assert.Equal("{Binding ResumeAllChatsCommand}", Attribute(resume, "Command"));
         Assert.Equal("{Binding CanResumeAllChats}", Attribute(resume, "IsVisible"));
     }

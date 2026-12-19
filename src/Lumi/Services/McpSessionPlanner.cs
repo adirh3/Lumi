@@ -67,6 +67,12 @@ internal sealed class McpProxySessionLease(
     private IReadOnlyList<McpProxyRuntime.SessionRegistrationLease>? _registrations = registrations;
     private Task? _releaseTask;
 
+    internal void SetStartupSkipped(McpHttpServerConfig config, bool skipped)
+    {
+        lock (_releaseGate)
+            _registrations?.FirstOrDefault(r => ReferenceEquals(r.ServerConfig, config))?.SetStartupSkipped?.Invoke(skipped);
+    }
+
     public void Dispose()
     {
         var releaseTask = ReleaseAsync();
