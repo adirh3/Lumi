@@ -648,6 +648,8 @@ public partial class ChatViewModel
             ReconcileInProgressSubagentTools(chat, "Completed");
             PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.TurnEnd);
             SetInteractionReceiptStatus(runtime, "ReplyReady");
+            DecideJobRunAtIdle(chat);
+            var pendingReply = runtime.PendingReplyAttention;
             MarkRuntimeTerminal(runtime);
             PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.Idle);
 
@@ -662,7 +664,17 @@ public partial class ChatViewModel
                 StatusText = string.Empty;
             }
 
-            QueueChatCompletionFollowUps(chat);
+            if (pendingReply is not null
+                && !chat.IsPaused
+                && (!runtime.IsSessionActive || runtime.KeepsOnlyDetachedCommands)
+                && !HasPendingSends(chat.Id))
+            {
+                PublishFinishedReplyAttention(chat, pendingReply);
+            }
+            else
+            {
+                QueueChatCompletionFollowUps(chat);
+            }
             QueueSaveChat(chat, saveIndex: false, releaseIfInactive: CurrentChat?.Id != chat.Id);
         });
 

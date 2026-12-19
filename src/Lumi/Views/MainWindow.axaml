@@ -249,14 +249,12 @@
     </Style>
 
     <!-- ── Chat list ──
-         A neutral hover wash and a firmer neutral selection leave the accent to the slim marker and
-         project colours. Project and tag chips keep their solid control surface for readability over
-         the sidebar glass. Rows keep the switcher's edges, 14px in from either side, with a hairline
-         gap so neighbouring washes never merge. -->
+         Group headings, titles and metadata share the same leading edge. Status and pin
+         share the gutter inside that inset, so neither nudges a title. -->
     <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem">
-      <Setter Property="Padding" Value="10,7" />
+      <Setter Property="Padding" Value="0,7,9,7" />
       <Setter Property="Margin" Value="0,1" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="10" />
     </Style>
     <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem /template/ Border#LayoutRoot">
       <Setter Property="Transitions">
@@ -278,7 +276,7 @@
     <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem">
       <Setter Property="FocusAdorner">
         <Template>
-          <Border BorderBrush="{DynamicResource Brush.BorderFocus}" BorderThickness="1" CornerRadius="8"
+          <Border BorderBrush="{DynamicResource Brush.BorderFocus}" BorderThickness="1" CornerRadius="10"
                   IsHitTestVisible="False" />
         </Template>
       </Setter>
@@ -288,8 +286,14 @@
       <Setter Property="Height" Value="16" />
       <Setter Property="CornerRadius" Value="1.5" />
     </Style>
-    <Style Selector="Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.unread">
+    <Style Selector="Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.unread, Border#SidebarBorder ListBox.chat-list ListBoxItem:selected TextBlock.chat-row-title">
       <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Border#SidebarBorder TextBlock.chat-group">
+      <Setter Property="Margin" Value="14,13,12,4" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
 
     <!-- ── Sub-chats ──
@@ -301,7 +305,7 @@
          of them is the open chat. -->
     <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True]">
       <Setter Property="Margin" Value="22,1,0,1" />
-      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="Padding" Value="0,6,9,6" />
     </Style>
     <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True]:pointerover /template/ Border#LayoutRoot">
       <Setter Property="RenderTransform" Value="translateX(0px)" />
@@ -397,25 +401,58 @@
       <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
-    <Style Selector="Border#SidebarBorder ListBox.chat-list Border.chat-row-chip">
+    <Style Selector="Border#SidebarBorder Button.row-pin">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Background="Transparent" />
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Border#ProjectBadge">
       <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
-      <Setter Property="Padding" Value="6,1,8,1" />
+      <Setter Property="Padding" Value="5,2" />
     </Style>
-    <Style Selector="Border#SidebarBorder ListBox.chat-list Border.chat-row-chip TextBlock">
+    <Style Selector="Border#SidebarBorder ctrl|FitRowPanel.chat-row-meta TextBlock">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border#SidebarBorder DockPanel.chat-row-meta.tagged > Border#ProjectBadge">
-      <Setter Property="MaxWidth" Value="150" />
+    <Style Selector="Border#SidebarBorder Button.row-pin">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="ToolTip.Tip" Value="{loc:Str Menu_Pin}" />
+      <Setter Property="AutomationProperties.Name" Value="{loc:Str Menu_Pin}" />
     </Style>
-    <!-- The "Pinned" heading already says why these rows lead, so their pin stays quiet. -->
-    <Style Selector="Border#SidebarBorder ListBox.chat-list PathIcon.chat-row-pin">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Style Selector="Border#SidebarBorder Button.row-pin.pinned">
+      <Setter Property="ToolTip.Tip" Value="{loc:Str Menu_Unpin}" />
+      <Setter Property="AutomationProperties.Name" Value="{loc:Str Menu_Unpin}" />
     </Style>
-    <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem:pointerover PathIcon.chat-row-pin, Border#SidebarBorder ListBox.chat-list ListBoxItem:selected PathIcon.chat-row-pin">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Style Selector="Border#SidebarBorder Button.row-pin PathIcon">
+      <Setter Property="Data" Value="{StaticResource Icon.Pin}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.row-pin.pinned PathIcon">
+      <Setter Property="Data" Value="{StaticResource Icon.PinOff}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.row-pin:pointerover, Border#SidebarBorder Button.row-pin:focus-visible">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Panel.pin-slot:pointerover Panel.chat-state, Border#SidebarBorder Panel.pin-slot:focus-within Panel.chat-state">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Panel.chat-state">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Panel.chat-state > Border.chat-state-dot, Border#SidebarBorder Panel.chat-state > PathIcon">
+      <Setter Property="Margin" Value="1,0,0,0" />
     </Style>
     </Styles>
 
@@ -442,8 +479,7 @@
     </Styles>
 
     <Styles x:Key="Sidebar.NavigationStyles">
-    <!-- ── Search: the sidebar's field for the palette, a quiet row like New Chat below it: no fill or border
-         until hovered. Hovering washes it and tips the glass, unless animations are off. ── -->
+    <!-- Search is a single tool on Chats and a full-width palette shortcut on other pages. -->
     <Style Selector="Button#SidebarSearchButton.sidebar-search">
       <Setter Property="Height" Value="32" />
       <Setter Property="MinHeight" Value="0" />
@@ -455,6 +491,16 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
       <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="Button#SidebarSearchButton.sidebar-search.compact">
+      <Setter Property="Grid.Column" Value="1" />
+      <Setter Property="Width" Value="28" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="ToolTip.Tip" Value="{loc:Str Sidebar_Search}" />
+      <Setter Property="ToolTip.Placement" Value="Bottom" />
+      <Setter Property="ToolTip.VerticalOffset" Value="6" />
     </Style>
     <Style Selector="Button#SidebarSearchButton.sidebar-search /template/ Border#PART_Surface">
       <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
@@ -494,6 +540,15 @@
     </Style>
     <Style Selector="Button#SidebarSearchButton.sidebar-search:pointerover sc|StrataLineIcon.sidebar-search-glyph">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Button#SidebarSearchButton.sidebar-search.compact sc|StrataLineIcon.sidebar-search-glyph">
+      <Setter Property="Width" Value="17" />
+      <Setter Property="Height" Value="17" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="Button#SidebarSearchButton.compact Border.sidebar-search-key, Button#SidebarSearchButton.compact TextBlock.sidebar-search-label">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Button#SidebarSearchButton.sidebar-search:not(.motion-disabled):pointerover sc|StrataLineIcon.sidebar-search-glyph">
       <Setter Property="RenderTransform" Value="rotate(-14deg)" />
@@ -625,21 +680,9 @@
       <Setter Property="RenderTransform" Value="translateX(0px)" />
     </Style>
 
-    <Style Selector="Border#SidebarBorder Button.project-pill">
-      <Setter Property="Padding" Value="10,4" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Focusable" Value="False" />
-    </Style>
-
-    <!-- ── Project switcher: one surface naming where the chat list is. Closed, it is only its header;
-         open, the same surface grows over the chat list into the list of places, so the list comes out
-         of the switcher instead of appearing under it. Open, it is glass, like the chat header's menus:
-         the chats beneath show through its tint, frosted. ── -->
+    <!-- The scope stays in the header; the project shelf opens outside the clipped sidebar. -->
     <Style Selector="Border#SidebarBorder Border.project-switcher-surface">
-      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
       <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
@@ -656,38 +699,25 @@
       <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
     </Style>
-    <!-- Open, it lifts off the chat list like a menu. The shadow stays tight enough that the sidebar's
-         edges never cut it. -->
     <Style Selector="Panel#ProjectSwitcherRoot.project-switcher.open Border.project-switcher-surface">
-      <Setter Property="Background" Value="{StaticResource ProjectSwitcher.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
-      <Setter Property="BoxShadow" Value="0 10 24 -6 #38000000, 0 2 6 0 #1A000000" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
     </Style>
-    <!-- At rest there is nothing beneath it to frost; the frost gathers as it opens. -->
-    <Style Selector="Border#SidebarBorder sc|StrataBackdropBlur.project-switcher-frost">
-      <Setter Property="BlurRadius" Value="0" />
-      <Setter Property="Saturation" Value="1.5" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="BlurRadius" Duration="0:0:0.2" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Panel#ProjectSwitcherRoot.project-switcher.open sc|StrataBackdropBlur.project-switcher-frost">
-      <Setter Property="BlurRadius" Value="28" />
-    </Style>
-    <!-- The header is the switcher's face: its surface answers the pointer, so the button itself stays
-         flat. Its badge, title and chevron line up with the rows' badges, titles and trailing edge. -->
     <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="10,0,11,0" />
+      <Setter Property="Padding" Value="9,0" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Height" Value="34" />
-      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Height" Value="31" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Panel#ProjectSwitcherRoot.scoped Button#ProjectSwitchButton">
+      <Setter Property="Padding" Value="9,0,5,0" />
+    </Style>
+    <Style Selector="Panel#ProjectSwitcherRoot.scoped.narrow Panel.scope-icon">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle /template/ Border#PART_Surface">
       <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
@@ -705,28 +735,6 @@
     <Style Selector="Panel#ProjectSwitcherRoot.project-switcher.open Button.project-switcher-toggle">
       <Setter Property="ToolTip.ServiceEnabled" Value="False" />
     </Style>
-    <!-- Every chat, or one project's initial on its own hue: the same identity the launchpad and the
-         chat header give it. -->
-    <Style Selector="Border#ProjectSwitchBadge.project-switcher-badge">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
-      <Setter Property="CornerRadius" Value="7" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
-    </Style>
-    <Style Selector="Border#ProjectSwitchBadge.project-switcher-badge PathIcon">
-      <Setter Property="Width" Value="11" />
-      <Setter Property="Height" Value="11" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#ProjectSwitchBadge.project-switcher-badge TextBlock">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
     <Style Selector="TextBlock#ProjectSwitchTitleText.project-switcher-title">
       <Setter Property="FontSize" Value="12.5" />
       <Setter Property="FontWeight" Value="Medium" />
@@ -734,12 +742,6 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
-    <Style Selector="TextBlock#ProjectSwitchMetaText.project-switcher-meta">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <!-- Up and down: it switches between places rather than dropping a menu, so it doesn't turn over. -->
     <Style Selector="Border#SidebarBorder PathIcon.project-switcher-chevron">
       <Setter Property="Width" Value="11" />
       <Setter Property="Height" Value="11" />
@@ -756,6 +758,12 @@
     </Style>
     <Style Selector="Panel#ProjectSwitcherRoot.project-switcher.open PathIcon.project-switcher-chevron">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Button#ClearProjectFilterButton:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+    </Style>
+    <Style Selector="Button#ClearProjectFilterButton:pointerover sc|StrataLineIcon">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
 
     <!-- ── Library sidebar facet rows ── -->
@@ -937,81 +945,9 @@
 
     <!-- Under the header: the find field, its icon centred on the rows' badges and its text on their
          titles, then the places. -->
-    <Style Selector="Border#SidebarBorder Border.project-switcher-find">
-      <Setter Property="Padding" Value="15,9,11,9" />
-      <Setter Property="BorderThickness" Value="0,1" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-    </Style>
-    <!-- The faded scrollbar overlays the rows' edge instead of reserving a column, so the rows sit evenly
-         inside the switcher, and the chat list keeps the switcher's edges whether or not it scrolls. -->
-    <Style Selector="Border#SidebarBorder ScrollViewer.project-switcher-scroll /template/ ScrollContentPresenter#PART_ContentPresenter, ScrollViewer.hover-scroll#ChatListScroller /template/ ScrollContentPresenter#PART_ContentPresenter">
+    <Style Selector="ScrollViewer.hover-scroll#ChatListScroller /template/ ScrollContentPresenter#PART_ContentPresenter">
       <Setter Property="Grid.ColumnSpan" Value="2" />
     </Style>
-    <!-- Every project in the drawer can be set up from it. The open project keeps its gear in view;
-         the others show theirs while hovered, so the list stays calm. Until a row is first hovered its
-         gear is only an empty slot of the same size, to the left of the count
-         (see CreateProjectFilterRow). -->
-    <Style Selector="Border#SidebarBorder Border.project-switcher-row-edit, Border#SidebarBorder Button.project-switcher-row-edit">
-      <Setter Property="Width" Value="20" />
-      <Setter Property="Height" Value="20" />
-      <Setter Property="Margin" Value="4,0,0,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row-edit">
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="6" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row:pointerover Button.project-switcher-row-edit, Border#SidebarBorder Button.project-switcher-row.selected Button.project-switcher-row-edit">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row-edit PathIcon">
-      <Setter Property="Width" Value="12" />
-      <Setter Property="Height" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row-edit:pointerover PathIcon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Border.project-switcher-footer">
-      <Setter Property="BorderThickness" Value="0,1,0,0" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="Padding" Value="5,4,5,5" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-action">
-      <Setter Property="Padding" Value="8,6" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-action PathIcon">
-      <Setter Property="Width" Value="11" />
-      <Setter Property="Height" Value="11" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-action TextBlock">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-action:pointerover TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-
     <Style Selector="Border#SidebarBorder Border.project-switcher-search">
       <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="8,5" />
@@ -1087,44 +1023,6 @@
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
 
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row">
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row:pointerover /template/ Border#PART_Aurora">
-      <Setter Property="Opacity" Value="0" />
-    </Style>
-    <!-- The place the chat list shows: Lumi's accent tint, the same as the lit place in the bar. -->
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row.selected /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row TextBlock.project-switcher-row-title">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row:pointerover TextBlock.project-switcher-row-title, Border#SidebarBorder Button.project-switcher-row.selected TextBlock.project-switcher-row-title">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.project-switcher-row TextBlock.project-switcher-row-count">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="Margin" Value="8,0,0,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
     </Styles>
   </Window.Resources>
 
@@ -1225,8 +1123,7 @@
       <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
 
-    <!-- ── My Lumi's row: a person above the chats, laid out like a messaging app's list — a face, the name
-         and time, the last message and an unread dot — and lit like a chat row, with the selected pipe. ── -->
+    <!-- My Lumi stays above every project. -->
     <Style Selector="#SidebarBorder Button.my-lumi-row">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="8,7,10,7" />
@@ -1280,17 +1177,6 @@
     <Style Selector="#SidebarBorder TextBlock.my-lumi-row-preview">
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-preview.unread">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-time">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="#SidebarBorder TextBlock.my-lumi-row-time.unread">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border#SidebarBorder Border.chat-state-dot.my-lumi-dot">
       <Setter Property="Width" Value="8" />
@@ -1767,10 +1653,42 @@
           <!-- ── Top: Title bar inset (respects window chrome) ── -->
           <Border DockPanel.Dock="Top" IsHitTestVisible="False" Height="38" />
 
-          <!-- ── Search: a glass field that opens the palette (Ctrl+K). Left margin leaves room for the sidebar toggle. ── -->
-          <Border DockPanel.Dock="Top" Margin="54,3,14,5">
+          <!-- On other pages the same Ctrl+K button takes the whole header. -->
+          <Grid DockPanel.Dock="Top" Margin="44,2,6,5" ColumnDefinitions="*,Auto,Auto">
+            <Panel x:Name="ProjectSwitcherRoot" Classes="project-switcher"
+                   IsVisible="{Binding #SidebarChat.IsVisible}" HorizontalAlignment="Left">
+              <Border Classes="project-switcher-surface">
+                <DockPanel>
+                  <Button x:Name="ClearProjectFilterButton" DockPanel.Dock="Right" Classes="subtle"
+                          IsVisible="False" Width="22" Height="22" MinWidth="0" MinHeight="0"
+                          VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                          Margin="0,0,5,0" CornerRadius="11" BorderThickness="0" Padding="0" Click="OnClearProjectFilter"
+                          Background="{DynamicResource Brush.SubtleHover}" Foreground="{DynamicResource Brush.TextSecondary}"
+                          ToolTip.Tip="{loc:Str ProjectSwitcher_AllChats}" ToolTip.Placement="Bottom"
+                          ToolTip.VerticalOffset="6" AutomationProperties.Name="{loc:Str ProjectSwitcher_AllChats}">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="16" Height="16" StrokeThickness="2" />
+                  </Button>
+                  <Button x:Name="ProjectSwitchButton" Classes="project-switcher-toggle"
+                          ToolTip.Placement="Bottom"
+                          ToolTip.VerticalOffset="6" AutomationProperties.HelpText="{loc:Str ProjectSwitcher_SlideHint}">
+                    <DockPanel>
+                      <Panel DockPanel.Dock="Left" Classes="scope-icon" Margin="0,0,5,0">
+                        <PathIcon x:Name="ProjectSwitchAllIcon" Data="{StaticResource Icon.Chat}"
+                                  Foreground="{DynamicResource Brush.AccentDefault}" Width="13" Height="13" />
+                        <PathIcon x:Name="ProjectSwitchFolder" Data="{StaticResource Icon.Folder}"
+                                  IsVisible="False" Width="13" Height="13" />
+                      </Panel>
+                      <PathIcon DockPanel.Dock="Right" Classes="project-switcher-chevron" Data="{StaticResource Icon.ChevronRight}"
+                                IsVisible="{Binding #ProjectSwitchAllIcon.IsVisible}" Margin="5,0,0,0" />
+                      <TextBlock x:Name="ProjectSwitchTitleText" Classes="project-switcher-title" />
+                    </DockPanel>
+                  </Button>
+                </DockPanel>
+              </Border>
+            </Panel>
             <Button x:Name="SidebarSearchButton"
                     Classes="sidebar-search"
+                    Classes.compact="{Binding #SidebarChat.IsVisible}"
                     Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}"
                     AutomationProperties.Name="{loc:Str Sidebar_Search}"
                     Click="SearchButton_Click">
@@ -1782,7 +1700,43 @@
                 <TextBlock Classes="sidebar-search-label" Text="{loc:Str Sidebar_Search_Short}" />
               </DockPanel>
             </Button>
-          </Border>
+            <Button x:Name="SidebarNewChatButton" Grid.Column="2" Classes="subtle"
+                    IsVisible="{Binding #SidebarChat.IsVisible}"
+                    MinHeight="0" MinWidth="28" Height="32" Padding="5,0" BorderThickness="0" CornerRadius="8"
+                    ToolTip.Tip="{loc:Str Sidebar_NewChatTooltip}" ToolTip.Placement="Bottom"
+                    ToolTip.VerticalOffset="6" AutomationProperties.Name="{loc:Str Sidebar_NewChat}"
+                    Command="{Binding NewChatCommand}" Click="NewChatButton_Click">
+              <Button.ContextMenu>
+                <ContextMenu>
+                  <MenuItem x:Name="NewChatInNewWindowMenuItem" Header="{loc:Str Sidebar_NewChatInNewWindow}"
+                            Command="{Binding OpenNewChatInNewWindowCommand}">
+                    <MenuItem.Icon>
+                      <PathIcon Data="{StaticResource Icon.Window}" Width="14" Height="14" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                  <Separator IsVisible="{Binding HasChatActivity}" />
+                  <MenuItem x:Name="PauseAllChatsMenuItem" Header="{loc:Str Chat_PauseAll}"
+                            IsVisible="{Binding CanPauseAllChats}" Command="{Binding PauseAllChatsCommand}">
+                    <MenuItem.Icon>
+                      <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                  <MenuItem x:Name="ResumeAllChatsMenuItem" Header="{loc:Str Chat_ResumeAll}"
+                            IsVisible="{Binding CanResumeAllChats}" Command="{Binding ResumeAllChatsCommand}">
+                    <MenuItem.Icon>
+                      <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                </ContextMenu>
+              </Button.ContextMenu>
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" Width="17" Height="17" StrokeThickness="2"
+                                   Foreground="{DynamicResource Brush.AccentDefault}" />
+                <TextBlock x:Name="SidebarNewChatLabel" IsVisible="False" MaxWidth="82" TextTrimming="CharacterEllipsis"
+                           Text="{loc:Str Sidebar_NewChat}" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
 
           <!-- Other pages keep their docked layout; chats use an inset inside their scroll extent. -->
           <Border x:Name="SidebarNavSpacer" DockPanel.Dock="Bottom"
@@ -1884,187 +1838,10 @@
 
           <!-- ── 0: Chat sidebar ── -->
           <Panel x:Name="SidebarChat">
-            <DockPanel>
-              <DockPanel DockPanel.Dock="Top" Margin="14,10,14,0" LastChildFill="True">
-                <Button DockPanel.Dock="Right"
-                        x:Name="ChatActionsButton"
-                        Classes="subtle"
-                        Padding="8"
-                        MinHeight="0"
-                        MinWidth="0"
-                        CornerRadius="{DynamicResource Radius.Base}"
-                        ToolTip.Tip="{loc:Str Chat_Actions}"
-                        AutomationProperties.Name="{loc:Str Chat_Actions}">
-                  <Button.Flyout>
-                    <MenuFlyout>
-                      <MenuItem x:Name="ShareCurrentPromptMenuItem"
-                                Header="{loc:Str Prompt_ShareCurrentChat}"
-                                IsVisible="{Binding ChatVM.IsChatVisible}"
-                                Command="{Binding ChatVM.ShareLatestPromptCommand}">
-                        <MenuItem.Icon>
-                          <PathIcon Data="{x:Static sc:StrataChatMessage.ShareIconGeometry}" Width="14" Height="14" />
-                        </MenuItem.Icon>
-                      </MenuItem>
-                      <MenuItem Header="{loc:Str Sidebar_NewChatInNewWindow}"
-                                Command="{Binding OpenNewChatInNewWindowCommand}">
-                        <MenuItem.Icon>
-                          <PathIcon Data="{StaticResource Icon.Window}" Width="14" Height="14" />
-                        </MenuItem.Icon>
-                      </MenuItem>
-                      <Separator IsVisible="{Binding HasChatActivity}" />
-                      <MenuItem x:Name="PauseAllChatsMenuItem"
-                                Header="{loc:Str Chat_PauseAll}"
-                                IsVisible="{Binding CanPauseAllChats}"
-                                Command="{Binding PauseAllChatsCommand}">
-                        <MenuItem.Icon>
-                          <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
-                        </MenuItem.Icon>
-                      </MenuItem>
-                      <MenuItem x:Name="ResumeAllChatsMenuItem"
-                                Header="{loc:Str Chat_ResumeAll}"
-                                IsVisible="{Binding CanResumeAllChats}"
-                                Command="{Binding ResumeAllChatsCommand}">
-                        <MenuItem.Icon>
-                          <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" />
-                        </MenuItem.Icon>
-                      </MenuItem>
-                    </MenuFlyout>
-                  </Button.Flyout>
-                  <PathIcon Data="M4 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" Width="14" Height="14"
-                            Foreground="{DynamicResource Brush.TextSecondary}" />
-                </Button>
-                <Button x:Name="SidebarNewChatButton" Classes="subtle" HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Left"
-                        CornerRadius="{DynamicResource Radius.Base}"
-                        Padding="10,8" MinHeight="0"
-                        Margin="0,0,6,0"
-                        ToolTip.Tip="{loc:Str Sidebar_NewChatTooltip}"
-                        Command="{Binding NewChatCommand}"
-                        Click="NewChatButton_Click">
-                  <Button.ContextMenu>
-                    <ContextMenu>
-                      <MenuItem Header="{loc:Str Sidebar_NewChatInNewWindow}"
-                                Command="{Binding OpenNewChatInNewWindowCommand}">
-                        <MenuItem.Icon>
-                          <PathIcon Data="{StaticResource Icon.Browse}" Width="14" Height="14" />
-                        </MenuItem.Icon>
-                      </MenuItem>
-                    </ContextMenu>
-                  </Button.ContextMenu>
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <PathIcon Data="{StaticResource Icon.Compose}" Width="13" Height="13"
-                              Foreground="{DynamicResource Brush.AccentDefault}" />
-                    <TextBlock Text="{loc:Str Sidebar_NewChat}" FontWeight="Medium"
-                               Foreground="{DynamicResource Brush.TextSecondary}"
-                               VerticalAlignment="Center" />
-                  </StackPanel>
-                </Button>
-              </DockPanel>
-              <!-- ── Project lens: one full-width control naming where the chat list is (every chat, or one
-                       project on its own hue) that switches in a click and scales to many projects. Open, it
-                       grows out of itself over the chat list, which stays put, into a list that finds and
-                       switches projects; they are set up in Customize → Projects, which the list's gears and
-                       actions open. Shown even before the first project. ── -->
-              <Panel>
-                <Panel x:Name="ProjectSwitcherRoot"
-                       Classes="project-switcher"
-                       VerticalAlignment="Top"
-                       Margin="14,6,14,0"
-                       ZIndex="1">
-                  <sc:StrataBackdropBlur Classes="project-switcher-frost" CornerRadius="12" />
-                  <Border Classes="project-switcher-surface">
-                    <StackPanel>
-                      <Button x:Name="ProjectSwitchButton"
-                              Classes="project-switcher-toggle"
-                              ToolTip.Tip="{loc:Str ProjectSwitcher_OpenTooltip}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                          <Border x:Name="ProjectSwitchBadge" Classes="project-switcher-badge">
-                            <Panel>
-                              <PathIcon x:Name="ProjectSwitchAllIcon" Data="{StaticResource Icon.Chat}" />
-                              <TextBlock x:Name="ProjectSwitchInitial" IsVisible="False" />
-                            </Panel>
-                          </Border>
-                          <TextBlock x:Name="ProjectSwitchTitleText" Grid.Column="1" Classes="project-switcher-title" />
-                          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <TextBlock x:Name="ProjectSwitchMetaText" Classes="project-switcher-meta" IsVisible="False" />
-                            <PathIcon Classes="project-switcher-chevron" Data="{StaticResource Icon.ChevronsUpDown}" />
-                          </StackPanel>
-                        </Grid>
-                      </Button>
-
-                      <Border x:Name="ProjectSwitchRevealHost"
-                              Height="0"
-                              Opacity="0"
-                              IsVisible="False"
-                              ClipToBounds="True">
-                        <StackPanel x:Name="ProjectSwitchPanel">
-                          <Border Classes="project-switcher-find">
-                            <DockPanel>
-                              <PathIcon DockPanel.Dock="Left"
-                                        Data="{StaticResource Icon.Search}"
-                                        Width="12" Height="12"
-                                        Foreground="{DynamicResource Brush.TextTertiary}"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,13,0" />
-                              <TextBox x:Name="ProjectFilterSearchBox"
-                                       Classes="project-switcher-search-box"
-                                       PlaceholderText="{loc:Str ProjectSwitcher_SearchPlaceholder}" />
-                            </DockPanel>
-                          </Border>
-
-                          <!-- Seven and a half 31px rows, so a longer list visibly continues below. -->
-                          <ScrollViewer MaxHeight="237"
-                                        VerticalScrollBarVisibility="Auto"
-                                        HorizontalScrollBarVisibility="Disabled"
-                                        Classes="hover-scroll project-switcher-scroll">
-                            <StackPanel x:Name="ProjectFilterResults" Spacing="1" Margin="5,5,5,4" />
-                          </ScrollViewer>
-
-                          <TextBlock x:Name="ProjectFilterMoreText"
-                                     FontSize="10.5"
-                                     Foreground="{DynamicResource Brush.TextTertiary}"
-                                     HorizontalAlignment="Center"
-                                     Margin="6,0,6,6"
-                                     IsVisible="False" />
-
-                          <Border Classes="project-switcher-footer">
-                            <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
-                              <Button x:Name="ProjectSwitcherNewButton"
-                                      Classes="subtle project-switcher-action"
-                                      Command="{Binding NewProjectFromSwitcherCommand}"
-                                      Click="OnProjectSwitcherActionClick"
-                                      AutomationProperties.Name="{loc:Str Projects_New}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                  <PathIcon Data="{StaticResource Icon.Plus}" />
-                                  <TextBlock Text="{loc:Str Projects_New}" />
-                                </StackPanel>
-                              </Button>
-                              <Button Grid.Column="1"
-                                      x:Name="ProjectSwitcherManageButton"
-                                      Classes="subtle project-switcher-action"
-                                      Command="{Binding ManageProjectsCommand}"
-                                      Click="OnProjectSwitcherActionClick"
-                                      AutomationProperties.Name="{loc:Str ProjectSwitcher_Manage}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                  <PathIcon Data="{StaticResource Icon.FolderOpen}" />
-                                  <TextBlock Text="{loc:Str ProjectSwitcher_Manage}" />
-                                </StackPanel>
-                              </Button>
-                            </Grid>
-                          </Border>
-                        </StackPanel>
-                      </Border>
-                    </StackPanel>
-                  </Border>
-                </Panel>
-
-                <!-- Everything else starts under the closed switcher (6 above it, 36 tall), which opens over it. -->
-                <DockPanel Margin="0,42,0,0">
-                  <!-- ── My Lumi: the companion, above every chat and outside every project. Its face, its
-                           name and its last bubble, as a messaging app lists a person. ── -->
+                <DockPanel>
                   <Border x:Name="MyLumiRowHost"
                           DockPanel.Dock="Top"
-                          Margin="14,6,14,0"
+                          Margin="12,2,12,0"
                           IsVisible="{Binding MyLumi.ShowRow}">
                     <Button x:Name="MyLumiRow"
                             Classes="my-lumi-row"
@@ -2072,35 +1849,18 @@
                             Command="{Binding MyLumi.OpenCommand}"
                             AutomationProperties.Name="{Binding MyLumi.Profile.DisplayName}"
                             AutomationProperties.HelpText="{Binding MyLumi.PreviewText}">
-                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
-                        <ctrl:CompanionAvatarView Width="36" Height="36" VerticalAlignment="Center"
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <ctrl:CompanionAvatarView Width="24" Height="24" VerticalAlignment="Center"
                                                   Presence="{Binding MyLumi.Presence}" />
-                        <Grid Grid.Column="1" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto"
-                              ColumnSpacing="8" RowSpacing="1" VerticalAlignment="Center">
-                          <TextBlock x:Name="MyLumiRowName"
-                                     Classes="my-lumi-row-name"
-                                     Classes.unread="{Binding MyLumi.HasUnread}"
-                                     Text="{Binding MyLumi.Profile.DisplayName}"
-                                     TextTrimming="CharacterEllipsis" />
-                          <TextBlock Grid.Column="1"
-                                     Classes="my-lumi-row-time"
-                                     Classes.unread="{Binding MyLumi.HasUnread}"
-                                     Text="{Binding MyLumi.TimeText}"
-                                     VerticalAlignment="Center" />
-                          <TextBlock x:Name="MyLumiRowPreview"
-                                     Grid.Row="1"
-                                     Classes="my-lumi-row-preview"
-                                     Classes.unread="{Binding MyLumi.HasUnread}"
-                                     Text="{Binding MyLumi.PreviewText}"
-                                     TextTrimming="CharacterEllipsis"
-                                     MaxLines="1" />
-                          <Panel Grid.Row="1" Grid.Column="1" HorizontalAlignment="Right">
-                            <Border x:Name="MyLumiUnreadDot" Classes="chat-state-dot my-lumi-dot"
-                                    IsVisible="{Binding MyLumi.HasUnread}" />
-                            <Border x:Name="MyLumiNeedsYouDot" Classes="chat-state-dot needs-you my-lumi-dot"
-                                    IsVisible="{Binding MyLumi.NeedsYou}" />
-                          </Panel>
-                        </Grid>
+                        <TextBlock x:Name="MyLumiRowName" Grid.Column="1" Classes="my-lumi-row-name"
+                                   Text="{Binding MyLumi.Profile.DisplayName}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Panel Grid.Column="2" HorizontalAlignment="Right">
+                          <Border x:Name="MyLumiUnreadDot" Classes="chat-state-dot my-lumi-dot"
+                                  IsVisible="{Binding MyLumi.HasUnread}" />
+                          <Border x:Name="MyLumiNeedsYouDot" Classes="chat-state-dot needs-you my-lumi-dot"
+                                  IsVisible="{Binding MyLumi.NeedsYou}" />
+                        </Panel>
                       </Grid>
                     </Button>
                   </Border>
@@ -2258,17 +2018,17 @@
                     </StackPanel>
                   </Border>
 
+                  <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="18,6,18,0" />
+                  <Panel ClipToBounds="True">
                   <ScrollViewer x:Name="ChatListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                 Classes="hover-scroll" Margin="0,4,0,0"
                                 PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
                     <StackPanel>
-                    <ItemsControl x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="14,0,14,8">
+                    <ItemsControl x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="8,0,8,8">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <StackPanel x:DataType="vm:ChatGroup" Margin="0,0,0,2">
-                            <TextBlock Text="{Binding Label}" FontSize="{DynamicResource Font.SizeCaption}" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource Brush.TextTertiary}"
-                                       Margin="10,12,10,4" />
+                            <TextBlock Text="{Binding Label}" Classes="chat-group" />
                             <ListBox Classes="sidebar-list chat-list"
                                      ItemsSource="{Binding Chats}"
                                      SelectionMode="Single"
@@ -2403,7 +2163,7 @@
                                     <Grid x:Name="SubChatBranch"
                                           HorizontalAlignment="Left"
                                           Width="10"
-                                          Margin="-19,-7,0,-7"
+                                          Margin="-10,-7,0,-7"
                                           RowDefinitions="*,*"
                                           IsHitTestVisible="False"
                                           IsVisible="{Binding IsSubChat}">
@@ -2411,106 +2171,63 @@
                                       <Border Grid.Row="1" Classes="subchat-trunk" IsVisible="{Binding !IsLastSubChat}" />
                                     </Grid>
                                     <DockPanel>
-                                      <!-- Where the chat lives, then how it is labelled, as quiet chips on the switcher's
-                                           solid control surface so they stay readable over whatever shows through the
-                                           sidebar. The folder wears the project's own hue, the one the project switcher,
-                                           the chat header and the launchpad give it. The project leads so its folder lines
-                                           up from row to row; with a tag beside it the name is capped
-                                           (chat-row-meta.tagged) and the tag trims into what is left. -->
-                                      <DockPanel DockPanel.Dock="Bottom"
-                                                 Classes="chat-row-meta"
-                                                 Classes.tagged="{Binding HasTag}">
-                                        <Border x:Name="ProjectBadge"
-                                                Classes="chat-row-chip"
-                                                DockPanel.Dock="Left"
-                                                IsVisible="{Binding ShowProjectBadge}"
-                                                ToolTip.Tip="{Binding ProjectBadgeText}"
-                                                Margin="0,4,6,0">
-                                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" VerticalAlignment="Center">
-                                            <PathIcon Grid.Column="0"
-                                                      Data="{StaticResource Icon.Folder}"
-                                                      Width="10" Height="10"
-                                                      VerticalAlignment="Center"
-                                                      Foreground="{Binding ProjectBadgeColor, Converter={StaticResource ChatTagBrush}}" />
-                                            <TextBlock x:Name="ProjectLabel"
-                                                       Grid.Column="1"
-                                                       Text="{Binding ProjectBadgeText}"
-                                                       TextTrimming="CharacterEllipsis" />
-                                          </Grid>
-                                        </Border>
-                                        <Border x:Name="ChatTagBadge"
-                                                Classes="chat-row-chip"
-                                                IsVisible="{Binding HasTag}"
-                                                ToolTip.Tip="{Binding TagName}"
-                                                HorizontalAlignment="Left"
-                                                Margin="0,4,0,0">
-                                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" VerticalAlignment="Center">
-                                            <Border Grid.Column="0" Width="6" Height="6" CornerRadius="3"
+                                      <Panel DockPanel.Dock="Left" Width="14" Height="20" VerticalAlignment="Top"
+                                             Classes.pin-slot="{Binding !IsSubChat}">
+                                        <Panel Classes="chat-state">
+                                          <!-- The chat's state, one dot at a time (Chat.ListState): blue when unread,
+                                               blinking blue while it works, orange when it waits on the user (blinking
+                                               while its session is blocked on them), hollow while read with background
+                                               work still running. The hover card spells it out. -->
+                                          <Border x:Name="UnreadIndicator"
+                                                  Classes="chat-state-dot"
+                                                  IsVisible="{Binding ListShowsUnread}" />
+                                          <Border x:Name="BusyIndicator"
+                                                  Classes="chat-state-dot"
+                                                  IsVisible="{Binding ListShowsWorking}">
+                                            <Border.Styles>
+                                              <Style Selector="Border#BusyIndicator">
+                                                <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+                                              </Style>
+                                            </Border.Styles>
+                                          </Border>
+                                          <Border x:Name="NeedsYouNowIndicator"
+                                                  Classes="chat-state-dot needs-you"
+                                                  IsVisible="{Binding ListShowsNeedsYouNow}">
+                                            <Border.Styles>
+                                              <Style Selector="Border#NeedsYouNowIndicator">
+                                                <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.9" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+                                                <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+                                              </Style>
+                                            </Border.Styles>
+                                          </Border>
+                                          <Border x:Name="ReplyNeedsInputIndicator"
+                                                  Classes="chat-state-dot needs-you"
+                                                  IsVisible="{Binding ListShowsReplyNeedsInput}" />
+                                          <Border x:Name="BackgroundChatIndicator"
+                                                  Classes="chat-state-dot background"
+                                                  IsVisible="{Binding ListShowsBackground}" />
+                                          <PathIcon x:Name="PausedChatIndicator"
+                                                    Data="{StaticResource Icon.Pause}"
+                                                    Width="8" Height="9"
                                                     VerticalAlignment="Center"
-                                                    Background="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
-                                            <TextBlock Grid.Column="1"
-                                                       Text="{Binding TagName}"
-                                                       TextTrimming="CharacterEllipsis" />
-                                          </Grid>
-                                        </Border>
-                                      </DockPanel>
-                                      <!-- The chat's state, one dot at a time (Chat.ListState): blue when unread,
-                                           blinking blue while it works, orange when it waits on the user (blinking
-                                           while its session is blocked on them), hollow while read with background
-                                           work still running. The hover card spells it out. -->
-                                      <Border x:Name="UnreadIndicator" DockPanel.Dock="Left"
-                                              Classes="chat-state-dot"
-                                              IsVisible="{Binding ListShowsUnread}" />
-                                      <Border x:Name="BusyIndicator" DockPanel.Dock="Left"
-                                              Classes="chat-state-dot"
-                                              IsVisible="{Binding ListShowsWorking}">
-                                        <Border.Styles>
-                                          <Style Selector="Border#BusyIndicator">
-                                            <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-                                          </Style>
-                                        </Border.Styles>
-                                      </Border>
-                                      <Border x:Name="NeedsYouNowIndicator" DockPanel.Dock="Left"
-                                              Classes="chat-state-dot needs-you"
-                                              IsVisible="{Binding ListShowsNeedsYouNow}">
-                                        <Border.Styles>
-                                          <Style Selector="Border#NeedsYouNowIndicator">
-                                            <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.9" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
-                                            <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-                                          </Style>
-                                        </Border.Styles>
-                                      </Border>
-                                      <Border x:Name="ReplyNeedsInputIndicator" DockPanel.Dock="Left"
-                                              Classes="chat-state-dot needs-you"
-                                              IsVisible="{Binding ListShowsReplyNeedsInput}" />
-                                      <Border x:Name="BackgroundChatIndicator" DockPanel.Dock="Left"
-                                              Classes="chat-state-dot background"
-                                              IsVisible="{Binding ListShowsBackground}" />
-                                      <PathIcon x:Name="PausedChatIndicator"
-                                                DockPanel.Dock="Left"
-                                                Data="{StaticResource Icon.Pause}"
-                                                Width="8" Height="9"
-                                                Margin="0,0,7,0"
-                                                VerticalAlignment="Center"
-                                                Foreground="{DynamicResource Brush.TextSecondary}"
-                                                IsVisible="{Binding IsPaused}"
-                                                AutomationProperties.Name="{loc:Str Chat_Paused}" />
-                                      <PathIcon x:Name="PinnedChatIndicator"
-                                                DockPanel.Dock="Right"
-                                                Classes="chat-row-pin"
-                                                Data="{StaticResource Icon.Pin}"
-                                                Width="11" Height="11"
-                                                Margin="8,0,0,0"
-                                                VerticalAlignment="Center"
-                                                IsVisible="{Binding IsPinned}"
-                                                ToolTip.Tip="{loc:Str Chat_PinnedTooltip}" />
+                                                    Foreground="{DynamicResource Brush.TextSecondary}"
+                                                    IsVisible="{Binding IsPaused}"
+                                                    AutomationProperties.Name="{loc:Str Chat_Paused}" />
+                                        </Panel>
+                                        <Button x:Name="ChatPinButton" Classes="subtle row-pin" Classes.pinned="{Binding IsPinned}"
+                                                IsVisible="{Binding !IsSubChat}" Width="16" Height="20" Margin="-2,0,0,0"
+                                                ToolTip.Placement="Right" ToolTip.HorizontalOffset="6"
+                                                Command="{Binding $parent[Window].DataContext.ToggleChatPinCommand}" CommandParameter="{Binding}">
+                                          <PathIcon Width="12" Height="12" />
+                                        </Button>
+                                      </Panel>
                                       <Button x:Name="SubChatsToggleButton"
                                               DockPanel.Dock="Right"
                                               Classes="subchat-pill"
@@ -2538,13 +2255,32 @@
                                                     VerticalAlignment="Center" />
                                         </StackPanel>
                                       </Button>
-                                      <TextBlock x:Name="ChatTitleText"
-                                                 Classes="chat-row-title"
-                                                 Classes.unread="{Binding HasUnreadMessages}"
-                                                 Classes.sub-chat="{Binding IsSubChat}"
-                                                 Text="{Binding Title}"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 VerticalAlignment="Center" />
+                                      <views:ChatRowContent>
+                                        <views:ChatRowTitle x:Name="ChatTitleText" Classes="chat-row-title"
+                                                            Classes.unread="{Binding HasUnreadMessages}"
+                                                            Classes.sub-chat="{Binding IsSubChat}"
+                                                            Text="{Binding Title}" MaxLines="2" TextWrapping="Wrap"
+                                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <ctrl:FitRowPanel Classes="chat-row-meta" Spacing="6">
+                                          <Border x:Name="ProjectBadge" IsVisible="{Binding ShowProjectBadge}"
+                                                  ToolTip.Tip="{Binding ProjectBadgeText}" ToolTip.Placement="Right" ToolTip.HorizontalOffset="6">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
+                                              <PathIcon Data="{StaticResource Icon.Folder}" Width="10" Height="10"
+                                                        Foreground="{Binding ProjectBadgeColor, Converter={StaticResource ChatTagBrush}}" />
+                                              <TextBlock x:Name="ProjectLabel" Grid.Column="1" Text="{Binding ProjectBadgeText}"
+                                                         TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                          </Border>
+                                          <Border x:Name="ChatTagBadge" IsVisible="{Binding HasTag}" VerticalAlignment="Center"
+                                                  ToolTip.Tip="{Binding TagName}" ToolTip.Placement="Right" ToolTip.HorizontalOffset="6">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
+                                              <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="11" Height="11"
+                                                                 Foreground="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
+                                              <TextBlock Grid.Column="1" Text="{Binding TagName}" TextTrimming="CharacterEllipsis" />
+                                            </Grid>
+                                          </Border>
+                                        </ctrl:FitRowPanel>
+                                      </views:ChatRowContent>
                                     </DockPanel>
                                   </Panel>
                                 </DataTemplate>
@@ -2557,9 +2293,53 @@
                     <Border Height="{Binding #SidebarNav.Bounds.Height}" IsHitTestVisible="False" />
                     </StackPanel>
                   </ScrollViewer>
+                  <!-- While sliding, only a screenful of titles is projected. The live list stays
+                       mounted underneath at its own offset, with its selection and folds untouched. -->
+                  <ItemsControl x:Name="ProjectChatPreview" IsHitTestVisible="False" IsVisible="False" Margin="8,4,8,0">
+                    <ItemsControl.Styles>
+                      <Style Selector="Border.preview-current">
+                        <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+                      </Style>
+                      <Style Selector="Border.preview-child">
+                        <Setter Property="Margin" Value="22,1,0,1" />
+                      </Style>
+                    </ItemsControl.Styles>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:ProjectChatPreviewRow">
+                        <StackPanel>
+                          <TextBlock Text="{Binding Heading}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
+                          <Border Classes.preview-current="{Binding Selected}" Classes.preview-child="{Binding Chat.IsSubChat}"
+                                  Padding="0,7,9,7" CornerRadius="10">
+                            <Grid ColumnDefinitions="Auto,*">
+                              <Panel Classes="chat-state">
+                                <Border Classes="chat-state-dot needs-you" IsVisible="{Binding Chat.ListShowsNeedsYouNow}" />
+                                <Border Classes="chat-state-dot needs-you" IsVisible="{Binding Chat.ListShowsReplyNeedsInput}" />
+                                <Border Classes="chat-state-dot" IsVisible="{Binding Chat.ListShowsWorking}" />
+                                <Border Classes="chat-state-dot" IsVisible="{Binding Chat.ListShowsUnread}" />
+                                <Border Classes="chat-state-dot background" IsVisible="{Binding Chat.ListShowsBackground}" />
+                                <PathIcon Data="{StaticResource Icon.Pause}" Width="8" Height="9"
+                                          IsVisible="{Binding Chat.IsPaused}" />
+                              </Panel>
+                              <views:ChatRowContent Grid.Column="1">
+                                <views:ChatRowTitle Text="{Binding Chat.Title}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" />
+                                <ctrl:FitRowPanel Classes="chat-row-meta">
+                                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3" IsVisible="{Binding HasTag}">
+                                    <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="11" Height="11"
+                                                       Foreground="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding TagName}" TextTrimming="CharacterEllipsis" />
+                                  </Grid>
+                                </ctrl:FitRowPanel>
+                              </views:ChatRowContent>
+                            </Grid>
+                          </Border>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <TextBlock x:Name="ProjectPreviewEmpty" IsVisible="False" Text="{loc:Str ProjectSwitcher_NoChats}"
+                             Foreground="{DynamicResource Brush.TextSecondary}" Margin="20" />
+                  </Panel>
                 </DockPanel>
-              </Panel>
-            </DockPanel>
           </Panel>
 
           <!-- ── 1: Jobs sidebar ── -->
@@ -3717,89 +3497,223 @@
       </Border>
     </DockPanel>
 
-    <!-- ═══ Sidebar collapse / expand toggle (fixed top-left, below the title bar) ═══ -->
-    <Button x:Name="SidebarToggleButton"
-            Classes="subtle sidebar-toggle"
-            Classes.collapsed="{Binding IsSidebarCollapsed}"
-            Command="{Binding ToggleSidebarCommand}"
-            IsVisible="{Binding IsOnboarded}"
-            HorizontalAlignment="Left"
-            VerticalAlignment="Top"
-            Margin="14,42,0,0"
-            Width="32" Height="30"
-            MinWidth="0" MinHeight="0"
-            Padding="0"
-            CornerRadius="8"
-            ZIndex="30"
-            ToolTip.Tip="{Binding SidebarToggleTooltip}">
-      <Panel x:Name="SidebarToggleGlyph" Width="18" Height="15">
-        <Border x:Name="SidebarToggleFrame"
-                BorderBrush="{DynamicResource Brush.TextSecondary}"
-                BorderThickness="1.6"
-                CornerRadius="4.5" />
-        <Border x:Name="SidebarTogglePanel"
-                Width="5"
-                HorizontalAlignment="Left"
-                Margin="1.6"
-                CornerRadius="2.5,0,0,2.5"
-                Background="{DynamicResource Brush.TextSecondary}" />
-      </Panel>
-    </Button>
-
-    <!-- ═══ Collapsed icon rail: quick nav shown in place of the hidden sidebar ═══ -->
-    <StackPanel x:Name="SidebarRail"
-                TextOptions.TextRenderingMode="Antialias"
-                Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}"
-                Orientation="Vertical"
-                Spacing="3"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Top"
-                Margin="13,84,0,0"
-                IsVisible="{Binding ShowSidebarRail}"
-                ZIndex="29">
-      <Button Classes="subtle rail-nav-icon" x:Name="RailChat"
-              Command="{Binding SetNavCommand}" CommandParameter="0"
-              ToolTip.Tip="{loc:Str NavTip_Chats}">
-        <Panel>
-          <PathIcon Classes="nav-chat" Data="{StaticResource Icon.Chat}" Width="17" Height="17" />
-          <Border x:Name="RailChatUnreadBadge"
-                  Classes="unread-nav-badge"
-                  Margin="0,-4,-6,0"
-                  IsVisible="{Binding HasUnreadChats}">
-            <TextBlock Text="{Binding UnreadBadgeText}" />
+    <!-- The shelf borrows the conversation's width. Search and management stay put as projects scroll. -->
+    <Border x:Name="ProjectSwitchRevealHost" HorizontalAlignment="Left" VerticalAlignment="Top"
+            IsVisible="False" ZIndex="32" TextOptions.TextRenderingMode="Antialias">
+      <Border.Styles>
+        <Style Selector="TextBox#ProjectFilterSearchBox:focus-within /template/ Border#PART_Border">
+          <Setter Property="BorderThickness" Value="0" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <Style Selector="TextBox#ProjectFilterSearchBox /template/ Border#FocusAccentBar">
+          <Setter Property="Margin" Value="16,0" />
+        </Style>
+        <Style Selector="TextBox#ProjectFilterSearchBox.motion-disabled /template/ Border#FocusAccentBar">
+          <Setter Property="Transitions" Value="{x:Null}" />
+        </Style>
+        <Style Selector="ScrollViewer#ProjectShelfScroller /template/ ScrollContentPresenter#PART_ContentPresenter">
+          <Setter Property="Grid.ColumnSpan" Value="2" />
+        </Style>
+        <Style Selector="Button.project-switcher-row">
+          <Setter Property="HorizontalAlignment" Value="Stretch" />
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="VerticalAlignment" Value="Stretch" />
+          <Setter Property="MinWidth" Value="0" />
+          <Setter Property="MinHeight" Value="0" />
+          <Setter Property="Padding" Value="12,0,7,0" />
+          <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+        </Style>
+        <Style Selector="Button.project-switcher-row:pointerover /template/ Border#PART_Surface,
+                         Button.project-switcher-row.selected /template/ Border#PART_Surface,
+                         Button.project-switcher-row.hot /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
+          <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <Style Selector="Button.project-switcher-row /template/ Border#PART_Aurora">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Button.project-switcher-row /template/ Border#PART_Surface">
+          <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <Style Selector="Button.project-switcher-row-edit">
+          <Setter Property="Width" Value="20" />
+          <Setter Property="Height" Value="20" />
+          <Setter Property="Padding" Value="0" />
+          <Setter Property="MinHeight" Value="0" />
+          <Setter Property="MinWidth" Value="0" />
+          <Setter Property="CornerRadius" Value="10" />
+          <Setter Property="Margin" Value="3,0,0,0" />
+        </Style>
+        <Style Selector="Button.project-switcher-row:not(.selected):not(:pointerover):not(:focus-within) Button.project-switcher-row-edit">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="TextBlock.shelf-unread">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+        </Style>
+        <Style Selector="Button.project-switcher-row:pointerover TextBlock.shelf-unread,
+                         Button.project-switcher-row:focus-within TextBlock.shelf-unread,
+                         Button.project-switcher-row.selected TextBlock.shelf-unread">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Button.shelf-action">
+          <Setter Property="MinHeight" Value="0" />
+          <Setter Property="MinWidth" Value="0" />
+          <Setter Property="Height" Value="28" />
+          <Setter Property="Padding" Value="7,0" />
+          <Setter Property="CornerRadius" Value="9" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+        </Style>
+        <Style Selector="Button.shelf-action sc|StrataLineIcon">
+          <Setter Property="Width" Value="15" />
+          <Setter Property="Height" Value="15" />
+          <Setter Property="StrokeThickness" Value="1.8" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+        </Style>
+        <Style Selector="Button.shelf-action TextBlock">
+          <Setter Property="FontSize" Value="11.5" />
+          <Setter Property="VerticalAlignment" Value="Center" />
+          <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+      </Border.Styles>
+      <Panel>
+        <sc:StrataBackdropBlur BlurRadius="24" CornerRadius="18" Saturation="1.4" />
+        <Border Background="{StaticResource ProjectSwitcher.GlassFill}" CornerRadius="18"
+                BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderDefault}"
+                BoxShadow="0 12 36 -5 #44000000" />
+        <Grid RowDefinitions="Auto,*,Auto" Margin="0,3,0,7">
+          <TextBox x:Name="ProjectFilterSearchBox" Classes="line-focus"
+                   Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}"
+                   FontSize="14" Height="44" MinWidth="0" Background="Transparent"
+                   BorderThickness="0" Padding="0" CaretBrush="{DynamicResource Brush.AccentDefault}"
+                   PlaceholderText="{loc:Str ProjectSwitcher_SearchPlaceholder}"
+                   AutomationProperties.Name="{loc:Str ProjectSwitcher_SearchPlaceholder}">
+            <TextBox.InnerLeftContent>
+              <sc:StrataLineIcon Data="{StaticResource Icon.SearchLine}" Width="18" Height="18" StrokeThickness="2"
+                                 Margin="18,0,10,0" Foreground="{DynamicResource Brush.TextSecondary}" />
+            </TextBox.InnerLeftContent>
+            <TextBox.InnerRightContent>
+              <TextBlock x:Name="ProjectSwitchMetaText" FontSize="11.5" Margin="10,0,18,0"
+                         Foreground="{DynamicResource Brush.TextTertiary}" VerticalAlignment="Center" />
+            </TextBox.InnerRightContent>
+          </TextBox>
+          <Panel Grid.Row="1" Margin="0,12,0,4">
+            <ScrollViewer x:Name="ProjectShelfScroller" AllowAutoHide="False"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ItemsControl x:Name="ProjectFilterResults" Margin="14,0">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </ScrollViewer>
+            <TextBlock x:Name="ProjectFilterEmpty" IsVisible="False" FontSize="13" Margin="12,10,12,18"
+                       Foreground="{DynamicResource Brush.TextSecondary}" TextAlignment="Center" TextWrapping="Wrap" />
+          </Panel>
+          <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
+                  Margin="14,0" Padding="0,6,0,0">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+              <Button x:Name="ProjectSwitcherNewButton" Classes="subtle shelf-action" HorizontalAlignment="Left"
+                      Command="{Binding NewProjectFromSwitcherCommand}" Click="OnProjectSwitcherActionClick"
+                      AutomationProperties.Name="{loc:Str Projects_New}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" />
+                  <TextBlock Grid.Column="1" Text="{loc:Str Projects_New}" />
+                </Grid>
+              </Button>
+              <Button Grid.Column="1" x:Name="ProjectSwitcherManageButton" Classes="subtle shelf-action" HorizontalAlignment="Right"
+                      Command="{Binding ManageProjectsCommand}" Click="OnProjectSwitcherActionClick"
+                      AutomationProperties.Name="{loc:Str ProjectSwitcher_Manage}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Folder}" />
+                  <TextBlock Grid.Column="1" Text="{loc:Str ProjectSwitcher_Manage}" />
+                </Grid>
+              </Button>
+            </Grid>
           </Border>
+        </Grid>
+      </Panel>
+    </Border>
+
+    <!-- The toggle and the collapsed rail share a column, including at fractional display scales. -->
+    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Width="34" Spacing="3"
+                Margin="10,40,0,0" ZIndex="30">
+      <Button x:Name="SidebarToggleButton"
+              Classes="subtle sidebar-toggle"
+              Classes.collapsed="{Binding IsSidebarCollapsed}"
+              Command="{Binding ToggleSidebarCommand}"
+              IsVisible="{Binding IsOnboarded}"
+              Height="34"
+              MinWidth="0" MinHeight="0"
+              Padding="0"
+              CornerRadius="8"
+              ToolTip.Placement="Right" ToolTip.HorizontalOffset="8" ToolTip.VerticalOffset="0"
+              ToolTip.Tip="{Binding SidebarToggleTooltip}">
+        <Panel x:Name="SidebarToggleGlyph" Width="18" Height="15">
+          <Border x:Name="SidebarToggleFrame"
+                  BorderBrush="{DynamicResource Brush.TextSecondary}"
+                  BorderThickness="1.6"
+                  CornerRadius="4.5" />
+          <Border x:Name="SidebarTogglePanel"
+                  Width="5"
+                  HorizontalAlignment="Left"
+                  Margin="1.6"
+                  CornerRadius="2.5,0,0,2.5"
+                  Background="{DynamicResource Brush.TextSecondary}" />
         </Panel>
       </Button>
-      <Button Classes="subtle rail-nav-icon" x:Name="RailLibrary"
-              Command="{Binding OpenLibraryCommand}"
-              ToolTip.Tip="{loc:Str NavTip_Library}">
-        <PathIcon Classes="nav-books" Data="{StaticResource Icon.Library}" Width="17" Height="17" />
-      </Button>
-      <Button Classes="subtle rail-nav-icon" x:Name="RailJobs"
-              Command="{Binding SetNavCommand}" CommandParameter="1"
-              ToolTip.Tip="{Binding JobsNavTip}">
-        <Panel>
-          <PathIcon Classes="nav-clock" Data="{StaticResource Icon.Clock}" Width="17" Height="17" />
-          <Border Classes="nav-live-dot" IsVisible="{Binding HasRunningJobs}" />
-        </Panel>
-      </Button>
-      <Button Classes="subtle rail-nav-icon" x:Name="RailCustomize"
-              Command="{Binding OpenCustomizeCommand}"
-              ToolTip.Tip="{loc:Str Customize_NavTip}">
-        <Panel Classes="nav-tune">
-          <PathIcon Data="{StaticResource Icon.CustomizeTracks}" Width="17" Height="17" />
-          <PathIcon Classes="nav-knob-left" Data="{StaticResource Icon.CustomizeKnobTop}" Width="17" Height="17" />
-          <PathIcon Classes="nav-knob-right" Data="{StaticResource Icon.CustomizeKnobBottom}" Width="17" Height="17" />
-        </Panel>
-      </Button>
-      <Button Classes="subtle rail-nav-icon" x:Name="RailSettings"
-              Command="{Binding OpenSettingsCommand}"
-              ToolTip.Tip="{loc:Str NavTip_Settings}">
-        <Panel>
-          <PathIcon Classes="nav-gear" Data="{StaticResource Icon.Gear}" Width="17" Height="17" />
-          <Border Classes="nav-live-dot" IsVisible="{Binding SettingsVM.ShouldShowUpdateBadge}" />
-        </Panel>
-      </Button>
+
+      <!-- ═══ Collapsed icon rail: quick nav shown in place of the hidden sidebar ═══ -->
+      <StackPanel x:Name="SidebarRail"
+                  TextOptions.TextRenderingMode="Antialias"
+                  Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}"
+                  Orientation="Vertical"
+                  Spacing="3"
+                  IsVisible="{Binding ShowSidebarRail}">
+        <Button Classes="subtle rail-nav-icon" x:Name="RailChat"
+                Command="{Binding SetNavCommand}" CommandParameter="0"
+                ToolTip.Tip="{loc:Str NavTip_Chats}">
+          <Panel>
+            <PathIcon Classes="nav-chat" Data="{StaticResource Icon.Chat}" Width="17" Height="17" />
+            <Border x:Name="RailChatUnreadBadge"
+                    Classes="unread-nav-badge"
+                    Margin="0,-4,-6,0"
+                    IsVisible="{Binding HasUnreadChats}">
+              <TextBlock Text="{Binding UnreadBadgeText}" />
+            </Border>
+          </Panel>
+        </Button>
+        <Button Classes="subtle rail-nav-icon" x:Name="RailLibrary"
+                Command="{Binding OpenLibraryCommand}"
+                ToolTip.Tip="{loc:Str NavTip_Library}">
+          <PathIcon Classes="nav-books" Data="{StaticResource Icon.Library}" Width="17" Height="17" />
+        </Button>
+        <Button Classes="subtle rail-nav-icon" x:Name="RailJobs"
+                Command="{Binding SetNavCommand}" CommandParameter="1"
+                ToolTip.Tip="{Binding JobsNavTip}">
+          <Panel>
+            <PathIcon Classes="nav-clock" Data="{StaticResource Icon.Clock}" Width="17" Height="17" />
+            <Border Classes="nav-live-dot" IsVisible="{Binding HasRunningJobs}" />
+          </Panel>
+        </Button>
+        <Button Classes="subtle rail-nav-icon" x:Name="RailCustomize"
+                Command="{Binding OpenCustomizeCommand}"
+                ToolTip.Tip="{loc:Str Customize_NavTip}">
+          <Panel Classes="nav-tune">
+            <PathIcon Data="{StaticResource Icon.CustomizeTracks}" Width="17" Height="17" />
+            <PathIcon Classes="nav-knob-left" Data="{StaticResource Icon.CustomizeKnobTop}" Width="17" Height="17" />
+            <PathIcon Classes="nav-knob-right" Data="{StaticResource Icon.CustomizeKnobBottom}" Width="17" Height="17" />
+          </Panel>
+        </Button>
+        <Button Classes="subtle rail-nav-icon" x:Name="RailSettings"
+                Command="{Binding OpenSettingsCommand}"
+                ToolTip.Tip="{loc:Str NavTip_Settings}">
+          <Panel>
+            <PathIcon Classes="nav-gear" Data="{StaticResource Icon.Gear}" Width="17" Height="17" />
+            <Border Classes="nav-live-dot" IsVisible="{Binding SettingsVM.ShouldShowUpdateBadge}" />
+          </Panel>
+        </Button>
+      </StackPanel>
     </StackPanel>
     <Border x:Name="AgentDebugMap"
             IsVisible="{Binding IsAgentDebugMapVisible}"
@@ -3901,7 +3815,7 @@
             <TextBlock x:Name="ChatHoverTitle" Text="{Binding Title}"
                        FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold"
                        Foreground="{DynamicResource Brush.TextPrimary}"
-                       MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                       MaxLines="5" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
             <TextBlock Text="{Binding ContextLine}" IsVisible="{Binding HasContextLine}"
                        FontSize="{DynamicResource Font.SizeCaption}"
                        Foreground="{DynamicResource Brush.TextTertiary}"

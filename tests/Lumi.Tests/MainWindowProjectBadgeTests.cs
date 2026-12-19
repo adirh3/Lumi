@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -26,7 +27,7 @@ public sealed class MainWindowProjectBadgeTests
     public async Task ProjectChipFitsItsLabelWithinTheSidebar(
         string projectName, string? tagName, bool shouldTrim)
     {
-        using var session = HeadlessTestSession.Start();
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
 
         await session.Dispatch(async () =>
         {
@@ -101,8 +102,16 @@ public sealed class MainWindowProjectBadgeTests
                 Assert.True(badgeOffset.Value.X + projectBadge.Bounds.Width
                     <= row.Bounds.Width - row.Padding.Right + 1);
 
-                // The project leads the line so its folder lines up from row to row; a tag follows it.
-                Assert.InRange(projectBadge.Bounds.Left, 0, 1);
+                var title = row.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "ChatTitleText");
+                var titleOffset = title.TranslatePoint(default, row)!.Value;
+                var heading = window.FindControl<ItemsControl>("ChatGroupsHost")!.GetVisualDescendants()
+                    .OfType<TextBlock>().Single(t => t.Classes.Contains("chat-group"));
+                Assert.Equal(heading.TranslatePoint(default, window)!.Value.X,
+                    title.TranslatePoint(default, window)!.Value.X, 1);
+                if (tag is not null || shouldTrim)
+                    Assert.True(badgeOffset.Value.Y >= titleOffset.Y + title.Bounds.Height);
+                else if (projectName == "Lumi")
+                    Assert.True(badgeOffset.Value.X >= titleOffset.X + title.TextLayout.TextLines[^1].Width);
                 var tagBadge = row.GetVisualDescendants()
                     .OfType<Border>()
                     .Single(border => border.Name == "ChatTagBadge");
@@ -111,9 +120,9 @@ public sealed class MainWindowProjectBadgeTests
                 {
                     var tagLabel = AssertLabelFits(tagBadge);
                     Assert.Contains(tagLabel.TextLayout.TextLines, line => line.HasCollapsed);
-                    Assert.True(projectBadge.Bounds.Right <= tagBadge.Bounds.Left);
                     var tagOffset = tagBadge.TranslatePoint(default, row);
                     Assert.NotNull(tagOffset);
+                    Assert.True(badgeOffset.Value.X + projectBadge.Bounds.Width <= tagOffset.Value.X);
                     Assert.True(tagOffset.Value.X + tagBadge.Bounds.Width
                         <= row.Bounds.Width - row.Padding.Right + 1,
                         "The tag must trim inside the row instead of running past it.");
@@ -137,6 +146,120 @@ public sealed class MainWindowProjectBadgeTests
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WrappedTitlesShareTheirLastLineWithLabels_AndClearingTheFilterRestoresTheList()
+    {
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var work = new Project { Name = "Fluent Search" };
+            var lumi = new Project { Name = "Lumi" };
+            var tag = new ChatTag { Name = "Review" };
+            var now = DateTimeOffset.Now;
+            var rows = Enumerable.Range(0, 36).Select(i => new Chat
+            {
+                Title = $"Chat {i}", UpdatedAt = now.AddSeconds(-i),
+                Messages = [new() { Role = "user", Content = "Example" }]
+            }).ToList();
+            var source = rows[12];
+            var destination = rows[4];
+            destination.ProjectId = work.Id;
+            var longChat = rows[10];
+            longChat.ProjectId = work.Id;
+            longChat.TagId = tag.Id;
+            longChat.Title = "Compare indexing on internal and removable storage after the latest update";
+            var tagged = rows[13];
+            tagged.ProjectId = lumi.Id;
+            tagged.TagId = tag.Id;
+            tagged.HasUnreadMessages = true;
+            tagged.Title = "Keep drafts when switching between chats";
+            var data = new AppData
+            {
+                Projects = [work, lumi], ChatTags = [tag], Chats = rows,
+                Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, ShowAnimations = false }
+            };
+            using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm, Width = 980, Height = 660 };
+            window.Show();
+            try
+            {
+                async Task Settle()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                }
+                await vm.OpenChatByIdAsync(source.Id);
+                await Settle();
+                var sidebar = window.FindControl<Border>("SidebarBorder")!;
+                var scroll = window.FindControl<ScrollViewer>("ChatListScroller")!;
+                var scope = window.FindControl<TextBlock>("ProjectSwitchTitleText")!;
+                var row = scroll.GetVisualDescendants().OfType<ListBoxItem>().Single(x => x.DataContext == tagged);
+                var title = row.GetVisualDescendants().OfType<ChatRowTitle>().Single();
+                var pill = row.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "ProjectBadge");
+                var tagBadge = row.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "ChatTagBadge");
+                var longRow = scroll.GetVisualDescendants().OfType<ListBoxItem>().Single(x => x.DataContext == longChat);
+                var longTitle = longRow.GetVisualDescendants().OfType<ChatRowTitle>().Single();
+                var longBadge = longRow.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "ProjectBadge");
+                foreach (var width in new[] { 420, 280, 240 })
+                {
+                    sidebar.Width = width;
+                    await Settle();
+                    Assert.DoesNotContain(scope.TextLayout.TextLines, line => line.HasCollapsed);
+                    Assert.DoesNotContain(AssertLabelFits(pill).TextLayout.TextLines, line => line.HasCollapsed);
+                    Assert.DoesNotContain(AssertLabelFits(tagBadge).TextLayout.TextLines, line => line.HasCollapsed);
+                    var point = pill.TranslatePoint(default, title)!.Value;
+                    var lines = title.TextLayout.TextLines;
+                    Assert.Equal(width == 420 ? 1 : 2, lines.Count);
+                    Assert.DoesNotContain(lines, l => l.HasCollapsed);
+                    // Even with a very long title the first line uses the space over the project pill.
+                    var longPoint = longBadge.TranslatePoint(default, longTitle)!.Value;
+                    Assert.True(longTitle.TextLayout.TextLines[0].Width > longPoint.X);
+                    Assert.True(longPoint.Y < longTitle.Bounds.Height);
+                    using var end = longTitle.CreateTrimmedLastLine();
+                    Assert.True((end ?? longTitle.TextLayout.TextLines[^1]).Width < longPoint.X);
+                    if (lines.Count == 2)
+                    {
+                        using var last = title.CreateTrimmedLastLine();
+                        Assert.True((last ?? lines[^1]).Width < point.X);
+                        Assert.InRange(point.Y + pill.Bounds.Height / 2, lines[0].Height, title.Bounds.Height);
+                        var tagPoint = tagBadge.TranslatePoint(default, pill)!.Value;
+                        Assert.True(tagPoint.X >= pill.Bounds.Width);
+                        Assert.Equal(pill.Bounds.Height / 2, tagPoint.Y + tagBadge.Bounds.Height / 2, 1.0);
+                    }
+                }
+
+                scroll.Offset = new Vector(0, 280);
+                await Settle();
+                var offset = scroll.Offset;
+                Assert.True(offset.Y > 0);
+                new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
+                await Settle();
+                var project = window.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
+                    .OfType<Button>().Single(b => b.Tag is ProjectShelfEntry entry && entry.Project == work);
+                new ButtonAutomationPeer(project).Invoke();
+                await Settle();
+                Assert.Equal(work.Id, vm.SelectedProjectFilter);
+                Assert.Same(destination, vm.ChatVM.CurrentChat);
+                Assert.Equal(work.Name, scope.Text);
+                Assert.DoesNotContain(scope.TextLayout.TextLines, line => line.HasCollapsed);
+
+                var clear = window.FindControl<Button>("ClearProjectFilterButton")!;
+                var filter = window.FindControl<Panel>("ProjectSwitcherRoot")!;
+                var center = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), filter)!.Value;
+                Assert.Equal(filter.Bounds.Height / 2, center.Y, 1.0);
+                Assert.Equal(filter.Bounds.Height / 2, filter.Bounds.Width - center.X, 1.0);
+                new ButtonAutomationPeer(clear).Invoke();
+                await Settle();
+                Assert.Null(vm.SelectedProjectFilter);
+                Assert.Same(source, vm.ChatVM.CurrentChat);
+                Assert.Equal(offset, scroll.Offset);
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 

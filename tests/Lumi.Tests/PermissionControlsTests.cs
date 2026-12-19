@@ -283,6 +283,18 @@ public sealed class PermissionControlsTests
 
     // ── Reading native prompts ─────────────────────────
 
+    [Theory]
+    [InlineData("manage_plugins", """{"action":"inspect","identifier":"calendar@team"}""", "inspect: calendar@team")]
+    [InlineData("manage_plugins", """{"action":"uninstall","identifier":"calendar@team"}""", "uninstall: calendar@team")]
+    [InlineData("manage_settings", """{"action":"set","key":"ShowReasoning","value":"false"}""", "set: ShowReasoning = false")]
+    [InlineData("manage_settings", """{"action":"reset","key":"ShowReasoning"}""", "reset: ShowReasoning")]
+    public void ManagementApprovalShowsTheActionWithoutExpandingDetails(string tool, string args, string expected)
+    {
+        var request = LumiTool(tool);
+        request.Args = Json(args);
+        Assert.Contains(expected, ApprovalRequestReader.Read(request, alwaysAsk: false).Subject);
+    }
+
     [Fact]
     public void Cards_ShowTheNativeRequest_AndExactlyWhatRememberingCovers()
     {

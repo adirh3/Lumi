@@ -12,6 +12,11 @@ on:
         required: false
         default: ''
         type: string
+      ref:
+        description: 'Optional commit SHA or ref to check out instead of the caller ref.'
+        required: false
+        default: ''
+        type: string
   schedule:
     - cron: '30 2 * * *'
 
@@ -52,6 +57,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.ref || github.sha }}
           submodules: recursive
 
       - uses: actions/setup-dotnet@v4
@@ -151,7 +157,7 @@ jobs:
           dotnet test tests/Lumi.Tests/Lumi.Tests.csproj
           --configuration Debug
           --no-build
-          --filter "(FullyQualifiedName~Lumi.Tests.BrowserServiceIntegrationTests|FullyQualifiedName~Lumi.Tests.BrowserScriptJobIntegrationTests)"
+          --filter "(FullyQualifiedName~Lumi.Tests.BrowserServiceIntegrationTests|FullyQualifiedName~Lumi.Tests.BrowserScriptJobIntegrationTests|FullyQualifiedName~Lumi.Tests.BrowserBackgroundRenderingTests)"
           --logger "trx;LogFileName=webview2-integration.trx"
           --results-directory BrowserResults
 

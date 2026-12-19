@@ -420,12 +420,15 @@ public sealed class PromptSharingTests
         ChatViewModel? after = null;
         string? newDraft = null;
         string? oldDraft = null;
-        await session.Dispatch(() =>
+        await session.Dispatch(async () =>
         {
-            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false);
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
             Assert.True(main.IsOnboarded);
+            main.ChatVM.AddAttachment(Path.Combine(Path.GetTempPath(), "unrelated.txt"));
+            main.ChatVM.ReferencedChatChips.Add(new StrataTheme.Controls.StrataComposerChip(source.Title, Value: source.Id.ToString()));
+            Assert.True(await main.OpenChatByIdAsync(source.Id));
             before = main.ChatVM;
-            before.CurrentChat = source;
             before.PromptText = "My unsent follow-up";
             main.ImportVM.OpenWithText(CapabilityPackWriter.ForPrompt(new SharedPrompt
             {
@@ -433,6 +436,8 @@ public sealed class PromptSharingTests
             }).Text, "From a teammate");
             main.ImportVM.ConfirmCommand.Execute(null);
             after = main.ChatVM;
+            Assert.Empty(after.PendingAttachments);
+            Assert.Empty(after.ReferencedChatChips);
             newDraft = after.PromptText;
             oldDraft = before.PromptText;
         }, CancellationToken.None);

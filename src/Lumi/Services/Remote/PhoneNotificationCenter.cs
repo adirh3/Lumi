@@ -339,6 +339,11 @@ internal sealed class PhoneNotificationCenter : IDisposable
         if (_dataStore.Data.Chats.FirstOrDefault(chat => chat.Id == attention.ChatId) is not { } chat)
             return;
 
+        // Only finished chats send reply notifications; questions, forms and approvals still alert
+        // immediately while the chat is active and waiting on the user.
+        if (attention.Kind == ChatAttentionKind.Reply && !IsChatFinished(chat))
+            return;
+
         var notification = Build(chat, attention);
         if (_items.TryGetValue(notification.Id, out var previous))
             Take(previous, dismiss: true);
@@ -401,13 +406,39 @@ internal sealed class PhoneNotificationCenter : IDisposable
         if (!OnUiThread(() => OnReadStateChanged(chatId)))
             return;
 
-        if (_items.TryGetValue(ReplyKey(chatId), out var item)
-            && item.WasUnread
-            && _dataStore.Data.Chats.FirstOrDefault(chat => chat.Id == chatId) is { HasUnreadMessages: false })
+        if (!_items.TryGetValue(ReplyKey(chatId), out var item))
+            return;
+
+        if (_dataStore.Data.Chats.FirstOrDefault(chat => chat.Id == chatId) is not { } chat)
+            return;
+
+        if (!item.IsDelivered && !IsChatFinished(chat) && !IsQuietJobRun(chat))
         {
-            Take(item, dismiss: true);
+            Take(item, dismiss: false);
+            return;
         }
+
+        if (item.WasUnread && !chat.HasUnreadMessages)
+            Take(item, dismiss: true);
     }
+
+    private bool IsChatFinished(Chat chat)
+    {
+        if (chat.IsRunning || chat.IsPaused || chat.WaitingSends.Count > 0)
+            return false;
+        if (!chat.IsSessionActive)
+            return true;
+        return TryGetChatSurface(chat.Id, out var owner)
+            && owner.KeepsOnlyDetachedCommands(chat.Id);
+    }
+
+    private bool IsQuietJobRun(Chat chat) =>
+        TryGetChatSurface(chat.Id, out var owner)
+        && owner.IsJobRunQuiet(chat);
+
+    private bool TryGetChatSurface(Guid chatId, out ChatViewModel owner) =>
+        _main.ChatSurfaceRegistry.TryGetLiveOwner(chatId, out owner)
+        || _main.ChatSurfaceRegistry.TryGetOwner(chatId, out owner);
 
     private void OnChatDeleted(Guid chatId)
     {
@@ -499,6 +530,14 @@ internal sealed class PhoneNotificationCenter : IDisposable
                     Take(item, dismiss: true);
                 }
 
+                continue;
+            }
+
+            if (item.Kind == ChatAttentionKind.Reply
+                && (_dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId) is not { } replyChat
+                    || (!IsChatFinished(replyChat) && !IsQuietJobRun(replyChat))))
+            {
+                Take(item, dismiss: false);
                 continue;
             }
 

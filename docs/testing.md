@@ -40,7 +40,9 @@ The suite drives the real Lumi send path and bundled Copilot runtime with script
 inference and local MCP servers. It checks direct and proxied stdio, HTTP connector
 discovery from a workspace and an installed plugin, invocation arguments and results,
 and whether enabled and opted-out connectors stay that way after an idle session
-is resumed.
+is resumed. If the runtime defers the connector's schema, the scripted model uses
+native tool search, including after opt-out. A search result alone never counts as
+a successful invocation.
 
 For the on-demand Windows desktop memory budget and retention workload:
 
@@ -464,6 +466,12 @@ abandoned work without canceling another window. Check the final visual Y, not j
 Ctrl+F keeps cumulative hit counts per stored exchange; scrolling in and out of results doesn't
 rebuild the hit list. In My Lumi, check that sent bubbles match and hidden cues and progress do not.
 
+When switching desktop chats, compare the message's position relative to the reading line,
+not the scroll offset of the whole transcript. The window keeps just a message ID and a vertical
+offset. Check returning after work folds above the message or its exchange returns to storage.
+Text reflow inside a message can change which words occupy that offset. New input wins over a
+pending restore, and a chat left at the bottom still follows new text.
+
 The index records which subtrees contain messages, receipts or cards. A dense rail coalesces
 overlapping marks for drawing only. `DenseRail_AnUndrawnMessageCanStillBePreviewedAndClicked`
 checks an actual pick between painted ticks, and the 50,000-row document test measures index
@@ -679,13 +687,13 @@ After a successful build, independent test steps still run if another suite
 fails, so the same run reports CoreQA, packaging and platform-specific results.
 Any failed suite still fails the required **Validate** check.
 
-Builds make at most three attempts to download the official Copilot CLI within
-the original download deadline. Connection failures, HTTP 408/429 and 5xx
-responses are retried with logged backoff. GitHub's HTTP 618 (`jwt:expired`)
-also retries, using a fresh release URL to avoid replaying a cached signed
-redirect. Other permanent HTTP errors and checksum failures fail immediately.
-Loopback tests exercise the real build task, including stale redirects, request
-counts, deadline, cleanup and checked bytes, as part of CoreQA.
+The Copilot SDK checks the native runtime against the release's SHA-256 manifest.
+CoreQA exercises the desktop download task against loopback servers, including
+expired redirects, permanent errors and a deadline shared across retries.
+The packaging tests start the runtime, check protocol 4 and begin and
+cancel both sign-in methods without contacting GitHub. Requesting an actual
+device code is a separate opt-in integration test (`LUMI_INTEGRATION_TESTS=1`);
+it cancels the flow without authorizing an account.
 Tests and headed UI actions themselves are never retried to obtain a pass.
 Scroll-position regressions settle the chat-open reveal before capturing their
 baseline, rather than relaxing their viewport-preservation assertions.

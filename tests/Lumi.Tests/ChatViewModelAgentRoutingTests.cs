@@ -2,9 +2,11 @@ using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
+using Lumi.Services.Permissions;
 using Lumi.ViewModels;
 using Microsoft.Extensions.AI;
 using System.Reflection;
+using System.Text.Json;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -803,7 +805,7 @@ public sealed class ChatViewModelAgentRoutingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BuildCustomTools_PreloadsAllLumiToolsForCreateAndResume(bool resume)
+    public void BuildCustomTools_DefersOnlyPluginAndSettingsManagementForCreateAndResume(bool resume)
     {
         using var harness = CreateHarness(new AppData());
         var tools = InvokeBuildCustomTools(harness.ViewModel);
@@ -814,14 +816,79 @@ public sealed class ChatViewModelAgentRoutingTests
                 "prompt", null, null, null, [], [], tools, null, null, null, null);
 
         Assert.NotNull(config.Tools);
-        Assert.NotEmpty(config.Tools.Definitions!);
+        Assert.NotNull(config.Tools.Definitions);
         Assert.Equal(tools.Select(tool => tool.Name), config.Tools.Definitions.Select(tool => tool.Name));
+        string[] progressive = ["manage_plugins", "manage_settings"];
+        foreach (var name in progressive)
+        {
+            var tool = Assert.Single(config.Tools.Definitions, t => t.Name == name);
+            Assert.False(tool.AdditionalProperties.ContainsKey("skip_permission"));
+            Assert.Equal(ApprovalPolicy.LumiDataGroup, ApprovalPolicy.GroupOf(name));
+            Assert.Equal(["action"], tool.JsonSchema.GetProperty("required").EnumerateArray().Select(p => p.GetString()));
+        }
         Assert.All(config.Tools.Definitions, tool =>
         {
             Assert.True(tool.AdditionalProperties.TryGetValue("defer", out var defer));
-            Assert.Equal(CopilotToolDefer.Never, Assert.IsType<CopilotToolDefer>(defer));
+            Assert.Equal(progressive.Contains(tool.Name) ? CopilotToolDefer.Auto : CopilotToolDefer.Never,
+                Assert.IsType<CopilotToolDefer>(defer));
         });
-        Assert.Null(config.Tools.Search);
+    }
+
+    [SkippableFact, Trait("Category", "Integration")]
+    public async Task ProgressiveManagement_SmallAgentLoadsOnlyTheRequestedToolAndCanSearchAfterResume()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("LUMI_INTEGRATION_TESTS") != "1", "Requires the bundled Copilot runtime.");
+        using var harness = CreateHarness(new AppData());
+        var agent = new LumiAgent { ToolNames = ["manage_settings", "manage_plugins", "manage_projects"] };
+        var tools = InvokeBuildCustomTools(harness.ViewModel, agent);
+        using var inference = new ByokSubagentIntegrationTests.LoopbackResponsesServer();
+        var root = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "progressive-tools")).FullName;
+        var runtime = RuntimeConnection.ForSpawnedStdio(TestCopilot.BundledRuntimePath);
+        runtime.BaseDirectory = Path.Combine(root, "copilot");
+        runtime.WorkingDirectory = root;
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.CodingAgent, Runtime = runtime,
+            GitHub = new ClientGitHubOptions { UseLoggedInUser = false }
+        });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var ct = timeout.Token;
+        await client.StartAsync(ct);
+        var provider = new ProviderConfig { Type = "openai", BaseUrl = inference.BaseUrl, WireApi = "responses", ApiKey = "fixture" };
+        var config = SessionConfigBuilder.Build(null, "test-model", root, null, [], [], tools, null, null, null, null,
+            provider: provider, enableCapabilityDiscovery: false, disableGitHubCapi: true);
+        string id;
+        await using (var session = await client.CreateSessionAsync(config, ct))
+        {
+            id = session.SessionId;
+            inference.NextToolCall = ("tool_search_tool", """{"query":"manage_settings","limit":1}""");
+            await session.SendAndWaitAsync(new MessageOptions { Prompt = "Find the settings tool." }, TimeSpan.FromSeconds(30), ct);
+            var first = inference.Requests.First().Body;
+            var initial = Definitions(first);
+            Assert.Contains("manage_projects", initial);
+            Assert.Contains("tool_search_tool", initial);
+            Assert.DoesNotContain("manage_settings", initial);
+            Assert.DoesNotContain("manage_plugins", initial);
+            Assert.DoesNotContain(tools.Single(t => t.Name == "manage_settings").Description, first);
+            Assert.DoesNotContain(tools.Single(t => t.Name == "manage_plugins").Description, first);
+            var afterLookup = Definitions(inference.Requests.Last().Body);
+            Assert.Contains("manage_settings", afterLookup);
+            Assert.DoesNotContain("manage_plugins", afterLookup);
+        }
+
+        var resume = SessionConfigBuilder.BuildForResume(null, "test-model", root, null, [], [], tools, null, null, null, null,
+            provider: provider, enableCapabilityDiscovery: false, disableGitHubCapi: true);
+        await using var resumed = await client.ResumeSessionAsync(id, resume, ct);
+        inference.NextToolCall = ("tool_search_tool", """{"query":"manage_plugins","limit":1}""");
+        await resumed.SendAndWaitAsync(new MessageOptions { Prompt = "Find the plugins tool." }, TimeSpan.FromSeconds(30), ct);
+        Assert.Contains("manage_plugins", Definitions(inference.Requests.Last().Body));
+
+        static string?[] Definitions(string body)
+        {
+            using var request = JsonDocument.Parse(body);
+            return request.RootElement.GetProperty("tools").EnumerateArray()
+                .Select(t => t.TryGetProperty("name", out var name) ? name.GetString() : null).ToArray();
+        }
     }
 
     [Fact]
@@ -1228,6 +1295,7 @@ public sealed class ChatViewModelAgentRoutingTests
         var tool = Assert.Single(config.Tools.Definitions!);
 
         Assert.Equal("lumi_fetch", tool.Name);
+        Assert.Null(config.Tools.Search);
         Assert.Equal(CopilotToolDefer.Never,
             Assert.IsType<CopilotToolDefer>(tool.AdditionalProperties["defer"]));
     }
@@ -1353,18 +1421,18 @@ public sealed class ChatViewModelAgentRoutingTests
             method!.Invoke(viewModel, [capabilities, activeAgentName]));
     }
 
-    private static List<AIFunction> InvokeBuildCustomTools(
+    internal static List<AIFunction> InvokeBuildCustomTools(
         ChatViewModel viewModel, LumiAgent? agent = null, LumiSkillProvider? skillProvider = null)
     {
         var method = typeof(ChatViewModel).GetMethod(
             "BuildCustomTools",
             BindingFlags.Instance | BindingFlags.NonPublic,
             binder: null,
-            types: [typeof(Guid), typeof(LumiAgent), typeof(LumiSkillProvider)],
+            types: [typeof(Guid), typeof(string), typeof(LumiAgent), typeof(LumiSkillProvider)],
             modifiers: null);
 
         Assert.NotNull(method);
-        return Assert.IsType<List<AIFunction>>(method!.Invoke(viewModel, [Guid.NewGuid(), agent, skillProvider]));
+        return Assert.IsType<List<AIFunction>>(method!.Invoke(viewModel, [Guid.NewGuid(), TestProfile.Root, agent, skillProvider]));
     }
 
     private static T GetPrivateField<T>(ChatViewModel viewModel, string fieldName)

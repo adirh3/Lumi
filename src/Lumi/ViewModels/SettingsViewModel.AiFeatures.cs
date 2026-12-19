@@ -185,7 +185,8 @@ public partial class SettingsViewModel
                 () => EnableMemoryAutoSave, on => EnableMemoryAutoSave = on),
             new(this, AiFeatureIds.DailyBriefs, "DailyBriefs", AiFeatureGroup.MemoryAndContext, isFirstInGroup: false,
                 () => EnableDailyBriefs, on => EnableDailyBriefs = on),
-            new(this, AiFeatureIds.SharedPrompts, "SharedPrompts", AiFeatureGroup.WhenAsked, isFirstInGroup: true),
+            new(this, AiFeatureIds.SideQuestions, "SideQuestions", AiFeatureGroup.WhenAsked, isFirstInGroup: true),
+            new(this, AiFeatureIds.SharedPrompts, "SharedPrompts", AiFeatureGroup.WhenAsked, isFirstInGroup: false),
             new(this, AiFeatureIds.Welcome, "Welcome", AiFeatureGroup.WhenAsked, isFirstInGroup: false),
         ];
     }

@@ -29,6 +29,7 @@ public partial class ChatView
     private void InitializeHeader()
     {
         _chatHeaderLayer = this.FindControl<Panel>("ChatHeaderLayer");
+        _backToMessageButton = this.FindControl<Button>("BackToMessageButton");
         SizeChanged += (_, e) => UpdateHeaderDensity(e.NewSize.Width);
 
         _headerRunningButton = this.FindControl<Button>("HeaderRunningButton");
@@ -36,7 +37,7 @@ public partial class ChatView
             runningCard.Opened += OnRunningCardOpened;
 
         // Pills that appear mid-chat drop in rather than pop.
-        foreach (var name in new[] { "HeaderLiveStatusButton", "HeaderRunningButton", "HeaderGitPill" })
+        foreach (var name in new[] { "HeaderLiveStatusButton", "HeaderRunningButton", "HeaderGitPill", "BackToMessageButton" })
         {
             if (this.FindControl<Control>(name) is not { } pill)
                 continue;

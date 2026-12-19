@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Xml.Linq;
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Lumi.Services;
 using Xunit;
 
@@ -55,10 +57,30 @@ public sealed class CopilotPackagingTests
         Assert.Contains("Microsoft.Web.WebView2.Core.dll", files);
         Assert.Contains("WebView2Loader.dll", files);
         Assert.Contains("FlaUI.Core.dll", files);
+        Assert.Contains("FlaUI.UIA3.dll", files);
         foreach (var unused in new[] { "Microsoft.Web.WebView2.Wpf.dll", "Microsoft.Web.WebView2.WinForms.dll",
                      "PresentationFramework.dll", "PresentationCore.dll", "System.Windows.Forms.dll",
                      "System.Windows.Forms.Primitives.dll", "System.Windows.Forms.Design.dll" })
             Assert.DoesNotContain(unused, files);
+    }
+
+    [Fact]
+    public void SingleFilePublishKeepsManagedAssembliesInMemoryWithoutTempExtraction()
+    {
+        var project = XDocument.Load(Path.Combine(FindRepositoryRoot(), "src", "Lumi", "Lumi.csproj"));
+        Assert.Equal("true", project.Descendants("PublishSingleFile").Single().Value);
+        Assert.DoesNotContain(project.Descendants("IncludeAllContentForSelfExtract"),
+            element => string.Equals(element.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(project.Descendants("IncludeNativeLibrariesForSelfExtract"),
+            element => string.Equals(element.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "Lumi.slnx")))
+                return directory.FullName;
+        throw new DirectoryNotFoundException("The Lumi repository root was not found.");
     }
 
     [Fact]
@@ -82,16 +104,23 @@ public sealed class CopilotPackagingTests
         var binaryExtension = OperatingSystem.IsWindows() ? ".exe" : "";
         var cli = Path.Combine(native, "copilot" + binaryExtension);
         Assert.Equal(cli, TestCopilot.BundledRuntimePath);
-        Assert.True(File.Exists(Path.Combine(native, ".copilot-explicit-cli")));
+        Assert.True(File.Exists(Path.Combine(native, "runtime.node")));
+        var extensionSdk = CopilotService.BundledExtensionSdkPath;
+        Assert.NotNull(extensionSdk);
+        Assert.True(File.Exists(Path.Combine(extensionSdk!, "index.js")));
+        Assert.True(File.Exists(Path.Combine(extensionSdk!, "extension.js")));
+        Assert.True(Directory.EnumerateFiles(
+            Path.Combine(native, "ripgrep", "bin"), "rg" + binaryExtension, SearchOption.AllDirectories).Any());
+
+        Assert.False(File.Exists(Path.Combine(native, ".copilot-explicit-cli")));
         Assert.False(File.Exists(Path.Combine(native, "copilot-runtime" + binaryExtension)));
         Assert.False(File.Exists(Path.Combine(native, "copilot-full" + binaryExtension)));
-        Assert.False(File.Exists(Path.Combine(native, "runtime.node")));
         var runtimeLibrary = OperatingSystem.IsWindows() ? "copilot_runtime.dll"
             : OperatingSystem.IsMacOS() ? "libcopilot_runtime.dylib" : "libcopilot_runtime.so";
         Assert.False(File.Exists(Path.Combine(native, runtimeLibrary)));
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        var runtime = RuntimeConnection.ForSpawnedStdio(cli, ["--no-auto-update"]);
+        var runtime = RuntimeConnection.ForSpawnedStdio(cli);
         runtime.BaseDirectory = Path.Combine(TestProfile.Root, "packaging-copilot-home");
         Directory.CreateDirectory(runtime.BaseDirectory);
         await using var client = new CopilotClient(new CopilotClientOptions
@@ -103,24 +132,13 @@ public sealed class CopilotPackagingTests
         await client.StartAsync(timeout.Token);
         Assert.Equal(4, (await client.GetStatusAsync(timeout.Token)).ProtocolVersion);
 
-        var info = new ProcessStartInfo(cli)
+        // Begin and cancel are local. Advancing requests a live GitHub code (CopilotIntegrationTests).
+        var auth = client.Rpc.Account.Authenticate;
+        foreach (var method in new[] { AuthenticateMethod.DeviceCode, AuthenticateMethod.Web })
         {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        info.ArgumentList.Add("--no-auto-update");
-        info.ArgumentList.Add("login");
-        info.ArgumentList.Add("--help");
-        using var process = Process.Start(info)!;
-        var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
-        var error = process.StandardError.ReadToEndAsync(timeout.Token);
-        await process.WaitForExitAsync(timeout.Token);
-        var help = await output + await error;
-
-        Assert.Equal(0, process.ExitCode);
-        Assert.Contains("--web-flow", help);
-        Assert.Contains("--device-code", help);
+            var flow = await auth.BeginAsync(new AccountAuthenticateBeginRequestGitHub { Method = method }, timeout.Token);
+            Assert.False(string.IsNullOrWhiteSpace(flow.FlowId));
+            await auth.CancelAsync(flow.FlowId, timeout.Token);
+        }
     }
 }

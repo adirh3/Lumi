@@ -86,7 +86,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     }
 
     /// <summary>
-    /// Temporarily hides page content, including native views, beneath a host's modal dialog. The view also
+    /// Temporarily hides page content, including native views, beneath a host's overlay. The view also
     /// hides it by itself while a full-screen viewer is open.
     /// </summary>
     public bool IsPageContentVisible
@@ -128,6 +128,11 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     public bool IsWorkspaceOpen => _workspace?.IsOpen == true;
 
     public bool IsBrowserOpen => _workspace?.IsBrowserOpen == true;
+
+    internal bool NativePageOverlaps(Visual overlay) =>
+        IsWorkspaceOpen && WorkspacePanelController.IsNativePage(WorkspacePage)
+        && _workspacePanel is { } panel && panel.TransformToVisual(overlay) is { } transform
+        && new Rect(panel.Bounds.Size).TransformToAABB(transform).Intersects(new Rect(overlay.Bounds.Size));
 
     public void FocusComposer() => _chatView?.FocusComposer();
 

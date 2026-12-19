@@ -1,73 +1,48 @@
 <Project>
-  <Import Project="$(MSBuildThisFileDirectory)CopilotCliPins.props" />
-
-  <!-- The pinned full CLI speaks protocol 4 and also provides interactive login. -->
-  <PropertyGroup Condition="'$(CopilotCliBinaryPath)' == '' And '$(CopilotSkipCliDownload)' != 'true'">
-    <_LumiAcquireFullCli>true</_LumiAcquireFullCli>
-    <_LumiCliRequestedRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_LumiCliRequestedRid>
-    <_LumiCliRequestedRid Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_LumiCliRequestedRid>
-    <_LumiCliOs Condition="$(_LumiCliRequestedRid.StartsWith('win'))">win</_LumiCliOs>
-    <_LumiCliOs Condition="$(_LumiCliRequestedRid.StartsWith('osx')) Or $(_LumiCliRequestedRid.StartsWith('maccatalyst'))">osx</_LumiCliOs>
-    <_LumiCliOs Condition="$(_LumiCliRequestedRid.StartsWith('linux'))">linux</_LumiCliOs>
-    <_LumiCliOs Condition="$(_LumiCliRequestedRid.StartsWith('linux-musl'))">linux-musl</_LumiCliOs>
-    <_LumiCliArch Condition="$(_LumiCliRequestedRid.EndsWith('-x64'))">x64</_LumiCliArch>
-    <_LumiCliArch Condition="$(_LumiCliRequestedRid.EndsWith('-arm64'))">arm64</_LumiCliArch>
-    <_LumiCliRid>$(_LumiCliOs)-$(_LumiCliArch)</_LumiCliRid>
-    <_LumiCliName Condition="'$(_LumiCliOs)' == 'win'">copilot.exe</_LumiCliName>
-    <_LumiCliName Condition="'$(_LumiCliOs)' != 'win'">copilot</_LumiCliName>
-    <_LumiCliCache>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'copilot-full', '$(CopilotCliVersion)', '$(_LumiCliRid)'))</_LumiCliCache>
-    <CopilotCliBinaryPath>$(_LumiCliCache)/$(_LumiCliName)</CopilotCliBinaryPath>
-  </PropertyGroup>
-
-  <UsingTask TaskName="Lumi.Build.AcquireFullCopilotCli"
+  <!-- The only unqualified DownloadFile calls in Lumi.csproj are the Copilot SDK's
+       manifest and archive. Bind those calls locally so an expired GitHub redirect
+       can be retried; the SDK still selects, verifies, extracts and caches the bundle. -->
+  <UsingTask TaskName="Lumi.Build.DownloadFile"
              TaskFactory="RoslynCodeTaskFactory"
-             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
-    <ParameterGroup>
-      <Version ParameterType="System.String" Required="true" />
-      <AssetName ParameterType="System.String" Required="true" />
-      <ArchiveSha256 ParameterType="System.String" Required="true" />
-      <ExecutableSha256 ParameterType="System.String" Required="true" />
-      <CacheDirectory ParameterType="System.String" Required="true" />
-      <DownloadTimeoutSeconds ParameterType="System.Int32" />
-      <CliPath ParameterType="System.String" Output="true" />
-    </ParameterGroup>
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll"
+             Condition="'$(CopilotCliBinaryPath)' == '' And '$(CopilotSkipCliDownload)' != 'true'">
     <Task>
-      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)AcquireFullCopilotCli.cs" />
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)DownloadFile.cs" />
     </Task>
   </UsingTask>
 
-  <Target Name="_AcquireLumiCopilotFullCli"
-          BeforeTargets="BeforeBuild;_CopyCopilotCliToOutput;_RegisterCopilotCliForCopy"
-          Condition="'$(TargetFramework)' != '' And '$(DesignTimeBuild)' != 'true' And '$(_LumiAcquireFullCli)' == 'true'">
-    <Error Condition="'$(CopilotCliVersion)' == ''"
-           Text="The official SDK's CopilotCliVersion is missing. Restore Microsoft.Copilot.SDK before building." />
-    <Error Condition="'$(_LumiCliOs)' == '' Or '$(_LumiCliArch)' == ''"
-           Text="Unsupported full Copilot CLI RID '$(_LumiCliRequestedRid)'." />
+  <!-- npm release tarballs stamp extracted files with 1985-10-26, which defeats
+       CopyToOutputDirectory="PreserveNewest" in referencing projects (e.g. Lumi.Tests)
+       when upgrading from an older CLI or SDK version. Stamp each freshly extracted
+       cache directory once (marker outside $(_CopilotCacheDir) so it is never copied
+       as a runtime asset) so PreserveNewest copies upgrades and skips no-op builds. -->
+  <Target Name="_LumiStampExtractedCopilotRuntime"
+          AfterTargets="_DownloadCopilotCli"
+          Condition="'$(CopilotCliBinaryPath)' == '' And '$(_CopilotCacheDir)' != '' And Exists('$(_CopilotRuntimeBundleCompleteMarker)') And ('$(_CopilotRuntimeBundleMissing)' == 'true' Or !Exists('$(_CopilotCacheDir).lumi-stamped'))">
     <ItemGroup>
-      <_LumiCliPin Include="@(LumiCopilotCliPin)"
-                   Condition="'%(Identity)' == '$(CopilotCliVersion)/$(_LumiCliRid)'" />
+      <_LumiExtractedCopilotFile Include="$(_CopilotCacheDir)\**\*" />
     </ItemGroup>
-    <Error Condition="'@(_LumiCliPin->Count())' != '1'"
-           Text="No reviewed full CLI pin for $(CopilotCliVersion)/$(_LumiCliRid). Update build/Copilot/CopilotCliPins.props with the SDK upgrade." />
-    <PropertyGroup>
-      <_LumiCliDownloadTimeout Condition="'$(CopilotCliDownloadTimeout)' != ''">$(CopilotCliDownloadTimeout)</_LumiCliDownloadTimeout>
-      <_LumiCliDownloadTimeout Condition="'$(_LumiCliDownloadTimeout)' == ''">600</_LumiCliDownloadTimeout>
-    </PropertyGroup>
-    <Lumi.Build.AcquireFullCopilotCli
-        Version="$(CopilotCliVersion)"
-        AssetName="@(_LumiCliPin->'%(AssetName)')"
-        ArchiveSha256="@(_LumiCliPin->'%(ArchiveSha256)')"
-        ExecutableSha256="@(_LumiCliPin->'%(ExecutableSha256)')"
-        CacheDirectory="$(_LumiCliCache)"
-        DownloadTimeoutSeconds="$(_LumiCliDownloadTimeout)" />
+    <Touch Files="@(_LumiExtractedCopilotFile)" />
+    <WriteLinesToFile File="$(_CopilotCacheDir).lumi-stamped" Lines="$(CopilotCliVersion)" Overwrite="true" />
   </Target>
 
-  <!-- SDK v2 also copies any default runtime assets left in its normal cache, even with an explicit CLI. -->
-  <Target Name="_UseLumiExplicitCopilotCache"
-          BeforeTargets="_CopyCopilotCliToOutput;_RegisterCopilotCliForCopy"
-          Condition="'$(CopilotCliBinaryPath)' != ''">
-    <PropertyGroup>
-      <_CopilotCacheDir>$(IntermediateOutputPath)copilot-explicit\$(CopilotCliVersion)\$(_CopilotPlatform)</_CopilotCacheDir>
-    </PropertyGroup>
+  <!-- Lumi runs the official Microsoft.Copilot.SDK native runtime over spawned stdio
+       (copilot[.exe] + runtime.node + bundled helpers) instead of the in-process FFI host.
+       Prune only the duplicate in-process FFI library and duplicate wrapper copy so build,
+       test, and single-file publish outputs stay lean. -->
+  <Target Name="_LumiPruneUnusedCopilotFfiContent"
+          AfterTargets="_RegisterCopilotCliForCopyCore"
+          Condition="'$(CopilotCliBinaryPath)' == '' And '$(_CopilotRid)' != ''">
+    <ItemGroup>
+      <ContentWithTargetPath
+          Remove="@(ContentWithTargetPath)"
+          Condition="$([System.String]::Copy('%(ContentWithTargetPath.TargetPath)').Replace('\', '/')) == 'runtimes/$(_CopilotRid)/native/$(_CopilotRuntimeLib)' Or $([System.String]::Copy('%(ContentWithTargetPath.TargetPath)').Replace('\', '/')) == 'runtimes/$(_CopilotRid)/native/$(_CopilotRuntimeWrapper)'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_LumiPruneUnusedCopilotFfiOutput"
+          AfterTargets="_CopyCopilotCliToOutputCore"
+          Condition="'$(CopilotCliBinaryPath)' == '' And '$(_CopilotOutputDir)' != ''">
+    <Delete Files="$(_CopilotOutputDir)\$(_CopilotRuntimeLib);$(_CopilotOutputDir)\$(_CopilotRuntimeWrapper)" />
   </Target>
 </Project>

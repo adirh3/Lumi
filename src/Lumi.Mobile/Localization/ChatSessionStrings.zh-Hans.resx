@@ -148,6 +148,7 @@
   <data name="CopyAnswer" xml:space="preserve"><value>复制回答</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>分享回答</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>模型、推理强度、上下文、计划、工作区和聊天操作</value></data>
+  <data name="BackToYourMessage" xml:space="preserve"><value>返回你的消息</value></data>
   <data name="EarlierActivity" xml:space="preserve"><value>更早的活动</value></data>
   <data name="ReturnToLatest" xml:space="preserve"><value>返回最新位置</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>正在加载对话</value></data>

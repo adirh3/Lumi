@@ -1376,6 +1376,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnPreferredModelChanged(string value)
     {
         _dataStore.Data.Settings.PreferredModel = value;
+        if (_dataStore.Data.Settings.CopilotPrimaryAccount is not null && _copilotService.CachedModelCatalog is { } catalog)
+            _automaticBackgroundModel = CopilotService.SelectAutomaticBackgroundModel(
+                catalog.Models, _dataStore.Data.Settings, catalog.DefaultAccountId);
         if (!string.IsNullOrWhiteSpace(value) && !AvailableModels.Contains(value))
             AvailableModels.Add(value);
 
@@ -1602,8 +1605,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         if (!merge)
         {
-            var automaticModelId = CopilotService.SelectCheapestModelId(models);
-            _automaticBackgroundModel = models.FirstOrDefault(model => model.Id == automaticModelId);
+            _automaticBackgroundModel = CopilotService.SelectAutomaticBackgroundModel(
+                models, _dataStore.Data.Settings, defaultAccountId);
             OnPropertyChanged(nameof(BackgroundModelStatus));
         }
 
@@ -2488,7 +2491,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void Save() => _ = _dataStore.SaveAsync();
+    internal Task PendingSave { get; private set; } = Task.CompletedTask;
+    private void Save() => PendingSave = _dataStore.SaveAsync();
 
     // Destructive: only reached through ConfirmDangerAction, after the user confirms. Every chat is
     // marked deleted at once and the list empties; the stored chats are deleted in the background.

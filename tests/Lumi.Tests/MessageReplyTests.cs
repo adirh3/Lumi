@@ -549,6 +549,435 @@ public sealed class ChatViewReplyWiringTests
             .OfType<StrataChatMessage>()
             .FirstOrDefault(message => message.CanReply && message.DataContext is AssistantMessageItem);
 
+    [Theory]
+    [InlineData("en", false, "Reply", "Comment", "Ask")]
+    [InlineData("he", true, "השב", "שאל")]
+    public async Task AskLumi_SelectionPillTakesTheExcerptWithoutChangingTheMainReply(
+        string language, bool streaming, params string[] expectedActions)
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        data.Settings.Language = language;
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var item = Assert.IsType<AssistantMessageItem>(message.DataContext);
+                item.IsStreaming = streaming;
+                vm.IsBusy = streaming;
+                vm.PromptText = "An unsent draft";
+                vm.BeginReply(answer.Id, "My original quote", true, "Lumi");
+                vm.AddComment(answer.Id, "Name things clearly", "Keep this note", "Lumi");
+                await WaitForScrollToSettleAsync(message.GetVisualAncestors().OfType<ScrollViewer>().Last());
+
+                const string excerpt = "small and focused";
+                var text = AnswerText(message, excerpt);
+                var start = StrataTextSelection.GetSelectableText(text).IndexOf(excerpt, StringComparison.Ordinal);
+                DragSelect(window, text, start, start + excerpt.Length);
+                await PumpAsync();
+
+                var popup = Assert.IsType<Popup>(SelectionReplyPopup(message));
+                Assert.True(popup.IsOpen);
+                var ask = SelectionAction(popup, "PART_SelectionAskButton");
+                Assert.True(ask.IsEffectivelyVisible);
+                var elements = Assert.IsAssignableFrom<Control>(popup.Child).GetLogicalDescendants().ToArray();
+                var actions = elements.OfType<Button>().Where(button => button.IsVisible);
+                Assert.Equal(expectedActions, actions.Select(Avalonia.Automation.AutomationProperties.GetName));
+                var dividers = elements.OfType<Border>()
+                    .Count(border => border.Classes.Contains("strata-selection-divider") && border.IsVisible);
+                Assert.Equal(expectedActions.Length - 1, dividers);
+
+                Press(ask);
+                await PumpAsync();
+
+                Assert.False(popup.IsOpen);
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                var side = Assert.IsType<SideChatViewModel>(host.Content);
+                Assert.Equal(excerpt, side.Selection);
+                Assert.Empty(side.Turns);
+                Assert.True(host.FindDescendantOfType<StrataChatComposer>()!.IsKeyboardFocusWithin);
+                Assert.Equal("An unsent draft", vm.PromptText);
+                Assert.Equal("My original quote", vm.PendingReply?.Quote);
+                Assert.Equal("Keep this note", Assert.Single(vm.PendingComments).Text);
+                Assert.Equal(streaming, vm.IsBusy);
+            });
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("selection")]
+    [InlineData("message")]
+    [InlineData("background")]
+    public async Task AskLumi_RightClickOpensAnIndependentComposerEvenWhileBusy(string target)
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        data.Settings.ShowAnimations = false;
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                Assert.Null(host.Content);
+                vm.PromptText = "Keep this draft";
+                vm.BeginReply(answer.Id, "A different quote", true, "Lumi");
+                vm.IsBusy = true;
+                await WaitForScrollToSettleAsync(shell.TranscriptScrollViewer!);
+                var offset = shell.TranscriptScrollViewer!.Offset;
+                const string words = "small and focused";
+                var block = AnswerText(message, words);
+                var start = StrataTextSelection.GetSelectableText(block).IndexOf(words, StringComparison.Ordinal);
+                if (target == "selection")
+                    DragSelect(window, block, start, start + words.Length);
+                var point = target == "background" ? shell.TranslatePoint(new Point(12, 160), window)!.Value
+                    : block.TranslatePoint(block.TextLayout.HitTestTextPosition(start + 1).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
+                await PumpAsync();
+
+                var menu = Assert.IsType<ContextMenu>(target == "background" ? shell.ContextMenu : message.ContextMenu);
+                Assert.True(menu.IsOpen);
+                var items = menu.ItemsSource!.OfType<MenuItem>().ToList();
+                var ask = Assert.Single(items, item => item.Name == "AskLumiMenuItem");
+                if (target != "background")
+                    Assert.Contains(items, item => item.Name == "CopyAsMenuItem");
+                if (target == "selection")
+                    Assert.Contains(items, item => item.Name == "CommentMenuItem");
+                ask.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+                await PumpAsync();
+
+                var side = Assert.IsType<SideChatViewModel>(host.Content);
+                Assert.Equal(target == "selection" ? words : null, side.Selection);
+                var composer = Assert.Single(host.GetVisualDescendants().OfType<StrataChatComposer>());
+                Assert.True(composer.IsEffectivelyVisible && composer.Bounds.Height > 0);
+                Assert.False(composer.IsBusy);
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                Assert.True(input.IsFocused);
+                input.Text = "Only a side question";
+                await PumpAsync();
+                Assert.Equal("Only a side question", side.Draft);
+                Assert.False(host.IsVisualAncestorOf((Visual)window.InputHitTest(new Point(20, 520))!));
+                var minimize = host.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideChatMinimize");
+                minimize.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.False(composer.IsEffectivelyVisible);
+                var restore = host.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideChatRestore");
+                restore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await PumpAsync();
+                Assert.True(input.IsFocused);
+                Assert.Equal("Only a side question", input.Text);
+                Assert.Equal(target == "selection" ? words : null, side.Selection);
+                input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                await PumpAsync();
+                Assert.Null(host.Content);
+                Assert.True(view.FindControl<StrataChatComposer>("Composer")!.IsKeyboardFocusWithin);
+                Assert.Equal("Keep this draft", vm.PromptText);
+                Assert.Equal("A different quote", vm.PendingReply?.Quote);
+                Assert.True(vm.IsBusy);
+                Assert.Equal(offset, shell.TranscriptScrollViewer.Offset);
+                Assert.Equal(2, chat.Messages.Count);
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AskLumi_TableMenuKeepsTheTableCopyFormatsAlongsideAsk()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        answer.Content = "| Train | Time |\n|---|---|\n| Blue line | 17:20 |";
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (_, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var cell = AnswerText(message, "Blue line");
+                var table = cell.GetVisualAncestors().OfType<Border>().Single(b => b.Name == "MarkdownTable");
+                await WaitForScrollToSettleAsync(message.GetVisualAncestors().OfType<ScrollViewer>().Last());
+                var point = cell.TranslatePoint(cell.TextLayout.HitTestTextPosition(2).Center, window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
+                await PumpAsync();
+
+                var menu = Assert.IsType<ContextMenu>(table.ContextMenu);
+                Assert.True(menu.IsOpen);
+                var ask = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "AskLumiMenuItem");
+                var copy = table.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_CopyTableButton");
+                var formats = copy.ContextMenu!.Items.OfType<MenuItem>().Select(item => item.Header).ToArray();
+                Assert.Equal(3, formats.Length);
+                Assert.Equal(formats, menu.Items.OfType<MenuItem>().Except([ask]).Select(item => item.Header));
+                ask.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+                await PumpAsync();
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                Assert.Null(Assert.IsType<SideChatViewModel>(host.Content).Selection);
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AskLumi_QueuedFollowUpEnteringTheTranscriptLeavesTypingInTheSideComposer()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, _) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var queued = new ChatMessage { Role = "user", Content = "Next task" };
+                chat.WaitingSends.Add(queued);
+                message.RaiseEvent(new StrataAskRequestedEventArgs(StrataChatMessage.AskRequestedEvent, "one job"));
+                await PumpAsync();
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                var input = host.FindDescendantOfType<StrataChatComposer>()!;
+                Assert.True(input.IsKeyboardFocusWithin);
+
+                // Run the actual dequeue, stopping before the send would contact a model.
+                typeof(ChatViewModel).GetMethod("TryTakeWaitingSend", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(vm, [chat, false, null]);
+                await PumpAsync();
+                Assert.Same(queued, chat.Messages.Last());
+                Assert.True(input.IsKeyboardFocusWithin);
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AskLumi_LongSideConversationLeavesSearchUsableInAShortWindow()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                await WaitForAnswerAsync(view, answer.Id);
+                window.Height = 510;
+                var side = vm.CreateSideChat(chat);
+                side.Turns.Add(new SideChatTurn("How?", null)
+                {
+                    Answer = string.Join('\n', Enumerable.Repeat("Here is another step.", 30)), IsStreaming = false
+                });
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                host.Content = side;
+                await PumpAsync();
+                view.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.F,
+                    KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control
+                });
+                var history = host.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.Name == "SideChatHistory");
+                await WaitForScrollToSettleAsync(history);
+                Assert.True(history.Extent.Height > history.Viewport.Height);
+                var search = view.FindControl<TextBox>("SearchInput")!;
+                Assert.True(search.IsFocused);
+                using var frame = window.CaptureRenderedFrame();
+                var center = search.TranslatePoint(new Point(search.Bounds.Width / 2, search.Bounds.Height / 2), window)!.Value;
+                Assert.Same(search, ((Visual)window.InputHitTest(center)!).FindAncestorOfType<TextBox>(includeSelf: true));
+                Assert.True(host.FindDescendantOfType<StrataChatComposer>()!.IsEffectivelyVisible);
+            });
+        }, CancellationToken.None);
+    }
+
+    [SkippableFact]
+    public async Task AskLumi_RestoringAfterACompleteFoldActuallyRendersTheCardAgain()
+    {
+        Skip.IfNot(Environment.GetEnvironmentVariable("LUMI_COMPOSER_MOTION_RENDER") == "1",
+            "Run this method alone with LUMI_COMPOSER_MOTION_RENDER=1 for real-pixel verification.");
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
+        var (chat, answer, data) = CreateMarkdownChat(0);
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                await WaitForAnswerAsync(view, answer.Id);
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                host.Content = vm.CreateSideChat(chat);
+                window.Background = Brushes.Black;
+                await PumpAsync();
+                // IsVisible can be true while the renderer still holds the last frame's zero opacity.
+                var marker = host.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SideChatActions");
+                marker.Background = Brushes.Lime;
+                var point = marker.TranslatePoint(new Point(6, marker.Bounds.Height / 2), window)!.Value;
+                int Pixel()
+                {
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    using var image = window.CaptureRenderedFrame();
+                    using var frame = image!.Lock();
+                    return System.Runtime.InteropServices.Marshal.ReadInt32(frame.Address + (int)point.Y * frame.RowBytes + (int)point.X * 4);
+                }
+                void Click(string name) => host.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                var before = Pixel();
+                Click("SideChatMinimize");
+                _ = Pixel();
+                await Task.Delay(350);
+                Assert.NotEqual(before, Pixel());
+                Click("SideChatRestore");
+                await PumpAsync();
+                _ = Pixel();
+                await Task.Delay(350);
+                Assert.Equal(before, Pixel());
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AskLumi_MinimizeCanReverseAndCloseNeverRemovesANewCard()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                var side = vm.CreateSideChat(chat);
+                side.Draft = "Still writing";
+                host.Content = side;
+                await PumpAsync();
+
+                var card = host.FindDescendantOfType<FlyoutPresenter>()!;
+                void PressButton(string name) => host.GetVisualDescendants().OfType<Button>()
+                    .Single(button => button.Name == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                PressButton("SideChatMinimize");
+                Assert.True(side.IsMinimized);
+                Assert.True(card.IsEffectivelyVisible);
+                Assert.False(card.IsHitTestVisible);
+                var pill = host.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SideChatRestore");
+                Assert.True(StrataTheme.Animation.SlideFadeEntrance.IsCompositedRunning(pill));
+                PressButton("SideChatRestore");
+                await PumpAsync();
+                Assert.True(card.IsHitTestVisible);
+                Assert.False(side.IsMinimized);
+                Assert.Equal("Still writing", side.Draft);
+
+                PressButton("SideChatClose");
+                Assert.False(card.IsHitTestVisible);
+                message.RaiseEvent(new ContextRequestedEventArgs());
+                await PumpAsync();
+                var menu = message.ContextMenu!;
+                menu.ItemsSource!.OfType<MenuItem>().Single(item => item.Name == "AskLumiMenuItem")
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                menu.Close();
+                var next = Assert.IsType<SideChatViewModel>(host.Content);
+                Assert.NotSame(side, next);
+                Assert.Empty(next.Draft);
+                await Task.Delay(300);
+                Assert.Same(next, host.Content);
+                Assert.True(host.FindDescendantOfType<FlyoutPresenter>()!.IsHitTestVisible);
+
+                PressButton("SideChatClose");
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                while (host.Content is not null)
+                    await Task.Delay(10, timeout.Token);
+                Assert.True(view.FindControl<StrataChatComposer>("Composer")!.IsKeyboardFocusWithin);
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AskLumi_StreamsAndCancelsOnlyTheSideQuestionAndDiscardsItOnChatSwitch()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                await WaitForAnswerAsync(view, answer.Id);
+                vm.PromptText = "Unsent main draft";
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                CancellationToken received = default;
+                var side = new SideChatViewModel(chat, new DataStore(data), vm.GetStreamingAssistantMessage, (_, stream, ct) =>
+                {
+                    received = ct;
+                    stream("Partial");
+                    return response.Task;
+                });
+                host.Content = side;
+                side.Quote("selected words");
+                side.Draft = "Explain that";
+                await PumpAsync();
+                var composer = Assert.Single(host.GetVisualDescendants().OfType<StrataChatComposer>());
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                await PumpAsync();
+                Assert.True(composer.IsBusy);
+                Assert.True(input.IsReadOnly);
+                Assert.Equal("Partial", Assert.Single(side.Turns).Answer);
+                Assert.False(vm.IsBusy);
+                await window.Clipboard!.SetTextAsync("Do not replace the stop button with Steer");
+                input.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.V,
+                    KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control
+                });
+                await PumpAsync();
+                Assert.Empty(side.Draft);
+                composer.StopCommand!.Execute(null);
+                await side.SendCommand.ExecutionTask!;
+                Assert.True(received.IsCancellationRequested);
+                Assert.Empty(side.Turns);
+                Assert.Equal("Explain that", side.Draft);
+                Assert.Equal("selected words", side.Selection);
+                Assert.Null(side.Error);
+                Assert.Equal("Unsent main draft", vm.PromptText);
+
+                var resend = side.SendCommand.ExecuteAsync(null);
+                Assert.False(received.IsCancellationRequested);
+                vm.CurrentChat = new Chat { Title = "Another chat" };
+                await resend.WaitAsync(TimeSpan.FromSeconds(5));
+                response.SetResult("Late answer");
+                await PumpAsync();
+                Assert.True(received.IsCancellationRequested);
+                Assert.Null(host.Content);
+                Assert.Empty(side.Turns);
+                Assert.Equal(2, chat.Messages.Count);
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AskLumi_FailedQuestionIsRestoredAndOnlySuccessfulExchangesReachFollowUps()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var (chat, _, data) = CreateMarkdownChat(fillerTurns: 0);
+            var requests = new List<string>();
+            var side = new SideChatViewModel(chat, new DataStore(data), _ => null, (prompt, _, _) =>
+            {
+                requests.Add(prompt);
+                return Task.FromResult(requests.Count == 1 ? "" : "The corrected answer");
+            });
+            side.Quote("the excerpt");
+            side.Draft = "The failed question";
+            await side.SendCommand.ExecuteAsync(null);
+            Assert.NotEmpty(side.Error!);
+            Assert.Empty(side.Turns);
+            Assert.Equal("The failed question", side.Draft);
+            Assert.Equal("the excerpt", side.Selection);
+
+            side.ClearSelectionCommand.Execute(null);
+            side.Draft = "Replacement";
+            await side.SendCommand.ExecuteAsync(null);
+            Assert.Null(side.Error);
+            Assert.Equal("The corrected answer", Assert.Single(side.Turns).Answer);
+            Assert.DoesNotContain("the excerpt", requests[1]);
+            Assert.DoesNotContain("The failed question", requests[1]);
+        }, CancellationToken.None);
+    }
+
     // ── Comments: the pill's Comment, its editor at the text, the marks, and the composer's card ──
 
     [Fact]
@@ -777,7 +1206,7 @@ public sealed class ChatViewReplyWiringTests
                 await ReleaseAsync(window, text);
 
                 var popup = Assert.IsType<Popup>(SelectionReplyPopup(message));
-                // The popup's one child holds the capsule of actions: Reply, then Comment, on one accent pill.
+                // The popup's one child holds Reply, Comment and Ask on one accent pill.
                 var pill = Assert.IsAssignableFrom<Control>(popup.Child);
                 var capsule = pill.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_SelectionActions");
                 var reply = SelectionAction(popup, "PART_SelectionReplyButton");
@@ -982,6 +1411,13 @@ public sealed class ChatViewReplyWiringTests
                 var popup = SelectionReplyPopup(message);
                 Assert.True(popup?.IsOpen);
                 Assert.Same(prose, popup!.PlacementTarget);
+
+                Press(SelectionAction(popup, "PART_SelectionAskButton"));
+                await PumpAsync();
+                var host = view.FindControl<ContentControl>("SideChatHost")!;
+                var side = Assert.IsType<SideChatViewModel>(host.Content);
+                Assert.Contains("small and focused on one job.\n\nvar total", side.Selection);
+                Assert.True(string.IsNullOrEmpty(prose.SelectedText) && string.IsNullOrEmpty(code.SelectedText));
             });
         }, CancellationToken.None);
     }
@@ -1544,10 +1980,14 @@ public sealed class ChatViewReplyWiringTests
         Chat chat,
         Func<ChatViewModel, ChatView, Window, Task> body)
     {
-        Lumi.Localization.Loc.Load("en");
+        Lumi.Localization.Loc.Load(data.Settings.Language);
         var vm = new ChatViewModel(new DataStore(data), TestCopilot.Shared);
         var view = new ChatView { DataContext = vm };
-        var window = new Window { Width = 1000, Height = 800, Content = view };
+        var window = new Window
+        {
+            Width = 1000, Height = 800, Content = view,
+            FlowDirection = Lumi.Localization.Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
         window.Show();
         try
         {
@@ -1559,6 +1999,8 @@ public sealed class ChatViewReplyWiringTests
         {
             window.Close();
             vm.Dispose();
+            if (data.Settings.Language != "en")
+                Lumi.Localization.Loc.Load("en");
         }
     }
 
