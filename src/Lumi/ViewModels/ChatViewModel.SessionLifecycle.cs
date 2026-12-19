@@ -2175,6 +2175,9 @@ public partial class ChatViewModel
                         // The turn has really ended: a job run still undecided is decided now.
                         DecideJobRunAtIdle(chat);
 
+                        // The turn's browser calls are over, so a hidden page needn't keep rendering for its next one.
+                        GetBrowserServiceForChat(chat.Id)?.EndBackgroundRenderingTail();
+
                         var pendingReply = runtime.PendingReplyAttention;
 
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
