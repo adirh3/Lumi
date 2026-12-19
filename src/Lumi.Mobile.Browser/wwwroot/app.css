@@ -57,6 +57,13 @@ body {
   user-select: none;
 }
 
+/* Safari also checks the font of Avalonia's hidden IME input when deciding whether to zoom. */
+.avalonia-input-element,
+.lumi-native-text-input-overlay {
+  font-size: 16px;
+  touch-action: manipulation;
+}
+
 .lumi-native-text-input-overlay {
   position: fixed;
   z-index: 999;
@@ -69,11 +76,9 @@ body {
   background: transparent;
   color: transparent;
   caret-color: transparent;
-  font-size: 16px;
   -webkit-appearance: none;
   -webkit-text-fill-color: transparent;
   -webkit-user-select: text;
-  touch-action: manipulation;
   user-select: text;
 }
 

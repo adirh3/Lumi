@@ -81,9 +81,8 @@ internal sealed partial class MemoryStressHarness
                 Path.Combine(DataStore.AppDirectory, "copilot-home"), StringComparison.OrdinalIgnoreCase);
             if (!report.RuntimeHomeIsolated)
                 throw new InvalidOperationException("The Copilot runtime home is not isolated; refusing to benchmark shared user state.");
-            using (var executable = File.OpenRead(CopilotService.BundledRuntimePath
-                ?? throw new FileNotFoundException("The bundled Copilot runtime executable was not found.")))
-                report.CliSha256 = Convert.ToHexString(SHA256.HashData(executable));
+            report.CliSha256 = ComputeBundledRuntimeSha256(CopilotService.BundledRuntimePath
+                ?? throw new FileNotFoundException("The bundled Copilot runtime executable was not found."));
             await _copilotService.ConnectAsync().WaitAsync(TimeSpan.FromSeconds(45));
             if (!_copilotService.IsConnected)
                 throw new InvalidOperationException("The local Copilot runtime did not start; its memory must not be silently omitted.");
@@ -472,6 +471,29 @@ internal sealed partial class MemoryStressHarness
                 throw new TimeoutException($"Timed out waiting for {description}; the workload is incomplete.");
             await Task.Delay(25);
         }
+    }
+
+    private static string ComputeBundledRuntimeSha256(string executablePath)
+    {
+        var runtimeLibrary = Path.GetDirectoryName(executablePath) is { } nativeDir
+            ? Path.Combine(nativeDir, "runtime.node")
+            : null;
+        if (runtimeLibrary is null || !File.Exists(runtimeLibrary))
+        {
+            using var executable = File.OpenRead(executablePath);
+            return Convert.ToHexString(SHA256.HashData(executable));
+        }
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[81920];
+        foreach (var path in new[] { executablePath, runtimeLibrary })
+        {
+            using var stream = File.OpenRead(path);
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+                hash.AppendData(buffer, 0, read);
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
     }
 
     private static MainWindow CheckWindow()

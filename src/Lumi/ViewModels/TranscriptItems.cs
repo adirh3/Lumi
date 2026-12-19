@@ -134,6 +134,7 @@ public partial class UserMessageItem : TranscriptItem
 
     /// <summary>The comments this message was sent with; each opens its excerpt.</summary>
     public List<SentCommentItem> Comments { get; }
+    internal Action<BrowserCommentSource>? OpenBrowserComment { get; init; }
     public bool HasComments => Comments.Count > 0;
     public List<SentCommentItem>? DisplayComments => HasComments ? Comments : null;
 
@@ -189,13 +190,19 @@ public partial class UserMessageItem : TranscriptItem
         });
         Comments = source.Message.Comments?
             .Where(static comment => !string.IsNullOrWhiteSpace(comment.Quote))
-            .Select(comment => new SentCommentItem(comment, () => openReplySourceAction?.Invoke(new MessageReply
+            .Select(comment => new SentCommentItem(comment, () =>
             {
-                MessageId = comment.MessageId,
-                Quote = comment.Quote,
-                IsSelection = true,
-                Author = comment.Author
-            })))
+                if (comment.BrowserSource is { } source)
+                    OpenBrowserComment?.Invoke(source);
+                else
+                    openReplySourceAction?.Invoke(new MessageReply
+                    {
+                        MessageId = comment.MessageId,
+                        Quote = comment.Quote,
+                        IsSelection = true,
+                        Author = comment.Author
+                    });
+            }))
             .ToList() ?? [];
     }
 

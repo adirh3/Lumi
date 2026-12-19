@@ -107,6 +107,9 @@ public sealed class LocalizationCoverageTests
             Assert.Equal("ניהול הפרויקטים של Lumi",
                 ToolDisplayHelper.GetFriendlyToolDisplay("manage_projects", null, """{"action":"list"}""").Name);
             Assert.Equal("ניהול הפרויקטים של Lumi", ToolDisplayHelper.FormatToolStatusName("manage_projects"));
+            Assert.Equal("ניהול תוספים", ToolDisplayHelper.FormatToolStatusName("manage_plugins"));
+            Assert.Equal(("ניהול הגדרות", "get: ShowTimestamps"),
+                ToolDisplayHelper.GetFriendlyToolDisplay("manage_settings", null, """{"action":"get","key":"ShowTimestamps"}"""));
             Assert.Equal("ברקע", ToolDisplayHelper.GetSubagentModeLabel("""{"mode":"background"}"""));
 
             var job = new BackgroundJob { ScheduleType = BackgroundJobScheduleTypes.Daily, DailyTime = "08:15" };

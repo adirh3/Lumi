@@ -26,6 +26,7 @@ public enum McpConnectorIssueKind
     HttpError,
     Unreachable,
     Failed,
+    Skipped,
 }
 
 /// <summary>
@@ -42,6 +43,7 @@ public sealed record McpConnectorIssue(McpConnectorIssueKind Kind, string Summar
     public bool IsProblem => Kind is not (McpConnectorIssueKind.NeedsSignIn
         or McpConnectorIssueKind.SignInOpened
         or McpConnectorIssueKind.StillStarting
+        or McpConnectorIssueKind.Skipped
         or McpConnectorIssueKind.Retrying);
 }
 

@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.Input;
 using Lumi.Models;
 using Lumi.Services;
 
@@ -86,6 +87,7 @@ internal sealed class ChatRuntimeState
     public bool IsPreparingModelForTurn { get; set; }
 
     public string StatusText { get; set; } = string.Empty;
+    public IRelayCommand? SkipConnectorStartup { get; set; }
 
     public long TotalInputTokens { get; set; }
 

@@ -290,7 +290,7 @@ internal sealed class UiResponsivenessHarness
             "project-switcher-open", "Project selection", "Open the chat project switcher",
             RunAsync: () => SetProjectSwitcherAsync(true),
             Prepare: PrepareProjectSelectionAsync,
-            Note: "Invokes the real switcher button and observes layout throughout its drawer animation.");
+            Note: "Invokes the real switcher button and measures the visible project shelf.");
         yield return new UiAction(
             "project-select-draft", "Project selection", "Select a project in a new chat",
             RunAsync: async () =>
@@ -593,19 +593,23 @@ internal sealed class UiResponsivenessHarness
         await WaitForUiAsync(() =>
         {
             var host = GetWindow().FindControl<Border>("ProjectSwitchRevealHost")!;
-            return open ? host.IsVisible && double.IsNaN(host.Height) : !host.IsVisible;
-        }, open ? "the project drawer to open" : "the project drawer to close");
+            return open ? host.IsVisible && host.Bounds.Height > 0 : !host.IsVisible;
+        }, open ? "the project shelf to open" : "the project shelf to close");
     }
 
     private async Task SelectProjectRowAsync(Guid projectId)
     {
-        await ClickButtonAsync(window =>
+        var title = await OnUiAsync(() => _mainVm.Projects.Single(project => project.Id == projectId).Name);
+        Button? FindProject(MainWindow window) =>
+            window.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(button => button.Tag is ProjectShelfEntry entry && entry.Project.Id == projectId);
+
+        if (!await OnUiAsync(() => FindProject(GetWindow()) is not null))
         {
-            var title = _mainVm.Projects.Single(project => project.Id == projectId).Name;
-            return window.FindControl<StackPanel>("ProjectFilterResults")!.Children.OfType<Button>()
-                .SingleOrDefault(button => button.GetVisualDescendants().OfType<TextBlock>()
-                    .Any(text => text.Text == title));
-        });
+            await OnUiAsync(() => GetWindow().FindControl<TextBox>("ProjectFilterSearchBox")!.Text = title);
+            await WaitForUiAsync(() => FindProject(GetWindow()) is not null, "the requested shelf result to appear");
+        }
+        await ClickButtonAsync(FindProject);
         await WaitForUiAsync(() => _mainVm.SelectedProjectFilter == projectId, "the project filter to change");
         await SetProjectSwitcherAsync(false);
     }

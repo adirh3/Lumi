@@ -94,7 +94,17 @@ internal sealed class QaModelServer : IAsyncDisposable
             throw new InvalidOperationException("The QA model must be selected and streamed.");
 
         var messages = root.GetProperty("messages").EnumerateArray().ToArray();
-        var userIndex = Array.FindLastIndex(messages, message => message.GetProperty("role").GetString() == "user");
+        // Tool search can append a standalone reminder with the user role after the actual prompt.
+        var userIndex = Array.FindLastIndex(messages, message =>
+        {
+            if (message.GetProperty("role").GetString() != "user")
+                return false;
+            var content = message.GetProperty("content");
+            var reminder = content.ValueKind == JsonValueKind.String && content.GetString() is { } text
+                && text.StartsWith("<system_reminder>", StringComparison.Ordinal)
+                && text.EndsWith("</system_reminder>", StringComparison.Ordinal);
+            return !reminder;
+        });
         if (userIndex < 0)
             throw new InvalidOperationException("The composer did not send a user message.");
         var prompt = messages[userIndex].GetProperty("content").GetRawText();

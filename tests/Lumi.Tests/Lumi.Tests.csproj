@@ -38,7 +38,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\..\build\Copilot\AcquireFullCopilotCli.cs" Link="Build\AcquireFullCopilotCli.cs" />
+    <Compile Include="..\..\build\Copilot\DownloadFile.cs" Link="Build\DownloadFile.cs" />
     <Reference Include="Microsoft.Build.Framework" HintPath="$(MSBuildBinPath)\Microsoft.Build.Framework.dll" />
     <Reference Include="Microsoft.Build.Utilities.Core" HintPath="$(MSBuildBinPath)\Microsoft.Build.Utilities.Core.dll" />
   </ItemGroup>

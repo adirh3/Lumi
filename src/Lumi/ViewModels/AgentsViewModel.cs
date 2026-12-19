@@ -434,6 +434,8 @@ public partial class AgentsViewModel : ObservableObject
         ("manage_skills", nameof(Loc.Lumis_ToolManageSkills), "Utility", nameof(Loc.Lumis_ToolManageSkillsDesc)),
         ("manage_lumis", nameof(Loc.Lumis_ToolManageAgents), "Utility", nameof(Loc.Lumis_ToolManageAgentsDesc)),
         ("manage_mcps", nameof(Loc.Lumis_ToolManageConnectors), "Utility", nameof(Loc.Lumis_ToolManageConnectorsDesc)),
+        ("manage_plugins", nameof(Loc.Lumis_ToolManagePlugins), "Utility", nameof(Loc.Lumis_ToolManagePluginsDesc)),
+        ("manage_settings", nameof(Loc.Lumis_ToolManageSettings), "Utility", nameof(Loc.Lumis_ToolManageSettingsDesc)),
         ("manage_jobs", nameof(Loc.Lumis_ToolManageJobs), "Utility", nameof(Loc.Lumis_ToolManageJobsDesc)),
         ("manage_memories", nameof(Loc.Lumis_ToolManageMemories), "Utility", nameof(Loc.Lumis_ToolManageMemoriesDesc)),
         ("manage_current_chat", nameof(Loc.Lumis_ToolManageCurrentChat), "Utility", nameof(Loc.Lumis_ToolManageCurrentChatDesc)),

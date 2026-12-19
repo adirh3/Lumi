@@ -63,6 +63,8 @@ public static partial class ToolDisplayHelper
         "manage_skills" => "⚡",
         "manage_lumis" => "✦",
         "manage_mcps" => "🔌",
+        "manage_plugins" => "🧩",
+        "manage_settings" => "⚙",
         "manage_memories" => "🧠",
         "manage_current_chat" => "💬",
         "manage_chats" => "🗂",
@@ -101,7 +103,8 @@ public static partial class ToolDisplayHelper
         "fetch_skill" or "skill" or "manage_skills" => TranscriptIcons.Skill,
         "manage_projects" => TranscriptIcons.Project,
         "manage_lumis" => TranscriptIcons.Agent,
-        "manage_mcps" => TranscriptIcons.Connector,
+        "manage_mcps" or "manage_plugins" => TranscriptIcons.Connector,
+        "manage_settings" => TranscriptIcons.Edit,
         "manage_current_chat" or "search_chats" or "read_chat" => TranscriptIcons.Chat,
         "manage_chats" => TranscriptIcons.Chats,
         "generate_tests" => TranscriptIcons.Test,
@@ -243,6 +246,20 @@ public static partial class ToolDisplayHelper
                 return (Loc.Tool_ManagingAgents, ExtractJsonField(argsJson, "action"));
             case "manage_mcps":
                 return (Loc.Tool_ManagingConnectors, ExtractJsonField(argsJson, "action"));
+            case "manage_plugins":
+            case "manage_settings":
+            {
+                var settings = toolName == "manage_settings";
+                var action = ExtractJsonField(argsJson, "action");
+                var target = settings ? ExtractJsonField(argsJson, "key")
+                    : ExtractJsonField(argsJson, "identifier") ?? ExtractJsonField(argsJson, "query");
+                if (settings && string.Equals(action?.Trim(), "set", StringComparison.OrdinalIgnoreCase)
+                    && ExtractJsonField(argsJson, "value") is { } value)
+                    target = $"{target} = {value}";
+                var info = string.IsNullOrWhiteSpace(target) ? action
+                    : string.IsNullOrWhiteSpace(action) ? target : $"{action}: {target}";
+                return (settings ? Loc.Tool_ManagingSettings : Loc.Tool_ManagingPlugins, info);
+            }
             case "manage_memories":
                 return (Loc.Tool_ManagingMemories, ExtractJsonField(argsJson, "action"));
             case "manage_current_chat":

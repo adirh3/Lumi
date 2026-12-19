@@ -23,6 +23,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 - **Reply actions** — A compact footer below each answer groups its model name with copy, Share prompt, reply, and a more-actions menu for formatted copying and branching. The quiet actions stay discoverable without moving the answer; hovering over its timestamp shows the full date, time, and UTC offset. Missing snippet models use the recorded model for that turn; genuinely missing historical metadata is marked "Model not recorded" rather than guessed from the current model picker
 - **Select and copy** — Drag across paragraphs, lists, tables, code and adjacent messages, with edge scrolling and Shift-click extension. Right-click keeps the selection highlighted. Ctrl+C (Cmd+C on macOS) supplies both readable text and rich formatting; the context menu has one **Copy as** group for Plain text, Markdown and Rich text, each copying the selection or the message when nothing is selected. The footer's copy button always copies its whole message, and **Select message** / Ctrl+A selects that message. On desktop and mobile, **Copy** at the top of a quoted draft copies just that draft as plain text, without the quote markers. Cards, comparisons, charts, confidence, sources and interactive blocks become ordinary headings, lists and tables with current values instead of raw widget JSON; Markdown keeps Mermaid fences, while rich copying includes the rendered diagram when available. File and skill context still travels when pasted into Lumi
 - **Reply to** — Ask about a specific part of an answer: select any words in Lumi's reply and tap the floating **Reply** pill (or hover a message and choose **Reply**). The quote rides along above your message, and clicking it jumps back to the highlighted source
+- **Ask Lumi** — On desktop, select words in an answer and choose **Ask** beside **Reply** and **Comment**. You can also right-click selected text, a message, a table or empty space and choose **Ask Lumi**. A temporary side chat opens above the composer. You can ask about an answer while Lumi is still writing it, without interrupting the reply. The down chevron minimizes the side chat to an **Ask Lumi** button that brings back your questions and draft. Closing it (× or Esc) or switching chats clears it. The chat title menu also offers **Ask Lumi**.
 - **Comments** — Note several parts of an answer at once: select words in Lumi's reply and choose **Comment** beside **Reply**, then write your note right there (**Enter** saves, **Shift+Enter** starts a new line, **Esc** cancels). Commented words stay highlighted; click them to change or remove the note. Your comments gather above the message box as "2 comments · Sent with your next message", where you can change any of them in place, remove one, clear them all or click an excerpt to jump back to it. They all go with your next message, even when you type nothing else
 - **Glass composer** — The composer is a floating glass card over a pane of clear frost the width of the conversation: messages blur softly as they slide beneath it, and nothing else changes as you scroll. No tinted band switches on, nothing peeks out beside it, and Lumi's glow always shines through. Focusing it draws Lumi's Strata line under what you write. **+** holds everything a message can bring in: files and photos, your three most recent chats (or **All chats**), skills, agents, connectors and a project. **Skills** and **Connectors** stay one click away beside it. **+ → Agents** lists your agents; the one you choose answers and shows as a chip. The microphone beside send dictates, and the send button stops Lumi while it works. Chats you bring in are read when you send (their recent messages) and show as pills on your message that open the chat; type `#` for chats and files, `/` for skills or `@` for agents without leaving the keyboard
 - **Agents** — Create custom agent personas with their own system prompts, skills, and tools
@@ -187,10 +188,11 @@ Changes to your accounts or their model lists apply before the chat's next turn.
 The model picker shows just **GitHub Copilot** or **ChatGPT** when you have one
 account with that provider. If you add another, the headings identify each account,
 even when both offer the same model. Pick from the account you want to use in that
-chat. A change to another GitHub Copilot account takes effect on the next turn
-without starting a new chat.
+chat. Two chats can use different GitHub Copilot accounts at the same time.
+Changing accounts in a chat takes effect on the next turn without starting a new chat.
 If the selected GitHub account becomes unavailable, Lumi stops before sending and
-asks you to sign in or pick another. Pinned models stay at the top and show their
+asks you to sign in or pick another. Even if only one account remains, the picker
+names it so you can choose it explicitly. Pinned models stay at the top and show their
 account's name.
 
 The picker opens with search focused: type any combination of model name, ID or
@@ -203,6 +205,7 @@ pins or unpins it, and Escape closes the picker. Reasoning effort and context
 window choices sit in a compact footer under the list; hover either for its name.
 An existing chat keeps its selected model when Lumi reconnects. Lumi checks the
 active named Copilot model before each new turn, including on an already-open chat.
+If you pick another model during that check, Lumi checks your latest choice before sending.
 If the runtime hasn't applied the selection, Lumi tries to apply it and shows an error
 instead of sending on the previous model. The reply footer uses the model reported for
 that reply when available.
@@ -530,8 +533,12 @@ Library filters and previews, and Jobs. A new destination replaces forward histo
 are skipped. History keeps the latest 200 destinations rather than retaining every visit throughout
 a long session. These navigate pages, not undo edits. The embedded browser keeps its own history.
 
-If you type an unsent prompt in **New Chat** and open an existing conversation, **New Chat** or
-**Back** brings your text back in the same window, separate from the conversation's draft.
+If you open an existing conversation while drafting in **New Chat**, **New Chat** or **Back**
+brings your text, attachments and referenced chats back in the same window, separate from the
+conversation's draft.
+
+On desktop, switching back to a chat in the same window returns you to your place in the message.
+Leave a chat at the bottom to keep following new messages.
 
 **Keyboard navigation in Chats.** Press **F6** to cycle between the chat list, conversation, and
 message box; **Shift+F6** goes the other way. Hidden areas are skipped. In the list, **↑/↓** move
@@ -540,6 +547,9 @@ Press **Enter** to open the focused chat and start typing. **Ctrl+Shift+I** (**�
 opens or closes the unread inbox when there are unread chats; **Tab** reaches its replies and
 **Esc** closes it.
 
+Scroll up through a long reply and **↑ Back to your message** appears below the chat header.
+Hover to preview what you wrote, or click to read from there. Scroll down and the button disappears.
+
 In the conversation or an empty message box, **Page Up/Down** page through the transcript.
 With a draft, use **Alt+Page Up/Down** (**⌥Page Up/Down**) to keep typing where you left off.
 Use **Home/End** with the conversation focused via F6, or **Ctrl+Home/End** (**⌘Home/End**) in an empty message
@@ -547,6 +557,8 @@ box, to jump to the beginning or the latest reply. **↑/↓** in an empty messa
 small step; **Ctrl+↑/↓** (**⌥⌘↑/↓**) jump between your messages. **Ctrl+L** (**⌘L**) returns
 focus to the message box. See **Settings → General → Keyboard** for the shortcut reference.
 The chat title menu also shows the shortcuts for **Duplicate chat** and **Open in new window**.
+To start a separate conversation, right-click the **New Chat** pencil in the sidebar and choose
+**New Chat in New Window**.
 
 Grayscale text antialiasing is scoped to exposed and floating glass surfaces: every sidebar section,
 the navigation bar and collapsed rail, the chat header and composer, follow-up chips and the paused bar,
@@ -558,19 +570,21 @@ This changes only glyph smoothing, not font hinting, baseline alignment or text 
 look slightly softer than LCD subpixel antialiasing at small sizes on low-DPI displays, so it is not a
 window-wide default. Chip and selection fills still provide contrast independently of text rendering.
 
-- **Projects** keep related chats together. The project switcher at the top of the chat list narrows
-  the list to a project, shown by its initial in its own color; while it shows every chat it says how
-  many projects you have, and each chat names its project beside a folder in that color.
-  Opened, it grows over the chat list into a scrollable list of up to 100 projects. Search to narrow
-  the list and reach projects beyond the first 100.
-  If the sidebar is on **All projects**, choosing a project in the new-chat composer sets the
-  project for that chat without narrowing the list.
-  Projects are set up in **Customize → Projects**: in that list the project you're in keeps its gear in
-  view and every other project shows one on hover, and its **New project** and **Manage projects** open
-  the section too.
-- **Chat tags** label individual chats without changing their project. Use **Tag → Manage tags** in a
-  chat's menu, or ask Lumi to create a tag and apply it to the chats you choose. Each chat can have
-  one tag.
+- **Projects** keep related chats together. Click **All chats** at the top of the sidebar to open
+  the project shelf. Recent projects stay at the top. Scroll to browse, or type to search all
+  projects and press Enter. Click or move focus outside the shelf, or press Esc, to dismiss it.
+  For a quick look, press and hold the switcher and slide over
+  the projects. The list previews their chats without opening them or marking replies read. Release
+  over a project to switch, or release outside the project buttons to cancel.
+  In **All chats**, clicking a title, project pill or tag opens that chat without filtering.
+  The **×** beside the current project returns to **All chats**. The shelf remembers your chat
+  and scroll position in each list, even if you left through a notification. Choosing a project in
+  the new-chat composer still sets the project for that chat without narrowing the list.
+  Set up projects in **Customize → Projects**. A project's gear on the shelf opens its settings;
+  **New project** and **Manage projects** open that section too.
+- **Chat tags** are colored tag icons with a name. They stay visible when
+  the list is narrowed to a project. Right-click a chat and choose **Tag** to apply or remove a tag,
+  or **Tag → Manage tags** to edit your tags. Each chat can have one tag.
 - **Memories** is a Settings page, listed under **Profile**. Settings reopens on the page used last,
   so it reopens Memories if that is where you left it. Its **Briefs** group, with its own chip beside the
   categories, holds Lumi's own account of where each project stands, and one across projects, which new
@@ -680,6 +694,11 @@ tooltip says so in words. It opens the chat's connector list, in the window like
 - **Find more** opens Discover's connectors, and **Manage** opens Customize > Connectors. Without any
   connectors the list invites you to find some, and while Lumi is still discovering them it says so.
 
+If **Starting connectors…** is taking a while, choose **Skip remaining** beside it to continue the
+reply. Lumi stops the pending connections for this session without changing your saved choices.
+Ready connectors stay connected, though Copilot may not offer their tools until your next message.
+To retry a skipped connector now, switch it off and back on in **Connectors**.
+
 ### When a connector can't start
 
 A connector that fails in a chat never interrupts the conversation. The composer's connector button gets
@@ -737,8 +756,7 @@ things you already have, and can be turned off under **Settings › General › 
 on macOS, which warns when apps read the clipboard). On Windows, this automatic check reads plain
 text in the background, so a slow clipboard owner cannot freeze Lumi when you switch back.
 
-**Share prompt** (above a completed assistant result, in its context menu, or under the sidebar's
-chat-actions `…` as **Share prompt from this chat**) turns the visible
+**Share prompt** (on a completed reply or in its context menu) turns the visible
 conversation through that result into an editable, standalone task. It uses the configured background
 model in a separate tool-free helper session, respecting BYOK routing and rate limits; it never sends in,
 forks, or changes the source chat. Final refinements, quoted context and answered questions are
@@ -762,7 +780,7 @@ Existing skill/Lumi/MCP packs remain version 1 and their sharing/import behavior
 **Settings > AI Features** is the one place for every way Lumi uses AI on its own. Each feature says
 what it does, when it runs and what it reads, and carries its switch and its model. Features that run
 by themselves (chat titles, follow-up suggestions, automatic memories and daily briefs)
-can be turned off one by one, or all at once from the summary at the top; Share prompt drafts and the
+can be turned off one by one, or all at once from the summary at the top; Ask Lumi, Share prompt drafts and the
 welcome tour run only when asked, so they have no switch. Every feature runs on the **Default model**
 unless you choose a model for it in its row. The page also lists the AI that is set up where it is
 used: Auto-review (an approval mode, in **Permissions**) and on-device dictation. **AI & Models** and
@@ -780,6 +798,7 @@ and tool selections are updated on startup; older tool calls keep their transcri
 | Daily briefs | Once a night at 05:00 (or at the first chance after it), for each project with chats that day and then once across projects, when Daily Briefs is on; or on **Update now** | Reads the day's chats with read-only chat tools (for a project you've used in the last two weeks, also chats where you name it: one outside projects can start its review, one in another project only adds to a review that happens anyway), rewrites the project's brief as a few short paragraphs on where it stands and is heading, keeps up to three of your own plans from it as the project's new-chat starters, and repairs, merges or removes memories with evidence from the chats (only with automatic memories on). A missed night is caught up a day at a time, three days on the first run and at most a week |
 | Onboarding personalization | The first-run getting-to-know-you step, prefetched once the user allows a look around (or skips it) | Turns a short local summary of projects, known apps, top sites and recent-file counts — never paths or document contents — into Lumi's first words, three tailored questions and three first tasks in one tool-free call; built-in fallbacks apply when it is unavailable |
 | Reusable prompt drafts | You choose Share prompt on a completed reply | Turns the bounded, redacted conversation snapshot into a portable task |
+| Ask Lumi | You send a side question | Answers from recent chat messages, any selected text and recent exchanges in the popup. It uses no tools and doesn't add the question or answer to the chat. |
 
 The default is **Auto**, including for existing profiles. It selects the lowest estimated
 Copilot AI-credit cost for a standard **1K input + 1K output** token sample, normalizing each model's
@@ -826,7 +845,7 @@ still apply. Changes take effect on the next turn without interrupting ongoing w
 
 ### Copilot telemetry and idle sessions
 
-Lumi disables the bundled Copilot CLI's optional client telemetry, including during sign-in, and
+Lumi disables the bundled Copilot runtime's optional client telemetry, including during sign-in, and
 sets `EnableSessionTelemetry = false` on created, resumed and helper sessions. This is separate from
 local session journals, chat persistence, model requests and provider-side usage/accounting.
 Lumi does not configure an OpenTelemetry exporter.
@@ -923,10 +942,11 @@ composer without sending, ready to edit. This replaces any text already in the c
 
 ### Reuse a prompt
 
-Start typing a short, single-line prompt you've sent more than once. Lumi can show the rest in muted text
-right after the caret, using recent chat history from the same project (or from chats outside projects if you're not in one).
-Press **Tab** on desktop or tap **Use** inside the message field on your phone. The full prompt goes into your
-draft so you can edit it before sending. Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
+Lumi can finish a phrase from a short, single-line prompt you've sent more than once in the same project
+(or outside projects if you're not in one). You can start in the middle or use your own opening. For example,
+if you often send “Review the current changes”, typing “Please check the curr” suggests “ent changes” in muted text.
+Press **Tab** on desktop or tap **Use** on your phone to append just the suggested text without sending.
+Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
 Matching runs on your PC without an AI model; your paired phone asks the PC for a match.
 
 ### Chat header and coding chats
@@ -962,9 +982,8 @@ line runs along its foot while it is still pausing. Your draft stays editable.
 Messages submitted while paused are visibly queued until the chat resumes, and so
 are messages queued above the composer before the pause (see below).
 That queue survives app restarts, retaining message order, attachments, and replies.
-The **… Chat actions** menu beside **New Chat** offers **Pause all chats** when
-chats are active and **Resume all chats** when chats are paused, across projects
-and detached windows. These are menu actions, not a standing sidebar toolbar.
+Right-click **New Chat** in the sidebar for **Pause all chats** when chats are active
+and **Resume all chats** when chats are paused. Both apply across projects and detached windows.
 New chats are not automatically paused.
 
 Pause interrupts the SDK's current turn, cancels its attached shell/agent tasks,
@@ -1218,6 +1237,9 @@ you've seen).
 
 ### Mobile conversations
 
+On Android and the mobile web app, scroll up through a long reply and tap **↑ Back to your message**
+below the header to read from the start. The button disappears when you reach your message or scroll down.
+
 When My Lumi is on, its avatar, name, and latest message sit just below the project picker,
 above chat history. It stays there whichever project you choose. Tap it to open your
 conversation.
@@ -1376,6 +1398,9 @@ five seconds in total; if the old stream can't be restored, Lumi replaces it wit
 interrupting a reconnect that's already underway. Reopening later starts a fresh
 stream without waiting on the old connection. It skips the handshake, and the startup
 snapshot omits the chat list, library and settings the phone already holds.
+On Android, if the PC doesn't start answering the first connection request within
+two seconds, Lumi retries after about a second. A response already arriving and
+the next attempt keep their normal time limits, even on a slow network.
 Reopening a chat whose transcript has not changed returns no transcript body. Sends
 and uploads finish even if the app is backgrounded mid-request. Answers stream to the
 phone at most every 150 ms, with each batch written in one network flush, and status
@@ -1527,8 +1552,9 @@ keyboard toolbar. Android browsers resize the app above the keyboard, as Android
 apps do, instead of panning the whole page up to the editor.
 Pairing and other browser fields scroll into view when the keyboard reduces their
 available space, keeping the keyboard open and the caret in place.
-Native browser editors use at least 16 CSS pixels to avoid Safari's automatic focus zoom
-and horizontal panning.
+When you reply, comment or edit a message, the browser keeps the caret in the visible
+editor. Text fields use at least 16 CSS pixels to avoid Safari's automatic focus zoom
+without disabling pinch zoom.
 Browser chrome and startup backgrounds follow the selected Light, Dark, or System theme.
 The .NET 11 PWA needs a browser with
 [WebAssembly exception references](https://caniuse.com/mdn-webassembly_exceptionsfinal):
@@ -1871,17 +1897,45 @@ settings and run the real stream, writing what a phone would show to
 `LUMI_DEBUG_PRESENCE=away|locked|present` to stand in for leaving the desk.
 ### Lumi tool availability
 
-Lumi preloads its own tool definitions for new, resumed, and helper sessions,
-including background-job chats. This bypasses Copilot's deferred-tool discovery
-state getting stuck after an earlier successful lookup. The policy is applied
-centrally when building session configurations, after platform checks and agent
-tool restrictions. Tool names, schemas, handlers, and permission behavior are
-unchanged.
+You can ask Lumi to manage its own preferences and plugins. For example:
 
-External MCP tools retain Copilot's existing loading policy; tool search is not
-globally disabled. Preloading Lumi's tools adds their schemas to the model's
-context, trading some prompt size for reliable access. Website sign-in
-requirements are unchanged.
+- **“Switch Lumi to the system theme and turn off follow-up suggestions.”**
+  `manage_settings` lists supported keys, searches by familiar terms like
+  “font size” or “reply length”, and shows current values, defaults and choices.
+  Model choices identify the account when the same model is available through
+  multiple Copilot accounts. You can change or reset one preference at a time.
+  With **Use only your own accounts** on, resetting the default model selects
+  the first usable model from those accounts, or leaves the setting alone if
+  none is available. The tool covers appearance,
+  chat, notifications, default models and automatic AI features, not credentials,
+  permissions, sandbox rules or remote access.
+- **“Find a plugin for calendar planning and tell me what it adds.”**
+  `manage_plugins` searches ten results at a time, shows which plugins are
+  installed and can filter by that status. Even a direct Copilot installation
+  or a plugin no longer listed by a marketplace can be found and inspected.
+  Ask **“Which plugin marketplaces do I have?”**
+  (`marketplaces`) or **“Add github/copilot-plugins and show me its plugins”**
+  (`add_marketplace`, then `search`). A source can be a GitHub `owner/repo`,
+  a credential-free HTTPS Git URL, or an absolute path to a marketplace folder.
+  Adding a source doesn't turn on its plugins. `remove_marketplace` won't
+  remove default or managed sources or force-uninstall dependent plugins.
+  `refresh_marketplaces` refreshes one or all sources and checks installed
+  marketplace plugins for newer versions without installing updates. If a
+  version can't be verified, Lumi reports that rather than assuming it's current.
+  You can also ask to
+  install, update, enable, disable or uninstall a specific plugin. Plugins are
+  shared with Copilot CLI and can run code. Only install ones you trust.
+  Managed plugins are read-only; folder-backed plugins can be turned on or off
+  rather than updated or uninstalled. Copilot checks the chat's project or
+  worktree when listing plugins and deciding whether they can be turned on or off.
+
+Both tools follow the agent's tool selection and **Lumi's settings and data**
+approval rules. Approval cards show the action and target, including the
+requested value when changing a setting. Their definitions load on demand through Copilot tool search,
+not in the initial chat prompt. Chats offering either tool use search even for
+small tool sets, so eligible connector tools can also load on demand. Lumi
+still preloads its everyday tools on creation and resume, and helper sessions
+keep their own restricted tool lists.
 
 ### Private mobile web app with Microsoft Dev Tunnels
 
@@ -2263,7 +2317,7 @@ fail explicitly; startup failures include the recent captured output.
 ## Tool approvals
 
 How much Lumi does on its own is one choice, enforced by GitHub Copilot's native permission
-controls (Microsoft.Copilot.SDK **2.0.11**, runtime **1.0.124**), never by asking the
+controls (Microsoft.Copilot.SDK **2.0.14**, runtime **1.0.127**), never by asking the
 model to check first. Lumi only chooses them and installs them again on every session create and
 resume, because the runtime keeps neither rules nor session approvals across a resume.
 

@@ -84,6 +84,11 @@
     <Setter Property="behaviors:NativeTextInputOverlay.IsEnabled" Value="True" />
   </Style>
 
+  <!-- The browser editor owns the IME. Avalonia's hidden input would take focus back as the caret moves. -->
+  <Style Selector="TextBox.native-input-overlay">
+    <Setter Property="InputMethod.IsInputMethodEnabled" Value="False" />
+  </Style>
+
   <Style Selector="sc|StrataChatMessage /template/ TextBox#PART_EditBox">
     <Setter Property="behaviors:NativeTextInputOverlay.ForwardEnterKey" Value="True" />
   </Style>
