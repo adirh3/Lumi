@@ -46,6 +46,7 @@ internal static class BrowserDomScript
         const fail = message => ({ok:false, message});
         const pending = message => ({ok:false, message, pending:true});
         class AutomationError extends Error {}
+        class AmbiguousTarget extends AutomationError {}
         const norm = s => String(s || '').replace(/\s+/g, ' ').trim();
         const selector = 'a[href],button,input,select,textarea,summary,[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="radio"],[role="checkbox"],[role="switch"],[role="combobox"],[role="option"],[role="gridcell"],[role="spinbutton"],[role="slider"],[onclick],[tabindex],[contenteditable],[data-tooltip]';
         const clickSelector = 'a[href],button,summary,input[type="button"],input[type="submit"],input[type="reset"],input[type="image"],input[type="checkbox"],input[type="radio"],[role="button"],[role="link"],[role="tab"],[role="menuitem"],[role="radio"],[role="checkbox"],[role="switch"],[role="option"]';
@@ -78,19 +79,36 @@ internal static class BrowserDomScript
             };
             addEventListener('pageshow', restored);
         }
-        const rememberSecrets = () => {
-            for (const el of document.querySelectorAll('input[type="password"]')) {
+        const rememberSecrets = (root = document) => {
+            for (const el of root.querySelectorAll('input[type="password"]')) {
                 if (el.value) registry.secrets.add(el.value);
             }
         };
-        const redact = text => {
-            let result = String(text ?? '');
-            for (const secret of [...registry.secrets].sort((a,b) => b.length-a.length))
+        // The document's query cannot see a password typed in a shadow root, so before a call first redacts any text,
+        // it also remembers the passwords of every open root, and they are redacted wherever they show. A call that
+        // redacts nothing, such as a wait still polling for its target, skips the walk.
+        let shadowSecrets = false;
+        const secrets = () => {
+            if (!shadowSecrets) {
+                shadowSecrets = true;
+                const trees = [document];
+                while (trees.length) for (const el of trees.pop().querySelectorAll('*'))
+                    if (el.shadowRoot) { rememberSecrets(el.shadowRoot); trees.push(el.shadowRoot); }
+            }
+            return registry.secrets;
+        };
+        const redact = (text, prepare = String) => {
+            let result = prepare(text ?? '');
+            for (const secret of [...secrets()].map(prepare).sort((a,b) => b.length-a.length))
                 if (secret) result = result.split(secret).join('[redacted]');
             return result;
         };
-        const errorText = error => error instanceof AutomationError
-            ? redact(error.message) : 'The page action failed; it was not retried.';
+        // Normalizing the text and the secrets alike finds a secret the page splits with line breaks or no-break
+        // spaces whole, in one pass, so a shorter value stored while it was typed cannot break it up first.
+        const safe = text => redact(text, norm);
+        // The numbers an ambiguous target lists hold no page text, and redacting a numeric password could garble them.
+        const errorText = error => error instanceof AmbiguousTarget ? error.message :
+            error instanceof AutomationError ? redact(error.message) : 'The page action failed; it was not retried.';
         const id = el => {
             let number = registry.ids.get(el);
             if (!number) {
@@ -111,26 +129,174 @@ internal static class BrowserDomScript
             return elements;
         };
         const label = el => norm([...el.labels || []].map(l => l.innerText || l.textContent).join(' '));
+        // innerText stops at shadow roots, and inside one it skips what a slot shows, so text a component renders
+        // there (GitHub's relative-time writes "1h ago" in its shadow root) would be lost. Elements that host or hold
+        // one are read in flat-tree order, each plain subtree still by innerText; the second value is the same walk's
+        // DOM text, hidden text included. Past 512 nested walks an element is read as a plain one, so a page built
+        // that deep cannot exhaust the stack.
+        // Look and find read each row of a list again after its container, and resolving a target compares each
+        // candidate in up to four passes, so answers are kept: which elements hold a shadow root for the whole call,
+        // their text only while looking, finding or resolving a target, since an action may then change it.
+        const holdsShadow = new Map();
+        const shadowy = node => {
+            if (!holdsShadow.has(node)) {
+                const nodes = [node, ...node.getElementsByTagName('*')];
+                for (const el of nodes) holdsShadow.set(el, holdsShadow.get(el) || !!el.shadowRoot || el instanceof HTMLSlotElement);
+                for (let i = nodes.length - 1; i > 0; i--) if (holdsShadow.get(nodes[i])) holdsShadow.set(nodes[i].parentElement, true);
+            }
+            return holdsShadow.get(node);
+        };
+        let textCache, depth = 0;
+        const plain = node => depth > 512 || !shadowy(node);
+        const rendered = el => {
+            let result = textCache?.get(el);
+            if (result) return result;
+            if (plain(el)) result = [el.innerText ?? '', el.textContent];
+            else {
+                let text = '', dom = '';
+                const walk = (node, live) => {
+                    depth++;
+                    const shown = live && getComputedStyle(node).visibility === 'visible';
+                    const assigned = node instanceof HTMLSlotElement ? node.assignedNodes({flatten:true}) : [];
+                    for (const child of assigned.length ? assigned : (node.shadowRoot || node).childNodes) {
+                        if (child.nodeType === 3) { dom += child.data; if (shown) text += child.data; }
+                        else if (child.nodeType === 1 && child.localName !== 'style' && child.localName !== 'script') {
+                            const display = live ? getComputedStyle(child).display : 'none';
+                            if (display === 'none') { if (!plain(child)) walk(child, false); else dom += child.textContent; continue; }
+                            const gap = child.localName === 'br' || !/^(inline|contents)/.test(display) ? '\n' : '';
+                            const [inner, all] = rendered(child);
+                            text += gap + inner + gap; dom += all;
+                        }
+                    }
+                    depth--;
+                };
+                walk(el, true);
+                result = [text, dom];
+            }
+            textCache?.set(el, result);
+            return result;
+        };
         const searchable = el => [el.tagName, el.type, el.name, el.id, el.placeholder,
             el.getAttribute('aria-label'), el.getAttribute('role'), el.getAttribute('data-tooltip'),
-            el.title, el.href, label(el), el.type === 'password' ? '' : el.textContent].map(norm);
+            el.title, el.href, label(el), ...(el.type === 'password' ? [] : [rendered(el)[0], el.textContent])].map(norm);
+        // In a copied target ' … ' stands for the words clip cut: its parts appear in order, and an exact match
+        // starts with the first and ends with the last. Text and query are lowercase.
+        const matchesText = (text, query, exact) => {
+            const parts = query.split(' … ');
+            if (parts.length === 1) return exact ? text === query : text.includes(query);
+            let at = 0;
+            for (const part of parts) {
+                const found = text.indexOf(part, at);
+                if (found < 0) return false;
+                at = found + part.length;
+            }
+            return !exact || text.startsWith(parts[0]) && text.endsWith(parts[parts.length - 1]);
+        };
+        // A target is first matched as written, so a label the page itself writes with ' … ' finds its own element;
+        // only when no element shows it does ' … ' stand for cut words. Unrelated elements can share a shortened
+        // text, so then none is picked and their numbers are listed instead; an element and those inside it that
+        // show the same text count as one. Each reader returns an element's texts.
+        const pick = (candidates, readers, query, ambiguous) => {
+            const memo = readers.map(() => new Map());
+            const texts = (el, i) => {
+                let result = memo[i].get(el);
+                if (!result) memo[i].set(el, result = readers[i](el).map(s => s.toLowerCase()));
+                return result;
+            };
+            for (let i = 0; i < readers.length; i++) for (const exact of [true, false]) {
+                const found = candidates.find(el => texts(el, i).some(s => exact ? s === query : s.includes(query)));
+                if (found) return found;
+            }
+            if (!query.includes(' … ')) return null;
+            // ' … ' then stands for the words clip cut from a value an element's line shows, so the target has to be
+            // that whole value. Sharing the words around ' … ' is not enough, nor is holding the target: a longer
+            // label can start and end with those words or show the target inside its own text, and a wait for a label
+            // the page writes with ' … ' would settle on it. A line is read only for an element whose texts hold the
+            // target's words in order, so a wait that finds none redacts nothing.
+            const lines = new Map();
+            const shows = el => {
+                let values = lines.get(el);
+                if (!values) lines.set(el, values = shownValues(el).map(([, value]) => value.toLowerCase()));
+                return values.includes(query);
+            };
+            for (let i = 0; i < readers.length; i++) for (const exact of [true, false]) {
+                const found = candidates.filter(el => texts(el, i).some(s => matchesText(s, query, exact)) && shows(el));
+                if (!found.length) continue;
+                const inside = new Set();
+                for (const el of found) for (let up = el.parentElement; up && !inside.has(up); up = up.parentElement) inside.add(up);
+                const leaves = found.filter(el => !inside.has(el));
+                if (leaves.length === 1) return found[0];
+                throw new AmbiguousTarget(ambiguous(leaves.slice(0, 5).map(el => '[' + id(el) + ']').join(', ') +
+                    (leaves.length > 5 ? ', …' : '')));
+            }
+            return null;
+        };
+        // The look filter follows the same order: when elements show the filter as written, only they are listed, so
+        // a label the page writes with ' … ' doesn't bring in longer ones; otherwise ' … ' stands for cut words. A
+        // filter only narrows a list, so it keeps every element whose texts hold those words in order, where an
+        // action needs its line to show the target as a whole value.
+        const withText = (elements, filter) => {
+            if (!filter) return elements;
+            const query = filter.toLowerCase(), texts = elements.map(el => searchable(el).join(' ').toLowerCase());
+            const shown = elements.filter((el, i) => texts[i].includes(query));
+            return shown.length ? shown : elements.filter((el, i) => matchesText(texts[i], query, false));
+        };
+        // Long text keeps its start and its end, cut at word boundaries and joined by an ellipsis, so the
+        // status, date or price that ends a row stays visible. The result is never longer than max.
+        const clip = (text, max) => {
+            if (text.length <= max) return text;
+            const tail = Math.round((max - 3) * 0.4), head = max - 3 - tail;
+            let end = head, start = text.length - tail;
+            const space = text.lastIndexOf(' ', end);
+            if (space > head * 0.6) end = space;
+            // Half an emoji would show as U+FFFD, which a copied target cannot match, so no cut splits one.
+            else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
+            // A start ending with the page's own ' …' would read as the cut and break the copied target.
+            while (end > 1 && text.endsWith(' …', end)) end -= 2;
+            // The kept end starts on a whole word, using the room the start gave up or skipping a fragment.
+            if (text[start - 1] !== ' ') {
+                const before = text.lastIndexOf(' ', start - 1), after = text.indexOf(' ', start);
+                if (before >= 0 && start - 1 - before <= head - end) start = before + 1;
+                else if (after >= 0 && after < start + tail * 0.4) start = after + 1;
+                else if (/[\uDC00-\uDFFF]/.test(text[start])) start++;
+            }
+            return text.slice(0, end) + ' … ' + text.slice(start);
+        };
+        // An element's line shows its text, its name and the attributes that add to them, each cut by clip. A copied
+        // target is compared with these values, so the line and the target read them from here.
+        const shownValues = el => {
+            // Rendered text keeps the word breaks that textContent glues together ("Issues26"), leaves hidden
+            // text out and includes what components render in shadow roots. Elements that render none (a
+            // textarea, SVG) keep their DOM text, and so does an element whose DOM text holds a typed password
+            // more often than its rendered text: rendering split, hid or restyled it past redaction.
+            const [view, raw] = rendered(el).map(norm);
+            const text = el.type === 'password' ? '' : clip([...secrets()].map(norm).some(secret =>
+                secret && raw.split(secret).length > view.split(secret).length) ? safe(raw) : safe(view) || safe(raw), 100);
+            const name = el.name || el.id || el.placeholder, values = [];
+            if (text) values.push(['text', text]);
+            if (name) values.push(['name', clip(safe(name), 80)]);
+            // An attribute that only repeats what the line already shows costs tokens and says nothing new.
+            const shown = [text.toLowerCase()];
+            for (const [key, value] of [['aria', el.getAttribute('aria-label')], ['label', label(el)],
+                ['tooltip', el.getAttribute('data-tooltip') || el.title]]) {
+                const clean = safe(value);
+                if (!clean || shown.some(part => part.includes(clean.toLowerCase()))) continue;
+                const clipped = clip(clean, 80);
+                shown.push(clipped.toLowerCase());
+                values.push([key, clipped]);
+            }
+            return values;
+        };
         const describe = el => {
             const type = el.tagName === 'INPUT' ? 'input[' + el.type + ']' :
                 el.getAttribute('role') || (el.tagName === 'A' ? 'link' : el.tagName.toLowerCase());
-            const name = el.name || el.id || el.placeholder || '';
-            const text = el.type === 'password' ? '' : norm(el.textContent);
             let line = '[' + id(el) + '] ' + type;
-            if (text) line += ' text="' + redact(text).slice(0,80) + '"';
-            if (name) line += ' name="' + redact(name).slice(0,80) + '"';
-            const aria = el.getAttribute('aria-label'), tip = el.getAttribute('data-tooltip') || el.title;
-            if (aria) line += ' aria="' + redact(aria).slice(0,80) + '"';
-            if (label(el)) line += ' label="' + redact(label(el)).slice(0,80) + '"';
-            if (tip) line += ' tooltip="' + redact(tip).slice(0,80) + '"';
+            for (const [key, value] of shownValues(el)) line += ' ' + key + '="' + value + '"';
             if (el.href) line += ' -> ' + redact(el.href).slice(0,200);
             if (el.closest(dialogSelector)) line += ' [dialog]';
             return line;
         };
-        const resolve = (query, fieldsOnly = false, forClick = false) => {
+        const resolveTarget = (query, fieldsOnly = false, forClick = false) => {
             query = String(query).trim();
             if (/^#?\d+$/.test(query)) {
                 const key = query.replace(/^#/, '');
@@ -150,21 +316,17 @@ internal static class BrowserDomScript
                     if (visible(el)) { id(el); return el; }
                 }
             } catch {}
-            const lower = query.toLowerCase();
-            if (forClick) {
-                for (const exact of [true, false]) for (const el of candidates) {
-                    const text = [el.getAttribute('aria-label'), el.getAttribute('data-tooltip'),
-                        el.title, label(el), el.textContent,
-                        ['button','submit','reset'].includes(el.type) ? el.value : ''].map(norm);
-                    if (text.some(s => exact ? s.toLowerCase() === lower : s.toLowerCase().includes(lower)))
-                        return el;
-                }
-            }
-            for (const exact of [true, false]) for (const el of candidates) {
-                if (searchable(el).some(s => exact ? s.toLowerCase() === lower : s.toLowerCase().includes(lower)))
-                    return el;
-            }
-            throw new AutomationError('No matching visible element found.');
+            const clickText = el => [el.getAttribute('aria-label'), el.getAttribute('data-tooltip'),
+                el.title, label(el), rendered(el)[0], el.textContent,
+                ['button','submit','reset'].includes(el.type) ? el.value : ''].map(norm);
+            const found = pick(candidates, forClick ? [clickText, searchable] : [searchable], query.toLowerCase(),
+                refs => 'More than one element shows this shortened text, so none was used: ' + refs + '. Target the one you mean by its number.');
+            if (!found) throw new AutomationError('No matching visible element found.');
+            return found;
+        };
+        const resolve = (...args) => {
+            textCache = new Map();
+            try { return resolveTarget(...args); } finally { textCache = undefined; }
         };
         const editable = (el, writing = false) => {
             if (!visible(el)) throw new AutomationError('The element is no longer visible.');
@@ -954,9 +1116,9 @@ internal static class BrowserDomScript
                 const all = collect(optionSelector);
                 const options = containers.length ? all.filter(el => containers.some(root => root.contains(el))) :
                     all.filter(el => !dropdown.visibleBefore.has(el));
-                const matches = el => [norm(el.textContent), norm(el.getAttribute('data-value'))].map(s => s.toLowerCase());
-                const lower = value.toLowerCase();
-                const option = options.find(el => matches(el).includes(lower)) || options.find(el => matches(el).some(s => s.includes(lower)));
+                const option = pick(options, [el => [rendered(el)[0], el.textContent, el.getAttribute('data-value')].map(norm)],
+                    value.toLowerCase(), refs => 'More than one option shows this shortened text, so none was selected: ' + refs +
+                    '. The list is still open; click the number of the one you mean.');
                 if (!option) return pending('Waiting for the requested option.');
                 editable(option);
                 const description = describe(option);
@@ -1001,6 +1163,7 @@ internal static class BrowserDomScript
                     : ' is already at the ' + (down ? 'bottom' : 'top')) + ' (' + span(primary) + ').' + why);
             }
             if (operation === 'look' || operation === 'find') {
+                textCache = new Map();
                 const all = collect();
                 // Once scrolled, what is on screen comes first, then what is below it, then what is scrolled out above,
                 // and the preview starts at the current position.
@@ -1009,7 +1172,7 @@ internal static class BrowserDomScript
                 const ordered = ranked ? ranked.flat() : all;
                 let matching;
                 if (operation === 'look') {
-                    matching = ordered.filter(el => !target || searchable(el).join(' ').toLowerCase().includes(target.toLowerCase())).slice(0,limit);
+                    matching = withText(ordered, target).slice(0,limit);
                 } else {
                     const tokens = norm(target).toLowerCase().split(/\s+/).filter(Boolean);
                     matching = all.map((el, order) => {
@@ -1087,7 +1250,9 @@ internal static class BrowserDomScript
             try { el = resolve(target, ['type','clear'].includes(operation === 'probe' ? value : operation),
                 operation === 'click' || operation === 'probe' && value === 'click'); }
             catch (error) {
-                if (['wait','probe'].includes(operation) && error instanceof AutomationError && !/^#?\d+$/.test(target.trim()))
+                // Waiting cannot settle which of several elements a shortened text means.
+                if (['wait','probe'].includes(operation) && error instanceof AutomationError &&
+                    !(error instanceof AmbiguousTarget) && !/^#?\d+$/.test(target.trim()))
                     return pending('Waiting for a matching visible element.');
                 throw error;
             }

@@ -383,6 +383,10 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 output.WriteLine("PASS: coordinated fields validate their final state while invalid fills and lost values block submit.");
                 await VerifyPageLevelFormErrors(browser);
                 output.WriteLine("PASS: visible page-level errors are reported once, hidden errors omitted, and password text redacted.");
+                await VerifyElementDescriptions(browser);
+                output.WriteLine("PASS: element text keeps rendered word breaks, shadow-root text, a long row's end and whole emoji, without hidden text, repeated attributes, split passwords or passwords typed in shadow roots, and copied text resolves.");
+                await VerifyShortenedTargets(browser);
+                output.WriteLine("PASS: a target written with ' … ' matches as written first, and shortened text shared by elements or options acts on none, lists their numbers and keeps the list open, unless one element holds the others.");
                 await VerifyTargetReadinessAndForms(browser);
                 output.WriteLine("PASS: dynamic radio/custom-select/fill/submit batches wait for their targets, disabled/invalid fields stop, and submit runs once.");
                 await VerifyBackgroundJavaScriptAndUploads(browser, root);
@@ -2347,6 +2351,261 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         await browser.EvaluateAsync("document.getElementById('page-error-fixture').remove()");
     }
 
+    private async Task VerifyElementDescriptions(BrowserService browser)
+    {
+        await browser.EvaluateAsync("""
+            document.body.insertAdjacentHTML('beforeend', `
+                <section id="describe-fixture">
+                  <div id="describe-row" tabindex="0">Deploy the release candidate to the staging environment and run every smoke test,
+                    queued by octocat <span>Failed after 4m 12s</span></div>
+                  <button id="describe-tab" type="button" style="display:flex;gap:4px"><span>Pull requests</span><span>16</span></button>
+                  <button id="describe-save" type="button">Save draft<span style="display:none">Ctrl+S</span></button>
+                  <a id="describe-link" href="#mishnah" title="Mishnah">Mishnah</a>
+                  <button id="describe-close" type="button" aria-label="Close panel" title="Close panel">×</button>
+                  <button id="describe-source" type="button" title="This page is protected.\nYou can view its source">View source</button>
+                  <button id="describe-settings" type="button"
+                    aria-label="Open the notification, privacy, language and accessibility settings for this account (Alt+S)">⚙</button>
+                  <div id="describe-commit" tabindex="0">Merge pull request #4821 from octocat/fix-login-redirect … Fix the redirect loop after signing in with SSO when the session cookie has expired 3 days ago</div>
+                  <input id="describe-password" type="password" value="correct">
+                  <button id="describe-echo" type="button" style="display:flex;gap:4px"><span>correct&nbsp;horse</span><span>battery staple</span></button>
+                  <button id="describe-split" type="button" title="correct&nbsp;horse battery staple" style="display:flex"><span>correct hor</span><span>se battery staple</span></button>
+                  <div id="describe-shadow" tabindex="0">Fix the redirect loop · jesama opened <relative-date>on Dec 8, 2026</relative-date> <x-badge>2</x-badge></div>
+                  <div id="describe-shadow-secret" tabindex="0"><secret-card></secret-card></div>
+                  <div id="describe-shadow-echo" tabindex="0"><password-echo></password-echo></div>
+                  <div id="describe-shadow-password" tabindex="0"><password-reveal></password-reveal></div>
+                  <div id="describe-light-echo" tabindex="0"><span style="display:block"></span><span style="display:block"></span></div>
+                  <button id="describe-emoji" type="button"></button>
+                  <button id="describe-svg" type="button"><svg width="10" height="10"><slot></slot></svg> Export</button>
+                  <div id="describe-deep" tabindex="0">Nested 3000 levels deep</div>
+                  <div id="describe-note" contenteditable="true">Draft note</div>
+                </section>`);
+            document.querySelector('#describe-shadow relative-date').attachShadow({mode:'open'}).textContent = '1h ago';
+            document.querySelector('#describe-shadow x-badge').attachShadow({mode:'open'}).innerHTML = '<b><slot></slot></b> comments';
+            document.querySelector('#describe-shadow-secret secret-card').attachShadow({mode:'open'}).innerHTML =
+                '<span style="display:block">correct horse battery sta</span><span style="display:block">ple</span>';
+            document.querySelector('#describe-shadow-password password-reveal').attachShadow({mode:'open'}).innerHTML =
+                '<input type="password"><span></span>';
+            document.querySelector('#describe-shadow-echo password-echo').attachShadow({mode:'open'}).innerHTML =
+                '<span></span>';
+            document.getElementById('describe-emoji').textContent = 'A' + '\u{1F600}'.repeat(60);
+            let deep = document.getElementById('describe-deep');
+            for (let i = 0; i < 3000; i++) deep = deep.appendChild(document.createElement('span'));
+            deep.attachShadow({mode:'open'}).textContent = 'with a shadow root';
+            """);
+        // A look while the password is still being typed stores the shorter value as a secret too.
+        await browser.LookAsync("describe-password");
+        // A password typed in a component's shadow root after the last call stays redacted even when the only element
+        // read is another component that repeats it, as every open root is searched before the call redacts any text.
+        await browser.EvaluateAsync("""
+            const reveal = document.querySelector('#describe-shadow-password password-reveal').shadowRoot;
+            const echo = document.querySelector('#describe-shadow-echo password-echo').shadowRoot;
+            reveal.querySelector('input').value = 'Shadow-Secret-42';
+            reveal.querySelector('span').textContent = echo.querySelector('span').textContent = 'Shadow-Secret-42';
+            """);
+        var echo = await WaitFor(browser, "#describe-shadow-echo");
+        Assert.Contains("text=\"[redacted]\"", echo);
+        Assert.DoesNotContain("Shadow-Secret-42", echo);
+        // It also stays redacted where the page repeats it outside any shadow root, split across lines, in a call that
+        // reads no shadow text at all.
+        await browser.EvaluateAsync("""
+            document.querySelector('#describe-shadow-password password-reveal').shadowRoot.querySelector('input').value =
+                'Shadow-Secret-57';
+            const [start, end] = document.querySelectorAll('#describe-light-echo span');
+            start.textContent = 'Shadow-Sec';
+            end.textContent = 'ret-57';
+            """);
+        var light = await WaitFor(browser, "#describe-light-echo");
+        Assert.Contains("text=\"[redacted]\"", light);
+        Assert.DoesNotContain("Shadow-Sec", light);
+        await browser.EvaluateAsync("document.getElementById('describe-password').value='correct horse battery staple'");
+        var look = await browser.LookAsync("describe-");
+        output.WriteLine("Element descriptions: " + look);
+        string Line(string name) => look.Split('\n').Single(line => line.Contains("name=\"" + name + "\"", StringComparison.Ordinal));
+
+        // A long row keeps its start and the status that ends it, and shows where it was cut.
+        Assert.Contains("text=\"Deploy the release candidate to the staging environment … queued by octocat Failed after 4m 12s\"",
+            Line("describe-row"));
+        // Rendered text separates blocks that textContent glues together and leaves hidden text out.
+        Assert.Contains("text=\"Pull requests 16\"", Line("describe-tab"));
+        Assert.Contains("text=\"Save draft\"", Line("describe-save"));
+        // An attribute that repeats what the line already shows is left out; a multi-line one stays on its line.
+        Assert.DoesNotContain("tooltip=", Line("describe-link"));
+        Assert.Contains("aria=\"Close panel\"", Line("describe-close"));
+        Assert.DoesNotContain("tooltip=", Line("describe-close"));
+        Assert.Contains("tooltip=\"This page is protected. You can view its source\"", Line("describe-source"));
+        Assert.Matches("aria=\"Open the notification, privacy,[^\"]* … [^\"]*account \\(Alt\\+S\\)\"", Line("describe-settings"));
+        // A typed password stays redacted when the page splits it with no-break spaces, blocks or line breaks, also in a
+        // shadow root, and the shorter value stored while it was typed does not break it up before it is found.
+        foreach (var name in new[] { "describe-echo", "describe-split", "describe-shadow-secret" })
+        {
+            Assert.Contains("text=\"[redacted]\"", Line(name));
+            Assert.DoesNotContain("horse", Line(name));
+        }
+        // A password typed in a component's shadow root is found before any text is redacted, so it stays redacted
+        // where that component shows it and where another component's shadow root repeats it.
+        foreach (var name in new[] { "describe-shadow-password", "describe-shadow-echo" })
+            Assert.Contains("text=\"[redacted]\"", Line(name));
+        Assert.DoesNotContain("Shadow-Secret-42", look);
+        // Text a component renders in its shadow root or through a slot is part of the element's text.
+        Assert.Contains("text=\"Fix the redirect loop · jesama opened 1h ago 2 comments\"", Line("describe-shadow"));
+        // A slot element inside SVG is no slot, and an element nested thousands of levels deep is still described.
+        Assert.Contains("text=\"Export\"", Line("describe-svg"));
+        Assert.Contains("text=\"Nested 3000 levels deep", Line("describe-deep"));
+        // The kept start never ends with the page's own " … ", so the cut stays unambiguous.
+        const string commit = "Merge pull request #4821 from octocat/fix-login-redirect … the session cookie has expired 3 days ago";
+        Assert.Contains("text=\"" + commit + "\"", Line("describe-commit"));
+        // A target copied from a description resolves to the element it describes.
+        Assert.Contains("name=\"describe-row\"", await WaitFor(browser,
+            "Deploy the release candidate to the staging environment … queued by octocat Failed after 4m 12s"));
+        Assert.Contains("name=\"describe-tab\"", await WaitFor(browser, "Pull requests 16"));
+        Assert.Contains("name=\"describe-commit\"", await WaitFor(browser, commit));
+        Assert.Contains("name=\"describe-shadow\"", await WaitFor(browser, "jesama opened 1h ago"));
+        // A cut never splits an emoji into replacement characters, so its copied text still finds the element.
+        var emoji = Regex.Match(Line("describe-emoji"), "text=\"([^\"]*)\"").Groups[1].Value;
+        Assert.Contains(" … ", emoji);
+        Assert.DoesNotContain("\uFFFD", emoji);
+        Assert.Contains("name=\"describe-emoji\"", await WaitFor(browser, emoji));
+        // Typing describes the text the field holds afterwards, not the text read while finding it. The snapshot
+        // that follows reads the page again, so only the action's own line shows which text it described.
+        var typed = (await browser.DoAsync("type", "describe-note", "Final note")).Split('\n')
+            .Single(line => line.StartsWith("Typed into ", StringComparison.Ordinal));
+        Assert.Contains("text=\"Final note\"", typed);
+        await browser.EvaluateAsync("document.getElementById('describe-fixture').remove()");
+    }
+
+    private async Task VerifyShortenedTargets(BrowserService browser)
+    {
+        await browser.EvaluateAsync("""
+            const twin = n => 'Pay the Contoso invoice for the consulting work delivered in November, reference INV-2026-' + n +
+                ', before the end of this month';
+            const longer = "Download last quarter's preliminary export with all regional breakdowns and supporting details for the financial report";
+            const april = 'April sales figures and historical comparisons: Download all archived files or the summary, with a report with figures and supporting notes';
+            document.body.insertAdjacentHTML('beforeend', `
+                <section id="shortened-fixture">
+                  <button id="shortened-old" type="button">Download … old draft … report</button>
+                  <button id="shortened-long" type="button">${longer}</button>
+                  <button id="shortened-april" type="button">${april}</button>
+                  <button id="shortened-literal" type="button" hidden>Download … report</button>
+                  <button id="shortened-twin-a" type="button">${twin(114)}</button>
+                  <button id="shortened-twin-b" type="button">${twin(115)}</button>
+                  <div id="shortened-row" tabindex="0"><button id="shortened-row-button" type="button">Archive the Contoso invoice for the hosting work delivered in November, reference INV-2026-116, before the end of this month</button></div>
+                  <button id="shortened-secret" type="button">Copy code</button>
+                  <button id="shortened-trigger" type="button" role="combobox" aria-controls="shortened-options">Report format</button>
+                  <div id="shortened-options" hidden>
+                    <div role="option" data-value="old">Download … old draft … report</div>
+                    <div role="option" data-value="long">${longer}</div>
+                    <div role="option" data-value="april">${april}</div>
+                    <div id="shortened-option-new" role="option" data-value="new">Download … report</div>
+                    <div id="shortened-option-a" role="option" data-value="a">${twin(114)}</div>
+                    <div id="shortened-option-b" role="option" data-value="b">${twin(115)}</div>
+                  </div>
+                  <input id="shortened-pin" type="password">
+                </section>`);
+            window.shortenedLog = ''; window.shortenedChoice = '';
+            for (const button of document.querySelectorAll('#shortened-fixture button:not([role])'))
+                button.onclick = () => window.shortenedLog += button.id + ' ';
+            const options = document.getElementById('shortened-options');
+            document.getElementById('shortened-trigger').onclick = () => options.hidden = false;
+            for (const option of options.children)
+                option.onclick = () => { window.shortenedChoice = option.dataset.value; options.hidden = true; };
+            // A label written with " … " shows up a second after longer ones with the same words around its " … ".
+            window.shortenedLater = id => {
+                const label = document.getElementById(id);
+                label.hidden = true;
+                setTimeout(() => label.hidden = false, 1000);
+            };
+            """);
+        Task<string> Log() => EvaluateString(browser, "window.shortenedLog");
+        Task Later(string id) => browser.EvaluateAsync($"shortenedLater('{id}')");
+        static string Line(string look, string name) =>
+            look.Split('\n').Single(line => line.Contains("name=\"" + name + "\"", StringComparison.Ordinal));
+        static string Text(string line) => Regex.Match(line, "text=\"([^\"]*)\"").Groups[1].Value;
+
+        // A target the page itself writes with " … " is matched as written before " … " stands for cut words, and
+        // then only in a line that shows the target as a whole value. So while the label has yet to show up, a wait,
+        // a click or a dropdown takes no label with more words around its own " … ", no longer one that starts and
+        // ends with the same words and no longer one whose line shows "Download … report" inside its text.
+        await Later("shortened-literal");
+        Assert.Contains("name=\"shortened-literal\"", await WaitFor(browser, "Download … report"));
+        await Later("shortened-literal");
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", "Download … report"));
+        Assert.Equal("shortened-literal ", await Log());
+        await Later("shortened-option-new");
+        Assert.DoesNotContain("Error:", await browser.DoAsync("select", "#shortened-trigger", "Download … report"));
+        Assert.Equal("new", await EvaluateString(browser, "window.shortenedChoice"));
+        // The look filter takes the label as written too, so it lists it without the longer ones.
+        var written = await browser.LookAsync("Download … report");
+        Assert.Contains("name=\"shortened-literal\"", written);
+        Assert.DoesNotContain("name=\"shortened-old\"", written);
+        Assert.DoesNotContain("name=\"shortened-long\"", written);
+        Assert.DoesNotContain("name=\"shortened-april\"", written);
+        // Copied back as look shows it, the longer label's text still finds it, on the page and in the dropdown.
+        var longer = Text(Line(await browser.LookAsync("shortened-long"), "shortened-long"));
+        Assert.Equal("Download last quarter's preliminary export with all … supporting details for the financial report", longer);
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", longer));
+        Assert.Equal("shortened-literal shortened-long ", await Log());
+        Assert.DoesNotContain("Error:", await browser.DoAsync("select", "#shortened-trigger", longer));
+        Assert.Equal("long", await EvaluateString(browser, "window.shortenedChoice"));
+        // So does the whole text of the label whose line shows "Download … report" inside it.
+        var april = Text(Line(await browser.LookAsync("shortened-april"), "shortened-april"));
+        Assert.Equal("April sales figures and historical comparisons: Download … report with figures and supporting notes", april);
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", april));
+        Assert.Equal("shortened-literal shortened-long shortened-april ", await Log());
+        Assert.DoesNotContain("Error:", await browser.DoAsync("select", "#shortened-trigger", april));
+        Assert.Equal("april", await EvaluateString(browser, "window.shortenedChoice"));
+
+        // Labels that differ only in the words a cut removed show the same text. Copied back, it acts on neither and
+        // gives both numbers, also when waiting, as waiting cannot tell which one was meant.
+        var look = await browser.LookAsync("shortened-");
+        output.WriteLine("Shortened targets: " + look);
+        var copied = Text(Line(look, "shortened-twin-a"));
+        Assert.Contains(" … ", copied);
+        Assert.Equal(copied, Text(Line(look, "shortened-twin-b")));
+        // No element shows that text as written, so the look filter reads its " … " as cut words and lists both.
+        var both = await browser.LookAsync(copied);
+        Assert.Contains("name=\"shortened-twin-a\"", both);
+        Assert.Contains("name=\"shortened-twin-b\"", both);
+        var second = Reference(look, "name=\"shortened-twin-b\"");
+        // The numbers hold no page text, so a typed password they happen to contain leaves them whole.
+        await browser.EvaluateAsync($"document.getElementById('shortened-pin').value = '{second[^6..]}'");
+        foreach (var action in new[] { "click", "wait" })
+        {
+            var error = (await browser.DoAsync(action, copied, action == "wait" ? "3000" : null)).Split('\n')[1];
+            Assert.StartsWith("Error: More than one element shows this shortened text", error);
+            Assert.Contains("[" + Reference(look, "name=\"shortened-twin-a\"") + "], [" + second + "]", error);
+        }
+        Assert.Equal("shortened-literal shortened-long shortened-april ", await Log());
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", second));
+        Assert.Equal("shortened-literal shortened-long shortened-april shortened-twin-b ", await Log());
+
+        // A row that shows the text only through the button inside it is no second element.
+        var row = Text(Line(look, "shortened-row-button"));
+        Assert.Contains(" … ", row);
+        Assert.Equal(row, Text(Line(look, "shortened-row")));
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", row));
+        Assert.Equal("shortened-literal shortened-long shortened-april shortened-twin-b shortened-row-button ", await Log());
+
+        // [redacted] lengthens a short typed password, so a label of 80 characters that shows one is cut as well, and
+        // the shortened text copied back still finds it.
+        await browser.EvaluateAsync("document.getElementById('shortened-secret').setAttribute('aria-label', " +
+            $"'Copy the recovery code saved for this phone {second[^6..]} then store it somewhere safe.')");
+        var secret = Regex.Match(Line(await browser.LookAsync("shortened-secret"), "shortened-secret"), "aria=\"([^\"]*)\"");
+        Assert.Equal("Copy the recovery code saved for this phone … then store it somewhere safe.", secret.Groups[1].Value);
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", secret.Groups[1].Value));
+        Assert.Equal("shortened-literal shortened-long shortened-april shortened-twin-b shortened-row-button shortened-secret ", await Log());
+
+        // Options sharing a shortened text are not selected either, and the list stays open on the numbers given.
+        var select = (await browser.DoAsync("select", "#shortened-trigger", copied)).Split('\n')[1];
+        Assert.StartsWith("Error: More than one option shows this shortened text", select);
+        var open = await browser.LookAsync("shortened-option");
+        var optionB = Reference(open, "name=\"shortened-option-b\"");
+        Assert.Contains("[" + Reference(open, "name=\"shortened-option-a\"") + "], [" + optionB + "]", select);
+        Assert.Equal("april", await EvaluateString(browser, "window.shortenedChoice"));
+        Assert.DoesNotContain("Error:", await browser.DoAsync("click", optionB));
+        Assert.Equal("b", await EvaluateString(browser, "window.shortenedChoice"));
+        await browser.EvaluateAsync("document.getElementById('shortened-fixture').remove()");
+    }
+
     private async Task VerifyBackgroundJavaScriptAndUploads(BrowserService browser, string root)
     {
         Assert.Equal("visible", await browser.EvaluateAsync(
@@ -2796,6 +3055,15 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         var match = Regex.Match(line!, @"\[(\d+)\]");
         Assert.True(match.Success, line);
         return match.Groups[1].Value;
+    }
+
+    // A failed action is followed by a snapshot that lists the page's elements, so only the action's own line shows
+    // which element a wait found.
+    private static async Task<string> WaitFor(BrowserService browser, string target)
+    {
+        var line = (await browser.DoAsync("wait", target, "3000")).Split('\n')[1];
+        Assert.StartsWith("Element ready: ", line);
+        return line;
     }
 
     private static void AssertError(string result) =>
