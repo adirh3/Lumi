@@ -470,6 +470,7 @@ public sealed class ByokSubagentIntegrationTests
         private readonly Task _loop;
         public string BaseUrl { get; }
         public string NextReply { get; set; } = "LOOPBACK_OK";
+        public (string Name, string Arguments)? NextToolCall { get; set; }
         public Func<Task>? BeforeReply { get; set; }
         public ConcurrentQueue<(string Url, string? Auth, string? Model, string Body)> Requests { get; } = new();
 
@@ -512,7 +513,13 @@ public sealed class ByokSubagentIntegrationTests
 
                     var reply = NextReply;
                     var id = Guid.NewGuid().ToString("N");
-                    var item = new JsonObject
+                    var call = NextToolCall;
+                    NextToolCall = null;
+                    var item = call is { } tool ? new JsonObject
+                    {
+                        ["type"] = "function_call", ["id"] = "fc_" + id, ["call_id"] = "call_" + id,
+                        ["name"] = tool.Name, ["arguments"] = tool.Arguments, ["status"] = "completed"
+                    } : new JsonObject
                     {
                         ["type"] = "message", ["id"] = "msg_" + id, ["role"] = "assistant", ["status"] = "completed",
                         ["content"] = new JsonArray(new JsonObject
@@ -532,10 +539,11 @@ public sealed class ByokSubagentIntegrationTests
                     };
                     Add("response.created", new JsonObject { ["response"] = Response("in_progress") });
                     Add("response.output_item.added", new JsonObject { ["output_index"] = 0, ["item"] = item.DeepClone() });
-                    Add("response.output_text.delta", new JsonObject
-                    {
-                        ["output_index"] = 0, ["item_id"] = "msg_" + id, ["content_index"] = 0, ["delta"] = reply
-                    });
+                    if (call is null)
+                        Add("response.output_text.delta", new JsonObject
+                        {
+                            ["output_index"] = 0, ["item_id"] = "msg_" + id, ["content_index"] = 0, ["delta"] = reply
+                        });
                     Add("response.output_item.done", new JsonObject { ["output_index"] = 0, ["item"] = item });
                     Add("response.completed", new JsonObject
                     {

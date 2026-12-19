@@ -645,6 +645,68 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task SideQuestions_ReadRecentStoredAndLiveWordsWithoutWritingToTheSourceChat()
+    {
+        var data = OpenDataStore(out _);
+        var chat = new Chat
+        {
+            Messages =
+            [
+                new() { Role = "user", Content = "Where are we staying?" },
+                new() { Role = "assistant", Content = "The Alpine Hotel" },
+                new() { Role = "user", Content = "How do we get there?" },
+                new() { Role = "tool", Content = "private tool arguments" },
+                new() { Role = "reasoning", Content = "private thinking" },
+                new() { Role = "assistant", Content = "private child response", ParentToolCallId = "child" },
+            ]
+        };
+        data.Data.Chats.Add(chat);
+        await data.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out var store);
+        var source = Assert.Single(reopened.Data.Chats);
+        await reopened.LoadChatMessagesAsync(source);
+        Assert.DoesNotContain(source.Messages, message => message.Content == "The Alpine Hotel");
+        var streaming = new ChatMessage { Role = "assistant", Content = "Take the blue train.", IsStreaming = true };
+        var before = source.Messages.Select(Legacy).ToArray();
+        var requests = new List<string>();
+        var side = new SideChatViewModel(source, reopened, id => id == source.Id ? streaming : null, (prompt, _, _) =>
+        {
+            requests.Add(prompt);
+            return Task.FromResult(requests.Count == 1 ? "At the station." : "Platform 3.");
+        });
+
+        side.Draft = "Where do I board?";
+        await side.SendCommand.ExecuteAsync(null);
+        Assert.Equal(before, source.Messages.Select(Legacy));
+        Assert.Contains("Take the blue train.", Assert.Single(requests));
+
+        // A queued follow-up records the same unfinished answer to keep the two in order.
+        source.Messages.Add(streaming);
+        source.Messages.Add(new() { Role = "user", Content = "private queued draft", IsPendingPausedSend = true });
+        before = source.Messages.Select(Legacy).ToArray();
+        side.Quote(" blue\u2005 train ");
+        side.Draft = "Which platform?";
+        await side.SendCommand.ExecuteAsync(null);
+
+        Assert.Null(side.Selection);
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("The Alpine Hotel", requests[0]);
+        Assert.Single(requests[1].Split('\n'), line => line.Contains("Take the blue train.", StringComparison.Ordinal));
+        Assert.Contains("Selected text: blue train", requests[1]);
+        Assert.DoesNotContain("private", requests[0]);
+        Assert.DoesNotContain("private", requests[1]);
+        Assert.Contains("Where do I board?", requests[1]);
+        Assert.Contains("At the station.", requests[1]);
+        Assert.Contains("Which platform?", requests[1]);
+        Assert.Equal("Platform 3.", side.Turns[1].Answer);
+        Assert.Equal(before, source.Messages.Select(Legacy));
+        Assert.Single(reopened.Data.Chats);
+        Assert.Equal(chat.Messages.Select(Legacy), (await store.ReadAllAsync(source.Id)).Select(Legacy));
+    }
+
+    [Fact]
     public async Task LatestChatReply_SkipsUnfinishedAndChildMessagesWithoutOpeningTheChat()
     {
         var dataStore = OpenDataStore(out _);

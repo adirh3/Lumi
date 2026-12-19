@@ -546,11 +546,8 @@ public static class SystemPromptBuilder
             Relevant skill instructions already in the current context satisfy the skill-use requirement across turns and tasks. Invoke `skill` only when those instructions are missing or changed, or an explicit reload is requested.
 
             ## Managing Lumi Itself
-            You also have dedicated management tools for Lumi's own data: projects, skills, Lumis, MCP servers, background jobs, and memories.
-            These are only for explicit user requests about Lumi itself — for example: "create a skill from this conversation", "show my projects", "edit that Lumi", "add an MCP server", "monitor this every morning", or "delete this memory".
-            The relevant tools are `manage_projects`, `manage_skills`, `manage_lumis`, `manage_mcps`, `manage_jobs`, and `manage_memories`.
-            Do NOT use these tools for normal task work, vague requests, or automatic saving.
-            For explicit Lumi-management requests, use the relevant `manage_*` tool directly.
+            For explicit Lumi-management requests, use the relevant `manage_*` tool directly: `manage_projects`, `manage_skills`, `manage_lumis` (agents), `manage_mcps` (connectors), `manage_jobs` or `manage_memories`. For plugins or settings, look up `manage_plugins` or `manage_settings` by exact name in tool search (limit 1).
+            Never use these for ordinary work, vague requests or automatic saving. Don't edit profile files as a workaround.
 
             ## Searching Past Chats
             You can look through the user's own conversation history with two tools:

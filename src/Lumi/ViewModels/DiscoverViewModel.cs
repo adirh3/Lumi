@@ -323,6 +323,43 @@ public sealed partial class DiscoverViewModel : ObservableObject
             ShowInstalledParts(card);
     }
 
+    internal async Task ApplyMarketplaceRefreshAsync(IReadOnlyList<Microsoft.Copilot.Rpc.MarketplaceRefreshEntry> results)
+    {
+        _plugins.ApplyRefresh(results);
+        _pluginRefreshError = _plugins.RefreshError;
+        if (_loading is null)
+            return;
+        await _loading;
+        await LoadPluginsAsync();
+    }
+
+    // A chat or another window can change installations without opening this gallery.
+    internal async Task RefreshInstalledPluginsAsync()
+    {
+        if (_loading is null || IsAddingMarketplace)
+            return;
+
+        await _loading;
+        try
+        {
+            var markets = await _plugins.ListMarketplacesAsync(CancellationToken.None);
+            if (!_marketplaces.SequenceEqual(markets))
+            {
+                await LoadPluginsAsync(markets);
+                if (IsPlugins && SourceKey is not null && SelectedSourceRow is null)
+                    SetFilter(DiscoverFilter.Plugins, null);
+                return;
+            }
+            var installed = await _plugins.ListInstalledAsync(CancellationToken.None);
+            ApplyInstallState(installed);
+            RefreshView();
+        }
+        catch (Exception ex) when (ex is Microsoft.Copilot.RemoteRpcException or InvalidOperationException or IOException or TimeoutException)
+        {
+            PluginError = string.Format(CultureInfo.CurrentCulture, Loc.Discover_PluginsError, Describe(ex));
+        }
+    }
+
     /// <summary>MCP servers changed elsewhere (edited, deleted): keep "Added" accurate.</summary>
     public void RefreshAddedServers()
     {
@@ -478,7 +515,7 @@ public sealed partial class DiscoverViewModel : ObservableObject
         await Task.WhenAll(LoadPluginsAsync(), LoadServersAsync(append: false));
     }
 
-    private async Task LoadPluginsAsync()
+    private async Task LoadPluginsAsync(IReadOnlyList<PluginMarketplace>? marketplaces = null)
     {
         if (!_plugins.IsAvailable)
         {
@@ -492,7 +529,7 @@ public sealed partial class DiscoverViewModel : ObservableObject
         PluginError = _pluginRefreshError;
         try
         {
-            var marketplaces = await _plugins.ListMarketplacesAsync(CancellationToken.None);
+            marketplaces ??= await _plugins.ListMarketplacesAsync(CancellationToken.None);
             var installedTask = _plugins.ListInstalledAsync(CancellationToken.None);
             var browseTasks = marketplaces
                 .Select(marketplace => BrowseSafelyAsync(marketplace))
@@ -504,7 +541,10 @@ public sealed partial class DiscoverViewModel : ObservableObject
             ApplyPlugins(browsed.SelectMany(static listings => listings), installed);
             RebuildSourceRows();
             if (IsSources)
+            {
                 RebuildMarketplaceRows();
+                RebuildSuggestions();
+            }
         }
         catch (Exception ex)
         {
@@ -920,12 +960,26 @@ public sealed partial class DiscoverViewModel : ObservableObject
             static card => new SearchSortMetadata(Text: card.Title)).ToList();
     }
 
-    private void ApplyInstallState()
+    private void ApplyInstallState(IReadOnlyList<PluginInstallation> installed)
     {
+        var previous = OpenCard?.Installation;
+        _installed = installed.ToList();
         foreach (var card in _pluginCards)
         {
             card.Installation = _installed.FirstOrDefault(installation =>
                 DiscoverCard.PluginKey(installation.Name, installation.Marketplace) == card.Key);
+        }
+        if (OpenCard is { IsPlugin: true } open)
+        {
+            open.Installation = installed.FirstOrDefault(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == open.Key);
+            if (!open.IsBusy && previous != open.Installation)
+            {
+                ResultMessage = null;
+                PostInstallMessage = null;
+                NextSteps.Clear();
+                ShowPluginParts(open);
+            }
+            NotifyDetail();
         }
     }
 
@@ -935,7 +989,6 @@ public sealed partial class DiscoverViewModel : ObservableObject
     /// </summary>
     internal void ApplyPlugins(IEnumerable<PluginListing> listings, IReadOnlyList<PluginInstallation> installed)
     {
-        _installed = installed.ToList();
         var existing = _pluginCards.ToDictionary(static card => card.Key, StringComparer.OrdinalIgnoreCase);
         _pluginCards = listings
             .GroupBy(static listing => DiscoverCard.PluginKey(listing.Name, listing.Marketplace), StringComparer.OrdinalIgnoreCase)
@@ -951,16 +1004,14 @@ public sealed partial class DiscoverViewModel : ObservableObject
                 return DiscoverCard.ForPlugin(listing, OpenCardFromGallery);
             })
             .ToList();
-        ApplyInstallState();
         if (OpenCard is { IsPlugin: true } open)
         {
             var listing = _pluginCards.FirstOrDefault(card => card.Key == open.Key)?.Listing
                 ?? (open.Listing is { } previous ? previous with { Version = null } : null);
             if (listing is not null)
                 open.ApplyListing(listing);
-            open.Installation = installed.FirstOrDefault(plugin => DiscoverCard.PluginKey(plugin.Name, plugin.Marketplace) == open.Key);
-            NotifyDetail();
         }
+        ApplyInstallState(installed);
     }
 
     /// <summary>

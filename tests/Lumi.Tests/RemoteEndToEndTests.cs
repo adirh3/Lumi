@@ -214,6 +214,8 @@ public sealed class RemoteEndToEndTests
             await PairAsync(rig);
             Assert.Equal("Review the current changes",
                 await rig.Client.FindPromptCompletionAsync("Review", project.Id, CancellationToken.None));
+            Assert.Equal("Please check the current changes",
+                await rig.Client.FindPromptCompletionAsync("Please check the curr", project.Id, CancellationToken.None));
             Assert.Equal("", await rig.Client.FindPromptCompletionAsync("Review", null, CancellationToken.None));
 
             using var oversized = new HttpRequestMessage(HttpMethod.Post, rig.BaseUrl + RemoteProtocol.Routes.PromptCompletion);

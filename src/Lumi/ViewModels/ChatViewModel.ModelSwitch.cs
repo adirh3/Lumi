@@ -147,7 +147,7 @@ public partial class ChatViewModel
                 : ResolveSelectedContextWindowTierForChat(chat, model));
     }
 
-    // False means Copilot queued the switch behind existing work. No prompt has reached it yet.
+    // False means the send must recheck a newer pick or wait for a queued switch. No prompt has been sent.
     private async Task<bool> PrepareSessionModelForTurnAsync(
         Chat chat, CopilotSession session, TurnModelSelection selection, CancellationToken cancellationToken,
         bool waitForDeferred = true)
@@ -206,7 +206,12 @@ public partial class ChatViewModel
                     runtime.PendingModelSwitch = null;
                 }
 
-                if (await IsSelectedModelLiveAsync())
+                var isLive = await IsSelectedModelLiveAsync();
+                // The switch gate serializes RPCs, not picker changes while the live model is being read.
+                if (waitForDeferred && selection.Model != ResolveSelectedModelForChat(chat))
+                    return false;
+
+                if (isLive)
                 {
                     if (!string.Equals(runtime.ActiveModelId, route.SelectionToken, StringComparison.OrdinalIgnoreCase))
                         ApplySessionModelState(chat, runtime, route.SelectionToken, selection.Effort, selection.Tier,
@@ -228,7 +233,8 @@ public partial class ChatViewModel
                     throw new InvalidOperationException("The runtime did not apply the requested model.");
                 return true;
             }
-            catch (CopilotAccountUnavailableException)
+            catch (Exception ex) when (ex is CopilotAccountUnavailableException
+                or CopilotAccountReloadRequiredException)
             {
                 throw;
             }
@@ -337,14 +343,20 @@ public partial class ChatViewModel
         if (previousChatId is { } previousId && previousId != chat.Id)
             NotifyModelSwitchChanged(previousId);
         _ = Task.Delay(ModelSwitchAppliedDuration, cancellation.Token).ContinueWith(
-            _ => Dispatcher.UIThread.Post(() =>
+            _ =>
             {
-                if (_isDisposed || !ReferenceEquals(_modelSwitchAppliedCts, cancellation))
+                if (_isDisposed || cancellation.IsCancellationRequested)
                     return;
 
-                _modelSwitchApplied = null;
-                NotifyModelSwitchChanged(chat.Id);
-            }),
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (_isDisposed || !ReferenceEquals(_modelSwitchAppliedCts, cancellation))
+                        return;
+
+                    _modelSwitchApplied = null;
+                    NotifyModelSwitchChanged(chat.Id);
+                });
+            },
             cancellation.Token,
             TaskContinuationOptions.OnlyOnRanToCompletion,
             TaskScheduler.Default);

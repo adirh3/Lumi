@@ -134,6 +134,10 @@ public partial class MainWindow
     /// </summary>
     internal void FocusFirstScreen()
     {
+        // The shelf can already be open while focus is still on its way to search.
+        if (_isProjectSwitcherOpen)
+            return;
+
         if (_onboardingPanel?.IsVisible == true)
             (_onboardingHost?.Content as OnboardingView)?.FocusNameSoon();
         else if (DataContext is MainViewModel { IsOnboarded: true, SelectedNavIndex: 0 })

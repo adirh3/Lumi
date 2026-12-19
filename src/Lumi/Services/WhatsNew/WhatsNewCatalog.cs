@@ -27,6 +27,12 @@ public enum WhatsNewDestination
 
     /// <summary>Settings → Permissions, at Sandbox.</summary>
     SandboxSettings,
+
+    /// <summary>Settings → Profile, at My Lumi.</summary>
+    MyLumiSettings,
+
+    /// <summary>Settings → AI &amp; Models, at AI accounts.</summary>
+    AiAccountsSettings,
 }
 
 /// <summary>The platforms an item is shown on, for what only some platforms have.</summary>
@@ -88,6 +94,40 @@ public static class WhatsNewCatalog
 {
     public static IReadOnlyList<WhatsNewRelease> Releases { get; } =
     [
+        new("1.2.0",
+        [
+            new(nameof(StrataIcons.Phone), nameof(Loc.WhatsNew_MobileVoice_Title), nameof(Loc.WhatsNew_MobileVoice_Body))
+            {
+                IsSpotlight = true,
+                EyebrowKey = nameof(Loc.WhatsNew_MobileLaunchpad_Eyebrow),
+                ActionKey = nameof(Loc.WhatsNew_Phone_Connect),
+                Destination = WhatsNewDestination.PhoneSettings,
+                Points =
+                [
+                    new(nameof(StrataIcons.Mic), nameof(Loc.WhatsNew_MobileVoice_Dictate)),
+                    new(nameof(StrataIcons.Camera), nameof(Loc.WhatsNew_MobileVoice_Share)),
+                    new(nameof(StrataIcons.ChatMessage), nameof(Loc.WhatsNew_MobileVoice_Select)),
+                ],
+            },
+            new(nameof(StrataIcons.Smile), nameof(Loc.WhatsNew_MyLumi_Title), nameof(Loc.WhatsNew_MyLumi_Body))
+            {
+                ActionKey = nameof(Loc.WhatsNew_MyLumi_Action),
+                Destination = WhatsNewDestination.MyLumiSettings,
+            },
+            new(nameof(StrataIcons.Chats), nameof(Loc.WhatsNew_SubChats_Title), nameof(Loc.WhatsNew_SubChats_Body)),
+            new(nameof(StrataIcons.ChatMessage), nameof(Loc.WhatsNew_Comments_Title), nameof(Loc.WhatsNew_Comments_Body)),
+            new(nameof(StrataIcons.Overlap), nameof(Loc.WhatsNew_MultiAccounts_Title), nameof(Loc.WhatsNew_MultiAccounts_Body))
+            {
+                ActionKey = nameof(Loc.WhatsNew_MultiAccounts_Action),
+                Destination = WhatsNewDestination.AiAccountsSettings,
+            },
+            new(nameof(StrataIcons.Clock), nameof(Loc.WhatsNew_QuietJobs_Title), nameof(Loc.WhatsNew_QuietJobs_Body))
+            {
+                ActionKey = nameof(Loc.WhatsNew_Jobs_Action),
+                Destination = WhatsNewDestination.Jobs,
+            },
+            new(nameof(StrataIcons.Retry), nameof(Loc.WhatsNew_ReadingResume_Title), nameof(Loc.WhatsNew_ReadingResume_Body)),
+        ]),
         new("1.1.0",
         [
             new(nameof(StrataIcons.Phone), nameof(Loc.WhatsNew_MobileResume_Title), nameof(Loc.WhatsNew_MobileResume_Body))

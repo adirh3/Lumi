@@ -148,6 +148,7 @@
   <data name="CopyAnswer" xml:space="preserve"><value>Скопировать ответ</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>Поделиться ответом</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>Модель, усилия рассуждения, контекст, план, рабочая область и действия в чате</value></data>
+  <data name="BackToYourMessage" xml:space="preserve"><value>Вернуться к своему сообщению</value></data>
   <data name="EarlierActivity" xml:space="preserve"><value>Ранее активность</value></data>
   <data name="ReturnToLatest" xml:space="preserve"><value>Вернуться к последнему</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>Загрузка беседы</value></data>

@@ -4,6 +4,13 @@ namespace Lumi.Services;
 public sealed class CopilotAccountUnavailableException(string message, Exception? innerException = null)
     : InvalidOperationException(message, innerException);
 
+/// <summary>
+/// Changing this account requires binding a fresh handle before extensions start.
+/// Callers release the cached handle and cold-resume the same session ID.
+/// </summary>
+internal sealed class CopilotAccountReloadRequiredException()
+    : InvalidOperationException("Reloading session to select the GitHub Copilot account.");
+
 /// <summary>Separates Lumi's persisted picker identity from the model id the runtime accepts.</summary>
 internal static class CopilotAccountSelection
 {

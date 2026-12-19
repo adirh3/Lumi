@@ -17,6 +17,7 @@ using Lumi.Services.Capabilities;
 using Lumi.Services.Discover;
 using Lumi.ViewModels;
 using Lumi.Views;
+using StrataTheme.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -574,6 +575,96 @@ public sealed class AppNavigationHistoryTests
 
         Assert.Null(vm.ChatVM.CurrentChat);
         Assert.Equal("Unsent prompt", vm.ChatVM.PromptText);
+    });
+
+    [Fact]
+    public Task Shelf_RestoresTheNewChatWithItsComposerProjectAndPendingItems() => Run(async (vm, data) =>
+    {
+        var work = data.Projects[0];
+        var personal = new Project { Name = "Personal" };
+        data.Projects.Add(personal);
+        vm.RefreshProjects();
+        Assert.True(await vm.OpenChatByIdAsync(data.Chats[1].Id));
+        vm.SwitchShelfProject(work);
+        await Settle();
+        vm.SwitchShelfProject(null);
+        await Settle();
+
+        vm.NewChatCommand.Execute(null);
+        vm.ChatVM.SelectedProjectName = personal.Name;
+        vm.ChatVM.PromptText = "Compare these";
+        var file = Path.Combine(Path.GetTempPath(), "notes.txt");
+        vm.ChatVM.AddAttachment(file);
+        var link = new StrataComposerChip("First", Value: data.Chats[0].Id.ToString());
+        vm.ChatVM.ReferencedChatChips.Add(link);
+        await Settle();
+
+        vm.SwitchShelfProject(work);
+        await Settle();
+        Assert.Same(data.Chats[1], vm.ChatVM.CurrentChat);
+        Assert.Empty(vm.ChatVM.PendingAttachments);
+        Assert.Empty(vm.ChatVM.ReferencedChatChips);
+        vm.SwitchShelfProject(null);
+        await Settle();
+        Assert.Null(vm.ChatVM.CurrentChat);
+        Assert.Null(vm.SelectedProjectFilter);
+        Assert.Equal("Compare these", vm.ChatVM.PromptText);
+        Assert.Equal(personal.Id, vm.ChatVM.GetCurrentProject()?.Id);
+        Assert.Equal(file, Assert.Single(vm.ChatVM.PendingAttachments));
+        Assert.Equal(file, Assert.Single(vm.ChatVM.PendingAttachmentItems).FilePath);
+        Assert.Equal(link.Value, Assert.IsType<StrataComposerChip>(Assert.Single(vm.ChatVM.ReferencedChatChips)).Value);
+
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Same(data.Chats[1], vm.ChatVM.CurrentChat);
+        Assert.True(await vm.TryNavigateHistoryAsync(1));
+        Assert.Equal(personal.Id, vm.ChatVM.GetCurrentProject()?.Id);
+        Assert.Equal(file, Assert.Single(vm.ChatVM.PendingAttachments));
+    });
+
+    [Fact]
+    public Task Shelf_FilterOnlySwitchLeavesTheOpenChatUnreadAndRecordsHistory() => Run(async (vm, data) =>
+    {
+        var chat = data.Chats[1];
+        Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+        await Settle();
+        vm.SwitchShelfProject(data.Projects[0]);
+        await Settle();
+        vm.MarkChatUnreadCommand.Execute(chat);
+        vm.SwitchShelfProject(null);
+        await Settle();
+
+        Assert.True(chat.HasUnreadMessages);
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(chat.ProjectId, vm.SelectedProjectFilter);
+        Assert.Same(chat, vm.ChatVM.CurrentChat);
+        Assert.True(chat.HasUnreadMessages);
+    });
+
+    [Fact]
+    public Task Shelf_AnEmptyDraftDoesNotDisplaceTheProjectsMostRecentChat() => Run(async (vm, data) =>
+    {
+        var project = data.Projects[0];
+        vm.SwitchShelfProject(project);
+        Assert.Null(vm.ChatVM.CurrentChat);
+        vm.SwitchShelfProject(null);
+        Assert.True(await vm.OpenChatByIdAsync(data.Chats[0].Id));
+
+        vm.SwitchShelfProject(project);
+        await Settle();
+        Assert.Same(data.Chats[1], vm.ChatVM.CurrentChat);
+    });
+
+    [Fact]
+    public Task Shelf_FilterOnlyHistoryPreservesTheDraft() => Run(async (vm, data) =>
+    {
+        vm.ChatVM.PromptText = "Not sent";
+        vm.SwitchShelfProject(data.Projects[0]);
+        await Settle();
+        vm.SwitchShelfProject(null);
+        await Settle();
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(data.Projects[0].Id, vm.SelectedProjectFilter);
+        Assert.Equal("Not sent", vm.ChatVM.PromptText);
     });
 
     [Fact]

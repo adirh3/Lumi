@@ -43,18 +43,24 @@ git submodule update --init --recursive
 ### Build & Run
 
 The Copilot SDK is an official NuGet dependency: `Microsoft.Copilot.SDK`
-`2.0.11`, restored from NuGet.org. Its native skill-provider API is experimental.
+`2.0.14`, restored from NuGet.org. Its native skill-provider API is experimental.
 Avalonia is also restored from NuGet.org;
 no vendored package feed is needed. No SDK submodule, source build, patch step,
 feed credentials, or Node.js installation
 is needed to build Lumi.
 
-Lumi embeds the full Copilot CLI at the version selected by the SDK (`1.0.124`),
-with verified archive and executable hashes for every supported RID. Some history
-cursors issued by this runtime cannot be read by older runtimes after a downgrade.
-Explicitly re-enabling a chat's sandbox clears the runtime's session opt-out;
-ordinary policy updates preserve the opt-out. The runtime still applies managed
-policy to the supplied settings.
+Lumi embeds the official SDK native Copilot runtime at the version selected by
+the SDK (`1.0.127`). `Microsoft.Copilot.SDK`'s build targets select the assets
+for each RID, verify the archive against GitHub's `SHA256SUMS.txt` and extract
+the bundle. The desktop project supplies a local `DownloadFile` task for those
+two requests. It retries transient failures at most twice within the original
+timeout and refreshes expired GitHub redirects (HTTP 618). A permanent HTTP
+error or checksum mismatch still fails the build without retrying. This
+version includes the [managed MCP policy settlement fix](https://github.com/github/copilot-cli/releases/tag/v1.0.127).
+Some history cursors issued by this runtime cannot be read by older runtimes after a
+downgrade. Explicitly re-enabling a chat's sandbox clears the runtime's session
+opt-out; ordinary policy updates preserve the opt-out. The runtime still applies
+managed policy to the supplied settings.
 
 Lumi implements the upstream `ISkillProvider` contract for native, lazy in-memory
 skill loading. The native `skill` tool handles activation alongside file-based
@@ -106,24 +112,35 @@ If a locally built package occupies the same version in the shared NuGet cache,
 restore with a separate `NUGET_PACKAGES` directory first; rebuilding alone will
 reuse the cached package.
 
-**GitHub sign-in and runtime:** [Lumi's CLI acquisition target](../build/Copilot/CopilotCli.targets)
-supplies one checksum-pinned full Copilot CLI through the SDK's
-`CopilotCliBinaryPath` override. The CLI handles both protocol-4 sessions over
-stdio and browser-based authorization via `copilot login --device-code` in the
-sign-in panel; Lumi does not ship
-the SDK's separate runtime bundle. Explicit stdio retains the child-process
-boundary instead of using v2's default in-process runtime. The full CLI pins
-cover all supported RIDs and verify both release archives and extracted
-executables. When switching an already-built worktree from a dual-runtime
-layout, use a fresh `--artifacts-path` for validation.
-The current full CLI does not expose `logout`, so Lumi uses the SDK account API
-to remove only the selected stored user. Existing credential selection and
-storage are unchanged; AI Models refreshes the shared sign-in display.
+**GitHub sign-in and runtime:** Lumi uses the official SDK's bundled native
+runtime (`copilot[.exe]` + `runtime.node` + bundled helpers) over spawned stdio,
+retaining the child-process boundary instead of v2's in-process FFI host.
+[Lumi's Copilot build target](../build/Copilot/CopilotCli.targets) prunes only
+the duplicate in-process FFI library (`copilot_runtime.dll` /
+`libcopilot_runtime.*`) and duplicate wrapper copy (`copilot-runtime[.exe]`) so
+build, test and single-file publish outputs stay lean. Both protocol-4 sessions (with per-session
+GitHub account isolation via `session.account.setActive`) and GitHub sign-in
+(`client.Rpc.Account.Authenticate`, device-code and browser OAuth) run through
+that same bundled runtime, using GitHub's first-party OAuth app and OS
+credential store; `client.Rpc.Account.Logout` removes only the selected stored
+user. A login inherited from the environment or GitHub CLI may be absent from
+`account.list`. Returning to it, or switching accounts with extensions running,
+releases the handle and resumes the same session ID. When the target isn't the
+startup login, Lumi binds the account and waits for its policy before attaching
+extensions on that same native session. Otherwise the runtime can supersede its
+own extension policy update and reject the turn as a managed MCP failure.
+If the pinned login becomes unavailable outside Lumi, bare model choices stay
+bound to it and the picker offers the remaining accounts explicitly, even for
+the same model. Explicitly signing out of the primary in Lumi still clears that
+pin: an older chat with a bare model ID can then use the remaining default login.
+Standalone runtime sessions that enable extensions receive the bundled
+`copilot-sdk` folder through `SessionExtensionOptions.SdkPath`, and Lumi keeps
+`GITHUB_COPILOT_INTEGRATION_ID=copilot-developer-cli` by default so the CAPI
+model catalog matches Copilot CLI.
 No separately installed CLI, OAuth app, token store, or Node.js installation is
-required. Keep the package's runtime version, protocol and reviewed full-CLI
-pins in lockstep; updating only the package reference breaks the build.
-`CopilotSkipCliDownload` and `CopilotCliBinaryPath` remain available for
-controlled builds; the supplied binary must support both protocol 4 and login.
+required. For a mirrored build set `CopilotCliReleaseBaseUrl` to a mirror of
+the SDK's release assets, including `SHA256SUMS.txt`. A path to the runtime
+wrapper alone is not a substitute for the bundle.
 
 Model discovery reads the native `models.list` RPC rather than the SDK's
 connection-lifetime-cached flat helper, so the existing on-demand refresh can
@@ -152,24 +169,14 @@ use a different model; its events must not change the parent's composer or saved
 model preference.
 Image-only entries and the unauthenticated built-in ID inventory are not chat
 models. Provider availability and account policies still apply; Lumi does not
-add unavailable models or override the SDK's client identity.
+add unavailable models.
 
-**Updating Copilot:** choose a specific SDK version and update its `PackageReference`
-in `src/Lumi/Lumi.csproj`, then run the maintainer-only pin updater with Python 3.10+:
-
-```powershell
-python tools\update_copilot_cli_pins.py
-python tools\update_copilot_cli_pins.py --check
-```
-
-The script reads the matching CLI version from the official SDK package, verifies
-all eight platform archives against GitHub's release checksums, and replaces the
-pin file only after every executable passes its layout and hash checks. It reuses
-archives in the normal build cache when available; missing archives are downloaded
-temporarily. Review and commit the SDK reference and generated pins together.
-No SDK is repacked and no CLI binaries are committed. Python is needed only for
-this maintenance step, not for normal restore, build or publish. Focused updater
-tests run with `python -m unittest discover -s tools -p test_update_copilot_cli_pins.py`.
+**Updating Copilot:** choose a specific `Microsoft.Copilot.SDK` version and
+update its `PackageReference` in `src/Lumi/Lumi.csproj`, then rebuild and run
+`CopilotPackagingTests` and `CopilotAccountsIntegrationTests`. The SDK's own
+build targets fetch and SHA-256-verify the matching native runtime bundle for
+each platform automatically; no SDK is repacked and no runtime binaries are
+committed.
 
 Build from the repository root:
 
@@ -201,6 +208,23 @@ Code-block highlighting is optional: Strata defers TextMate state initialization
 until inside its guarded highlighting call, so a dependency-load failure is logged
 and leaves readable plain code rather than failing the control's type initializer.
 The markdown code-block tests exercise missing dependencies in an isolated loader.
+
+Single-file desktop publishes keep managed assemblies in memory inside the host
+binary and place native libraries, the Copilot runtime bundle and Whisper alongside it
+instead of setting `IncludeAllContentForSelfExtract` or
+`IncludeNativeLibrariesForSelfExtract`. Self-extraction writes lazily-loaded
+assemblies into `%TEMP%\.net\Lumi`, where Windows temp cleanup can delete unlocked
+DLLs while Lumi stays running. `LumiKeepRuntimeAssetsOutsideSingleFile` marks
+content copied under `runtimes/` (including `runtime.node`, `copilot-sdk` and
+the search helpers) `ExcludeFromSingleFile` so these files sit in
+`AppContext.BaseDirectory` on every platform without `NETSDK1236`/`NETSDK1244`.
+
+Velopack 0.0.1298 can patch files but does not create missing parent directories
+for new files. The Windows and macOS release jobs compare the publish folders
+with the previous full package (`Set-VelopackDeltaMode.ps1`). When a directory
+is new, such as `runtimes/` on the upgrade from 1.1.0, they offer the full update
+directly rather than making the client download a broken delta first. Compatible
+layouts keep deltas. Linux updates patch the AppImage itself.
 
 Desktop speech content is restricted to the build's runtime identifier (or the
 SDK's native RID for an ordinary build). Its CPU, no-AVX fallback and Vulkan
@@ -254,6 +278,19 @@ and the system WebKit browser on Linux/macOS. Native support is compiled out on
 Windows; the engines keep independent initialization, tab, and disposal code.
 The same browser tools provide navigation, safe element targeting, forms, JavaScript,
 uploads, tabs, and actual page screenshots on all three platforms.
+
+In the chat browser, **Comment** lets you click a page element (wheel up to its
+parent, down to its child) or drag over an area. Enter saves a note, Shift+Enter
+adds a line, and Esc or submitting the draft exits picking. During a capture,
+the outline stays outside the crop and the toolbar shows progress. Numbered
+pins follow the shared Comments tray, including any comments on answers. In the
+live page, a pin follows its element through a reorder or its region inside a
+scrolling panel. A pin edits or removes the note; its
+source in the tray returns to the original tab while that page is open.
+The page handles selection and marks, but the editor belongs to Lumi. Only a
+region carries a PNG: the next message attaches its clean crop as a numbered
+image alongside the page context, not the whole browser screenshot.
+
 Windows also provides browser phase-timing diagnostics and JavaScript promise
 awaiting with a bounded timeout. Windows also bounds individual WebView2 script
 replies (10 seconds by default), including the wait to dispatch them on the UI

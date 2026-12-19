@@ -283,6 +283,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             {
                 webView.NavigationStarting -= OnNavigationStarting;
                 webView.NavigationCompleted -= OnNavigationCompleted;
+                webView.WebMessageReceived -= OnCommentMessage;
                 webView.DocumentTitleChanged -= OnDocumentTitleChanged;
                 webView.WindowCloseRequested -= OnWindowCloseRequested;
                 webView.SourceChanged -= OnSourceChanged;
@@ -472,6 +473,7 @@ public sealed partial class BrowserService : IAsyncDisposable
 
             // Track navigation completion
             webView.NavigationCompleted += OnNavigationCompleted;
+            webView.WebMessageReceived += OnCommentMessage;
             webView.NavigationStarting += OnNavigationStarting;
             webView.DocumentTitleChanged += OnDocumentTitleChanged;
             webView.WindowCloseRequested += OnWindowCloseRequested;

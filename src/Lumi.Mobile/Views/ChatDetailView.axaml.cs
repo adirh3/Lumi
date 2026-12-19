@@ -9,9 +9,11 @@ using Avalonia.Automation;
 using Avalonia.VisualTree;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Input.GestureRecognizers;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml;
 using Avalonia.Media;
@@ -66,6 +68,12 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     private bool _followQueued;
     private bool _transcriptContentChanged;
+    private readonly Button _backToMessage;
+    private readonly ItemsControl _transcript;
+    private long _positionedGeneration = -1;
+    private int? _transcriptGesture;
+    private int? _interruptedFling;
+    private double _lastTranscriptOffset;
     private MobileEntrance? _transcriptEntrance;
     private MobileEntrance[]? _welcomeEntrances;
     private MobileEntrance? _workingEntrance;
@@ -87,6 +95,16 @@ public partial class ChatDetailView : UserControl
     public ChatDetailView()
     {
         InitializeComponent();
+        _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
+        _transcript = this.FindControl<ItemsControl>("Transcript")!;
+        // A swipe can start on the floating button. Only the transcript should own a fling.
+        _backToMessage.GestureRecognizers.Add(new ScrollGestureRecognizer
+        {
+            CanVerticallyScroll = true,
+            IsScrollInertiaEnabled = false
+        });
+        Shell?.AddHandler(ScrollViewer.ScrollChangedEvent, OnTranscriptScrollChanged);
+        Shell?.AddHandler(ScrollGestureEvent, OnTranscriptGesture, RoutingStrategies.Bubble, handledEventsToo: true);
         AddHandler(StrataInteractiveBlock.RequestedEvent, OnInteractiveRequest);
         AddHandler(StrataActionReceipt.SourceRequestedEvent, OnInteractionSourceRequested);
         AddHandler(StrataInteractiveBlock.PickerPresentationChangedEvent, OnPickerPresentationChanged);
@@ -139,6 +157,7 @@ public partial class ChatDetailView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _backToMessage.IsVisible = false;
         SetTranscriptMotionWidth(false);
         DetachNativeComposerEditor();
         DetachComposerChipObserver();
@@ -1452,6 +1471,7 @@ public partial class ChatDetailView : UserControl
 
     private void Detach()
     {
+        _backToMessage.IsVisible = false;
         SetTranscriptMotionWidth(false);
         if (_shell is null)
             return;
@@ -1655,8 +1675,97 @@ public partial class ChatDetailView : UserControl
             _shell?.RememberTranscriptPosition(args.VerticalOffset, args.IsPinnedToBottom);
     }
 
+    private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (sender is not StrataChatShell shell || e.Source != shell.TranscriptScrollViewer)
+            return;
+
+        _lastTranscriptOffset = shell.VerticalOffset;
+        // Reflow and anchor compensation can move the offset without a gesture.
+        var layout = e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0;
+        var readingUp = layout || e.OffsetDelta.Y == 0 ? _backToMessage.IsVisible : e.OffsetDelta.Y < 0;
+        var show = readingUp && !shell.IsFollowingTail && shell.ScrollGeneration != _positionedGeneration
+            && !_awaitingChatEntrance && _shell?.Chat.CanNavigateTranscript == true
+            && BackToMessageTarget(shell) is not null;
+        if (_backToMessage.IsVisible == show)
+            return;
+        _backToMessage.IsVisible = show;
+        if (show)
+            SlideFadeEntrance.PlayComposited(_backToMessage, offsetY: -6, duration: TimeSpan.FromMilliseconds(200));
+    }
+
+    private void OnTranscriptGesture(object? sender, ScrollGestureEventArgs e)
+    {
+        if (sender is not StrataChatShell { TranscriptScrollViewer: { } viewer } shell)
+            return;
+
+        if (e.Source == _backToMessage)
+        {
+            viewer.Offset = viewer.Offset.WithY(viewer.Offset.Y + e.Delta.Y);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Source is not ScrollContentPresenter presenter || presenter.TemplatedParent != viewer)
+            return;
+
+        // The floating button is outside the scroller, so tapping it doesn't stop a fling.
+        // The presenter already took this last delta. Restore the last laid-out offset,
+        // including any anchor compensation from turns realized after the jump.
+        _transcriptGesture = e.Id;
+        if (_interruptedFling == e.Id)
+        {
+            e.ShouldEndScrollGesture = true;
+            shell.ScrollToVerticalOffset(_lastTranscriptOffset);
+        }
+        _interruptedFling = null;
+    }
+
+    private (Control Container, double Offset)? BackToMessageTarget(StrataChatShell shell)
+    {
+        // The bounded page keeps a lightweight host for each turn, even when its content isn't built.
+        // Match the desktop's midpoint rule without walking the markdown or realizing offscreen items.
+        if (_transcript.ItemsPanelRoot is not { } panel
+            || shell.GetUnobscuredTranscriptBounds(panel, panel) is not { Height: > 0 } area)
+            return null;
+
+        for (var i = panel.Children.Count - 1; i >= 0; i--)
+        {
+            var host = panel.Children[i];
+            if (host.Bounds.Top > area.Center.Y || host.DataContext is not TranscriptTurnViewModel turn
+                || turn.Items is not [UserTurnItemViewModel or CompanionBubbleItemViewModel { IsOutgoing: true }, ..])
+                continue;
+            if (host.Bounds.Top >= area.Top - shell.TopChromeInset)
+                return null;
+            return (host, shell.VerticalOffset + host.Bounds.Top - area.Top - shell.ReadingLineGap);
+        }
+        return null;
+    }
+
+    private void OnBackToMessageClick(object? sender, RoutedEventArgs e)
+    {
+        _backToMessage.IsVisible = false;
+        if (Shell is not { } shell || BackToMessageTarget(shell) is not { } target)
+            return;
+
+        PositionTranscript(shell, target.Offset);
+        _interruptedFling = _transcriptGesture;
+        _lastTranscriptOffset = shell.VerticalOffset;
+        if (target.Container.GetVisualDescendants().OfType<Control>().FirstOrDefault(
+                control => control is StrataChatMessage or StrataChatBubble) is { } bubble)
+        {
+            bubble.Classes.Add("reply-flash");
+            DispatcherTimer.RunOnce(() => bubble.Classes.Remove("reply-flash"), TimeSpan.FromSeconds(1.5));
+        }
+    }
+
+    private void OnBackToMessageWheel(object? sender, PointerWheelEventArgs e)
+        => e.Handled = Shell?.ForwardWheelToTranscript(e) == true;
+
     private void OnChatSurfaceReset()
     {
+        _backToMessage.IsVisible = false;
+        _interruptedFling = _transcriptGesture = null;
         _promptCompletion?.Reset();
         MobilePlatformServices.ClearMessageLongPress();
         // Words selected in the chat being left go with it.
@@ -1733,7 +1842,13 @@ public partial class ChatDetailView : UserControl
     {
         if (Shell is not { } shell || _shell?.TakeRestoredTranscriptOffset() is not { } offset)
             return;
+        PositionTranscript(shell, offset);
+    }
+
+    private void PositionTranscript(StrataChatShell shell, double offset)
+    {
         shell.PreserveViewport();
+        _positionedGeneration = shell.ScrollGeneration;
         shell.ScrollToVerticalOffset(offset);
     }
 
@@ -1981,6 +2096,8 @@ public partial class ChatDetailView : UserControl
 
         if (e.PropertyName == nameof(MobileChatViewModel.IsLoading))
         {
+            if (_shell?.Chat.IsLoading == true)
+                _backToMessage.IsVisible = false;
             if (_awaitingChatEntrance)
                 QueueChatEntrance();
             else if (_shell is { HasRestoredTranscriptOffset: true, Chat.IsLoading: false })

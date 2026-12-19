@@ -136,8 +136,7 @@ internal sealed class LocalVoiceInputBackend : IVoiceInputBackend
         var architecture = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64" : "x64";
         var rid = OperatingSystem.IsMacOS() ? "osx"
             : $"{(OperatingSystem.IsWindows() ? "win" : "linux")}-{architecture}";
-        // RID publishes flatten native assets; framework-dependent builds keep runtimes/.
-        // Single-file publishing extracts them alongside the managed binding assembly.
+        // RID publishes place native assets in AppContext.BaseDirectory; framework-dependent builds keep runtimes/.
         foreach (var directory in new[] { AppContext.BaseDirectory, Path.GetDirectoryName(typeof(Sdl).Assembly.Location) })
         {
             if (string.IsNullOrEmpty(directory))
