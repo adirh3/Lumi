@@ -348,6 +348,61 @@ public sealed class MobileConnectionEfficiencyTests
     }
 
     [Fact]
+    public async Task LongResumeRetriesAnUnansweredOpeningRequestButGivesTheNextAttemptItsFullBudget()
+    {
+        using var temp = new TempDirectory();
+        var time = new ManualTimeProvider();
+        var desktop = new EfficiencyDesktop();
+        await using var shell = CreateShell(desktop, temp.Path, time, requestDeadline: TimeSpan.FromSeconds(20));
+        await shell.StartAsync();
+        await WaitUntilAsync(() => shell.BootstrapSnapshotCount == 1);
+        shell.Chat.PromptText = "Keep this draft";
+        await shell.NotifyApplicationDeactivatedAsync();
+        time.Freeze(TimeSpan.FromMinutes(10));
+
+        var headers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        desktop.EventHeaders = headers;
+        await shell.NotifyApplicationActivatedAsync();
+        await WaitUntilAsync(() => desktop.Events == 2);
+        time.Advance(TimeSpan.FromSeconds(2));
+        await WaitUntilAsync(() => shell.Client.Stats.Snapshot().StreamFailures == 1 && time.PendingTimerCount > 0);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await WaitUntilAsync(() => desktop.Events == 3);
+        time.Advance(TimeSpan.FromSeconds(4));
+        headers.SetResult();
+        await WaitUntilAsync(() => shell.IsLive && shell.BootstrapSnapshotCount == 2);
+        Assert.Equal(1, desktop.Hellos);
+        Assert.Equal(3, desktop.Events);
+        Assert.Equal("Keep this draft", shell.Chat.PromptText);
+        Assert.Empty(desktop.Commands);
+    }
+
+    [Fact]
+    public async Task PairedLaunchRetriesASilentHelloButGivesTheDesktopTimeToPrepareTheSnapshot()
+    {
+        using var temp = new TempDirectory();
+        var time = new ManualTimeProvider();
+        var hello = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var headers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktop = new EfficiencyDesktop { HelloHeaders = hello, EventHeaders = headers };
+        await using var shell = CreateShell(desktop, temp.Path, time, requestDeadline: TimeSpan.FromSeconds(20));
+        var start = shell.StartAsync();
+        await WaitUntilAsync(() => desktop.Hellos == 1);
+        time.Advance(TimeSpan.FromSeconds(2));
+        await WaitUntilAsync(() => shell.Client.State == RemoteLinkState.Error && time.PendingTimerCount > 0);
+        hello.SetResult();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await start.WaitAsync(WaitTimeout);
+        // The desktop builds the snapshot before it sends the event stream headers.
+        await WaitUntilAsync(() => desktop.Events == 1);
+        time.Advance(TimeSpan.FromSeconds(4));
+        headers.SetResult();
+        await WaitUntilAsync(() => shell.IsLive);
+        Assert.Equal(2, desktop.Hellos);
+        Assert.Equal(1, desktop.Events);
+    }
+
+    [Fact]
     public async Task ReconnectRetriesWhenTheHeadersArriveButTheBootstrapDoesNot()
     {
         using var temp = new TempDirectory();
@@ -1186,6 +1241,8 @@ public sealed class MobileConnectionEfficiencyTests
         public volatile bool GatewayClosed;
         public ConcurrentQueue<string> Challenges { get; } = new();
         public volatile bool FailEvents;
+        public TaskCompletionSource? HelloHeaders { get; init; }
+        public TaskCompletionSource? EventHeaders { get; set; }
 
         /// <summary>
         /// While set, a new stream is not yet registered: its bootstrap waits for this gate, and
@@ -1269,6 +1326,8 @@ public sealed class MobileConnectionEfficiencyTests
             {
                 case RemoteProtocol.Routes.Hello:
                     Interlocked.Increment(ref _hellos);
+                    if (HelloHeaders is { } helloHeaders)
+                        await helloHeaders.Task.WaitAsync(cancellationToken);
                     return Json(
                         new RemoteHello { Capabilities = [.. Capabilities], HostName = "TEST-PC", IsPaired = true },
                         RemoteJsonContext.Default.RemoteHello);
@@ -1276,6 +1335,8 @@ public sealed class MobileConnectionEfficiencyTests
                 case RemoteProtocol.Routes.Events:
                 {
                     Interlocked.Increment(ref _events);
+                    if (EventHeaders is { } eventHeaders)
+                        await eventHeaders.Task.WaitAsync(cancellationToken);
                     LastEventQuery = Uri.UnescapeDataString(uri.Query);
                     if (FailEvents)
                         return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);

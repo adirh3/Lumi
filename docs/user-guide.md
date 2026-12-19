@@ -1397,6 +1397,9 @@ five seconds in total; if the old stream can't be restored, Lumi replaces it wit
 interrupting a reconnect that's already underway. Reopening later starts a fresh
 stream without waiting on the old connection. It skips the handshake, and the startup
 snapshot omits the chat list, library and settings the phone already holds.
+On Android, if the PC doesn't start answering the first connection request within
+two seconds, Lumi retries after about a second. A response already arriving and
+the next attempt keep their normal time limits, even on a slow network.
 Reopening a chat whose transcript has not changed returns no transcript body. Sends
 and uploads finish even if the app is backgrounded mid-request. Answers stream to the
 phone at most every 150 ms, with each batch written in one network flush, and status
