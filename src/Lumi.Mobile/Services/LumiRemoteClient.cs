@@ -42,6 +42,7 @@ public sealed class RemoteNotificationsUnsupportedException() : Exception("The P
 public sealed class LumiRemoteClient : IAsyncDisposable
 {
     internal static readonly TimeSpan DefaultRequestDeadline = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan OpeningResponseDeadline = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan DefaultUploadDeadline = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan EventSilenceDeadline = TimeSpan.FromSeconds(90);
 
@@ -286,7 +287,10 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             : trimmed;
     }
 
-    public async Task<RemoteHello?> HelloAsync(string baseUrl, CancellationToken cancellationToken)
+    public Task<RemoteHello?> HelloAsync(string baseUrl, CancellationToken cancellationToken) =>
+        HelloAsync(baseUrl, cancellationToken, firstAttempt: false);
+
+    internal async Task<RemoteHello?> HelloAsync(string baseUrl, CancellationToken cancellationToken, bool firstAttempt)
     {
         var normalizedBaseUrl = NormalizeBaseUrl(baseUrl);
         using var request = new HttpRequestMessage(HttpMethod.Get, normalizedBaseUrl + RemoteProtocol.Routes.Hello);
@@ -294,7 +298,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         var hello = await SendJsonAsync(
                 request,
                 RemoteJsonContext.Default.RemoteHello,
-                cancellationToken)
+                cancellationToken,
+                firstAttempt)
             .ConfigureAwait(false);
         if (hello is not null
             && IsSupportedProtocol(hello.ProtocolVersion)
@@ -1620,11 +1625,15 @@ public sealed class LumiRemoteClient : IAsyncDisposable
 
     /// <summary>Starts (or restarts) the push subscription. Safe to call repeatedly.</summary>
     public Task StartEventStreamAsync(RemoteEventSubscription? subscription = null) =>
-        StartEventStreamCoreAsync(subscription, expectedGeneration: null);
+        StartEventStreamAsync(subscription, skippedHandshake: false);
+
+    internal Task StartEventStreamAsync(RemoteEventSubscription? subscription, bool skippedHandshake) =>
+        StartEventStreamCoreAsync(subscription, expectedGeneration: null, skippedHandshake);
 
     private async Task StartEventStreamCoreAsync(
         RemoteEventSubscription? subscription,
-        long? expectedGeneration)
+        long? expectedGeneration,
+        bool skippedHandshake = false)
     {
         await _streamGate.WaitAsync().ConfigureAwait(false);
         try
@@ -1654,7 +1663,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
             // Capture the token before handing it to the pump: the lambda must not read the field,
             // which a concurrent Stop/Dispose nulls out from under it.
             var token = _streamCts.Token;
-            _streamTask = Task.Run(() => RunEventStreamAsync(token));
+            _streamTask = Task.Run(() => RunEventStreamAsync(token, skippedHandshake));
         }
         finally
         {
@@ -1875,7 +1884,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         cts?.Dispose();
     }
 
-    private async Task RunEventStreamAsync(CancellationToken cancellationToken)
+    private async Task RunEventStreamAsync(CancellationToken cancellationToken, bool skippedHandshake)
     {
         var failures = 0;
 
@@ -1892,7 +1901,8 @@ public sealed class LumiRemoteClient : IAsyncDisposable
                             Stats.RecordStreamConnected();
                             ReconnectPolicy.OnConnected();
                         },
-                        cancellationToken)
+                        cancellationToken,
+                        firstAttempt: skippedHandshake && failures == 0)
                     .ConfigureAwait(false);
 
                 // A clean end-of-stream means the desktop closed the connection: reconnect promptly.
@@ -1942,7 +1952,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         }
     }
 
-    private async Task PumpEventsAsync(Action onBootstrap, CancellationToken cancellationToken)
+    private async Task PumpEventsAsync(Action onBootstrap, CancellationToken cancellationToken, bool firstAttempt)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + BuildEventsRoute(out var routeEpoch));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
@@ -1953,8 +1963,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         var awaitingBootstrapSnapshot = true;
         try
         {
-            using var response = await _http
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, connectionDeadline.Token)
+            using var response = await SendForHeadersAsync(request, connectionDeadline.Token, firstAttempt)
                 .ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new UnauthorizedAccessException();
@@ -2180,16 +2189,40 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         return await SendJsonAsync(request, typeInfo, cancellationToken).ConfigureAwait(false);
     }
 
+    // After sleep a request can sit on a dead path even though a new connection would work.
+    // Only shorten the first wait for headers, never the bootstrap body or the next attempt.
+    // The browser may be restoring its gateway session before returning headers.
+    private async Task<HttpResponseMessage> SendForHeadersAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken, bool firstAttempt)
+    {
+        if (!firstAttempt || OperatingSystem.IsBrowser() || _requestDeadline <= OpeningResponseDeadline)
+            return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+
+        using var budget = new CancellationTokenSource(OpeningResponseDeadline, _time);
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+        try
+        {
+            return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, opening.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (IsDeadlineCancellation(cancellationToken, budget))
+        {
+            Trace.TraceWarning($"[Mobile] No response headers on first {request.RequestUri?.AbsolutePath} attempt.");
+            throw new TimeoutException(RequestTimeoutMessage);
+        }
+    }
+
     private async Task<T?> SendJsonAsync<T>(
         HttpRequestMessage request,
         JsonTypeInfo<T> typeInfo,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool firstAttempt = false)
     {
         using var deadline = CreateDeadline(cancellationToken, _requestDeadline);
         try
         {
-            using var response = await _http
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+            using var response = await SendForHeadersAsync(request, deadline.Token, firstAttempt)
                 .ConfigureAwait(false);
             if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
             {
