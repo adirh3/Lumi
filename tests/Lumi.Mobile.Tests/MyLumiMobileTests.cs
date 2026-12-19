@@ -225,6 +225,40 @@ public sealed class MyLumiMobileTests
     }
 
     [Fact]
+    public void ABubbleOfLumisTakesNoReactionUntilTheDesktopConfirmsItsChat()
+    {
+        var sink = new RecordingSink();
+        var chatId = Guid.NewGuid();
+        var chat = new MobileChatViewModel(sink);
+        chat.Reset(chatId, "Pixel");
+        chat.ApplyTranscript(Companion(chatId, revision: 1,
+            Turn("t0", Bubble("a0", RemoteProtocol.ItemKinds.Assistant, "Hey!"))));
+        // Shown from a read made before the chat's subscription, which the desktop has not confirmed yet.
+        chat.IsConfirmingTranscript = true;
+        var bubble = chat.Turns.SelectMany(static turn => turn.Items).OfType<CompanionBubbleItemViewModel>().Single();
+
+        // Its menu offers no reactions, and none goes from the bubble itself either.
+        bubble.OpenActionsCommand!.Execute(null);
+        Assert.True(chat.IsMessageMenuOpen);
+        Assert.False(chat.CanReactToSelectedMessage);
+        bubble.ReactCommand.Execute("👍");
+        chat.ReactToSelectedMessageCommand.Execute("😂");
+        Assert.Null(bubble.Reaction);
+        Assert.Empty(sink.Commands);
+
+        // Once the desktop confirms the chat, an open menu offers them again.
+        bubble.OpenActionsCommand!.Execute(null);
+        var offered = false;
+        chat.PropertyChanged += (_, e) => offered |= e.PropertyName == nameof(MobileChatViewModel.CanReactToSelectedMessage);
+        chat.IsConfirmingTranscript = false;
+        Assert.True(offered);
+        Assert.True(chat.CanReactToSelectedMessage);
+        chat.ReactToSelectedMessageCommand.Execute("😂");
+        Assert.Equal("😂", bubble.Reaction);
+        Assert.Equal("😂", Assert.Single(sink.Commands).Get("emoji"));
+    }
+
+    [Fact]
     public async Task APictureLumiSharedShowsInItsBubble_FetchedOnceWhileItsRowIsBuiltAgain_OtherFilesStayFiles()
     {
         using var session = HeadlessMobileSession.Start();

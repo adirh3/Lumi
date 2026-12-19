@@ -152,6 +152,10 @@ public sealed partial class MobileShellViewModel :
     private long _transcriptSurfaceGeneration;
     private bool _hasDeferredNewerActivity;
     private bool _canAdoptDesktopActiveChat = true;
+    // An open reads its chat while its event subscription is on its way: the surface whose reads precede the
+    // subscription, and the surface owed a confirming read once those reads are done.
+    private long? _earlyReadSurface;
+    private long? _confirmAfterEarlyRead;
 
     // Streaming deltas that arrived while their row was missing or a transcript fetch was in
     // flight. They are replayed once that transcript lands instead of each forcing another fetch.
@@ -187,6 +191,8 @@ public sealed partial class MobileShellViewModel :
         CatalogEvent
     }
 
+    // PrecedesSubscription: made while the open's event subscription was still on its way. It shows the chat, but
+    // only a read made after the subscription can confirm the chat or mark it read.
     private sealed record TranscriptRefreshRequest(
         Guid ChatId,
         int? BeforeMessageIndex,
@@ -197,7 +203,8 @@ public sealed partial class MobileShellViewModel :
         long StatusVersion,
         long CopilotUsageVersion,
         string? KnownVersion,
-        string? KnownStatusDetails)
+        string? KnownStatusDetails,
+        bool PrecedesSubscription = false)
     {
         public bool IsNavigation =>
             Kind is TranscriptRefreshKind.Restore
@@ -420,6 +427,7 @@ public sealed partial class MobileShellViewModel :
                 or nameof(MobileChatViewModel.CanChangeProjectSelection))
                 UseStartSetupCommand.NotifyCanExecuteChanged();
             if (e.PropertyName is nameof(MobileChatViewModel.IsLoading)
+                or nameof(MobileChatViewModel.IsConfirmingTranscript)
                 or nameof(MobileChatViewModel.ChatId)
                 or nameof(MobileChatViewModel.PromptText))
                 SendFromNotificationWhenReady();
@@ -3523,13 +3531,58 @@ public sealed partial class MobileShellViewModel :
             return;
         }
 
+        var readsEarly = ReadsChatEarly();
+        if (readsEarly)
+        {
+            lock (_transcriptRefreshSync)
+                _earlyReadSurface = activation;
+        }
+
         Chat.IsLoading = true;
-        await UpdateEventSubscriptionForConnectionAsync(BuildEventSubscription());
+        // The chat is read while its subscription is on its way rather than after it.
+        if (readsEarly)
+        {
+            _ = RequestTranscriptRefreshAsync(
+                beforeMessageIndex: null,
+                TranscriptRefreshKind.Refresh,
+                showLoading: false,
+                cancelActive: false);
+        }
+
+        try
+        {
+            await UpdateEventSubscriptionForConnectionAsync(BuildEventSubscription());
+        }
+        finally
+        {
+            if (readsEarly)
+            {
+                lock (_transcriptRefreshSync)
+                {
+                    if (_earlyReadSurface == activation)
+                        _earlyReadSurface = null;
+                }
+            }
+        }
+
         if (activation != _transcriptSurfaceGeneration
             || connection != Volatile.Read(ref _connectionGeneration) || Chat.ChatId != chatId)
             return;
 
-        await RefreshTranscriptAsync();
+        // What was read before the subscription is confirmed by a read after it, once those reads are done.
+        var confirmLater = false;
+        if (readsEarly)
+        {
+            lock (_transcriptRefreshSync)
+            {
+                confirmLater = IsEarlyReadQueuedLocked(activation);
+                if (confirmLater)
+                    _confirmAfterEarlyRead = activation;
+            }
+        }
+
+        if (!confirmLater)
+            await RefreshTranscriptAsync();
 
         void ShowActivatedChat(bool ownsSubscription)
         {
@@ -3557,15 +3610,12 @@ public sealed partial class MobileShellViewModel :
 
     private bool CanReadChatTranscript => IsChatTranscriptVisible && !Chat.IsLoading;
 
-    private async Task MarkChatReadAsync(RemoteChatStatus status, TranscriptRefreshRequest request, int messageCount)
+    /// <summary>
+    /// Binds a deliberate reopen to the mark of the first visible transcript, or to its absence, even when a status
+    /// push overtook it. False for a mark that transcript did not show: a later read must not take it.
+    /// </summary>
+    private bool BindMobileUnreadMark(Guid? mark)
     {
-        if (!CanReadChatTranscript)
-            return;
-
-        var chatId = request.ChatId;
-        // Bind a deliberate reopen to the first visible transcript, even when a status push
-        // overtook it. A later background refresh must not take a different mark.
-        var mark = status.MobileUnreadMark;
         if (mark is null)
             _mobileUnreadToAcknowledge = null;
         else if (_mobileUnreadToAcknowledge == Guid.Empty)
@@ -3573,8 +3623,31 @@ public sealed partial class MobileShellViewModel :
         else if (_mobileUnreadToAcknowledge != mark)
         {
             _mobileUnreadToAcknowledge = null;
-            return;
+            return false;
         }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A read made before the subscription acknowledges nothing, but what it shows binds the open: a mark set after
+    /// the chat appeared, before the read that confirms it, stays unread.
+    /// </summary>
+    private void BindShownUnreadMark(RemoteChatStatus status)
+    {
+        if (CanReadChatTranscript)
+            BindMobileUnreadMark(status.MobileUnreadMark);
+    }
+
+    private async Task MarkChatReadAsync(RemoteChatStatus status, TranscriptRefreshRequest request, int messageCount)
+    {
+        if (!CanReadChatTranscript)
+            return;
+
+        var chatId = request.ChatId;
+        var mark = status.MobileUnreadMark;
+        if (!BindMobileUnreadMark(mark))
+            return;
 
         // A delayed status can describe an earlier read. Only an exact mark is safe to
         // acknowledge across that race: the desktop checks both its ID and the message count.
@@ -3768,6 +3841,10 @@ public sealed partial class MobileShellViewModel :
                           && IsLatestReadQueuedLocked(chatId, includeApplying: true)
                 ? _transcriptRequestVersion
                 : ++_transcriptRequestVersion;
+            // A read asked for while the open's subscription travels only shows the chat.
+            var precedesSubscription = kind == TranscriptRefreshKind.Refresh
+                                       && beforeMessageIndex is null
+                                       && _earlyReadSurface == _transcriptSurfaceGeneration;
             var request = new TranscriptRefreshRequest(
                 chatId,
                 beforeMessageIndex,
@@ -3782,7 +3859,8 @@ public sealed partial class MobileShellViewModel :
                 kind == TranscriptRefreshKind.Refresh && beforeMessageIndex is null
                     ? Chat.TranscriptVersion
                     : null,
-                Chat.StatusDetailsVersion);
+                Chat.StatusDetailsVersion,
+                precedesSubscription);
 
             // One pending slot is enough: every trigger asks for the newest known view of one exact
             // chat/window, so replacing it coalesces reconnect and invalidation bursts.
@@ -3909,7 +3987,12 @@ public sealed partial class MobileShellViewModel :
             }
 
             if (wasCancelled)
+            {
+                // A read made before the subscription may still owe the open its confirming read.
+                if (request.PrecedesSubscription && !_lifetime.IsCancellationRequested)
+                    _post(ConfirmEarlyReadIfDue);
                 continue;
+            }
 
             _post(() =>
             {
@@ -3922,6 +4005,14 @@ public sealed partial class MobileShellViewModel :
 
                     if (transcript is null)
                     {
+                        // The read made after the subscription shows the chat, or why it cannot.
+                        if (request.PrecedesSubscription)
+                            return;
+
+                        // A reply picked in a notification goes only once a read shows the chat: it stays a draft.
+                        KeepNotificationSendAsDraft(request.ChatId);
+                        // Turns the desktop never confirmed are not left to act on once it cannot be read.
+                        Chat.DiscardUnconfirmedTranscript();
                         Chat.TranscriptErrorText = error;
                         Chat.IsLoading = false;
                         ApplyDeferredNewerActivity(request);
@@ -3943,8 +4034,14 @@ public sealed partial class MobileShellViewModel :
                         }
 
                         Chat.IsLoading = false;
-                        if (!queueFullRefresh)
+                        // A read made before the subscription confirms nothing.
+                        if (!queueFullRefresh && request.PrecedesSubscription)
+                            BindShownUnreadMark(transcript.Status);
+                        else if (!queueFullRefresh)
+                        {
+                            Chat.IsConfirmingTranscript = false;
                             _ = MarkChatReadAsync(transcript.Status, request, Chat.ReadThroughMessageCount);
+                        }
 
                         ReplayHeldDeltas(request.ChatId, heldWatermark);
                     }
@@ -3952,8 +4049,14 @@ public sealed partial class MobileShellViewModel :
                     {
                         ApplyTranscriptNavigation(request, transcript);
                         Chat.ApplyTranscript(transcript, request.StatusVersion, request.CopilotUsageVersion);
+                        // What was read before the subscription is shown, unconfirmed, until a read after it lands.
+                        // It is marked so before loading ends: what waits for the chat to load, as a reply picked in a
+                        // notification, never goes on its account.
+                        Chat.IsConfirmingTranscript = request.PrecedesSubscription;
                         Chat.IsLoading = false;
-                        if (transcript.IsLatestWindow)
+                        if (request.PrecedesSubscription && transcript.IsLatestWindow)
+                            BindShownUnreadMark(transcript.Status);
+                        else if (transcript.IsLatestWindow)
                         {
                             _ = MarkChatReadAsync(transcript.Status, request,
                                 transcript.ReadThroughMessageCount ?? transcript.TotalRawMessageCount);
@@ -3969,10 +4072,20 @@ public sealed partial class MobileShellViewModel :
                 }
                 finally
                 {
+                    bool confirm;
                     lock (_transcriptRefreshSync)
                     {
                         if (ReferenceEquals(_applyingTranscriptRefreshRequest, request))
                             _applyingTranscriptRefreshRequest = null;
+                        confirm = TakeEarlyReadConfirmationLocked();
+                    }
+
+                    // The open's confirming read also covers anything this read asked to read again.
+                    if (confirm)
+                    {
+                        queueTrailingLatestRefresh = false;
+                        queueFullRefresh = false;
+                        _ = RefreshTranscriptAsync();
                     }
                 }
 
@@ -4103,6 +4216,48 @@ public sealed partial class MobileShellViewModel :
            && _applyingTranscriptRefreshRequest is { BeforeMessageIndex: null } applying
            && applying.ChatId == chatId;
 
+    private bool IsEarlyReadQueuedLocked(long surface) =>
+        _activeTranscriptRefreshRequest is { PrecedesSubscription: true } active && active.SurfaceGeneration == surface
+        || _pendingTranscriptRefresh is { PrecedesSubscription: true } pending && pending.SurfaceGeneration == surface
+        || _applyingTranscriptRefreshRequest is { PrecedesSubscription: true } applying
+           && applying.SurfaceGeneration == surface;
+
+    /// <summary>
+    /// Takes the read an open still owes once the reads made before its subscription are done. One already on its
+    /// way after the subscription confirms the chat itself.
+    /// </summary>
+    private bool TakeEarlyReadConfirmationLocked()
+    {
+        if (_confirmAfterEarlyRead is not { } surface || IsEarlyReadQueuedLocked(surface))
+            return false;
+
+        _confirmAfterEarlyRead = null;
+        return surface == _transcriptSurfaceGeneration
+               && !(_activeTranscriptRefreshRequest is { PrecedesSubscription: false, BeforeMessageIndex: null } active
+                    && active.SurfaceGeneration == surface);
+    }
+
+    private void ConfirmEarlyReadIfDue()
+    {
+        bool confirm;
+        lock (_transcriptRefreshSync)
+            confirm = TakeEarlyReadConfirmationLocked();
+        if (confirm)
+            _ = RefreshTranscriptAsync();
+    }
+
+    /// <summary>
+    /// A chat opened fresh is read while its subscription is on its way, not after it. Only on a desktop whose
+    /// subscription takes a round trip and that can confirm a read cheaply afterwards.
+    /// </summary>
+    private bool ReadsChatEarly() =>
+        IsConnected
+        && Client.SupportsScopedEvents
+        && Client.SupportsConditionalTranscript
+        && _resumeTranscriptEnd is null
+        && Chat.IsLatestWindow
+        && !(Client.SupportsScopedPayloads && IsTranscriptCovered);
+
     private bool IsCurrentTranscriptRequest(TranscriptRefreshRequest request)
     {
         lock (_transcriptRefreshSync)
@@ -4151,6 +4306,8 @@ public sealed partial class MobileShellViewModel :
             _activeTranscriptRefreshRequest = null;
             _applyingTranscriptRefreshRequest = null;
             _hasDeferredNewerActivity = false;
+            _earlyReadSurface = null;
+            _confirmAfterEarlyRead = null;
             _heldDeltas.Clear();
             active = _activeTranscriptRefreshCts;
         }
@@ -4744,6 +4901,9 @@ public sealed partial class MobileShellViewModel :
             previous = _connectionLifetime;
             _connectionLifetime = new CancellationTokenSource();
             Interlocked.Increment(ref _connectionGeneration);
+            // The reads of the previous connection are cancelled; the next one reads the open chat again.
+            _earlyReadSurface = null;
+            _confirmAfterEarlyRead = null;
         }
         try { previous.Cancel(); }
         catch (ObjectDisposedException) { }

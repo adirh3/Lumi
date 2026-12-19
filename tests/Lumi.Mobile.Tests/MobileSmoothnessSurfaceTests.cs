@@ -109,8 +109,13 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                             await benchmark.CommandAsync("""{"operation":"read"}"""));
                         complete = state.RootElement.GetProperty("measurement").GetProperty("complete").GetBoolean();
                         if (complete)
-                            Assert.Equal(JsonValueKind.Null,
-                                state.RootElement.GetProperty("measurement").GetProperty("error").ValueKind);
+                        {
+                            var measurement = state.RootElement.GetProperty("measurement");
+                            Assert.Equal(JsonValueKind.Null, measurement.GetProperty("error").ValueKind);
+                            // The opened chat is recorded as actionable once confirmed, never before it was shown.
+                            Assert.True(measurement.GetProperty("inputToActionableMs").GetDouble()
+                                >= measurement.GetProperty("inputToReadyMs").GetDouble());
+                        }
                     }
                     Assert.True(complete, "The docked chat did not become ready.");
                 }

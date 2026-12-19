@@ -109,7 +109,7 @@ class MeasurementTests(unittest.TestCase):
             "device": "phone", "build": "os-build",
             "rows": [{
                 "scenario": "switch-plain", "fixture": "fixture-v1", "configuration": "Release",
-                "measurement": {"inputToReadyMs": 300},
+                "measurement": {"inputToReadyMs": 300, "inputToActionableMs": 450},
                 "contentFrameGaps": {"gapP95Ms": 20}, "renderOutputGaps": None}]
         }
         reference = {
@@ -118,7 +118,14 @@ class MeasurementTests(unittest.TestCase):
             "complete": True, "controls": {"repeatable": True},
             "trials": [copy.deepcopy(trial) for _ in range(3)]}
         candidate = copy.deepcopy(reference)
-        self.assertEqual(1, len(benchmark.compare_reports(reference, candidate)))
+        changes = benchmark.compare_reports(reference, candidate)
+        self.assertEqual(1, len(changes))
+        self.assertEqual((450, 450), (changes[0]["actionableBeforeMs"], changes[0]["actionableAfterMs"]))
+        for field in ("subscriptionMs", "transcriptMs"):
+            candidate = copy.deepcopy(reference)
+            candidate[field] = 470
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                benchmark.compare_reports(reference, candidate)
         for field in ("fixture", "configuration"):
             candidate = copy.deepcopy(reference)
             for value in candidate["trials"]:
@@ -163,6 +170,26 @@ class MeasurementTests(unittest.TestCase):
         self.assertFalse(result["repeatable"])
         self.assertFalse(result["repeatableByScenario"]["switch-code"])
         self.assertGreater(result["readySpreadByScenario"]["switch-code"], .20)
+        rows = [
+            {"scenario": "switch-code", "contentFrameGaps": {"gapP95Ms": 16},
+             "measurement": {"inputToReadyMs": 300, "inputToActionableMs": actionable}}
+            for actionable in (500, 510, 900)]
+        result = benchmark.controls(rows, None)
+        self.assertFalse(result["repeatableByScenario"]["switch-code"])
+        self.assertGreater(result["actionableSpreadByScenario"]["switch-code"], .20)
+
+    def test_a_chat_switch_must_prove_the_opened_chat_became_actionable(self):
+        measurement = {
+            "scenario": "switch-plain", "complete": True, "inputToReadyMs": 200,
+            "startMs": 0, "activeEndMs": 700, "frames": [{"timeMs": 10}, {"timeMs": 30}]}
+        state = {"loadedTurns": 24, "measurement": measurement}
+        with self.assertRaises(ValueError):
+            benchmark.validate_measurement(state, "switch-plain")
+        measurement["inputToActionableMs"] = 150
+        with self.assertRaises(ValueError):
+            benchmark.validate_measurement(state, "switch-plain")
+        measurement["inputToActionableMs"] = 450
+        benchmark.validate_measurement(state, "switch-plain")
 
     def test_busy_ui_coalesced_moves_remain_measureable_but_no_gesture_is_invalid(self):
         state = {

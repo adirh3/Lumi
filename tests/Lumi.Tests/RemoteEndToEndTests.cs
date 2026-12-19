@@ -2856,7 +2856,9 @@ public sealed class RemoteEndToEndTests
                 var item = rig.Shell.ChatList.Groups.SelectMany(group => group.Chats)
                     .Single(chat => chat.Title == "Work-heavy history");
                 rig.Shell.ChatList.OpenChatCommand.Execute(item);
-                await WaitAsync(() => !rig.Shell.Chat.IsLoading && rig.Shell.Chat.Turns.Count == 16,
+                // Like the load-earlier button and scrolling, paging waits until the phone has
+                // confirmed the chat it read while subscribing.
+                await WaitAsync(() => rig.Shell.Chat.CanNavigateTranscript && rig.Shell.Chat.Turns.Count == 16,
                     "the recent conversation to load");
 
                 var chat = rig.Shell.Chat;
