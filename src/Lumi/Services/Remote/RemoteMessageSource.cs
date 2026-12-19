@@ -77,6 +77,8 @@ internal sealed class RemoteMessageSource : IReadOnlyList<ChatMessage>
             {
                 var start = page * PageSize;
                 messages = _readStored(start, Math.Min(PageSize, _storedCount - start));
+                // Only these private history copies have no waiting task. Never settle the live tail.
+                InteractionHistory.SettleInterrupted(messages);
                 ReadMessageCount += messages.Count;
                 _pages[page] = messages;
             }

@@ -2025,7 +2025,7 @@ public partial class ChatDetailView : UserControl
     {
         if (sender is QuestionItemViewModel
             && e.PropertyName is nameof(QuestionItemViewModel.HasAnswerDraft)
-                or nameof(QuestionItemViewModel.IsAnswered))
+                or nameof(QuestionItemViewModel.IsPending))
         {
             _shell?.Chat.NotifyUnsentWorkChanged();
         }

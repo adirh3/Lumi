@@ -1022,9 +1022,13 @@ public partial class ChatViewModel
              [Description("List of option labels for the user to choose from")] string[] options,
              [Description("Whether to allow the user to type a free-text answer in addition to the options. Default: true")] bool? allowFreeText,
              [Description("Whether the user can select multiple options (and optionally type free text) before confirming. When true and allowFreeText is also true, the user can combine option selections with custom typed entries. Default: false")] bool? allowMultiSelect,
+             AIFunctionArguments arguments,
              CancellationToken cancellationToken) =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                // The SDK's tool-start event and this callback can reach the UI in either order.
+                var toolCallId = arguments.Context?.TryGetValue(typeof(ToolInvocation), out var context) == true
+                    && context is ToolInvocation { ToolCallId: { Length: > 0 } id } ? id : null;
                 var freeText = allowFreeText ?? true;
                 var multiSelect = allowMultiSelect ?? false;
                 var questionId = Guid.NewGuid().ToString("N");
@@ -1044,7 +1048,8 @@ public partial class ChatViewModel
                             optionsList,
                             optionsJson,
                             freeText,
-                            multiSelect),
+                            multiSelect,
+                            toolCallId),
                         DispatcherPriority.Normal,
                         cancellationToken);
 
@@ -1080,7 +1085,8 @@ public partial class ChatViewModel
         IList<string> optionsList,
         string optionsJson,
         bool allowFreeText,
-        bool allowMultiSelect)
+        bool allowMultiSelect,
+        string? toolCallId = null)
     {
         if (!IsPendingQuestion(questionId))
             return;
@@ -1094,14 +1100,15 @@ public partial class ChatViewModel
 
         var toolMessage = chat.Messages.LastOrDefault(message =>
             message.ToolName == "ask_question"
-            && message.ToolStatus == "InProgress"
-            && message.QuestionId is null);
+            && message.QuestionId is null
+            && (toolCallId is null ? message.ToolStatus == "InProgress" : message.ToolCallId == toolCallId));
         if (toolMessage is null)
         {
             toolMessage = new Models.ChatMessage
             {
                 Role = "tool",
                 ToolName = "ask_question",
+                ToolCallId = toolCallId,
                 ToolStatus = "InProgress",
                 Content = "",
             };
@@ -1129,21 +1136,27 @@ public partial class ChatViewModel
         ScrollToEndRequested?.Invoke();
     }
 
-    private void PersistQuestionAnswer(Guid chatId, string questionId, PendingQuestionAnswer answer)
+    private bool PersistQuestionAnswer(Guid chatId, string questionId, PendingQuestionAnswer answer)
     {
         var chat = _dataStore.Data.Chats.Find(candidate => candidate.Id == chatId);
         var toolMessage = chat?.Messages.LastOrDefault(message =>
             message.ToolName == "ask_question"
             && message.QuestionId == questionId);
-        if (toolMessage is not null)
-            toolMessage.ToolOutput = answer.ToolOutput;
+        if (toolMessage is null)
+            return false;
 
+        var output = answer.ToolOutput;
+        if (toolMessage.ToolOutput == output)
+            return false;
+
+        toolMessage.ToolOutput = output;
         if (CurrentChat?.Id == chatId)
         {
             foreach (var card in TranscriptTurns.SelectMany(turn => turn.EnumerateItems())
                          .OfType<QuestionItem>().Where(card => card.QuestionId == questionId))
                 card.ApplyAnswer(answer.DisplayText);
         }
+        return true;
     }
 
     private List<AIFunction> BuildLumiManagementTools(Guid chatId, string workDir, LumiSkillProvider? skillProvider)

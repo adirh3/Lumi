@@ -3671,7 +3671,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         {
             await RunUiAsync(360, async (shell, view, window) =>
             {
-                shell.Chat.ApplyTranscript(new RemoteTranscript
+                var transcript = new RemoteTranscript
                 {
                     ChatId = shell.Chat.ChatId, Revision = 1,
                     TotalRawMessageCount = 1, WindowEndMessageIndex = 1,
@@ -3688,7 +3688,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                             }
                         }]
                     }]
-                });
+                };
+                shell.Chat.ApplyTranscript(transcript);
                 Pump(window);
                 var card = view.GetVisualDescendants().OfType<StrataQuestionCard>().Single();
                 var input = Required<TextBox>(card, "PART_FreeTextBox");
@@ -3719,6 +3720,26 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.False(signaledSafety);
                 signaledSafety = null;
                 Tap(window, option);
+                Assert.True(shell.CanApplyWebAppUpdate);
+                Assert.True(signaledSafety);
+
+                input.Text = "Unsubmitted when the desktop stopped the question";
+                Pump(window);
+                var presence = view.GetVisualDescendants().OfType<StrataPresence>().Single();
+                Assert.Equal(PresenceState.Attention, presence.State);
+                Assert.False(shell.CanApplyWebAppUpdate);
+                signaledSafety = null;
+                transcript.Turns[0].Items[0].Status = "Expired";
+                transcript.Revision++;
+                shell.Chat.ApplyTranscript(transcript);
+                Pump(window);
+                Assert.True(card.IsExpired);
+                Assert.False(card.IsAnswered);
+                Assert.False(input.IsEnabled);
+                Assert.False(Required<Button>(card, "PART_FreeTextSubmit").IsEnabled);
+                Assert.All(card.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("question-option")),
+                    button => Assert.False(button.IsEnabled));
+                Assert.NotEqual(PresenceState.Attention, presence.State);
                 Assert.True(shell.CanApplyWebAppUpdate);
                 Assert.True(signaledSafety);
             });
@@ -3795,13 +3816,20 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             else
             {
                 question.IsAnswered = true;
-                question.Answer = expected;
+                question.Answer = $"User answered: {expected}";
                 transcript.Revision = 2;
                 shell.Chat.ApplyTranscript(transcript);
                 Pump(window);
             }
 
             Assert.True(item.IsAnswered);
+            if (answerKind == "desktop")
+            {
+                var rows = card.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.Classes.Contains("question-option")).ToList();
+                Assert.Equal(question.Options, rows.Select(b => (string)b.Tag!));
+                Assert.Equal(expected, Assert.Single(rows, b => b.Classes.Contains("selected")).Tag);
+            }
             Assert.Equal(expected, item.Answer);
             Assert.True(Required<DockPanel>(card, "PART_AnsweredRow").IsEffectivelyVisible);
             Assert.Equal(expected, Required<TextBlock>(card, "PART_AnswerText").Text);

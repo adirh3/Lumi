@@ -843,8 +843,9 @@ public sealed class RemoteEndToEndTests
                 var transcript = Assert.IsType<RemoteTranscript>(
                     await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None));
                 Assert.Equal(chat.MessageCount, transcript.TotalRawMessageCount);
-                Assert.Contains(transcript.Turns.SelectMany(turn => turn.Items),
+                var input = Assert.Single(transcript.Turns.SelectMany(turn => turn.Items),
                     item => item.Kind == RemoteProtocol.ItemKinds.Input);
+                Assert.Equal("Waiting", input.InputRequest!.Status);
                 var row = Assert.IsType<ChatListItemViewModel>(rig.Shell.ChatList.FindChat(chat.Id));
                 Assert.True(row.HasUnreadMessages);
                 rig.Shell.ChatList.OpenChatCommand.Execute(row);
@@ -856,6 +857,46 @@ public sealed class RemoteEndToEndTests
             {
                 await cancellation.CancelAsync();
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+            }
+        }, seed: SeedUnreadChat, chatStore: store);
+    }
+
+    [Fact]
+    public async Task PhoneChecklistEditDoesNotReopenInterruptedInputWhenItLoadsTheChat()
+    {
+        using var store = new ChatStore(Path.Combine(TestProfile.Root, $"remote-input-{Guid.NewGuid():N}.db"));
+        await RunAsync(async rig =>
+        {
+            var chat = Assert.Single(rig.DataStore.Data.Chats);
+            var checklist = chat.Messages[1];
+            checklist.Content = """
+                ```checklist
+                {"id":"prep","title":"Prep","items":[{"id":"passport","label":"Passport"}]}
+                ```
+                """;
+            chat.Messages.Add(new ChatMessage
+            {
+                Role = "tool", ToolName = "ask_input", QuestionId = "trip", ToolStatus = "InProgress", InputKind = "form",
+                InputDefinition = """{"id":"trip","title":"Trip preferences","fields":[{"id":"city","label":"City"}]}"""
+            });
+            await rig.DataStore.SaveChatAsync(chat);
+            Assert.True(rig.DataStore.TryReleaseChatMessages(chat));
+            await PairAsync(rig);
+
+            Assert.Equal("Expired", await FormStatus());
+            var result = await rig.Client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.UpdateInteraction)
+                .With("chatId", chat.Id.ToString()).With("messageId", checklist.Id.ToString())
+                .With("blockId", "prep").With("state", new StrataTheme.Controls.InteractiveState { CheckedIds = ["passport"] }.ToJson()),
+                CancellationToken.None);
+            Assert.True(result.Ok, result.Error);
+            Assert.True(rig.DataStore.GetTranscriptWindow(chat).IsLoaded);
+            Assert.Equal("Expired", await FormStatus());
+
+            async Task<string> FormStatus()
+            {
+                var transcript = Assert.IsType<RemoteTranscript>(await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None));
+                return Assert.Single(transcript.Turns.SelectMany(turn => turn.Items), item => item.InputRequest is not null)
+                    .InputRequest!.Status;
             }
         }, seed: SeedUnreadChat, chatStore: store);
     }

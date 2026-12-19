@@ -320,7 +320,10 @@ public partial class ChatViewModel
             referencedChats: referencedChats,
             replyTo: replyTo,
             comments: comments);
-    internal async Task<bool> StopAndSendExternalMessageAsync(
+
+    internal enum StopAndSendResult { Failed, Queued, Stopped }
+
+    internal async Task<StopAndSendResult> StopAndSendExternalMessageAsync(
         Chat targetChat,
         string prompt,
         string author,
@@ -330,22 +333,22 @@ public partial class ChatViewModel
         ChatRunOptions runOptions = ChatRunOptions.None,
         List<ChatReference>? referencedChats = null,
         MessageReply? replyTo = null,
-        List<MessageComment>? comments = null)
+        List<MessageComment>? comments = null,
+        string? onlyForQuestionId = null)
     {
         ArgumentNullException.ThrowIfNull(targetChat);
         if (CurrentChat?.Id != targetChat.Id)
             throw new InvalidOperationException("The target chat must be active before it can be stopped.");
-        if ((runOptions & ChatRunOptions.Research) != 0
-            && ResearchUnavailableReason(ResolveSelectedModelForChat(targetChat)) is not null)
-            return false;
+        if (BlockComposerSend(targetChat, prompt, runOptions, consumeComposerPrompt: false))
+            return StopAndSendResult.Failed;
 
+        var saveReceipt = !string.IsNullOrWhiteSpace(remoteDeviceId) && !string.IsNullOrWhiteSpace(remoteRequestId);
         var previousDeviceId = targetChat.LastRemoteDeviceId;
         var previousRequestId = targetChat.LastRemoteRequestId;
         var previousDraftRunOptions = targetChat.DraftRunOptions;
         var clearedDraftRunOptions = remoteDeviceId is not null
             && runOptions != ChatRunOptions.None && previousDraftRunOptions == runOptions;
-        if (!string.IsNullOrWhiteSpace(remoteDeviceId)
-            && !string.IsNullOrWhiteSpace(remoteRequestId))
+        if (saveReceipt)
         {
             targetChat.LastRemoteDeviceId = remoteDeviceId;
             targetChat.LastRemoteRequestId = remoteRequestId;
@@ -356,17 +359,26 @@ public partial class ChatViewModel
         var queuedMessage = CreateQueuedBusySend(
             targetChat.Id, prompt, author, explicitAttachmentPaths: [], remoteRequestId: remoteRequestId,
             runOptions: runOptions, referencedChats: referencedChats, replyTo: replyTo, comments: comments);
-        if (queuedMessage is null)
+        void UndoSend()
         {
-            targetChat.LastRemoteDeviceId = previousDeviceId;
-            targetChat.LastRemoteRequestId = previousRequestId;
+            if (saveReceipt && targetChat.LastRemoteDeviceId == remoteDeviceId && targetChat.LastRemoteRequestId == remoteRequestId)
+            {
+                targetChat.LastRemoteDeviceId = previousDeviceId;
+                targetChat.LastRemoteRequestId = previousRequestId;
+            }
             if (clearedDraftRunOptions && targetChat.DraftRunOptions == ChatRunOptions.None)
                 targetChat.DraftRunOptions = previousDraftRunOptions;
-            return false;
+            if (queuedMessage is not null)
+                RemoveQueuedBusySend(targetChat.Id, queuedMessage);
         }
 
-        if (!string.IsNullOrWhiteSpace(remoteDeviceId)
-            && !string.IsNullOrWhiteSpace(remoteRequestId))
+        if (queuedMessage is null)
+        {
+            UndoSend();
+            return StopAndSendResult.Failed;
+        }
+
+        if (saveReceipt)
         {
             try
             {
@@ -376,12 +388,17 @@ public partial class ChatViewModel
             }
             catch
             {
-                targetChat.LastRemoteDeviceId = previousDeviceId;
-                targetChat.LastRemoteRequestId = previousRequestId;
-                if (clearedDraftRunOptions)
-                    targetChat.DraftRunOptions = previousDraftRunOptions;
-                RemoveQueuedBusySend(targetChat.Id, queuedMessage);
+                UndoSend();
                 throw;
+            }
+
+            // The account or model can change during the save. The phone keeps a rejected draft;
+            // remove the saved receipt too so a retry isn't mistaken for an accepted message.
+            if (BlockComposerSend(targetChat, prompt, runOptions, consumeComposerPrompt: false))
+            {
+                UndoSend();
+                await _dataStore.SaveChatAsync(targetChat).ConfigureAwait(true);
+                return StopAndSendResult.Failed;
             }
         }
         if (clearedDraftRunOptions && !IsEditingMessage)
@@ -392,14 +409,28 @@ public partial class ChatViewModel
             _queuedBusySendPrompts[targetChat.Id] = pending = [];
         pending.Add(queuedMessage);
 
-        if (!CanInterruptQueuedSendNowImmediately(targetChat.Id))
+        // The save can outlast the question or even the turn. Only an explicit Stop & send can
+        // interrupt other work. Recheck delivery here in case the idle drain already ran.
+        var canStop = onlyForQuestionId is null
+            ? IsChatRuntimeActive(targetChat.Id)
+            : GetInterruptibleQuestionId(targetChat) == onlyForQuestionId;
+        if (!canStop)
+        {
+            queuedMessage.RequiresFreshTurn = true;
+            ScheduleQueuedBusySendDrain(targetChat.Id);
+            return StopAndSendResult.Queued;
+        }
+
+        if (HasPendingQuestion(targetChat.Id))
+            MoveQueuedBusySendToFront(targetChat.Id, queuedMessage);
+        else if (!CanInterruptQueuedSendNowImmediately(targetChat.Id))
         {
             GetOrCreateRuntimeState(targetChat.Id).SendQueuedNowWhenTurnStarts = true;
-            return true;
+            return StopAndSendResult.Queued;
         }
 
         var error = await StopGenerationInternal(targetChat, resolvePendingSteersAsFailed: true);
-        return error is null;
+        return error is null ? StopAndSendResult.Stopped : StopAndSendResult.Failed;
     }
 
     private void RequeueMaterializedSteer(
@@ -553,8 +584,15 @@ public partial class ChatViewModel
                || Volatile.Read(ref runtime.ActiveSubagentExecutionDepth) > 0
                || runtime.HasPendingBackgroundWork);
 
+    internal string? GetInterruptibleQuestionId(Chat chat)
+        => !chat.IsPaused && !HasPendingPermissionRequest(chat.Id)
+           && (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || !runtime.IsStopping)
+            ? GetPendingQuestions(chat.Id).OnlyId
+            : null;
+
     private bool CanInterruptQueuedSendNowImmediately(Guid chatId)
-        => _runtimeStates.TryGetValue(chatId, out var runtime)
+        => HasPendingQuestion(chatId)
+           || _runtimeStates.TryGetValue(chatId, out var runtime)
            && (runtime.IsStopping
                || (runtime.IsSessionActive && !runtime.IsBusy)
                || Volatile.Read(ref runtime.AssistantTurnStarted)

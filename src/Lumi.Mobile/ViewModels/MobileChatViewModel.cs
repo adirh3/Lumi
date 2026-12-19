@@ -402,7 +402,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingReplay
         || HasUnfinishedQueuedEdits
         || Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>()
-            .Any(question => question.HasAnswerDraft && !question.IsAnswered)
+            .Any(question => question.HasAnswerDraft && question.IsPending)
         || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasUnsentWork);
 
     internal void NotifyUnsentWorkChanged() => OnPropertyChanged(nameof(HasUnsentWork));
@@ -3853,7 +3853,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
-        var payload = new SendPayload(draftText, attached, runOptions, TotalRawMessageCount + 1, chatReferences, quotes);
+        var payload = new SendPayload(draftText, attached, runOptions, TotalRawMessageCount + 1,
+            chatReferences, quotes, IsAwaitingInput);
         var matchingRetry = _pendingRetry is { PayloadEdited: false } pendingRetry &&
                             pendingRetry.Payload.Matches(draftText, attached, runOptions, chatReferences, quotes)
             ? pendingRetry
@@ -4115,9 +4116,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 attachments.Add(attachment);
         }
 
-        // A queue request the PC turned down returns ahead of anything typed since, as Edit
-        // returns a queued message. One whose outcome is unknown may be in the PC's queue.
-        var (promptText, chatReferences) = mode == SendMode.Queue && !preserveRequestIdentity
+        // A rejected clarification or queue request comes back ahead of anything typed since.
+        // Never merge a possible retry: the PC may already have taken that exact message.
+        var prepend = !preserveRequestIdentity && (mode == SendMode.Queue || sentPayload.WasAwaitingInput);
+        var (promptText, chatReferences) = prepend
             ? PrependReferenceDraft(sentPayload.PromptText, sentPayload.ChatReferences, draft.PromptText, draft.ChatReferences)
             : draft.PromptText.Length == 0
                 ? (sentPayload.PromptText, sentPayload.ChatReferences)
@@ -4164,7 +4166,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
 
         ApplyDraft(restored, restoreSelections: true);
-        if (mode == SendMode.Queue && !preserveRequestIdentity)
+        if (prepend)
             ComposerCaretToEndRequested?.Invoke();
         if (isOriginalActivation && echo is not null)
         {
@@ -4896,7 +4898,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         string[] RunOptions,
         int BeforeMessageIndex,
         RemoteChatReference[] ChatReferences,
-        MessageQuotes Quotes)
+        MessageQuotes Quotes,
+        bool WasAwaitingInput)
     {
         public bool Matches(
             string promptText,

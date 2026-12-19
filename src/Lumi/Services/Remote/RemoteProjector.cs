@@ -1126,16 +1126,14 @@ internal static class RemoteProjector
                     break;
 
                 case "tool":
-                    if (!compact
-                        && !showToolCalls
-                        && !IsQuestion(message)
-                        && !IsAnnouncedFile(message))
+                    if (IsUnboundInput(message)
+                        || !compact && !showToolCalls && !IsInputCard(message) && !IsAnnouncedFile(message))
                     {
                         toolGroup = null;
                         break;
                     }
 
-                    if (compact && !IsQuestion(message) && !IsAnnouncedFile(message))
+                    if (compact && !IsInputCard(message) && !IsAnnouncedFile(message))
                     {
                         EnsureCompactActivity(message);
                         toolGroup = null;
@@ -1297,7 +1295,7 @@ internal static class RemoteProjector
             => Services.MyLumi.CompanionText.ShownText(message) is not null,
         "tool" => message.ToolName == "manage_chats" && message.LinkedChatId is not null
                   || IsAnnouncedFile(message) && message.ToolStatus == "Completed"
-                  || IsQuestion(message) || message.ToolName == "ask_input",
+                  || IsInputCard(message),
         "error" => true,
         _ => false,
     };
@@ -1383,7 +1381,7 @@ internal static class RemoteProjector
 
                 // A file Lumi shared: a message of its own with the file. A question or a form it asks shows as itself.
                 case "tool" when IsAnnouncedFile(message) && message.ToolStatus == "Completed":
-                case "tool" when IsQuestion(message) || message.ToolName == "ask_input":
+                case "tool" when IsInputCard(message):
                 {
                     RemoteTranscriptItem? group = null;
                     AppendToolLike(EnsureTurn(), message, ref group, runningBackgroundToolCallIds);
@@ -1458,12 +1456,8 @@ internal static class RemoteProjector
         for (var index = start; index < end; index++)
         {
             var message = messages[index];
-            if (message.Role == "tool"
-                && !IsQuestion(message)
-                && !IsAnnouncedFile(message))
-            {
+            if (message.Role == "tool" && IsCompactTechnicalMessage(message))
                 technicalMessages.Add(message);
-            }
         }
 
         var toolMessages = technicalMessages
@@ -1735,6 +1729,8 @@ internal static class RemoteProjector
         for (var index = start; index < end; index++)
         {
             var message = messages[index];
+            if (IsUnboundInput(message))
+                continue;
             if (message.IsStreaming
                 || message.Role == "tool"
                 && ProjectedToolStatus(message, runningBackgroundToolCallIds) is "InProgress" or "Stopped")
@@ -1751,7 +1747,7 @@ internal static class RemoteProjector
             };
             if (index > answerIndex && !completedFileNotification && message.Role != "reasoning"
                 && (IsCompactTechnicalMessage(message) || message.Role == "error"
-                    || message.Role == "tool" && IsQuestion(message)
+                    || message.Role == "tool" && IsInputCard(message)
                     || message.Role == "assistant" && !string.IsNullOrWhiteSpace(message.Content)))
             {
                 return -1;
@@ -1995,7 +1991,7 @@ internal static class RemoteProjector
         {
             "user" or "error" => true,
             "assistant" => !string.IsNullOrWhiteSpace(message.Content),
-            "tool" => IsQuestion(message) || IsAnnouncedFile(message),
+            "tool" => IsInputCard(message) || IsAnnouncedFile(message),
             "reasoning" => false,
             _ => !string.IsNullOrWhiteSpace(message.Content)
         };
@@ -2032,7 +2028,7 @@ internal static class RemoteProjector
                 Add(message.Content);
                 break;
 
-            case "tool" when IsQuestion(message):
+            case "tool" when IsInputCard(message):
                 Add(message.QuestionText ?? message.Content);
                 Add(message.QuestionOptions);
                 Add(message.ToolOutput);
@@ -2061,11 +2057,14 @@ internal static class RemoteProjector
     private static bool IsCompactTechnicalMessage(ChatMessage message) =>
         message.Role == "reasoning"
         || message.Role == "tool"
-           && !IsQuestion(message)
+           && message.ToolName is not ("ask_question" or "ask_input")
            && !IsAnnouncedFile(message);
 
     private static long EstimateTranscriptTextCharacters(ChatMessage message, long stopAfter)
     {
+        if (IsUnboundInput(message))
+            return 0;
+
         long total = 0;
         if (Add(message.Content)
             || Add(message.ToolOutput)
@@ -2099,8 +2098,13 @@ internal static class RemoteProjector
 
     private static int TextLength(string? value) => value?.Length ?? 0;
 
-    private static bool IsQuestion(ChatMessage message) =>
-        !string.IsNullOrWhiteSpace(message.QuestionId) || message.ToolName == "ask_question";
+    private static bool IsInputCard(ChatMessage message) =>
+        TranscriptBuilder.IsQuestionCard(message)
+        || message is { ToolName: "ask_input", InputKind: not null, InputDefinition: not null };
+
+    // The SDK start can arrive before the native card. Its raw arguments are not an activity step.
+    private static bool IsUnboundInput(ChatMessage message) =>
+        message is { Role: "tool", ToolName: "ask_question" or "ask_input" } && !IsInputCard(message);
 
     private static bool IsAnnouncedFile(ChatMessage message) =>
         string.Equals(message.ToolName, "announce_file", StringComparison.OrdinalIgnoreCase);
@@ -2127,34 +2131,39 @@ internal static class RemoteProjector
                 {
                     Kind = kind, Definition = definition,
                     StateJson = message.InputAnswer ?? message.InteractionStates?.Values.FirstOrDefault(),
-                    Status = message.InputCanceled ? "Canceled" : message.InputAnswer is not null ? "Submitted"
-                        : message.ToolStatus == "InProgress" ? "Waiting" : "Expired"
+                    Status = InputRequestItem.StatusOf(message)
                 }
             });
             return;
         }
-        if (IsQuestion(message))
+        if (TranscriptBuilder.IsQuestionCard(message))
         {
             toolGroup = null;
+            var stored = TranscriptBuilder.ReadStoredQuestion(message);
+            var text = stored.Question;
+            if (text.Length == 0 && !message.Content.AsSpan().TrimStart().StartsWith("{"))
+                text = message.Content;
+            var question = new RemoteQuestion
+            {
+                QuestionId = stored.Id,
+                Text = RemoteProtocol.TruncateForMobile(text, RemoteProtocol.MobileQuestionTextLimit) ?? "",
+                Options = ParseOptions(message.QuestionOptions),
+                AllowFreeText = message.QuestionAllowFreeText ?? true,
+                AllowMultiSelect = message.QuestionAllowMultiSelect ?? false,
+                IsAnswered = stored.IsAnswered,
+                Answer = stored.IsAnswered
+                    ? RemoteProtocol.TruncateForMobile(message.ToolOutput, RemoteProtocol.MobileQuestionAnswerLimit)
+                    : null
+            };
+            if (string.IsNullOrWhiteSpace(message.QuestionId))
+                ReadLegacyQuestionOptions(message.Content, question);
             turn.Items.Add(new RemoteTranscriptItem
             {
                 Id = message.Id.ToString("N"),
                 Kind = RemoteProtocol.ItemKinds.Question,
                 Timestamp = message.Timestamp,
-                Question = new RemoteQuestion
-                {
-                    QuestionId = message.QuestionId ?? message.Id.ToString("N"),
-                    Text = RemoteProtocol.TruncateForMobile(
-                               message.QuestionText ?? message.Content,
-                               RemoteProtocol.MobileQuestionTextLimit) ?? "",
-                    Options = ParseOptions(message.QuestionOptions),
-                    AllowFreeText = message.QuestionAllowFreeText ?? true,
-                    AllowMultiSelect = message.QuestionAllowMultiSelect ?? false,
-                    IsAnswered = !string.IsNullOrWhiteSpace(message.ToolOutput),
-                    Answer = RemoteProtocol.TruncateForMobile(
-                        message.ToolOutput,
-                        RemoteProtocol.MobileQuestionAnswerLimit)
-                }
+                Status = stored.IsExpired ? "Expired" : null,
+                Question = question
             });
             return;
         }
@@ -2247,13 +2256,8 @@ internal static class RemoteProjector
         for (var index = start; index < end; index++)
         {
             var candidate = messages[index];
-            if (candidate.Role == "reasoning"
-                || candidate.Role == "tool"
-                   && !IsQuestion(candidate)
-                   && !IsAnnouncedFile(candidate))
-            {
+            if (IsCompactTechnicalMessage(candidate))
                 technicalMessages.Add(candidate);
-            }
         }
 
         if (technicalMessages.Count == 0)
@@ -3629,6 +3633,33 @@ internal static class RemoteProjector
             Title = Loc.Get("Remote_SourcesOmitted", omitted)
         };
 
+    private static void ReadLegacyQuestionOptions(string content, RemoteQuestion question)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            var args = document.RootElement;
+            if (args.ValueKind != JsonValueKind.Object)
+                return;
+
+            if (args.TryGetProperty("options", out var options))
+            {
+                if (options.ValueKind == JsonValueKind.Array)
+                    question.Options = ParseOptions(options.GetRawText());
+                else if (options.ValueKind == JsonValueKind.String)
+                    question.Options = ParseOptions(options.GetString());
+            }
+            if (args.TryGetProperty("allowFreeText", out var free) && bool.TryParse(free.ToString(), out var freeText))
+                question.AllowFreeText = freeText;
+            if (args.TryGetProperty("allowMultiSelect", out var multi) && bool.TryParse(multi.ToString(), out var multiSelect))
+                question.AllowMultiSelect = multiSelect;
+        }
+        catch (JsonException)
+        {
+            // The saved answer is still useful even if its original arguments are missing.
+        }
+    }
+
     private static List<string> ParseOptions(string? optionsJson)
     {
         if (string.IsNullOrWhiteSpace(optionsJson))
@@ -3638,7 +3669,7 @@ internal static class RemoteProjector
         var index = 0;
         SkipWhitespace(source, ref index);
         if (index >= source.Length || source[index++] != '[')
-            return [];
+            return BoundOptions(TranscriptBuilder.ParseOptionsList(optionsJson));
 
         SkipWhitespace(source, ref index);
         if (index < source.Length && source[index] == ']')
@@ -3723,7 +3754,7 @@ internal static class RemoteProjector
         return options;
     }
 
-    private static List<string> BoundOptions(IReadOnlyList<string> options)
+    private static List<string> BoundOptions(IList<string> options)
     {
         var hasOmitted = options.Count > RemoteProtocol.MobileQuestionOptionCountLimit;
         var retainedCount = hasOmitted

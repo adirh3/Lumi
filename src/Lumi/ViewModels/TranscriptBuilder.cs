@@ -644,6 +644,28 @@ public partial class TranscriptBuilder
     /// <param name="Id">The card's question id (see <see cref="QuestionItem.StableIdFor"/>).</param>
     internal readonly record struct StoredQuestion(string Id, string Question, string? Answer, bool IsAnswered, bool IsExpired);
 
+    private const string UserAnswerPrefix = "User answered: ";
+
+    // SDK-only records carry arguments, not a second card. Before native IDs the receipt was
+    // the only evidence of a real question, so keep it even in an older conversation.
+    internal static bool IsQuestionCard(ChatMessage message) =>
+        message.ToolName == "ask_question"
+        && (!string.IsNullOrWhiteSpace(message.QuestionId)
+            || message.ToolStatus != "Failed" && HasQuestionReceipt(message.ToolOutput));
+
+    private static bool HasQuestionReceipt(string? output)
+    {
+        if (output is null)
+            return false;
+        if (output.StartsWith(UserAnswerPrefix, StringComparison.Ordinal))
+            return !output.AsSpan(UserAnswerPrefix.Length).IsWhiteSpace();
+
+        const string separator = " answered: ";
+        var index = output.IndexOf(separator, StringComparison.Ordinal);
+        return index > 0 && Lumi.Remote.Protocol.RemoteChatSender.TitleOf(output[..index]) is not null
+            && !output.AsSpan(index + separator.Length).IsWhiteSpace();
+    }
+
     /// <summary>
     /// Reads a stored <c>ask_question</c> call as its card shows it, from first-class fields, or the call's
     /// JSON for older data. The transcript rail reads stored questions the same way.
@@ -651,10 +673,16 @@ public partial class TranscriptBuilder
     internal static StoredQuestion ReadStoredQuestion(ChatMessage message)
     {
         var answer = message.ToolOutput;
-        if (!string.IsNullOrEmpty(answer) && answer.StartsWith("User answered: ", StringComparison.Ordinal))
-            answer = answer["User answered: ".Length..];
+        if (answer?.StartsWith(UserAnswerPrefix, StringComparison.Ordinal) == true)
+            answer = answer[UserAnswerPrefix.Length..];
 
-        var isAnswered = !string.IsNullOrEmpty(answer) && message.ToolStatus is not ("Failed" or "Stopped");
+        // Older stops could mark an already answered card as stopped. A cancellation message isn't a receipt.
+        var isAnswered = !string.IsNullOrEmpty(answer) && message.ToolStatus switch
+        {
+            "Failed" => false,
+            "Stopped" => HasQuestionReceipt(message.ToolOutput),
+            _ => true
+        };
         return new StoredQuestion(
             message.QuestionId ?? "replay_" + message.Id,
             message.QuestionText ?? ToolDisplayHelper.ExtractJsonField(message.Content, "question") ?? "",
@@ -773,7 +801,7 @@ public partial class TranscriptBuilder
 
         if (toolName is "ask_question")
         {
-            if (IsRebuildingTranscript)
+            if (IsRebuildingTranscript && IsQuestionCard(msgVm.Message))
             {
                 // Prefer first-class fields on ChatMessage; fall back to JSON parsing for older data
                 var msg = msgVm.Message;

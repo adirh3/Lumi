@@ -1159,10 +1159,12 @@ public sealed partial class QuestionItemViewModel : TranscriptItemViewModel
     [ObservableProperty] private string _text = "";
     [ObservableProperty] private bool _allowFreeText = true;
     [ObservableProperty] private bool _allowMultiSelect;
-    [ObservableProperty] private bool _isAnswered;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPending))] private bool _isAnswered;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPending))] private bool _isExpired;
     [ObservableProperty] private string? _answer;
     [ObservableProperty] private bool _hasAnswerDraft;
 
+    public bool IsPending => !IsAnswered && !IsExpired;
     public string QuestionId { get; private set; } = "";
 
     public ObservableCollection<string> Options { get; } = [];
@@ -1177,12 +1179,16 @@ public sealed partial class QuestionItemViewModel : TranscriptItemViewModel
         AllowFreeText = question?.AllowFreeText ?? true;
         AllowMultiSelect = question?.AllowMultiSelect ?? false;
         IsAnswered = question?.IsAnswered ?? false;
-        Answer = question?.Answer;
+        IsExpired = item.Status == "Expired";
+
+        // Desktop sends the saved tool output; the card matches choices by their exact labels.
+        const string prefix = "User answered: ";
+        var answer = question?.Answer;
+        Answer = answer?.StartsWith(prefix, StringComparison.Ordinal) == true ? answer[prefix.Length..] : answer;
 
         Options.Clear();
         foreach (var option in question?.Options ?? [])
             Options.Add(option);
-
     }
 }
 

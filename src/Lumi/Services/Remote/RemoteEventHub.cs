@@ -631,9 +631,22 @@ internal sealed class RemoteEventHub : IDisposable
         MarkNeedsYouDirty();
     }
 
-    private void OnAttentionRaised(ChatAttention attention) => MarkNeedsYouDirty();
+    private void OnAttentionRaised(ChatAttention attention)
+    {
+        MarkNeedsYouDirty();
+        // The native card can fill in an SDK message the phone already read, without changing the
+        // observable message collection. Its answer or cancellation can settle in place too.
+        if (attention.Kind is ChatAttentionKind.Question or ChatAttentionKind.Input)
+            MarkTranscriptDirty(attention.ChatId);
+    }
 
-    private void OnAttentionResolved(Guid chatId, string requestId) => MarkNeedsYouDirty();
+    private void OnAttentionResolved(Guid chatId, string requestId)
+    {
+        MarkNeedsYouDirty();
+        var chat = _dataStore.Data.Chats.Find(candidate => candidate.Id == chatId);
+        if (chat?.Messages.FindLast(message => message.QuestionId == requestId) is not null)
+            MarkTranscriptDirty(chatId);
+    }
 
     /// <summary>
     /// The new chat lists the chats that need the user. A question asked or answered, or a reply read, changes that

@@ -1788,6 +1788,31 @@ public sealed class MobileStateCorrectnessTests
     }
 
     [Fact]
+    public async Task RejectedClarification_ReturnsBeforeNewerTextWithItsChatReference()
+    {
+        var sink = new ControllableSink();
+        var chat = new MobileChatViewModel(sink);
+        var id = Guid.NewGuid();
+        chat.Reset(id, "Existing chat");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = id, IsBusy = true, IsAwaitingInput = true });
+        var reference = new RemoteChatReference(Guid.NewGuid(), "#[Deployment]");
+        chat.PromptText = "What about #[Deployment]?";
+        chat.RestoreChatReferences([reference]);
+
+        var send = chat.SendCommand.ExecuteAsync(null);
+        var request = await sink.CommandStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(reference, Assert.Single(request.ChatReferences!));
+        chat.PromptText = "Keep my next thought";
+        chat.IsAwaitingInput = false;
+        sink.CommandResult.SetResult(new RemoteCommandResult { Ok = false, ChatId = id, Error = "Choose another model." });
+        await send;
+
+        Assert.Equal("What about #[Deployment]?\n\nKeep my next thought", chat.PromptText);
+        Assert.Equal(reference, Assert.Single(chat.CaptureChatReferences()));
+        Assert.Empty(chat.Turns);
+    }
+
+    [Fact]
     public async Task RejectedQueueRequest_ReturnsAheadOfANewerDraftWithEveryFile()
     {
         var sink = new ControllableSink();

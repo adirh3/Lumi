@@ -2128,9 +2128,13 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             }
 
             var transcriptWindow = _dataStore.GetTranscriptWindow(chat);
+            // Editing a checklist can load the tail without ever opening a live session.
+            var loaded = liveMessages?.Select(CloneMessageForRemote).ToList();
+            if (loaded is not null && owner?.OwnsLiveChat(chatId) != true)
+                InteractionHistory.SettleInterrupted(loaded);
             return new TranscriptCapture(
                 new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
-                liveMessages?.Select(CloneMessageForRemote).ToList(),
+                loaded,
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 status,
                 settings.ShowReasoning,
@@ -2451,6 +2455,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         // Rare: messages were added while the chat was not loaded (a job's prompt). They are newer
         // than everything stored, and saved ones are stored too.
         var all = (await _dataStore.ReadPersistedChatMessagesAsync(chatId, cancellationToken).ConfigureAwait(false)).ToList();
+        InteractionHistory.SettleInterrupted(all);
         var storedSeqs = all.Select(static message => message.StorageSeq).ToHashSet();
         all.AddRange(live.Where(message => message.StorageSeq <= 0 || !storedSeqs.Contains(message.StorageSeq)));
         return all;

@@ -1245,6 +1245,116 @@ public sealed class RemoteProjectionTests
         Assert.Contains("Review the feature", Assert.Single(details.Tools).Input, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("InProgress", "User answered: Dark")]
+    [InlineData("Stopped", "User answered: Dark")]
+    [InlineData("Stopped", "Lumi Manager · Manager answered: Dark")]
+    public void Transcript_ShowsTheAnsweredQuestionWithoutItsSeparateSdkArguments(string status, string output)
+    {
+        var chat = new Chat();
+        var question = Message("tool", "", "ask_question", status, "choice");
+        question.QuestionText = "Which theme?";
+        question.QuestionOptions = "[\"Light\",\"Dark\"]";
+        question.ToolOutput = output;
+        var sdk = Message("tool", """{"question":"Which theme?","options":["Light","Dark"],"allowFreeText":true,"extra":"sdk-only"}""",
+            "ask_question", "Completed");
+        sdk.ToolCallId = "call-1";
+        ChatMessage[] messages = [Message("user", "Pick one"), question, Message("assistant", "Two themes are available."),
+            sdk, Message("tool", "readme", "view", "Completed")];
+
+        // The visible exchange fits in the page even though the raw SDK arguments would push it out.
+        var window = RemoteProjector.SelectTranscriptWindow(messages, beforeMessageIndex: null, textBudgetCharacters: 128);
+        Assert.Equal(0, window.StartMessageIndex);
+        var compact = BuildCompact(chat, messages);
+        foreach (var transcript in new[] { Build(chat, window.Messages), compact, Build(new Chat { IsCompanion = true }, messages) })
+        {
+            var card = Assert.Single(transcript.Turns.SelectMany(t => t.Items), i => i.Question is not null).Question!;
+            Assert.Equal(question.QuestionId, card.QuestionId);
+            Assert.Equal(question.QuestionText, card.Text);
+            Assert.Equal(["Light", "Dark"], card.Options);
+            Assert.True(card.IsAnswered);
+            Assert.Equal(question.ToolOutput, card.Answer);
+            var wire = JsonSerializer.Serialize(transcript, RemoteJsonContext.Default.RemoteTranscript);
+            Assert.DoesNotContain(sdk.Id.ToString("N"), wire);
+            Assert.DoesNotContain("ask_question", wire);
+            Assert.DoesNotContain("sdk-only", wire);
+        }
+
+        var activity = Assert.Single(compact.Turns.SelectMany(t => t.Items), i => i.ActivityId is not null);
+        var details = RemoteProjector.BuildActivityDetails(chat, messages, activity.ActivityId!);
+        Assert.Equal("view", Assert.Single(details!.Tools).Name);
+    }
+
+    [Theory]
+    [InlineData("Failed", null)]
+    [InlineData("Failed", "The request timed out.")]
+    [InlineData("Stopped", "The operation was canceled.")]
+    public void Transcript_InterruptedQuestionExpiresWithoutAnAnswer(string status, string? output)
+    {
+        var question = Message("tool", "", "ask_question", status, "choice");
+        question.QuestionText = "Which theme?";
+        question.ToolOutput = output;
+        var transcript = BuildCompact(new Chat(), [Message("user", "Pick one"), question]);
+        var item = Assert.Single(transcript.Turns.SelectMany(t => t.Items), i => i.Question is not null);
+        Assert.Equal("Expired", item.Status);
+        Assert.False(item.Question!.IsAnswered);
+        Assert.Null(item.Question.Answer);
+    }
+
+    [Theory]
+    [InlineData("\"Light, Dark\"")]
+    [InlineData("[\"Light\",\"Dark\"]")]
+    public void Transcript_KeepsAnOlderAnsweredQuestionWithoutANativeId(string options)
+    {
+        var question = Message("tool", $$"""{"question":"Which theme?","options":{{options}},"allowFreeText":false,"allowMultiSelect":true}""",
+            "ask_question", "Completed");
+        question.ToolOutput = "User answered: Dark";
+        ChatMessage[] messages = [Message("user", "Pick one"), question];
+        foreach (var transcript in new[] { Build(new Chat(), messages, showToolCalls: false), BuildCompact(new Chat(), messages),
+                     Build(new Chat { IsCompanion = true }, messages) })
+        {
+            var card = Assert.Single(transcript.Turns.SelectMany(t => t.Items), i => i.Question is not null).Question!;
+            Assert.True(card.IsAnswered);
+            Assert.Equal("Which theme?", card.Text);
+            Assert.Equal(["Light", "Dark"], card.Options);
+            Assert.False(card.AllowFreeText);
+            Assert.True(card.AllowMultiSelect);
+            Assert.Equal(question.ToolOutput, card.Answer);
+        }
+    }
+
+    [Fact]
+    public void Transcript_KeepsCommaSeparatedChoicesStoredOnAnOlderNativeQuestion()
+    {
+        var question = Message("tool", "", "ask_question", "Completed", "color");
+        question.QuestionText = "Which color?";
+        question.QuestionOptions = "Blue,Green";
+        question.ToolOutput = "User answered: Green";
+
+        var transcript = BuildCompact(new Chat(), [question]);
+        var card = Assert.Single(transcript.Turns.SelectMany(t => t.Items)).Question!;
+        Assert.Equal(["Blue", "Green"], card.Options);
+        Assert.Equal(question.ToolOutput, card.Answer);
+    }
+
+    [Fact]
+    public void Transcript_TheSdkStartOfAFormIsNotATechnicalStep()
+    {
+        var chat = new Chat();
+        var sdk = Message("tool", """{"kind":"form","definition":"sdk-only"}""", "ask_input", "InProgress");
+        ChatMessage[] messages = [Message("user", "Plan a trip"), sdk, Message("tool", "readme", "view", "Completed")];
+        var compact = BuildCompact(chat, messages);
+        foreach (var transcript in new[] { Build(chat, messages), compact, Build(new Chat { IsCompanion = true }, messages) })
+        {
+            var wire = JsonSerializer.Serialize(transcript, RemoteJsonContext.Default.RemoteTranscript);
+            Assert.DoesNotContain("sdk-only", wire);
+            Assert.DoesNotContain(sdk.Id.ToString("N"), wire);
+        }
+        var activity = Assert.Single(compact.Turns.SelectMany(t => t.Items), i => i.ActivityId is not null);
+        var details = RemoteProjector.BuildActivityDetails(chat, messages, activity.ActivityId!);
+        Assert.Equal("view", Assert.Single(details!.Tools).Name);
+    }
+
     [Fact]
     public void Transcript_KeepsQuestionsEvenWhenToolCallsAreHidden()
     {
@@ -1253,10 +1363,13 @@ public sealed class RemoteProjectionTests
         var transcript = Build(chat,
         [
             Message("user", "Pick one"),
-            Message("tool", "Which theme?", toolName: "ask_question", questionId: "q1")
+            Message("tool", "Which theme?", toolName: "ask_question", questionId: "q1"),
+            Message("tool", "Which theme?", toolName: "ask_question", questionId: "q2")
         ], showToolCalls: false);
 
-        Assert.Contains(transcript.Turns[0].Items, i => i.Kind == RemoteProtocol.ItemKinds.Question);
+        var questions = transcript.Turns[0].Items.Where(i => i.Kind == RemoteProtocol.ItemKinds.Question);
+        Assert.Equal(["q1", "q2"], questions.Select(i => i.Question!.QuestionId));
+        Assert.All(questions, i => Assert.Equal("Which theme?", i.Question!.Text));
     }
 
     [Fact]

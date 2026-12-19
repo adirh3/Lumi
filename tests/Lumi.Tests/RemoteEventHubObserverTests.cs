@@ -8,7 +8,10 @@ using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
+using Microsoft.Copilot;
+using Microsoft.Extensions.AI;
 using Xunit;
+using ChatMessage = Lumi.Models.ChatMessage;
 
 namespace Lumi.Tests;
 
@@ -82,6 +85,117 @@ public sealed class RemoteEventHubObserverTests
                 frame.Split('\n').Single(line => line.StartsWith("data: ", StringComparison.Ordinal))[6..],
                 RemoteJsonContext.Default.RemoteChatPage)!;
         }
+    }
+
+    [Theory]
+    [InlineData("ask_question", false)]
+    [InlineData("ask_question", true)]
+    [InlineData("ask_input", true)]
+    public async Task OpenPhoneReceivesQuestionAndResolutionAfterReadingSdkStart(string toolName, bool cancel)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var chat = Chat("Theme");
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat], Settings = new() { AutoSaveChats = false, NotificationsEnabled = false }
+            });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            var stream = new RecordingStream();
+            using var client = hub.AddClient(stream, "question-fixture", subscription: new RemoteEventSubscription
+            {
+                ChatId = chat.Id, IsForeground = true, CompactTranscript = true
+            });
+            using var cancellation = new CancellationTokenSource();
+            var writer = client.RunAsync(cancellation.Token);
+            using var request = new CancellationTokenSource();
+            try
+            {
+                // The phone has already refreshed for the tool start, before Lumi supplies the card.
+                var isForm = toolName == "ask_input";
+                const string form = """{"id":"theme","title":"Which theme?","fields":[{"id":"color","label":"Color"}]}""";
+                var arguments = isForm
+                    ? new AIFunctionArguments { ["kind"] = "form", ["definition"] = form }
+                    : new AIFunctionArguments
+                    {
+                        ["question"] = "Which theme?", ["options"] = new[] { "Light", "Dark" },
+                        ["allowFreeText"] = true, ["allowMultiSelect"] = false
+                    };
+                var sdk = new ChatMessage
+                {
+                    Role = "tool", ToolName = toolName, ToolCallId = "theme", ToolStatus = "InProgress",
+                    Content = JsonSerializer.Serialize(arguments)
+                };
+                chat.Messages.Add(sdk);
+                main.ChatVM.Messages.Add(new ChatMessageViewModel(sdk));
+                var start = Snapshot();
+                Assert.Empty(start.Questions);
+
+                var tool = (AIFunction)typeof(ChatViewModel).GetMethod(isForm ? "BuildAskInputTool" : "BuildAskQuestionTool",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main.ChatVM, [chat.Id])!;
+                var presented = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                main.ChatEvents.AttentionRaised += attention => presented.TrySetResult(attention.RequestId!);
+                arguments.Context = new Dictionary<object, object?>
+                {
+                    [typeof(ToolInvocation)] = new ToolInvocation { ToolCallId = "theme", ToolName = toolName, SessionId = "session" }
+                };
+                var invocation = tool.InvokeAsync(arguments, request.Token).AsTask();
+                var questionId = await presented.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var pending = Snapshot();
+                if (cancel)
+                {
+                    request.Cancel();
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation.WaitAsync(TimeSpan.FromSeconds(5)));
+                }
+                else
+                {
+                    main.ChatVM.SubmitQuestionAnswer(questionId, "Dark");
+                    await invocation.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                var settled = Snapshot();
+
+                var card = Assert.Single(pending.Questions);
+                var receipt = Assert.Single(settled.Questions);
+                Assert.True(pending.Updates > start.Updates, "The phone never received the live card.");
+                Assert.True(settled.Updates > pending.Updates, "The phone never received the resolved card.");
+                if (isForm)
+                {
+                    Assert.Equal("Waiting", card.InputRequest!.Status);
+                    Assert.Equal(form, card.InputRequest.Definition);
+                    Assert.Equal("Expired", receipt.InputRequest!.Status);
+                    return;
+                }
+                Assert.Equal(questionId, card.Question!.QuestionId);
+                Assert.Equal("Which theme?", card.Question.Text);
+                Assert.Equal(["Light", "Dark"], card.Question.Options);
+                Assert.False(card.Question.IsAnswered);
+                Assert.Null(card.Status);
+                Assert.Equal(cancel ? "Expired" : null, receipt.Status);
+                Assert.Equal(cancel ? null : "User answered: Dark", receipt.Question!.Answer);
+            }
+            finally
+            {
+                request.Cancel();
+                cancellation.Cancel();
+                Pump(writer);
+            }
+
+            (int Updates, RemoteTranscriptItem[] Questions) Snapshot()
+            {
+                Dispatcher.UIThread.RunJobs();
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var transcript = RemoteProjector.BuildTranscript(chat, chat.Messages, new RemoteChatStatus { ChatId = chat.Id },
+                    true, true, hub.Revision, compact: true);
+                return (CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated),
+                    transcript.Turns.SelectMany(turn => turn.Items)
+                        .Where(item => item.Question is not null || item.InputRequest is not null).ToArray());
+            }
+        }, CancellationToken.None);
     }
 
     [Fact]

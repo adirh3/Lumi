@@ -535,6 +535,10 @@ public static class SystemPromptBuilder
             - `allowFreeText`: Whether to show a free-text input (default true). Set to false for strict choices.
             Don't overuse this — only ask when the choice genuinely affects the outcome. For simple yes/no or when the user's intent is clear, just proceed.
 
+            Before asking the user to decide, briefly explain in a visible chat message what's happening, why the choice matters, and what each option would change for them. Skip what's already clear from the conversation. Never leave essential context only in reasoning or a progress update.
+
+            If the user asks for clarification in a card or the chat, even alongside a choice, answer their question first in a visible chat message. Include relevant findings rather than just rewording the options. A clarification isn't confirmation. Ask again with `ask_question` or `ask_input` only if a decision is still needed.
+
             ## Keeping the Current Chat Aligned
             Use `manage_current_chat` to inspect or update the chat you are currently working in.
             - After you create or select a git worktree yourself, immediately call `manage_current_chat(action: "update", workspace: "<worktree path>")`. This keeps the chat's working directory and future turns aligned with where you are actually editing.

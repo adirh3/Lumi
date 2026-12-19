@@ -668,7 +668,8 @@ public partial class ChatViewModel
         // behind these instead of overtaking them.
         while (TryDequeueBusySend(chatId, out var message))
         {
-            if (CurrentChat is not { } chat || chat.Id != chatId || message.RunOptions != ChatRunOptions.None)
+            if (CurrentChat is not { } chat || chat.Id != chatId
+                || message.RequiresFreshTurn || message.RunOptions != ChatRunOptions.None)
             {
                 QueueBusySendPrompt(chatId, message.Content, message);
                 return;
@@ -725,11 +726,9 @@ public partial class ChatViewModel
         var chat = CurrentChat?.Id == chatId
             ? CurrentChat
             : _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
-        chat?.Messages.Remove(message);
-
-        var viewModel = ResolveQueuedViewModel(message);
-        if (viewModel is not null)
-            Messages.Remove(viewModel);
+        // Removing a message from Messages alone doesn't remove its rendered turn.
+        if (chat is not null && chat.Messages.Remove(message) && CurrentChat?.Id == chatId)
+            SynchronizeDisplayedMessagesFromChat(chat);
     }
 
     private void ReleaseChatCancellation(Guid chatId, bool cancel)
@@ -821,8 +820,8 @@ public partial class ChatViewModel
     /// </summary>
     private bool CancelPendingQuestions(Chat chat)
     {
-        List<TaskCompletionSource<PendingQuestionAnswer>> pendingQuestions;
-        List<(Guid ChatId, string QuestionId)> settled;
+        List<(string QuestionId, TaskCompletionSource<PendingQuestionAnswer> Completion)> pendingQuestions = [];
+        List<(Guid ChatId, string QuestionId)> settled = [];
         lock (_pendingQuestionsSync)
         {
             var pendingQuestionIds = chat.Messages
@@ -834,27 +833,29 @@ public partial class ChatViewModel
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
-            pendingQuestions = [];
-            settled = [];
             foreach (var questionId in pendingQuestionIds)
             {
-                if (_pendingQuestions.TryGetValue(questionId, out var completion))
-                    pendingQuestions.Add(completion);
-
-                _pendingQuestions.Remove(questionId);
+                if (_pendingQuestions.Remove(questionId, out var completion))
+                    pendingQuestions.Add((questionId, completion));
                 if (_pendingQuestionChatIds.Remove(questionId, out var chatId))
                     settled.Add((chatId, questionId));
             }
         }
 
-        foreach (var pendingQuestion in pendingQuestions)
-            pendingQuestion.TrySetCanceled();
+        var recordedAnswer = false;
+        foreach (var (questionId, completion) in pendingQuestions)
+        {
+            // Stop can run after the answer was accepted but before the tool's UI continuation records it.
+            if (!completion.TrySetCanceled() && completion.Task.IsCompletedSuccessfully)
+                recordedAnswer |= PersistQuestionAnswer(chat.Id, questionId, completion.Task.Result);
+        }
 
+        var expired = ExpireUnansweredQuestions(chat);
         RefreshInputWaitingState(chat);
         // The question tool's own cleanup finds nothing left to settle, so phones hear it here.
         foreach (var (chatId, questionId) in settled)
             _chatEvents.ResolveAttention(chatId, questionId);
-        return ExpireUnansweredQuestions(chat);
+        return recordedAnswer || expired;
     }
 
     /// <summary>Expires unanswered questions in persistence and the live transcript.</summary>
@@ -910,41 +911,28 @@ public partial class ChatViewModel
     /// and are saved, as running forever. An unanswered question or form is left to expire through its tool.
     /// </summary>
     private void StopAbandonedToolCalls(Chat chat, string? parentToolCallId = null)
-    {
-        // A question or form the user already resolved has returned its result; only its completion was lost.
-        var finishedAt = DateTimeOffset.UtcNow;
-        foreach (var message in chat.Messages)
-        {
-            if (message.ToolName is not ("ask_question" or "ask_input")
-                || message.ToolStatus != "InProgress"
-                || string.IsNullOrEmpty(message.ToolOutput)
-                || (parentToolCallId is not null && message.ParentToolCallId != parentToolCallId))
-                continue;
-
-            message.MarkToolFinished(finishedAt);
-            message.ToolStatus = "Completed";
-            if (CurrentChat?.Id == chat.Id)
-                Messages.LastOrDefault(vm => ReferenceEquals(vm.Message, message))?.NotifyToolStatusChanged();
-        }
-
-        MarkToolsStopped(chat, EmptyRunningBackgroundShells, parentToolCallId, includeInputRequests: false);
-    }
+        => MarkToolsStopped(chat, EmptyRunningBackgroundShells, parentToolCallId, includeUnansweredInputs: false);
 
     private bool MarkToolsStopped(Chat chat, IReadOnlyDictionary<string, DateTimeOffset> runningBackgroundShells,
-        string? parentToolCallId = null, bool includeInputRequests = true)
+        string? parentToolCallId = null, bool includeUnansweredInputs = true)
     {
-        List<Guid>? stoppedMessageIds = null;
+        HashSet<Guid>? settledIds = null;
         var stoppedAt = DateTimeOffset.UtcNow;
 
         foreach (var message in chat.Messages)
         {
-            if ((parentToolCallId is not null && message.ParentToolCallId != parentToolCallId)
-                || (!includeInputRequests && message.ToolName is "ask_question" or "ask_input"))
+            if (parentToolCallId is not null && message.ParentToolCallId != parentToolCallId)
                 continue;
             DateTimeOffset shellStartedAt = default;
             var isRunningShell = message.ToolCallId is { } toolCallId
                                  && runningBackgroundShells.TryGetValue(toolCallId, out shellStartedAt);
             if ((message.ToolStatus != "InProgress" && !isRunningShell) || string.IsNullOrWhiteSpace(message.ToolName))
+                continue;
+
+            // Stop or idle can arrive after the native result but before the SDK completion.
+            var isInput = message.ToolName is "ask_question" or "ask_input";
+            var resolvedInput = isInput && !string.IsNullOrEmpty(message.ToolOutput);
+            if (isInput && !resolvedInput && !includeUnansweredInputs)
                 continue;
 
             if (isRunningShell)
@@ -954,20 +942,19 @@ public partial class ChatViewModel
             }
             else
                 message.MarkToolFinished(stoppedAt);
-            message.ToolStatus = "Stopped";
-            if (CurrentChat?.Id == chat.Id && message.ToolCallId is { } stoppedToolCallId)
+            message.ToolStatus = resolvedInput ? "Completed" : "Stopped";
+            if (!isInput && CurrentChat?.Id == chat.Id && message.ToolCallId is { } stoppedToolCallId)
                 _transcriptBuilder.SetTerminalRunningInBackground(
                     stoppedToolCallId, false, message.ToolDurationMs, finalStatus: message.ToolStatus);
-            (stoppedMessageIds ??= []).Add(message.Id);
+            (settledIds ??= []).Add(message.Id);
         }
 
-        if (stoppedMessageIds is null)
+        if (settledIds is null)
             return false;
 
         if (CurrentChat?.Id == chat.Id)
         {
-            var stoppedIds = stoppedMessageIds.ToHashSet();
-            foreach (var vm in Messages.Where(vm => stoppedIds.Contains(vm.Message.Id)))
+            foreach (var vm in Messages.Where(vm => settledIds.Contains(vm.Message.Id)))
                 vm.NotifyToolStatusChanged();
         }
 

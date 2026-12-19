@@ -262,7 +262,7 @@ internal sealed class MobilePresenceController : IDisposable
 
     private void OnTranscriptItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (sender is QuestionItemViewModel && e.PropertyName == nameof(QuestionItemViewModel.IsAnswered))
+        if (sender is QuestionItemViewModel && e.PropertyName == nameof(QuestionItemViewModel.IsPending))
             Sync();
     }
 
@@ -304,7 +304,7 @@ internal sealed class MobilePresenceController : IDisposable
                             && chat.Turns
                                 .SelectMany(turn => turn.Items)
                                 .OfType<QuestionItemViewModel>()
-                                .Any(question => !question.IsAnswered);
+                                .Any(question => question.IsPending);
 
         var state = !shell.IsLive ? PresenceState.Dormant
             : _attentionPending ? PresenceState.Attention

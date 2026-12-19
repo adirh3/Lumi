@@ -1564,20 +1564,30 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return _pendingQuestions.TryGetValue(questionId, out var completion) && !completion.Task.IsCompleted;
     }
 
-    private bool HasPendingQuestion(Guid chatId)
+    private bool HasPendingQuestion(Guid chatId) => GetPendingQuestions(chatId).HasAny;
+
+    // An implicit Stop would cancel every request in the chat. Only a single one can be its target.
+    private (bool HasAny, string? OnlyId) GetPendingQuestions(Guid chatId)
     {
         lock (_pendingQuestionsSync)
         {
-            if (_pendingQuestionChatIds.Any(pair => pair.Value == chatId
-                && _pendingQuestions.TryGetValue(pair.Key, out var completion) && !completion.Task.IsCompleted))
-                return true;
-
-            var chat = _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
-            return chat?.Messages.Any(message =>
-                message.ToolName == "ask_question"
-                && message.ToolStatus == "InProgress"
-                && message.QuestionId is { Length: > 0 } questionId
-                && _pendingQuestions.TryGetValue(questionId, out var tracked) && !tracked.Task.IsCompleted) == true;
+            string? onlyId = null;
+            foreach (var (id, completion) in _pendingQuestions)
+            {
+                if (completion.Task.IsCompleted)
+                    continue;
+                var belongsToChat = _pendingQuestionChatIds.TryGetValue(id, out var owner)
+                    ? owner == chatId
+                    : _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.Messages.Exists(message =>
+                        message.ToolName is "ask_question" or "ask_input"
+                        && message.ToolStatus == "InProgress" && message.QuestionId == id) == true;
+                if (!belongsToChat)
+                    continue;
+                if (onlyId is not null)
+                    return (true, null);
+                onlyId = id;
+            }
+            return (onlyId is not null, onlyId);
         }
     }
 
@@ -2272,20 +2282,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    // My Lumi turned off keeps its conversation, but no window starts a turn in it until it is back. A message queued
-    // behind a reply shows as not sent, as one the chat can't take does, and the rest of the queue follows.
-    private bool BlockSendWhileMyLumiIsOff(Chat? chat, string prompt, bool consumeComposerPrompt, ChatMessage? queuedMessage)
+    private bool BlockComposerSend(Chat? chat, string prompt, ChatRunOptions runOptions, bool consumeComposerPrompt)
     {
-        if (chat is null || !_dataStore.Data.Settings.MyLumi.IsAsleep(chat))
-            return false;
-
-        RefuseSend(chat, Loc.MyLumi_OffSendBlocked, prompt, consumeComposerPrompt);
-        if (queuedMessage is not null)
+        var model = chat is null ? SelectedModel : ResolveSelectedModelForChat(chat);
+        if (BlockSendForByokOnly(chat, model, prompt, consumeComposerPrompt))
+            return true;
+        if (chat is not null && _dataStore.Data.Settings.MyLumi.IsAsleep(chat))
         {
-            MarkQueuedBusySendFailed(queuedMessage);
-            ScheduleQueuedBusySendDrain(chat.Id);
+            RefuseSend(chat, Loc.MyLumi_OffSendBlocked, prompt, consumeComposerPrompt);
+            return true;
         }
-        return true;
+        return BlockComposerResearchForModel(chat, runOptions, model);
     }
 
     // Says why a send didn't go, in the status and the transcript, and leaves what the user wrote in the composer.
@@ -5012,13 +5019,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // Queue the draft, then stop. StopGeneration marks the runtime terminal, clears pending-turn
-        // tracking, and drains the queue via SendMessageCore as a fresh (non-steered) turn. The queue
-        // entry captures the current attachment paths, so later composer attachments stay independent.
-        var chatId = chat.Id;
-        if (BlockComposerResearchForModel(chat, DraftRunOptions, ResolveSelectedModelForChat(chat)))
+        if (BlockComposerSend(chat, prompt, DraftRunOptions, consumeComposerPrompt: true))
             return;
-        QueueBusySendPrompt(chatId, prompt, runOptions: TakeDraftRunOptions());
+        await StopAndSendDraftAsync(chat.Id, prompt);
+    }
+
+    private async Task StopAndSendDraftAsync(Guid chatId, string prompt)
+    {
+        var message = QueueBusySendPrompt(chatId, prompt, runOptions: TakeDraftRunOptions());
+        if (message is null)
+            return;
+        if (HasPendingQuestion(chatId))
+            MoveQueuedBusySendToFront(chatId, message);
         PromptText = "";
         _chatDrafts.Remove(chatId);
 
@@ -5048,15 +5060,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         var prompt = promptText?.Trim() ?? "";
         var guardChat = CurrentChat;
-        var selectedModelForSend = guardChat is not null
-            ? ResolveSelectedModelForChat(guardChat)
-            : SelectedModel;
-        if (BlockSendForByokOnly(guardChat, selectedModelForSend, prompt, consumeComposerPrompt)
-            || BlockSendWhileMyLumiIsOff(guardChat, prompt, consumeComposerPrompt, queuedMessage))
-            return;
         var runOptions = queuedMessage?.RunOptions
             ?? (consumeComposerPrompt ? DraftRunOptions : ChatRunOptions.None);
-        if (BlockComposerResearchForModel(guardChat, runOptions, selectedModelForSend))
+        if (BlockComposerSend(guardChat, prompt, runOptions, consumeComposerPrompt))
         {
             if (guardChat is not null && queuedMessage is not null)
             {
@@ -5087,7 +5093,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             if (isSilentRetry)
                 return;
-            if (runOptions != ChatRunOptions.None)
+            // A blocking card can't consume a steer. Send the draft as a new turn, not a card submission.
+            if (consumeComposerPrompt && queuedMessage is null && GetInterruptibleQuestionId(activeChat) is not null)
+            {
+                await StopAndSendDraftAsync(activeChat.Id, prompt);
+                return;
+            }
+            if (queuedMessage?.RequiresFreshTurn == true || runOptions != ChatRunOptions.None)
             {
                 if (queuedMessage is not null)
                     QueueBusySendPrompt(activeChat.Id, prompt, queuedMessage);
@@ -5842,6 +5854,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            && !IsAssistantBusy(chat.Id)
            && (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || !runtime.IsStopping)
            && !HasPendingQuestion(chat.Id)
+           && !HasPendingPermissionRequest(chat.Id)
            && _sessionCache.ContainsKey(chat.Id)
            && IsCachedSessionReadyForUse(chat.Id);
 

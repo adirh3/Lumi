@@ -403,6 +403,10 @@ public class ChatMessage
     [JsonIgnore]
     public bool CanSendNowWhenQueued { get; set; }
 
+    /// <summary>A deferred interruption must not become a steer when the current turn continues.</summary>
+    [JsonIgnore]
+    internal bool RequiresFreshTurn { get; set; }
+
     /// <summary>
     /// Session-only (not serialized): what going back did to the files the agent changed, on the
     /// message an edit sent in place of the edited one, so its receipt survives transcript rebuilds.
@@ -463,6 +467,7 @@ public class ChatMessage
         ReasoningEffort = ReasoningEffort,
         ContextWindowTier = ContextWindowTier,
         HasExternalModelSelection = HasExternalModelSelection,
+        RequiresFreshTurn = RequiresFreshTurn,
         AgentId = AgentId,
         SdkAgentName = SdkAgentName,
         HasAgentSelection = HasAgentSelection,

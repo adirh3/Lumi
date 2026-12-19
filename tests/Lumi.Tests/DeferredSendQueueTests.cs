@@ -3898,6 +3898,184 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    private static RemoteCommand PhoneClarification(Chat chat) =>
+        new RemoteCommand(RemoteProtocol.Actions.SendMessage) { AuthenticatedDeviceId = "phone", RequestId = "clarify" }
+            .With("chatId", chat.Id.ToString()).With("steer", "true").With("message", "What would change?");
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PhoneClarification_BlockedModelKeepsTheQuestionAndRejectsTheSend(bool blockedDuringSave)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var storage = new ChatStore(Path.Combine(TestProfile.Root, $"phone-clarification-{Guid.NewGuid():N}.db"));
+            using var host = DeferredSendHost.Create(storage: storage);
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.MarkRuntimeBusy();
+            var question = host.TrackPendingQuestion();
+            host.QuestionMessage.QuestionText = "Which theme?";
+            host.ViewModel.Messages.Add(new ChatMessageViewModel(host.QuestionMessage));
+            host.ViewModel.RebuildTranscript();
+            using var main = new MainViewModel(host.DataStore, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatSurfaceRegistry.Attach(host.ViewModel);
+            host.Chat.LastModelUsed = "gpt-4o";
+            host.DataStore.Data.Settings.UseBYOKOnly = !blockedDuringSave;
+            host.DataStore.IndexSaved += () =>
+            {
+                if (host.Chat.LastRemoteRequestId == "clarify")
+                    host.DataStore.Data.Settings.UseBYOKOnly = true;
+            };
+
+            var result = await new RemoteCommandRouter(host.DataStore, main).ExecuteAsync(PhoneClarification(host.Chat), CancellationToken.None);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(host.DataStore.Data.Settings.UseBYOKOnly);
+            Assert.False(result.Ok);
+            Assert.False(question.Task.IsCompleted);
+            Assert.Null(host.Chat.LastRemoteRequestId);
+            Assert.DoesNotContain(host.Chat.Messages, m => m.Role == "user");
+            var items = host.ViewModel.TranscriptTurns.SelectMany(turn => turn.EnumerateItems()).ToList();
+            Assert.Empty(items.OfType<UserMessageItem>());
+            Assert.False(Assert.Single(items.OfType<QuestionItem>()).IsExpired);
+            if (blockedDuringSave)
+            {
+                Assert.Null(Assert.Single(storage.LoadChats()).Chat.LastRemoteRequestId);
+                Assert.DoesNotContain(await storage.ReadAllAsync(host.Chat.Id), m => m.Role == "user");
+            }
+            Assert.Equal(0, rpc.AbortCount);
+            Assert.Equal(0, rpc.SendCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DeferredSend_BlockedAtDispatchIsMarkedUndelivered()
+    {
+        using var host = DeferredSendHost.Create();
+        host.Chat.LastModelUsed = "gpt-4o";
+        host.QueuePrompt("What would change?");
+        host.DataStore.Data.Settings.UseBYOKOnly = true;
+
+        await host.DrainAsync();
+
+        Assert.Empty(host.QueuedPrompts());
+        Assert.Equal(MessageSteerState.Failed, Assert.Single(host.Chat.Messages, m => m.Role == "user").SteerDelivery);
+    }
+
+    public enum DuringPhoneSave { Unchanged, SwitchChat, SessionIdle, Approval, ReplacementQuestion, AdditionalQuestion }
+
+    [Theory]
+    [InlineData(DuringPhoneSave.Unchanged)]
+    [InlineData(DuringPhoneSave.SwitchChat)]
+    [InlineData(DuringPhoneSave.SessionIdle)]
+    [InlineData(DuringPhoneSave.Approval)]
+    [InlineData(DuringPhoneSave.ReplacementQuestion)]
+    [InlineData(DuringPhoneSave.AdditionalQuestion)]
+    public async Task PhoneClarification_DeliversOneFreshTurnAfterPersistence(DuringPhoneSave change)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            var chat = new Chat { Title = "Phone clarification" };
+            var store = DeferredSendHost.CreateStore(chat);
+            using var rpc = new AbortRpc();
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            await main.OpenChatByIdAsync(chat.Id);
+            var host = new DeferredSendHost(main.ChatVM, chat);
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            var question = host.TrackPendingQuestion("first-choice");
+            var router = new RemoteCommandRouter(store, main);
+            var command = PhoneClarification(chat);
+            PermissionRequestViewModel? approval = null;
+            Task<ChatViewModel.PendingQuestionAnswer>? nextQuestion = null;
+            var saved = false;
+            host.DataStore.IndexSaved += () =>
+            {
+                if (saved || host.Chat.LastRemoteRequestId != command.RequestId)
+                    return;
+                saved = true;
+                if (change == DuringPhoneSave.SwitchChat)
+                {
+                    main.NewChatCommand.Execute(null);
+                    Assert.NotSame(host.ViewModel, main.ChatVM);
+                    Assert.Null(main.ChatVM.CurrentChat);
+                    Assert.Same(chat, host.ViewModel.CurrentChat);
+                    Assert.True(main.ChatSurfaceRegistry.TryGetLiveOwner(chat.Id, out var owner));
+                    Assert.Same(host.ViewModel, owner);
+                }
+                if (change is DuringPhoneSave.SessionIdle or DuringPhoneSave.ReplacementQuestion)
+                    host.ViewModel.SubmitQuestionAnswer("first-choice", "Dark");
+                if (change == DuringPhoneSave.SessionIdle)
+                    rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+                if (change is DuringPhoneSave.ReplacementQuestion or DuringPhoneSave.AdditionalQuestion)
+                    nextQuestion = host.TrackPendingQuestion("next-choice").Task;
+                if (change == DuringPhoneSave.Approval)
+                    approval = host.ViewModel.PresentPermissionRequest(host.Chat, "session", "approval",
+                        new PermissionPromptRequestCommands
+                        {
+                            FullCommandText = "git push", Intention = "Publish", CommandIdentifiers = ["git push"],
+                            CanOfferSessionApproval = true
+                        }, managed: false, (_, _, _) => Task.FromResult(true));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Empty(host.QueuedPrompts());
+                Assert.Equal(0, rpc.SendCount);
+                Assert.Equal(0, rpc.AbortCount);
+            };
+
+            var result = await router.ExecuteAsync(command, CancellationToken.None);
+            Assert.True(result.Ok, result.Error);
+            Assert.True(saved);
+            var interrupted = change is DuringPhoneSave.Unchanged or DuringPhoneSave.SwitchChat;
+            Assert.Equal(interrupted ? Loc.Remote_TurnStoppedMessageQueued : Loc.Steer_Queued, result.Message);
+            if (nextQuestion is not null)
+            {
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(nextQuestion.IsCompleted);
+                Assert.Equal(0, rpc.SendCount);
+                if (change == DuringPhoneSave.AdditionalQuestion)
+                {
+                    Assert.False(question.Task.IsCompleted);
+                    host.ViewModel.SubmitQuestionAnswer("first-choice", "Dark");
+                }
+                host.ViewModel.SubmitQuestionAnswer("next-choice", "Blue");
+                rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "continuation" } });
+                Dispatcher.UIThread.RunJobs();
+                Assert.Single(host.QueuedPrompts());
+                Assert.Equal(0, rpc.SendCount);
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            }
+            if (change == DuringPhoneSave.Approval)
+            {
+                Assert.NotNull(approval);
+                Assert.False(approval.IsDecided);
+                Assert.False(question.Task.IsCompleted);
+                host.ViewModel.SubmitQuestionAnswer(host.QuestionMessage.QuestionId!, "Dark");
+                rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(0, rpc.SendCount);
+                await approval.DenyCommand.ExecuteAsync(null);
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            }
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var retry = await router.ExecuteAsync(command, CancellationToken.None);
+            Assert.True(retry.Ok, retry.Error);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(interrupted, question.Task.IsCanceled);
+            Assert.Equal(interrupted ? 1 : 0, rpc.AbortCount);
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Null(rpc.LastSendMode);
+            Assert.Equal(command.Get("message"), Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+            Assert.Empty(host.QueuedPrompts());
+            Assert.Single(host.Chat.Messages, m => m.RemoteRequestId == command.RequestId);
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(ChatRunOptions.None, ChatRunOptions.Autopilot)]
     [InlineData(ChatRunOptions.Autopilot, ChatRunOptions.None)]
@@ -3935,7 +4113,7 @@ public sealed partial class DeferredSendQueueTests
                 Assert.Empty(rpc.CancelledShells);
             };
 
-            Assert.True(await host.ViewModel.StopAndSendExternalMessageAsync(
+            Assert.Equal(ChatViewModel.StopAndSendResult.Stopped, await host.ViewModel.StopAndSendExternalMessageAsync(
                 host.Chat, "stop and answer this", "Lumi Mobile", "phone", requestId, runOptions: runOptions));
             await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -4470,6 +4648,65 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(["selected", "first"], host.QueuedPrompts());
     }
 
+    [Theory]
+    [InlineData("ask_question")]
+    [InlineData("ask_input")]
+    public async Task ComposerSend_InterruptsPendingCardWithoutSubmittingIt(string tool)
+    {
+        using var host = DeferredSendHost.Create();
+        var pending = host.TrackPendingQuestion();
+        host.QuestionMessage.ToolName = tool;
+        host.ViewModel.PromptText = "Do this later";
+        await host.ViewModel.QueueMessageCommand.ExecuteAsync(null);
+        Assert.False(pending.Task.IsCompleted);
+
+        host.ViewModel.PromptText = "What is the difference?";
+        await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+        Assert.True(pending.Task.IsCanceled);
+        Assert.Equal("Failed", host.QuestionMessage.ToolStatus);
+        Assert.False(host.IsChatRuntimeActive());
+        Assert.Empty(host.ViewModel.PromptText);
+        Assert.Equal("What is the difference?", Assert.Single(host.QueuedPrompts()));
+        Assert.Equal("Do this later", Assert.Single(host.Chat.WaitingSends).Content);
+    }
+
+    [Fact]
+    public async Task ComposerSend_DoesNotCancelTwoIndependentRequests()
+    {
+        using var host = DeferredSendHost.Create();
+        var question = host.TrackPendingQuestion("theme");
+        var form = host.TrackPendingQuestion("details");
+        host.QuestionMessage.ToolName = "ask_input";
+
+        host.ViewModel.PromptText = "What would this change?";
+        await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+        Assert.False(question.Task.IsCompleted);
+        Assert.False(form.Task.IsCompleted);
+        Assert.Equal("What would this change?", Assert.Single(host.QueuedPrompts()));
+    }
+
+    [Fact]
+    public async Task ComposerSend_DoesNotInterruptAnApprovalAlongsideAQuestion()
+    {
+        using var host = DeferredSendHost.Create();
+        var pending = host.TrackPendingQuestion();
+        var approval = host.ViewModel.PresentPermissionRequest(host.Chat, "session", "approval",
+            new PermissionPromptRequestCommands
+            {
+                FullCommandText = "git push", Intention = "Publish", CommandIdentifiers = ["git push"],
+                CanOfferSessionApproval = true
+            }, managed: false, (_, _, _) => Task.FromResult(true));
+        Assert.NotNull(approval);
+
+        host.ViewModel.PromptText = "What would this change?";
+        await host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+
+        Assert.False(approval.IsDecided);
+        Assert.False(pending.Task.IsCompleted);
+    }
+
     /// <summary>
     /// A pending ask_question task is Lumi-owned state, not SDK turn state. Stopping the SDK tool without
     /// cancelling that task leaves HasPendingQuestion true forever, so the post-stop drain and every later
@@ -4506,6 +4743,92 @@ public sealed partial class DeferredSendQueueTests
         await host.SendNowAsync(message);
 
         Assert.Contains((host.Chat.Id, "q-send-now"), resolved);
+    }
+
+    public enum QuestionStopTiming { None, AfterSubmit, AfterToolReturn }
+
+    [Theory]
+    [InlineData(true, QuestionStopTiming.None)]
+    [InlineData(false, QuestionStopTiming.None)]
+    [InlineData(false, QuestionStopTiming.AfterSubmit)]
+    [InlineData(false, QuestionStopTiming.AfterToolReturn)]
+    public async Task QuestionTool_OwnsOneCardAndAnswerRegardlessOfSdkEventOrder(bool presentFirst, QuestionStopTiming stop)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            rpc.RegisterTool(host.BuildQuestionTool());
+            var presented = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.ViewModel.QuestionAsked += (id, _, _, _) => presented.TrySetResult(id);
+            const string callId = "theme-call";
+            var arguments = JsonSerializer.SerializeToElement(new
+            {
+                question = "Which theme?", options = new[] { "Light", "Dark" }, allowFreeText = true, allowMultiSelect = false
+            });
+            void EmitStart()
+            {
+                rpc.Emit(new ToolExecutionStartEvent
+                {
+                    Data = new ToolExecutionStartData { ToolCallId = callId, ToolName = "ask_question", Arguments = arguments }
+                });
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            if (!presentFirst)
+                EmitStart();
+            var invocation = rpc.BroadcastAsync(new ExternalToolRequestedEvent
+            {
+                Data = new ExternalToolRequestedData
+                {
+                    RequestId = "theme", SessionId = rpc.Session.SessionId, ToolCallId = callId,
+                    ToolName = "ask_question", Arguments = arguments
+                }
+            });
+            var questionId = await presented.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (presentFirst)
+                EmitStart();
+            host.ViewModel.SubmitQuestionAnswer(questionId, "Dark");
+            if (stop == QuestionStopTiming.AfterSubmit)
+                Assert.Null(await host.StopGenerationAsync());
+
+            await invocation.WaitAsync(TimeSpan.FromSeconds(5));
+            var message = Assert.Single(host.Chat.Messages, m => m.ToolName == "ask_question");
+            Assert.Equal("User answered: Dark", message.ToolOutput);
+            if (stop == QuestionStopTiming.AfterToolReturn)
+            {
+                // The native tool has returned but the SDK hasn't announced completion yet.
+                Assert.Equal("InProgress", message.ToolStatus);
+                Assert.Null(await host.StopGenerationAsync());
+            }
+            else if (stop == QuestionStopTiming.None)
+            {
+                rpc.Emit(new ToolExecutionCompleteEvent
+                {
+                    Data = new ToolExecutionCompleteData { ToolCallId = callId, Success = true }
+                });
+            }
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(callId, message.ToolCallId);
+            Assert.Equal(questionId, message.QuestionId);
+            Assert.Equal("Which theme?", message.QuestionText);
+            var transcript = RemoteProjector.BuildTranscript(host.Chat, host.Chat.Messages,
+                new RemoteChatStatus { ChatId = host.Chat.Id }, true, true, revision: 1, compact: true);
+            var receipt = Assert.Single(transcript.Turns.SelectMany(t => t.Items), i => i.Question is not null);
+            Assert.Equal("User answered: Dark", receipt.Question!.Answer);
+            Assert.True(receipt.Question.IsAnswered);
+            Assert.Null(receipt.Status);
+            Assert.Equal("Completed", message.ToolStatus);
+            Assert.True(TranscriptBuilder.ReadStoredQuestion(message).IsAnswered);
+            var card = Assert.Single(host.ViewModel.TranscriptTurns.SelectMany(turn => turn.EnumerateItems()).OfType<QuestionItem>());
+            Assert.Equal(questionId, card.QuestionId);
+            Assert.Equal("Dark", card.SelectedAnswer);
+            Assert.True(card.IsAnswered);
+            Assert.False(card.IsExpired);
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -4604,7 +4927,8 @@ public sealed partial class DeferredSendQueueTests
                 using var cancellation = new CancellationTokenSource();
                 cancellation.Cancel();
                 var tool = host.BuildQuestionTool();
-                Assert.False(tool.JsonSchema.GetProperty("properties").TryGetProperty("cancellationToken", out _));
+                Assert.Equal(["question", "options", "allowFreeText", "allowMultiSelect"],
+                    tool.JsonSchema.GetProperty("properties").EnumerateObject().Select(property => property.Name));
 
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(
                     () => host.AskQuestionAsync("Never present this", cancellation.Token));
@@ -5317,7 +5641,7 @@ public sealed partial class DeferredSendQueueTests
 
     private sealed partial class DeferredSendHost : IDisposable
     {
-        private DeferredSendHost(ChatViewModel viewModel, Chat chat)
+        public DeferredSendHost(ChatViewModel viewModel, Chat chat)
         {
             ViewModel = viewModel;
             Chat = chat;
@@ -5340,6 +5664,15 @@ public sealed partial class DeferredSendQueueTests
         public static DeferredSendHost Create(Chat? restoredChat = null, ChatStore? storage = null)
         {
             var chat = restoredChat ?? new Chat { Title = "deferred" };
+            var viewModel = new ChatViewModel(CreateStore(chat, storage), TestCopilot.Shared)
+            {
+                CurrentChat = chat
+            };
+            return new DeferredSendHost(viewModel, chat);
+        }
+
+        public static DataStore CreateStore(Chat chat, ChatStore? storage = null)
+        {
             var data = new AppData
             {
                 Chats = [chat],
@@ -5350,14 +5683,7 @@ public sealed partial class DeferredSendQueueTests
                     NotificationsEnabled = false
                 }
             };
-            var dataStore = storage is null ? new DataStore(data) : new DataStore(data, storage);
-
-            var viewModel = new ChatViewModel(dataStore, TestCopilot.Shared)
-            {
-                CurrentChat = chat
-            };
-
-            return new DeferredSendHost(viewModel, chat);
+            return storage is null ? new DataStore(data) : new DataStore(data, storage);
         }
 
         public void QueuePrompt(string prompt, Guid? chatId = null, string? authorOverride = null)
@@ -5552,9 +5878,8 @@ public sealed partial class DeferredSendQueueTests
         public Task SendQueuedNowAfterTurnStartAsync()
             => (Task)Invoke("SendQueuedNowAfterTurnStartAsync", Chat.Id)!;
 
-        public TaskCompletionSource<ChatViewModel.PendingQuestionAnswer> TrackPendingQuestion()
+        public TaskCompletionSource<ChatViewModel.PendingQuestionAnswer> TrackPendingQuestion(string questionId = "q-send-now")
         {
-            const string questionId = "q-send-now";
             QuestionMessage = new ChatMessage
             {
                 Role = "tool",

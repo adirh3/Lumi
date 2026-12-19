@@ -3391,6 +3391,70 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal(["New"], rig.DetachedChat.ActiveMcpServerNames);
     });
 
+    private static Task<ChatViewModel.PendingQuestionAnswer> AddPendingChoice(DetachedRig rig)
+    {
+        var pending = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        GetPrivateField<Dictionary<string, TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>>>(
+            rig.DetachedSurface, "_pendingQuestions").Add("choice", pending);
+        rig.DetachedChat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "ask_question", ToolStatus = "InProgress", QuestionId = "choice" });
+        return pending.Task;
+    }
+
+    [Fact]
+    public Task OptionalPhoneSubmissionKeepsEditsWithoutInterruptingANewerQuestion() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var chat = rig.DetachedChat;
+        var answer = new ChatMessage
+        {
+            Role = "assistant",
+            Content = """
+                ```checklist
+                {"id":"prep","title":"Prep","items":[{"id":"one","label":"First step"},{"id":"two","label":"Second step"}]}
+                ```
+                """
+        };
+        chat.Messages.Add(answer);
+        var pending = AddPendingChoice(rig);
+        var beforeSubmission = chat.Messages.ToArray();
+        var state = new StrataTheme.Controls.InteractiveState { CheckedIds = ["one"] }.ToJson();
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+        var result = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.UpdateInteraction)
+            .With("chatId", chat.Id.ToString()).With("messageId", answer.Id.ToString())
+            .With("blockId", "prep").With("state", state).With("action", "remaining"), CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Equal(Loc.Remote_ChatAlreadyRunning, result.Error);
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(state, answer.InteractionStates!["prep"]);
+        Assert.Equal(beforeSubmission, chat.Messages);
+    });
+
+    [Fact]
+    public Task PhoneComposerSendInterruptsThePendingQuestionInItsOwnChat() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var chat = rig.DetachedChat;
+        MarkBusy(rig.DetachedSurface, chat);
+        var pending = AddPendingChoice(rig);
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+
+        var result = await router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SendMessage) { AuthenticatedDeviceId = "phone", RequestId = "clarification" }
+                .With("chatId", chat.Id.ToString()).With("steer", "true").With("message", "What is the difference?"),
+            CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.True(pending.IsCanceled);
+        Assert.Single(chat.Messages, message => message.RemoteRequestId == "clarification");
+
+        var staleAnswer = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.AnswerQuestion)
+            .With("chatId", chat.Id.ToString()).With("questionId", "choice").With("answer", "Too late"), CancellationToken.None);
+        Assert.False(staleAnswer.Ok);
+        Assert.Equal(Loc.Remote_InputRequestEnded, staleAnswer.Error);
+        Assert.Same(rig.MainChat, rig.Main.ChatVM.CurrentChat);
+    });
+
     [Fact]
     public Task AnswerQuestionUsesTheDetachedPendingQuestionOwner() => RunAsync(async () =>
     {

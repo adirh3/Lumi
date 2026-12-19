@@ -2757,6 +2757,7 @@
                              AllowFreeText="{Binding AllowFreeText}"
                              AllowMultiSelect="{Binding AllowMultiSelect}"
                              IsAnswered="{Binding IsAnswered, Mode=TwoWay}"
+                             IsExpired="{Binding IsExpired}"
                              SelectedAnswer="{Binding Answer, Mode=TwoWay}"
                              HasInput="{Binding HasAnswerDraft, Mode=OneWayToSource}"
                              AnswerSubmitted="OnQuestionAnswered">

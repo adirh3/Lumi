@@ -924,13 +924,21 @@ internal sealed class RemoteCommandRouter
             if (agentSelection.IsSpecified && owner.IsEditingMessage)
                 return Fail(Loc.Get("Remote_AgentChangeWhileEditing"), chat.Id);
 
-            if (!queue && command.GetBool("stopAndSend") == true && owner.IsChatBusy(chat.Id))
+            // A follow-up from an optional card must go through the normal receipt path, never
+            // interrupt a question that arrived while the phone was saving the edits.
+            if (interactionReceipt is not null && owner.IsChatBusyForSend(chat.Id))
+                return Fail(Loc.Remote_ChatAlreadyRunning, chat.Id);
+
+            var composerSend = !queue && interactionReceipt is null;
+            var explicitStop = composerSend && command.GetBool("stopAndSend") == true;
+            var questionId = composerSend && !explicitStop ? owner.GetInterruptibleQuestionId(chat) : null;
+            if (questionId is not null || explicitStop && owner.IsChatBusy(chat.Id))
             {
                 if ((runOptions & ChatRunOptions.Research) != 0
                     && owner.GetResearchUnavailableReasonForChat(chat) is { } researchReason)
                     return Fail(researchReason, chat.Id);
 
-                var stopAndSendAccepted = await owner
+                var outcome = await owner
                     .StopAndSendExternalMessageAsync(
                         chat,
                         message,
@@ -941,11 +949,15 @@ internal sealed class RemoteCommandRouter
                         runOptions,
                         chatReferences,
                         replyTo,
-                        comments)
+                        comments,
+                        onlyForQuestionId: questionId)
                     .ConfigureAwait(true);
-                return stopAndSendAccepted
-                    ? Success(Loc.Remote_TurnStoppedMessageQueued, chat.Id)
-                    : Fail(Loc.Remote_StopAndSendFailed, chat.Id);
+                return outcome switch
+                {
+                    ChatViewModel.StopAndSendResult.Stopped => Success(Loc.Remote_TurnStoppedMessageQueued, chat.Id),
+                    ChatViewModel.StopAndSendResult.Queued => Success(Loc.Steer_Queued, chat.Id),
+                    _ => Fail(Loc.Remote_StopAndSendFailed, chat.Id)
+                };
             }
 
             // Readiness chooses send versus steer, never whether to honor an explicit session Stop.
@@ -1398,8 +1410,9 @@ internal sealed class RemoteCommandRouter
         if (owner is null)
             return Fail(Loc.Remote_ChatLiveSurfaceNotFound, chat.Id);
 
-        owner.SubmitQuestionAnswer(questionId, command.Get("answer") ?? "");
-        return Success(Loc.Remote_AnswerSubmitted, chat.Id);
+        return owner.TryAnswerPendingQuestion(questionId, command.Get("answer") ?? "")
+            ? Success(Loc.Remote_AnswerSubmitted, chat.Id)
+            : Fail(Loc.Remote_InputRequestEnded, chat.Id);
     }
 
     /// <summary>

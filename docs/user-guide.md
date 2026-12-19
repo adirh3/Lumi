@@ -1033,7 +1033,15 @@ on mobile, the send button becomes **Stop & send** to start a fresh turn, and **
 its menu queues the draft as the desktop does. You can still stop the running session and keep
 the draft from the mobile send menu.
 
-While Lumi is replying, **Enter** steers the message into the running reply. **Ctrl+Enter**
+Before asking you to decide, Lumi should explain why the choice matters and what each option
+changes, unless that’s already clear. If you ask for clarification in the card or in chat, Lumi
+should answer in the conversation before asking again.
+
+When Lumi is waiting for one choice or form, you can type in the composer instead. Sending
+closes the card and starts a new turn without submitting it. If several requests are open,
+sending a message won’t dismiss them. Approvals still require an explicit decision.
+
+While Lumi is otherwise replying, **Enter** steers the message into the running reply. **Ctrl+Enter**
 (**Cmd+Enter** on macOS; **Ctrl+Shift+Enter** when Ctrl+Enter is the send key) queues it
 instead, and right-clicking the send button offers **Send to steer**, **Add to queue** and
 **Stop & send** (**Alt+Enter**). The menu lists each choice with its shortcut. Queued messages wait,
@@ -1267,7 +1275,8 @@ choice is independent of the desktop's send-key setting.
 Sending in an older chat brings it back to the top of your recent chats, below pinned chats.
 While the list is open, replies and background activity update rows without continually reordering them.
 
-While Lumi is replying, tap the arrow with a draft to steer the reply. Press and hold the
+If Lumi is waiting for just one choice or form, tapping the arrow sends your message immediately
+instead of submitting the card. Otherwise, tap the arrow while Lumi is replying to steer it. Press and hold the
 arrow instead (or right-click it with a mouse) for a menu that opens from it, above your draft:
 **Send to steer**, **Add to queue**, **Stop & send** and **Stop session**. While a starter still
 has blanks, the arrow moves to the next blank and the menu waits until they're filled in; Back

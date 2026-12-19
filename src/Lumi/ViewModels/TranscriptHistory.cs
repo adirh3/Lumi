@@ -1044,6 +1044,7 @@ internal sealed class TranscriptHistory
     private void BuildSegments(IReadOnlyList<ChatOutlineEntry> outline, long tailStartSeq, IReadOnlyList<ChatMessage> questions)
     {
         // Questions and forms, in order, for the rail to map before their exchanges are built.
+        InteractionHistory.SettleInterrupted(questions);
         var inputs = questions
             .Select(TranscriptRailMarks.Describe)
             .OfType<TranscriptRailMarks.StoredInputMark>()
