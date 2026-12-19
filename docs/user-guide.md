@@ -570,16 +570,25 @@ This changes only glyph smoothing, not font hinting, baseline alignment or text 
 look slightly softer than LCD subpixel antialiasing at small sizes on low-DPI displays, so it is not a
 window-wide default. Chip and selection fills still provide contrast independently of text rendering.
 
-- **Projects** keep related chats together. Click **All chats** at the top of the sidebar to open
-  the project shelf. Recent projects stay at the top. Scroll to browse, or type to search all
-  projects and press Enter. Click or move focus outside the shelf, or press Esc, to dismiss it.
-  For a quick look, press and hold the switcher and slide over
-  the projects. The list previews their chats without opening them or marking replies read. Release
-  over a project to switch, or release outside the project buttons to cancel.
-  In **All chats**, clicking a title, project pill or tag opens that chat without filtering.
-  The **×** beside the current project returns to **All chats**. The shelf remembers your chat
-  and scroll position in each list, even if you left through a notification. Choosing a project in
-  the new-chat composer still sets the project for that chat without narrowing the list.
+- **All chats** at the top of the desktop sidebar opens one shelf for projects, tags and status.
+  Recent projects stay at the top. Scroll to browse, or search projects and tags and press Enter.
+  In a short window, scroll the tags and statuses separately below the projects.
+  For a quick look, hold the button and slide over a choice. The list previews matching chats
+  without opening them or marking replies read. Release over a choice to pick it, or outside to
+  cancel. Clicking outside the shelf, moving focus away or pressing Esc closes it.
+- **Combine filters.** Pick *Review* and *Bug* to see chats with either tag across projects.
+  Add **Working** to see only the ones in progress, or choose a project to narrow the list further.
+  You can select several tags, one status and one project. Counts update as chats change. Click
+  a selected tag again to remove just that tag. The **×** in the sidebar clears tags and status
+  first, then the project. **Clear filters** in the shelf returns straight to **All chats**.
+  Clicking a project pill or tag on a chat row still opens that chat without filtering.
+- **Group by status** replaces the date headings with **Needs you**, **Working** (including paused
+  and background work), **Unread** and **Read**. Pinned chats stay first and sub-chats stay with
+  their parent. With the **Unread** filter on, opening a chat updates the count but keeps its row
+  in place until you switch chats. Lumi remembers the grouping, not your temporary filters.
+- **Projects** keep related chats together. The shelf remembers your chat and scroll position in
+  each project. Choosing a project in the new-chat composer sets it for that chat without narrowing
+  **All chats**.
   Set up projects in **Customize → Projects**. A project's gear on the shelf opens its settings;
   **New project** and **Manage projects** open that section too.
 - **Chat tags** are colored tag icons with a name. They stay visible when

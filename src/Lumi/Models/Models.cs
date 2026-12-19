@@ -2645,6 +2645,7 @@ public class UserSettings
     public double? WindowTop { get; set; }
     public double? SidebarWidth { get; set; }
     public bool SidebarCollapsed { get; set; }
+    public bool ChatListGroupByStatus { get; set; }
     public bool IsMaximized { get; set; }
 
     // ── Browser ──

@@ -7,6 +7,10 @@ internal sealed record ProjectShelfEntry(Project Project, int ChatCount, DateTim
 
 public sealed record ProjectChatPreviewRow(Chat Chat, string? Heading, ChatTag? Tag, bool Selected)
 {
+    internal Project? Project { get; init; }
+    public bool HasProject => Project is not null;
+    public string? ProjectName => Project?.Name;
+    public string? ProjectColor => Project is null ? null : LaunchpadProjectBadge.HueFor(Project.Id).ToString();
     public bool HasHeading => Heading is not null;
     public bool HasTag => Tag is not null;
     public string? TagName => Tag?.Name;
@@ -67,18 +71,33 @@ public partial class MainViewModel
             .Select(match => match.Entry).ToList();
     }
 
-    internal IReadOnlyList<ProjectChatPreviewRow> PreviewProjectChats(Guid projectId, int limit)
+    internal IReadOnlyList<ChatTag> SearchShelfTags(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return ChatTagsVM.Tags;
+
+        var query = text.Trim();
+        return ChatTagsVM.Tags.Select(tag => (Tag: tag, Score: FuzzySearch.Score(query, tag.Name)))
+            .Where(match => match.Score > 0)
+            .OrderByDescending(match => string.Equals(match.Tag.Name, query, StringComparison.CurrentCultureIgnoreCase))
+            .ThenByDescending(match => match.Score)
+            .Select(match => match.Tag).ToList();
+    }
+
+    internal IReadOnlyList<ProjectChatPreviewRow> PreviewProjectChats(Guid? projectId, ChatListFilter filter, int limit)
     {
         var families = SidebarFamilies(projectId);
         var rows = new List<ProjectChatPreviewRow>();
-        var selected = SelectedProjectFilter == projectId ? ActiveChatId
-            : _shelfPlaces.GetValueOrDefault(projectId).ChatId;
-        foreach (var (heading, chats) in GroupFamilies(families, OrderedParents(families).Take(limit)))
+        var selected = SelectedProjectFilter == projectId || filter != default ? ActiveChatId
+            : _shelfPlaces.GetValueOrDefault(projectId ?? Guid.Empty).ChatId;
+        foreach (var (heading, chats) in GroupFamilies(families, OrderedParents(families, filter).Take(limit), filter))
         {
             foreach (var chat in chats)
             {
                 var tag = chat.TagId is { } id ? _dataStore.Data.ChatTags.FirstOrDefault(t => t.Id == id) : null;
-                rows.Add(new(chat, chat == chats[0] ? heading : null, tag, chat.Id == selected));
+                var project = projectId is null && !chat.IsSubChat && chat.ProjectId is { } pid
+                    ? Projects.FirstOrDefault(p => p.Id == pid) : null;
+                rows.Add(new(chat, chat == chats[0] ? heading : null, tag, chat.Id == selected) { Project = project });
                 if (rows.Count >= limit)
                     return rows;
             }
@@ -86,10 +105,17 @@ public partial class MainViewModel
         return rows;
     }
 
-    // Remember the list even when leaving through a link, notification or Back/Forward.
+    // Remember the unfiltered list before either narrowing it or leaving the project.
     // Only an explicit shelf switch should use that place as its destination.
+    private void RememberShelfPlace(Guid? projectId) =>
+        _shelfPlaces[projectId ?? Guid.Empty] = (ActiveChatId, _chatLoadLimit);
+
     partial void OnSelectedProjectFilterChanging(Guid? oldValue, Guid? newValue)
-        => _shelfPlaces[oldValue ?? Guid.Empty] = (ActiveChatId, _chatLoadLimit);
+    {
+        _retainedStatusMatch = null;
+        if (!HasChatFilters)
+            RememberShelfPlace(oldValue);
+    }
 
     internal void SwitchShelfProject(Project? project)
     {
@@ -104,8 +130,8 @@ public partial class MainViewModel
         var chat = _dataStore.FindChat(place.ChatId);
         // An empty New Chat is not a destination once there is no draft to return to.
         var restoreDraft = known && place.ChatId is null && (ActiveChatId is null || _parkedNewChat is not null);
-        if ((chat is null && !restoreDraft)
-            || (chat is { IsCompanion: false } && to.HasValue && chat.ProjectId != to))
+        if (!HasChatFilters && ((chat is null && !restoreDraft)
+            || (chat is { IsCompanion: false } && to.HasValue && chat.ProjectId != to)))
         {
             if (project is null) ClearProjectFilter();
             else SelectProjectFilter(project);
@@ -121,12 +147,13 @@ public partial class MainViewModel
         {
             _isRevealingChat = false;
         }
-        if (place.Limit > _chatLoadLimit && HasMoreChats)
+        if (!HasChatFilters && place.Limit > _chatLoadLimit && HasMoreChats)
         {
             _chatLoadLimit = place.Limit;
             RebuildChatGroups();
         }
-        if (place.ChatId == ActiveChatId)
+        // Refining a list (especially Unread) must not open and acknowledge one of its results.
+        if (HasChatFilters || place.ChatId == ActiveChatId)
         {
             ApplyFilterToCurrentChat();
             QueueNavigationRecord();

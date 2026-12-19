@@ -10,7 +10,10 @@ internal record NavigationState(int PageIndex)
     internal virtual bool IsSameLocation(NavigationState other) => Equals(other);
 }
 
-internal sealed record ChatNavigationState(Guid? ChatId, Guid? ProjectFilterId) : NavigationState(0);
+internal sealed record ChatNavigationState(Guid? ChatId, Guid? ProjectFilterId) : NavigationState(0)
+{
+    public ChatListFilter Filter { get; init; }
+}
 
 internal sealed record SettingsNavigationState(int SettingsPageIndex, string SearchQuery = "") : NavigationState(7)
 {

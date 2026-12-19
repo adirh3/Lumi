@@ -306,16 +306,21 @@ public partial class MainViewModel
     }
 
     /// <summary>
-    /// Opens <paramref name="chat"/> and changes the project filter only if it hides the chat.
+    /// Revealing a chat and removing filters that hide it are one navigation step.
     /// </summary>
     public async Task<bool> RevealChatAsync(Chat chat)
     {
-        if (IsOutsideProjectFilter(chat.ProjectId))
+        var changeProject = IsOutsideProjectFilter(chat.ProjectId);
+        var clearFilters = !ChatFilter.Matches(chat);
+        if (changeProject || clearFilters)
         {
             _isRevealingChat = true;
             try
             {
-                SelectedProjectFilter = chat.ProjectId;
+                if (changeProject)
+                    SelectedProjectFilter = chat.ProjectId;
+                if (clearFilters)
+                    ClearChatFilters();
             }
             finally
             {
@@ -325,7 +330,11 @@ public partial class MainViewModel
 
         try
         {
-            return await LoadChatAndShowAsync(chat);
+            var opened = await LoadChatAndShowAsync(chat);
+            // The inbox can reveal the already-open chat without changing its active ID.
+            if (opened && (changeProject || clearFilters))
+                QueueNavigationRecord();
+            return opened;
         }
         catch (OperationCanceledException)
         {

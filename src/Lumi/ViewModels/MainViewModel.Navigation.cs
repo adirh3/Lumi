@@ -70,7 +70,7 @@ public partial class MainViewModel
 
     private NavigationState CaptureNavigationState() => SelectedNavIndex switch
     {
-        0 => new ChatNavigationState(ChatVM.CurrentChat?.Id, SelectedProjectFilter),
+        0 => new ChatNavigationState(ChatVM.CurrentChat?.Id, SelectedProjectFilter) { Filter = ChatFilter },
         1 => new JobNavigationState(JobsVM.SelectedJob?.Id, JobsVM.IsEditing),
         2 => new ManagementNavigationState(2, ProjectsVM.SelectedProject?.Id, ProjectsVM.IsEditing),
         3 => new ManagementNavigationState(3, SkillsVM.SelectedSkill?.Id, SkillsVM.IsEditing,

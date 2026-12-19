@@ -641,6 +641,111 @@ public sealed class AppNavigationHistoryTests
     });
 
     [Fact]
+    public Task Shelf_FilteringBeforeSwitchingProjectsPreservesTheChatAndLoadedPage() => Run(async (vm, data) =>
+    {
+        var original = data.Chats[0];
+        original.UpdatedAt = DateTimeOffset.UnixEpoch;
+        data.Chats.AddRange(Enumerable.Range(0, 50).Select(i => new Chat { Title = $"Chat {i}" }));
+        vm.RefreshChatList();
+        Assert.DoesNotContain(original, vm.ChatGroups.SelectMany(g => g.Chats));
+        vm.LoadMoreChats();
+        Assert.True(await vm.OpenChatByIdAsync(original.Id));
+
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Read));
+        vm.SwitchShelfProject(data.Projects[0]);
+        Assert.True(await vm.OpenChatByIdAsync(data.Chats[1].Id));
+        vm.ClearChatFiltersCommand.Execute(null);
+        vm.SwitchShelfProject(null);
+        await Settle();
+
+        Assert.Same(original, vm.ChatVM.CurrentChat);
+        Assert.Contains(original, vm.ChatGroups.SelectMany(g => g.Chats));
+    });
+
+    [Fact]
+    public Task Shelf_MovingTheOpenChatIntoTheSelectedProjectShowsItImmediately() => Run(async (vm, data) =>
+    {
+        var chat = data.Chats[0];
+        var project = data.Projects[0];
+        Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Read));
+        vm.SwitchShelfProject(project);
+        Assert.Same(chat, vm.ChatVM.CurrentChat);
+        Assert.DoesNotContain(chat, vm.ChatGroups.SelectMany(g => g.Chats));
+
+        vm.ChatVM.SelectedProjectName = project.Name;
+        await Settle();
+        Assert.Equal(project.Id, chat.ProjectId);
+        Assert.Contains(chat, vm.ChatGroups.SelectMany(g => g.Chats));
+    });
+
+    [Fact]
+    public Task Shelf_OpeningAnUnreadChatKeepsItsPlaceOnTheGroupedPage() => Run(async (vm, data) =>
+    {
+        var reply = data.Chats[1];
+        reply.HasUnreadMessages = true;
+        data.Chats.AddRange(Enumerable.Range(1, 50).Select(i => new Chat
+        {
+            HasUnreadMessages = true, UpdatedAt = reply.UpdatedAt.AddMinutes(-i)
+        }));
+        vm.RefreshChatList();
+        vm.ChatListGroupByStatus = true;
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Unread));
+        Assert.True(vm.HasMoreChats);
+        Assert.Same(reply, Assert.Single(vm.ChatGroups).Chats[0]);
+
+        Assert.True(await vm.OpenChatByIdAsync(reply.Id));
+        await Settle();
+        Assert.False(reply.HasUnreadMessages);
+        Assert.Same(reply, Assert.Single(vm.ChatGroups).Chats[0]);
+        Assert.Equal(50, vm.GetChatFilterCounts().Statuses[ChatFilterStatus.Unread]);
+    });
+
+    [Fact]
+    public Task Shelf_BackRestoresFiltersAfterTheInboxRevealsTheCurrentChat() => Run(async (vm, data) =>
+    {
+        var chat = data.Chats[0];
+        Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+        await Settle();
+        vm.MarkChatUnreadCommand.Execute(chat);
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Working));
+        await Settle();
+
+        await vm.OpenUnreadChatCommand.ExecuteAsync(Assert.Single(vm.UnreadChats));
+        Assert.False(vm.HasChatFilters);
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(ChatFilterStatus.Working, vm.ChatFilter.Status);
+        Assert.Same(chat, vm.ChatVM.CurrentChat);
+        Assert.True(await vm.TryNavigateHistoryAsync(1));
+        Assert.False(vm.HasChatFilters);
+    });
+
+    [Fact]
+    public Task Shelf_UnreadResultStaysUntilLeaving_AndBackRestoresTheFilter() => Run(async (vm, data) =>
+    {
+        var reply = data.Chats[1];
+        reply.HasUnreadMessages = true;
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Unread));
+        await Settle();
+        Assert.True(await vm.OpenChatByIdAsync(reply.Id));
+        await Settle();
+        Assert.False(reply.HasUnreadMessages);
+        Assert.Same(reply, Assert.Single(vm.ChatGroups.SelectMany(g => g.Chats)));
+        Assert.False(vm.GetChatFilterCounts().Statuses.ContainsKey(ChatFilterStatus.Unread));
+
+        Assert.True(await vm.RevealChatAsync(data.Chats[0]));
+        await Settle();
+        Assert.False(vm.HasChatFilters);
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(reply.Id, vm.ActiveChatId);
+        Assert.Equal(ChatFilterStatus.Unread, vm.ChatFilter.Status);
+        Assert.True(vm.ShowChatFilterEmpty);
+        Assert.True(await vm.TryNavigateHistoryAsync(1));
+        Assert.False(vm.HasChatFilters);
+        Assert.Equal(data.Chats[0].Id, vm.ActiveChatId);
+    });
+
+    [Fact]
     public Task Shelf_AnEmptyDraftDoesNotDisplaceTheProjectsMostRecentChat() => Run(async (vm, data) =>
     {
         var project = data.Projects[0];

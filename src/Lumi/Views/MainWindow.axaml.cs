@@ -1151,7 +1151,8 @@ public partial class MainWindow : DpiAwareWindow
             vm.SubChatsExpanded += RevealSubChats;
             vm.PropertyChanging += (_, args) =>
             {
-                if (args.PropertyName == nameof(MainViewModel.SelectedProjectFilter))
+                if (!vm.HasChatFilters && args.PropertyName is
+                    (nameof(MainViewModel.SelectedProjectFilter) or nameof(MainViewModel.ChatFilter)))
                     _projectListOffsets[vm.SelectedProjectFilter ?? Guid.Empty] = _chatListScroller!.Offset.Y;
             };
 
@@ -1250,6 +1251,16 @@ public partial class MainWindow : DpiAwareWindow
                     _isProjectChatListRevealArmed = false;
                     _isProjectChatListRevealQueued = false;
                 }
+                else if (args.PropertyName == nameof(MainViewModel.ChatFilter))
+                {
+                    DismissChatHoverPreview();
+                    UpdateProjectSwitcherSummary(vm);
+                    RestoreShelfOffset(vm);
+                }
+                else if (args.PropertyName == nameof(MainViewModel.FilterTags))
+                    QueueProjectSwitcherRefresh(vm);
+                else if (args.PropertyName == nameof(MainViewModel.ChatListGroupByStatus))
+                    _chatListScroller!.Offset = default;
                 else if (args.PropertyName == nameof(MainViewModel.IsUnreadPanelOpen))
                 {
                     SetUnreadPanelOpen(vm.IsUnreadPanelOpen);
@@ -1264,13 +1275,8 @@ public partial class MainWindow : DpiAwareWindow
             vm.Projects.CollectionChanged += (_, _) => QueueProjectSwitcherRefresh(vm);
 
             // Update marks in place so activity cannot move a target during a gesture.
-            vm.UnreadStateChanged += UpdateShelfActivity;
-            vm.ProjectRunningStateChanged += UpdateShelfActivity;
-            void UpdateShelfActivity()
-            {
-                if (_isProjectSwitcherOpen)
-                    RefreshProjectIndicators(vm);
-            }
+            vm.ChatFilterCountsChanged += () => QueueShelfCounts(vm);
+            vm.ProjectRunningStateChanged += () => QueueShelfCounts(vm);
 
             vm.ChatGroups.CollectionChanged += (_, _) =>
             {

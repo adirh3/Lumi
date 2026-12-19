@@ -131,9 +131,13 @@ public sealed class MainWindowProjectBadgeTests
                 var surface = row.GetVisualDescendants().OfType<Border>()
                     .Single(border => border.Name == "LayoutRoot");
                 surface.Transitions = null;
+                var readWeight = title.FontWeight;
+                chat.HasUnreadMessages = true;
+                Assert.NotEqual(readWeight, title.FontWeight);
                 row.IsSelected = true;
                 if (viewModel.OpenChatCommand.ExecutionTask is { } opening)
                     await opening;
+                Assert.Equal(readWeight, title.FontWeight);
                 Assert.True(window.TryFindResource("Brush.SubtlePressed", window.ActualThemeVariant, out var selection));
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(selection).Color,
                     Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Color);
@@ -141,6 +145,17 @@ public sealed class MainWindowProjectBadgeTests
                     .Single(border => border.Name == "PART_SelectedPipe");
                 Assert.True(marker.IsVisible);
                 Assert.Equal(1, marker.Opacity);
+
+                chat.IsRunning = true;
+                window.UpdateLayout();
+                var dot = row.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BusyIndicator");
+                Assert.True(dot.IsEffectivelyVisible);
+                var left = dot.TranslatePoint(default, row)!.Value.X;
+                var markerEnd = marker.TranslatePoint(default, row)!.Value.X + marker.Bounds.Width;
+                var titleStart = title.TranslatePoint(default, row)!.Value.X;
+                Assert.True(left - markerEnd >= dot.Bounds.Width / 2, "Keep the dot clear of the selection bar.");
+                Assert.True(titleStart - left - dot.Bounds.Width >= dot.Bounds.Width, "Leave a dot's width before the title.");
+                Assert.Equal(titleOffset.X, titleStart, 1);
             }
             finally
             {

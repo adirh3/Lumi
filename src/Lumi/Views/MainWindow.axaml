@@ -286,11 +286,11 @@
       <Setter Property="Height" Value="16" />
       <Setter Property="CornerRadius" Value="1.5" />
     </Style>
-    <Style Selector="Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.unread, Border#SidebarBorder ListBox.chat-list ListBoxItem:selected TextBlock.chat-row-title">
+    <Style Selector="Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.unread">
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border#SidebarBorder TextBlock.chat-group">
-      <Setter Property="Margin" Value="14,13,12,4" />
+      <Setter Property="Margin" Value="20,13,12,4" />
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
@@ -415,7 +415,7 @@
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Cursor" Value="Hand" />
     </Style>
-    <Style Selector="Border#SidebarBorder Border#ProjectBadge">
+    <Style Selector="Border#SidebarBorder Border#ProjectBadge, Border#SidebarBorder Border.preview-project">
       <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
       <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
       <Setter Property="Padding" Value="5,2" />
@@ -447,12 +447,12 @@
       <Setter Property="Opacity" Value="0" />
     </Style>
     <Style Selector="Border#SidebarBorder Panel.chat-state">
-      <Setter Property="Width" Value="14" />
+      <Setter Property="Width" Value="20" />
       <Setter Property="Height" Value="20" />
       <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
-    <Style Selector="Border#SidebarBorder Panel.chat-state > Border.chat-state-dot, Border#SidebarBorder Panel.chat-state > PathIcon">
-      <Setter Property="Margin" Value="1,0,0,0" />
+    <Style Selector="Border#SidebarBorder Panel.chat-state > Border.chat-state-dot">
+      <Setter Property="Margin" Value="0" />
     </Style>
     </Styles>
 
@@ -764,6 +764,12 @@
     </Style>
     <Style Selector="Button#ClearProjectFilterButton:pointerover sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="sc|StrataLineIcon#ChatFilterGlyph.filter-needs">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="sc|StrataLineIcon#ChatFilterGlyph.filter-working, sc|StrataLineIcon#ChatFilterGlyph.filter-unread">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
 
     <!-- ── Library sidebar facet rows ── -->
@@ -1655,36 +1661,41 @@
 
           <!-- On other pages the same Ctrl+K button takes the whole header. -->
           <Grid DockPanel.Dock="Top" Margin="44,2,6,5" ColumnDefinitions="*,Auto,Auto">
-            <Panel x:Name="ProjectSwitcherRoot" Classes="project-switcher"
-                   IsVisible="{Binding #SidebarChat.IsVisible}" HorizontalAlignment="Left">
-              <Border Classes="project-switcher-surface">
-                <DockPanel>
-                  <Button x:Name="ClearProjectFilterButton" DockPanel.Dock="Right" Classes="subtle"
-                          IsVisible="False" Width="22" Height="22" MinWidth="0" MinHeight="0"
-                          VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                          Margin="0,0,5,0" CornerRadius="11" BorderThickness="0" Padding="0" Click="OnClearProjectFilter"
-                          Background="{DynamicResource Brush.SubtleHover}" Foreground="{DynamicResource Brush.TextSecondary}"
-                          ToolTip.Tip="{loc:Str ProjectSwitcher_AllChats}" ToolTip.Placement="Bottom"
-                          ToolTip.VerticalOffset="6" AutomationProperties.Name="{loc:Str ProjectSwitcher_AllChats}">
-                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="16" Height="16" StrokeThickness="2" />
-                  </Button>
-                  <Button x:Name="ProjectSwitchButton" Classes="project-switcher-toggle"
-                          ToolTip.Placement="Bottom"
-                          ToolTip.VerticalOffset="6" AutomationProperties.HelpText="{loc:Str ProjectSwitcher_SlideHint}">
-                    <DockPanel>
-                      <Panel DockPanel.Dock="Left" Classes="scope-icon" Margin="0,0,5,0">
-                        <PathIcon x:Name="ProjectSwitchAllIcon" Data="{StaticResource Icon.Chat}"
-                                  Foreground="{DynamicResource Brush.AccentDefault}" Width="13" Height="13" />
-                        <PathIcon x:Name="ProjectSwitchFolder" Data="{StaticResource Icon.Folder}"
-                                  IsVisible="False" Width="13" Height="13" />
-                      </Panel>
-                      <PathIcon DockPanel.Dock="Right" Classes="project-switcher-chevron" Data="{StaticResource Icon.ChevronRight}"
-                                IsVisible="{Binding #ProjectSwitchAllIcon.IsVisible}" Margin="5,0,0,0" />
-                      <TextBlock x:Name="ProjectSwitchTitleText" Classes="project-switcher-title" />
-                    </DockPanel>
-                  </Button>
-                </DockPanel>
-              </Border>
+            <Panel x:Name="ProjectSwitchSlot" IsVisible="{Binding #SidebarChat.IsVisible}">
+              <Panel x:Name="ProjectSwitcherRoot" Classes="project-switcher" HorizontalAlignment="Left">
+                <Border Classes="project-switcher-surface">
+                  <DockPanel>
+                    <Button x:Name="ClearProjectFilterButton" DockPanel.Dock="Right" Classes="subtle"
+                            IsVisible="False" Width="22" Height="22" MinWidth="0" MinHeight="0"
+                            VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                            Margin="0,0,5,0" CornerRadius="11" BorderThickness="0" Padding="0" Click="OnClearProjectFilter"
+                            Background="{DynamicResource Brush.SubtleHover}" Foreground="{DynamicResource Brush.TextSecondary}"
+                            ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6">
+                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="16" Height="16" StrokeThickness="2" />
+                    </Button>
+                    <Button x:Name="ProjectSwitchButton" Classes="project-switcher-toggle"
+                            ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                            AutomationProperties.HelpText="{loc:Str ProjectSwitcher_SlideHint}">
+                      <DockPanel>
+                        <Panel DockPanel.Dock="Left" Classes="scope-icon" Margin="0,0,5,0">
+                          <PathIcon x:Name="ProjectSwitchAllIcon" Data="{StaticResource Icon.Chat}"
+                                    Foreground="{DynamicResource Brush.AccentDefault}" Width="13" Height="13" />
+                          <PathIcon x:Name="ProjectSwitchFolder" Data="{StaticResource Icon.Folder}"
+                                    IsVisible="False" Width="13" Height="13" />
+                          <sc:StrataLineIcon x:Name="ChatFilterGlyph" Width="16" Height="16"
+                                             StrokeThickness="2" IsVisible="False" />
+                        </Panel>
+                        <TextBlock x:Name="ChatFilterMore" DockPanel.Dock="Right" IsVisible="False"
+                                   VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11.5" Margin="5,0,2,0"
+                                   Foreground="{DynamicResource Brush.AccentDefault}" />
+                        <PathIcon DockPanel.Dock="Right" Classes="project-switcher-chevron" Data="{StaticResource Icon.ChevronRight}"
+                                  IsVisible="{Binding #ProjectSwitchAllIcon.IsVisible}" Margin="5,0,0,0" />
+                        <TextBlock x:Name="ProjectSwitchTitleText" Classes="project-switcher-title" />
+                      </DockPanel>
+                    </Button>
+                  </DockPanel>
+                </Border>
+              </Panel>
             </Panel>
             <Button x:Name="SidebarSearchButton"
                     Classes="sidebar-search"
@@ -2171,7 +2182,7 @@
                                       <Border Grid.Row="1" Classes="subchat-trunk" IsVisible="{Binding !IsLastSubChat}" />
                                     </Grid>
                                     <DockPanel>
-                                      <Panel DockPanel.Dock="Left" Width="14" Height="20" VerticalAlignment="Top"
+                                      <Panel DockPanel.Dock="Left" VerticalAlignment="Top"
                                              Classes.pin-slot="{Binding !IsSubChat}">
                                         <Panel Classes="chat-state">
                                           <!-- The chat's state, one dot at a time (Chat.ListState): blue when unread,
@@ -2222,7 +2233,7 @@
                                                     AutomationProperties.Name="{loc:Str Chat_Paused}" />
                                         </Panel>
                                         <Button x:Name="ChatPinButton" Classes="subtle row-pin" Classes.pinned="{Binding IsPinned}"
-                                                IsVisible="{Binding !IsSubChat}" Width="16" Height="20" Margin="-2,0,0,0"
+                                                IsVisible="{Binding !IsSubChat}" Width="20" Height="20"
                                                 ToolTip.Placement="Right" ToolTip.HorizontalOffset="6"
                                                 Command="{Binding $parent[Window].DataContext.ToggleChatPinCommand}" CommandParameter="{Binding}">
                                           <PathIcon Width="12" Height="12" />
@@ -2290,6 +2301,16 @@
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <StackPanel x:Name="ChatFilterEmpty" IsVisible="{Binding ShowChatFilterEmpty}"
+                                Margin="18,28,18,0" Spacing="8">
+                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Sliders}" Width="24" Height="24"
+                                         Foreground="{DynamicResource Brush.TextTertiary}" />
+                      <TextBlock Text="{loc:Str ChatFilter_Empty}" TextAlignment="Center" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" FontSize="13" />
+                      <Button x:Name="ChatFilterEmptyClear" Classes="subtle" Content="{loc:Str Library_ClearFilters}"
+                              HorizontalAlignment="Center" CornerRadius="16" MinHeight="30" FontSize="12"
+                              Foreground="{DynamicResource Brush.AccentDefault}" Command="{Binding ClearChatFiltersCommand}" />
+                    </StackPanel>
                     <Border Height="{Binding #SidebarNav.Bounds.Height}" IsHitTestVisible="False" />
                     </StackPanel>
                   </ScrollViewer>
@@ -2322,7 +2343,14 @@
                               </Panel>
                               <views:ChatRowContent Grid.Column="1">
                                 <views:ChatRowTitle Text="{Binding Chat.Title}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" />
-                                <ctrl:FitRowPanel Classes="chat-row-meta">
+                                <ctrl:FitRowPanel Classes="chat-row-meta" Spacing="6">
+                                  <Border Classes="preview-project" IsVisible="{Binding HasProject}">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
+                                      <PathIcon Data="{StaticResource Icon.Folder}" Width="10" Height="10"
+                                                Foreground="{Binding ProjectColor, Converter={StaticResource ChatTagBrush}}" />
+                                      <TextBlock Grid.Column="1" Text="{Binding ProjectName}" TextTrimming="CharacterEllipsis" />
+                                    </Grid>
+                                  </Border>
                                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3" IsVisible="{Binding HasTag}">
                                     <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="11" Height="11"
                                                        Foreground="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
@@ -2336,7 +2364,7 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <TextBlock x:Name="ProjectPreviewEmpty" IsVisible="False" Text="{loc:Str ProjectSwitcher_NoChats}"
+                  <TextBlock x:Name="ProjectPreviewEmpty" IsVisible="False" TextWrapping="Wrap"
                              Foreground="{DynamicResource Brush.TextSecondary}" Margin="20" />
                   </Panel>
                 </DockPanel>
@@ -3537,6 +3565,10 @@
         <Style Selector="Button.project-switcher-row /template/ Border#PART_Surface">
           <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
         </Style>
+        <Style Selector="Button.project-switcher-row.no-matches:not(.selected):not(.hot):not(:pointerover):not(:focus-within),
+                         ToggleButton.shelf-filter.no-matches:not(.hot):not(:pointerover):not(:focus-within)">
+          <Setter Property="Opacity" Value="0.58" />
+        </Style>
         <Style Selector="Button.project-switcher-row-edit">
           <Setter Property="Width" Value="20" />
           <Setter Property="Height" Value="20" />
@@ -3576,29 +3608,114 @@
           <Setter Property="VerticalAlignment" Value="Center" />
           <Setter Property="TextTrimming" Value="CharacterEllipsis" />
         </Style>
+        <Style Selector="TextBlock.shelf-heading">
+          <Setter Property="FontSize" Value="12" />
+          <Setter Property="FontWeight" Value="SemiBold" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+          <Setter Property="VerticalAlignment" Value="Center" />
+          <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="Border#ProjectSwitchRevealHost.compact Button.shelf-action TextBlock.action-caption">
+          <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter">
+          <Setter Property="MinWidth" Value="0" />
+          <Setter Property="MinHeight" Value="0" />
+          <Setter Property="Height" Value="34" />
+          <Setter Property="Padding" Value="8,0" />
+          <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+          <Setter Property="HorizontalAlignment" Value="Stretch" />
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="BorderThickness" Value="1" />
+          <Setter Property="BorderBrush" Value="Transparent" />
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter.tag">
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+          <Setter Property="Height" Value="31" />
+          <Setter Property="Padding" Value="10,0" />
+          <Setter Property="MaxWidth" Value="188" />
+          <Setter Property="Margin" Value="0,0,5,4" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter /template/ Border#PART_Surface">
+          <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter:pointerover /template/ Border#PART_Surface,
+                         ToggleButton.shelf-filter.hot /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter:checked /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
+          <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentGlowStrong}" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter:checked:pointerover /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter TextBlock.filter-count">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+          <Setter Property="FontSize" Value="11.5" />
+          <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter:checked TextBlock.filter-count">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+        </Style>
+        <Style Selector="ToggleButton.shelf-filter:checked TextBlock.filter-name">
+          <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="sc|StrataLineIcon.filter-needs">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
+        </Style>
+        <Style Selector="sc|StrataLineIcon.filter-working, sc|StrataLineIcon.filter-unread">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+        </Style>
+        <Style Selector="sc|StrataLineIcon.filter-read">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+        </Style>
       </Border.Styles>
       <Panel>
         <sc:StrataBackdropBlur BlurRadius="24" CornerRadius="18" Saturation="1.4" />
         <Border Background="{StaticResource ProjectSwitcher.GlassFill}" CornerRadius="18"
                 BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderDefault}"
                 BoxShadow="0 12 36 -5 #44000000" />
-        <Grid RowDefinitions="Auto,*,Auto" Margin="0,3,0,7">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,4,0,15">
           <TextBox x:Name="ProjectFilterSearchBox" Classes="line-focus"
                    Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}"
                    FontSize="14" Height="44" MinWidth="0" Background="Transparent"
                    BorderThickness="0" Padding="0" CaretBrush="{DynamicResource Brush.AccentDefault}"
-                   PlaceholderText="{loc:Str ProjectSwitcher_SearchPlaceholder}"
-                   AutomationProperties.Name="{loc:Str ProjectSwitcher_SearchPlaceholder}">
+                   PlaceholderText="{loc:Str ChatFilter_Search}"
+                   AutomationProperties.Name="{loc:Str ChatFilter_Search}">
             <TextBox.InnerLeftContent>
               <sc:StrataLineIcon Data="{StaticResource Icon.SearchLine}" Width="18" Height="18" StrokeThickness="2"
                                  Margin="18,0,10,0" Foreground="{DynamicResource Brush.TextSecondary}" />
             </TextBox.InnerLeftContent>
             <TextBox.InnerRightContent>
-              <TextBlock x:Name="ProjectSwitchMetaText" FontSize="11.5" Margin="10,0,18,0"
-                         Foreground="{DynamicResource Brush.TextTertiary}" VerticalAlignment="Center" />
+              <Button x:Name="ShelfClearAllButton" Classes="subtle shelf-action" IsVisible="False" Margin="4,0,12,0"
+                      Click="OnShelfClearAll" AutomationProperties.Name="{loc:Str Library_ClearFilters}">
+                <TextBlock Text="{loc:Str Library_ClearFilters}" Foreground="{DynamicResource Brush.AccentDefault}" />
+              </Button>
             </TextBox.InnerRightContent>
           </TextBox>
-          <Panel Grid.Row="1" Margin="0,12,0,4">
+          <Grid x:Name="ShelfProjectsHeading" Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="20,6,10,4" ColumnSpacing="3">
+            <TextBlock x:Name="ProjectSwitchMetaText" Classes="shelf-heading" />
+            <Button Grid.Column="1" x:Name="ProjectSwitcherNewButton" Classes="subtle shelf-action"
+                    Command="{Binding NewProjectFromSwitcherCommand}" Click="OnProjectSwitcherActionClick"
+                    ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                    AutomationProperties.Name="{loc:Str Projects_New}">
+              <StackPanel Orientation="Horizontal" Spacing="5">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" />
+                <TextBlock Classes="action-caption" Text="{loc:Str Projects_New}" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="2" x:Name="ProjectSwitcherManageButton" Classes="subtle shelf-action"
+                    Command="{Binding ManageProjectsCommand}" Click="OnProjectSwitcherActionClick"
+                    AutomationProperties.Name="{loc:Str ProjectSwitcher_Manage}"
+                    ToolTip.Tip="{loc:Str ProjectSwitcher_Manage}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6">
+              <PathIcon Data="{StaticResource Icon.Gear}" Width="14" Height="14" />
+            </Button>
+          </Grid>
+          <Panel Grid.Row="2" Margin="0,0,0,2">
             <ScrollViewer x:Name="ProjectShelfScroller" AllowAutoHide="False"
                           HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
               <ItemsControl x:Name="ProjectFilterResults" Margin="14,0">
@@ -3610,27 +3727,38 @@
             <TextBlock x:Name="ProjectFilterEmpty" IsVisible="False" FontSize="13" Margin="12,10,12,18"
                        Foreground="{DynamicResource Brush.TextSecondary}" TextAlignment="Center" TextWrapping="Wrap" />
           </Panel>
-          <Border Grid.Row="2" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,1,0,0"
-                  Margin="14,0" Padding="0,6,0,0">
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
-              <Button x:Name="ProjectSwitcherNewButton" Classes="subtle shelf-action" HorizontalAlignment="Left"
-                      Command="{Binding NewProjectFromSwitcherCommand}" Click="OnProjectSwitcherActionClick"
-                      AutomationProperties.Name="{loc:Str Projects_New}">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" />
-                  <TextBlock Grid.Column="1" Text="{loc:Str Projects_New}" />
+          <ScrollViewer Grid.Row="3" x:Name="ShelfFiltersScroller" AllowAutoHide="False"
+                        HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <StackPanel x:Name="ShelfTagsSection" Margin="14,0,10,6" IsVisible="False">
+                <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,3">
+                  <TextBlock Classes="shelf-heading" Text="{loc:Str ChatTags_ListTitle}" />
+                  <Button x:Name="ShelfManageTagsButton" Grid.Column="1" Classes="subtle shelf-action"
+                          Command="{Binding ChatTagsVM.OpenManagerCommand}" Click="OnProjectSwitcherActionClick"
+                          AutomationProperties.Name="{loc:Str ChatTags_Manage}" ToolTip.Tip="{loc:Str ChatTags_Manage}"
+                          ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
+                  </Button>
                 </Grid>
-              </Button>
-              <Button Grid.Column="1" x:Name="ProjectSwitcherManageButton" Classes="subtle shelf-action" HorizontalAlignment="Right"
-                      Command="{Binding ManageProjectsCommand}" Click="OnProjectSwitcherActionClick"
-                      AutomationProperties.Name="{loc:Str ProjectSwitcher_Manage}">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Folder}" />
-                  <TextBlock Grid.Column="1" Text="{loc:Str ProjectSwitcher_Manage}" />
+                <ScrollViewer x:Name="ShelfTagScroller" MaxHeight="70" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                  <WrapPanel x:Name="ShelfTagFilters" />
+                </ScrollViewer>
+              </StackPanel>
+              <StackPanel Margin="14,0" Spacing="7">
+                <Grid ColumnDefinitions="Auto,*" Margin="6,0,4,0" ColumnSpacing="6" MinHeight="28">
+                  <TextBlock Text="{loc:Str Library_Field_Status}" Classes="shelf-heading" />
+                  <ToggleSwitch x:Name="GroupByStatusToggleButton" Grid.Column="1" HorizontalAlignment="Right"
+                                VerticalAlignment="Center" IsChecked="{Binding ChatListGroupByStatus, Mode=TwoWay}"
+                                AutomationProperties.Name="{loc:Str ChatFilter_GroupByStatus}">
+                    <TextBlock Text="{loc:Str ChatFilter_GroupByStatus}" FontSize="11.5"
+                               Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
+                  </ToggleSwitch>
                 </Grid>
-              </Button>
-            </Grid>
-          </Border>
+                <UniformGrid x:Name="ShelfStatusFilters" Columns="4" ColumnSpacing="6" RowSpacing="6" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
       </Panel>
     </Border>
