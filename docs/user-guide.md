@@ -1460,7 +1460,9 @@ chat list no longer slides across the screen for it. The chat list is titled **L
 **New chat** buttons at its top right, then a glass pill showing **All chats** or your selection. The chat list
 is home: it opens first, a chat opens over it, and Back or a swipe from anywhere returns to it.
 
-Tap **All chats** to search projects and tags. Tap a project to switch straight to its chats,
+Tap **All chats** to search projects and tags. On a phone the filters open from the bottom.
+On an unfolded Fold or tablet they open to the right of the chat list, leaving it in view.
+Tap a project to switch straight to its chats,
 or choose several tags and one status, then **Show chats**. **Bug** and **Review** match either
 tag; adding **Working** narrows those matches to chats doing work, paused or running in the
 background. Counts cover the whole project, not just what the phone has loaded. Close the sheet
@@ -1476,10 +1478,10 @@ sending. For a blank chat it also selects the destination until the first send s
 choosing **All projects** clears that destination. A chat with no project uses no project's
 instructions, even if the PC's sidebar is viewing one. Its own saved checkout is kept independently
 of the project.
-The project's pill and colored tag share the title's last line. A dot pulses while Lumi works and
+Each chat title gets a line to itself. A dot pulses while Lumi works and
 stays while a reply waits, a ring marks background work and a pause sign marks paused chats.
 The open chat wears the desktop's neutral wash and short accent pipe.
-Search results keep a second line with the chat's project and last reply, to recognise a
+Search results keep a second line with the chat's project, tag and last reply, to recognise a
 match by. A chat's header is the desktop's: a glass title pill with the chat's mark, its title and,
 in the room the title leaves, its project, which opens its details sheet (it also pins, renames
 and deletes the chat). The pill fills the bar between Back (or the list's toggle) and **New chat**,

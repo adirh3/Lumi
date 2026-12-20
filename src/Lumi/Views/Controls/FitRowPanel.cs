@@ -3,11 +3,7 @@ using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 
-#if LUMI_MOBILE
-namespace Lumi.Mobile.Layout;
-#else
 namespace Lumi.Views.Controls;
-#endif
 
 /// <summary>
 /// A single row that never wraps. Children keep their natural width while the row has room; when it

@@ -595,6 +595,20 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "DrawerProjectButton"));
             await Task.Delay(290);
             PumpFrame(window);
+            var sheet = Required<StrataBottomSheet>(view, "ProjectPickerSheet");
+            var surface = Required<Border>(sheet, "PART_Sheet");
+            var bounds = new Rect(surface.Bounds.Size).TransformToAABB(surface.TransformToVisual(view)!.Value);
+            if (width == 984)
+            {
+                Assert.True(bounds.Left >= shell.DrawerWidth);
+                Assert.InRange(bounds.Width, 500, 560);
+                Assert.Equal(shell.SafeAreaSheetMargin.Top, bounds.Top, 1);
+            }
+            else
+            {
+                Assert.Equal(shell.SafeAreaSheetMargin.Left, bounds.Left, 1);
+                Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
+            }
             var tags = Required<ItemsControl>(view, "TagFilterChoices");
             var states = Required<ItemsControl>(view, "StatusFilterChoices");
             Button Choice(ItemsControl host, string label) => host.GetVisualDescendants().OfType<Button>()
@@ -684,7 +698,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
             var sheet = Required<StrataBottomSheet>(view, "ProjectPickerSheet");
             var surface = Required<Border>(sheet, "PART_Sheet");
-            Assert.True(surface.TranslatePoint(new Point(surface.Bounds.Width, 0), view)!.Value.X <= 430);
+            Assert.True(surface.TranslatePoint(default, view)!.Value.X >= 430 + 24);
+            Assert.True(surface.TranslatePoint(new Point(surface.Bounds.Width, 0), view)!.Value.X <= view.Bounds.Width);
             var list = Required<ItemsControl>(sheet, "ProjectPickerList");
             var realized = list.GetVisualDescendants().OfType<Button>().Count();
             Assert.InRange(realized, 1, 40);
@@ -1539,7 +1554,11 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(bounds.Left >= sheet.SheetMargin.Left - 0.1, sheet.Name);
                 Assert.True(bounds.Right <= sheet.Bounds.Width - sheet.SheetMargin.Right + 0.1, sheet.Name);
                 Assert.True(bounds.Top >= sheet.SheetMargin.Top - 0.1, sheet.Name);
-                Assert.Equal(sheet.Bounds.Height - sheet.SheetMargin.Bottom, bounds.Bottom, precision: 1);
+                Assert.True(bounds.Bottom <= sheet.Bounds.Height - sheet.SheetMargin.Bottom + 0.1, sheet.Name);
+                if (sheet.Name == "ProjectPickerSheet" && shell.IsDrawerDocked)
+                    Assert.Equal(sheet.SheetMargin.Top, bounds.Top, precision: 1);
+                else
+                    Assert.Equal(sheet.Bounds.Height - sheet.SheetMargin.Bottom, bounds.Bottom, precision: 1);
                 Assert.InRange(surface.Bounds.Width, 1, 560);
                 // A panel beside the chat shares its islands' curve; a sheet keeps its own.
                 Assert.Equal(new CornerRadius(sheet.Classes.Contains("side-panel") ? 24 : 28), surface.CornerRadius);

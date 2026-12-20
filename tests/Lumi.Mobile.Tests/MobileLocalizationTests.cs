@@ -21,6 +21,45 @@ namespace Lumi.Mobile.Tests;
 
 public sealed class MobileLocalizationTests
 {
+    [Fact]
+    public async Task HebrewChatFiltersStayInTheConversationPaneWhenThePhoneUnfolds()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var cultures = new CultureScope();
+            var store = new MemorySettingsStore();
+            store.Settings.Language = "he";
+            await using var shell = new MobileShellViewModel(store: store, post: action => action());
+            shell.IsPaired = true;
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 412, Height = 800, Content = view };
+            try
+            {
+                window.Show();
+                shell.IsNavigationOpen = true;
+                shell.OpenProjectPickerCommand.Execute(null);
+                shell.FilterSearch = "Lumi";
+                Dispatcher.UIThread.RunJobs();
+                window.Width = 984;
+                view.ApplyPlatformInsets(new Thickness(0, 24, 0, 16), keyboardInset: 300);
+                Dispatcher.UIThread.RunJobs();
+
+                var sheet = view.FindControl<StrataBottomSheet>("ProjectPickerSheet")!;
+                var surface = sheet.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet");
+                var bounds = new Rect(surface.Bounds.Size).TransformToAABB(surface.TransformToVisual(view)!.Value);
+                Assert.Equal(FlowDirection.RightToLeft, surface.FlowDirection);
+                Assert.Equal("Lumi", view.FindControl<TextBox>("ChatFilterSearch")!.Text);
+                Assert.True(bounds.Left >= shell.DrawerWidth, $"Filters at {bounds} overlap the list.");
+                Assert.True(bounds.Bottom <= 500);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("en", "Say hello", "How Nova talks", FlowDirection.LeftToRight)]
     [InlineData("he", "תגידו שלום", "איך Nova מדבר", FlowDirection.RightToLeft)]

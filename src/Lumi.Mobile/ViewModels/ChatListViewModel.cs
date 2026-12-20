@@ -19,9 +19,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CompanionPreview))]
     private string? _preview;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ProjectBrush))]
-    private Guid? _projectId;
+    [ObservableProperty] private Guid? _projectId;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     private string? _projectName;
@@ -31,7 +29,6 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasTag))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     private RemoteChatTag? _tag;
-    [ObservableProperty] private bool _showProjectBadge;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
@@ -131,7 +128,6 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     public bool HasAgent => !string.IsNullOrWhiteSpace(AgentName);
 
-    public IBrush ProjectBrush => new ImmutableSolidColorBrush(ChatIdentityMark.HueFor(ProjectId.GetValueOrDefault()));
     public string? TagName => Tag?.Name;
     public bool HasTag => Tag is not null;
     public IBrush TagBrush => TagBrushFor(Tag?.Color);
@@ -1088,7 +1084,6 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
                 chat.IsSelected = sourceChat.Id == SelectedChatId;
                 LayOutFamily(chat, sourceChat, subChats);
-                chat.ShowProjectBadge = chat.HasProject && !chat.IsNested && !ProjectFilterId.HasValue;
 
                 if (j < target.Count && ReferenceEquals(target[j], chat))
                     continue;

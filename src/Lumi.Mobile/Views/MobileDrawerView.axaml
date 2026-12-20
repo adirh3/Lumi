@@ -2,7 +2,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
              xmlns:views="using:Lumi.Mobile.Views"
-             xmlns:layout="using:Lumi.Mobile.Layout"
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:sc="using:StrataTheme.Controls"
@@ -329,12 +328,12 @@
                         KeyDown="OnChatRowKeyDown"
                         Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
                         CommandParameter="{Binding}">
-                  <!-- State has its own inset. Project and tag share the end of the title's last line. -->
+                  <!-- Reserve the state inset so the title stays put when the chat starts or finishes. -->
                   <Grid ColumnDefinitions="Auto,*,Auto">
                     <!-- The open chat: the desktop's slim accent pipe at the row's leading edge. -->
                     <Border x:Name="ChatRowMarker" Grid.ColumnSpan="3" Classes="row-marker chat-pipe" Margin="-11,0,0,0"
                             IsVisible="{Binding IsSelected}" />
-                    <Panel Width="15" Height="22" IsHitTestVisible="False" VerticalAlignment="Top">
+                    <Panel Width="15" IsHitTestVisible="False" VerticalAlignment="Center">
                       <Border x:Name="ChatRowDot" Classes="chat-row-dot"
                               Classes.needs-you="{Binding StateDotNeedsYou}"
                               IsVisible="{Binding ShowsStateDot}"
@@ -344,25 +343,8 @@
                               Margin="0,0,7,0" IsVisible="{Binding ShowsBackgroundActivity}"
                               AutomationProperties.Name="{x:Static loc:ChatSessionStrings.ReadyWithBackgroundActivity}" />
                     </Panel>
-                    <layout:ChatRowContent Grid.Column="1" VerticalAlignment="Center" IsHitTestVisible="False">
-                      <layout:ChatRowTitle x:Name="ChatRowTitle" Text="{Binding Title}" Classes="conversation-title"
-                                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                      <layout:FitRowPanel Spacing="7">
-                        <Border x:Name="DrawerProjectPill" Classes="history-project" IsVisible="{Binding ShowProjectBadge}">
-                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
-                            <PathIcon Width="12" Height="12" Data="{DynamicResource Mobile.Icon.Folder}"
-                                      Foreground="{Binding ProjectBrush}" />
-                            <TextBlock Grid.Column="1" Text="{Binding ProjectName}" Classes="history-meta" />
-                          </Grid>
-                        </Border>
-                        <Grid x:Name="DrawerTagLabel" ColumnDefinitions="Auto,*" ColumnSpacing="3"
-                              VerticalAlignment="Center" IsVisible="{Binding HasTag}">
-                          <sc:StrataLineIcon Width="15" Height="15" Data="{x:Static sc:StrataIcons.Tag}"
-                                             StrokeThickness="1.9" Foreground="{Binding TagBrush}" />
-                          <TextBlock Grid.Column="1" Text="{Binding TagName}" Classes="history-meta" />
-                        </Grid>
-                      </layout:FitRowPanel>
-                    </layout:ChatRowContent>
+                    <TextBlock x:Name="ChatRowTitle" Grid.Column="1" Text="{Binding Title}" Classes="conversation-title"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                     <StackPanel x:Name="ChatRowState" Grid.Column="2" Orientation="Horizontal" Spacing="8"
                                 VerticalAlignment="Center">
                       <PathIcon x:Name="ChatRowPin" Classes="chat-row-pin"

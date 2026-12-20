@@ -117,6 +117,7 @@ public sealed class PopulatedTemplateRenderTests
                             Title = "Pinned chat",
                             Preview = "last thing said",
                             ProjectName = "Lumi",
+                            Tag = new RemoteChatTag(Guid.NewGuid(), "Review", "#A78BFA"),
                             AgentName = "Coding Lumi",
                             AgentGlyph = "\u26A1",
                             IsPinned = true,
@@ -168,7 +169,7 @@ public sealed class PopulatedTemplateRenderTests
                 var gap = title.TranslatePoint(default, rows[0])!.Value.X
                           - dot.TranslatePoint(new Point(dot.Bounds.Width, 0), rows[0])!.Value.X;
                 Assert.InRange(gap, 8, 12);
-                // Search keeps the preview; the short drawer title and its project share a line.
+                // Only search shows the extra context. A project and tag never crowd the drawer title.
                 TextBlock? preview = search ? Part<TextBlock>("conversation-preview") : null;
                 Border? project = search ? Part<Border>("project-chip") : null;
                 TextBlock? working = search ? Part<TextBlock>("conversation-working") : null;
@@ -177,8 +178,8 @@ public sealed class PopulatedTemplateRenderTests
                     Assert.DoesNotContain(rows[0].GetVisualDescendants().OfType<Control>(),
                         part => part.Classes.Contains("conversation-preview") || part.Classes.Contains("project-chip")
                                 || part.Classes.Contains("conversation-working"));
-                    Assert.Equal("Lumi", Part<Border>("history-project")
-                        .GetVisualDescendants().OfType<TextBlock>().Single().Text);
+                    Assert.Same(title, Assert.Single(rows[0].GetVisualDescendants().OfType<TextBlock>(),
+                        text => text.IsEffectivelyVisible));
                     Assert.InRange(rows[0].Bounds.Height, 48, 52);
                     var titleCentre = title.TranslatePoint(new Point(0, title.Bounds.Height / 2), rows[0])!.Value.Y;
                     var dotCentre = dot.TranslatePoint(new Point(0, dot.Bounds.Height / 2), rows[0])!.Value.Y;
@@ -227,6 +228,7 @@ public sealed class PopulatedTemplateRenderTests
                     Assert.Equal(0, indent, 1);
                 var vm = Assert.IsType<ChatListItemViewModel>(rows[0].DataContext);
                 Assert.Equal(vm.AccessibilityName, Avalonia.Automation.AutomationProperties.GetName(rows[0]));
+                Assert.Contains("Lumi, Review", vm.AccessibilityName);
 
                 // Read while still working: the dot keeps pulsing.
                 vm.HasUnreadMessages = false;

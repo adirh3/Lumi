@@ -15,7 +15,6 @@
     <IsAotCompatible>true</IsAotCompatible>
     <EnableDefaultAvaloniaItems>true</EnableDefaultAvaloniaItems>
     <RootNamespace>Lumi.Mobile</RootNamespace>
-    <DefineConstants>$(DefineConstants);LUMI_MOBILE</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>
@@ -35,8 +34,6 @@
 
   <ItemGroup>
     <Compile Include="..\Lumi\Views\ComposerPromptCompletion.cs" Link="Views\ComposerPromptCompletion.cs" />
-    <Compile Include="..\Lumi\Views\ChatListRow.cs" Link="Layout\ChatListRow.cs" />
-    <Compile Include="..\Lumi\Views\Controls\FitRowPanel.cs" Link="Layout\FitRowPanel.cs" />
     <Compile Include="..\Lumi\Services\MyLumi\MyLumiPhoto.cs" Link="Services\MyLumiPhoto.cs" />
     <ProjectReference Include="..\..\Strata\src\StrataTheme\StrataTheme.csproj" />
     <ProjectReference Include="..\Lumi.Remote.Protocol\Lumi.Remote.Protocol.csproj" />

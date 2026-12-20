@@ -2347,16 +2347,11 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Left/right insets, which a folded or rotated device can have.</summary>
     public Thickness SafeAreaSides => new(SafeArea.Left, 0, SafeArea.Right, 0);
 
+    private double SheetGap => IsPhoneLayout ? 12 : 20;
+
     /// <summary>Keep the whole floating surface clear of cutouts, system bars and the keyboard.</summary>
-    public Thickness SafeAreaSheetMargin
-    {
-        get
-        {
-            var gap = IsPhoneLayout ? 12 : 20;
-            return new Thickness(SafeArea.Left + gap, SafeArea.Top + gap,
-                SafeArea.Right + gap, SafeArea.Bottom + gap);
-        }
-    }
+    public Thickness SafeAreaSheetMargin => new(SafeArea.Left + SheetGap, SafeArea.Top + SheetGap,
+        SafeArea.Right + SheetGap, SafeArea.Bottom + SheetGap);
 
     public bool IsMessageEditCompact =>
         UsableContentHeight > 0 && UsableContentHeight - SafeArea.Top - SafeArea.Bottom < 230;
@@ -2372,16 +2367,18 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
-    /// <summary>Keep the picker over its navigation pane, including on a physical book hinge.</summary>
+    /// <summary>On an unfolded phone or tablet the filters sit beside the list, clear of the hinge.</summary>
     public Thickness ProjectPickerSheetMargin
     {
         get
         {
             var margin = SafeAreaSheetMargin;
-            return !CanDockDrawer ? margin : new Thickness(
-                margin.Left, margin.Top,
-                Math.Max(margin.Right, Layout.Width + SafeArea.Left - DrawerWidth + margin.Right),
-                margin.Bottom);
+            var left = CanDockDrawer ? DrawerWidth + HingeGapWidth + SheetGap : margin.Left;
+            var bottom = margin.Bottom + (Layout.Height - UsableContentHeight);
+            // The sheet mirrors its margins in RTL, but the drawer and hinge stay on the physical left.
+            return Strings.UiFlowDirection == FlowDirection.RightToLeft
+                ? new Thickness(margin.Right, margin.Top, left, bottom)
+                : new Thickness(left, margin.Top, margin.Right, bottom);
         }
     }
 
