@@ -141,6 +141,16 @@ public static class ChatForkFactory
         var copiedIds = new Dictionary<Guid, Guid>(take);
         fork.Messages.AddRange(CopyMessages(sourceMessages, take, copiedIds));
         fork.MessageCount = fork.Messages.Count;
+        // Pins follow the messages the fork copied, onto their new ids.
+        fork.PinnedMessages = source.PinnedMessages
+            .Where(pin => copiedIds.ContainsKey(pin.MessageId))
+            .Select(pin =>
+            {
+                var copy = pin.Clone();
+                copy.MessageId = copiedIds[pin.MessageId];
+                return copy;
+            })
+            .ToList();
 
         int? sessionForkCutUserTurns = throughMessageId is null
             ? null

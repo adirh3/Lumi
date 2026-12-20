@@ -145,6 +145,7 @@ public sealed class ChatStorageTests : IDisposable
     [InlineData(typeof(SearchSource))]
     [InlineData(typeof(ApprovalRule))]
     [InlineData(typeof(EmbeddedApp))]
+    [InlineData(typeof(PinnedMessage))]
     public void Codec_OmittedValuesAreWhatAFreshObjectHolds(Type type)
     {
         // The codec leaves out false flags and empty collections; that is only lossless while a new
@@ -446,6 +447,73 @@ public sealed class ChatStorageTests : IDisposable
         var all = await store.ReadAllAsync(stored.Id);
         Assert.Equal(new[] { "question 0", "edited" }, all.Where(message => message.Role == "user").Select(message => message.Content));
         Assert.Equal(all.Count, reopened.GetTotalMessageCount(stored));
+    }
+
+    // ── Pinned messages ─────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task PinnedMessages_SurviveReopen_AndPointAtMessagesOutsideTheLoadedTail()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 5, toolsPerExchange: 2);
+        var early = chat.Messages.First(message => message.Content == "answer 0");
+        var late = chat.Messages.Last(message => message.Role == "user");
+        Assert.True(MessagePins.Toggle(chat, early, DateTimeOffset.Now));
+        Assert.True(MessagePins.Toggle(chat, late, DateTimeOffset.Now));
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        Assert.Equal([early.Id, late.Id], stored.PinnedMessages.Select(static pin => pin.MessageId));
+        Assert.Equal(["assistant", "user"], stored.PinnedMessages.Select(static pin => pin.Role));
+        Assert.Equal("answer 0", stored.PinnedMessages[0].Preview);
+
+        // A long chat reopens with only its last exchange loaded; the early pin is still found in storage,
+        // which is what jumping to it reads.
+        await reopened.LoadChatMessagesAsync(stored);
+        Assert.DoesNotContain(stored.Messages, message => message.Id == early.Id);
+        Assert.Equal("answer 0", (await reopened.FindChatMessageAsync(stored, early.Id))?.Content);
+    }
+
+    [Fact]
+    public void Codec_ReadsAChatSavedBeforeMessagesCouldBePinned()
+    {
+        var unpinned = ChatStorageJson.SerializeChat(new Chat { Title = "Plans" });
+        Assert.DoesNotContain("pinnedMessages", unpinned, StringComparison.OrdinalIgnoreCase);
+
+        var restored = ChatStorageJson.DeserializeChat("""{"title":"Plans","isPinned":true}""");
+
+        Assert.Equal("Plans", restored.Title);
+        Assert.True(restored.IsPinned);
+        Assert.Empty(restored.PinnedMessages);
+    }
+
+    [Fact]
+    public async Task HistoryCut_DropsThePinsOfTheMessagesItRemoved()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 4, toolsPerExchange: 2);
+        var kept = chat.Messages.First(message => message.Content == "answer 0");
+        var cutAway = chat.Messages.First(message => message.Content == "answer 2");
+        MessagePins.Toggle(chat, kept, DateTimeOffset.Now);
+        MessagePins.Toggle(chat, cutAway, DateTimeOffset.Now);
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = reopened.Data.Chats.Single();
+        await reopened.LoadChatMessagesAsync(stored);
+        var history = await ReadHistoryAsync(reopened, stored, 1, reopened.GetTranscriptWindow(stored).TailStartSeq);
+        await reopened.TruncateChatHistoryAsync(stored, history.First(message => message.Content == "question 1"));
+
+        using var vm = new ChatViewModel(reopened, TestCopilot.Shared) { CurrentChat = stored };
+        Assert.Equal(2, vm.WorkspacePinned.TotalCount);
+        var drop = typeof(ChatViewModel).GetMethod("DropPinsCutFromHistoryAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await (Task)drop.Invoke(vm, [stored])!;
+
+        Assert.Equal(kept.Id, Assert.Single(stored.PinnedMessages).MessageId);
+        Assert.Equal(kept.Id, Assert.Single(vm.WorkspacePinned.Items).MessageId);
     }
 
     [Fact]

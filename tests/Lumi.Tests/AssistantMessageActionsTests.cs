@@ -128,6 +128,64 @@ public sealed class AssistantMessageActionsTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task MoreMenu_PinsTheMessageItShowsAndFollowsItsCurrentItem()
+    {
+        Loc.Load("en");
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var pinned = new HashSet<Guid>();
+            var hosts = new List<IMessageActionsHost>();
+            var actions = new TranscriptMessageActions(pinned.Contains, id =>
+            {
+                if (!pinned.Remove(id))
+                    pinned.Add(id);
+                foreach (var host in hosts.Where(host => host.MessageId == id))
+                    host.IsPinned = pinned.Contains(id);
+            });
+            var first = new AssistantMessageItem(new ChatMessageViewModel(new ChatMessage { Role = "assistant", Content = "One" }), showTimestamps: false);
+            var second = new AssistantMessageItem(new ChatMessageViewModel(new ChatMessage { Role = "assistant", Content = "Two" }), showTimestamps: false);
+            hosts.AddRange([first, second]);
+            actions.Attach(first);
+            actions.Attach(second);
+
+            var message = new StrataChatMessage { Author = "Lumi", Content = new SelectableTextBlock { Text = "One" }, CanFork = true, DataContext = first };
+            message.AddHandler(StrataChatMessage.PreparingContextMenuEvent, (_, e) => ChatView.AddPinMenuItem(e.Items, message));
+            var window = new Window { Width = 480, Height = 320, Content = message };
+            window.Show();
+            try
+            {
+                await PumpAsync();
+                FindButton(message, "PART_MoreButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var menu = Assert.IsType<ContextMenu>(message.ContextMenu);
+                var items = menu.ItemsSource!.Cast<object>().ToList();
+                var pin = items.OfType<MenuItem>().Single(item => item.Name == "PinMessageMenuItem");
+                var at = items.IndexOf(pin);
+                Assert.IsType<Separator>(items[at - 1]);
+                Assert.IsType<Separator>(items[at + 1]);
+                Assert.Equal(message.ForkMenuHeader, Assert.IsType<MenuItem>(items[at + 2]).Header);
+                Assert.Equal(Loc.Chat_PinMessage, pin.Header);
+
+                pin.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.True(first.IsPinned);
+                Assert.Equal(Loc.Chat_UnpinMessage, pin.Header);
+                menu.Close();
+
+                // A recycled message keeps its built menu: the same item now speaks for, and acts on, its new message.
+                message.DataContext = second;
+                Assert.Equal(Loc.Chat_PinMessage, pin.Header);
+                pin.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.True(second.IsPinned);
+                Assert.True(first.IsPinned);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(StrataCopyFormat.Markdown)]
     [InlineData(StrataCopyFormat.RichText)]

@@ -1940,6 +1940,19 @@
     <Style Selector="#HeaderToolsPill Button.header-tool PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
+
+    <!-- The pin on a pinned message: quiet until hovered, and clicking it unpins. -->
+    <Style Selector="Button.pinned-message-badge">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.pinned-message-badge /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
     <!-- One tool lights at a time: the one whose page the Workspace shows. -->
     <Style Selector="#HeaderToolsPill Button.header-tool.open">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
@@ -4148,11 +4161,18 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
     </Style>
 
-    <!-- Jump-to-message (reply source, Ctrl+Up/Down user message): the target briefly glows so the eye lands on it. -->
+    <!-- Jump-to-message (reply source, pinned message, Ctrl+Up/Down user message): the target briefly glows so the
+         eye lands on it. The answer's bubble grows a soft rounded card around its text: the margin and padding cancel
+         out, so the text stays where it is, and its turn stops clipping (flash-host) while it glows. -->
     <Style Selector="sc|StrataChatMessage.reply-flash:not(:user) /template/ Border#PART_Bubble">
-      <Setter Property="Background" Value="#26818CF8" />
-      <Setter Property="BoxShadow" Value="0 0 0 8 #26818CF8" />
-      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Margin" Value="-14,-4,-14,-4" />
+      <Setter Property="Padding" Value="14,10,14,8" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Background" Value="#1C818CF8" />
+      <Setter Property="BoxShadow" Value="inset 0 0 0 1 #38818CF8" />
+    </Style>
+    <Style Selector="#Transcript lc|TranscriptTurnControl.flash-host">
+      <Setter Property="ClipToBounds" Value="False" />
     </Style>
     <!-- User bubbles keep their own fill and shape; only a glow ring is added, at once rather than
          through the bubble's 0.2s shadow transition so it appears with the jump. The ring is drawn just
@@ -4513,6 +4533,22 @@
           </sc:StrataChatMessage.Content>
         </sc:StrataChatMessage>
 
+        <!-- Pinned: a pin under the message; clicking it unpins. -->
+        <Button Name="PinnedMessageBadge" Classes="subtle pinned-message-badge"
+                HorizontalAlignment="Right"
+                IsVisible="{Binding IsPinned}"
+                Command="{Binding UnpinCommand}"
+                ToolTip.Tip="{loc:Str Chat_UnpinMessage}"
+                AutomationProperties.Name="{loc:Str Chat_UnpinMessage}">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2" VerticalAlignment="Center"
+                               Foreground="{DynamicResource Brush.AccentDefault}"
+                               Data="{x:Static sc:StrataIcons.Pin}" />
+            <TextBlock Text="{loc:Str Chat_PinnedBadge}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Brush.AccentDefault}" />
+          </StackPanel>
+        </Button>
+
         <ContentControl Content="{Binding}" IsVisible="{Binding IsBeingEdited}" HorizontalAlignment="Right">
           <ContentControl.ContentTemplate>
             <DataTemplate DataType="vm:UserMessageItem">
@@ -4636,6 +4672,21 @@
                             IsStreaming="{Binding IsStreaming}">
         <sc:StrataChatMessage.Content>
           <StackPanel Spacing="6">
+            <!-- Pinned: a pin above the answer; clicking it unpins. -->
+            <Button Name="PinnedMessageBadge" Classes="subtle pinned-message-badge"
+                    HorizontalAlignment="Left"
+                    IsVisible="{Binding IsPinned}"
+                    Command="{Binding UnpinCommand}"
+                    ToolTip.Tip="{loc:Str Chat_UnpinMessage}"
+                    AutomationProperties.Name="{loc:Str Chat_UnpinMessage}">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource Brush.AccentDefault}"
+                                   Data="{x:Static sc:StrataIcons.Pin}" />
+                <TextBlock Text="{loc:Str Chat_PinnedBadge}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.AccentDefault}" />
+              </StackPanel>
+            </Button>
             <lc:TranscriptTextContent Text="{Binding Content}"
                                       InteractionStates="{Binding InteractionStates}"
                                       CanSubmitInteractions="{Binding $parent[views:ChatView].((vm:ChatViewModel)DataContext).CanSubmitInteractions}"

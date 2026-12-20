@@ -135,6 +135,24 @@ public class ChatForkFactoryTests
     }
 
     [Fact]
+    public void CreateFork_KeepsPinsOnTheCopiedMessages_UnderTheirNewIds()
+    {
+        var source = CreateSourceChat();
+        var messages = CreateMessages();
+        MessagePins.Toggle(source, messages[1], DateTimeOffset.Now);
+        MessagePins.Toggle(source, messages[3], DateTimeOffset.Now);
+
+        var fork = ChatForkFactory.CreateFork(source, messages, messages[1].Id).Chat;
+
+        // The pin past the cut is left behind; the kept one points at the fork's own copy.
+        var pin = Assert.Single(fork.PinnedMessages);
+        Assert.Equal(fork.Messages[1].Id, pin.MessageId);
+        Assert.Equal("hi there", pin.Preview);
+        Assert.NotSame(source.PinnedMessages[0], pin);
+        Assert.Equal(messages[1].Id, source.PinnedMessages[0].MessageId);
+    }
+
+    [Fact]
     public void CreateFork_ThroughAssistantMessage_KeepsItSoTheBranchEndsOnAnAnswer()
     {
         var source = CreateSourceChat();

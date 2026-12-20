@@ -30,6 +30,7 @@ public enum WorkspaceCategory
     Browser,
     Desktop,
     Apps,
+    Pinned,
 }
 
 /// <summary>What every Workspace overview section exposes, whatever its row type — enough for the

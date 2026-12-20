@@ -295,10 +295,11 @@ public sealed class TranscriptTurnControl : StackPanel
         return items[index] switch
         {
             UserMessageItem user when !user.IsBeingEdited && !user.HasReply && !user.HasComments && !user.HasAttachments
-                && !user.HasSkills && !user.HasReferencedChats && !user.HasRunOptions
+                && !user.HasSkills && !user.HasReferencedChats && !user.HasRunOptions && !user.IsPinned
                 && !user.Source.HasFileRewind && !user.Source.HasSteerBadge => index,
             AssistantMessageItem answer when !answer.IsStreaming && !answer.IsProgress && !answer.IsReplySource
-                && answer.CommentHighlights is null && !answer.HasSkills && !answer.HasFileAttachments => index,
+                && answer.CommentHighlights is null && !answer.HasSkills && !answer.HasFileAttachments
+                && !answer.IsPinned => index,
             _ => -1,
         };
     }

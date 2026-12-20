@@ -128,6 +128,9 @@ public partial class TranscriptBuilder
     /// over the whole chat, since a later run can replace a row. Any other quiet run's wake shows nothing.
     /// </summary>
     internal Func<IReadOnlyDictionary<Guid, JobRunRow>>? JobRunRows { get; set; }
+
+    /// <summary>Pinning on the user's and the assistant's messages; null where a surface doesn't offer it.</summary>
+    internal TranscriptMessageActions? MessageActions { get; init; }
     private readonly HashSet<string> _shownSkillNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SkillReference> _invokedSkills = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _shownLinkedChatKeys = new(StringComparer.Ordinal);
@@ -1916,6 +1919,7 @@ public partial class TranscriptBuilder
                 _sendSteeredNowAsync,
                 _openReplySourceAction,
                 _openChatAction) { OpenBrowserComment = OpenBrowserComment };
+            MessageActions?.Attach(userItem);
             if (!IsRebuildingTranscript && _dataStore.Data.Settings.ShowAnimations)
                 userItem.RequestEntranceAnimation();
             AppendToCurrentTurn(userItem, TurnStableIdFor($"message:{msgVm.Message.Id}"));
@@ -1931,6 +1935,7 @@ public partial class TranscriptBuilder
         }
 
         var assistantItem = new AssistantMessageItem(msgVm, showTimestamps, _openSkillAction);
+        MessageActions?.Attach(assistantItem);
         if (!IsRebuildingTranscript && _dataStore.Data.Settings.ShowAnimations)
             assistantItem.RequestEntranceAnimation();
         var chipTurn = _fileChipTurn;

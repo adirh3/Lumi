@@ -152,6 +152,7 @@ public partial class ChatViewModel
 
     partial void OnCurrentChatChanged(Chat? oldValue, Chat? newValue)
     {
+        RefreshPinnedMessages();
         if (oldValue?.Id == newValue?.Id)
             return;
 

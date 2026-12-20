@@ -7691,6 +7691,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 // The cut first: it takes effect before anything yields (see TruncateChatHistoryAsync).
                 await _dataStore.TruncateChatHistoryAsync(editedChat, userMessage);
                 lastStoredBeforeCut = await _dataStore.ReadLastStoredMessageBeforeAsync(editedChat, cutSeq);
+                await DropPinsCutFromHistoryAsync(editedChat);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -7715,8 +7716,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
         else
         {
+            var cutMessageIds = CurrentChat.Messages.Skip(idx).Select(static message => message.Id).ToList();
             while (CurrentChat.Messages.Count > idx)
                 CurrentChat.Messages.RemoveAt(CurrentChat.Messages.Count - 1);
+            DropCutPins(CurrentChat, cutMessageIds);
         }
 
         // Preserve the retained transcript (before the edited user turn) so we can

@@ -73,11 +73,31 @@ public abstract partial class TranscriptItem : ObservableObject
 
 // ── User message ─────────────────────────────────────
 
-public partial class UserMessageItem : TranscriptItem
+public partial class UserMessageItem : TranscriptItem, IMessageActionsHost
 {
     private readonly ChatMessageViewModel _source;
     private readonly Action<ChatMessage>? _beginEditAction;
     private readonly Action<ChatMessage, bool>? _resendAction;
+    private TranscriptMessageActions? _messageActions;
+
+    /// <summary>True while the message is pinned in its chat; it then carries a pin and its menu offers Unpin.</summary>
+    [ObservableProperty]
+    private bool _isPinned;
+
+    Guid IMessageActionsHost.MessageId => Message.Id;
+
+    /// <summary>The pin on the message: unpins it.</summary>
+    [RelayCommand]
+    private void Unpin() => _messageActions?.TogglePinCommand.Execute(Message.Id);
+
+    /// <summary>Pins the message, or unpins it when it already is (its menu's Pin / Unpin).</summary>
+    public void TogglePin() => _messageActions?.TogglePinCommand.Execute(Message.Id);
+
+    void IMessageActionsHost.AttachMessageActions(TranscriptMessageActions actions)
+    {
+        _messageActions = actions;
+        IsPinned = actions.IsPinned(Message.Id);
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasContent))]
@@ -642,10 +662,30 @@ public sealed partial class JobWakeItem : TranscriptItem
 
 // ── Assistant message ────────────────────────────────
 
-public partial class AssistantMessageItem : TranscriptItem
+public partial class AssistantMessageItem : TranscriptItem, IMessageActionsHost
 {
     private readonly ChatMessageViewModel _source;
     private readonly Action<SkillReference>? _openSkillAction;
+    private TranscriptMessageActions? _messageActions;
+
+    /// <summary>True while the message is pinned in its chat; it then carries a pin and its menu offers Unpin.</summary>
+    [ObservableProperty]
+    private bool _isPinned;
+
+    Guid IMessageActionsHost.MessageId => MessageId;
+
+    /// <summary>The pin on the message: unpins it.</summary>
+    [RelayCommand]
+    private void Unpin() => _messageActions?.TogglePinCommand.Execute(MessageId);
+
+    /// <summary>Pins the message, or unpins it when it already is (its menu's Pin / Unpin).</summary>
+    public void TogglePin() => _messageActions?.TogglePinCommand.Execute(MessageId);
+
+    void IMessageActionsHost.AttachMessageActions(TranscriptMessageActions actions)
+    {
+        _messageActions = actions;
+        IsPinned = actions.IsPinned(MessageId);
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanReply))]
