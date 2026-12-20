@@ -477,6 +477,10 @@ public partial class ChatViewModel
                 || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
                 return false;
 
+            if (runtime.SessionPromptDetail is { } sessionPromptDetail
+                && sessionPromptDetail != ResolveEffectivePromptDetail(chat, selectedModel))
+                return false;
+
             if (runtime.RegisteredByokModelIds is { } registered
                 && ByokConfigHelper.IsByokModel(selectedModel))
             {

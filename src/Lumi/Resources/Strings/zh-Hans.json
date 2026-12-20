@@ -4435,5 +4435,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "这将永久删除“{0}”及其 {1} 个子对话。",
   "Dialog_DeleteAll": "全部删除",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "此对话及其子对话将被删除。是否同时移除 Git worktree 及其分支？",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "此对话及其 {0} 个子对话将被删除。是否同时移除 Git worktree 及其分支？"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "此对话及其 {0} 个子对话将被删除。是否同时移除 Git worktree 及其分支？",
+  "Setting_PromptDetail": "提示词与工具详细度",
+  "SettingDesc_PromptDetail": "控制 Lumi 在系统提示词中包含的可选细节量，以及是否按需加载自定义工具模式。精简模式可减少提示词开销并通过工具搜索延迟加载 Lumi 工具模式，适合小型或本地模型且不禁用任何功能。",
+  "Settings_PromptDetail_Full": "完整",
+  "Settings_PromptDetail_Minimal": "精简",
+  "Settings_PromptDetail_Inherit": "默认（继承）",
+  "Settings_PromptDetail_Search": "提示词 工具 详细 精简 紧凑 轻量 小模型 本地模型 prompt tool detail minimal",
+  "Settings_Byok_PromptDetailHint": "为此模型覆盖全局提示词与工具详细度设置。小型或本地模型建议选择“精简”。",
+  "Lumis_PromptDetailCaption": "此智能体在系统提示词中包含的可选细节量以及是否按需加载 Lumi 工具模式。会覆盖模型设置和全局设置。"
 }

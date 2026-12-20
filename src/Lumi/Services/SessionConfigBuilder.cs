@@ -98,7 +98,8 @@ public sealed class LightweightSessionOptions
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
         ByokSessionCatalog? byokCatalog = null,
-        bool disableGitHubCapi = false)
+        bool disableGitHubCapi = false,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
     {
         var config = new CreateSessionOptions
         {
@@ -138,7 +139,7 @@ public sealed class LightweightSessionOptions
         };
 
         Populate(config, systemPrompt, mcpPlan, skillDirectories,
-            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery);
+            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery, promptDetail);
         ApplySessionPluginDirectories(config, enableCapabilityDiscovery, pluginDirectories);
 
         return config;
@@ -173,7 +174,8 @@ public sealed class LightweightSessionOptions
         IReadOnlyList<string>? pluginDirectories = null,
         string? providerModelId = null,
         ByokSessionCatalog? byokCatalog = null,
-        bool disableGitHubCapi = false)
+        bool disableGitHubCapi = false,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
     {
         var config = new ResumeSessionOptions
         {
@@ -214,7 +216,7 @@ public sealed class LightweightSessionOptions
         };
 
         Populate(config, systemPrompt, mcpPlan, skillDirectories,
-            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery);
+            customAgents, tools, userInputHandler, hooks, agentName, enableCapabilityDiscovery, promptDetail);
         ApplySessionPluginDirectories(config, enableCapabilityDiscovery, pluginDirectories);
 
         return config;
@@ -392,22 +394,28 @@ public sealed class LightweightSessionOptions
            && action.ValueKind == System.Text.Json.JsonValueKind.String
            && string.Equals(action.GetString()?.Trim(), "report_outcome", StringComparison.OrdinalIgnoreCase);
 
-    // Keep everyday tools available across lookups and resumes. Only these infrequent,
-    // explicitly requested operations go through Copilot's native tool search.
+    // Keep everyday tools available across lookups and resumes in Full mode; only infrequent,
+    // explicitly requested operations go through Copilot's native tool search. In Minimal mode,
+    // defer all Lumi custom tools so their full schemas load on demand without shrinking or disabling them.
     private static bool IsProgressive(string name) => name is "manage_settings" or "manage_plugins";
 
-    private static List<AIFunctionDeclaration> DescribeLumiTools(List<AIFunction> tools)
-        => tools.ConvertAll<AIFunctionDeclaration>(tool => new LumiTool(tool));
+    private static bool ShouldDeferTool(string name, PromptDetailLevel promptDetail)
+        => promptDetail == PromptDetailLevel.Minimal || IsProgressive(name);
 
-    private sealed class LumiTool(AIFunction innerFunction) : DelegatingAIFunction(innerFunction)
+    private static List<AIFunctionDeclaration> DescribeLumiTools(
+        List<AIFunction> tools,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
+        => tools.ConvertAll<AIFunctionDeclaration>(tool => new LumiTool(tool, ShouldDeferTool(tool.Name, promptDetail)));
+
+    private sealed class LumiTool(AIFunction innerFunction, bool defer) : DelegatingAIFunction(innerFunction)
     {
-        public override IReadOnlyDictionary<string, object?> AdditionalProperties { get; } = Describe(innerFunction);
+        public override IReadOnlyDictionary<string, object?> AdditionalProperties { get; } = Describe(innerFunction, defer);
 
-        private static Dictionary<string, object?> Describe(AIFunction function)
+        private static Dictionary<string, object?> Describe(AIFunction function, bool defer)
         {
             var properties = new Dictionary<string, object?>(function.AdditionalProperties, StringComparer.Ordinal)
             {
-                ["defer"] = IsProgressive(function.Name) ? CopilotToolDefer.Auto : CopilotToolDefer.Never
+                ["defer"] = defer ? CopilotToolDefer.Auto : CopilotToolDefer.Never
             };
             // Tools that only read or talk to the user run without approval in every mode.
             if (Permissions.ApprovalPolicy.SkipsApproval(function.Name))
@@ -552,7 +560,8 @@ public sealed class LightweightSessionOptions
         Func<UserInputRequest, UserInputInvocation, Task<UserInputResponse>>? userInputHandler,
         SessionHooks? hooks,
         string? agentName,
-        bool enableCapabilityDiscovery = true)
+        bool enableCapabilityDiscovery = true,
+        PromptDetailLevel promptDetail = PromptDetailLevel.Full)
     {
         config.Inference.ReasoningSummary = DefaultReasoningSummary;
 
@@ -574,9 +583,9 @@ public sealed class LightweightSessionOptions
 
         if (tools is { Count: > 0 })
         {
-            config.Tools.Definitions = DescribeLumiTools(tools);
-            // Auto alone still sends both schemas below the runtime's default 30-tool threshold.
-            if (tools.Any(static tool => IsProgressive(tool.Name)))
+            config.Tools.Definitions = DescribeLumiTools(tools, promptDetail);
+            // Auto alone still sends schemas below the runtime's default 30-tool threshold.
+            if (tools.Any(tool => ShouldDeferTool(tool.Name, promptDetail)))
                 config.Tools.Search = new ToolSearchConfig { Enabled = true, DeferThreshold = 0 };
         }
 

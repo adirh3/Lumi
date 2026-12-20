@@ -840,6 +840,7 @@ public sealed class ByokModel : INotifyPropertyChanged
     private bool _isEnabled = true;
     private bool _supportsReasoningEffort;
     private bool? _supportsVision;
+    private PromptDetailLevel? _promptDetail;
     private List<string> _supportedReasoningEfforts = [];
     private string? _defaultReasoningEffort;
     private int? _defaultContextWindowTokens;
@@ -892,6 +893,14 @@ public sealed class ByokModel : INotifyPropertyChanged
     {
         get => _supportsVision;
         set { if (!Nullable.Equals(_supportsVision, value)) { _supportsVision = value; OnPropertyChanged(nameof(SupportsVision)); } }
+    }
+
+    /// <summary>Optional override for prompt detail and on-demand tool schema deferral; null inherits the global default.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PromptDetailLevel? PromptDetail
+    {
+        get => _promptDetail;
+        set { if (!Nullable.Equals(_promptDetail, value)) { _promptDetail = value; OnPropertyChanged(nameof(PromptDetail)); } }
     }
 
     /// <summary>An explicit opt-out from reasoning controls on models with provider defaults.</summary>
@@ -1016,6 +1025,32 @@ public enum ResponseDetailLevel
     Concise = 1,
     Balanced = 2,
     Detailed = 3
+}
+
+/// <summary>How much optional system prompt detail Lumi includes and whether Lumi custom tool schemas are deferred on demand.</summary>
+public enum PromptDetailLevel
+{
+    Full = 0,
+    Minimal = 1
+}
+
+/// <summary>Resolves the effective prompt and tool detail level across agent, model, and global settings.</summary>
+public static class PromptDetailPolicy
+{
+    public static PromptDetailLevel Resolve(
+        UserSettings? settings,
+        LumiAgent? agent = null,
+        ByokModel? byokModel = null,
+        bool isCompanion = false)
+    {
+        if (isCompanion)
+            return PromptDetailLevel.Full;
+
+        return agent?.PromptDetail
+            ?? byokModel?.PromptDetail
+            ?? settings?.PromptDetail
+            ?? PromptDetailLevel.Full;
+    }
 }
 
 /// <summary>How much a chat may do on its own. Each value is a native Copilot permission mode.</summary>
@@ -1812,6 +1847,9 @@ public class LumiAgent
     public bool HasExplicitToolSelection { get; set; }
     [JsonIgnore]
     public bool HasToolRestrictions => HasExplicitToolSelection || ToolNames.Count > 0;
+    /// <summary>Optional override for prompt detail and on-demand tool schema deferral; null inherits the model/global default.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PromptDetailLevel? PromptDetail { get; set; }
     public List<Guid> McpServerIds { get; set; } = [];
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
 }
@@ -2573,6 +2611,7 @@ public class UserSettings
     public List<string> FavoriteModelIds { get; set; } = [];
     public string ReasoningEffort { get; set; } = ""; // CLI-defined value, e.g. low, medium, high, xhigh, max
     public ResponseDetailLevel ResponseDetail { get; set; } = ResponseDetailLevel.Balanced;
+    public PromptDetailLevel PromptDetail { get; set; } = PromptDetailLevel.Full;
     public string ContextWindowTier { get; set; } = ModelContextWindowTiers.Default;
     public string GlobalCustomInstructions { get; set; } = "";
 

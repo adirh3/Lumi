@@ -4435,5 +4435,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "「{0}」とその {1} 件のサブチャットを完全に削除します。",
   "Dialog_DeleteAll": "すべて削除",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "このチャットとそのサブチャットが削除されます。Git worktree とブランチも削除しますか？",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "このチャットとその {0} 件のサブチャットが削除されます。Git worktree とブランチも削除しますか？"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "このチャットとその {0} 件のサブチャットが削除されます。Git worktree とブランチも削除しますか？",
+  "Setting_PromptDetail": "プロンプトとツールの詳細度",
+  "SettingDesc_PromptDetail": "Lumiが含める任意のプロンプト詳細度と、カスタムツールのスキーマをオンデマンドで読み込むかどうかを制御します。最小では機能を無効にせずプロンプトを簡潔にし、ツール検索でスキーマを遅延読み込みします。",
+  "Settings_PromptDetail_Full": "フル",
+  "Settings_PromptDetail_Minimal": "最小",
+  "Settings_PromptDetail_Inherit": "デフォルト（継承）",
+  "Settings_PromptDetail_Search": "プロンプト ツール 詳細 最小 コンパクト 軽量 小規模 ローカル モデル prompt tool detail minimal",
+  "Settings_Byok_PromptDetailHint": "このモデルのグローバルなプロンプトとツールの詳細度設定を上書きします。小規模モデルやローカルモデルには「最小」を選択してください。",
+  "Lumis_PromptDetailCaption": "このエージェントでLumiが含める任意のプロンプト詳細度とツールスキーマのオンデマンド読み込み設定です。モデル設定およびグローバル設定を上書きします。"
 }

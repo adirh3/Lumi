@@ -4492,5 +4492,13 @@
   "Dialog_DeleteSubChatsMessagePlural": "פעולה זו תמחק לצמיתות את \"{0}\" ואת {1} תתי-הצ׳אטים שלו.",
   "Dialog_DeleteAll": "מחק הכל",
   "Dialog_DeleteWorktreeWithSubChatsSingle": "הצ׳אט הזה ותת-הצ׳אט שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?",
-  "Dialog_DeleteWorktreeWithSubChatsPlural": "הצ׳אט הזה ו-{0} תתי-הצ׳אטים שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?"
+  "Dialog_DeleteWorktreeWithSubChatsPlural": "הצ׳אט הזה ו-{0} תתי-הצ׳אטים שלו יימחקו. האם ברצונך למחוק גם את ה-worktree והענף שלו?",
+  "Setting_PromptDetail": "פירוט הפרומפט והכלים",
+  "SettingDesc_PromptDetail": "שולט בכמות הפירוט האופציונלי שלומי כוללת בפרומפט והאם סכימות הכלים של לומי נטענות לפי דרישה. מינימלי מצמצם את עומס הפרומפט ודוחה טעינת סכימות כלים דרך חיפוש כלים עבור מודלים קטנים או מקומיים בלי להשבית יכולות.",
+  "Settings_PromptDetail_Full": "מלא",
+  "Settings_PromptDetail_Minimal": "מינימלי",
+  "Settings_PromptDetail_Inherit": "ברירת מחדל (ירושה)",
+  "Settings_PromptDetail_Search": "פרומפט כלים פירוט מינימלי קומפקטי קל מודל קטן מקומי prompt tool detail minimal",
+  "Settings_Byok_PromptDetailHint": "מחליף את ההגדרה הכללית של פירוט הפרומפט והכלים עבור מודל זה. בחר מינימלי עבור מודלים קטנים או מקומיים.",
+  "Lumis_PromptDetailCaption": "כמות הפירוט האופציונלי בפרומפט והאם סכימות הכלים של לומי נטענות לפי דרישה עבור סוכן זה. מחליף את הגדרת המודל וההגדרה הכללית."
 }
