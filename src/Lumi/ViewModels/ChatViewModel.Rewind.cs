@@ -271,8 +271,10 @@ public partial class ChatViewModel
             if (CurrentChat?.Id != chat.Id)
                 return (StoppedTurnRewind.Unconfirmed, null);
 
-            // Once asked, the rewind runs to its answer: whether it happened decides what the chat keeps.
-            var rewind = await SessionRewind.RewindAsync(session, eventId, restoreFiles, CancellationToken.None);
+            // Once asked, the rewind runs to its answer: whether it happened decides what the chat keeps. Copilot may cut
+            // the history and lose its answer, so a failed request is settled by what the session still records.
+            var rewind = await SessionRewind.RewindStoppedTurnAsync(
+                session, eventId, turn.ClientTurnId, restoreFiles, OwningSessionAsync, StoppedTurnSettleBudget);
             return rewind.HistoryRewound
                 ? (StoppedTurnRewind.Rewound, rewind.Files)
                 : (StoppedTurnRewind.Unconfirmed, null);
@@ -286,6 +288,13 @@ public partial class ChatViewModel
             Trace.TraceWarning("[Rewind] Could not confirm the stopped turn an edit replaces: {0}", ex.Message);
             return (StoppedTurnRewind.Unconfirmed, null);
         }
+
+        // The chat's session while it is still the one the turn started in.
+        async Task<CopilotSession?> OwningSessionAsync()
+            => await GetOrResumeSessionAsync(chat, CancellationToken.None) is { } live
+               && string.Equals(live.SessionId, sessionId, StringComparison.Ordinal)
+                ? live
+                : null;
     }
 
     /// <summary>Shows what going back did to the files under <paramref name="message"/>, wherever it is shown.</summary>

@@ -134,11 +134,7 @@ internal static class SessionRewind
     public static async Task<SessionRewindResult> RewindAsync(
         CopilotSession session, string turnEventId, RewindFilesPreview? restore, CancellationToken ct)
     {
-        var restoreFiles = restore is not null
-            && string.Equals(restore.SessionId, session.SessionId, StringComparison.Ordinal)
-            && string.Equals(restore.TurnEventId, turnEventId, StringComparison.Ordinal)
-                ? restore.Files
-                : null;
+        var restoreFiles = RestorableFiles(restore, session, turnEventId);
         HistoryRewindResult? result = null;
         Exception? failure = null;
         try
@@ -177,6 +173,92 @@ internal static class SessionRewind
                 : ToOutcome(result, restoreFiles);
         }
     }
+
+    /// <summary>
+    /// Goes back to before the stopped turn that starts at <paramref name="turnEventId"/>, whose message carries
+    /// <paramref name="clientTurnId"/>, as <see cref="RewindAsync"/> does, without taking a failed request for a
+    /// refusal: Copilot may cut the history and lose its answer. After a rewind or truncation fails, the owning
+    /// session (<paramref name="owningSession"/>, null once the chat has another) is read again. A turn it no longer
+    /// records was cut; one it still records wasn't, and a failed rewind then falls back to truncation once; a
+    /// session that can't be read leaves the turn as not rewound, for the next try to settle. Every step continues
+    /// on the caller's context, since <paramref name="owningSession"/> may take the chat's session up again there.
+    /// </summary>
+    public static async Task<SessionRewindResult> RewindStoppedTurnAsync(
+        CopilotSession session, string turnEventId, string clientTurnId, RewindFilesPreview? restore,
+        Func<Task<CopilotSession?>> owningSession, TimeSpan settleBudget)
+    {
+        var restoreFiles = RestorableFiles(restore, session, turnEventId);
+        HistoryRewindResult result;
+        try
+        {
+            result = await session.Rpc.History.RewindAsync(
+                turnEventId,
+                restoreFiles is null ? HistoryRewindMode.Conversation : HistoryRewindMode.ConversationAndFiles,
+                CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // An answer, refused, puts nothing back; a lost one may have put the files back before the history went.
+            var files = restore is null ? null
+                : restoreFiles is null ? RewindFilesOutcome.NotRestored(RewindFilesStatus.Unavailable)
+                : RewindFilesOutcome.NotRestored(
+                    ex is RemoteRpcException ? RewindFilesStatus.Failed : RewindFilesStatus.Unconfirmed, ex.Message);
+            return await ReadAgainAsync() switch
+            {
+                (true, null) => new SessionRewindResult(true, files),
+                (true, { } still) => await TruncateAsync(still.Session, still.EventId, files),
+                _ => new SessionRewindResult(false, files),
+            };
+        }
+
+        var described = restore is null ? null
+            : restoreFiles is null ? RewindFilesOutcome.NotRestored(RewindFilesStatus.Unavailable)
+            : ToOutcome(result, restoreFiles);
+        return RewoundHistory(result.Outcome)
+            ? new SessionRewindResult(true, described)
+            : await TruncateAsync(session, turnEventId, described);
+
+        async Task<SessionRewindResult> TruncateAsync(CopilotSession target, string eventId, RewindFilesOutcome? files)
+        {
+            try
+            {
+                await target.Rpc.History.TruncateAsync(eventId, CancellationToken.None);
+                return new SessionRewindResult(true, files);
+            }
+            catch
+            {
+                return new SessionRewindResult(await ReadAgainAsync() is (true, null), files);
+            }
+        }
+
+        // Whether the owning session says (Settled) and, while it still records the turn, where.
+        async Task<(bool Settled, (CopilotSession Session, string EventId)? Recorded)> ReadAgainAsync()
+        {
+            try
+            {
+                if (await owningSession() is not { } live)
+                    return (false, null);
+                var (confirmed, eventId) = await FindRecordedTurnAsync(
+                    live, clientTurnId, settleBudget, CancellationToken.None);
+                return !confirmed ? (false, null)
+                    : eventId is null ? (true, null)
+                    : (true, (live, eventId));
+            }
+            catch
+            {
+                return (false, null);
+            }
+        }
+    }
+
+    /// <summary>The files to put back: the preview's, only when it went back to this same turn of this same session.</summary>
+    private static IReadOnlyList<RewindFile>? RestorableFiles(
+        RewindFilesPreview? restore, CopilotSession session, string turnEventId)
+        => restore is not null
+            && string.Equals(restore.SessionId, session.SessionId, StringComparison.Ordinal)
+            && string.Equals(restore.TurnEventId, turnEventId, StringComparison.Ordinal)
+                ? restore.Files
+                : null;
 
     internal static RewindFilesPreview ToPreview(HistoryPreviewRewindResult preview)
     {

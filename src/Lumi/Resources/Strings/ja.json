@@ -1186,6 +1186,8 @@
   "Rewind_UnavailableDetail": "このチャットではファイルの変更を元に戻せないため、ファイルはそのままです。",
   "Rewind_FailedDetail": "Lumi はファイルを元に戻せなかったため、ファイルはそのままです。",
   "Rewind_IncompleteDetail": "Lumi はファイルを最後まで元に戻せませんでした。下のファイルを確認してください。",
+  "Rewind_Unconfirmed": "ファイルの変更を確認できませんでした",
+  "Rewind_UnconfirmedDetail": "Lumi がファイルを元に戻している間に接続が切れました。続ける前にファイルを確認してください。",
   "Chat_ConnectorsTooltip": "このチャットでコネクタ {1} 件中 {0} 件がオン",
   "Chat_ConnectorsHeader": "コネクタ",
   "Chat_ConnectorsNeedAttentionOne": "コネクタ 1 件の確認が必要",

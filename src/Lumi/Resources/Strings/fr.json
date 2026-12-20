@@ -1186,6 +1186,8 @@
   "Rewind_UnavailableDetail": "Cette conversation ne peut pas annuler les modifications de fichiers ; vos fichiers sont restés tels quels.",
   "Rewind_FailedDetail": "Lumi n’a pas pu rétablir vos fichiers ; ils sont restés tels quels.",
   "Rewind_IncompleteDetail": "Lumi n’a pas pu terminer de rétablir vos fichiers. Vérifiez les fichiers ci-dessous.",
+  "Rewind_Unconfirmed": "Modifications de fichiers non confirmées",
+  "Rewind_UnconfirmedDetail": "La connexion a été interrompue pendant que Lumi rétablissait vos fichiers. Vérifiez-les avant de continuer.",
   "Chat_ConnectorsTooltip": "{0} connecteurs sur {1} activés dans cette conversation",
   "Chat_ConnectorsHeader": "Connecteurs",
   "Chat_ConnectorsNeedAttentionOne": "1 connecteur nécessite votre attention",

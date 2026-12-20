@@ -1186,6 +1186,8 @@
   "Rewind_UnavailableDetail": "In diesem Chat lassen sich Dateiänderungen nicht rückgängig machen, deshalb sind deine Dateien unverändert geblieben.",
   "Rewind_FailedDetail": "Lumi konnte deine Dateien nicht zurücksetzen, deshalb sind sie unverändert geblieben.",
   "Rewind_IncompleteDetail": "Lumi konnte deine Dateien nicht vollständig zurücksetzen. Prüfe die Dateien unten.",
+  "Rewind_Unconfirmed": "Dateiänderungen nicht bestätigt",
+  "Rewind_UnconfirmedDetail": "Die Verbindung brach ab, während Lumi deine Dateien zurückgesetzt hat. Prüfe sie, bevor du weitermachst.",
   "Chat_ConnectorsTooltip": "{0} von {1} Konnektoren in diesem Chat aktiviert",
   "Chat_ConnectorsHeader": "Konnektoren",
   "Chat_ConnectorsNeedAttentionOne": "1 Konnektor braucht Aufmerksamkeit",

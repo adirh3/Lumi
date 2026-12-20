@@ -1186,6 +1186,8 @@
   "Rewind_UnavailableDetail": "此聊天无法撤销文件更改，因此你的文件保持原样。",
   "Rewind_FailedDetail": "Lumi 无法还原你的文件，因此它们保持原样。",
   "Rewind_IncompleteDetail": "Lumi 未能完成文件还原。请检查下面的文件。",
+  "Rewind_Unconfirmed": "无法确认文件更改",
+  "Rewind_UnconfirmedDetail": "Lumi 还原文件时连接中断。继续之前请检查这些文件。",
   "Chat_ConnectorsTooltip": "此聊天已启用 {0}/{1} 个连接器",
   "Chat_ConnectorsHeader": "连接器",
   "Chat_ConnectorsNeedAttentionOne": "1 个连接器需要处理",

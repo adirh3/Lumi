@@ -1186,6 +1186,8 @@
   "Rewind_UnavailableDetail": "لا يمكن لهذه المحادثة التراجع عن تغييرات الملفات، لذا بقيت ملفاتك كما كانت.",
   "Rewind_FailedDetail": "تعذّر على Lumi إعادة ملفاتك، لذا بقيت كما كانت.",
   "Rewind_IncompleteDetail": "تعذّر على Lumi إكمال إعادة ملفاتك. تحقّق من الملفات أدناه.",
+  "Rewind_Unconfirmed": "لم يتم تأكيد تغييرات الملفات",
+  "Rewind_UnconfirmedDetail": "انقطع الاتصال بينما كان Lumi يعيد ملفاتك. تحقّق منها قبل المتابعة.",
   "Chat_ConnectorsTooltip": "{0} من {1} من الموصلات مفعّلة في هذه المحادثة",
   "Chat_ConnectorsHeader": "الموصلات",
   "Chat_ConnectorsNeedAttentionOne": "موصل 1 يحتاج انتباهك",

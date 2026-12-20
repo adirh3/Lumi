@@ -1186,6 +1186,8 @@
   "Rewind_UnavailableDetail": "Esta conversa não consegue desfazer alterações em arquivos, então seus arquivos ficaram como estavam.",
   "Rewind_FailedDetail": "O Lumi não conseguiu restaurar seus arquivos, então eles ficaram como estavam.",
   "Rewind_IncompleteDetail": "O Lumi não conseguiu terminar de restaurar seus arquivos. Confira os arquivos abaixo.",
+  "Rewind_Unconfirmed": "Alterações nos arquivos não confirmadas",
+  "Rewind_UnconfirmedDetail": "A conexão caiu enquanto o Lumi restaurava seus arquivos. Confira-os antes de continuar.",
   "Chat_ConnectorsTooltip": "{0} de {1} conectores ativados nesta conversa",
   "Chat_ConnectorsHeader": "Conectores",
   "Chat_ConnectorsNeedAttentionOne": "1 conector precisa de atenção",

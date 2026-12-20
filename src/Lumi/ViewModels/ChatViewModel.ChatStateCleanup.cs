@@ -1372,7 +1372,8 @@ public partial class ChatViewModel
 
     private void ReleaseInactiveChatState(Chat chat, bool unloadMessages = false, int expectedMessageCount = -1)
     {
-        if (CurrentChat?.Id == chat.Id || IsChatRuntimeActive(chat.Id))
+        // A send still being prepared (an edit or a regeneration, say) holds its chat before it starts working.
+        if (CurrentChat?.Id == chat.Id || IsChatRuntimeActive(chat.Id) || IsExternalSendReserved(chat.Id))
             return;
 
         ReleaseChatRuntimeState(chat, unloadMessages, expectedMessageCount);

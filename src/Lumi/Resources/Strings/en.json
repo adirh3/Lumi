@@ -1198,6 +1198,8 @@
   "Rewind_UnavailableDetail": "This chat can't undo file changes, so your files were left as they were.",
   "Rewind_FailedDetail": "Lumi couldn't put your files back, so they were left as they were.",
   "Rewind_IncompleteDetail": "Lumi couldn't finish putting your files back. Check the files below.",
+  "Rewind_Unconfirmed": "File changes not confirmed",
+  "Rewind_UnconfirmedDetail": "The connection dropped while Lumi was putting your files back. Check them before you continue.",
   "Chat_ConnectorsTooltip": "{0} of {1} connectors on in this chat",
   "Chat_ConnectorsHeader": "Connectors",
   "Chat_ConnectorsNeedAttentionOne": "1 connector needs attention",

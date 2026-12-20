@@ -6176,6 +6176,8 @@ public sealed partial class DeferredSendQueueTests
                 RewindReceived.TrySetResult();
                 await held.Task;
             }
+            if (Interlocked.Exchange(ref _lostRewindAnswer, null) is { } lose)
+                lose();
             return new { outcome = "success", restoredFiles = new[] { "notes.md" }, skippedFiles = Array.Empty<object>() };
         }
 

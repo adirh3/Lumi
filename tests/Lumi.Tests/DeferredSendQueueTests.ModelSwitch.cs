@@ -908,6 +908,14 @@ public sealed partial class DeferredSendQueueTests
         }
 
         [JsonRpcMethod("session.plan.read", UseSingleObjectParameterDeserialization = true)]
-        public object ReadPlan(object request) => new { exists = false };
+        public async Task<object> ReadPlan(object request)
+        {
+            if (Interlocked.Exchange(ref _heldPlanRead, null) is { } held)
+            {
+                PlanReadReceived.TrySetResult();
+                await held.Task;
+            }
+            return new { exists = false };
+        }
     }
 }

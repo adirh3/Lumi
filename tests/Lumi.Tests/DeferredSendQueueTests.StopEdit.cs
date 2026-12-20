@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
+using Microsoft.Copilot;
 using StreamJsonRpc;
 using Xunit;
 
@@ -17,8 +21,10 @@ namespace Lumi.Tests;
 /// which Copilot keeps on the message's <c>user.message</c> event: the edit finds the stopped turn by it, not by
 /// counting turns, and goes back in the same session, also after the chat was left and shown again. A message
 /// Lumi never handed to Copilot has nothing to go back past; a session that can't confirm the turn, or another
-/// chat shown meanwhile, keeps the edit unsent and the chat as it was; and a Stop while the edit reconnects
-/// stays a stop.
+/// chat shown meanwhile, keeps the edit unsent and the chat as it was; a rewind whose answer is lost is settled
+/// by what the session still records; once the edit is cut into its chat, it is prepared and sent in that chat
+/// and its session whichever chat is shown, as a regeneration is; and while Copilot reconnects, the edit is sent
+/// again only while it still owns its request: a Stop, its caller or a newer request ends it.
 /// </summary>
 public sealed partial class DeferredSendQueueTests
 {
@@ -319,47 +325,342 @@ public sealed partial class DeferredSendQueueTests
         using var ui = HeadlessTestSession.Start();
         await ui.Dispatch(async () =>
         {
-            // Copilot's own client, so the edit still reaches the chat's session before its send fails.
-            await TestCopilot.Shared.ConnectAsync();
-            var client = (Microsoft.Copilot.CopilotClient)typeof(CopilotService)
-                .GetField("_client", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(TestCopilot.Shared)!;
-            await using var connection = new TestCopilot.SimulatedConnection(client);
-            using var host = DeferredSendHost.Create();
-            var preparation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var rpc = new AbortRpc { RunPreparation = preparation.Task };
-            host.AttachSession(rpc);
-            var stopped = await StopResearchBeforeHandOffAsync(host, rpc, preparation, "Compare the sources");
+            var (host, rpc, connection, stopped) = await StopBeforeHandOffWithCopilotsClientAsync();
+            await using var _ = connection;
+            using var __ = host;
+            using var ___ = rpc;
 
-            // The edit's send loses the connection, and Copilot takes a while to come back.
-            rpc.FailNextSendWith("The JSON-RPC connection with the remote party was lost before the request could complete.");
-            var gate = (SemaphoreSlim)typeof(CopilotService)
-                .GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(TestCopilot.Shared)!;
-            await gate.WaitAsync();
-            var holdingGate = true;
-            try
+            // The edit's send loses the connection, and Copilot comes back only after the Stop.
+            rpc.FailNextSendWith(LostConnection);
+            Task editing = Task.CompletedTask;
+            await WhileCopilotReconnectsAsync(connection, async () =>
             {
-                var editing = SendEditAsync(host, stopped, "Compare the two newest sources");
+                editing = SendEditAsync(host, stopped, "Compare the two newest sources");
                 await WaitUntilAsync(() => host.ViewModel.StatusText == Loc.Status_Reconnecting);
-
                 Assert.Null(await host.StopGenerationAsync());
-                // Copilot comes back after the Stop.
-                connection.AdvanceGeneration();
-                gate.Release();
-                holdingGate = false;
-                await editing;
-            }
-            finally
-            {
-                if (holdingGate)
-                    gate.Release();
-            }
+            });
+            await editing;
 
             Assert.Equal(1, rpc.SendCount);
             Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
             Assert.Equal(Loc.Status_Stopped, host.ViewModel.StatusText);
             Assert.False(host.IsChatRuntimeActive());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditFromAPhone_TakesNoNewRequest_WhenItsCallerEndsItWhileCopilotReconnects()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var (host, rpc, connection, stopped) = await StopBeforeHandOffWithCopilotsClientAsync();
+            await using var _ = connection;
+            using var __ = host;
+            using var ___ = rpc;
+            rpc.FailNextSendWith(LostConnection);
+            using var caller = new CancellationTokenSource();
+
+            await WhileCopilotReconnectsAsync(connection, async () =>
+            {
+                var started = await host.ViewModel.StartExternalMessageEditAsync(
+                    host.Chat, stopped.Id, "Compare the two newest sources", "phone", "edit-1", caller.Token);
+                Assert.True(started.Accepted);
+                await WaitUntilAsync(() => host.ViewModel.StatusText == Loc.Status_Reconnecting);
+                caller.Cancel();
+            });
+            await WaitUntilAsync(() => !host.IsChatRuntimeActive());
+
+            // Nothing takes the ended request's place: no new token, no second send, and the turn ends stopped.
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Null(host.CurrentRequest);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
+            Assert.Equal(Loc.Status_Stopped, host.ViewModel.StatusText);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task EditDuringAReconnect_LeavesTheChatToANewerRequest(bool registersItsToken, bool startsItsTurn)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var (host, rpc, connection, stopped) = await StopBeforeHandOffWithCopilotsClientAsync();
+            await using var _ = connection;
+            using var __ = host;
+            using var ___ = rpc;
+            rpc.FailNextSendWith(LostConnection);
+            using var newer = new CancellationTokenSource();
+            CancellationTokenSource? newerRequest = null;
+
+            Task editing = Task.CompletedTask;
+            await WhileCopilotReconnectsAsync(connection, async () =>
+            {
+                editing = SendEditAsync(host, stopped, "Compare the two newest sources");
+                await WaitUntilAsync(() => host.ViewModel.StatusText == Loc.Status_Reconnecting);
+                host.StartNewerRequest(registersItsToken ? newer : null, startsItsTurn);
+                newerRequest = host.CurrentRequest;
+            });
+            await editing;
+
+            // The edit isn't sent again, and the request the chat holds stays as the newer request left it.
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Same(newerRequest, host.CurrentRequest);
+            Assert.False(newer.IsCancellationRequested);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditDuringAReconnect_StillOwnsItsRequest_AfterTheReconnectCancelsItsToken()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var (host, rpc, connection, stopped) = await StopBeforeHandOffWithCopilotsClientAsync();
+            await using var _ = connection;
+            using var __ = host;
+            using var ___ = rpc;
+            rpc.FailNextSendWith(LostConnection);
+
+            Task editing = Task.CompletedTask;
+            await WhileCopilotReconnectsAsync(connection, async () =>
+            {
+                editing = SendEditAsync(host, stopped, "Compare the two newest sources");
+                await WaitUntilAsync(() => host.ViewModel.StatusText == Loc.Status_Reconnecting);
+                // Copilot's reconnect cancels and lets go of every request's token; that doesn't end the edit.
+                host.ClearRequestsAsAReconnectDoes();
+            });
+            await editing;
+
+            // The edit went on to take its session up again. This one can't be resumed, so the failure shows in the
+            // chat instead of the edit ending quietly, as one its owner ended does.
+            Assert.Contains(host.Chat.Messages, message => message.Role == "error"
+                && message.Content.Contains(Loc.Status_OriginalSessionUnavailable, StringComparison.Ordinal));
+            Assert.NotEqual(Loc.Status_Stopped, host.ViewModel.StatusText);
+            Assert.Equal(1, rpc.SendCount);
+            Assert.False(host.IsChatRuntimeActive());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditAfterStop_IsSentInItsOwnChatAndSession_WhenAnotherChatIsShownWhileItIsPrepared()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc { LiveModel = RunningModel };
+            host.AttachSession(rpc);
+            host.ViewModel.ApplyModelSelection(RunningModel, reasoningEffort: null);
+            host.Chat.LastModelUsed = RunningModel;
+            var (stopped, stoppedTurnId) = await SendThenStopAsync(host, rpc, "Draft the plan");
+            rpc.EventsSource = () => new
+            {
+                events = new[] { RecordedUserMessage(Guid.NewGuid(), "Draft the plan", stoppedTurnId) }
+            };
+            // Another chat with a request of its own in its own session.
+            using var otherRpc = new AbortRpc { LiveModel = RunningModel };
+            var other = new Chat { Title = "other", LastModelUsed = RunningModel };
+            host.DataStore.Data.Chats.Add(other);
+            host.AttachSessionTo(other, otherRpc);
+            var rewinding = rpc.HoldNextRewind();
+
+            var editing = SendEditAsync(host, stopped, "Draft the plan in two steps");
+            await rpc.RewindReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // Once the turn is rewound the edit is cut into the chat, and its session is checked for the edit's model.
+            var preparing = rpc.HoldNextPlanRead();
+            rewinding.TrySetResult();
+            await rpc.PlanReadReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await host.ViewModel.LoadChatAsync(other);
+            preparing.TrySetResult();
+            await editing;
+
+            var edit = host.Chat.Messages[^1];
+            Assert.Equal("Draft the plan in two steps", edit.Content);
+            Assert.Equal(2, rpc.SendCount);
+            var resent = rpc.SentMessages[^1];
+            Assert.Contains("Draft the plan in two steps", resent.GetProperty("prompt").GetString());
+            Assert.Equal(SentTurn.IdOf(edit.Id), resent.GetProperty("clientTurnId").GetString());
+            Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
+            // The chat on screen and its session are left alone.
+            Assert.Same(other, host.ViewModel.CurrentChat);
+            Assert.Equal(0, otherRpc.SendCount);
+            Assert.Equal(0, otherRpc.DestroyCount);
+            Assert.Empty(other.Messages);
+            Assert.Equal(otherRpc.Session.SessionId, other.CopilotSessionId);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Regenerate_IsSentInItsOwnChatAndSession_WhenAnotherChatIsShownWhileItIsPrepared()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var (host, rpc, storage, question) = await ChatWithStoredHistoryAsync();
+            using var _ = storage;
+            using var __ = host;
+            using var ___ = rpc;
+            using var otherRpc = new AbortRpc();
+            var other = new Chat { Title = "other" };
+            host.DataStore.Data.Chats.Add(other);
+            host.AttachSessionTo(other, otherRpc);
+
+            // The regeneration reads the chat's stored widget states before its turn starts; meanwhile another chat
+            // is shown and the chats no longer shown are let go.
+            var regenerating = host.ViewModel.ResendFromMessageAsync(question, wasEdited: false);
+            Assert.False(regenerating.IsCompleted);
+            host.ShowAndReleaseOthers(other);
+            await regenerating.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Contains("Plan the week", rpc.SentMessages[^1].GetProperty("prompt").GetString());
+            Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
+            Assert.Same(other, host.ViewModel.CurrentChat);
+            Assert.Equal(0, otherRpc.SendCount);
+            Assert.Empty(other.Messages);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Regenerate_DoesNotStart_WhenAStopFromAPhoneCancelsItWhileItIsPrepared()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var (host, rpc, storage, question) = await ChatWithStoredHistoryAsync();
+            using var _ = storage;
+            using var __ = host;
+            using var ___ = rpc;
+
+            var regenerating = host.ViewModel.ResendFromMessageAsync(question, wasEdited: false);
+            Assert.False(regenerating.IsCompleted);
+            // What a Stop from a phone or another chat does first: cancel the hold a message start has on the chat.
+            Assert.True(host.ViewModel.CancelExternalSendReservation(host.Chat.Id));
+            await regenerating.WaitAsync(TimeSpan.FromSeconds(10));
+
+            // Its turn doesn't start, and it ends as a stopped one.
+            Assert.Equal(0, rpc.SendCount);
+            Assert.Null(host.CurrentRequest);
+            Assert.False(host.IsChatRuntimeActive());
+            Assert.Equal(Loc.Status_Stopped, host.ViewModel.StatusText);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditAfterStop_GoesBackWithItsSession_WhenTheRewindsAnswerIsLost()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            var (stopped, stoppedTurnId) = await SendThenStopAsync(host, rpc, "Draft the plan");
+            var partial = new ChatMessage { Role = "assistant", Content = "A partial answer" };
+            host.Chat.Messages.Add(partial);
+            host.RebuildTranscript();
+            var stoppedEvent = Guid.NewGuid();
+            var recorded = true;
+            rpc.EventsSource = () => new
+            {
+                events = recorded
+                    ? new[] { RecordedUserMessage(stoppedEvent, "Draft the plan", stoppedTurnId) }
+                    : Array.Empty<object>()
+            };
+            // Copilot goes back past the stopped message, and then its answer is lost.
+            rpc.LoseNextRewindAnswer(() => recorded = false);
+
+            await SendEditAsync(host, stopped, "Draft the plan in two steps");
+
+            // The session no longer has the turn, so the chat goes back with it and the edit is sent there.
+            Assert.Equal([stoppedEvent.ToString()], rpc.RewindEventIds);
+            Assert.Empty(rpc.TruncateEventIds);
+            Assert.Equal(2, rpc.SendCount);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Id == stopped.Id || message.Id == partial.Id);
+            var edit = host.Chat.Messages[^1];
+            Assert.Equal("Draft the plan in two steps", edit.Content);
+            Assert.Equal(SentTurn.IdOf(edit.Id), rpc.SentMessages[^1].GetProperty("clientTurnId").GetString());
+            Assert.False(host.ViewModel.IsEditingMessage);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RewindStoppedTurn_SettlesAFailedRequestByWhatTheSessionStillRecords()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var turnEvent = Guid.NewGuid().ToString();
+            // The owning session is taken up where the chat's sessions live: on the UI thread the edit runs on.
+            var calledOnUiThread = new List<bool>();
+            Func<Task<CopilotSession?>> Owning(CopilotSession? session) => () =>
+            {
+                calledOnUiThread.Add(Dispatcher.UIThread.CheckAccess());
+                return Task.FromResult(session);
+            };
+
+            // The connection goes with the answer after Copilot went back; read again, the session no longer has
+            // the turn.
+            using (var rpc = new AbortRpc())
+            using (var reconnected = new AbortRpc(sessionId: rpc.Session.SessionId))
+            {
+                reconnected.EventsSource = () => new { events = Array.Empty<object>() };
+                rpc.LoseNextRewindAnswer(() => { }, dropConnection: true);
+                var files = new RewindFilesPreview([new RewindFile("notes.md", RewindFileChange.Modified)])
+                {
+                    SessionId = rpc.Session.SessionId,
+                    TurnEventId = turnEvent
+                };
+
+                var rewound = await SessionRewind.RewindStoppedTurnAsync(rpc.Session, turnEvent, "turn-1", files,
+                    Owning(reconnected.Session), TimeSpan.FromSeconds(10));
+
+                Assert.True(rewound.HistoryRewound);
+                Assert.Empty(reconnected.TruncateEventIds);
+                // Which files were put back before the answer was lost isn't known, so the receipt says so.
+                Assert.Equal(RewindFilesStatus.Unconfirmed, rewound.Files?.Status);
+            }
+
+            // The rewind failed and the session still has the turn: it falls back to truncation, which goes through.
+            using (var rpc = new AbortRpc())
+            {
+                var recorded = true;
+                rpc.EventsSource = () => new
+                {
+                    events = recorded ? new[] { RecordedUserMessage(Guid.Parse(turnEvent), "Draft the plan", "turn-1") } : Array.Empty<object>()
+                };
+                rpc.LoseNextRewindAnswer(() => { });
+                rpc.OnTruncate = () => recorded = false;
+
+                var truncated = await SessionRewind.RewindStoppedTurnAsync(rpc.Session, turnEvent, "turn-1", null,
+                    Owning(rpc.Session), TimeSpan.FromSeconds(10));
+
+                Assert.True(truncated.HistoryRewound);
+                Assert.Equal([turnEvent], rpc.TruncateEventIds);
+            }
+
+            // The session can't be read again: nothing is taken as cut, and nothing else is asked of it.
+            using (var rpc = new AbortRpc())
+            {
+                rpc.LoseNextRewindAnswer(() => { });
+
+                var unknown = await SessionRewind.RewindStoppedTurnAsync(rpc.Session, turnEvent, "turn-1", null,
+                    Owning(null), TimeSpan.FromSeconds(10));
+
+                Assert.False(unknown.HistoryRewound);
+                Assert.Empty(rpc.TruncateEventIds);
+            }
+
+            Assert.Equal(3, calledOnUiThread.Count);
+            Assert.All(calledOnUiThread, Assert.True);
         }, CancellationToken.None);
     }
 
@@ -450,6 +751,98 @@ public sealed partial class DeferredSendQueueTests
         await host.ViewModel.SendMessageCommand.ExecuteAsync(null).WaitAsync(timeout ?? TimeSpan.FromSeconds(10));
     }
 
+    private const string LostConnection =
+        "The JSON-RPC connection with the remote party was lost before the request could complete.";
+
+    /// <summary>
+    /// A chat on Copilot's own client, so an edit still reaches the chat's session before its send fails, whose
+    /// research request Stop interrupted before Lumi handed it to Copilot. The caller disposes what it returns.
+    /// </summary>
+    private static async Task<(DeferredSendHost Host, AbortRpc Rpc, TestCopilot.SimulatedConnection Connection, ChatMessage Stopped)>
+        StopBeforeHandOffWithCopilotsClientAsync()
+    {
+        await TestCopilot.Shared.ConnectAsync();
+        var client = (CopilotClient)typeof(CopilotService)
+            .GetField("_client", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(TestCopilot.Shared)!;
+        var connection = new TestCopilot.SimulatedConnection(client);
+        DeferredSendHost? host = null;
+        AbortRpc? rpc = null;
+        try
+        {
+            host = DeferredSendHost.Create();
+            var preparation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc = new AbortRpc { RunPreparation = preparation.Task };
+            host.AttachSession(rpc);
+            var stopped = await StopResearchBeforeHandOffAsync(host, rpc, preparation, "Compare the sources");
+            return (host, rpc, connection, stopped);
+        }
+        catch
+        {
+            rpc?.Dispose();
+            host?.Dispose();
+            await connection.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// A chat whose earlier exchange is in storage, so regenerating its latest question reads the chat's stored
+    /// widget states before its turn starts. The caller disposes what it returns.
+    /// </summary>
+    private static async Task<(DeferredSendHost Host, AbortRpc Rpc, ChatStore Storage, ChatMessage Question)>
+        ChatWithStoredHistoryAsync()
+    {
+        await TestCopilot.Shared.ConnectAsync();
+        var storage = new ChatStore(Path.Combine(TestProfile.Root, $"stored-history-{Guid.NewGuid():N}.db"));
+        DeferredSendHost? host = null;
+        AbortRpc? rpc = null;
+        try
+        {
+            host = DeferredSendHost.Create(storage: storage);
+            rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            var question = new ChatMessage { Role = "user", Content = "Plan the week" };
+            host.Chat.Messages.AddRange(
+            [
+                new ChatMessage { Role = "user", Content = "Draft the plan" },
+                new ChatMessage { Role = "assistant", Content = "Here is the plan." },
+                question,
+                new ChatMessage { Role = "assistant", Content = "Here is the week." }
+            ]);
+            await host.DataStore.SaveChatAsync(host.Chat);
+            Assert.True(host.DataStore.TryRollTail(host.Chat, 2));
+            host.RebuildTranscript();
+            return (host, rpc, storage, question);
+        }
+        catch
+        {
+            rpc?.Dispose();
+            host?.Dispose();
+            storage.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Holds Copilot's reconnect while <paramref name="meanwhile"/> runs, then lets it end as one another
+    /// surface already made does.</summary>
+    private static async Task WhileCopilotReconnectsAsync(TestCopilot.SimulatedConnection connection, Func<Task> meanwhile)
+    {
+        var gate = (SemaphoreSlim)typeof(CopilotService)
+            .GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(TestCopilot.Shared)!;
+        await gate.WaitAsync();
+        try
+        {
+            await meanwhile();
+            connection.AdvanceGeneration();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     /// <summary>A user message as the session records it, with the ID it was sent with.</summary>
     private static object RecordedUserMessage(Guid eventId, string content, string? clientTurnId = null)
         => new
@@ -466,12 +859,54 @@ public sealed partial class DeferredSendQueueTests
         public Task<(StoppedTurnRewind Outcome, RewindFilesOutcome? Files)?> SettleStoppedTurnEditAsync(ChatMessage message)
             => (Task<(StoppedTurnRewind Outcome, RewindFilesOutcome? Files)?>)Invoke(
                 "SettleStoppedTurnEditAsync", Chat, message, null, null, CancellationToken.None)!;
+
+        /// <summary>Gives <paramref name="chat"/> a session of its own.</summary>
+        public void AttachSessionTo(Chat chat, AbortRpc rpc)
+        {
+            chat.CopilotSessionId = rpc.Session.SessionId;
+            GetField<Dictionary<Guid, CopilotSession>>("_sessionCache")[chat.Id] = rpc.Session;
+        }
+
+        /// <summary>Shows <paramref name="chat"/> and lets go of the chats no longer shown, as showing a chat does once
+        /// it has loaded.</summary>
+        public void ShowAndReleaseOthers(Chat chat)
+        {
+            ViewModel.CurrentChat = chat;
+            Invoke("SweepInactiveChatStates");
+        }
+
+        /// <summary>The token of the chat's current request, if it has one.</summary>
+        public CancellationTokenSource? CurrentRequest
+            => GetField<Dictionary<Guid, CancellationTokenSource>>("_ctsSources").GetValueOrDefault(Chat.Id);
+
+        /// <summary>What a newer request in the chat does: registers its token, starts its turn, or both.</summary>
+        public void StartNewerRequest(CancellationTokenSource? token, bool beginsTurn)
+        {
+            if (token is not null)
+                GetField<Dictionary<Guid, CancellationTokenSource>>("_ctsSources")[Chat.Id] = token;
+            if (beginsTurn)
+                ViewModel.BeginChatLifecycleTurn(Chat);
+        }
+
+        /// <summary>What Copilot's reconnect does to every request's token: cancels it and lets go of it.</summary>
+        public void ClearRequestsAsAReconnectDoes()
+        {
+            var sources = GetField<Dictionary<Guid, CancellationTokenSource>>("_ctsSources");
+            foreach (var source in sources.Values)
+            {
+                source.Cancel();
+                source.Dispose();
+            }
+            sources.Clear();
+        }
     }
 
     private sealed partial class AbortRpc
     {
         private string? _nextSendFailure;
         private TaskCompletionSource? _heldRewind;
+        private Action? _lostRewindAnswer;
+        private TaskCompletionSource? _heldPlanRead;
 
         /// <summary>The session's events, read when they are asked for.</summary>
         public Func<object>? EventsSource { get; set; }
@@ -489,6 +924,14 @@ public sealed partial class DeferredSendQueueTests
 
         public TaskCompletionSource RewindReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public TaskCompletionSource PlanReadReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The event every history truncation cut from, in order.</summary>
+        public List<string> TruncateEventIds { get; } = [];
+
+        /// <summary>What a truncation does to the session; without it, the session refuses truncations.</summary>
+        public Action? OnTruncate { get; set; }
+
         /// <summary>The next send fails with <paramref name="message"/>, as a lost connection does.</summary>
         public void FailNextSendWith(string message) => Volatile.Write(ref _nextSendFailure, message);
 
@@ -497,6 +940,30 @@ public sealed partial class DeferredSendQueueTests
         {
             var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Volatile.Write(ref _heldRewind, held);
+            return held;
+        }
+
+        /// <summary>
+        /// The next history rewind goes through (<paramref name="apply"/>), and then its answer is lost: it arrives as
+        /// an error, or, with <paramref name="dropConnection"/>, never, as the connection goes with it.
+        /// </summary>
+        public void LoseNextRewindAnswer(Action apply, bool dropConnection = false)
+            => Volatile.Write(ref _lostRewindAnswer, () =>
+            {
+                apply();
+                if (dropConnection)
+                    _sdkRpc.Dispose();
+                else
+                    throw new LocalRpcException(
+                        "The JSON-RPC connection with the remote party was lost before the request could complete.");
+            });
+
+        /// <summary>Holds the next read of the session's plan (checking a cached session reads it) until the returned
+        /// source is completed.</summary>
+        public TaskCompletionSource HoldNextPlanRead()
+        {
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            Volatile.Write(ref _heldPlanRead, held);
             return held;
         }
 
@@ -510,6 +977,16 @@ public sealed partial class DeferredSendQueueTests
             return TracksFileChanges && BusyRewindPointLists-- > 0
                 ? new { points = Array.Empty<object>(), fileChangeTrackingEnabled = true, unavailableReason = "session-busy" }
                 : new { points = Array.Empty<object>(), fileChangeTrackingEnabled = TracksFileChanges };
+        }
+
+        [JsonRpcMethod("session.history.truncate", UseSingleObjectParameterDeserialization = true)]
+        public object Truncate(Dictionary<string, object> request)
+        {
+            TruncateEventIds.Add(Assert.IsType<string>(request["eventId"]));
+            if (OnTruncate is not { } truncate)
+                throw new LocalRpcException("The event was not found.");
+            truncate();
+            return new { eventsRemoved = 1 };
         }
     }
 }
