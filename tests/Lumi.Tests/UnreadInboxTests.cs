@@ -5,6 +5,7 @@ using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -13,6 +14,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
@@ -713,6 +715,72 @@ public sealed class UnreadInboxTests
     }
 
     [Fact]
+    public async Task ClickingUnreadOverflow_FiltersAllProjectsToUnreadWithoutOpeningAnyChat()
+    {
+        await RunAsync(async () =>
+        {
+            var work = new Project { Name = "Work" };
+            var home = new Project { Name = "Home" };
+            var tag = new ChatTag { Name = "Review" };
+            var current = new Chat { Title = "Open work chat", ProjectId = work.Id, MessageCount = 1 };
+            var unread = Enumerable.Range(0, 11)
+                .Select(index => new Chat
+                {
+                    Title = $"Unread {index}",
+                    ProjectId = index % 2 == 0 ? work.Id : home.Id,
+                    TagId = index % 3 == 0 ? tag.Id : null,
+                    HasUnreadMessages = true,
+                    UpdatedAt = DateTimeOffset.Now.AddMinutes(-index),
+                })
+                .ToArray();
+            using var vm = CreateViewModel([work, home], [tag], [current, .. unread]);
+            vm.IsOnboarded = true;
+            vm.IsAgentDebugMapDismissed = true;
+
+            Assert.True(await vm.OpenChatByIdAsync(current.Id));
+            vm.ChatVM.PromptText = "Keep draft";
+            vm.SelectProjectFilterCommand.Execute(work);
+            vm.SetChatFilter(new([tag.Id], null));
+            vm.ToggleUnreadPanelCommand.Execute(null);
+            Assert.True(vm.IsUnreadPanelOpen);
+
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                await DrainUiThreadAsync();
+                window.UpdateLayout();
+
+                var overflowButton = window.FindControl<Button>("UnreadOverflowButton")!;
+                Assert.True(overflowButton.IsVisible);
+                new ButtonAutomationPeer(overflowButton).Invoke();
+                await DrainUiThreadAsync();
+                window.UpdateLayout();
+
+                Assert.False(vm.IsUnreadPanelOpen);
+                Assert.Null(vm.SelectedProjectFilter);
+                Assert.Equal(new ChatListFilter(Status: ChatFilterStatus.Unread), vm.ChatFilter);
+                Assert.Equal(11, vm.ChatGroups.Sum(group => group.Chats.Count));
+                Assert.All(unread, chat => Assert.Contains(chat, vm.ChatGroups.SelectMany(group => group.Chats)));
+                Assert.All(unread, chat => Assert.True(chat.HasUnreadMessages));
+                Assert.Equal(current.Id, vm.ActiveChatId);
+                Assert.Equal("Keep draft", vm.ChatVM.PromptText);
+                Assert.Equal(ChatListFilter.Label(ChatFilterStatus.Unread), window.FindControl<TextBlock>("ProjectSwitchTitleText")!.Text);
+
+                // History back returns to the project + tag view the user jumped from.
+                Assert.True(await vm.TryNavigateHistoryAsync(-1));
+                await DrainUiThreadAsync();
+                Assert.Equal(work.Id, vm.SelectedProjectFilter);
+                Assert.Equal(new ChatListFilter([tag.Id], null), vm.ChatFilter);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task TheBadgeClampsLargeCounts()
     {
         await RunAsync(() =>
@@ -862,7 +930,10 @@ public sealed class UnreadInboxTests
             await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Background);
     }
 
-    private static MainViewModel CreateViewModel(Project[] projects, params Chat[] chats)
+    private static MainViewModel CreateViewModel(Project[] projects, params Chat[] chats) =>
+        CreateViewModel(projects, [], chats);
+
+    private static MainViewModel CreateViewModel(Project[] projects, ChatTag[] tags, params Chat[] chats)
     {
         var data = new AppData
         {
@@ -872,6 +943,7 @@ public sealed class UnreadInboxTests
                 EnableMemoryAutoSave = false
             },
             Projects = [.. projects],
+            ChatTags = [.. tags],
             Chats = [.. chats]
         };
 

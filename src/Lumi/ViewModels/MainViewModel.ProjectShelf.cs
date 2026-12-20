@@ -1,4 +1,5 @@
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 
 namespace Lumi.ViewModels;
@@ -8,9 +9,14 @@ internal sealed record ProjectShelfEntry(Project Project, int ChatCount, DateTim
 public sealed record ProjectChatPreviewRow(Chat Chat, string? Heading, ChatTag? Tag, bool Selected)
 {
     internal Project? Project { get; init; }
+    internal ChatFilterStatus? HeadingStatus { get; init; }
     public bool HasProject => Project is not null;
     public string? ProjectName => Project?.Name;
     public bool HasHeading => Heading is not null && !Chat.IsPinned;
+    public bool HasHeadingStatus => HeadingStatus.HasValue;
+    public bool IsNeedsYou => HeadingStatus == ChatFilterStatus.NeedsYou;
+    public bool IsWorking => HeadingStatus == ChatFilterStatus.Working;
+    public bool IsRead => HeadingStatus == ChatFilterStatus.Read;
     public bool HasTag => Tag is not null;
     public string? TagName => Tag?.Name;
     public string TagColor => Tag?.Color ?? ChatTag.DefaultColor;
@@ -90,14 +96,19 @@ public partial class MainViewModel
         var selected = SelectedProjectFilter == projectId || filter != default ? ActiveChatId
             : _shelfPlaces.GetValueOrDefault(projectId ?? Guid.Empty).ChatId;
         var parents = OrderedParents(families, filter, ChatListGroupByStatus).Take(limit);
-        foreach (var (heading, chats) in GroupFamilies(families, parents, filter))
+        foreach (var (heading, status, chats) in GroupFamilies(families, parents, filter))
         {
             foreach (var chat in chats)
             {
                 var tag = chat.TagId is { } id ? _dataStore.Data.ChatTags.FirstOrDefault(t => t.Id == id) : null;
                 var project = projectId is null && !chat.IsSubChat && chat.ProjectId is { } pid
                     ? Projects.FirstOrDefault(p => p.Id == pid) : null;
-                rows.Add(new(chat, chat == chats[0] ? heading : null, tag, chat.Id == selected) { Project = project });
+                var isFirst = chat == chats[0];
+                rows.Add(new(chat, isFirst ? heading : null, tag, chat.Id == selected)
+                {
+                    Project = project,
+                    HeadingStatus = isFirst ? status : null
+                });
                 if (rows.Count >= limit)
                     return rows;
             }

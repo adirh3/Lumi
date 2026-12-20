@@ -101,6 +101,10 @@
   <Style Selector="Border.chat-row-dot.needs-you">
     <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
   </Style>
+  <Style Selector="Border.chat-row-dot.idle">
+    <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
   <Style Selector="PathIcon.chat-row-pause">
     <Setter Property="Width" Value="9" />
     <Setter Property="Height" Value="10" />

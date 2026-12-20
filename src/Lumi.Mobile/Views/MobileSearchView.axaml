@@ -171,7 +171,16 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.DataTemplates>
                 <DataTemplate x:DataType="vm:ChatGroupViewModel">
-                  <TextBlock Text="{Binding Label}" Classes="group-label" Margin="12,14,12,4" />
+                  <StackPanel Orientation="Horizontal" Margin="12,14,12,4">
+                    <Border x:Name="SearchGroupStatusDot" Classes="chat-row-dot"
+                            Classes.needs-you="{Binding IsNeedsYou}"
+                            Classes.idle="{Binding IsRead}"
+                            IsVisible="{Binding HasStatus}"
+                            sa:LifecycleOpacityPulse.IsActive="{Binding IsWorking}"
+                            IsHitTestVisible="False" />
+                    <TextBlock Text="{Binding Label}" Classes="group-label"
+                               Margin="0" VerticalAlignment="Center" />
+                  </StackPanel>
                 </DataTemplate>
                 <DataTemplate x:DataType="vm:ChatListItemViewModel">
                   <Button Classes="search-result" Classes.unread="{Binding HasUnreadMessages}"

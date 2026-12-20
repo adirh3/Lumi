@@ -16,6 +16,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using StrataTheme.Animation;
 using StrataTheme.Controls;
 using Xunit;
 using Xunit.Abstractions;
@@ -285,6 +286,117 @@ public sealed class MobileSpatialDisciplineTests
                 AssertInteractiveMinimum(drawer, 48);
 
                 _output.WriteLine("The 24dp state gutter leaves chat titles aligned with group headings.");
+            });
+    }
+
+    [Fact]
+    public async Task StatusGroupHeadersShowSemanticDotsAlignedWithRowDotsInDrawerAndSearch()
+    {
+        await Run(
+            1100,
+            900,
+            shell =>
+            {
+                PairAndOpenChat(shell);
+                shell.IsSidebarCollapsed = false;
+                RemoteChatGroup[] groups =
+                [
+                    new RemoteChatGroup
+                    {
+                        Label = "Pinned",
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Pinned chat", IsPinned = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Needs you",
+                        Status = ChatFilterStatus.NeedsYou,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Needs you chat", IsAwaitingInput = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Working",
+                        Status = ChatFilterStatus.Working,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Working chat", IsRunning = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Unread",
+                        Status = ChatFilterStatus.Unread,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Unread chat", HasUnreadMessages = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Read",
+                        Status = ChatFilterStatus.Read,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Read chat" }]
+                    }
+                ];
+                shell.ChatList.Apply(groups);
+                shell.SearchChatList.Apply(groups);
+            },
+            (shell, window, _) =>
+            {
+                var drawer = Required<MobileDrawerView>(window, "DrawerContent");
+                var drawerGroups = Required<ItemsControl>(drawer, "DrawerChatGroups");
+                var drawerDots = drawerGroups.GetVisualDescendants().OfType<Border>()
+                    .Where(b => b.Name == "DrawerGroupStatusDot")
+                    .ToArray();
+                Assert.Equal(5, drawerDots.Length);
+
+                // Pinned stays dot-free; each status heading carries its semantic dot.
+                Assert.False(drawerDots[0].IsVisible);
+
+                Assert.True(drawerDots[1].IsVisible);
+                Assert.Contains("needs-you", drawerDots[1].Classes);
+                Assert.False(LifecycleOpacityPulse.GetIsActive(drawerDots[1]));
+
+                Assert.True(drawerDots[2].IsVisible);
+                Assert.True(LifecycleOpacityPulse.GetIsActive(drawerDots[2]));
+
+                Assert.True(drawerDots[3].IsVisible);
+                Assert.DoesNotContain("needs-you", drawerDots[3].Classes);
+                Assert.DoesNotContain("idle", drawerDots[3].Classes);
+                Assert.False(LifecycleOpacityPulse.GetIsActive(drawerDots[3]));
+
+                Assert.True(drawerDots[4].IsVisible);
+                Assert.Contains("idle", drawerDots[4].Classes);
+
+                // Status header dots align vertically with row dots at 24dp, and visible headings stay aligned with titles.
+                var rowDot = drawerGroups.GetVisualDescendants().OfType<Border>()
+                    .First(b => b.Name == "ChatRowDot" && b.IsVisible);
+                var rowTitle = drawerGroups.GetVisualDescendants().OfType<TextBlock>()
+                    .First(t => t.Classes.Contains("conversation-title"));
+                var headings = drawerGroups.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(t => t.Classes.Contains("drawer-group-label"))
+                    .ToArray();
+                Assert.Equal(5, headings.Length);
+                Assert.False(headings[0].IsEffectivelyVisible);
+                Assert.All(drawerDots.Skip(1), dot => Assert.Equal(Left(rowDot, drawer), Left(dot, drawer), 1));
+                Assert.All(headings.Skip(1), heading =>
+                {
+                    Assert.True(heading.IsEffectivelyVisible);
+                    Assert.Equal(Left(rowTitle, drawer), Left(heading, drawer), 1);
+                });
+
+                // Search results render the same semantic dots on status headings.
+                shell.Page = MobilePage.Search;
+                Pump(window);
+                var search = Required<MobileSearchView>(window, "SearchPage");
+                var searchDots = Required<ItemsControl>(search, "SearchResults")
+                    .GetVisualDescendants().OfType<Border>()
+                    .Where(b => b.Name == "SearchGroupStatusDot")
+                    .ToArray();
+                Assert.Equal(5, searchDots.Length);
+                Assert.False(searchDots[0].IsVisible);
+                Assert.True(searchDots[1].IsVisible);
+                Assert.Contains("needs-you", searchDots[1].Classes);
+                Assert.True(searchDots[2].IsVisible);
+                Assert.True(LifecycleOpacityPulse.GetIsActive(searchDots[2]));
+                Assert.True(searchDots[3].IsVisible);
+                Assert.DoesNotContain("needs-you", searchDots[3].Classes);
+                Assert.DoesNotContain("idle", searchDots[3].Classes);
+                Assert.True(searchDots[4].IsVisible);
+                Assert.Contains("idle", searchDots[4].Classes);
             });
     }
 
