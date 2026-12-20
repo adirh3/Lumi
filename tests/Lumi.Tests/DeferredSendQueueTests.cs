@@ -6256,7 +6256,11 @@ public sealed partial class DeferredSendQueueTests
             LastSendMode = request.GetValueOrDefault("mode") is { } mode ? Assert.IsType<string>(mode) : null;
             SendReceived.TrySetResult();
             if (Interlocked.Exchange(ref _nextSendFailure, null) is { } failure)
+            {
+                if (Interlocked.Exchange(ref _sendFailureGate, null) is { } gate)
+                    await gate;
                 throw new InvalidOperationException(failure);
+            }
             if (SendCount == 1 && FirstSendReply is { } reply)
                 await reply;
             if (SendCount == 2)
@@ -6283,6 +6287,11 @@ public sealed partial class DeferredSendQueueTests
         [JsonRpcMethod("session.commands.invoke", UseSingleObjectParameterDeserialization = true)]
         public async Task<object> InvokeCommand(Dictionary<string, object> request)
         {
+            if (SkillCommand is { } skill && Equals(request["name"], skill))
+            {
+                InvokedSkills.Add(skill);
+                return new { kind = "agent-prompt", prompt = "Skill directive: " + skill, displayPrompt = skill };
+            }
             Assert.Equal("research", request["name"]);
             ResearchInput = Assert.IsType<string>(request["input"]);
             await WaitForRunPreparationAsync();

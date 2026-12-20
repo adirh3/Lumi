@@ -107,7 +107,8 @@ public sealed class ChatViewModelStallRecoveryTests
             "ApplyRecoveredTurnStateAsync",
             chat,
             analysis,
-            true);
+            true,
+            null!);
 
         Assert.False(handled);
         Assert.Equal(0, runtime.ActiveToolCount);

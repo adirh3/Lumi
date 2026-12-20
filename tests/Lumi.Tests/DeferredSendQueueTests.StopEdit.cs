@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Capabilities;
 using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Microsoft.Copilot;
@@ -22,9 +25,11 @@ namespace Lumi.Tests;
 /// counting turns, and goes back in the same session, also after the chat was left and shown again. A message
 /// Lumi never handed to Copilot has nothing to go back past; a session that can't confirm the turn, or another
 /// chat shown meanwhile, keeps the edit unsent and the chat as it was; a rewind whose answer is lost is settled
-/// by what the session still records; once the edit is cut into its chat, it is prepared and sent in that chat
-/// and its session whichever chat is shown, as a regeneration is; and while Copilot reconnects, the edit is sent
-/// again only while it still owns its request: a Stop, its caller or a newer request ends it.
+/// by what the session still records; once the edit is cut into its chat, it is prepared and sent in that chat,
+/// its session, its worktree and with its skills whichever chat is shown, as a regeneration is; and while Copilot
+/// reconnects, the edit is sent again only while it still owns its request: a Stop, its caller or a newer request
+/// ends it, and a newer request keeps its turn's tracking, also when the edit fails, or recovery settles the edit's
+/// turn, once the newer request has the chat.
 /// </summary>
 public sealed partial class DeferredSendQueueTests
 {
@@ -396,19 +401,63 @@ public sealed partial class DeferredSendQueueTests
             CancellationTokenSource? newerRequest = null;
 
             Task editing = Task.CompletedTask;
+            (long Turn, int SessionUserMessages, int AssistantMessages) newerTracking = default;
             await WhileCopilotReconnectsAsync(connection, async () =>
             {
                 editing = SendEditAsync(host, stopped, "Compare the two newest sources");
                 await WaitUntilAsync(() => host.ViewModel.StatusText == Loc.Status_Reconnecting);
                 host.StartNewerRequest(registersItsToken ? newer : null, startsItsTurn);
                 newerRequest = host.CurrentRequest;
+                // Just before it sends, the newer request starts its turn's tracking.
+                host.PrepareTurnTracking(sessionUserMessages: 7, assistantMessages: 3);
+                newerTracking = host.PendingTurnTracking;
             });
             await editing;
 
-            // The edit isn't sent again, and the request the chat holds stays as the newer request left it.
+            // The edit isn't sent again, and what the chat holds stays as the newer request left it: its token and
+            // its turn's tracking.
             Assert.Equal(1, rpc.SendCount);
             Assert.Same(newerRequest, host.CurrentRequest);
             Assert.False(newer.IsCancellationRequested);
+            Assert.Equal(newerTracking, host.PendingTurnTracking);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("Session not found")]
+    [InlineData("The request was rejected")]
+    public async Task EditThatFails_LeavesTheChatToANewerRequest(string failure)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            var preparation = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var rpc = new AbortRpc { RunPreparation = preparation.Task };
+            host.AttachSession(rpc);
+            var stopped = await StopResearchBeforeHandOffAsync(host, rpc, preparation, "Compare the sources");
+            // Copilot answers the edit's send only once a newer request has the chat, and then with a failure: a lost
+            // session, or any other.
+            var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc.FailNextSendWith(failure, after: answered.Task);
+            using var newer = new CancellationTokenSource();
+
+            var editing = SendEditAsync(host, stopped, "Compare the two newest sources");
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            host.StartNewerRequest(newer, beginsTurn: true);
+            host.PrepareTurnTracking(sessionUserMessages: 7, assistantMessages: 3);
+            var newerTracking = host.PendingTurnTracking;
+            answered.TrySetResult();
+            await editing;
+
+            // The failure is the edit's alone: nothing is sent again, no error lands in the chat the newer request
+            // has, and its token and its turn's tracking stay as it left them.
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Same(newer, host.CurrentRequest);
+            Assert.False(newer.IsCancellationRequested);
+            Assert.Equal(newerTracking, host.PendingTurnTracking);
             Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
         }, CancellationToken.None);
     }
@@ -442,6 +491,77 @@ public sealed partial class DeferredSendQueueTests
             Assert.NotEqual(Loc.Status_Stopped, host.ViewModel.StatusText);
             Assert.Equal(1, rpc.SendCount);
             Assert.False(host.IsChatRuntimeActive());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RecoveryThatWaitsForTheEditsTurn_LeavesTheChatToANewerRequest()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            var editOwnsTheChat = host.BeginTurn();
+            // Copilot had the edit when the connection dropped, and has answered it and ended its turn by the time
+            // recovery reads the session again.
+            rpc.EventsSource = () => new
+            {
+                events = new object[]
+                {
+                    RecordedUserMessage(Guid.NewGuid(), "Compare the two newest sources"),
+                    new
+                    {
+                        id = Guid.NewGuid(), type = "assistant.message", timestamp = DateTimeOffset.UtcNow,
+                        data = new { messageId = "reply", content = "Here are the two newest sources" }
+                    },
+                    new { id = Guid.NewGuid(), type = "session.idle", timestamp = DateTimeOffset.UtcNow, data = new { } }
+                }
+            };
+            using var newer = new CancellationTokenSource();
+
+            var recovering = host.WaitForRecoveredTurnAsync(rpc, editOwnsTheChat);
+            // While recovery waits, the turn ends and a newer request takes the chat, as a message queued behind the
+            // edit does.
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            var newerTracking = host.StartNewerTurn(newer);
+
+            // Recovery leaves the chat to the newer request: it adds nothing, and the newer turn goes on with its
+            // tracking and its token.
+            Assert.False(await recovering);
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "assistant");
+            Assert.Equal(newerTracking, host.PendingTurnTracking);
+            Assert.True(host.Runtime.IsBusy);
+            Assert.Same(newer, host.CurrentRequest);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RecoveryThatSettlesTheEditsTurn_LeavesTheChatToANewerRequestThatStartsWhileTheReplyIsAdded()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            var editOwnsTheChat = host.BeginTurn();
+            using var newer = new CancellationTokenSource();
+            (long Turn, int SessionUserMessages, int AssistantMessages) newerTracking = default;
+            // The session recorded the edit's reply and the end of its turn. While recovery adds the reply to the chat,
+            // a newer request takes the chat.
+            Dispatcher.UIThread.Post(() => newerTracking = host.StartNewerTurn(newer));
+
+            var settled = await host.ApplyRecoveredTurnStateAsync(new PendingTurnRecoveryAnalysis
+            {
+                UserMessageObserved = true,
+                TerminalState = PendingTurnTerminalState.Idle,
+                AssistantMessages = [new RecoveredAssistantMessage("Here are the two newest sources")]
+            }, editOwnsTheChat);
+
+            // The turn that ended is no longer the chat's: the newer request's turn goes on, with its tracking.
+            Assert.False(settled);
+            Assert.Equal(newerTracking, host.PendingTurnTracking);
+            Assert.True(host.Runtime.IsBusy);
         }, CancellationToken.None);
     }
 
@@ -492,6 +612,74 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(0, otherRpc.DestroyCount);
             Assert.Empty(other.Messages);
             Assert.Equal(otherRpc.Session.SessionId, other.CopilotSessionId);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditAfterStop_SendsItsOwnChatsWorktreeFilesAndSkills_WhicheverChatIsShownWhileItIsPrepared(
+        bool anotherChatIsShown)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            // The chat works in a worktree of its project, whose repo skill Copilot finds there and in no other chat.
+            var projectFolder = Directory.CreateDirectory(Path.Combine(TestProfile.Root, $"project-{Guid.NewGuid():N}")).FullName;
+            var worktree = Directory.CreateDirectory(Path.Combine(TestProfile.Root, $"worktree-{Guid.NewGuid():N}")).FullName;
+            var project = new Project { Name = "app", WorkingDirectory = projectFolder };
+            using var host = DeferredSendHost.CreateWithCapabilities(
+                new FolderSkills("plan-steps", projectFolder, worktree), out var capabilities, project, worktree);
+            using var _ = capabilities;
+            // The chat is shown working in its worktree, as the composer has it.
+            await host.ViewModel.LoadChatAsync(host.Chat);
+            await WaitUntilAsync(() => host.ViewModel.WorktreePath == worktree);
+            using var rpc = new AbortRpc { LiveModel = RunningModel, SkillCommand = "plan-steps" };
+            host.AttachSession(rpc);
+            host.ViewModel.ApplyModelSelection(RunningModel, reasoningEffort: null);
+            host.Chat.LastModelUsed = RunningModel;
+            var (stopped, stoppedTurnId) = await SendThenStopAsync(host, rpc, "Draft the plan");
+            // The message brings a file picked from the project folder, and the repo skill.
+            stopped.Attachments = [Path.Combine(projectFolder, "notes.md")];
+            stopped.ActiveSkills = [new SkillReference { Name = "plan-steps" }];
+            rpc.EventsSource = () => new
+            {
+                events = new[] { RecordedUserMessage(Guid.NewGuid(), "Draft the plan", stoppedTurnId) }
+            };
+            using var otherRpc = new AbortRpc { LiveModel = RunningModel };
+            var other = new Chat { Title = "other", LastModelUsed = RunningModel };
+            host.DataStore.Data.Chats.Add(other);
+            host.AttachSessionTo(other, otherRpc);
+            // What Copilot offers in each chat's folders is known by then.
+            await host.LoadCapabilitiesAsync(host.Chat, capabilities);
+            await host.LoadCapabilitiesAsync(other, capabilities);
+            var rewinding = rpc.HoldNextRewind();
+
+            var editing = SendEditAsync(host, stopped, "Draft the plan in two steps");
+            await rpc.RewindReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // The chat stays on screen, or the other chat is shown, while the edit is prepared after it was cut in.
+            var preparing = rpc.HoldNextPlanRead();
+            rewinding.TrySetResult();
+            await rpc.PlanReadReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (anotherChatIsShown)
+                await host.ViewModel.LoadChatAsync(other);
+            preparing.TrySetResult();
+            await editing;
+
+            // Either way the edit sends the worktree's copy of the file and the chat's repo skill.
+            var worktreeCopy = Path.Combine(worktree, "notes.md");
+            var edit = host.Chat.Messages[^1];
+            Assert.Equal("Draft the plan in two steps", edit.Content);
+            Assert.Equal(new[] { worktreeCopy }, edit.Attachments);
+            var resent = rpc.SentMessages[^1];
+            Assert.Contains(worktreeCopy, StringsIn(resent));
+            Assert.DoesNotContain(Path.Combine(projectFolder, "notes.md"), StringsIn(resent));
+            Assert.Equal(new[] { "plan-steps" }, rpc.InvokedSkills);
+            Assert.StartsWith("Skill directive: plan-steps", resent.GetProperty("prompt").GetString());
+            Assert.DoesNotContain(host.Chat.Messages, message => message.Role == "error");
+            Assert.Same(anotherChatIsShown ? other : host.Chat, host.ViewModel.CurrentChat);
+            Assert.Equal(0, otherRpc.SendCount);
         }, CancellationToken.None);
     }
 
@@ -853,8 +1041,114 @@ public sealed partial class DeferredSendQueueTests
             data = new { content, clientTurnId }
         };
 
+    /// <summary>Every string in <paramref name="element"/>, at any depth.</summary>
+    private static IEnumerable<string> StringsIn(JsonElement element)
+        => element.ValueKind switch
+        {
+            JsonValueKind.String => [element.GetString()!],
+            JsonValueKind.Object => element.EnumerateObject().SelectMany(property => StringsIn(property.Value)),
+            JsonValueKind.Array => element.EnumerateArray().SelectMany(StringsIn),
+            _ => []
+        };
+
+    /// <summary>Copilot's skills as folders offer them: <paramref name="skill"/> in <paramref name="folders"/>, none
+    /// anywhere else.</summary>
+    private sealed class FolderSkills(string skill, params string[] folders) : ICapabilityProvider
+    {
+        public string Id => "folder-skills";
+
+        public Task<CapabilityProviderResult> LoadAsync(CapabilityQuery query, CancellationToken cancellationToken)
+        {
+            CapabilityDescriptor[] found = query.WorkingDirectories.Any(directory => folders.Any(folder => string.Equals(
+                    Path.GetFullPath(directory).TrimEnd('\\', '/'), Path.GetFullPath(folder).TrimEnd('\\', '/'),
+                    StringComparison.OrdinalIgnoreCase)))
+                ? [new CapabilityDescriptor { Kind = CapabilityKind.Skill, Name = skill, Origin = CapabilityOrigin.Project }]
+                : [];
+            return Task.FromResult(new CapabilityProviderResult(found));
+        }
+    }
+
     private sealed partial class DeferredSendHost
     {
+        /// <summary>A host whose chats find Copilot's skills through <paramref name="copilotCapabilities"/>, its chat
+        /// working in <paramref name="worktreePath"/> of <paramref name="project"/> when given. The caller disposes the
+        /// catalog it returns.</summary>
+        public static DeferredSendHost CreateWithCapabilities(
+            ICapabilityProvider copilotCapabilities,
+            out CapabilityCatalog catalog,
+            Project? project = null,
+            string? worktreePath = null)
+        {
+            var chat = new Chat { Title = "deferred", ProjectId = project?.Id, WorktreePath = worktreePath };
+            var store = CreateStore(chat);
+            if (project is not null)
+                store.Data.Projects.Add(project);
+            catalog = new CapabilityCatalog(new LumiCapabilityProvider(store), copilotCapabilities);
+            return new DeferredSendHost(
+                new ChatViewModel(store, TestCopilot.Shared, capabilityCatalog: catalog) { CurrentChat = chat }, chat);
+        }
+
+        /// <summary>Loads what Copilot offers in <paramref name="chat"/>'s folders, as the chat's skills come to be known.</summary>
+        public Task LoadCapabilitiesAsync(Chat chat, CapabilityCatalog catalog)
+        {
+            var query = (CapabilityQuery)typeof(ChatViewModel)
+                .GetMethod("BuildCapabilityQuery", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(Chat), typeof(string)])!
+                .Invoke(ViewModel, [chat, null])!;
+            return catalog.LoadAsync(query);
+        }
+
+        /// <summary>What a request does just before it sends: starts its pending turn's tracking.</summary>
+        public void PrepareTurnTracking(int sessionUserMessages, int assistantMessages)
+            => Invoke("PreparePendingTurnTracking", Chat, sessionUserMessages, assistantMessages);
+
+        /// <summary>Starts a turn in the chat, as a send does. The result says whether it is still the chat's turn: no
+        /// newer turn has started since.</summary>
+        public Func<bool> BeginTurn()
+        {
+            ViewModel.BeginChatLifecycleTurn(Chat);
+            var runtime = Runtime;
+            long turn;
+            lock (runtime)
+                turn = runtime.LifecycleTurnSequence;
+            return () =>
+            {
+                lock (runtime)
+                    return runtime.LifecycleTurnSequence == turn;
+            };
+        }
+
+        /// <summary>A newer request taking the chat: its token, its turn under way and that turn's tracking, which it
+        /// returns.</summary>
+        public (long Turn, int SessionUserMessages, int AssistantMessages) StartNewerTurn(CancellationTokenSource token)
+        {
+            StartNewerRequest(token, beginsTurn: true);
+            Runtime.IsBusy = true;
+            PrepareTurnTracking(sessionUserMessages: 7, assistantMessages: 3);
+            return PendingTurnTracking;
+        }
+
+        /// <summary>What recovery does once Copilot is back with the edit and its turn is still going: waits for the
+        /// turn and settles it as the session records it, while <paramref name="ownsRequest"/> says the edit has the
+        /// chat.</summary>
+        public Task<bool> WaitForRecoveredTurnAsync(AbortRpc rpc, Func<bool> ownsRequest)
+            => (Task<bool>)Invoke(
+                "WaitForRecoveredTurnAsync", rpc.Session, Chat, 1, 0, CancellationToken.None, ownsRequest)!;
+
+        /// <summary>What recovery does with a turn the session recorded: settles it as recorded, while
+        /// <paramref name="ownsRequest"/> says the edit has the chat.</summary>
+        public Task<bool> ApplyRecoveredTurnStateAsync(PendingTurnRecoveryAnalysis analysis, Func<bool> ownsRequest)
+            => (Task<bool>)Invoke("ApplyRecoveredTurnStateAsync", Chat, analysis, false, ownsRequest)!;
+
+        /// <summary>The chat's pending-turn tracking: which pending turn it is, and the counts that turn expects.</summary>
+        public (long Turn, int SessionUserMessages, int AssistantMessages) PendingTurnTracking
+        {
+            get
+            {
+                var runtime = Runtime;
+                lock (runtime)
+                    return (runtime.PendingTurnSequence, runtime.PendingSessionUserMessageCount, runtime.PendingAssistantMessageCount);
+            }
+        }
         /// <summary>What an edit of <paramref name="message"/> finds of its stopped turn before it changes anything.</summary>
         public Task<(StoppedTurnRewind Outcome, RewindFilesOutcome? Files)?> SettleStoppedTurnEditAsync(ChatMessage message)
             => (Task<(StoppedTurnRewind Outcome, RewindFilesOutcome? Files)?>)Invoke(
@@ -904,6 +1198,7 @@ public sealed partial class DeferredSendQueueTests
     private sealed partial class AbortRpc
     {
         private string? _nextSendFailure;
+        private Task? _sendFailureGate;
         private TaskCompletionSource? _heldRewind;
         private Action? _lostRewindAnswer;
         private TaskCompletionSource? _heldPlanRead;
@@ -932,8 +1227,19 @@ public sealed partial class DeferredSendQueueTests
         /// <summary>What a truncation does to the session; without it, the session refuses truncations.</summary>
         public Action? OnTruncate { get; set; }
 
-        /// <summary>The next send fails with <paramref name="message"/>, as a lost connection does.</summary>
-        public void FailNextSendWith(string message) => Volatile.Write(ref _nextSendFailure, message);
+        /// <summary>The next send fails with <paramref name="message"/>, as a lost connection does; with
+        /// <paramref name="after"/>, only once that completes.</summary>
+        public void FailNextSendWith(string message, Task? after = null)
+        {
+            Volatile.Write(ref _sendFailureGate, after);
+            Volatile.Write(ref _nextSendFailure, message);
+        }
+
+        /// <summary>A skill the session offers as a command: invoking it answers with that skill's directive.</summary>
+        public string? SkillCommand { get; init; }
+
+        /// <summary>Every skill command invoked, in order.</summary>
+        public List<string> InvokedSkills { get; } = [];
 
         /// <summary>Holds the next history rewind until the returned source is completed.</summary>
         public TaskCompletionSource HoldNextRewind()
