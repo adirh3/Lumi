@@ -3501,7 +3501,7 @@ public sealed partial class MobileShellViewModel :
         PresentKnownCompanion(chatId);
         if (TakeRecoveryDraft(chatId) is { } draft)
         {
-            Chat.PromptText = draft.Prompt;
+            Chat.RestoreRecoveredDraft(draft.Prompt);
             Chat.RestoreChatReferences(draft.References);
         }
 
@@ -3712,6 +3712,7 @@ public sealed partial class MobileShellViewModel :
     {
         if (TakeRecoveryDraft(chatId) is not null)
             QueueResumeSave();
+        Chat.ForgetSteerEdits(chatId);
         // The deleted chat may be in Back history without being the current transcript.
         if (_pageHistory.Count > 0)
         {

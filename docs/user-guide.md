@@ -1316,8 +1316,10 @@ on the PC, **Edit**, **Move to queue** and **Cancel** take it back without stopp
 the PC. **Edit** has the PC take it back and hand it to the phone's composer in one step (with the
 same limits as editing a queued message), so it's never steered or sent while you change it; if the
 answer is lost, the phone asks again as soon as it hears from the PC, even after signing in again in
-the web app, and once the PC can no longer answer, the phone puts its own copy in the composer
-without sending it. **Send now**, taking back a
+the web app. Once the PC can no longer answer, or turns down a request it may already have carried
+out (after Lumi restarts on the PC, say), the phone puts its own copy in the composer without
+sending it; if you've opened another chat meanwhile, the message waits in its own chat's composer,
+even across a reload of the web app. **Send now**, taking back a
 steered message, queuing and the queue controls require an updated Lumi desktop; older PCs keep the
 send actions they support.
 

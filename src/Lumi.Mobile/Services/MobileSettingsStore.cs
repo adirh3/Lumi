@@ -57,10 +57,12 @@ internal sealed record MobileResumeQueuedEdit(
 /// <summary>
 /// A steered message's Edit whose answer hasn't arrived. The PC takes the message out and hands it over in one
 /// answer, so a reload keeps the request that asks for that answer again, and the phone's copy of the message
-/// (<paramref name="Text"/>) for when that answer can no longer come.
+/// (<paramref name="Text"/>) for when that answer can no longer come. <paramref name="HandedOver"/>: the text
+/// already went to a chat that wasn't open, whose draft lasts only until a reload, so the reload hands it over again.
 /// </summary>
 internal sealed record MobileResumeSteerEdit(
-    Guid ChatId, string MessageId, string RequestId, DateTimeOffset AskedAt, string? Text = null);
+    Guid ChatId, string MessageId, string RequestId, DateTimeOffset AskedAt, string? Text = null,
+    bool HandedOver = false);
 
 /// <summary>What the phone remembers between launches.</summary>
 public sealed class MobileConnectionSettings
