@@ -4680,7 +4680,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             // Too late to learn whether the PC took the message out: the phone's copy is what it can give back,
             // unless an answer is still on its way.
             if (!edit.IsAsking)
-                ReturnSteerEditCopy(edit);
+                HandOverSteerEdit(edit, edit.Text);
             return;
         }
 
@@ -4696,9 +4696,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>
     /// Asks the PC for a steer Edit, and puts the message in its chat's composer once the PC hands it over. Once a
-    /// request may have reached the PC, only the PC's answer settles it, since the PC may have taken the message out
-    /// already and only that answer carries it: tapping Edit again, or the PC's next status, asks again under the
-    /// same id, which gets that answer, and the web app keeps the request across a reload.
+    /// request may have reached the PC, only the PC's answer to it settles it, since the PC may have taken the message
+    /// out already and only that answer carries it: tapping Edit again, or the PC's next status, asks again under the
+    /// same id, which gets that answer, and the web app keeps the request across a reload. A refusal of a request
+    /// asked again settles nothing, since a PC that restarted meanwhile has forgotten the first answer, so the phone's
+    /// copy goes back instead.
     /// </summary>
     private async Task<bool> AskForSteerEditAsync(SteerEdit edit)
     {
@@ -4706,6 +4708,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return false;
 
         edit.IsAsking = true;
+        var askedBefore = edit.MayHaveReachedPc;
         var activation = _surfaceActivationGeneration;
         var result = await SendSteerCommandAsync(
             edit.Surface, edit.MessageId, RemoteProtocol.Actions.EditSteeredMessage, edit.RequestId);
@@ -4714,17 +4717,20 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return false;
 
         edit.MayHaveReachedPc |= IsAmbiguousFailure(result);
-        // The PC's answers name the chat; a failure that never left the phone (a tunnel asking to sign in) doesn't.
-        if ((result.Ok || result.ChatId == edit.Surface.ChatId || !edit.MayHaveReachedPc)
-            && _steerEdits.Remove((edit.Surface.ChatId, edit.MessageId)))
-            OnPropertyChanged(nameof(HasUnsentWork));
         if (IsCurrentSurfaceActivation(edit.Surface, activation))
             ErrorText = result.Ok ? null : result.Error ?? Strings.Get("MessageEditFailed");
-        if (result is not { Ok: true, Text: { } text })
-            return false;
+        if (result.Ok)
+        {
+            HandOverSteerEdit(edit, result.Text ?? edit.Text);
+            return true;
+        }
 
-        ReturnQueuedMessageToComposer(edit.Surface, text);
-        return true;
+        // The PC's answers name the chat; a failure that never left the phone (a tunnel asking to sign in) doesn't.
+        if (result.ChatId == edit.Surface.ChatId && askedBefore)
+            HandOverSteerEdit(edit, edit.Text);
+        else if (result.ChatId == edit.Surface.ChatId || !edit.MayHaveReachedPc)
+            ForgetSteerEdit(edit);
+        return false;
     }
 
     /// <summary>
@@ -4735,31 +4741,45 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         foreach (var edit in _steerEdits.Values.ToList())
         {
+            if (edit.IsAsking)
+                continue;
             if (CanStillAnswer(edit))
                 _ = AskForSteerEditAsync(edit);
-            else if (!edit.IsAsking)
-                ReturnSteerEditCopy(edit);
+            else
+                HandOverSteerEdit(edit, edit.Text);
         }
     }
 
     /// <summary>
-    /// Settles a steer Edit the PC can no longer answer: the PC may have taken the message out, and only the phone's
-    /// copy is left, so it goes in front of that chat's draft, where nothing sends it unless the user does.
+    /// Puts a steer Edit's text in front of its chat's draft, where nothing sends it unless the user does: the message
+    /// the PC handed over, or the phone's copy once the PC may have taken it out without saying so. A chat's draft is
+    /// kept across a reload whether or not the chat is open, so that settles the Edit.
     /// </summary>
-    private void ReturnSteerEditCopy(SteerEdit edit)
+    private void HandOverSteerEdit(SteerEdit edit, string text)
     {
-        if (!_steerEdits.Remove((edit.Surface.ChatId, edit.MessageId)))
-            return;
+        if (text.Length > 0)
+            ReturnQueuedMessageToComposer(edit.Surface, text);
+        ForgetSteerEdit(edit);
+    }
 
-        if (edit.Text.Length > 0)
-            ReturnQueuedMessageToComposer(edit.Surface, edit.Text);
-        OnPropertyChanged(nameof(HasUnsentWork));
+    private void ForgetSteerEdit(SteerEdit edit)
+    {
+        var key = (edit.Surface.ChatId, edit.MessageId);
+        if (_steerEdits.TryGetValue(key, out var held) && ReferenceEquals(held, edit) && _steerEdits.Remove(key))
+            OnPropertyChanged(nameof(HasUnsentWork));
+    }
+
+    /// <summary>A deleted chat takes its steer Edits with it: no draft is left to give their text to.</summary>
+    internal void ForgetSteerEdits(Guid chatId)
+    {
+        foreach (var edit in _steerEdits.Values.Where(edit => edit.Surface.ChatId == chatId).ToList())
+            ForgetSteerEdit(edit);
     }
 
     // The PC keeps a command's answer for ten minutes; asking later can't bring the message back.
     private bool CanStillAnswer(SteerEdit edit) => _now() - edit.AskedAt < PendingRetryReplayWindow;
 
-    /// <summary>The steer Edits whose answer hasn't arrived, for the web app to keep across a reload. Null when none.</summary>
+    /// <summary>The steer Edits whose answer hasn't arrived, for the app to keep across a reload. Null when none.</summary>
     internal IReadOnlyList<Services.MobileResumeSteerEdit>? CaptureSteerEdits() => _steerEdits.Count == 0
         ? null
         : [.. _steerEdits.Values.Select(edit =>
@@ -4797,6 +4817,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         public string MessageId { get; } = messageId;
         public string RequestId { get; } = requestId;
         public DateTimeOffset AskedAt { get; } = askedAt;
+
         public string Text { get; } = text;
 
         /// <summary>An answer may have been lost, so the PC may have taken the message out already.</summary>

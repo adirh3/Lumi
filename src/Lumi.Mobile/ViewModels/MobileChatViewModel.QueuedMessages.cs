@@ -350,8 +350,15 @@ public sealed partial class MobileChatViewModel : IQueuedSends
     }
 
     /// <summary>
+    /// Takes the draft the app saved for a chat that hasn't opened since (across a reload or a switch to another
+    /// computer), for text handed back to that chat to join. Set by the shell.
+    /// </summary>
+    internal Func<Guid, (string Prompt, RemoteChatReference[] References)?>? TakeSavedDraft { get; init; }
+
+    /// <summary>
     /// Puts a queued message back in front of the draft, with its files, as Edit does on the PC.
-    /// A chat the user has left meanwhile keeps it in that chat's draft.
+    /// A chat the user has left meanwhile keeps it in that chat's draft, which first takes in the draft saved for
+    /// that chat, so the chat has one draft and opening it can't replace the message.
     /// </summary>
     private void ReturnQueuedMessageToComposer(ChatSurfaceIdentity surface, string content)
     {
@@ -377,6 +384,12 @@ public sealed partial class MobileChatViewModel : IQueuedSends
         }
 
         var draft = GetDraft(surface);
+        if (!surface.IsBlank && TakeSavedDraft?.Invoke(surface.ChatId) is { } saved)
+            draft = draft with
+            {
+                PromptText = PrependReturnedText(draft.PromptText, saved.Prompt),
+                ChatReferences = draft.ChatReferences.Length > 0 ? draft.ChatReferences : saved.References
+            };
         var prompt = PrependReturnedText(text, draft.PromptText);
         var attachments = draft.Attachments.ToList();
         foreach (var attachment in returned)

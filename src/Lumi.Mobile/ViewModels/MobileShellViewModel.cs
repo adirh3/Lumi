@@ -395,7 +395,7 @@ public sealed partial class MobileShellViewModel :
 
         ChatList = new ChatListViewModel(this, showCompanionShortcut: true);
         SearchChatList = new ChatListViewModel(this);
-        Chat = new MobileChatViewModel(this, _post);
+        Chat = new MobileChatViewModel(this, _post) { TakeSavedDraft = TakeRecoveryDraft };
         Library = new LibraryViewModel(this);
         Launchpad = new LaunchpadViewModel(this);
         Launchpad.PropertyChanged += OnLaunchpadChanged;
@@ -3835,6 +3835,7 @@ public sealed partial class MobileShellViewModel :
         _copy.Remove(chatId);
         if (TakeRecoveryDraft(chatId) is not null)
             QueueResumeSave();
+        Chat.ForgetSteerEdits(chatId);
         // The deleted chat may be in Back history without being the current transcript.
         if (_pageHistory.Count > 0)
         {

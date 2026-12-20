@@ -1506,6 +1506,73 @@ public sealed class MobileStateCorrectnessTests
         Assert.Null(reloaded.CaptureSteerEdits());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SteerEditRefusedWhenAskedAgain_GivesThePhonesCopyBackUnsent(bool firstAnswerLost)
+    {
+        var chatId = Guid.NewGuid();
+        var refusal = new RemoteCommandResult { Ok = false, ChatId = chatId, Error = "That message is gone" };
+        var sink = firstAnswerLost
+            ? new ScriptedCommandSink(
+                new RemoteCommandResult { Ok = false, Error = "connection reset", IsOutcomeUnknown = true },
+                // Lumi on the PC restarted since: it forgot that answer, and the message it took out is gone.
+                refusal)
+            : new ScriptedCommandSink(refusal);
+        var chat = new MobileChatViewModel(sink);
+        chat.Reset(chatId, "Existing chat");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+        chat.PromptText = "and more";
+
+        await chat.EditSteeredMessageCommand.ExecuteAsync(
+            ApplyPendingSteer(chat, chatId, Guid.NewGuid().ToString("N"), revision: 1, canWithdraw: true, canEdit: true));
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+
+        // Refusing the first request settles it, since the PC still holds the message. Refusing it asked again says
+        // nothing of what the first did, so the phone's copy comes back, and nothing is sent.
+        Assert.Equal(firstAnswerLost ? "use tea\n\nand more" : "and more", chat.PromptText);
+        Assert.Null(chat.CaptureSteerEdits());
+        Assert.Equal(firstAnswerLost ? 2 : 1, sink.Commands.Count);
+        Assert.All(sink.Commands, command => Assert.Equal(RemoteProtocol.Actions.EditSteeredMessage, command.Action));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SteerEditTextForAChatThatIsntOpen_WaitsInThatChatsDraft(bool pcAnswers)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var chatId = Guid.NewGuid();
+        var otherChatId = Guid.NewGuid();
+        var lost = new RemoteCommandResult { Ok = false, Error = "connection reset", IsOutcomeUnknown = true };
+        var sink = pcAnswers
+            ? new ScriptedCommandSink(lost, new RemoteCommandResult { Ok = true, ChatId = chatId, Text = "use tea" })
+            : new ScriptedCommandSink(lost);
+        var chat = new MobileChatViewModel(sink, () => now);
+        chat.Reset(chatId, "Existing chat");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+        await chat.EditSteeredMessageCommand.ExecuteAsync(
+            ApplyPendingSteer(chat, chatId, Guid.NewGuid().ToString("N"), revision: 1, canWithdraw: true, canEdit: true));
+
+        // In another chat, the PC answers, or is heard from only once it can no longer answer.
+        chat.Reset(otherChatId, "Other chat");
+        if (!pcAnswers)
+            now += TimeSpan.FromMinutes(10);
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = otherChatId, IsBusy = true });
+
+        // The text waits in its own chat's draft, which the app keeps with the others across a reload, so the Edit is done.
+        Assert.Equal("", chat.PromptText);
+        Assert.Null(chat.CaptureSteerEdits());
+        var parked = Assert.Single(chat.CaptureParkedDrafts());
+        Assert.Equal((chatId, "use tea"), (parked.ChatId, parked.Text));
+
+        // Opening that chat shows the text once.
+        chat.Reset(chatId, "Existing chat");
+        Assert.Equal("use tea", chat.PromptText);
+        Assert.Equal(pcAnswers ? 2 : 1, sink.Commands.Count);
+        Assert.All(sink.Commands, command => Assert.Equal(RemoteProtocol.Actions.EditSteeredMessage, command.Action));
+    }
+
     private static UserTurnItemViewModel ApplyPendingSteer(
         MobileChatViewModel chat, Guid chatId, string messageId, long revision, bool canWithdraw, bool canEdit)
     {
