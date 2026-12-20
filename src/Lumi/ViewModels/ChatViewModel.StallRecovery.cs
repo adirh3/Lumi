@@ -139,7 +139,8 @@ public partial class ChatViewModel
         Chat chat,
         int expectedSessionUserMessageCount,
         int assistantCountBeforeRecovery,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<bool>? ownsRequest = null)
     {
         var sawRecoveredTurnActivity = false;
         var turnActivity = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -183,8 +184,11 @@ public partial class ChatViewModel
             session,
             expectedSessionUserMessageCount,
             ct);
-        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis))
+        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, ownsRequest: ownsRequest))
             return true;
+        // A newer request took the chat while recovery waited: its turn isn't this recovery's to settle.
+        if (ownsRequest?.Invoke() == false)
+            return false;
 
         if (recoveredAnalysis.ActiveToolCount > 0)
         {
@@ -195,19 +199,27 @@ public partial class ChatViewModel
         return sawRecoveredTurnActivity || CountCompletedAssistantMessages(chat) > assistantCountBeforeRecovery;
     }
 
-    private void PreparePendingTurnTracking(
+    /// <summary>
+    /// A turn's pending tracking as <see cref="PreparePendingTurnTracking"/> started it, so the request that sent the
+    /// turn clears its own tracking (<see cref="ClearPendingTurnTrackingOf"/>) and never a newer turn's.
+    /// </summary>
+    private readonly record struct PendingTurn(ChatRuntimeState Runtime, long Sequence);
+
+    private PendingTurn PreparePendingTurnTracking(
         Chat chat,
         int expectedSessionUserMessageCount,
         int localAssistantMessageCount)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
         CancellationTokenSource? oldPostToolReconciliationCts;
+        long sequence;
 
         lock (runtime)
         {
             oldPostToolReconciliationCts = runtime.PostToolReconciliationCts;
             runtime.PostToolReconciliationCts = null;
             runtime.PendingTurnSequence++;
+            sequence = runtime.PendingTurnSequence;
             runtime.PendingSessionUserMessageCount = expectedSessionUserMessageCount;
             runtime.PendingAssistantMessageCount = localAssistantMessageCount;
             runtime.ActiveToolCount = 0;
@@ -217,6 +229,25 @@ public partial class ChatViewModel
 
         oldPostToolReconciliationCts?.Cancel();
         oldPostToolReconciliationCts?.Dispose();
+        return new PendingTurn(runtime, sequence);
+    }
+
+    /// <summary>
+    /// Clears <paramref name="turn"/>'s tracking while it is still the chat's pending turn. Once a newer turn has
+    /// started its own, or the turn's tracking was settled, nothing changes.
+    /// </summary>
+    private void ClearPendingTurnTrackingOf(Guid chatId, PendingTurn turn)
+    {
+        if (!_runtimeStates.TryGetValue(chatId, out var runtime) || !ReferenceEquals(runtime, turn.Runtime))
+            return;
+
+        lock (runtime)
+        {
+            if (runtime.PendingTurnSequence != turn.Sequence)
+                return;
+        }
+
+        ClearPendingTurnTracking(chatId);
     }
 
     private void ClearPendingTurnTracking(Guid chatId)
@@ -491,16 +522,24 @@ public partial class ChatViewModel
             : PostToolRecoveryProbeResult.NoChange;
     }
 
+    /// <summary>
+    /// Settles the chat's turn as the session recorded it. With <paramref name="ownsRequest"/>, it does so only if the
+    /// request it recovers still has the chat when settling starts, checked again once adding the turn's replies has
+    /// yielded.
+    /// </summary>
     private async Task<bool> ApplyRecoveredTurnStateAsync(
         Chat chat,
         PendingTurnRecoveryAnalysis analysis,
-        bool treatCompletedTurnAsIdle = false)
+        bool treatCompletedTurnAsIdle = false,
+        Func<bool>? ownsRequest = null)
     {
-        if (!analysis.UserMessageObserved)
+        if (!analysis.UserMessageObserved || ownsRequest?.Invoke() == false)
             return false;
 
         await ApplyRecoveredToolStatusesAsync(chat, analysis);
         await SyncRecoveredTurnAssistantMessagesAsync(chat, analysis);
+        if (ownsRequest?.Invoke() == false)
+            return false;
 
         switch (analysis.TerminalState)
         {

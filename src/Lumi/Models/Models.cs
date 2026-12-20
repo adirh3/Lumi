@@ -59,7 +59,9 @@ public enum RewindFilesStatus
     /// <summary>Putting the files back failed and was undone: every file is as it was.</summary>
     Failed,
     /// <summary>Putting the files back failed part way and could not be fully undone.</summary>
-    Incomplete
+    Incomplete,
+    /// <summary>Copilot's answer was lost while it put the files back, so which ones it put back isn't known.</summary>
+    Unconfirmed
 }
 
 /// <summary>
