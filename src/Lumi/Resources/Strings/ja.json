@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "回答待ち",
+  "NeedsYou_Inbox": "受信トレイ",
+  "NeedsYou_Empty": "新しい通知はありません。",
   "NeedsYou_UnreadReply": "未読の返信",
   "NeedsYou_CountOne": "1件の回答待ち",
   "NeedsYou_Count": "{0}件の回答待ち",
@@ -3291,7 +3293,7 @@
   "Shortcut_FocusChatAreas": "チャット一覧、会話、メッセージ入力欄の間を移動",
   "Shortcut_BrowseChatRows": "チャットを開かずに一覧を移動",
   "Shortcut_OpenChatRow": "フォーカス中のチャットを開く",
-  "Shortcut_UnreadInbox": "未読トレイを開く、または閉じる",
+  "Shortcut_UnreadInbox": "チャットの通知を開く、または閉じる",
   "Shortcut_FindInChat": "会話内のテキストを検索",
   "Shortcut_UserMessages": "自分のメッセージ間を移動",
   "Shortcut_PageConversation": "会話または空の入力欄から会話をページ単位でスクロール",

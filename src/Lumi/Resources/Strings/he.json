@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "צריך אותך",
+  "NeedsYou_Inbox": "התראות",
+  "NeedsYou_Empty": "אין התראות חדשות.",
   "NeedsYou_UnreadReply": "תשובה שלא נקראה",
   "NeedsYou_CountOne": "שיחה אחת צריכה אותך",
   "NeedsYou_Count": "{0} צריכות אותך",
@@ -3333,7 +3335,7 @@
   "Shortcut_FocusChatAreas": "מעבר בין רשימת הצ׳אטים, השיחה ותיבת ההודעה",
   "Shortcut_BrowseChatRows": "ניווט ברשימת הצ׳אטים בלי לפתוח אותם",
   "Shortcut_OpenChatRow": "פתיחת הצ׳אט שבמוקד",
-  "Shortcut_UnreadInbox": "פתיחה או סגירה של תיבת השיחות שלא נקראו",
+  "Shortcut_UnreadInbox": "פתיחה או סגירה של ההתראות בשיחות",
   "Shortcut_FindInChat": "חיפוש טקסט בשיחה",
   "Shortcut_UserMessages": "דילוג בין ההודעות שלך",
   "Shortcut_PageConversation": "גלילה בשיחה בדפים מתוך השיחה או מתיבת הודעה ריקה",

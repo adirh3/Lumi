@@ -1168,7 +1168,6 @@ public class Chat : INotifyPropertyChanged
     private bool _isPinned;
     private bool _showProjectBadge;
     private string? _projectBadgeText;
-    private string? _projectBadgeColor;
     private Guid? _parentChatId;
     private bool _isLastSubChat;
     private int _subChatCount;
@@ -1222,8 +1221,7 @@ public class Chat : INotifyPropertyChanged
             _tag = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Tag)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasTag)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagName)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagColor)));
+            NotifyTagDetailsChanged();
         }
     }
     [JsonIgnore]
@@ -1237,6 +1235,7 @@ public class Chat : INotifyPropertyChanged
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagName)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagColor)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarDetails)));
     }
 
     public string? CopilotSessionId
@@ -1599,7 +1598,7 @@ public class Chat : INotifyPropertyChanged
             RaiseListStateChanged();
     }
 
-    /// <summary>Runtime-only: whether the sidebar should show this chat's project folder badge (only in the "All projects" view).</summary>
+    /// <summary>Only show the project below a parent chat when the list spans projects.</summary>
     [JsonIgnore]
     public bool ShowProjectBadge
     {
@@ -1607,21 +1606,23 @@ public class Chat : INotifyPropertyChanged
         set { if (_showProjectBadge == value) return; _showProjectBadge = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowProjectBadge))); }
     }
 
-    /// <summary>Runtime-only: display name of this chat's project, shown in the sidebar folder badge.</summary>
     [JsonIgnore]
     public string? ProjectBadgeText
     {
         get => _projectBadgeText;
-        set { if (_projectBadgeText == value) return; _projectBadgeText = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeText))); }
+        set
+        {
+            if (_projectBadgeText == value) return;
+            _projectBadgeText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarDetails)));
+        }
     }
 
-    /// <summary>Runtime-only: the project's identity hue (#AARRGGBB) that tints the sidebar folder badge.</summary>
+    /// <summary>Full row details for screen readers even when compact density hides the second line.</summary>
     [JsonIgnore]
-    public string? ProjectBadgeColor
-    {
-        get => _projectBadgeColor;
-        set { if (_projectBadgeColor == value) return; _projectBadgeColor = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeColor))); }
-    }
+    public string SidebarDetails => ProjectBadgeText is not { } project ? TagName
+        : HasTag ? $"{project} · {TagName}" : project;
 
     /// <summary>Runtime-only: true when this sub-chat is the last visible child under its parent in the sidebar.</summary>
     [JsonIgnore]

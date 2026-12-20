@@ -305,19 +305,17 @@ public sealed class GlassCanvasTests
                 Assert.False(top.IsHitTestVisible);
                 Assert.Equal(0, top.TranslatePoint(default, drawer)!.Value.Y, 1);
 
-                // As on the desktop's sidebar, rows passing under the header soften under a veil that covers
-                // its controls and fades out beyond them. The controls are the title bar's glass, each
-                // frosting what passes beneath it, as the chat's bar does.
+                // One veil covers the heading and its tools without another frost per control.
                 var topEnd = top.TranslatePoint(new Point(0, top.Bounds.Height), drawer)!.Value.Y;
+                Assert.Single(top.GetVisualDescendants().OfType<StrataBackdropBlur>());
                 Assert.True(drawer.TryFindResource("Glass.FloatingBlurRadius", out var floatingBlur));
                 foreach (var name in new[] { "DrawerSearchButton", "DrawerNewChatButton", "DrawerProjectButton" })
                 {
                     var button = Single<Button>(drawer, name);
                     Assert.True(button.TranslatePoint(new Point(0, button.Bounds.Height), drawer)!.Value.Y + 20 <= topEnd,
                         $"{name} must sit inside the header's veil");
-                    var frost = Assert.Single(button.GetVisualDescendants().OfType<StrataBackdropBlur>());
-                    Assert.Equal(Assert.IsType<double>(floatingBlur), frost.BlurRadius);
-                    Assert.All(Paint(button.Background), color => Assert.InRange(color.A, (byte)1, (byte)254));
+                    Assert.Empty(button.GetVisualDescendants().OfType<StrataBackdropBlur>());
+                    Assert.All(Paint(button.Background), color => Assert.Equal(0, color.A));
                 }
                 // The places pill is glass of its own, as the title bar's controls are: one frost beneath its
                 // surface with the same blur and outline, taking in what lies just around the pill, and no band
@@ -410,10 +408,8 @@ public sealed class GlassCanvasTests
                 Assert.True(Single<Border>(chat, "ConnectionBanner").IsEffectivelyVisible);
                 AssertFloatingGlass(chat, Single<Border>(chat, "ConnectionBanner"), FrostOf(Single<Panel>(chat, "ConnectionBannerHost")));
 
-                // The chat list: its title bar's buttons, the project lens, the places and its notice.
+                // The chat list keeps its floating glass on the places and the connection notice.
                 var drawer = await Show(new MobileDrawerView { DataContext = model });
-                foreach (var name in new[] { "DrawerSearchButton", "DrawerNewChatButton", "DrawerProjectButton" })
-                    AssertGlassButton(drawer, Single<Button>(drawer, name));
                 AssertFloatingGlass(drawer, Single<Border>(drawer, "PlacesSurface"), Single<StrataBackdropBlur>(drawer, "PlacesFrost"));
                 Assert.True(Single<Border>(drawer, "DrawerConnectionBanner").IsEffectivelyVisible);
                 AssertFloatingGlass(drawer, Single<Border>(drawer, "DrawerConnectionBanner"),

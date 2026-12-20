@@ -953,6 +953,10 @@
   <data name="FilterTags" xml:space="preserve"><value>标签</value></data>
   <data name="FilterStatus" xml:space="preserve"><value>状态</value></data>
   <data name="FilterNeedsYou" xml:space="preserve"><value>需要你处理</value></data>
+  <data name="InboxEmpty" xml:space="preserve"><value>没有新通知。</value></data>
+  <data name="InboxWaitingOne" xml:space="preserve"><value>1 项待处理</value></data>
+  <data name="InboxWaitingMany" xml:space="preserve"><value>{0} 项待处理</value></data>
+  <data name="InboxUnread" xml:space="preserve"><value>{0} 条未读</value></data>
   <data name="FilterRead" xml:space="preserve"><value>已读</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>未读</value></data>
   <data name="GroupByStatus" xml:space="preserve"><value>按状态分组</value></data>

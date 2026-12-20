@@ -90,7 +90,7 @@ public sealed partial class MobileShellViewModel
         if (_chatFilter.Status is { } status)
             parts.Add(Strings.FilterStatus(status));
         ChatScopeDescription = parts.Count == 0 ? Strings.Get("AllChats") : string.Join(" · ", parts);
-        HiddenFilterCount = parts.Count > 1 && ChatScopeDescription.Length > 20 ? parts.Count - 1 : 0;
+        HiddenFilterCount = Math.Max(0, parts.Count - 1);
         ChatScopeTitle = HiddenFilterCount > 0 ? parts[0] : ChatScopeDescription;
     }
 

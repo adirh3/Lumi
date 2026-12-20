@@ -146,16 +146,15 @@ public sealed class OpenCanvasDesignTests
             Assert.DoesNotContain("active", menu.Classes);
             Assert.Equal(!model.CanDockDrawer, Required<Button>(drawer, "DrawerNewChatButton").IsEffectivelyVisible);
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(), button => button.Name == "PlacesNewChatButton");
-            // The list's head: Lumi's name as the place's title with the title bar's glass buttons beside it,
-            // and the project lens below in the same glass, built as the chat's title pill is.
+            // The heading and its tools share one frosted header, with no separate glass buttons.
             Assert.Equal("Lumi", Required<TextBlock>(drawer, "DrawerTitle").Text);
             var search = Required<Button>(drawer, "DrawerSearchButton");
-            AssertGlass(search);
-            Assert.Equal(44, Required<Border>(search, "PART_Surface").Bounds.Width, precision: 1);
             var switcher = Required<Button>(drawer, "DrawerProjectButton");
-            AssertGlass(switcher);
-            Assert.Equal(Required<Border>(controlsButton, "PART_Surface").Bounds.Height,
-                Required<Border>(switcher, "PART_Surface").Bounds.Height, precision: 1);
+            Assert.Empty(search.GetVisualDescendants().OfType<StrataBackdropBlur>());
+            Assert.Empty(switcher.GetVisualDescendants().OfType<StrataBackdropBlur>());
+            Assert.Equal(search.TranslatePoint(default, drawer)!.Value.Y, switcher.TranslatePoint(default, drawer)!.Value.Y, 1);
+            Assert.Equal(48, search.Bounds.Height);
+            Assert.Equal(search.Bounds.Height, switcher.Bounds.Height);
             // The places are the desktop's navigation pill at touch size, glass of its own.
             AssertTranslucent(Required<Border>(drawer, "PlacesSurface").Background);
             Assert.True(Required<StrataBackdropBlur>(drawer, "PlacesFrost").IsEffectivelyVisible);

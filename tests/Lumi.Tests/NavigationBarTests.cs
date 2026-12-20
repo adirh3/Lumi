@@ -1290,7 +1290,7 @@ public sealed class NavigationBarTests
                     vm.SelectProjectFilterCommand.Execute(project);
                     await Settle();
                     Assert.Equal(project.Name, Named<TextBlock>("ProjectSwitchTitleText").Text);
-                    Assert.True(Named<PathIcon>("ProjectSwitchFolder").IsVisible);
+                    Assert.Contains("scoped", switcher.Classes);
                     Assert.True(Named<Button>("ClearProjectFilterButton").IsVisible);
                     await Click("ProjectSwitchButton");
                     new ButtonAutomationPeer(Named<Button>("ProjectEditButton")).Invoke();
@@ -1304,7 +1304,8 @@ public sealed class NavigationBarTests
                     await Click("NavChat");
                     vm.ClearProjectFilterCommand.Execute(null);
                     await Settle();
-                    Assert.True(Named<PathIcon>("ProjectSwitchAllIcon").IsVisible);
+                    Assert.Equal(Loc.ProjectSwitcher_AllChats, Named<TextBlock>("ProjectSwitchTitleText").Text);
+                    Assert.DoesNotContain("scoped", switcher.Classes);
                     Assert.False(Named<Button>("ClearProjectFilterButton").IsVisible);
                     vm.ProjectsVM.CloseDetailCommand.Execute(null);
                     var chatList = Named<ScrollViewer>("ChatListScroller");

@@ -321,7 +321,12 @@ internal sealed class RemoteEventHub : IDisposable
             }
         }
 
-        return new RemoteChatPageFrames(page, rows, Encoding.UTF8.GetBytes(fullFrame.ToWire()), companionId);
+        return new RemoteChatPageFrames(page, rows, Encoding.UTF8.GetBytes(fullFrame.ToWire()), companionId)
+        {
+            InboxHash = page.Inbox is { } inbox
+                ? RemoteContentHash.Of(JsonSerializer.SerializeToUtf8Bytes(inbox, RemoteJsonContext.Default.RemoteChatInbox))
+                : null
+        };
     }
 
     /// <summary>A running row without the fields every agent step moves. Copies every other field.</summary>

@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "Besoin de vous",
+  "NeedsYou_Inbox": "Boîte de réception",
+  "NeedsYou_Empty": "Vous êtes à jour.",
   "NeedsYou_UnreadReply": "Réponse non lue",
   "NeedsYou_CountOne": "1 vous attend",
   "NeedsYou_Count": "{0} vous attendent",
@@ -3291,7 +3293,7 @@
   "Shortcut_FocusChatAreas": "Passer de la liste des chats à la conversation et à la zone de saisie",
   "Shortcut_BrowseChatRows": "Parcourir la liste des chats sans les ouvrir",
   "Shortcut_OpenChatRow": "Ouvrir le chat qui a le focus",
-  "Shortcut_UnreadInbox": "Ouvrir ou fermer la boîte des chats non lus",
+  "Shortcut_UnreadInbox": "Ouvrir ou fermer les notifications dans les discussions",
   "Shortcut_FindInChat": "Rechercher du texte dans la conversation",
   "Shortcut_UserMessages": "Passer d’un de vos messages à l’autre",
   "Shortcut_PageConversation": "Parcourir la conversation par page depuis celle-ci ou une zone de saisie vide",

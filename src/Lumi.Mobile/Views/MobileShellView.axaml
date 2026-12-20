@@ -38,7 +38,7 @@
       <Setter Property="SheetMargin"
               Value="{Binding #SidePanelMarginProxy.Padding}" />
     </Style>
-    <Style Selector="sc|StrataBottomSheet#ProjectPickerSheet.beside-list /template/ Border#PART_SheetMotion">
+    <Style Selector="sc|StrataBottomSheet.safe-area.beside-list /template/ Border#PART_SheetMotion">
       <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
     <Style Selector="PathIcon#OpenChatReadStateIcon, PathIcon#ListChatReadStateIcon">
@@ -724,9 +724,58 @@
       </sc:StrataBottomSheet>
     </Panel>
 
+    <!-- The same waiting-chats sheet opens over either the list or a new chat. -->
+    <sc:StrataBottomSheet x:Name="LaunchpadNeedsYouSheet" Classes="safe-area"
+                          Classes.beside-list="{Binding IsDrawerDocked}"
+                          IsVisible="{Binding $self.IsPresented}"
+                          IsOpen="{Binding IsNeedsYouSheetOpen, Mode=TwoWay}"
+                          SheetMargin="{Binding ProjectPickerSheetMargin}"
+                          Title="{Binding NotificationSheetTitle}">
+      <sc:StrataBottomSheet.Styles>
+        <Style Selector="Border.notification-dot">
+          <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+        </Style>
+        <Style Selector="Border.notification-dot.waiting">
+          <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+        </Style>
+      </sc:StrataBottomSheet.Styles>
+      <ScrollViewer Classes="mobile-scroll sheet-scroll" MaxHeight="520" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,0,0,8">
+          <TextBlock x:Name="DrawerInboxEmpty" Classes="sheet-body" Text="{loc:Str InboxEmpty}"
+                     IsVisible="{Binding !DisplayedNotifications.Count}" Margin="20,14,20,24"
+                     TextAlignment="Center" TextWrapping="Wrap" />
+          <ItemsControl x:Name="LaunchpadNeedsYouList" ItemsSource="{Binding DisplayedNotifications}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LaunchpadChat">
+                <Button Classes="sheet-item" AutomationProperties.Name="{Binding Title}"
+                        AutomationProperties.HelpText="{Binding StateLabel}"
+                        Command="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).OpenNeedsYouChatCommand}"
+                        CommandParameter="{Binding}">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <Border Classes="notification-dot" Classes.waiting="{Binding IsWaiting}"
+                            Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="sheet-detail" Text="{Binding StateLabel}" IsVisible="{Binding !HasMeta}" />
+                      <TextBlock Classes="sheet-detail" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" FontSize="{DynamicResource Font.SizeCaption}" MaxWidth="74"
+                               Foreground="{DynamicResource Brush.TextTertiary}" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" Text="{Binding TimeLabel}" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding NotificationOverflow}" Classes="sheet-detail" HorizontalAlignment="Center"
+                     IsVisible="{Binding NotificationOverflow, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </ScrollViewer>
+    </sc:StrataBottomSheet>
+
     <sc:StrataBottomSheet x:Name="ProjectPickerSheet"
                           Classes="safe-area"
-                          Classes.beside-list="{Binding CanDockDrawer}"
+                          Classes.beside-list="{Binding IsDrawerDocked}"
                           SheetMargin="{Binding ProjectPickerSheetMargin}"
                           IsOpen="{Binding IsProjectPickerOpen, Mode=TwoWay}"
                           Title="{Binding FilterSheetTitle}">
@@ -814,7 +863,7 @@
         <ScrollViewer x:Name="FilterChoicesScroll" Grid.Row="1" Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
           <StackPanel>
             <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="filter-heading" Text="{loc:Str Projects}" TextTrimming="CharacterEllipsis" />
+              <TextBlock Classes="filter-heading" Text="{Binding ProjectPickerHeading}" TextTrimming="CharacterEllipsis" />
               <Button Grid.Column="1" x:Name="AllProjectsButton" Classes="touch subtle"
                       Padding="6,0" Classes.selected="{Binding !HasActiveProject}" Command="{Binding ClearProjectCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
@@ -945,11 +994,17 @@
     <sc:StrataBottomSheet x:Name="ChatActionsSheet"
                           Classes="safe-area"
                           IsOpen="{Binding IsChatActionsOpen, Mode=TwoWay}"
-                          Title="{Binding ChatActionsTitle}"
-                          Description="{Binding ActionChatTitle}">
+                          Title="{Binding ChatActionsTitle}">
       <Border x:Name="ChatActionsSideInset">
         <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,0,4">
+          <StackPanel DataContext="{Binding ActionChat}" Margin="24,0,24,8" Spacing="3">
+            <TextBlock x:Name="ChatActionTitle" Classes="sheet-detail" Text="{Binding Title}"
+                       Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" MaxLines="2" />
+            <TextBlock x:Name="ChatActionScope" Classes="sheet-detail" Text="{Binding ProjectAndTag}"
+                       IsVisible="{Binding ProjectAndTag, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       TextWrapping="Wrap" MaxLines="2" />
+          </StackPanel>
           <StackPanel IsVisible="{Binding ShowChatActionList}">
           <ContentControl Content="{Binding ActionChat}" IsVisible="{Binding SupportsChatReadState}"
                           IsEnabled="{Binding IsConnected}">

@@ -331,10 +331,10 @@ internal sealed class UiResponsivenessHarness
             },
             Note: "Exercises the real ListBox selection handler, command and transcript mount.");
         yield return new UiAction(
-            "unread-inbox-open", "Unread inbox", "Open the unread inbox drawer",
+            "unread-inbox-open", "Unread inbox", "Open notifications",
             RunAsync: () => SetUnreadDrawerAsync(true),
             Prepare: () => PrepareUnreadAsync(scenarios, outsideFilter: true, openDrawer: false),
-            Note: "Measures the actual inbox button and animated drawer layout.");
+            Note: "Measures the bell and its in-window notification list.");
         foreach (var outsideFilter in new[] { false, true })
         {
             yield return new UiAction(
@@ -654,8 +654,8 @@ internal sealed class UiResponsivenessHarness
         await WaitForUiAsync(() =>
         {
             var host = GetWindow().FindControl<Border>("UnreadRevealHost")!;
-            return open ? _mainVm.IsUnreadPanelOpen && host.IsVisible && double.IsNaN(host.Height) : !host.IsVisible;
-        }, open ? "the unread drawer to open" : "the unread drawer to close");
+            return open ? _mainVm.IsUnreadPanelOpen && host.IsEffectivelyVisible && host.Bounds.Height > 0 : !host.IsVisible;
+        }, open ? "notifications to open" : "notifications to close");
     }
 
     private async Task SelectUnreadChatAsync(Guid chatId)

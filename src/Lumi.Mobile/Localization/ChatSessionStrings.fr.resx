@@ -953,6 +953,10 @@
   <data name="FilterTags" xml:space="preserve"><value>Étiquettes</value></data>
   <data name="FilterStatus" xml:space="preserve"><value>État</value></data>
   <data name="FilterNeedsYou" xml:space="preserve"><value>Besoin de vous</value></data>
+  <data name="InboxEmpty" xml:space="preserve"><value>Vous êtes à jour.</value></data>
+  <data name="InboxWaitingOne" xml:space="preserve"><value>1 vous attend</value></data>
+  <data name="InboxWaitingMany" xml:space="preserve"><value>{0} vous attendent</value></data>
+  <data name="InboxUnread" xml:space="preserve"><value>{0} non lus</value></data>
   <data name="FilterRead" xml:space="preserve"><value>Lues</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>Non lues</value></data>
   <data name="GroupByStatus" xml:space="preserve"><value>Grouper par état</value></data>

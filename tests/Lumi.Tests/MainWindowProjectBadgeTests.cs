@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -24,7 +25,7 @@ public sealed class MainWindowProjectBadgeTests
     [InlineData("A project name that is much too long to fit inside the chats sidebar", null, true)]
     [InlineData("A project name that is much too long to fit inside the chats sidebar",
         "An important tag with a long name", true)]
-    public async Task ProjectChipFitsItsLabelWithinTheSidebar(
+    public async Task ProjectAndTagFitOnTheirOwnLineBelowTheChatTitle(
         string projectName, string? tagName, bool shouldTrim)
     {
         using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
@@ -36,7 +37,7 @@ public sealed class MainWindowProjectBadgeTests
             var tag = tagName is null ? null : new ChatTag { Name = tagName };
             var chat = new Chat
             {
-                Title = "Project chip layout",
+                Title = "Project layout",
                 ProjectId = project.Id,
                 TagId = tag?.Id,
             };
@@ -90,12 +91,9 @@ public sealed class MainWindowProjectBadgeTests
                 var label = AssertLabelFits(projectBadge);
 
                 Assert.Equal(projectName, label.Text);
-                Assert.Equal(projectName, ToolTip.GetTip(projectBadge));
+                Assert.Null(projectBadge.Background);
+                Assert.Equal(tagName is null ? projectName : $"{projectName} · {tagName}", AutomationProperties.GetHelpText(row));
                 Assert.Equal(shouldTrim, label.TextLayout.TextLines.Any(line => line.HasCollapsed));
-
-                var folder = projectBadge.GetVisualDescendants().OfType<PathIcon>().Single();
-                var folderBrush = Assert.IsAssignableFrom<ISolidColorBrush>(folder.Foreground);
-                Assert.Equal(LaunchpadProjectBadge.HueFor(project.Id), folderBrush.Color);
 
                 var badgeOffset = projectBadge.TranslatePoint(default, row);
                 Assert.NotNull(badgeOffset);
@@ -108,10 +106,8 @@ public sealed class MainWindowProjectBadgeTests
                     .OfType<TextBlock>().Single(t => t.Classes.Contains("chat-group"));
                 Assert.Equal(heading.TranslatePoint(default, window)!.Value.X,
                     title.TranslatePoint(default, window)!.Value.X, 1);
-                if (tag is not null || shouldTrim)
-                    Assert.True(badgeOffset.Value.Y >= titleOffset.Y + title.Bounds.Height);
-                else if (projectName == "Lumi")
-                    Assert.True(badgeOffset.Value.X >= titleOffset.X + title.TextLayout.TextLines[^1].Width);
+                Assert.Equal(titleOffset.X, badgeOffset.Value.X, 1);
+                Assert.True(badgeOffset.Value.Y >= titleOffset.Y + title.Bounds.Height);
                 var tagBadge = row.GetVisualDescendants()
                     .OfType<Border>()
                     .Single(border => border.Name == "ChatTagBadge");
@@ -131,13 +127,13 @@ public sealed class MainWindowProjectBadgeTests
                 var surface = row.GetVisualDescendants().OfType<Border>()
                     .Single(border => border.Name == "LayoutRoot");
                 surface.Transitions = null;
-                var readWeight = title.FontWeight;
+                Assert.Equal(FontWeight.Normal, title.FontWeight);
                 chat.HasUnreadMessages = true;
-                Assert.NotEqual(readWeight, title.FontWeight);
+                Assert.Equal(FontWeight.SemiBold, title.FontWeight);
                 row.IsSelected = true;
                 if (viewModel.OpenChatCommand.ExecutionTask is { } opening)
                     await opening;
-                Assert.Equal(readWeight, title.FontWeight);
+                Assert.Equal(FontWeight.Normal, title.FontWeight);
                 Assert.True(window.TryFindResource("Brush.SubtlePressed", window.ActualThemeVariant, out var selection));
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(selection).Color,
                     Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Color);
@@ -165,7 +161,7 @@ public sealed class MainWindowProjectBadgeTests
     }
 
     [Fact]
-    public async Task WrappedTitlesShareTheirLastLineWithLabels_AndClearingTheFilterRestoresTheList()
+    public async Task CompactHidesDetailsWithoutTakingTitleWidth_AndClearingTheFilterRestoresTheList()
     {
         using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
         await session.Dispatch(async () =>
@@ -214,38 +210,39 @@ public sealed class MainWindowProjectBadgeTests
                 var scroll = window.FindControl<ScrollViewer>("ChatListScroller")!;
                 var scope = window.FindControl<TextBlock>("ProjectSwitchTitleText")!;
                 var row = scroll.GetVisualDescendants().OfType<ListBoxItem>().Single(x => x.DataContext == tagged);
-                var title = row.GetVisualDescendants().OfType<ChatRowTitle>().Single();
-                var pill = row.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "ProjectBadge");
+                var title = row.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "ChatTitleText");
+                var projectLabel = row.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "ProjectBadge");
                 var tagBadge = row.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "ChatTagBadge");
                 var longRow = scroll.GetVisualDescendants().OfType<ListBoxItem>().Single(x => x.DataContext == longChat);
-                var longTitle = longRow.GetVisualDescendants().OfType<ChatRowTitle>().Single();
+                var longTitle = longRow.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Name == "ChatTitleText");
                 var longBadge = longRow.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "ProjectBadge");
+                var plainRow = scroll.GetVisualDescendants().OfType<ListBoxItem>().Single(x => x.DataContext == source);
                 foreach (var width in new[] { 420, 280, 240 })
                 {
                     sidebar.Width = width;
                     await Settle();
                     Assert.DoesNotContain(scope.TextLayout.TextLines, line => line.HasCollapsed);
-                    Assert.DoesNotContain(AssertLabelFits(pill).TextLayout.TextLines, line => line.HasCollapsed);
+                    Assert.DoesNotContain(AssertLabelFits(projectLabel).TextLayout.TextLines, line => line.HasCollapsed);
                     Assert.DoesNotContain(AssertLabelFits(tagBadge).TextLayout.TextLines, line => line.HasCollapsed);
-                    var point = pill.TranslatePoint(default, title)!.Value;
-                    var lines = title.TextLayout.TextLines;
-                    Assert.Equal(width == 420 ? 1 : 2, lines.Count);
-                    Assert.DoesNotContain(lines, l => l.HasCollapsed);
-                    // Even with a very long title the first line uses the space over the project pill.
-                    var longPoint = longBadge.TranslatePoint(default, longTitle)!.Value;
-                    Assert.True(longTitle.TextLayout.TextLines[0].Width > longPoint.X);
-                    Assert.True(longPoint.Y < longTitle.Bounds.Height);
-                    using var end = longTitle.CreateTrimmedLastLine();
-                    Assert.True((end ?? longTitle.TextLayout.TextLines[^1]).Width < longPoint.X);
-                    if (lines.Count == 2)
-                    {
-                        using var last = title.CreateTrimmedLastLine();
-                        Assert.True((last ?? lines[^1]).Width < point.X);
-                        Assert.InRange(point.Y + pill.Bounds.Height / 2, lines[0].Height, title.Bounds.Height);
-                        var tagPoint = tagBadge.TranslatePoint(default, pill)!.Value;
-                        Assert.True(tagPoint.X >= pill.Bounds.Width);
-                        Assert.Equal(pill.Bounds.Height / 2, tagPoint.Y + tagBadge.Bounds.Height / 2, 1.0);
-                    }
+                    Assert.True(projectLabel.IsEffectivelyVisible);
+                    Assert.True(row.Bounds.Height > plainRow.Bounds.Height);
+                    Assert.Equal(width < 420, Assert.Single(title.TextLayout.TextLines).HasCollapsed);
+                    Assert.True(Assert.Single(longTitle.TextLayout.TextLines).HasCollapsed);
+                    Assert.True(longBadge.TranslatePoint(default, longTitle)!.Value.Y >= longTitle.Bounds.Height);
+                    var tagPoint = tagBadge.TranslatePoint(default, projectLabel)!.Value;
+                    Assert.True(tagPoint.X >= projectLabel.Bounds.Width);
+                    Assert.Equal(0, tagPoint.Y, 1);
+                    var titleWidth = longTitle.Bounds.Width;
+
+                    vm.SettingsVM.IsCompactDensity = true;
+                    await Settle();
+                    Assert.False(projectLabel.IsEffectivelyVisible);
+                    Assert.False(tagBadge.IsEffectivelyVisible);
+                    Assert.Equal("Lumi · Review", AutomationProperties.GetHelpText(row));
+                    Assert.Equal(plainRow.Bounds.Height, row.Bounds.Height);
+                    Assert.Equal(titleWidth, longTitle.Bounds.Width);
+                    vm.SettingsVM.IsCompactDensity = false;
+                    await Settle();
                 }
 
                 scroll.Offset = new Vector(0, 280);
@@ -267,12 +264,70 @@ public sealed class MainWindowProjectBadgeTests
                 var filter = window.FindControl<Panel>("ProjectSwitcherRoot")!;
                 var center = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), filter)!.Value;
                 Assert.Equal(filter.Bounds.Height / 2, center.Y, 1.0);
-                Assert.Equal(filter.Bounds.Height / 2, filter.Bounds.Width - center.X, 1.0);
+                Assert.Equal(clear.Bounds.Width / 2, filter.Bounds.Width - center.X, 1.0);
                 new ButtonAutomationPeer(clear).Invoke();
                 await Settle();
                 Assert.Null(vm.SelectedProjectFilter);
                 Assert.Same(source, vm.ChatVM.CurrentChat);
                 Assert.Equal(offset, scroll.Offset);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CompanionAndPinsStayVisibleAboveTheDatedChatsInBothDensities()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var companion = new Chat { IsCompanion = true, UpdatedAt = DateTimeOffset.Now, MessageCount = 2 };
+            var pinned = new Chat { Title = "First", IsPinned = true, HasUnreadMessages = true };
+            var data = new AppData
+            {
+                Settings = new UserSettings
+                {
+                    IsOnboarded = true, AutoSaveChats = false, ShowAnimations = false,
+                    MyLumi = new() { ChatId = companion.Id, Enabled = true }
+                },
+                Chats = [companion, pinned, new() { Title = "Second" }]
+            };
+            using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm, Width = 980, Height = 660 };
+            window.Show();
+            try
+            {
+                var groupList = window.FindControl<ItemsControl>("ChatGroupsHost")!;
+                var friend = window.FindControl<Button>("MyLumiRow")!;
+                var header = window.FindControl<Button>("ProjectSwitchButton")!;
+                var preview = window.FindControl<TextBlock>("MyLumiRowPreview")!;
+                Assert.Equal(Loc.MyLumi_RowEmpty, preview.Text);
+                // Opening a stored chat loads its tail without replacing the chat object.
+                companion.Messages.Add(new() { Role = "assistant", Content = "How about burgers and a movie?" });
+                Assert.True(await vm.OpenChatByIdAsync(companion.Id));
+                foreach (var compact in new[] { false, true })
+                {
+                    vm.SettingsVM.IsCompactDensity = compact;
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                    Assert.True(friend.IsEffectivelyVisible);
+                    Assert.Equal(vm.MyLumi.Profile.DisplayName, window.FindControl<TextBlock>("MyLumiRowName")!.Text);
+                    Assert.Equal("How about burgers and a movie?", preview.Text);
+                    Assert.Equal(vm.MyLumi.TimeText, window.FindControl<TextBlock>("MyLumiRowTime")!.Text);
+                    Assert.True(friend.TranslatePoint(default, header)!.Value.Y + friend.Bounds.Height <= 0);
+                    var first = groupList.GetVisualDescendants().OfType<ListBoxItem>().First();
+                    Assert.Same(pinned, first.DataContext);
+                    Assert.DoesNotContain(groupList.GetVisualDescendants().OfType<TextBlock>(),
+                        t => t.IsEffectivelyVisible && t.Text == Loc.ChatGroup_Pinned);
+                    var pin = first.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ChatPinButton");
+                    var dot = first.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "UnreadIndicator");
+                    var title = first.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ChatTitleText");
+                    Assert.True(pin.IsEffectivelyVisible && dot.IsEffectivelyVisible);
+                    Assert.True(pin.TranslatePoint(default, title)!.Value.X >= title.Bounds.Width);
+                    Assert.True(dot.TranslatePoint(default, title)!.Value.X < 0);
+                }
             }
             finally { window.Close(); }
         }, CancellationToken.None);
@@ -366,7 +421,7 @@ public sealed class MainWindowProjectBadgeTests
         Assert.True(offset.Value.X >= badge.Padding.Left);
         Assert.True(offset.Value.X + label.Bounds.Width
             <= badge.Bounds.Width - badge.Padding.Right + 1,
-            $"Label extends past its chip: label right={offset.Value.X + label.Bounds.Width}, chip width={badge.Bounds.Width}.");
+            $"Label extends past its space: label right={offset.Value.X + label.Bounds.Width}, available width={badge.Bounds.Width}.");
         Assert.True(label.TextLayout.Width <= label.Bounds.Width + 1);
         return label;
     }

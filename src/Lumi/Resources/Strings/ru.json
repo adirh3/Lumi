@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "Нужно ваше участие",
+  "NeedsYou_Inbox": "Входящие",
+  "NeedsYou_Empty": "Новых уведомлений нет.",
   "NeedsYou_UnreadReply": "Непрочитанный ответ",
   "NeedsYou_CountOne": "1 ждёт вас",
   "NeedsYou_Count": "{0} ждут вас",
@@ -3291,7 +3293,7 @@
   "Shortcut_FocusChatAreas": "Переключаться между списком чатов, разговором и полем сообщения",
   "Shortcut_BrowseChatRows": "Перемещаться по списку чатов, не открывая их",
   "Shortcut_OpenChatRow": "Открыть выбранный чат",
-  "Shortcut_UnreadInbox": "Открыть или закрыть непрочитанные чаты",
+  "Shortcut_UnreadInbox": "Открыть или закрыть уведомления в чатах",
   "Shortcut_FindInChat": "Найти текст в разговоре",
   "Shortcut_UserMessages": "Переходить между вашими сообщениями",
   "Shortcut_PageConversation": "Прокручивать разговор страницами из него или из пустого поля сообщения",

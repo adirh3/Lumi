@@ -1832,6 +1832,45 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public Task DrawerNotificationsKeepChatActionsOutsideTheSelectedProject() => RunAsync(async rig =>
+    {
+        var shell = rig.Shell;
+        shell.UpdateLayout(984, 1092);
+        await PairAsync(rig);
+        await WaitAsync(() => shell.Projects.Count == 2 && shell.DrawerInbox?.Chats.Count == 2, "both notifications");
+        var project = shell.Projects.Single(p => p.Name == "Work");
+        shell.SelectProjectCommand.Execute(project);
+        await WaitAsync(() => !shell.ChatList.IsRefreshing && shell.ChatList.VisibleChatCount == 1, "only Work chats");
+
+        var child = rig.DataStore.Data.Chats.Single(c => c.ParentChatId.HasValue);
+        Assert.Null(shell.ChatList.FindLoadedChat(child.Id));
+        shell.OpenDrawerInboxCommand.Execute(null);
+        shell.OpenNeedsYouChatCommand.Execute(shell.DisplayedNotifications.Single(c => c.ChatId == child.Id));
+        Assert.Equal(child.Id, shell.Chat.ChatId);
+        Assert.Equal(child.ParentChatId, shell.OpenChatParentId);
+        Assert.Equal("Trip", shell.OpenChatParentTitle);
+        Assert.True(shell.CanPromoteOpenChat);
+        Assert.False(shell.CanPinOpenChat);
+        await WaitAsync(() => !shell.Chat.IsLoading, "the sub-chat transcript");
+
+        shell.OpenDrawerInboxCommand.Execute(null);
+        shell.OpenNeedsYouChatCommand.Execute(shell.DisplayedNotifications.Single(c => c.ChatId == child.ParentChatId));
+        Assert.True(shell.CanPinOpenChat);
+        Assert.Equal("Unpin chat", shell.OpenChatPinLabel);
+        Assert.Equal(project.Id, shell.ActiveProjectId);
+        Assert.Null(shell.ChatList.FindLoadedChat(shell.Chat.ChatId));
+    }, seed: data =>
+    {
+        var work = new Project { Name = "Work" };
+        var travel = new Project { Name = "Travel" };
+        data.Projects.AddRange([work, travel]);
+        var parent = new Chat { Title = "Trip", ProjectId = travel.Id, IsPinned = true, HasUnreadMessages = true };
+        data.Chats.Add(new Chat { Title = "Review", ProjectId = work.Id });
+        data.Chats.Add(parent);
+        data.Chats.Add(new Chat { Title = "Flights", ProjectId = travel.Id, ParentChatId = parent.Id, HasUnreadMessages = true });
+    });
+
+    [Fact]
     public Task OpenSubChatKeepsItsParentWhenItsFamilyLeavesWorking() => RunAsync(async rig =>
     {
         var shell = rig.Shell;

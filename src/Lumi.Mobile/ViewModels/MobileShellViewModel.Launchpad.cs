@@ -277,6 +277,7 @@ public sealed class LaunchpadChat(RemoteLaunchpadChat chat)
 {
     public Guid ChatId => chat.ChatId;
     public string Title => chat.Title;
+    internal RemoteChat? Summary => chat.Summary;
 
     /// <summary>It asks the user something; otherwise a reply waits to be read.</summary>
     public bool IsWaiting => chat.IsWaiting;
@@ -285,6 +286,21 @@ public sealed class LaunchpadChat(RemoteLaunchpadChat chat)
     public string Meta => chat.Meta;
     public bool HasMeta => chat.Meta.Length > 0;
     public string TimeLabel => chat.TimeLabel;
+}
+
+/// <summary>The PC's all-project summary, independent of which chat page the phone is showing.</summary>
+public sealed class ChatInbox(RemoteChatInbox inbox)
+{
+    public bool HasChats => inbox.TotalCount > 0;
+    public bool HasWaiting => inbox.WaitingCount > 0;
+    public string Label => inbox.WaitingCount switch
+    {
+        0 => HasChats ? Strings.Get("InboxUnread", inbox.TotalCount) : Strings.Get("Notifications"),
+        1 => Strings.Get("InboxWaitingOne"),
+        _ => Strings.Get("InboxWaitingMany", inbox.WaitingCount)
+    };
+    public IReadOnlyList<LaunchpadChat> Chats { get; } = inbox.Chats.Select(chat => new LaunchpadChat(chat)).ToArray();
+    public string? More => inbox.TotalCount > Chats.Count ? $"+{inbox.TotalCount - Chats.Count}" : null;
 }
 
 /// <summary>A model a kept starter can start with, in its sheet: the default model, or a chosen one.</summary>
@@ -651,11 +667,32 @@ public sealed partial class MobileShellViewModel
     /// <summary>"2 chats need you", while any do.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasNeedsYou))]
+    [NotifyPropertyChangedFor(nameof(NotificationSheetTitle))]
     private string _needsYouLabel = "";
 
     public bool HasNeedsYou => NeedsYouLabel.Length > 0;
 
-    [ObservableProperty] private IReadOnlyList<LaunchpadChat> _needsYouChats = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
+    private IReadOnlyList<LaunchpadChat> _needsYouChats = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
+    [NotifyPropertyChangedFor(nameof(NotificationOverflow))]
+    [NotifyPropertyChangedFor(nameof(DrawerInboxName))]
+    private ChatInbox? _drawerInbox;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
+    [NotifyPropertyChangedFor(nameof(NotificationSheetTitle))]
+    [NotifyPropertyChangedFor(nameof(NotificationOverflow))]
+    private bool _showDrawerInbox;
+
+    public IReadOnlyList<LaunchpadChat> DisplayedNotifications => ShowDrawerInbox ? DrawerInbox?.Chats ?? [] : NeedsYouChats;
+    public string DrawerInboxName => DrawerInbox is { HasChats: true } inbox
+        ? $"{Strings.Get("Notifications")}: {inbox.Label}" : Strings.Get("Notifications");
+    public string NotificationSheetTitle => ShowDrawerInbox ? Strings.Get("Notifications") : NeedsYouLabel;
+    public string? NotificationOverflow => ShowDrawerInbox ? DrawerInbox?.More : null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
@@ -696,7 +733,7 @@ public sealed partial class MobileShellViewModel
 
         NeedsYouLabel = experience?.NeedsYou ?? "";
         NeedsYouChats = experience?.NeedsYouChats.Select(chat => new LaunchpadChat(chat)).ToArray() ?? [];
-        if (!HasNeedsYou)
+        if (!HasNeedsYou && !ShowDrawerInbox)
             IsNeedsYouSheetOpen = false;
         if (!HasLaunchpad)
         {
@@ -1572,15 +1609,31 @@ public sealed partial class MobileShellViewModel
     private void OpenNeedsYou()
     {
         if (HasNeedsYou)
+        {
+            ShowDrawerInbox = false;
             IsNeedsYouSheetOpen = true;
+        }
+    }
+
+    [RelayCommand]
+    private void OpenDrawerInbox()
+    {
+        if (DrawerInbox is null)
+            return;
+        ShowDrawerInbox = true;
+        IsNeedsYouSheetOpen = true;
     }
 
     [RelayCommand]
     private void OpenNeedsYouChat(LaunchpadChat? chat)
     {
         IsNeedsYouSheetOpen = false;
-        if (chat is not null && IsPaired)
-            OnChatActivated(chat.ChatId, chat.Title, null);
+        if (chat is null || !IsPaired)
+            return;
+
+        if (chat.Summary is { } summary)
+            _adoptedChatSummary = summary;
+        OnChatActivated(chat.ChatId, chat.Title, null);
     }
 
     private void CloseLaunchpadSheets()

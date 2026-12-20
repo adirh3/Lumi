@@ -949,6 +949,10 @@
   <data name="FilterTags" xml:space="preserve"><value>태그</value></data>
   <data name="FilterStatus" xml:space="preserve"><value>상태</value></data>
   <data name="FilterNeedsYou" xml:space="preserve"><value>응답이 필요해요</value></data>
+  <data name="InboxEmpty" xml:space="preserve"><value>새 알림이 없습니다.</value></data>
+  <data name="InboxWaitingOne" xml:space="preserve"><value>1개 응답 대기</value></data>
+  <data name="InboxWaitingMany" xml:space="preserve"><value>{0}개 응답 대기</value></data>
+  <data name="InboxUnread" xml:space="preserve"><value>{0}개 읽지 않음</value></data>
   <data name="FilterRead" xml:space="preserve"><value>읽음</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>읽지 않음</value></data>
   <data name="GroupByStatus" xml:space="preserve"><value>상태별 그룹화</value></data>

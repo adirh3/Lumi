@@ -991,6 +991,14 @@ public sealed class AppNavigationHistoryTests
             await Settle();
             Assert.IsType<UnreadChatEntry>(Assert.IsType<Button>(window.FocusManager?.GetFocusedElement()).CommandParameter);
 
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.None, null);
+            await Settle();
+            Assert.Same(inbox, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            await Settle();
+            Assert.Same(window.FindControl<Button>("MarkAllReadButton"), window.FocusManager?.GetFocusedElement());
+
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
             await Settle();
             Assert.False(vm.IsUnreadPanelOpen);

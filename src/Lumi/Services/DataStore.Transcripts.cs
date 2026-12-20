@@ -870,6 +870,10 @@ public partial class DataStore
                 written.Add(message);
             }
 
+            // The sidebar reads the saved preview before the chat's messages are loaded.
+            if (ChatPreviewHelper.FromMessages(messages, chat.IsCompanion) is { } preview)
+                chat.Preview = preview;
+
             var batch = new ChatWriteBatch
             {
                 ChatId = chat.Id,
@@ -886,8 +890,6 @@ public partial class DataStore
 
             state.PersistedTailSeqs = currentSeqs;
             chat.MessageCount = state.HistoryCount + currentSeqs.Count;
-            if (ChatPreviewHelper.FromMessages(messages, chat.IsCompanion) is { } preview)
-                chat.Preview = preview;
             return new PreparedChatWrite(batch, state, written);
         }
     }

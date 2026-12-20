@@ -26,6 +26,7 @@ namespace Lumi.ViewModels;
 public class ChatGroup
 {
     public string Label { get; set; } = "";
+    public bool HasHeading { get; init; }
     public ObservableCollection<Chat> Chats { get; set; } = [];
 }
 
@@ -2020,21 +2021,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (HasMoreChats)
             orderedParents.RemoveAt(_chatLoadLimit);
 
-        // Compute the project folder badge shown on each chat row. Badges only appear in the
-        // "All projects" view (no active project filter). Setting these observable properties lets
-        // the sidebar bind directly to each Chat, so the badge stays correct across virtualization,
-        // container recycling, and group reshuffles (e.g. a chat bumped into "Today" on send).
-        // The folder wears the project's own hue, as the chat header and the launchpad do.
-        var showBadges = !SelectedProjectFilter.HasValue;
+        // A project's name is already in the heading when the list is scoped to it.
+        var showProjects = !SelectedProjectFilter.HasValue;
         foreach (var parent in orderedParents)
         {
             ChatTagsVM.ResolveTag(parent);
-            var name = showBadges ? GetProjectName(parent.ProjectId) : null;
+            var name = showProjects ? GetProjectName(parent.ProjectId) : null;
             parent.ProjectBadgeText = name;
             parent.ShowProjectBadge = name is not null;
-            parent.ProjectBadgeColor = name is not null && parent.ProjectId is { } projectId
-                ? LaunchpadProjectBadge.HueFor(projectId).ToString()
-                : null;
             parent.IsLastSubChat = false;
 
             var children = families.SubChatsOf(parent);
@@ -2049,7 +2043,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     ChatTagsVM.ResolveTag(child);
                     child.ProjectBadgeText = null;
                     child.ShowProjectBadge = false;
-                    child.ProjectBadgeColor = null;
                     child.SubChatCount = 0;
                     child.CollapsedSubChatState = ChatListState.Idle;
                     child.IsLastSubChat = i == children.Count - 1;
@@ -2070,7 +2063,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 continue;
 
             var group = ChatGroups.FirstOrDefault(candidate => candidate.Label == label)
-                ?? new ChatGroup { Label = label };
+                ?? new ChatGroup { Label = label, HasHeading = !items[0].IsPinned };
             rowsChanged |= SynchronizeCollection(group.Chats, items);
             groups.Add(group);
         }

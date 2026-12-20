@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "بانتظارك",
+  "NeedsYou_Inbox": "الوارد",
+  "NeedsYou_Empty": "لا توجد إشعارات جديدة.",
   "NeedsYou_UnreadReply": "رد غير مقروء",
   "NeedsYou_CountOne": "واحدة بانتظارك",
   "NeedsYou_Count": "{0} بانتظارك",
@@ -3291,7 +3293,7 @@
   "Shortcut_FocusChatAreas": "التنقل بين قائمة المحادثات والمحادثة ومربع الرسالة",
   "Shortcut_BrowseChatRows": "التنقل في قائمة المحادثات دون فتحها",
   "Shortcut_OpenChatRow": "فتح المحادثة التي عليها التركيز",
-  "Shortcut_UnreadInbox": "فتح صندوق المحادثات غير المقروءة أو إغلاقه",
+  "Shortcut_UnreadInbox": "فتح الإشعارات في المحادثات أو إغلاقها",
   "Shortcut_FindInChat": "البحث عن نص في المحادثة",
   "Shortcut_UserMessages": "التنقل بين رسائلك",
   "Shortcut_PageConversation": "تمرير المحادثة صفحةً بصفحة من المحادثة أو مربع رسالة فارغ",

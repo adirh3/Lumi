@@ -385,6 +385,7 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.ChatActivated += OnChatActivated;
         ChatList.ChatRemoved += OnChatRemoved;
+        ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox);
         ChatList.Rebuilt += RefreshOpenChatFamily;
         SearchChatList.ChatActivated += OnSearchResultActivated;
         Client.StreamFrameReceived += OnFrameReceived;
@@ -916,11 +917,15 @@ public sealed partial class MobileShellViewModel :
     /// <summary>The chat list's title, as the desktop's project switcher names it.</summary>
     public string ProjectSwitcherTitle => ChatScopeTitle;
 
-    /// <summary>"4 projects" beside All chats; nothing once one project is the lens.</summary>
-    public string ProjectSwitcherMeta => HiddenFilterCount > 0 ? $"+{HiddenFilterCount}"
-        : HasActiveProject || ChatList.HasChatFilters || Projects.Count == 0
-        ? ""
-        : Projects.Count == 1 ? Strings.Get("ProjectCountOne") : Strings.Get("ProjectCountMany", Projects.Count);
+    /// <summary>Leave the title its own space, even with several filters in a narrow list.</summary>
+    public string ProjectSwitcherMeta => HiddenFilterCount > 0 ? $"+{HiddenFilterCount}" : "";
+
+    public string ProjectPickerHeading => Projects.Count switch
+    {
+        0 => Strings.Get("Projects"),
+        1 => Strings.Get("ProjectCountOne"),
+        _ => Strings.Get("ProjectCountMany", Projects.Count)
+    };
 
     /// <summary>The open project's initial on its hue; empty while every chat is in view.</summary>
     public ChatIdentityMark ProjectSwitcherMark => ActiveProjectId is { } id && ActiveProject is { } name
@@ -951,6 +956,7 @@ public sealed partial class MobileShellViewModel :
         DescribeChatScope();
         OnPropertyChanged(nameof(ProjectSwitcherTitle));
         OnPropertyChanged(nameof(ProjectSwitcherMeta));
+        OnPropertyChanged(nameof(ProjectPickerHeading));
         OnPropertyChanged(nameof(ProjectSwitcherMark));
         OnPropertyChanged(nameof(ChatScopeDescription));
         OnPropertyChanged(nameof(HasChatScope));
@@ -2367,13 +2373,13 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
-    /// <summary>On an unfolded phone or tablet the filters sit beside the list, clear of the hinge.</summary>
+    /// <summary>On an unfolded phone or tablet, filters and notifications sit beside the list, clear of the hinge.</summary>
     public Thickness ProjectPickerSheetMargin
     {
         get
         {
             var margin = SafeAreaSheetMargin;
-            var left = CanDockDrawer ? DrawerWidth + HingeGapWidth + SheetGap : margin.Left;
+            var left = HasListBeside ? NavigationLeadingWidth + HingeGapWidth + SheetGap : margin.Left;
             var bottom = margin.Bottom + (Layout.Height - UsableContentHeight);
             // The sheet mirrors its margins in RTL, but the drawer and hinge stay on the physical left.
             return Strings.UiFlowDirection == FlowDirection.RightToLeft
@@ -2956,6 +2962,8 @@ public sealed partial class MobileShellViewModel :
         ActiveProjectId = null;
         ResetTranscriptNavigation();
         Chat.ResetHostState();
+        DrawerInbox = null;
+        IsNeedsYouSheetOpen = false;
         ApplyNewChatExperience(null);
         ChatList.SelectedChatId = Guid.Empty;
         ChatList.Apply([]);

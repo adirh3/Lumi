@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "응답이 필요해요",
+  "NeedsYou_Inbox": "받은 편지함",
+  "NeedsYou_Empty": "새 알림이 없습니다.",
   "NeedsYou_UnreadReply": "읽지 않은 답변",
   "NeedsYou_CountOne": "1개 응답 대기",
   "NeedsYou_Count": "{0}개 응답 대기",
@@ -3291,7 +3293,7 @@
   "Shortcut_FocusChatAreas": "채팅 목록, 대화, 메시지 입력란 사이를 순환",
   "Shortcut_BrowseChatRows": "채팅을 열지 않고 목록 탐색",
   "Shortcut_OpenChatRow": "포커스된 채팅 열기",
-  "Shortcut_UnreadInbox": "읽지 않은 채팅함 열기 또는 닫기",
+  "Shortcut_UnreadInbox": "채팅에서 알림 열기 또는 닫기",
   "Shortcut_FindInChat": "대화에서 텍스트 찾기",
   "Shortcut_UserMessages": "내 메시지 사이를 이동",
   "Shortcut_PageConversation": "대화 또는 빈 입력란에서 대화를 페이지 단위로 스크롤",

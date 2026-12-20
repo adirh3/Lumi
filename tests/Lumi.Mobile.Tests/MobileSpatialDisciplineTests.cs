@@ -247,13 +247,14 @@ public sealed class MobileSpatialDisciplineTests
                 var rows = new[] { chatButton, Required<Button>(drawer, "DrawerLoadMoreButton") };
                 Assert.All(rows, row => Assert.Equal(10, Left(row, drawer), 1));
 
-                // The title and the project lens share the 16 dp navigation gutter, search closes the
-                // header row on the same axis, and the places pill sits centred under the list. Docked
+                // The chat heading shares the titles' leading edge. Search closes its row, and
+                // the places pill sits centred under the list. Docked
                 // beside the chat, the list leaves New chat to the top right of the chat's bar.
                 Assert.Equal(16, Left(Required<TextBlock>(drawer, "DrawerTitle"), drawer), 1);
                 Assert.Equal(16, Left(projectButton, drawer), 1);
-                Assert.Equal(drawer.Bounds.Width - 16,
-                    projectButton.TranslatePoint(new Point(projectButton.Bounds.Width, 0), drawer)!.Value.X, 1);
+                Assert.Equal(projectButton.TranslatePoint(default, drawer)!.Value.Y,
+                    search.TranslatePoint(default, drawer)!.Value.Y, 1);
+                Assert.True(projectButton.TranslatePoint(new Point(projectButton.Bounds.Width, 0), drawer)!.Value.X <= Left(search, drawer));
                 Assert.Equal(48, search.Bounds.Width);
                 Assert.Equal(drawer.Bounds.Width - 16,
                     search.TranslatePoint(new Point(search.Bounds.Width, 0), drawer)!.Value.X, 1);
@@ -278,6 +279,7 @@ public sealed class MobileSpatialDisciplineTests
                 var dot = Required<Border>(chatButton, "ChatRowDot");
                 Assert.Equal(24, Left(dot, drawer), 1);
                 Assert.Equal(Left(heading, drawer), Left(chatTitle, drawer), 1);
+                Assert.Equal(Left(chatTitle, drawer), Left(Required<TextBlock>(drawer, "DrawerProjectLabel"), drawer), 1);
                 Assert.InRange(Left(chatTitle, drawer) - Left(dot, drawer) - dot.Bounds.Width, 8, 12);
                 Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>());
                 AssertInteractiveMinimum(drawer, 48);

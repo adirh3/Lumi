@@ -131,6 +131,9 @@ public sealed class RemoteChatGroup
     public List<RemoteChat> Chats { get; set; } = [];
 }
 
+/// <summary>The bell counts all projects, even when the phone has loaded only one page. Requests come first.</summary>
+public sealed record RemoteChatInbox(int WaitingCount, int TotalCount, List<RemoteLaunchpadChat> Chats);
+
 /// <summary>A bounded, server-filtered page of chat summaries.</summary>
 public sealed class RemoteChatPage
 {
@@ -141,6 +144,9 @@ public sealed class RemoteChatPage
     public Guid? ProjectId { get; set; }
     /// <summary>Membership across pages, independent of the current query and of streaming progress.</summary>
     public string? FilterVersion { get; set; }
+    /// <summary>On the first All chats page and when it changes. An empty inbox clears the previous one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteChatInbox? Inbox { get; set; }
     public string PinnedGroupLabel { get; set; } = "Pinned";
     public string TodayGroupLabel { get; set; } = "Today";
     public List<RemoteChatGroup> Groups { get; set; } = [];

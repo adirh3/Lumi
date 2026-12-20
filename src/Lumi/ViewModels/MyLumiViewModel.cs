@@ -178,7 +178,8 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
         NotifyRowChanged();
     }
 
-    partial void OnIsActiveChanged(bool value) => OnPropertyChanged(nameof(HasUnread));
+    // Opening a stored chat loads the latest bubble into the same chat object.
+    partial void OnIsActiveChanged(bool value) => NotifyRowChanged();
 
     partial void OnIsEnabledChanged(bool value)
     {

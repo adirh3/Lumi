@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "Du bist gefragt",
+  "NeedsYou_Inbox": "Posteingang",
+  "NeedsYou_Empty": "Du bist auf dem neuesten Stand.",
   "NeedsYou_UnreadReply": "Ungelesene Antwort",
   "NeedsYou_CountOne": "1 wartet auf dich",
   "NeedsYou_Count": "{0} warten",
@@ -3291,7 +3293,7 @@
   "Shortcut_FocusChatAreas": "Zwischen Chatliste, Unterhaltung und Eingabefeld wechseln",
   "Shortcut_BrowseChatRows": "Durch die Chatliste gehen, ohne Chats zu öffnen",
   "Shortcut_OpenChatRow": "Fokussierten Chat öffnen",
-  "Shortcut_UnreadInbox": "Posteingang für ungelesene Chats öffnen oder schließen",
+  "Shortcut_UnreadInbox": "Benachrichtigungen in Chats öffnen oder schließen",
   "Shortcut_FindInChat": "Text in der Unterhaltung suchen",
   "Shortcut_UserMessages": "Zwischen eigenen Nachrichten springen",
   "Shortcut_PageConversation": "In der Unterhaltung oder bei leerem Eingabefeld seitenweise blättern",

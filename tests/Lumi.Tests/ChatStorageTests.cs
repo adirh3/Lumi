@@ -1759,6 +1759,24 @@ public sealed class ChatStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task CompanionSidebarPreviewIncludesTheLastBubbleBeforeTheChatIsLoaded()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = new Chat
+        {
+            IsCompanion = true, Preview = "Earlier",
+            Messages = [new() { Role = "assistant", Content = "See you at **eight**." }]
+        };
+        dataStore.Data.Chats.Add(chat);
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+
+        var restored = Assert.Single(OpenDataStore(out _).Data.Chats);
+        Assert.Empty(restored.Messages);
+        Assert.Equal("See you at eight.", restored.Preview);
+    }
+
+    [Fact]
     public async Task MetadataUpdate_NeverBringsBackADeletedChat()
     {
         var dataStore = OpenDataStore(out var store);

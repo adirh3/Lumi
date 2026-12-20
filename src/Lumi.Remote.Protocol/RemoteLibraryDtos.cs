@@ -326,6 +326,9 @@ public sealed class RemoteLaunchpadChat
     public Guid ChatId { get; set; }
     public string Title { get; set; } = "";
 
+    /// <summary>The drawer can open a chat outside the phone's loaded pages. Its actions need the row's identity.</summary>
+    public RemoteChat? Summary { get; set; }
+
     /// <summary>It asks the user something; otherwise it has a reply the user hasn't read.</summary>
     public bool IsWaiting { get; set; }
 

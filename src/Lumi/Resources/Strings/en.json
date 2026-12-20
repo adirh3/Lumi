@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "Needs you",
+  "NeedsYou_Inbox": "Inbox",
+  "NeedsYou_Empty": "You’re all caught up.",
   "NeedsYou_UnreadReply": "Unread reply",
   "NeedsYou_CountOne": "1 needs you",
   "NeedsYou_Count": "{0} need you",
@@ -3345,7 +3347,7 @@
   "Shortcut_FocusChatAreas": "Cycle between chat list, conversation and message box",
   "Shortcut_BrowseChatRows": "Move through the chat list without opening chats",
   "Shortcut_OpenChatRow": "Open the focused chat",
-  "Shortcut_UnreadInbox": "Open or close the unread inbox in Chats",
+  "Shortcut_UnreadInbox": "Open or close notifications in Chats",
   "Shortcut_FindInChat": "Find text in the conversation",
   "Shortcut_UserMessages": "Jump between your messages",
   "Shortcut_PageConversation": "Page through the conversation from there or an empty message box",

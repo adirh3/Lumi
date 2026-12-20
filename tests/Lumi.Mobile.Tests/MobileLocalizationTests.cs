@@ -52,6 +52,18 @@ public sealed class MobileLocalizationTests
                 Assert.Equal("Lumi", view.FindControl<TextBox>("ChatFilterSearch")!.Text);
                 Assert.True(bounds.Left >= shell.DrawerWidth, $"Filters at {bounds} overlap the list.");
                 Assert.True(bounds.Bottom <= 500);
+
+                shell.GoBackCommand.Execute(null);
+                shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 0, []) });
+                shell.OpenDrawerInboxCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                var notifications = view.FindControl<StrataBottomSheet>("LaunchpadNeedsYouSheet")!;
+                Assert.Equal("התראות", notifications.Title);
+                Assert.Equal("אין התראות חדשות.", view.FindControl<TextBlock>("DrawerInboxEmpty")!.Text);
+                var card = notifications.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet");
+                var cardBounds = new Rect(card.Bounds.Size).TransformToAABB(card.TransformToVisual(view)!.Value);
+                Assert.True(cardBounds.Left >= shell.DrawerWidth);
+                Assert.True(cardBounds.Bottom <= 500);
             }
             finally
             {

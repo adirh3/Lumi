@@ -243,11 +243,14 @@ public sealed class UnreadInboxTests
                 var list = window.FindControl<ItemsControl>("NotificationList")!;
                 var row = Assert.Single(list.GetVisualDescendants().OfType<Button>(),
                     item => item.Name == "NotificationRow" && item.DataContext is UnreadChatEntry entry && entry.Chat == next);
+                Assert.True(row.IsEffectivelyVisible, "Deferred composer focus must not dismiss an inbox opened just after switching chats.");
                 var point = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
 
                 window.MouseDown(point, MouseButton.Left);
                 await DrainUiThreadAsync();
                 window.UpdateLayout();
+                Assert.True(row.IsEffectivelyVisible);
+                Assert.Equal(point, row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value);
                 window.MouseUp(point, MouseButton.Left);
                 if (vm.OpenUnreadChatCommand.ExecutionTask is { } open)
                     await open;
@@ -662,7 +665,7 @@ public sealed class UnreadInboxTests
     }
 
     [Fact]
-    public async Task ThePanelCannotBeOpenedWithNothingUnreadAndClosesWhenTheLastOneIsRead()
+    public async Task InboxClosesWhenTheLastChatIsReadAndCanBeReopenedEmpty()
     {
         await RunAsync(() =>
         {
@@ -678,7 +681,10 @@ public sealed class UnreadInboxTests
             Assert.False(vm.IsUnreadPanelOpen);
 
             vm.ToggleUnreadPanelCommand.Execute(null);
-            Assert.False(vm.IsUnreadPanelOpen);
+            vm.RefreshUnreadState();
+            Assert.True(vm.IsUnreadPanelOpen);
+            Assert.Empty(vm.NotificationChats);
+            Assert.Equal(Loc.Get("NeedsYou_Inbox"), vm.NotificationButtonText);
         });
     }
 

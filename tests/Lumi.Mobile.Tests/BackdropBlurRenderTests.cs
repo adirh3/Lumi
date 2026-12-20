@@ -360,12 +360,12 @@ public sealed class BackdropBlurRenderTests
                     await PumpAsync(TimeSpan.FromMilliseconds(400));
 
                     // Beside the title's glyphs and between the title row and the project switcher.
-                    var search = drawer.FindControl<Button>("DrawerSearchButton")!;
+                    var title = drawer.FindControl<TextBlock>("DrawerTitle")!;
                     var project = drawer.FindControl<Button>("DrawerProjectButton")!;
-                    var gapTop = search.TranslatePoint(new Point(0, search.Bounds.Height), window)!.Value.Y;
+                    var gapTop = title.TranslatePoint(new Point(0, title.Bounds.Height), window)!.Value.Y;
                     var gapBottom = project.TranslatePoint(default, window)!.Value.Y;
                     var gap = new Point(window.Width / 2, (gapTop + gapBottom) / 2);
-                    var beside = new Point(window.Width / 2, search.TranslatePoint(new Point(0, search.Bounds.Height / 2), window)!.Value.Y);
+                    var beside = new Point(window.Width / 2, title.TranslatePoint(new Point(0, title.Bounds.Height / 2), window)!.Value.Y);
                     var underSwitcher = project.TranslatePoint(new Point(project.Bounds.Width / 2, 6), window)!.Value;
                     // Well clear of the veil, the list shows as it is.
                     var header = drawer.FindControl<Panel>("DrawerHeaderChrome")!;
@@ -398,17 +398,12 @@ public sealed class BackdropBlurRenderTests
                         Math.Abs(after[(int)point.X, (int)point.Y] - before[(int)point.X, (int)point.Y]);
                     var openChange = Change(dark, light, open);
                     Assert.True(openChange > 200, $"the list below the header is veiled: luminance change {openChange}.");
-                    foreach (var (name, point) in new[] { ("beside the title", beside), ("between its rows", gap) })
+                    foreach (var (name, point) in new[] { ("beside the title", beside), ("between its rows", gap), ("under the switcher", underSwitcher) })
                     {
                         var change = Change(dark, light, point);
                         Assert.True(change > openChange / 5 && change < openChange * 4 / 5,
                             $"the list {name} must show through a veil, neither hidden nor clear: luminance change {change}.");
                     }
-                    // The switcher is the title bar's glass: the list beneath shows through it only faintly, under
-                    // its tint (dimmed here, where nothing is paired to pick from).
-                    Assert.True(Change(dark, light, underSwitcher) < openChange / 2,
-                        $"the project switcher shows the list beneath it: luminance change {Change(dark, light, underSwitcher)}.");
-
                     // Yet nothing is legible through it: fine detail beneath the header is frosted away, so
                     // swapping fine stripes for their inverse leaves the header unchanged while the open list flips.
                     var stripes = await Capture(Stripes(Colors.Black, Colors.White));

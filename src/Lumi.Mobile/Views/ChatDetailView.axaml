@@ -1543,22 +1543,6 @@
     </Style>
 
     </Styles>
-    <Styles x:Key="Chat.WaitingStyles">
-    <!-- The launchpad's sheets: a waiting chat's state, a starter's heading and notes, its icons and models, a place's pin. -->
-    <Style Selector="sc|StrataBottomSheet#LaunchpadNeedsYouSheet Border.launchpad-sheet-dot">
-      <Setter Property="Width" Value="8" />
-      <Setter Property="Height" Value="8" />
-      <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="sc|StrataBottomSheet#LaunchpadNeedsYouSheet TextBlock.launchpad-sheet-time">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    </Styles>
     <Styles x:Key="Chat.SetupSheetStyles">
     <Style Selector="sc|StrataBottomSheet#LaunchpadSetupSheet TextBlock.launchpad-sheet-heading">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeSubtitle}" />
@@ -2304,7 +2288,6 @@
     <StaticResource ResourceKey="Chat.SharedStyles" />
     <StaticResource ResourceKey="Chat.JumpStyles" />
     <StaticResource ResourceKey="Chat.SendMenuStyles" />
-    <StaticResource ResourceKey="Chat.WaitingStyles" />
     <StaticResource ResourceKey="Chat.TranscriptStyles" />
   </UserControl.Styles>
 
@@ -4784,46 +4767,6 @@
             </ScrollViewer>
           </DockPanel>
         </Panel>
-      </Border>
-    </sc:StrataBottomSheet>
-
-    <!-- What waits on the user: a question to answer, then replies not read yet. One tapped opens. -->
-    <sc:StrataBottomSheet x:Name="LaunchpadNeedsYouSheet" Classes="safe-area"
-                          IsVisible="{Binding $self.IsPresented}"
-                          IsOpen="{Binding IsNeedsYouSheetOpen, Mode=TwoWay}"
-                          SheetMargin="{Binding SafeAreaSheetMargin}"
-                          Title="{Binding NeedsYouLabel}">
-      <Border Padding="{Binding SafeAreaSides}">
-        <ScrollViewer Classes="mobile-scroll sheet-scroll" MaxHeight="520" HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl x:Name="LaunchpadNeedsYouList" ItemsSource="{Binding NeedsYouChats}" Margin="0,0,0,8">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:LaunchpadChat">
-                <Button Classes="sheet-item"
-                        AutomationProperties.Name="{Binding Title}"
-                        AutomationProperties.HelpText="{Binding StateLabel}"
-                        Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).OpenNeedsYouChatCommand}"
-                        CommandParameter="{Binding}">
-                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                    <Border Classes="row-tile">
-                      <Panel>
-                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Question}" IsVisible="{Binding IsWaiting}" />
-                        <Border Classes="launchpad-sheet-dot" IsVisible="{Binding IsReply}" />
-                      </Panel>
-                    </Border>
-                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Classes="sheet-detail" Text="{Binding StateLabel}" />
-                      <TextBlock Classes="sheet-detail" Text="{Binding Meta}" IsVisible="{Binding HasMeta}"
-                                 TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="2" Classes="launchpad-sheet-time" VerticalAlignment="Top"
-                               Margin="0,2,0,0" Text="{Binding TimeLabel}" />
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
       </Border>
     </sc:StrataBottomSheet>
 

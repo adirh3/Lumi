@@ -10,8 +10,7 @@ public sealed record ProjectChatPreviewRow(Chat Chat, string? Heading, ChatTag? 
     internal Project? Project { get; init; }
     public bool HasProject => Project is not null;
     public string? ProjectName => Project?.Name;
-    public string? ProjectColor => Project is null ? null : LaunchpadProjectBadge.HueFor(Project.Id).ToString();
-    public bool HasHeading => Heading is not null;
+    public bool HasHeading => Heading is not null && !Chat.IsPinned;
     public bool HasTag => Tag is not null;
     public string? TagName => Tag?.Name;
     public string TagColor => Tag?.Color ?? ChatTag.DefaultColor;

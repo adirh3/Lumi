@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Models;
@@ -55,14 +56,17 @@ public partial class MainWindow
 
     private void OnChatListHoverMoved(object? sender, PointerEventArgs e)
     {
-        if (_isProjectSwitcherOpen || e.Pointer.Type != PointerType.Mouse || e.Source is not Visual source)
+        if (_isProjectSwitcherOpen || UnreadRevealHost.IsVisible
+            || e.Pointer.Type != PointerType.Mouse || e.Source is not Visual source)
             return;
 
         var row = source.FindAncestorOfType<ListBoxItem>(includeSelf: true);
         var buttons = e.GetCurrentPoint(this).Properties;
+        // The pin sits on the path into an open card. Crossing it must not dismiss that card.
+        var crossingToCard = ChatHoverPreview.IsOpen && ReferenceEquals(row, _chatHoverRow);
         if (buttons.IsLeftButtonPressed || buttons.IsRightButtonPressed || buttons.IsMiddleButtonPressed
             || DataContext is not MainViewModel { IsSidebarCollapsed: false } vm
-            || row is not null && HasChatRowToolTip(source, row))
+            || !crossingToCard && source.FindAncestorOfType<Button>(includeSelf: true) is not null)
         {
             DismissChatHoverPreview();
             return;
@@ -90,6 +94,24 @@ public partial class MainWindow
         }
 
         BeginChatHover(vm, row, chat, delay: true);
+    }
+
+    private void OnChatListFocused(object? sender, FocusChangedEventArgs e)
+    {
+        if (e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional)
+            || e.Source is not ListBoxItem { DataContext: Chat chat } row
+            || DataContext is not MainViewModel { IsCompactDensity: true } vm)
+            return;
+
+        // Let BringIntoView finish before starting the same preview a resting pointer gets.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (row.IsFocused && row.DataContext == chat && !_isProjectSwitcherOpen && !vm.IsUnreadPanelOpen)
+            {
+                BeginChatHover(vm, row, chat, delay: true);
+                row.LostFocus += OnChatListHoverExited;
+            }
+        }, DispatcherPriority.Loaded);
     }
 
     private void BeginChatHover(MainViewModel vm, ListBoxItem row, Chat chat, bool delay)
@@ -138,19 +160,6 @@ public partial class MainWindow
         _ = ShowChatHoverPreviewAsync(vm, row, card, delay, token);
     }
 
-    private bool HasChatRowToolTip(Visual source, ListBoxItem row)
-    {
-        // Badges have their own tips, but also lie on the way to the row's open card.
-        for (var visual = source; visual is not null && !ReferenceEquals(visual, row); visual = visual.GetVisualParent())
-        {
-            if (visual is Button)
-                return true;
-            if (visual is Control control && ToolTip.GetTip(control) is not null)
-                return !ReferenceEquals(row, _chatHoverRow) || !ChatHoverPreview.IsOpen;
-        }
-        return false;
-    }
-
     private async Task ShowChatHoverPreviewAsync(
         MainViewModel vm, ListBoxItem row, ChatHoverCardViewModel card, bool delay, CancellationToken token)
     {
@@ -179,7 +188,7 @@ public partial class MainWindow
         if (token.IsCancellationRequested || !ReferenceEquals(card, _chatHoverCard))
             return;
         if (!row.IsEffectivelyVisible || !row.IsAttachedToVisualTree()
-            || !row.IsPointerOver && !ChatHoverCard.IsPointerOver)
+            || !row.IsPointerOver && !row.IsFocused && !ChatHoverCard.IsPointerOver)
         {
             DismissChatHoverPreview();
             return;
@@ -196,7 +205,7 @@ public partial class MainWindow
     {
         if (!ReferenceEquals(sender, _chatHoverChat) || _chatHoverRow is not { } row || DataContext is not MainViewModel vm)
             return;
-        if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.Title))
+        if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.Title) or nameof(Chat.SidebarDetails))
             LoadChatHoverPreview(vm, row, delay: !ChatHoverPreview.IsOpen);
     }
 
@@ -221,7 +230,7 @@ public partial class MainWindow
         _chatHoverActivityTimer.Start();
     }
 
-    private void OnChatListHoverExited(object? sender, PointerEventArgs e) => ScheduleChatHoverClose();
+    private void OnChatListHoverExited(object? sender, RoutedEventArgs e) => ScheduleChatHoverClose();
     private void OnChatHoverTargetChanged(object? sender, EventArgs e) => DismissChatHoverPreview();
 
     private void ScheduleChatHoverClose()
@@ -258,6 +267,7 @@ public partial class MainWindow
 
         DisposeCancellationTokenSource(ref _chatHoverCancellation);
         row.PointerExited -= OnChatListHoverExited;
+        row.LostFocus -= OnChatListHoverExited;
         row.DataContextChanged -= OnChatHoverTargetChanged;
         row.DetachedFromVisualTree -= OnChatHoverTargetChanged;
         if (_chatHoverChat is { } chat)

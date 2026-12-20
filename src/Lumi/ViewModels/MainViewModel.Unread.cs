@@ -27,7 +27,7 @@ public sealed class UnreadChatEntry
 
     public bool HasProject => ProjectName is not null;
 
-    /// <summary>The project's identity hue (#AARRGGBB) for the row's folder, as in the chat list.</summary>
+    /// <summary>The project's identity hue (#AARRGGBB) for the notification's folder.</summary>
     public string? ProjectColor => HasProject && Chat.ProjectId is { } projectId
         ? LaunchpadProjectBadge.HueFor(projectId).ToString()
         : null;
@@ -78,7 +78,7 @@ public sealed class UnreadChatEntry
 /// </summary>
 public partial class MainViewModel
 {
-    /// <summary>Cap on rows rendered in the unread drawer; the rest are summarized by a "+N more" line.</summary>
+    /// <summary>Cap on unread rows in the notification card; the rest are summarized by a "+N more" line.</summary>
     private const int UnreadListLimit = 8;
 
     internal bool IsChatPageUncovered => IsOnboarded && SelectedNavIndex == 0
@@ -95,16 +95,16 @@ public partial class MainViewModel
     [ObservableProperty] private int _unreadOutsideFilterCount;
     [ObservableProperty] private bool _hasUnreadOutsideFilter;
 
-    /// <summary>Context-aware headline for the unread pill (e.g. "3 unread · 2 in other projects").</summary>
+    /// <summary>Context-aware description for the bell (e.g. "3 unread · 2 in other projects").</summary>
     [ObservableProperty] private string _unreadSummaryText = "";
 
-    /// <summary>Hover text for the unread pill, spelling out what the headline is counting.</summary>
+    /// <summary>Hover text for the bell, spelling out what the headline is counting.</summary>
     [ObservableProperty] private string _unreadTooltipText = "";
 
     /// <summary>Compact count for the nav badge, clamped to "9+".</summary>
     [ObservableProperty] private string _unreadBadgeText = "";
 
-    /// <summary>"+N more" footnote when more chats are unread than the drawer lists.</summary>
+    /// <summary>"+N more" footnote when more chats are unread than the card lists.</summary>
     [ObservableProperty] private string _unreadOverflowText = "";
     [ObservableProperty] private bool _hasUnreadOverflow;
 
@@ -116,12 +116,6 @@ public partial class MainViewModel
     /// which would race with (and win over) the chat the user actually clicked.
     /// </summary>
     private bool _isRevealingChat;
-
-    partial void OnHasUnreadChatsChanged(bool value)
-    {
-        if (!value && !HasPendingNotifications)
-            IsUnreadPanelOpen = false;
-    }
 
     /// <summary>Number of unread chats in a project (null = chats with no project).</summary>
     public int GetProjectUnreadCount(Guid? projectId)
@@ -203,7 +197,7 @@ public partial class MainViewModel
     public event Action? UnreadStateChanged;
 
     /// <summary>
-    /// Headline for the unread pill. It names where the unread chats are relative to the active
+    /// Description for the bell. It names where the unread chats are relative to the active
     /// filter, because "you have unread" is only actionable if you know they are somewhere you
     /// cannot currently see. "Other projects" is spelled out rather than abbreviated — a bare
     /// "elsewhere" reads as jargon and leaves the user guessing what it is counting.
@@ -233,12 +227,6 @@ public partial class MainViewModel
     [RelayCommand]
     private void ToggleUnreadPanel()
     {
-        if (!HasNotifications)
-        {
-            IsUnreadPanelOpen = false;
-            return;
-        }
-
         if (!IsUnreadPanelOpen)
         {
             _attentionInbox.Refresh();
@@ -301,7 +289,6 @@ public partial class MainViewModel
         foreach (var chat in _dataStore.Data.Chats)
             chat.HasUnreadMessages = false;
 
-        IsUnreadPanelOpen = false;
         RefreshUnreadState();
     }
 

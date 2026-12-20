@@ -104,8 +104,6 @@ public sealed partial class ChatHoverCardViewModel : ObservableObject
         Title = string.IsNullOrWhiteSpace(chat.Title) ? Loc.Sidebar_NewChat : chat.Title;
         var project = chat.ProjectId is { } projectId ? _main.GetProjectName(projectId) : null;
         var activityTime = chat.UpdatedAt;
-        ContextLine = string.Join(" · ", new[] { project, LibraryViewModel.FormatRelativeTime(activityTime) }
-            .Where(part => !string.IsNullOrWhiteSpace(part)));
 
         State = chat.ListState;
         Callout = null;
@@ -141,8 +139,7 @@ public sealed partial class ChatHoverCardViewModel : ObservableObject
                 if (kind == ChatAttentionKind.Question && request is not null)
                     answers = OfferQuickAnswers(chat, request.RequestId);
                 if (request is not null)
-                    ContextLine = string.Join(" · ", new[] { project, LibraryViewModel.FormatRelativeTime(request.RequestedAt) }
-                        .Where(part => !string.IsNullOrWhiteSpace(part)));
+                    activityTime = request.RequestedAt;
                 // A question answered here is the card's whole story; otherwise say what led to it.
                 if (answers.Count == 0)
                     ShowWorkingOn(prompt);
@@ -175,6 +172,8 @@ public sealed partial class ChatHoverCardViewModel : ObservableObject
                 break;
         }
 
+        ContextLine = string.Join(" · ", new[] { project, chat.TagName, LibraryViewModel.FormatRelativeTime(activityTime) }
+            .Where(part => !string.IsNullOrWhiteSpace(part)));
         if (!answers.SequenceEqual(QuickAnswers))
             QuickAnswers = answers;
     }

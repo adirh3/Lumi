@@ -59,6 +59,20 @@ public static class DesignPreview
             page.Groups[^1].Chats.Add(row.Chat);
             page.TotalCount++;
         }
+        if (project is null && string.IsNullOrWhiteSpace(query) && !filter.HasFilters)
+        {
+            var inbox = groups.SelectMany(group => group.Chats)
+                .Where(chat => chat.IsAwaitingInput || chat.HasUnreadMessages)
+                .OrderByDescending(chat => chat.IsAwaitingInput).ThenByDescending(chat => chat.UpdatedAt)
+                .Select(chat => new RemoteLaunchpadChat
+                {
+                    ChatId = chat.Id, Title = chat.Title, IsWaiting = chat.IsAwaitingInput,
+                    StateLabel = Localization.ChatSessionStrings.Get(chat.IsAwaitingInput ? "FilterNeedsYou" : "FilterUnread"),
+                    Meta = chat.IsAwaitingInput ? "Which build should I check?" : chat.ProjectName ?? chat.Preview ?? "",
+                    TimeLabel = chat.UpdatedAt.ToLocalTime().ToString("t")
+                }).ToList();
+            page.Inbox = new(inbox.Count(entry => entry.IsWaiting), inbox.Count, inbox);
+        }
         return page;
     }
 

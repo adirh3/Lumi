@@ -46,9 +46,7 @@ public partial class MainWindow
         ProjectSwitchSlot = this.GetControl<Panel>(nameof(ProjectSwitchSlot));
         ProjectSwitchButton = this.GetControl<Button>(nameof(ProjectSwitchButton));
         ProjectSwitchTitleText = this.GetControl<TextBlock>(nameof(ProjectSwitchTitleText));
-        ProjectSwitchAllIcon = this.GetControl<PathIcon>(nameof(ProjectSwitchAllIcon));
-        ProjectSwitchFolder = this.GetControl<PathIcon>(nameof(ProjectSwitchFolder));
-        ChatFilterGlyph = this.GetControl<StrataLineIcon>(nameof(ChatFilterGlyph));
+        ProjectSwitchChevron = this.GetControl<StrataLineIcon>(nameof(ProjectSwitchChevron));
         ChatFilterMore = this.GetControl<TextBlock>(nameof(ChatFilterMore));
         ClearProjectFilterButton = this.GetControl<Button>(nameof(ClearProjectFilterButton));
         ProjectSwitchRevealHost = this.GetControl<Border>(nameof(ProjectSwitchRevealHost));
@@ -67,7 +65,6 @@ public partial class MainWindow
         ProjectFilterEmpty = this.GetControl<TextBlock>(nameof(ProjectFilterEmpty));
         ProjectChatPreview = this.GetControl<ItemsControl>(nameof(ProjectChatPreview));
         ProjectPreviewEmpty = this.GetControl<TextBlock>(nameof(ProjectPreviewEmpty));
-        SidebarNewChatLabel = this.GetControl<TextBlock>(nameof(SidebarNewChatLabel));
 
         foreach (var status in Enum.GetValues<ChatFilterStatus>())
             ShelfStatusFilters.Children.Add(FilterPill(status, ChatListFilter.Label(status)));
@@ -101,14 +98,8 @@ public partial class MainWindow
                 FilterShelf();
         };
         ProjectFilterSearchBox.AddHandler(KeyDownEvent, OnProjectFilterSearchKeyDown, RoutingStrategies.Tunnel);
-        AddHandler(GotFocusEvent, (_, e) =>
-        {
-            if (_isProjectSwitcherOpen && _shelfPointer is null && !IsWithinProjectSwitcher(e.Source))
-                SetProjectSwitcherOpen(false);
-        }, RoutingStrategies.Bubble, handledEventsToo: true);
         _sidebarBorder!.SizeChanged += (_, e) =>
         {
-            SidebarNewChatLabel.IsVisible = e.NewSize.Width >= 350;
             ProjectSwitcherRoot.Classes.Set("narrow", e.NewSize.Width < 270);
             SetProjectSwitcherOpen(false);
         };
@@ -132,36 +123,29 @@ public partial class MainWindow
         if (status is { } state)
             parts.Add(ChatListFilter.Label(state));
         var scoped = parts.Count > 0;
+        ProjectSwitcherRoot.Classes.Set("scoped", scoped);
         var summary = scoped ? string.Join(" · ", parts) : Loc.ProjectSwitcher_AllChats;
         var compact = parts.Count > 1 && !FitsSwitcher(summary);
         ProjectSwitchTitleText.Text = compact ? parts[0] : summary;
         ChatFilterMore.IsVisible = compact;
         ChatFilterMore.Text = compact ? $"+{parts.Count - 1}" : "";
         AutomationProperties.SetName(ProjectSwitchButton, summary);
-        ProjectSwitcherRoot.Classes.Set("scoped", scoped);
         var hint = Loc.Get("ProjectSwitcher_SlideHint");
         ToolTip.SetTip(ProjectSwitchButton, scoped ? $"{summary}\n{hint}" : hint);
         var clear = vm.HasChatFilters ? Loc.Get("Library_ClearFilters") : Loc.ProjectSwitcher_AllChats;
         ToolTip.SetTip(ClearProjectFilterButton, clear);
         AutomationProperties.SetName(ClearProjectFilterButton, clear);
-        ProjectSwitchAllIcon.IsVisible = !scoped;
         ClearProjectFilterButton.IsVisible = ShelfClearAllButton.IsVisible = scoped;
-        ProjectSwitchFolder.IsVisible = project is not null;
-        ChatFilterGlyph.IsVisible = project is null && scoped;
-        if (project is not null)
-            ProjectSwitchFolder.Foreground = new SolidColorBrush(LaunchpadProjectBadge.HueFor(project.Id));
-        else if (tags.Count > 0)
-            SetFilterGlyph(ChatFilterGlyph, tags[0]);
-        else if (status.HasValue)
-            SetFilterGlyph(ChatFilterGlyph, status.Value);
     }
 
     private bool FitsSwitcher(string text)
     {
         var title = ProjectSwitchTitleText;
         using var layout = new TextLayout(text, new Typeface(title.FontFamily, title.FontStyle, title.FontWeight), title.FontSize, null);
-        // The inset clear button and padding occupy 44 DIP; narrow headers omit the leading icon.
-        var chrome = ProjectSwitcherRoot.Classes.Contains("narrow") ? 44 : 65;
+        // The chevron, its gap, the button padding and the separate clear action stay visible.
+        var padding = ProjectSwitchButton.Padding;
+        var chrome = ProjectSwitchChevron.Width + ProjectSwitchChevron.Margin.Left
+            + padding.Left + padding.Right + ClearProjectFilterButton.Width;
         return layout.Width + chrome <= ProjectSwitchSlot.Bounds.Width;
     }
 
@@ -175,10 +159,7 @@ public partial class MainWindow
         {
             ReleaseShelfPointer();
             PreviewShelfChoice(null);
-            ProjectSwitchRevealHost.LayoutUpdated -= OnShelfLayoutUpdated;
-            _chatWorkspace!.IsPageContentVisible = true;
-            ProjectSwitchRevealHost.IsVisible = false;
-            SlideFadeEntrance.StopComposited(ProjectSwitchRevealHost);
+            SetSidebarCardVisible(ProjectSwitchRevealHost, false);
             ProjectFilterSearchBox.Text = "";
             ProjectFilterResults.ItemsSource = null;
             _shelfProjects = _shelfMatches = [];
@@ -192,8 +173,7 @@ public partial class MainWindow
         DismissChatHoverPreview();
         if (DataContext is not MainViewModel vm)
             return;
-        if (_isUnreadPanelOpen)
-            vm.CloseUnreadPanelCommand.Execute(null);
+        CloseUnreadPanel();
         PositionShelf();
         RefreshProjectSwitcher(vm);
         // Fit the translated labels and counts once, so a live update never moves a target.
@@ -201,23 +181,9 @@ public partial class MainWindow
         ShelfStatusFilters.Measure(Size.Infinity);
         if (ShelfStatusFilters.DesiredSize.Width + 28 > ProjectSwitchRevealHost.Width)
             ShelfStatusFilters.Columns = 2;
-        ProjectSwitchRevealHost.LayoutUpdated += OnShelfLayoutUpdated;
-        ProjectSwitchRevealHost.IsVisible = true;
-        if (vm.SettingsVM.ShowAnimations)
-        {
-            // Like the model picker, open in place from the edge nearest the trigger.
-            SlideFadeEntrance.PlayComposited(ProjectSwitchRevealHost, offsetY: 0,
-                duration: TimeSpan.FromMilliseconds(180), fromScale: 0.96, scaleOrigin: new Point(0, 0));
-        }
+        SetSidebarCardVisible(ProjectSwitchRevealHost, true);
         if (_shelfPointer is null)
             FocusShelfSearch();
-    }
-
-    // Native pages draw over Avalonia. Only make them yield where the shelf actually overlaps.
-    private void OnShelfLayoutUpdated(object? sender, EventArgs e)
-    {
-        if (_chatWorkspace is { } workspace)
-            workspace.IsPageContentVisible = !workspace.NativePageOverlaps(ProjectSwitchRevealHost);
     }
 
     private void FocusShelfSearch() => Dispatcher.UIThread.Post(() =>
@@ -228,14 +194,8 @@ public partial class MainWindow
 
     private void PositionShelf()
     {
-        var width = _mainPanel!.Bounds.Width;
-        var sidebar = _sidebarBorder!.Bounds.Width;
-        var beside = width - sidebar >= 280;
-        var shelfWidth = Math.Min(536, width - (beside ? sidebar + 26 : 24));
-        ProjectSwitchRevealHost.Width = Math.Max(0, shelfWidth);
-        ProjectSwitchRevealHost.Margin = new Thickness(beside ? sidebar + 11 : 12,
-            BaseTitleBarHeight + (beside ? 2 : 40), 0, 0);
-        ProjectSwitchRevealHost.MaxHeight = Math.Max(0, _mainPanel.Bounds.Height - ProjectSwitchRevealHost.Margin.Top - 10);
+        PositionSidebarCard(ProjectSwitchRevealHost, ProjectSwitchButton, 536);
+        var shelfWidth = ProjectSwitchRevealHost.Width;
         // Keep one project row below the search, heading and insets even at high UI zoom.
         const double headerAndInsets = 104;
         ShelfFiltersScroller.MaxHeight = Math.Max(ShelfPillHeight,
@@ -677,7 +637,8 @@ public partial class MainWindow
         var choice = ShelfItemAt(e);
         var moved = _sliding;
         ReleaseShelfPointer();
-        if (choice is not null)
+        // At high zoom the shelf can cover its trigger. A plain click still just opens it.
+        if (moved && choice is not null)
             ChooseShelfItem(choice, dismiss: true);
         else if (moved)
             SetProjectSwitcherOpen(false);

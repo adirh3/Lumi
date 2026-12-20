@@ -953,6 +953,10 @@
   <data name="FilterTags" xml:space="preserve"><value>Метки</value></data>
   <data name="FilterStatus" xml:space="preserve"><value>Статус</value></data>
   <data name="FilterNeedsYou" xml:space="preserve"><value>Ждут вас</value></data>
+  <data name="InboxEmpty" xml:space="preserve"><value>Новых уведомлений нет.</value></data>
+  <data name="InboxWaitingOne" xml:space="preserve"><value>1 ждёт вас</value></data>
+  <data name="InboxWaitingMany" xml:space="preserve"><value>{0} ждут вас</value></data>
+  <data name="InboxUnread" xml:space="preserve"><value>{0} непрочитанных</value></data>
   <data name="FilterRead" xml:space="preserve"><value>Прочитано</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>Не прочитано</value></data>
   <data name="GroupByStatus" xml:space="preserve"><value>Группировать по статусу</value></data>

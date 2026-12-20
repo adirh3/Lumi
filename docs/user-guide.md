@@ -544,8 +544,8 @@ Leave a chat at the bottom to keep following new messages.
 message box; **Shift+F6** goes the other way. Hidden areas are skipped. In the list, **↑/↓** move
 across date groups and **Home/End** move to the first or last loaded row without opening it.
 Press **Enter** to open the focused chat and start typing. **Ctrl+Shift+I** (**⌘⇧I** on macOS)
-opens or closes the unread inbox when there are unread chats; **Tab** reaches its replies and
-**Esc** closes it.
+opens or closes notifications, expanding the sidebar if necessary. **Tab** reaches the waiting
+chats and **Esc** closes the card and returns focus to the bell.
 
 Scroll up through a long reply and **↑ Back to your message** appears below the chat header.
 Hover to preview what you wrote, or click to read from there. Scroll down and the button disappears.
@@ -570,7 +570,9 @@ This changes only glyph smoothing, not font hinting, baseline alignment or text 
 look slightly softer than LCD subpixel antialiasing at small sizes on low-DPI displays, so it is not a
 window-wide default. Chip and selection fills still provide contrast independently of text rendering.
 
-- **All chats** at the top of the desktop sidebar opens one shelf for projects, tags and status.
+- **All chats** above the chat list opens one shelf for projects, tags and status. Search and
+  **New chat** sit beside the heading. If you've set up **My Lumi**, its face, last message and
+  time stay above the heading, whichever project you're viewing.
   Recent projects stay at the top. Scroll to browse, or search projects and tags and press Enter.
   In a short window, scroll the tags and statuses separately below the projects.
   For a quick look, hold the button and slide over a choice. The list previews matching chats
@@ -581,7 +583,10 @@ window-wide default. Chip and selection fills still provide contrast independent
   You can select several tags, one status and one project. Counts update as chats change. Click
   a selected tag again to remove just that tag. The **×** in the sidebar clears tags and status
   first, then the project. **Clear filters** in the shelf returns straight to **All chats**.
-  Clicking a project pill or tag on a chat row still opens that chat without filtering.
+  Clicking a project name or tag on a chat row opens the chat without filtering.
+- **Chat list density.** In **Settings → Appearance**, choose **Comfortable** to see the project
+  and tag below the title, or **Compact** for one line per chat. Hover over a chat or move
+  keyboard focus to it in Compact to see the details. Pinned chats show a pin on the right.
 - **Group by status** replaces the date headings with **Needs you**, **Working** (including paused
   and background work), **Unread** and **Read**. Pinned chats stay first and sub-chats stay with
   their parent. With the **Unread** filter on, opening a chat updates the count but keeps its row
@@ -591,8 +596,8 @@ window-wide default. Chip and selection fills still provide contrast independent
   **All chats**.
   Set up projects in **Customize → Projects**. A project's gear on the shelf opens its settings;
   **New project** and **Manage projects** open that section too.
-- **Chat tags** are colored tag icons with a name. They stay visible when
-  the list is narrowed to a project. Right-click a chat and choose **Tag** to apply or remove a tag,
+- **Chat tags** are colored tag icons with a name. In Comfortable, narrowing the list to a project
+  hides the repeated project name but keeps the tag. Right-click a chat and choose **Tag** to apply or remove a tag,
   or **Tag → Manage tags** to edit your tags. Each chat can have one tag.
 - **Memories** is a Settings page, listed under **Profile**. Settings reopens on the page used last,
   so it reopens Memories if that is where you left it. Its **Briefs** group, with its own chip beside the
@@ -885,10 +890,11 @@ If Lumi finishes a reply while the card is open, the card updates in place.
 
 ### Needs you
 
-The existing notification area below the project selector has one list: **Needs you** requests
-come first, followed by unread replies, with a quiet divider between them. The notification area
-keeps the sidebar's neutral surface: a small amber dot marks pending requests and an accent dot
-marks unread replies. Each row has a chat title and at most one line of secondary text. Pending
+The bell at the top of the Chats sidebar shows how many chats need you, or how many are unread
+when nothing needs an answer. Open it to see **Needs you** requests first, followed by unread
+replies, without moving your chat list. An amber dot marks pending requests and an accent dot
+marks unread replies. **Mark all as read** clears unread marks, never pending requests.
+Each row has a chat title and at most one line of secondary text. Pending
 requests show a short hint about the ask (not the full command for an approval); screen readers
 also receive the full title, project, request kind and state. They cover every project, even when
 the chat list is filtered.
@@ -1456,9 +1462,15 @@ Appearance → Text size** makes Lumi's text smaller or larger on top of it, on 
 name. Moving to another place glides the highlight over to it while the names trade places, as the
 desktop's bar does. The glide sets off with its first frame and eases in over the next few, so a page
 building the first time it shows can't make it jump. The new place's page takes over in place: the
-chat list no longer slides across the screen for it. The chat list is titled **Lumi**, with the title bar's glass search and
-**New chat** buttons at its top right, then a glass pill showing **All chats** or your selection. The chat list
+chat list no longer slides across the screen for it. The chat list is titled **Lumi**. My Lumi's last message
+sits above the **All chats** heading, with search and **New chat** beside the heading. When the list
+is docked, **New chat** stays in the conversation's title bar. The chat list
 is home: it opens first, a chat opens over it, and Back or a swipe from anywhere returns to it.
+
+The bell beside **Lumi** shows waiting requests, or the unread count if nothing needs an answer.
+Tap it for the first eight chats across all projects, requests first, then unread replies. Tap a
+row to open that chat. Like the filters, the list opens beside a docked chat list. The bell needs
+a PC that sends the notification list; it doesn't depend on phone push notifications.
 
 Tap **All chats** to search projects and tags. On a phone the filters open from the bottom.
 On an unfolded Fold or tablet they open to the right of the chat list, leaving it in view.
@@ -1470,15 +1482,16 @@ without applying to keep the current list, or tap **Clear filters** to return to
 Search follows the current filters, even when you return to your search with Back.
 **Group by status** is off by default. Turning it on replaces dates
 with status headings, keeping pins first and sub-chats with their parent. The phone remembers
-this choice separately from the PC. My Lumi stays above the list. With an older PC the pill
-still switches projects.
+this choice separately from the PC. Tap **×** by the heading to return to **All chats**.
+With an older PC the heading still switches projects.
 
 Switching projects filters history without moving the open chat, even while a message is
 sending. For a blank chat it also selects the destination until the first send starts;
 choosing **All projects** clears that destination. A chat with no project uses no project's
 instructions, even if the PC's sidebar is viewing one. Its own saved checkout is kept independently
 of the project.
-Each chat title gets a line to itself. A dot pulses while Lumi works and
+Each chat title gets a line to itself. Hold a chat to see its project and tag with its actions.
+A dot pulses while Lumi works and
 stays while a reply waits, a ring marks background work and a pause sign marks paused chats.
 The open chat wears the desktop's neutral wash and short accent pipe.
 Search results keep a second line with the chat's project, tag and last reply, to recognise a

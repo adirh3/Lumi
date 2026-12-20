@@ -1,5 +1,7 @@
 {
   "NeedsYou_Title": "Te necesita",
+  "NeedsYou_Inbox": "Bandeja de entrada",
+  "NeedsYou_Empty": "Estás al día.",
   "NeedsYou_UnreadReply": "Respuesta sin leer",
   "NeedsYou_CountOne": "1 te necesita",
   "NeedsYou_Count": "{0} te necesitan",
@@ -3291,7 +3293,7 @@
   "Shortcut_FocusChatAreas": "Alternar entre la lista de chats, la conversación y el cuadro de mensaje",
   "Shortcut_BrowseChatRows": "Recorrer la lista de chats sin abrirlos",
   "Shortcut_OpenChatRow": "Abrir el chat que tiene el foco",
-  "Shortcut_UnreadInbox": "Abrir o cerrar la bandeja de chats no leídos",
+  "Shortcut_UnreadInbox": "Abrir o cerrar las notificaciones en Chats",
   "Shortcut_FindInChat": "Buscar texto en la conversación",
   "Shortcut_UserMessages": "Saltar entre tus mensajes",
   "Shortcut_PageConversation": "Recorrer la conversación por páginas desde ella o desde un cuadro de mensaje vacío",

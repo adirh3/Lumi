@@ -358,6 +358,42 @@ public sealed class RemoteEventDeliveryTests
     }
 
     [Fact]
+    public async Task DrawerInboxTravelsOnlyWhenChangedIncludingOutsideTheFirstPage()
+    {
+        var stream = new RecordingStream();
+        using var client = new RemoteEventClient(stream, "phone",
+            new RemoteEventSubscription { IncludeChatList = true, ChatRowPatches = true });
+        using var cancellation = new CancellationTokenSource();
+        var writer = client.RunAsync(cancellation.Token);
+        try
+        {
+            var first = new RemoteChat { Id = Guid.NewGuid(), Title = "Here" };
+            var outside = new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), Title = "Another project", IsWaiting = true };
+            var inbox = new RemoteChatInbox(1, 1, [outside]);
+            Assert.True(client.EnqueueChatPage(PageFrames([first], inbox), replace: true));
+            await BarrierAsync(client, stream);
+            Assert.Equal(outside.ChatId, Assert.Single(Assert.Single(ChatPages(stream.Text)).Inbox!.Chats).ChatId);
+
+            var renamed = Copy(first, "New title");
+            Assert.True(client.EnqueueChatPage(PageFrames([renamed], inbox)));
+            await BarrierAsync(client, stream);
+            Assert.Null(ChatPages(stream.Text)[1].Inbox);
+
+            Assert.True(client.EnqueueChatPage(PageFrames([renamed], new(0, 0, []))));
+            await BarrierAsync(client, stream);
+            var cleared = ChatPages(stream.Text)[2];
+            Assert.True(cleared.IsPatch);
+            Assert.Empty(cleared.Groups);
+            Assert.Empty(cleared.Inbox!.Chats);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            await writer;
+        }
+    }
+
+    [Fact]
     public async Task QueuedDeletionsSurviveACoalescedRowPatch()
     {
         var rows = Enumerable.Range(0, 3)
@@ -417,11 +453,12 @@ public sealed class RemoteEventDeliveryTests
         MessageCount = chat.MessageCount
     };
 
-    private static RemoteChatPageFrames PageFrames(IReadOnlyList<RemoteChat> chats)
+    private static RemoteChatPageFrames PageFrames(IReadOnlyList<RemoteChat> chats, RemoteChatInbox? inbox = null)
     {
         var page = new RemoteChatPage
         {
             TotalCount = chats.Count,
+            Inbox = inbox,
             Groups = [new RemoteChatGroup { Label = "Today", Chats = [.. chats] }]
         };
         return RemoteEventHub.BuildChatPageFrames(

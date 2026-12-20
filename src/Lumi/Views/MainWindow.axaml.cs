@@ -78,10 +78,6 @@ public partial class MainWindow : DpiAwareWindow
     private Button?[] _railNavButtons = [];
     private Panel? _renameOverlay;
     private TextBox? _renameTextBox;
-    private Border? _unreadInboxRoot;
-    private Button? _unreadInboxToggle;
-    private Border? _unreadRevealHost;
-    private Border? _unreadPanel;
     private ScrollViewer? _chatListScroller;
     private int _chatListSyncQueued;
     private bool _revealAfterChatListSync;
@@ -109,12 +105,10 @@ public partial class MainWindow : DpiAwareWindow
     private TextBlock?[] _navLabels = [];
     private CancellationTokenSource? _sidebarAnimCts;
     private CancellationTokenSource? _navHoverIntentCts;
-    private CancellationTokenSource? _unreadDrawerCts;
     private bool _suppressSelectionSync;
     private bool _isProjectChatListRevealArmed;
     private bool _isProjectChatListRevealQueued;
     private bool _isProjectSwitcherOpen;
-    private bool _isUnreadPanelOpen;
     private int _chatListRevealVersion;
     private int _currentShellIndex = -1;
     private int _currentSidebarIndex = -1;
@@ -224,6 +218,7 @@ public partial class MainWindow : DpiAwareWindow
         {
             DismissChatHoverPreview();
             SetProjectSwitcherOpen(false);
+            CloseUnreadPanel();
         };
     }
 
@@ -239,12 +234,12 @@ public partial class MainWindow : DpiAwareWindow
     {
         DismissChatHoverPreview();
         SetProjectSwitcherOpen(false);
+        CloseUnreadPanel();
         base.OnDetachedFromVisualTree(e);
         DisposeCancellationTokenSource(ref _sidebarAnimCts);
         DisposeCancellationTokenSource(ref _navHoverIntentCts);
         DisposeCancellationTokenSource(ref _titleAnimCts);
         DisposeCancellationTokenSource(ref _chatListRevealCts);
-        DisposeCancellationTokenSource(ref _unreadDrawerCts);
         _chatWorkspace?.Dispose();
     }
 
@@ -366,16 +361,26 @@ public partial class MainWindow : DpiAwareWindow
         _renameOverlay = this.FindControl<Panel>("RenameOverlay");
         _renameTextBox = this.FindControl<TextBox>("RenameTextBox");
         InitializeProjectShelf();
-        _unreadInboxRoot = this.FindControl<Border>("UnreadInboxRoot");
-        _unreadInboxToggle = this.FindControl<Button>("UnreadInboxToggle");
-        _unreadRevealHost = this.FindControl<Border>("UnreadRevealHost");
-        _unreadPanel = this.FindControl<Border>("UnreadPanel");
+        UnreadInboxToggle = this.GetControl<Button>(nameof(UnreadInboxToggle));
+        UnreadRevealHost = this.GetControl<Border>(nameof(UnreadRevealHost));
+        NotificationScroller = this.GetControl<ScrollViewer>(nameof(NotificationScroller));
+        NotificationList = this.GetControl<ItemsControl>(nameof(NotificationList));
+        _mainPanel!.SizeChanged += OnInboxAnchorChanged;
+        _sidebarBorder!.SizeChanged += OnInboxAnchorChanged;
+        AddHandler(GotFocusEvent, (_, e) =>
+        {
+            if (_isProjectSwitcherOpen && _shelfPointer is null && !IsWithinProjectSwitcher(e.Source))
+                SetProjectSwitcherOpen(false);
+            if (UnreadRevealHost.IsVisible && !IsWithinUnreadInbox(e.Source))
+                CloseUnreadPanel();
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
 
         _chatListScroller = this.FindControl<ScrollViewer>("ChatListScroller");
         if (_chatListScroller is not null)
         {
             _chatListScroller.ScrollChanged += OnChatListScrollChanged;
             _chatListScroller.AddHandler(KeyDownEvent, OnChatListKeyDown, RoutingStrategies.Tunnel);
+            _chatListScroller.AddHandler(GotFocusEvent, OnChatListFocused, RoutingStrategies.Bubble);
         }
         this.FindControl<ItemsControl>("ChatGroupsHost")?.AddHandler(
             RequestBringIntoViewEvent, OnChatListBringIntoView);
@@ -847,22 +852,34 @@ public partial class MainWindow : DpiAwareWindow
             return;
         }
 
-        if (_isUnreadPanelOpen && e.Key == Key.Escape && noMods)
+        if (vm.IsUnreadPanelOpen && e.Key == Key.Escape && noMods)
         {
             if (IsWithinUnreadInbox(e.Source))
-                _unreadInboxToggle?.Focus(NavigationMethod.Tab);
+                UnreadInboxToggle.Focus(NavigationMethod.Tab);
             vm.CloseUnreadPanelCommand.Execute(null);
             e.Handled = true;
             return;
         }
 
+        // The card is next to the bell on screen, but outside the clipped sidebar in the tab order.
+        if (vm.IsUnreadPanelOpen && e.Key == Key.Tab && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift
+            && NotificationList.GetVisualDescendants().OfType<Button>().FirstOrDefault() is { } first)
+        {
+            if (noMods && e.Source == UnreadInboxToggle)
+                e.Handled = first.Focus(NavigationMethod.Tab);
+            else if (shift && e.Source == first)
+                e.Handled = UnreadInboxToggle.Focus(NavigationMethod.Tab);
+            if (e.Handled)
+                return;
+        }
+
         if (CanNavigateChatsWithKeyboard && CanHandleHistoryNavigationInput(vm, e.Source))
         {
-            if (ctrl && shift && !alt && e.Key == Key.I && vm.HasNotifications)
+            if (ctrl && shift && !alt && e.Key == Key.I)
             {
                 if (vm.IsSidebarCollapsed)
                     vm.ToggleSidebarCommand.Execute(null);
-                _unreadInboxToggle?.Focus(NavigationMethod.Tab);
+                UnreadInboxToggle.Focus(NavigationMethod.Tab);
                 vm.ToggleUnreadPanelCommand.Execute(null);
                 e.Handled = true;
                 return;
@@ -920,6 +937,7 @@ public partial class MainWindow : DpiAwareWindow
         if (ctrl && !alt && !shift && e.Key == Key.K)
         {
             SetProjectSwitcherOpen(false);
+            CloseUnreadPanel();
             vm.SearchOverlayVM.Open();
             e.Handled = true;
             return;
@@ -1033,16 +1051,11 @@ public partial class MainWindow : DpiAwareWindow
     {
         if (_isProjectSwitcherOpen && !IsWithinProjectSwitcher(e.Source))
             SetProjectSwitcherOpen(false);
+        if (UnreadRevealHost.IsVisible && !IsWithinUnreadInbox(e.Source))
+            CloseUnreadPanel();
 
         if (e.Handled || DataContext is not MainViewModel vm || !CanHandleHistoryNavigationInput(vm, e.Source))
             return;
-
-        if (_isUnreadPanelOpen
-            && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
-            && !IsWithinUnreadInbox(e.Source))
-        {
-            vm.CloseUnreadPanelCommand.Execute(null);
-        }
 
         var point = e.GetCurrentPoint(this);
         var direction = point.Properties.PointerUpdateKind switch
@@ -1213,7 +1226,7 @@ public partial class MainWindow : DpiAwareWindow
                         _chatWorkspace?.RestoreDesktopPanel();
 
                         QueueChatListSync(vm);
-                        Dispatcher.UIThread.Post(() => _chatView?.FocusComposer(), DispatcherPriority.Loaded);
+                        Dispatcher.UIThread.Post(FocusFirstScreen, DispatcherPriority.Loaded);
                     }
                 }
                 else if (args.PropertyName == nameof(MainViewModel.ActiveChatId))
@@ -1226,7 +1239,7 @@ public partial class MainWindow : DpiAwareWindow
                 else if (args.PropertyName == nameof(MainViewModel.ChatVM))
                 {
                     AttachChatWorkspace(vm);
-                    Dispatcher.UIThread.Post(() => _chatView?.FocusComposer(), DispatcherPriority.Loaded);
+                    Dispatcher.UIThread.Post(FocusFirstScreen, DispatcherPriority.Loaded);
                 }
                 else if (args.PropertyName == nameof(MainViewModel.RenamingChat))
                 {
@@ -1363,6 +1376,8 @@ public partial class MainWindow : DpiAwareWindow
         {
             DismissChatHoverPreview();
             SetProjectSwitcherOpen(false);
+            if (sidebarIndex != 0)
+                CloseUnreadPanel();
         }
         _currentSidebarIndex = sidebarIndex;
 
@@ -1451,7 +1466,10 @@ public partial class MainWindow : DpiAwareWindow
     {
         if (_sidebarBorder is null) return;
         if (collapse)
+        {
             DismissChatHoverPreview();
+            CloseUnreadPanel();
+        }
 
         if (_sidebarResizeThumb is not null && !collapse)
             _sidebarResizeThumb.IsVisible = true;
@@ -2632,182 +2650,72 @@ public partial class MainWindow : DpiAwareWindow
             vm.LoadMoreChats();
     }
 
-    /// <summary>How a sidebar drawer opens and closes.</summary>
-    /// <param name="FadesIn">
-    /// Whether the drawer fades in as a whole. A drawer whose parts play their own entrance leaves that to them.
-    /// </param>
-    private sealed record DrawerMotion(
-        TimeSpan Open, TimeSpan Close, Easing OpenEasing, Easing CloseEasing, bool FadesIn);
-
-    // The unread inbox drops open under its pill.
-    private static readonly DrawerMotion InboxMotion = new(
-        TimeSpan.FromMilliseconds(210),
-        TimeSpan.FromMilliseconds(130),
-        new SplineEasing(0.22, 0.08, 0.18, 1.0),
-        new SplineEasing(0.22, 0.08, 0.18, 1.0),
-        FadesIn: true);
-
-    /// <summary>
-    /// Height-and-fade reveal of a sidebar drawer, moving as its <paramref name="motion"/> says. Opening,
-    /// it calls <paramref name="revealing"/> once the drawer is shown and measured, so parts with an
-    /// entrance of their own can start it. Returns false when a newer toggle superseded this run.
-    /// </summary>
-    private static async Task<bool> AnimateRevealDrawerAsync(
-        Border host,
-        bool isOpen,
-        Func<double> measureTargetHeight,
-        DrawerMotion motion,
-        Action? revealing,
-        CancellationToken ct)
+    // The sidebar cards are siblings of the main panel so they never resize or clip the chat list.
+    private void PositionSidebarCard(Border host, Control trigger, double maxWidth)
     {
-        var openingOpacity = motion.FadesIn ? 0.0 : 1.0;
-        if (isOpen)
-        {
-            host.IsVisible = true;
-            host.Height = 0;
-            host.Opacity = openingOpacity;
-        }
-
-        var startHeight = Math.Max(0, double.IsNaN(host.Height) ? host.Bounds.Height : host.Height);
-        if (!isOpen && startHeight <= 0)
-            startHeight = measureTargetHeight();
-
-        var endHeight = isOpen ? measureTargetHeight() : 0;
-        host.Height = startHeight;
-        if (isOpen)
-            revealing?.Invoke();
-
-        var animation = new Animation
-        {
-            Duration = isOpen ? motion.Open : motion.Close,
-            Easing = isOpen ? motion.OpenEasing : motion.CloseEasing,
-            FillMode = FillMode.Forward,
-            Children =
-            {
-                new KeyFrame
-                {
-                    Cue = new Cue(0),
-                    Setters =
-                    {
-                        new Setter(Layoutable.HeightProperty, startHeight),
-                        new Setter(OpacityProperty, isOpen ? openingOpacity : 1.0),
-                    }
-                },
-                new KeyFrame
-                {
-                    Cue = new Cue(1),
-                    Setters =
-                    {
-                        new Setter(Layoutable.HeightProperty, endHeight),
-                        new Setter(OpacityProperty, isOpen ? 1.0 : 0.0),
-                    }
-                },
-            }
-        };
-
-        try
-        {
-            await animation.RunAsync(host, ct);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
-
-        if (ct.IsCancellationRequested)
-            return false;
-
-        if (isOpen)
-        {
-            host.Height = double.NaN;
-            host.Opacity = 1;
-        }
-        else
-        {
-            host.Height = 0;
-            host.Opacity = 0;
-            host.IsVisible = false;
-        }
-
-        return true;
+        var bounds = _mainPanel!.Bounds;
+        var sidebar = _sidebarBorder!.Bounds.Width;
+        var beside = bounds.Width - sidebar >= 280;
+        var top = BaseTitleBarHeight + 2;
+        var anchor = trigger.TranslatePoint(default, _mainPanel)?.Y ?? top;
+        // Align with the trigger when there's room for the card, otherwise slide up under the title bar.
+        top = beside ? Math.Clamp(anchor - 2, top, Math.Max(top, bounds.Height - 490)) : BaseTitleBarHeight + 40;
+        host.Margin = new Thickness(beside ? sidebar + 11 : 12, top, 0, 0);
+        host.Width = Math.Clamp(bounds.Width - (beside ? sidebar + 26 : 24), 0, maxWidth);
+        host.MaxHeight = Math.Max(0, bounds.Height - top - 10);
     }
 
-    // ── Unread inbox drawer ──
+    private void SetSidebarCardVisible(Border host, bool visible)
+    {
+        if (!visible)
+        {
+            host.LayoutUpdated -= OnSidebarCardLayoutUpdated;
+            host.IsVisible = false;
+            SlideFadeEntrance.StopComposited(host);
+            _chatWorkspace!.IsPageContentVisible = true;
+            return;
+        }
+
+        host.LayoutUpdated += OnSidebarCardLayoutUpdated;
+        host.IsVisible = true;
+        if (DataContext is MainViewModel { SettingsVM.ShowAnimations: true })
+            SlideFadeEntrance.PlayComposited(host, offsetY: 0, duration: TimeSpan.FromMilliseconds(180),
+                fromScale: 0.96, scaleOrigin: new Point(0, 0));
+    }
+
+    // Native pages draw over Avalonia. Only make them yield where the open card actually overlaps.
+    private void OnSidebarCardLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (sender is Border card && _chatWorkspace is { } workspace)
+            workspace.IsPageContentVisible = !workspace.NativePageOverlaps(card);
+    }
 
     private void SetUnreadPanelOpen(bool isOpen)
     {
-        if (_unreadRevealHost is null || _unreadPanel is null)
-            return;
-
-        if (_isUnreadPanelOpen == isOpen && _unreadRevealHost.IsVisible == isOpen)
-            return;
-
-        _isUnreadPanelOpen = isOpen;
-
-        if (_unreadInboxToggle is not null)
+        if (isOpen)
         {
-            if (isOpen && !_unreadInboxToggle.Classes.Contains("open"))
-                _unreadInboxToggle.Classes.Add("open");
-            else if (!isOpen)
-                _unreadInboxToggle.Classes.Remove("open");
-        }
-
-        if (isOpen && _isProjectSwitcherOpen)
+            DismissChatHoverPreview();
             SetProjectSwitcherOpen(false);
-
-        var ct = ReplaceCancellationTokenSource(ref _unreadDrawerCts).Token;
-        _ = AnimateUnreadDrawerAsync(isOpen, ct);
+            NotificationScroller.Offset = default;
+            PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
+        }
+        SetSidebarCardVisible(UnreadRevealHost, isOpen);
     }
 
-    private async Task AnimateUnreadDrawerAsync(bool isOpen, CancellationToken ct)
+    private void OnInboxAnchorChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_unreadRevealHost is null || _unreadPanel is null)
-            return;
-
-        var completed = await AnimateRevealDrawerAsync(
-            _unreadRevealHost,
-            isOpen,
-            GetUnreadDrawerTargetHeight,
-            InboxMotion,
-            revealing: null,
-            ct);
-
-        if (completed && !isOpen)
-            _unreadInboxToggle?.Classes.Remove("open");
+        if (UnreadRevealHost.IsVisible)
+            PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
     }
 
-    private double GetUnreadDrawerTargetHeight()
+    private void CloseUnreadPanel()
     {
-        if (_unreadPanel is null)
-            return 0;
-
-        var width = _unreadInboxToggle?.Bounds.Width
-            ?? _unreadInboxRoot?.Bounds.Width
-            ?? 255;
-        if (width <= 0 || double.IsNaN(width) || double.IsInfinity(width))
-            width = 255;
-
-        _unreadPanel.Measure(new Size(width, double.PositiveInfinity));
-        var height = _unreadPanel.DesiredSize.Height;
-        if (height <= 0 || double.IsNaN(height) || double.IsInfinity(height))
-            height = _unreadPanel.Bounds.Height;
-        if (height <= 0 || double.IsNaN(height) || double.IsInfinity(height))
-            height = 240;
-
-        return Math.Ceiling(Math.Clamp(height, 1, 340));
+        if (DataContext is MainViewModel { IsUnreadPanelOpen: true } vm)
+            vm.CloseUnreadPanelCommand.Execute(null);
     }
 
-    private bool IsWithinUnreadInbox(object? source)
-    {
-        if (_unreadInboxRoot is null || source is not Visual visual)
-            return false;
-
-        return IsVisualOrDescendantOf(visual, _unreadInboxRoot);
-    }
+    private bool IsWithinUnreadInbox(object? source) => source is Visual visual
+        && (IsVisualOrDescendantOf(visual, UnreadInboxToggle) || IsVisualOrDescendantOf(visual, UnreadRevealHost));
 
     private static bool IsVisualOrDescendantOf(Visual visual, Visual ancestor)
     {

@@ -134,8 +134,8 @@ public partial class MainWindow
     /// </summary>
     internal void FocusFirstScreen()
     {
-        // The shelf can already be open while focus is still on its way to search.
-        if (_isProjectSwitcherOpen)
+        // A sidebar card may have opened while the window or chat was still loading.
+        if (_isProjectSwitcherOpen || UnreadRevealHost.IsVisible)
             return;
 
         if (_onboardingPanel?.IsVisible == true)

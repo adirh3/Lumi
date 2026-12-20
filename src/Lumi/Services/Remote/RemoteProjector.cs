@@ -207,6 +207,8 @@ internal static class RemoteProjector
             Query = query,
             ProjectId = projectId,
             FilterVersion = context.FilterVersion,
+            Inbox = offset == 0 && query is null && projectId is null && filter == default && !groupByStatus
+                ? BuildChatInbox(main, context) : null,
             PinnedGroupLabel = Loc.ChatGroup_Pinned,
             TodayGroupLabel = Loc.ChatGroup_Today,
             Groups = groups
@@ -226,6 +228,45 @@ internal static class RemoteProjector
                 : date < yesterday && date >= weekAgo ? 3
                 : 4;
         }
+    }
+
+    // The drawer is open while the launchpad is not. Use the PC's existing notification list, not
+    // the phone's first page or a second subscription to all the launchpad's starters and projects.
+    private static RemoteChatInbox BuildChatInbox(MainViewModel main, ChatProjectionContext context)
+    {
+        var waiting = main.NotificationChats.Count - main.UnreadChats.Count;
+        var alsoUnread = main.NotificationChats.Take(waiting).Count(entry => entry.Chat.HasUnreadMessages);
+        return new RemoteChatInbox(waiting, waiting + main.UnreadChatCount - alsoUnread,
+            main.NotificationChats.Take(MaxLaunchpadNeedsYouChats).Select(entry =>
+            {
+                var chat = entry.Chat;
+                var title = BoundRequired(entry.Title, RemoteProtocol.MobileMetadataTextLimit);
+                var parent = chat.ParentChatId is { } parentId ? context.Parents.GetValueOrDefault(parentId) : null;
+                return new RemoteLaunchpadChat
+                {
+                    ChatId = chat.Id,
+                    Title = title,
+                    IsWaiting = entry.NeedsInput,
+                    StateLabel = entry.StateLabel,
+                    Meta = BoundRequired(entry.NeedsInput ? entry.AskHint : entry.ProjectName ?? Loc.Unread_NoProject,
+                        RemoteProtocol.MobileMetadataTextLimit),
+                    TimeLabel = entry.TimeLabel,
+                    // Keep step activity and previews out: they would resend the inbox on every tool call.
+                    Summary = new RemoteChat
+                    {
+                        Id = chat.Id,
+                        Title = title,
+                        ProjectId = chat.ProjectId,
+                        ProjectName = BoundOptional(entry.ProjectName, RemoteProtocol.MobileMetadataTextLimit),
+                        Tag = chat.TagId is { } tagId ? context.Tags.GetValueOrDefault(tagId) : null,
+                        IsPinned = chat.IsPinned,
+                        IsCompanion = chat.IsCompanion,
+                        ParentChatId = parent?.Id,
+                        ParentChatTitle = BoundOptional(parent?.Title, RemoteProtocol.MobileMetadataTextLimit),
+                        SubChatCount = context.SubChatCounts.GetValueOrDefault(chat.Id)
+                    }
+                };
+            }).ToList());
     }
 
     private static bool MatchesQuery(Chat chat, string query, ChatProjectionContext context)

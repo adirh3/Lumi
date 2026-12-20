@@ -45,6 +45,7 @@ internal sealed class RemoteEventClient : IDisposable
     private RemoteChatPageFrames? _pendingChatPage;
     private Dictionary<Guid, ulong>? _deliveredChatRows;
     private string? _deliveredFilterVersion;
+    private ulong? _deliveredInboxHash;
     private Guid? _deliveredCompanionId;
     private bool _replaceChatPage;
     private string? _catalogVersion;
@@ -632,6 +633,8 @@ internal sealed class RemoteEventClient : IDisposable
 
         var filtersChanged = _deliveredFilterVersion != frames.Page.FilterVersion;
         _deliveredFilterVersion = frames.Page.FilterVersion;
+        var inboxChanged = _deliveredInboxHash != frames.InboxHash;
+        _deliveredInboxHash = frames.InboxHash;
         if (_replaceChatPage)
         {
             _replaceChatPage = false;
@@ -658,7 +661,7 @@ internal sealed class RemoteEventClient : IDisposable
         foreach (var removed in frames.Page.RemovedChatIds)
             _deliveredChatRows.Remove(removed);
 
-        if (changed.Count == 0 && frames.Page.RemovedChatIds.Count == 0 && !filtersChanged)
+        if (changed.Count == 0 && frames.Page.RemovedChatIds.Count == 0 && !filtersChanged && !inboxChanged)
             return null;
 
         foreach (var chatId in changed)
@@ -673,6 +676,7 @@ internal sealed class RemoteEventClient : IDisposable
             Query = page.Query,
             ProjectId = page.ProjectId,
             FilterVersion = page.FilterVersion,
+            Inbox = inboxChanged ? page.Inbox : null,
             PinnedGroupLabel = page.PinnedGroupLabel,
             TodayGroupLabel = page.TodayGroupLabel,
             IsPatch = true,
@@ -734,12 +738,15 @@ internal sealed record RemoteChatPageFrames(
     byte[] Full,
     Guid? CompanionId)
 {
+    internal ulong? InboxHash { get; init; }
+
     public byte[] WithReplaceFirstPage()
     {
         var page = new RemoteChatPage
         {
             TotalCount = Page.TotalCount,
             FilterVersion = Page.FilterVersion,
+            Inbox = Page.Inbox,
             HasMore = Page.HasMore,
             PinnedGroupLabel = Page.PinnedGroupLabel,
             TodayGroupLabel = Page.TodayGroupLabel,
@@ -766,6 +773,7 @@ internal sealed record RemoteChatPageFrames(
             Query = Page.Query,
             ProjectId = Page.ProjectId,
             FilterVersion = Page.FilterVersion,
+            Inbox = Page.Inbox,
             PinnedGroupLabel = Page.PinnedGroupLabel,
             TodayGroupLabel = Page.TodayGroupLabel,
             Groups = Page.Groups,

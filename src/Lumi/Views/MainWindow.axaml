@@ -22,8 +22,8 @@
 
   <Window.Resources>
     <Thickness x:Key="MainLayout.IslandOuterMargin">0,38,6,6</Thickness>
-    <!-- The open project switcher's glass: the overlay surface, translucent over its frost. -->
-    <SolidColorBrush x:Key="ProjectSwitcher.GlassFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.72" />
+    <!-- The project shelf and notifications share the same glass over their frost. -->
+    <SolidColorBrush x:Key="Sidebar.GlassFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.72" />
     <SolidColorBrush x:Key="Navigation.PillFill" Color="{DynamicResource Color.Surface1}" Opacity="0.4" />
     <SolidColorBrush x:Key="Navigation.PillBorder" Color="{DynamicResource Color.TextPrimary}" Opacity="0.06" />
     <!-- A plugin's (or the Copilot folder's) parts fold under one row so a large plugin never buries
@@ -73,6 +73,7 @@
     <StreamGeometry x:Key="Icon.Search">M10 3a7 7 0 1 0 4.2 12.6l4.1 4.1a1 1 0 0 0 1.4-1.4l-4.1-4.1A7 7 0 0 0 10 3zm-5 7a5 5 0 1 1 10 0 5 5 0 0 1-10 0z</StreamGeometry>
     <!-- The search palette's glyph, drawn as a Strata line icon. -->
     <StreamGeometry x:Key="Icon.SearchLine">M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z M15.5 15.5 20 20</StreamGeometry>
+    <StreamGeometry x:Key="Icon.NewChatLine">M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6 M17.5 3.5a2.12 2.12 0 0 1 3 3l-8.5 8.5-4 1 1-4z</StreamGeometry>
     <StreamGeometry x:Key="Icon.Plus">M12 4a1 1 0 0 1 1 1v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5a1 1 0 0 1 1-1z</StreamGeometry>
     <StreamGeometry x:Key="Icon.Close">M5.3 5.3a1 1 0 0 1 1.4 0L12 10.6l5.3-5.3a1 1 0 1 1 1.4 1.4L13.4 12l5.3 5.3a1 1 0 0 1-1.4 1.4L12 13.4l-5.3 5.3a1 1 0 0 1-1.4-1.4L10.6 12 5.3 6.7a1 1 0 0 1 0-1.4z</StreamGeometry>
     <StreamGeometry x:Key="Icon.Memory">M9.5 2A1.5 1.5 0 0 0 8 3.5V4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-4v-.5A1.5 1.5 0 0 0 14.5 2h-5zM10 4V3.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5V4h-4zm-2 5a1 1 0 1 1 2 0 1 1 0 0 1-2 0zm5 0a1 1 0 1 1 2 0 1 1 0 0 1-2 0zm-5 4a1 1 0 1 1 2 0 1 1 0 0 1-2 0zm5 0a1 1 0 1 1 2 0 1 1 0 0 1-2 0z</StreamGeometry>
@@ -248,11 +249,9 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
 
-    <!-- ── Chat list ──
-         Group headings, titles and metadata share the same leading edge. Status and pin
-         share the gutter inside that inset, so neither nudges a title. -->
+    <!-- The heading, titles and metadata share a leading edge. Only states use the gutter. -->
     <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem">
-      <Setter Property="Padding" Value="0,7,9,7" />
+      <Setter Property="Padding" Value="0,6,10,7" />
       <Setter Property="Margin" Value="0,1" />
       <Setter Property="CornerRadius" Value="10" />
     </Style>
@@ -286,12 +285,20 @@
       <Setter Property="Height" Value="16" />
       <Setter Property="CornerRadius" Value="1.5" />
     </Style>
-    <Style Selector="Border#SidebarBorder ListBox.chat-list TextBlock.chat-row-title.unread">
+    <Style Selector="Border#SidebarBorder TextBlock.chat-row-title">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border#SidebarBorder TextBlock.chat-row-title.unread">
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="Border#SidebarBorder TextBlock.chat-group">
-      <Setter Property="Margin" Value="20,13,12,4" />
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="Margin" Value="21,13,12,5" />
+      <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
@@ -402,52 +409,44 @@
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
     <Style Selector="Border#SidebarBorder Button.row-pin">
-      <Setter Property="Template">
-        <ControlTemplate>
-          <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
-                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" Background="Transparent" />
-        </ControlTemplate>
-      </Setter>
+      <Setter Property="Width" Value="24" />
+      <Setter Property="Height" Value="24" />
+      <Setter Property="Margin" Value="2,-2,-3,-2" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+      <Setter Property="CornerRadius" Value="7" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Cursor" Value="Hand" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Border#ProjectBadge, Border#SidebarBorder Border.preview-project">
-      <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
-      <Setter Property="Padding" Value="5,2" />
-    </Style>
-    <Style Selector="Border#SidebarBorder ctrl|FitRowPanel.chat-row-meta TextBlock">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.row-pin">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="ToolTip.Tip" Value="{loc:Str Menu_Pin}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="AutomationProperties.Name" Value="{loc:Str Menu_Pin}" />
     </Style>
+    <Style Selector="Border#SidebarBorder ListBox.chat-list ListBoxItem:not(:pointerover):not(:focus-within) Button.row-pin:not(.pinned),
+                     Border#SidebarBorder ListBox.chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True] Button.row-pin">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="Border#SidebarBorder Button.row-pin.pinned">
-      <Setter Property="ToolTip.Tip" Value="{loc:Str Menu_Unpin}" />
       <Setter Property="AutomationProperties.Name" Value="{loc:Str Menu_Unpin}" />
+    </Style>
+    <Style Selector="Border#SidebarBorder Button.row-pin:pointerover, Border#SidebarBorder Button.row-pin:focus-visible">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="Border#SidebarBorder Button.row-pin PathIcon">
       <Setter Property="Data" Value="{StaticResource Icon.Pin}" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.row-pin.pinned PathIcon">
+    <Style Selector="Border#SidebarBorder Button.row-pin.pinned:pointerover PathIcon">
       <Setter Property="Data" Value="{StaticResource Icon.PinOff}" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.row-pin:pointerover, Border#SidebarBorder Button.row-pin:focus-visible">
-      <Setter Property="Opacity" Value="1" />
+    <Style Selector="Panel#SidebarChat.compact ctrl|FitRowPanel.chat-row-meta">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Border#SidebarBorder Panel.pin-slot:pointerover Panel.chat-state, Border#SidebarBorder Panel.pin-slot:focus-within Panel.chat-state">
-      <Setter Property="Opacity" Value="0" />
+    <Style Selector="Border#SidebarBorder ctrl|FitRowPanel.chat-row-meta TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="LineHeight" Value="16" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border#SidebarBorder Panel.chat-state">
-      <Setter Property="Width" Value="20" />
+      <Setter Property="Width" Value="21" />
       <Setter Property="Height" Value="20" />
       <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
@@ -480,6 +479,12 @@
 
     <Styles x:Key="Sidebar.NavigationStyles">
     <!-- Search is a single tool on Chats and a full-width palette shortcut on other pages. -->
+    <Style Selector="Grid#SidebarHeader">
+      <Setter Property="Margin" Value="44,2,6,5" />
+    </Style>
+    <Style Selector="Grid#SidebarHeader.chats">
+      <Setter Property="Margin" Value="23,14,10,3" />
+    </Style>
     <Style Selector="Button#SidebarSearchButton.sidebar-search">
       <Setter Property="Height" Value="32" />
       <Setter Property="MinHeight" Value="0" />
@@ -494,7 +499,7 @@
     </Style>
     <Style Selector="Button#SidebarSearchButton.sidebar-search.compact">
       <Setter Property="Grid.Column" Value="1" />
-      <Setter Property="Width" Value="28" />
+      <Setter Property="Width" Value="32" />
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -542,10 +547,15 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
     <Style Selector="Button#SidebarSearchButton.sidebar-search.compact sc|StrataLineIcon.sidebar-search-glyph">
-      <Setter Property="Width" Value="17" />
-      <Setter Property="Height" Value="17" />
+      <Setter Property="Width" Value="19" />
+      <Setter Property="Height" Value="19" />
+      <Setter Property="StrokeThickness" Value="1.8" />
       <Setter Property="Margin" Value="0" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Button#SidebarSearchButton.compact:pointerover sc|StrataLineIcon.sidebar-search-glyph,
+                     Button#SidebarNewChatButton:pointerover sc|StrataLineIcon">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="Button#SidebarSearchButton.compact Border.sidebar-search-key, Button#SidebarSearchButton.compact TextBlock.sidebar-search-label">
       <Setter Property="IsVisible" Value="False" />
@@ -680,83 +690,57 @@
       <Setter Property="RenderTransform" Value="translateX(0px)" />
     </Style>
 
-    <!-- The scope stays in the header; the project shelf opens outside the clipped sidebar. -->
-    <Style Selector="Border#SidebarBorder Border.project-switcher-surface">
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="Background" Value="{DynamicResource Brush.ControlDefault}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000, 0 0 0 0 #00000000" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.2" />
-          <BrushTransition Property="BorderBrush" Duration="0:0:0.2" />
-          <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.24" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Panel#ProjectSwitcherRoot.project-switcher:pointerover:not(.open) Border.project-switcher-surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.ControlHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
-    </Style>
-    <Style Selector="Panel#ProjectSwitcherRoot.project-switcher.open Border.project-switcher-surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentGlowSoft}" />
+    <!-- The list's heading is also the handle for the project shelf. -->
+    <Style Selector="Grid#SidebarHeader Button.subtle /template/ Border#PART_Surface,
+                     Button#UnreadInboxToggle /template/ Border#PART_Surface,
+                     Border#SidebarBorder Button.row-pin /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
     </Style>
     <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle">
-      <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="9,0" />
+      <Setter Property="Padding" Value="7,0,4,0" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Height" Value="31" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="8" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Panel#ProjectSwitcherRoot.scoped Button#ProjectSwitchButton">
-      <Setter Property="Padding" Value="9,0,5,0" />
-    </Style>
-    <Style Selector="Panel#ProjectSwitcherRoot.scoped.narrow Panel.scope-icon">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle /template/ Border#PART_Surface">
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle:pointerover /template/ Border#PART_Surface, Button#ProjectSwitchButton.project-switcher-toggle:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-      <Setter Property="RenderTransform" Value="scale(1)" />
-    </Style>
-    <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle:pointerover /template/ Border#PART_Aurora">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="RenderTransform" Value="translateX(0)" />
-    </Style>
     <!-- Open, the header closes it, and a tip about opening it would only cover the list. -->
-    <Style Selector="Panel#ProjectSwitcherRoot.project-switcher.open Button.project-switcher-toggle">
+    <Style Selector="Panel#ProjectSwitcherRoot.open Button.project-switcher-toggle, Button#UnreadInboxToggle.open">
       <Setter Property="ToolTip.ServiceEnabled" Value="False" />
     </Style>
     <Style Selector="TextBlock#ProjectSwitchTitleText.project-switcher-title">
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="FontSize" Value="16.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
-    <Style Selector="Border#SidebarBorder PathIcon.project-switcher-chevron">
-      <Setter Property="Width" Value="11" />
-      <Setter Property="Height" Value="11" />
+    <Style Selector="Panel#ProjectSwitcherRoot.narrow.scoped TextBlock#ProjectSwitchTitleText">
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="Panel#ProjectSwitcherRoot.scoped Button#ProjectSwitchButton">
+      <Setter Property="Padding" Value="7,0,0,0" />
+    </Style>
+    <Style Selector="Panel#ProjectSwitcherRoot.scoped TextBlock#ProjectSwitchTitleText,
+                     Panel#ProjectSwitcherRoot.open TextBlock#ProjectSwitchTitleText">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Panel#ProjectSwitcherRoot sc|StrataLineIcon.project-switcher-chevron">
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="Panel#ProjectSwitcherRoot:not(.motion-disabled) sc|StrataLineIcon.project-switcher-chevron">
       <Setter Property="Transitions">
         <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
     </Style>
-    <Style Selector="Button#ProjectSwitchButton.project-switcher-toggle:pointerover PathIcon.project-switcher-chevron">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Panel#ProjectSwitcherRoot.project-switcher.open PathIcon.project-switcher-chevron">
+    <Style Selector="Panel#ProjectSwitcherRoot.open sc|StrataLineIcon.project-switcher-chevron">
+      <Setter Property="RenderTransform" Value="rotate(-90deg)" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="Button#ClearProjectFilterButton:pointerover /template/ Border#PART_Surface">
@@ -764,12 +748,6 @@
     </Style>
     <Style Selector="Button#ClearProjectFilterButton:pointerover sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="sc|StrataLineIcon#ChatFilterGlyph.filter-needs">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
-    </Style>
-    <Style Selector="sc|StrataLineIcon#ChatFilterGlyph.filter-working, sc|StrataLineIcon#ChatFilterGlyph.filter-unread">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
 
     <!-- ── Library sidebar facet rows ── -->
@@ -1063,69 +1041,31 @@
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
 
-    <!-- ── Unread inbox ──────────────────────────────────
-         Chats stream in several projects at once, so a reply can land in a project the sidebar is
-         filtered away from. This pill sits directly above the chat list as the one filter-independent
-         "you have new replies" surface, and opens into a card that jumps straight to any of them. -->
-    <Style Selector="Border#UnreadPanel.unread-panel">
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="Background" Value="{DynamicResource Brush.Surface0}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
+    <!-- The bell always occupies the same place, including when there's nothing waiting. -->
     <Style Selector="Button#UnreadInboxToggle.unread-toggle">
-      <Setter Property="Background" Value="{DynamicResource Brush.Surface0}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Padding" Value="8,0" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Interactive}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="0" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Button#UnreadInboxToggle.unread-toggle:pointerover /template/ Border#PART_Surface">
+    <Style Selector="Button#UnreadInboxToggle.open, Button#UnreadInboxToggle:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Button#UnreadInboxToggle.open /template/ Border#PART_Surface">
       <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="BoxShadow" Value="0 4 14 0 #14000000" />
     </Style>
-    <Style Selector="Button#UnreadInboxToggle.unread-toggle:pointerover /template/ Border#PART_Aurora">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="RenderTransform" Value="translateX(0)" />
-    </Style>
-    <Style Selector="Button#UnreadInboxToggle.unread-toggle PathIcon#UnreadChevron">
-      <Setter Property="RenderTransform" Value="rotate(0deg)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Button#UnreadInboxToggle.unread-toggle.open PathIcon#UnreadChevron">
-      <Setter Property="RenderTransform" Value="rotate(180deg)" />
-    </Style>
-    <Style Selector="Button#UnreadInboxToggle TextBlock#UnreadSummaryLabel">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Button#UnreadInboxToggle PathIcon#UnreadChevron">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <!-- The dot breathes so a reply arriving while the user is elsewhere draws the eye. -->
-    <Style Selector="Border#SidebarBorder Border.unread-dot">
-      <Setter Property="Width" Value="7" />
-      <Setter Property="Height" Value="7" />
-      <Setter Property="CornerRadius" Value="4" />
+    <Style Selector="Border#UnreadInboxRoot Border.unread-dot, Border#UnreadPanel Border.unread-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
       <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.32" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.5" />
-      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
-    <Style Selector="Border#UnreadInboxRoot Border.unread-dot.pending">
+    <Style Selector="Border#UnreadInboxRoot Border.unread-dot.pending, Border#UnreadPanel Border.unread-dot.pending">
       <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
 
@@ -1175,6 +1115,22 @@
     <Style Selector="#SidebarBorder Button.my-lumi-row.active /template/ Border#PART_RowPipe">
       <Setter Property="IsVisible" Value="True" />
     </Style>
+    <Style Selector="Button#MyLumiRow.my-lumi-row">
+      <Setter Property="Padding" Value="12" />
+      <Setter Property="MinHeight" Value="65" />
+      <Setter Property="CornerRadius" Value="15" />
+    </Style>
+    <Style Selector="Button#MyLumiRow:not(.motion-disabled) ctrl|CompanionAvatarView">
+      <Setter Property="RenderTransform" Value="scale(1)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button#MyLumiRow:not(.motion-disabled):pointerover ctrl|CompanionAvatarView">
+      <Setter Property="RenderTransform" Value="scale(1.045)" />
+    </Style>
     <Style Selector="#SidebarBorder TextBlock.my-lumi-row-name">
       <Setter Property="FontSize" Value="13.5" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -1184,11 +1140,22 @@
       <Setter Property="FontSize" Value="12" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
+    <Style Selector="Button#MyLumiRow TextBlock.my-lumi-row-name">
+      <Setter Property="FontSize" Value="15" />
+    </Style>
+    <Style Selector="Button#MyLumiRow TextBlock.my-lumi-row-preview">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="Button#MyLumiRow TextBlock.my-lumi-row-preview.unread">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
     <Style Selector="Border#SidebarBorder Border.chat-state-dot.my-lumi-dot">
       <Setter Property="Width" Value="8" />
       <Setter Property="Height" Value="8" />
       <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Margin" Value="0" />
+      <Setter Property="Margin" Value="8,0,0,0" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
@@ -1369,31 +1336,17 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.unread-row">
-      <Setter Property="Padding" Value="7,5" />
+    <Style Selector="Border#UnreadPanel Button.unread-row">
+      <Setter Property="Padding" Value="10,6" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
-    <Style Selector="Border#SidebarBorder Button.unread-row:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Border#SidebarBorder Button.unread-mark-all">
-      <Setter Property="Padding" Value="7,4" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Style Selector="Border#UnreadPanel Button.subtle /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
     </Style>
 
     <Style Selector="ScrollViewer.hover-scroll ScrollBar">
@@ -1659,42 +1612,134 @@
           <!-- ── Top: Title bar inset (respects window chrome) ── -->
           <Border DockPanel.Dock="Top" IsHitTestVisible="False" Height="38" />
 
-          <!-- On other pages the same Ctrl+K button takes the whole header. -->
-          <Grid DockPanel.Dock="Top" Margin="44,2,6,5" ColumnDefinitions="*,Auto,Auto">
-            <Panel x:Name="ProjectSwitchSlot" IsVisible="{Binding #SidebarChat.IsVisible}">
-              <Panel x:Name="ProjectSwitcherRoot" Classes="project-switcher" HorizontalAlignment="Left">
-                <Border Classes="project-switcher-surface">
-                  <DockPanel>
-                    <Button x:Name="ClearProjectFilterButton" DockPanel.Dock="Right" Classes="subtle"
-                            IsVisible="False" Width="22" Height="22" MinWidth="0" MinHeight="0"
-                            VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                            Margin="0,0,5,0" CornerRadius="11" BorderThickness="0" Padding="0" Click="OnClearProjectFilter"
-                            Background="{DynamicResource Brush.SubtleHover}" Foreground="{DynamicResource Brush.TextSecondary}"
-                            ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6">
-                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="16" Height="16" StrokeThickness="2" />
-                    </Button>
-                    <Button x:Name="ProjectSwitchButton" Classes="project-switcher-toggle"
-                            ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
-                            AutomationProperties.HelpText="{loc:Str ProjectSwitcher_SlideHint}">
-                      <DockPanel>
-                        <Panel DockPanel.Dock="Left" Classes="scope-icon" Margin="0,0,5,0">
-                          <PathIcon x:Name="ProjectSwitchAllIcon" Data="{StaticResource Icon.Chat}"
-                                    Foreground="{DynamicResource Brush.AccentDefault}" Width="13" Height="13" />
-                          <PathIcon x:Name="ProjectSwitchFolder" Data="{StaticResource Icon.Folder}"
-                                    IsVisible="False" Width="13" Height="13" />
-                          <sc:StrataLineIcon x:Name="ChatFilterGlyph" Width="16" Height="16"
-                                             StrokeThickness="2" IsVisible="False" />
+          <StackPanel DockPanel.Dock="Top" IsVisible="{Binding #SidebarChat.IsVisible}">
+            <Border x:Name="UnreadInboxRoot" Height="34" Margin="46,2,12,0">
+              <Button x:Name="UnreadInboxToggle" Classes="subtle unread-toggle" Classes.open="{Binding IsUnreadPanelOpen}"
+                      HorizontalAlignment="Right" VerticalAlignment="Center"
+                      Command="{Binding ToggleUnreadPanelCommand}"
+                      ToolTip.Tip="{Binding NotificationTooltipText}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                      AutomationProperties.Name="{Binding NotificationSummaryText}"
+                      AutomationProperties.HelpText="{Binding NotificationTooltipText}">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
+                  <Panel Width="19" Height="19">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bell}" StrokeThickness="1.8" />
+                    <Border x:Name="NotificationStatusDot" Classes="unread-dot" Classes.pending="{Binding HasPendingNotifications}"
+                            IsVisible="{Binding HasNotifications}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Width="9" Height="9" CornerRadius="4.5" Margin="0,-1,-1,0"
+                            BorderThickness="1.5" BorderBrush="{DynamicResource Brush.Surface0}" />
+                  </Panel>
+                  <TextBlock x:Name="UnreadSummaryLabel" Grid.Column="1" Text="{Binding NotificationButtonText}"
+                             FontSize="12" FontWeight="Medium" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </Grid>
+              </Button>
+            </Border>
+
+            <!-- The companion stays above the list, independent of its scope and density. -->
+            <Border x:Name="MyLumiRowHost" Margin="12,7,12,0" CornerRadius="15" IsVisible="{Binding MyLumi.ShowRow}"
+                    Background="{DynamicResource Brush.GlassRowHover}">
+              <Border CornerRadius="15">
+                <Border.Background>
+                  <RadialGradientBrush Center="12%,50%" GradientOrigin="12%,50%" RadiusX="52%" RadiusY="130%" Opacity="0.2">
+                    <GradientStop Color="{DynamicResource Color.AccentDefault}" Offset="0" />
+                    <GradientStop Color="Transparent" Offset="1" />
+                  </RadialGradientBrush>
+                </Border.Background>
+                <Button x:Name="MyLumiRow" Classes="my-lumi-row" Classes.active="{Binding MyLumi.IsActive}"
+                        Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}"
+                        Command="{Binding MyLumi.OpenCommand}"
+                        AutomationProperties.Name="{Binding MyLumi.Profile.DisplayName}"
+                        AutomationProperties.HelpText="{Binding MyLumi.PreviewText}">
+                  <Button.ContextMenu>
+                    <ContextMenu x:CompileBindings="False" Opening="OnMyLumiContextMenuOpening">
+                      <MenuItem x:Name="PauseChatJobsMenuItem" Header="{loc:Str Menu_PauseJobs}"
+                                IsVisible="False" AutomationProperties.Name="{loc:Str Menu_PauseJobs}">
+                        <MenuItem.Icon>
+                          <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                      <MenuItem x:Name="ResumeChatJobsMenuItem" Header="{loc:Str Menu_ResumeJobs}"
+                                IsVisible="False" AutomationProperties.Name="{loc:Str Menu_ResumeJobs}">
+                        <MenuItem.Icon>
+                          <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
+                        </MenuItem.Icon>
+                      </MenuItem>
+                    </ContextMenu>
+                  </Button.ContextMenu>
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <ctrl:CompanionAvatarView Width="40" Height="40" VerticalAlignment="Center"
+                                              Presence="{Binding MyLumi.Presence}" />
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock x:Name="MyLumiRowName" Classes="my-lumi-row-name"
+                                   Text="{Binding MyLumi.Profile.DisplayName}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="MyLumiRowTime" Grid.Column="1" Text="{Binding MyLumi.TimeText}"
+                                   FontSize="11" FontWeight="Normal" Foreground="{DynamicResource Brush.TextSecondary}"
+                                   VerticalAlignment="Center" />
+                      </Grid>
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock x:Name="MyLumiRowPreview" Classes="my-lumi-row-preview" Classes.unread="{Binding MyLumi.HasUnread}"
+                                   Text="{Binding MyLumi.PreviewText}" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                        <Panel Grid.Column="1">
+                          <Border x:Name="MyLumiUnreadDot" Classes="chat-state-dot my-lumi-dot" IsVisible="{Binding MyLumi.HasUnread}" />
+                          <Border x:Name="MyLumiNeedsYouDot" Classes="chat-state-dot needs-you my-lumi-dot" IsVisible="{Binding MyLumi.NeedsYou}" />
                         </Panel>
-                        <TextBlock x:Name="ChatFilterMore" DockPanel.Dock="Right" IsVisible="False"
-                                   VerticalAlignment="Center" FontWeight="SemiBold" FontSize="11.5" Margin="5,0,2,0"
-                                   Foreground="{DynamicResource Brush.AccentDefault}" />
-                        <PathIcon DockPanel.Dock="Right" Classes="project-switcher-chevron" Data="{StaticResource Icon.ChevronRight}"
-                                  IsVisible="{Binding #ProjectSwitchAllIcon.IsVisible}" Margin="5,0,0,0" />
-                        <TextBlock x:Name="ProjectSwitchTitleText" Classes="project-switcher-title" />
-                      </DockPanel>
-                    </Button>
-                  </DockPanel>
-                </Border>
+                      </Grid>
+                    </StackPanel>
+                  </Grid>
+                </Button>
+              </Border>
+            </Border>
+
+            <!-- Before the user meets My Lumi: one invitation, until it's taken or closed. -->
+            <Border x:Name="MyLumiInvite" Margin="12,7,12,0" Classes="my-lumi-invite" IsVisible="{Binding MyLumi.ShowInvite}">
+              <Grid ColumnDefinitions="*,Auto">
+                <Button x:Name="MyLumiInviteButton" Classes="my-lumi-row" Command="{Binding MyLumi.MeetCommand}"
+                        AutomationProperties.Name="{loc:Str MyLumi_InviteTitle}">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <ctrl:CompanionAvatarView Width="34" Height="34" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                      <TextBlock Classes="my-lumi-row-name" Text="{loc:Str MyLumi_InviteTitle}" />
+                      <TextBlock Classes="my-lumi-row-preview" Text="{loc:Str MyLumi_InviteBody}"
+                                 TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                  </Grid>
+                </Button>
+                <Button x:Name="MyLumiInviteDismiss" Grid.Column="1" Classes="subtle my-lumi-invite-close"
+                        VerticalAlignment="Top" Command="{Binding MyLumi.DismissInviteCommand}"
+                        ToolTip.Tip="{loc:Str MyLumi_InviteDismiss}" ToolTip.Placement="Right" ToolTip.HorizontalOffset="6"
+                        AutomationProperties.Name="{loc:Str MyLumi_InviteDismiss}">
+                  <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
+                </Button>
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <!-- On other pages the same Ctrl+K button takes the whole header. -->
+          <Grid x:Name="SidebarHeader" DockPanel.Dock="Top" Classes.chats="{Binding #SidebarChat.IsVisible}"
+                ColumnDefinitions="*,Auto,Auto">
+            <Panel x:Name="ProjectSwitchSlot" IsVisible="{Binding #SidebarChat.IsVisible}">
+              <Panel x:Name="ProjectSwitcherRoot" HorizontalAlignment="Left" Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}">
+                <DockPanel>
+                  <Button x:Name="ClearProjectFilterButton" DockPanel.Dock="Right" Classes="subtle"
+                          IsVisible="False" Width="22" Height="22" MinWidth="0" MinHeight="0"
+                          VerticalAlignment="Center" CornerRadius="11" BorderThickness="0" Padding="0" Click="OnClearProjectFilter"
+                          Foreground="{DynamicResource Brush.TextSecondary}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="16" Height="16" StrokeThickness="2" />
+                  </Button>
+                  <Button x:Name="ProjectSwitchButton" Classes="subtle project-switcher-toggle"
+                          ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                          AutomationProperties.HelpText="{loc:Str ProjectSwitcher_SlideHint}">
+                    <DockPanel>
+                      <sc:StrataLineIcon x:Name="ProjectSwitchChevron" DockPanel.Dock="Right" Classes="project-switcher-chevron"
+                                         Data="{x:Static sc:StrataIcons.ChevronDown}" Width="16" Height="16"
+                                         StrokeThickness="2" Margin="2,0,0,0" />
+                      <TextBlock x:Name="ChatFilterMore" DockPanel.Dock="Right" IsVisible="False"
+                                 VerticalAlignment="Center" FontWeight="SemiBold" FontSize="12" Margin="5,0,0,0"
+                                 Foreground="{DynamicResource Brush.AccentDefault}" />
+                      <TextBlock x:Name="ProjectSwitchTitleText" Classes="project-switcher-title" />
+                    </DockPanel>
+                  </Button>
+                </DockPanel>
               </Panel>
             </Panel>
             <Button x:Name="SidebarSearchButton"
@@ -1713,7 +1758,7 @@
             </Button>
             <Button x:Name="SidebarNewChatButton" Grid.Column="2" Classes="subtle"
                     IsVisible="{Binding #SidebarChat.IsVisible}"
-                    MinHeight="0" MinWidth="28" Height="32" Padding="5,0" BorderThickness="0" CornerRadius="8"
+                    MinHeight="0" MinWidth="0" Width="32" Height="32" Padding="0" BorderThickness="0" CornerRadius="10"
                     ToolTip.Tip="{loc:Str Sidebar_NewChatTooltip}" ToolTip.Placement="Bottom"
                     ToolTip.VerticalOffset="6" AutomationProperties.Name="{loc:Str Sidebar_NewChat}"
                     Command="{Binding NewChatCommand}" Click="NewChatButton_Click">
@@ -1740,12 +1785,7 @@
                   </MenuItem>
                 </ContextMenu>
               </Button.ContextMenu>
-              <StackPanel Orientation="Horizontal" Spacing="7">
-                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" Width="17" Height="17" StrokeThickness="2"
-                                   Foreground="{DynamicResource Brush.AccentDefault}" />
-                <TextBlock x:Name="SidebarNewChatLabel" IsVisible="False" MaxWidth="82" TextTrimming="CharacterEllipsis"
-                           Text="{loc:Str Sidebar_NewChat}" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center" />
-              </StackPanel>
+              <sc:StrataLineIcon Data="{StaticResource Icon.NewChatLine}" Width="19" Height="19" StrokeThickness="1.8" />
             </Button>
           </Grid>
 
@@ -1848,218 +1888,16 @@
           <Panel>
 
           <!-- ── 0: Chat sidebar ── -->
-          <Panel x:Name="SidebarChat">
-                <DockPanel>
-                  <Border x:Name="MyLumiRowHost"
-                          DockPanel.Dock="Top"
-                          Margin="12,2,12,0"
-                          IsVisible="{Binding MyLumi.ShowRow}">
-                    <Button x:Name="MyLumiRow"
-                            Classes="my-lumi-row"
-                            Classes.active="{Binding MyLumi.IsActive}"
-                            Command="{Binding MyLumi.OpenCommand}"
-                            AutomationProperties.Name="{Binding MyLumi.Profile.DisplayName}"
-                            AutomationProperties.HelpText="{Binding MyLumi.PreviewText}">
-                      <Button.ContextMenu>
-                        <ContextMenu x:CompileBindings="False" Opening="OnMyLumiContextMenuOpening">
-                          <MenuItem x:Name="PauseChatJobsMenuItem"
-                                    Header="{loc:Str Menu_PauseJobs}"
-                                    IsVisible="False"
-                                    AutomationProperties.Name="{loc:Str Menu_PauseJobs}">
-                            <MenuItem.Icon>
-                              <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
-                            </MenuItem.Icon>
-                          </MenuItem>
-                          <MenuItem x:Name="ResumeChatJobsMenuItem"
-                                    Header="{loc:Str Menu_ResumeJobs}"
-                                    IsVisible="False"
-                                    AutomationProperties.Name="{loc:Str Menu_ResumeJobs}">
-                            <MenuItem.Icon>
-                              <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
-                            </MenuItem.Icon>
-                          </MenuItem>
-                        </ContextMenu>
-                      </Button.ContextMenu>
-                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                        <ctrl:CompanionAvatarView Width="24" Height="24" VerticalAlignment="Center"
-                                                  Presence="{Binding MyLumi.Presence}" />
-                        <TextBlock x:Name="MyLumiRowName" Grid.Column="1" Classes="my-lumi-row-name"
-                                   Text="{Binding MyLumi.Profile.DisplayName}" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" />
-                        <Panel Grid.Column="2" HorizontalAlignment="Right">
-                          <Border x:Name="MyLumiUnreadDot" Classes="chat-state-dot my-lumi-dot"
-                                  IsVisible="{Binding MyLumi.HasUnread}" />
-                          <Border x:Name="MyLumiNeedsYouDot" Classes="chat-state-dot needs-you my-lumi-dot"
-                                  IsVisible="{Binding MyLumi.NeedsYou}" />
-                        </Panel>
-                      </Grid>
-                    </Button>
-                  </Border>
-
-                  <!-- Before the user meets My Lumi: one quiet invitation, until it's taken or closed. -->
-                  <Border x:Name="MyLumiInvite"
-                          DockPanel.Dock="Top"
-                          Margin="14,6,14,0"
-                          Classes="my-lumi-invite"
-                          IsVisible="{Binding MyLumi.ShowInvite}">
-                    <Grid ColumnDefinitions="*,Auto">
-                      <Button x:Name="MyLumiInviteButton"
-                              Classes="my-lumi-row"
-                              Command="{Binding MyLumi.MeetCommand}"
-                              AutomationProperties.Name="{loc:Str MyLumi_InviteTitle}">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                          <ctrl:CompanionAvatarView Width="34" Height="34" VerticalAlignment="Center" />
-                          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                            <TextBlock Classes="my-lumi-row-name" Text="{loc:Str MyLumi_InviteTitle}" />
-                            <TextBlock Classes="my-lumi-row-preview" Text="{loc:Str MyLumi_InviteBody}"
-                                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                          </StackPanel>
-                        </Grid>
-                      </Button>
-                      <Button x:Name="MyLumiInviteDismiss"
-                              Grid.Column="1"
-                              Classes="subtle my-lumi-invite-close"
-                              VerticalAlignment="Top"
-                              Command="{Binding MyLumi.DismissInviteCommand}"
-                              ToolTip.Tip="{loc:Str MyLumi_InviteDismiss}"
-                              AutomationProperties.Name="{loc:Str MyLumi_InviteDismiss}">
-                        <PathIcon Data="{StaticResource Icon.Close}" Width="8" Height="8" />
-                      </Button>
-                    </Grid>
-                  </Border>
-
-                  <!-- ── Unread inbox: the one place unread replies stay visible regardless of the
-                           active project filter, and the fastest route back to them. ── -->
-                  <Border x:Name="UnreadInboxRoot"
-                          DockPanel.Dock="Top"
-                          Margin="14,6,14,0"
-                          IsVisible="{Binding HasNotifications}">
-                    <StackPanel>
-                      <Button x:Name="UnreadInboxToggle"
-                              Classes="unread-toggle"
-                              Command="{Binding ToggleUnreadPanelCommand}"
-                              ToolTip.Tip="{Binding NotificationTooltipText}"
-                              AutomationProperties.Name="{Binding NotificationSummaryText}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
-                          <Border x:Name="NotificationStatusDot" Grid.Column="0" Classes="unread-dot"
-                                  Classes.pending="{Binding HasPendingNotifications}" />
-                          <TextBlock Grid.Column="1"
-                                     x:Name="UnreadSummaryLabel"
-                                     Text="{Binding NotificationSummaryText}"
-                                     FontSize="11.5"
-                                     FontWeight="SemiBold"
-                                     VerticalAlignment="Center"
-                                     TextTrimming="CharacterEllipsis" />
-                          <PathIcon Grid.Column="2"
-                                    x:Name="UnreadChevron"
-                                    Data="{StaticResource Icon.ChevronDown}"
-                                    Width="11" Height="11"
-                                    VerticalAlignment="Center" />
-                        </Grid>
-                      </Button>
-
-                      <Border x:Name="UnreadRevealHost"
-                              Height="0"
-                              Opacity="0"
-                              IsVisible="False"
-                              ClipToBounds="True"
-                              Margin="0,4,0,0">
-                        <Border x:Name="UnreadPanel" Classes="unread-panel" ClipToBounds="True">
-                          <StackPanel Spacing="3" Margin="6">
-                            <ScrollViewer MaxHeight="212"
-                                          VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled"
-                                          Classes="hover-scroll">
-                              <ItemsControl x:Name="NotificationList" ItemsSource="{Binding NotificationChats}">
-                                <ItemsControl.ItemTemplate>
-                                  <DataTemplate x:DataType="vm:UnreadChatEntry">
-                                    <StackPanel>
-                                      <Border x:Name="NotificationSectionDivider" Height="1" Margin="4,5"
-                                              Background="{DynamicResource Brush.BorderSubtle}"
-                                              IsVisible="{Binding StartsUnreadSection}" />
-                                    <Button x:Name="NotificationRow" Classes="unread-row"
-                                            Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUnreadChatCommand}"
-                                            CommandParameter="{Binding}"
-                                            AutomationProperties.Name="{Binding AccessibleName}"
-                                            AutomationProperties.HelpText="{Binding AccessibleDetails}">
-                                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
-                                        <Border Grid.Column="0" Classes="unread-dot"
-                                                Classes.pending="{Binding NeedsInput}" />
-                                        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                          <TextBlock Text="{Binding Title}"
-                                                     FontSize="11.5"
-                                                     FontWeight="Medium"
-                                                     Foreground="{DynamicResource Brush.TextPrimary}"
-                                                     TextTrimming="CharacterEllipsis" />
-                                          <TextBlock x:Name="NotificationAskHint" Text="{Binding AskHint}" IsVisible="{Binding NeedsInput}"
-                                                     TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="10.5"
-                                                     Foreground="{DynamicResource Brush.TextSecondary}" />
-                                          <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding !NeedsInput}">
-                                            <PathIcon Data="{StaticResource Icon.Folder}"
-                                                      Width="9" Height="9"
-                                                      VerticalAlignment="Center"
-                                                      IsVisible="{Binding HasProject}"
-                                                      Foreground="{Binding ProjectColor, Converter={StaticResource ChatTagBrush}}" />
-                                            <TextBlock Text="{Binding ProjectName}"
-                                                       IsVisible="{Binding HasProject}"
-                                                       FontSize="10"
-                                                       MaxWidth="118"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource Brush.TextTertiary}"
-                                                       TextTrimming="CharacterEllipsis" />
-                                            <TextBlock Text="{loc:Str Unread_NoProject}"
-                                                       IsVisible="{Binding !HasProject}"
-                                                       FontSize="10"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource Brush.TextTertiary}" />
-                                          </StackPanel>
-                                        </StackPanel>
-                                        <TextBlock Grid.Column="2"
-                                                   Text="{Binding TimeLabel}"
-                                                   FontSize="9.8"
-                                                   MaxWidth="48"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource Brush.TextTertiary}" />
-                                      </Grid>
-                                    </Button>
-                                    </StackPanel>
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                              </ItemsControl>
-                            </ScrollViewer>
-
-                            <TextBlock Text="{Binding UnreadOverflowText}"
-                                       IsVisible="{Binding HasUnreadOverflow}"
-                                       FontSize="10.5"
-                                       HorizontalAlignment="Center"
-                                       Margin="0,1"
-                                       Foreground="{DynamicResource Brush.TextTertiary}" />
-
-                            <Border Height="1" Margin="2,2" IsVisible="{Binding HasUnreadChats}"
-                                    Background="{DynamicResource Brush.BorderSubtle}" />
-
-                            <Button Classes="subtle unread-mark-all"
-                                    IsVisible="{Binding HasUnreadChats}"
-                                    Command="{Binding MarkAllChatsReadCommand}"
-                                    Content="{loc:Str Unread_MarkAllRead}" />
-                          </StackPanel>
-                        </Border>
-                      </Border>
-                    </StackPanel>
-                  </Border>
-
-                  <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource Brush.BorderSubtle}" Margin="18,6,18,0" />
-                  <Panel ClipToBounds="True">
+          <Panel x:Name="SidebarChat" Classes.compact="{Binding IsCompactDensity}" ClipToBounds="True">
                   <ScrollViewer x:Name="ChatListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                 Classes="hover-scroll" Margin="0,4,0,0"
                                 PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
                     <StackPanel>
-                    <ItemsControl x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="8,0,8,8">
+                    <ItemsControl x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="9,0,9,8">
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <StackPanel x:DataType="vm:ChatGroup" Margin="0,0,0,2">
-                            <TextBlock Text="{Binding Label}" Classes="chat-group" />
+                            <TextBlock Text="{Binding Label}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
                             <ListBox Classes="sidebar-list chat-list"
                                      ItemsSource="{Binding Chats}"
                                      SelectionMode="Single"
@@ -2069,6 +1907,8 @@
                               <ListBox.Styles>
                                 <Style Selector="ListBoxItem" x:DataType="models:Chat">
                                   <Setter Property="views:ChatListRow.IsSubChat" Value="{Binding IsSubChat}" />
+                                  <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+                                  <Setter Property="AutomationProperties.HelpText" Value="{Binding SidebarDetails}" />
                                 </Style>
                               </ListBox.Styles>
                               <ListBox.ItemTemplate>
@@ -2221,9 +2061,7 @@
                                       <Border Grid.Row="0" Classes="subchat-elbow" />
                                       <Border Grid.Row="1" Classes="subchat-trunk" IsVisible="{Binding !IsLastSubChat}" />
                                     </Grid>
-                                    <DockPanel>
-                                      <Panel DockPanel.Dock="Left" VerticalAlignment="Top"
-                                             Classes.pin-slot="{Binding !IsSubChat}">
+                                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
                                         <Panel Classes="chat-state">
                                           <!-- The chat's state, one dot at a time (Chat.ListState): blue when unread,
                                                blinking blue while it works, orange when it waits on the user (blinking
@@ -2272,15 +2110,15 @@
                                                     IsVisible="{Binding IsPaused}"
                                                     AutomationProperties.Name="{loc:Str Chat_Paused}" />
                                         </Panel>
-                                        <Button x:Name="ChatPinButton" Classes="subtle row-pin" Classes.pinned="{Binding IsPinned}"
-                                                IsVisible="{Binding !IsSubChat}" Width="20" Height="20"
-                                                ToolTip.Placement="Right" ToolTip.HorizontalOffset="6"
-                                                Command="{Binding $parent[Window].DataContext.ToggleChatPinCommand}" CommandParameter="{Binding}">
-                                          <PathIcon Width="12" Height="12" />
-                                        </Button>
-                                      </Panel>
+                                      <TextBlock x:Name="ChatTitleText" Grid.Column="1" Classes="chat-row-title"
+                                                 Classes.unread="{Binding HasUnreadMessages}" Classes.sub-chat="{Binding IsSubChat}"
+                                                 Text="{Binding Title}" />
+                                      <Button x:Name="ChatPinButton" Grid.Column="2" Classes="subtle row-pin" Classes.pinned="{Binding IsPinned}"
+                                              Command="{Binding $parent[Window].DataContext.ToggleChatPinCommand}" CommandParameter="{Binding}">
+                                        <PathIcon Width="12" Height="12" />
+                                      </Button>
                                       <Button x:Name="SubChatsToggleButton"
-                                              DockPanel.Dock="Right"
+                                              Grid.Column="3"
                                               Classes="subchat-pill"
                                               Classes.expanded="{Binding IsSubChatsExpanded}"
                                               Classes.holds-active="{Binding HoldsActiveSubChat}"
@@ -2306,33 +2144,19 @@
                                                     VerticalAlignment="Center" />
                                         </StackPanel>
                                       </Button>
-                                      <views:ChatRowContent>
-                                        <views:ChatRowTitle x:Name="ChatTitleText" Classes="chat-row-title"
-                                                            Classes.unread="{Binding HasUnreadMessages}"
-                                                            Classes.sub-chat="{Binding IsSubChat}"
-                                                            Text="{Binding Title}" MaxLines="2" TextWrapping="Wrap"
-                                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                        <ctrl:FitRowPanel Classes="chat-row-meta" Spacing="6">
-                                          <Border x:Name="ProjectBadge" IsVisible="{Binding ShowProjectBadge}"
-                                                  ToolTip.Tip="{Binding ProjectBadgeText}" ToolTip.Placement="Right" ToolTip.HorizontalOffset="6">
-                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
-                                              <PathIcon Data="{StaticResource Icon.Folder}" Width="10" Height="10"
-                                                        Foreground="{Binding ProjectBadgeColor, Converter={StaticResource ChatTagBrush}}" />
-                                              <TextBlock x:Name="ProjectLabel" Grid.Column="1" Text="{Binding ProjectBadgeText}"
-                                                         TextTrimming="CharacterEllipsis" />
-                                            </Grid>
-                                          </Border>
-                                          <Border x:Name="ChatTagBadge" IsVisible="{Binding HasTag}" VerticalAlignment="Center"
-                                                  ToolTip.Tip="{Binding TagName}" ToolTip.Placement="Right" ToolTip.HorizontalOffset="6">
-                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
-                                              <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="11" Height="11"
-                                                                 Foreground="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
-                                              <TextBlock Grid.Column="1" Text="{Binding TagName}" TextTrimming="CharacterEllipsis" />
-                                            </Grid>
-                                          </Border>
-                                        </ctrl:FitRowPanel>
-                                      </views:ChatRowContent>
-                                    </DockPanel>
+                                      <ctrl:FitRowPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Classes="chat-row-meta" Spacing="10">
+                                        <Border x:Name="ProjectBadge" IsVisible="{Binding ShowProjectBadge}">
+                                          <TextBlock x:Name="ProjectLabel" Text="{Binding ProjectBadgeText}" TextTrimming="CharacterEllipsis" />
+                                        </Border>
+                                        <Border x:Name="ChatTagBadge" IsVisible="{Binding HasTag}">
+                                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
+                                            <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="13" Height="13"
+                                                               Foreground="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding TagName}" TextTrimming="CharacterEllipsis" />
+                                          </Grid>
+                                        </Border>
+                                      </ctrl:FitRowPanel>
+                                    </Grid>
                                   </Panel>
                                 </DataTemplate>
                               </ListBox.ItemTemplate>
@@ -2356,7 +2180,7 @@
                   </ScrollViewer>
                   <!-- While sliding, only a screenful of titles is projected. The live list stays
                        mounted underneath at its own offset, with its selection and folds untouched. -->
-                  <ItemsControl x:Name="ProjectChatPreview" IsHitTestVisible="False" IsVisible="False" Margin="8,4,8,0">
+                  <ItemsControl x:Name="ProjectChatPreview" IsHitTestVisible="False" IsVisible="False" Margin="9,4,9,0">
                     <ItemsControl.Styles>
                       <Style Selector="Border.preview-current">
                         <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
@@ -2370,8 +2194,8 @@
                         <StackPanel>
                           <TextBlock Text="{Binding Heading}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
                           <Border Classes.preview-current="{Binding Selected}" Classes.preview-child="{Binding Chat.IsSubChat}"
-                                  Padding="0,7,9,7" CornerRadius="10">
-                            <Grid ColumnDefinitions="Auto,*">
+                                  Padding="0,6,10,7" CornerRadius="10">
+                            <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                               <Panel Classes="chat-state">
                                 <Border Classes="chat-state-dot needs-you" IsVisible="{Binding Chat.ListShowsNeedsYouNow}" />
                                 <Border Classes="chat-state-dot needs-you" IsVisible="{Binding Chat.ListShowsReplyNeedsInput}" />
@@ -2381,23 +2205,18 @@
                                 <PathIcon Data="{StaticResource Icon.Pause}" Width="8" Height="9"
                                           IsVisible="{Binding Chat.IsPaused}" />
                               </Panel>
-                              <views:ChatRowContent Grid.Column="1">
-                                <views:ChatRowTitle Text="{Binding Chat.Title}" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxLines="2" />
-                                <ctrl:FitRowPanel Classes="chat-row-meta" Spacing="6">
-                                  <Border Classes="preview-project" IsVisible="{Binding HasProject}">
-                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
-                                      <PathIcon Data="{StaticResource Icon.Folder}" Width="10" Height="10"
-                                                Foreground="{Binding ProjectColor, Converter={StaticResource ChatTagBrush}}" />
-                                      <TextBlock Grid.Column="1" Text="{Binding ProjectName}" TextTrimming="CharacterEllipsis" />
-                                    </Grid>
-                                  </Border>
-                                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3" IsVisible="{Binding HasTag}">
-                                    <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="11" Height="11"
-                                                       Foreground="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
-                                    <TextBlock Grid.Column="1" Text="{Binding TagName}" TextTrimming="CharacterEllipsis" />
-                                  </Grid>
-                                </ctrl:FitRowPanel>
-                              </views:ChatRowContent>
+                              <TextBlock Grid.Column="1" Classes="chat-row-title" Classes.unread="{Binding Chat.HasUnreadMessages}"
+                                         Text="{Binding Chat.Title}" />
+                              <PathIcon Grid.Column="2" Data="{StaticResource Icon.Pin}" Width="12" Height="12" Margin="8,0,3,0"
+                                        Foreground="{DynamicResource Brush.TextTertiary}" IsVisible="{Binding Chat.IsPinned}" />
+                              <ctrl:FitRowPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="chat-row-meta" Spacing="10">
+                                <TextBlock Text="{Binding ProjectName}" IsVisible="{Binding HasProject}" TextTrimming="CharacterEllipsis" />
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3" IsVisible="{Binding HasTag}">
+                                  <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="13" Height="13"
+                                                     Foreground="{Binding TagColor, Converter={StaticResource ChatTagBrush}}" />
+                                  <TextBlock Grid.Column="1" Text="{Binding TagName}" TextTrimming="CharacterEllipsis" />
+                                </Grid>
+                              </ctrl:FitRowPanel>
                             </Grid>
                           </Border>
                         </StackPanel>
@@ -2406,8 +2225,6 @@
                   </ItemsControl>
                   <TextBlock x:Name="ProjectPreviewEmpty" IsVisible="False" TextWrapping="Wrap"
                              Foreground="{DynamicResource Brush.TextSecondary}" Margin="20" />
-                  </Panel>
-                </DockPanel>
           </Panel>
 
           <!-- ── 1: Jobs sidebar ── -->
@@ -3565,6 +3382,78 @@
       </Border>
     </DockPanel>
 
+    <!-- Like the shelf, the bell opens beside the list without moving the chat under the pointer. -->
+    <Border x:Name="UnreadRevealHost" HorizontalAlignment="Left" VerticalAlignment="Top"
+            IsVisible="False" ZIndex="32" TextOptions.TextRenderingMode="Antialias">
+      <Panel>
+        <sc:StrataBackdropBlur BlurRadius="24" CornerRadius="18" Saturation="1.4" />
+        <Border x:Name="UnreadPanel" Background="{StaticResource Sidebar.GlassFill}" CornerRadius="18"
+                BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderDefault}"
+                BoxShadow="0 12 36 -5 #44000000" Padding="9,9,9,10"
+                AutomationProperties.Name="{loc:Str SettingsGroup_Notifications}">
+          <Grid RowDefinitions="Auto,*,Auto">
+            <TextBlock x:Name="NotificationEmpty" Grid.Row="1" Text="{loc:Str NeedsYou_Empty}" IsVisible="{Binding !HasNotifications}"
+                       Margin="8,16,8,20" TextAlignment="Center" TextWrapping="Wrap"
+                       FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" />
+            <ScrollViewer x:Name="NotificationScroller" Grid.Row="1" Classes="hover-scroll" MaxHeight="390"
+                          IsVisible="{Binding HasNotifications}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="NotificationList" ItemsSource="{Binding NotificationChats}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:UnreadChatEntry">
+                    <StackPanel>
+                      <Border x:Name="NotificationSectionDivider" Height="1" Margin="10,5"
+                              Background="{DynamicResource Brush.BorderSubtle}" IsVisible="{Binding StartsUnreadSection}" />
+                      <Button x:Name="NotificationRow" Classes="subtle unread-row"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUnreadChatCommand}"
+                              CommandParameter="{Binding}"
+                              AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding AccessibleDetails}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                          <Border Classes="unread-dot" Classes.pending="{Binding NeedsInput}" />
+                          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Title}" FontSize="13" LineHeight="18" FontWeight="Medium"
+                                       Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="NotificationAskHint" Text="{Binding AskHint}" IsVisible="{Binding NeedsInput}"
+                                       TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="11.5" LineHeight="15"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" />
+                            <DockPanel IsVisible="{Binding !NeedsInput}">
+                              <PathIcon Data="{StaticResource Icon.Folder}" Width="10" Height="10" Margin="0,0,5,0"
+                                        VerticalAlignment="Center" IsVisible="{Binding HasProject}"
+                                        Foreground="{Binding ProjectColor, Converter={StaticResource ChatTagBrush}}" />
+                              <TextBlock Text="{Binding ProjectName, TargetNullValue={loc:Str Unread_NoProject}}"
+                                         FontSize="11.5" LineHeight="15" Foreground="{DynamicResource Brush.TextSecondary}"
+                                         TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                          </StackPanel>
+                          <TextBlock Grid.Column="2" Text="{Binding TimeLabel}" FontSize="11" MaxWidth="62"
+                                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource Brush.TextTertiary}" />
+                        </Grid>
+                      </Button>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <TextBlock Grid.Row="2" Text="{Binding UnreadOverflowText}" IsVisible="{Binding HasUnreadOverflow}"
+                       FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,1"
+                       Foreground="{DynamicResource Brush.TextSecondary}" />
+            <!-- Keep the bulk action after the conversations in keyboard order. -->
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="8,0,0,5" MinHeight="30">
+              <TextBlock x:Name="NotificationTitle" Text="{loc:Str SettingsGroup_Notifications}"
+                         FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"
+                         TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}" />
+              <Button x:Name="MarkAllReadButton" Grid.Column="1" Classes="subtle"
+                      IsVisible="{Binding HasUnreadChats}" Command="{Binding MarkAllChatsReadCommand}"
+                      Padding="8,5" MinHeight="0" MinWidth="0" BorderThickness="0" CornerRadius="8"
+                      Foreground="{DynamicResource Brush.AccentDefault}" AutomationProperties.Name="{loc:Str Unread_MarkAllRead}">
+                <TextBlock Text="{loc:Str Unread_MarkAllRead}" TextWrapping="Wrap" MaxWidth="144" FontSize="12" />
+              </Button>
+            </Grid>
+          </Grid>
+        </Border>
+      </Panel>
+    </Border>
+
     <!-- The shelf borrows the conversation's width. Search and management stay put as projects scroll. -->
     <Border x:Name="ProjectSwitchRevealHost" HorizontalAlignment="Left" VerticalAlignment="Top"
             IsVisible="False" ZIndex="32" TextOptions.TextRenderingMode="Antialias">
@@ -3716,7 +3605,7 @@
       </Border.Styles>
       <Panel>
         <sc:StrataBackdropBlur BlurRadius="24" CornerRadius="18" Saturation="1.4" />
-        <Border Background="{StaticResource ProjectSwitcher.GlassFill}" CornerRadius="18"
+        <Border Background="{StaticResource Sidebar.GlassFill}" CornerRadius="18"
                 BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderDefault}"
                 BoxShadow="0 12 36 -5 #44000000" />
         <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,4,0,15">
@@ -3984,10 +3873,10 @@
                        FontSize="{DynamicResource Font.SizeBody}" FontWeight="SemiBold"
                        Foreground="{DynamicResource Brush.TextPrimary}"
                        MaxLines="5" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-            <TextBlock Text="{Binding ContextLine}" IsVisible="{Binding HasContextLine}"
+            <TextBlock x:Name="ChatHoverContext" Text="{Binding ContextLine}" IsVisible="{Binding HasContextLine}"
                        FontSize="{DynamicResource Font.SizeCaption}"
                        Foreground="{DynamicResource Brush.TextTertiary}"
-                       TextTrimming="CharacterEllipsis" />
+                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
           </StackPanel>
 
           <!-- What the chat asks of the user. -->

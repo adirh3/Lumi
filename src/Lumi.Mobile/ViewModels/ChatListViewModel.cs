@@ -22,10 +22,12 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty] private Guid? _projectId;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
+    [NotifyPropertyChangedFor(nameof(ProjectAndTag))]
     private string? _projectName;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TagBrush))]
     [NotifyPropertyChangedFor(nameof(TagName))]
+    [NotifyPropertyChangedFor(nameof(ProjectAndTag))]
     [NotifyPropertyChangedFor(nameof(HasTag))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     private RemoteChatTag? _tag;
@@ -130,6 +132,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     public string? TagName => Tag?.Name;
     public bool HasTag => Tag is not null;
+    public string? ProjectAndTag => !HasProject ? TagName : HasTag ? $"{ProjectName} · {TagName}" : ProjectName;
     public IBrush TagBrush => TagBrushFor(Tag?.Color);
     internal static IBrush TagBrushFor(string? color) =>
         new ImmutableSolidColorBrush(Color.TryParse(color, out var parsed) ? parsed : Color.Parse("#6E8BFF"));
@@ -257,6 +260,7 @@ public sealed partial class ChatGroupViewModel : ObservableObject
 {
     [ObservableProperty] private string _label = "";
 
+    public bool IsPinnedGroup { get; init; }
     public ObservableCollection<ChatListItemViewModel> Chats { get; } = [];
 
     public ChatGroupViewModel(string label) => Label = label;
@@ -416,6 +420,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     public event Action<Guid, string, string?>? ChatActivated;
 
     public event Action<Guid>? ChatRemoved;
+    internal event Action<RemoteChatInbox>? InboxReceived;
 
     internal IReadOnlyList<RemoteChatGroup> SnapshotLoadedGroups() =>
         _source.Select(group => new RemoteChatGroup
@@ -575,12 +580,14 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         }
     }
 
-    // The shortcut follows the all-chats feed, not the project page or its paging cursor.
+    // The companion and bell follow the all-chats feed, not the project page or its paging cursor.
     internal void ApplyCompanionPage(RemoteChatPage page)
     {
         if (!_showCompanionShortcut || page.Offset != 0 || page.ProjectId is not null || page.Query is not null)
             return;
 
+        if (page.Inbox is { } inbox)
+            InboxReceived?.Invoke(inbox);
         var companion = page.Groups.SelectMany(group => group.Chats).FirstOrDefault(chat => chat.IsCompanion);
         if (companion is not null || !page.IsPatch ||
             _companionSummary is { } previous && page.RemovedChatIds.Contains(previous.Id))
@@ -1069,7 +1076,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
             var existingGroup = Groups.FirstOrDefault(group => group.Label == label);
             if (existingGroup is null)
-                Groups.Insert(i, new ChatGroupViewModel(label));
+                Groups.Insert(i, new ChatGroupViewModel(label) { IsPinnedGroup = label == _pinnedGroupLabel });
             else if (!ReferenceEquals(Groups[i], existingGroup))
                 Groups.Move(Groups.IndexOf(existingGroup), i);
 
