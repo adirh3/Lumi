@@ -895,7 +895,7 @@ public sealed class ByokModel : INotifyPropertyChanged
         set { if (!Nullable.Equals(_supportsVision, value)) { _supportsVision = value; OnPropertyChanged(nameof(SupportsVision)); } }
     }
 
-    /// <summary>Optional override for system prompt and tool description detail; null inherits the global default.</summary>
+    /// <summary>Optional override for prompt detail and on-demand tool schema deferral; null inherits the global default.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PromptDetailLevel? PromptDetail
     {
@@ -1027,7 +1027,7 @@ public enum ResponseDetailLevel
     Detailed = 3
 }
 
-/// <summary>How much system prompt guidance, tool schema prose, and optional session extras Lumi sends to the model.</summary>
+/// <summary>How much optional system prompt detail Lumi includes and whether Lumi custom tool schemas are deferred on demand.</summary>
 public enum PromptDetailLevel
 {
     Full = 0,
@@ -1847,7 +1847,7 @@ public class LumiAgent
     public bool HasExplicitToolSelection { get; set; }
     [JsonIgnore]
     public bool HasToolRestrictions => HasExplicitToolSelection || ToolNames.Count > 0;
-    /// <summary>Optional override for system prompt and tool description detail; null inherits the model/global default.</summary>
+    /// <summary>Optional override for prompt detail and on-demand tool schema deferral; null inherits the model/global default.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PromptDetailLevel? PromptDetail { get; set; }
     public List<Guid> McpServerIds { get; set; } = [];

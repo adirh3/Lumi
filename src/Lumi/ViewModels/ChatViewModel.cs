@@ -2364,7 +2364,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             activeAgent,
             modelRoute.ByokModel,
             chat.IsCompanion);
-        var isMinimalPrompt = promptDetail == PromptDetailLevel.Minimal;
 
         var (brief, activeChats) = ResolveChatStartContext(chat, project);
         var systemPrompt = SystemPromptBuilder.Build(
@@ -2409,13 +2408,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             activeAgent,
             ResolveRoutedAgentName(capabilities, sdkAgentName));
 
-        var customAgents = isMinimalPrompt
-            ? (string.IsNullOrWhiteSpace(agentName)
-                ? []
-                : BuildCustomAgents(capabilities, agentName)
-                    .Where(a => string.Equals(a.Name, agentName, StringComparison.OrdinalIgnoreCase))
-                    .ToList())
-            : BuildCustomAgents(capabilities, agentName);
+        var customAgents = BuildCustomAgents(capabilities, agentName);
         var skillProvider = BuildLumiSkillProvider(activeAgent, capabilities);
         var customTools = BuildCustomTools(chat.Id, workDir, activeAgent, skillProvider);
         if (chat.IsCompanion)
@@ -2426,8 +2419,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         if (imagePlan is { Route: ImageGenerationRoute.Account, Account: { } imageAccount })
             customTools.Add(BuildAccountImageTool(chat.Id, imageAccount, _dataStore.Data.Settings));
 
-        if (isMinimalPrompt)
-            customTools = CompactToolDescriptions.Compact(customTools);
         var imageGeneration = BuildImageGenerationConfig(imagePlan, _dataStore.Data.Settings);
 
         // The native skill tool reads Lumi skills through the provider and discovers other sources.
@@ -2569,7 +2560,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
                 disableGitHubCapi: disableGitHubCapi,
-                compactSession: isMinimalPrompt);
+                promptDetail: promptDetail);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;
@@ -2588,7 +2579,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
                 disableGitHubCapi: disableGitHubCapi,
-                compactSession: isMinimalPrompt);
+                promptDetail: promptDetail);
             config.Policy.ManagedSettings = askLayer;
 #pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
             config.Tools.ImageGeneration = imageGeneration;

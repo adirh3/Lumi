@@ -8,6 +8,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
+using Microsoft.Copilot;
 using Microsoft.Extensions.AI;
 using Xunit;
 
@@ -78,15 +79,23 @@ public sealed class PromptDetailTests
             new() { Name = "code-review", Description = "Reviews diffs carefully." }
         };
 
+        var jobs = new List<BackgroundJob>
+        {
+            new() { Name = "Morning Digest", IsEnabled = true, ScheduleType = BackgroundJobScheduleTypes.Daily, DailyTime = "08:00" }
+        };
+
         var defaultPrompt = SystemPromptBuilder.Build(
             settings, agent, project, skills, skills, memories,
+            backgroundJobs: jobs,
             platform: SystemPromptBuilder.PromptPlatform.Windows);
         var explicitFullPrompt = SystemPromptBuilder.Build(
             settings, agent, project, skills, skills, memories,
+            backgroundJobs: jobs,
             platform: SystemPromptBuilder.PromptPlatform.Windows,
             promptDetail: PromptDetailLevel.Full);
         var minimalPrompt = SystemPromptBuilder.Build(
             settings, agent, project, skills, skills, memories,
+            backgroundJobs: jobs,
             platform: SystemPromptBuilder.PromptPlatform.Windows,
             promptDetail: PromptDetailLevel.Minimal);
 
@@ -95,15 +104,26 @@ public sealed class PromptDetailTests
             minimalPrompt.Length < defaultPrompt.Length / 4,
             $"Expected Minimal prompt ({minimalPrompt.Length} chars) to be < 25% of Full prompt ({defaultPrompt.Length} chars).");
 
-        // Essential context survives in Minimal mode.
+        // Shared core sections and essential context come from the single shared prompt.
+        Assert.Contains("## Your PC Environment", minimalPrompt);
+        Assert.Contains("## Core Principle", minimalPrompt);
+        Assert.Contains("## Safety", minimalPrompt);
+        Assert.Contains("## Subagent Model Selection", minimalPrompt);
         Assert.Contains("Jeremy", minimalPrompt);
         Assert.Contains("Always explain trade-offs clearly.", minimalPrompt);
         Assert.Contains("LocalLLM", minimalPrompt);
         Assert.Contains("Keep answers crisp and verify with unit tests.", minimalPrompt);
         Assert.Contains("code-review", minimalPrompt);
         Assert.Contains("Jeremy prefers concise diffs.", minimalPrompt);
+        Assert.Contains("Morning Digest", minimalPrompt);
 
-        // Heavy prose/visualization/interactive/browser manuals are stripped.
+        // Compact tool index names deferred tools so tool search loads full schemas on demand.
+        Assert.Contains("lumi_browser_open", minimalPrompt);
+        Assert.Contains("ui_inspect", minimalPrompt);
+        Assert.Contains("manage_jobs", minimalPrompt);
+        Assert.Contains("tool search", minimalPrompt, StringComparison.OrdinalIgnoreCase);
+
+        // Optional long-form manuals are omitted in Minimal mode.
         Assert.DoesNotContain("## Visualizations", minimalPrompt);
         Assert.DoesNotContain("## Interactive responses", minimalPrompt);
         Assert.DoesNotContain("## Browser Automation", minimalPrompt);
@@ -129,7 +149,7 @@ public sealed class PromptDetailTests
         Assert.DoesNotContain("PowerShell", linuxMinimalNoTools);
         Assert.Contains("bash", linuxMinimalNoTools, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("web_search", linuxMinimalNoTools);
-        Assert.DoesNotContain("lumi_browser_*", linuxMinimalNoTools);
+        Assert.DoesNotContain("lumi_browser_open", linuxMinimalNoTools);
         Assert.DoesNotContain("ui_inspect", linuxMinimalNoTools);
 
         var restrictedWebSearchOnlyAgent = new LumiAgent
@@ -146,7 +166,7 @@ public sealed class PromptDetailTests
         Assert.Contains("PowerShell", windowsMinimalWithWebSearchOnly);
         Assert.Contains("web_search", windowsMinimalWithWebSearchOnly);
         Assert.DoesNotContain("lumi_fetch", windowsMinimalWithWebSearchOnly);
-        Assert.DoesNotContain("lumi_browser_*", windowsMinimalWithWebSearchOnly);
+        Assert.DoesNotContain("lumi_browser_open", windowsMinimalWithWebSearchOnly);
         Assert.DoesNotContain("ui_inspect", windowsMinimalWithWebSearchOnly);
     }
 
@@ -166,57 +186,27 @@ public sealed class PromptDetailTests
         Assert.Equal(companionFull, companionMinimal);
     }
 
-    [Fact]
-    public async Task CompactToolDescriptions_ShrinksDescriptionsAndParameterProseWhilePreservingExecution()
-    {
-        const string verboseDescription =
-            "Search the user's workspace files quickly. " +
-            "This detailed second sentence explains edge cases, regex flags, glob exclusions, performance caveats, " +
-            "and additional usage guidance that is unnecessarily verbose for compact local models.";
-
-        var tool = AIFunctionFactory.Create(
-            (
-                [Description("The search query pattern. You may supply regex syntax, literal phrases, or file names. Keep it concise and prefer targeted directories when possible.")] string query,
-                [Description("Maximum number of matches to return. Defaults to 20 if omitted, capped at 500 to avoid flooding the context window.")] int limit = 20
-            ) => $"{query}:{limit}",
-            name: "sample_search",
-            description: verboseDescription);
-
-        var compacted = CompactToolDescriptions.Compact([tool]);
-        var compactedFn = Assert.IsAssignableFrom<AIFunction>(Assert.Single(compacted));
-
-        Assert.Equal("sample_search", compactedFn.Name);
-        Assert.Equal("Search the user's workspace files quickly.", compactedFn.Description);
-        Assert.True(compactedFn.Description.Length < tool.Description.Length);
-
-        // Structural schema fields remain intact while parameter descriptions are shortened.
-        var originalSchemaJson = tool.JsonSchema.GetRawText();
-        var compactedSchemaJson = compactedFn.JsonSchema.GetRawText();
-        Assert.True(compactedSchemaJson.Length < originalSchemaJson.Length);
-
-        var props = compactedFn.JsonSchema.GetProperty("properties");
-        var queryProp = props.GetProperty("query");
-        Assert.Equal("string", queryProp.GetProperty("type").GetString());
-        Assert.Equal("The search query pattern.", queryProp.GetProperty("description").GetString());
-
-        var limitProp = props.GetProperty("limit");
-        Assert.Equal("Maximum number of matches to return.", limitProp.GetProperty("description").GetString());
-
-        // Underlying delegate still executes identically.
-        var result = await compactedFn.InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
-        {
-            ["query"] = "hello",
-            ["limit"] = 5
-        }));
-        Assert.Equal("hello:5", result?.ToString());
-    }
-
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SessionConfigBuilder_CompactSessionDisablesOptionalOverheadOnCreateAndResume(bool compactSession)
+    [InlineData(PromptDetailLevel.Full)]
+    [InlineData(PromptDetailLevel.Minimal)]
+    public async Task SessionConfigBuilder_MinimalDefersLumiToolsWithoutDisablingCapabilitiesOrAlteringSchemas(
+        PromptDetailLevel promptDetail)
     {
+        const string fetchDescription =
+            "Fetch a webpage and return its text content. Preserves the complete schema and behavior.";
+        var fetchTool = AIFunctionFactory.Create(
+            ([Description("The full URL to fetch.")] string url) => $"fetched:{url}",
+            name: "lumi_fetch",
+            description: fetchDescription);
+        var settingsTool = AIFunctionFactory.Create(
+            ([Description("Action to run.")] string action) => $"settings:{action}",
+            name: "manage_settings",
+            description: "Inspect or update Lumi settings.");
         var pluginDirs = new List<string> { @"C:\plugins\demo" };
+        var customAgents = new List<CustomAgentConfig>
+        {
+            new() { Name = "Reviewer", Prompt = "Review code carefully." }
+        };
 
         var createConfig = SessionConfigBuilder.Build(
             systemPrompt: "sys",
@@ -224,14 +214,14 @@ public sealed class PromptDetailTests
             workingDirectory: null,
             mcpPlan: null,
             skillDirectories: [],
-            customAgents: [],
-            tools: [],
+            customAgents: customAgents,
+            tools: [fetchTool, settingsTool],
             reasoningEffort: null,
             userInputHandler: null,
             onPermission: null,
             hooks: null,
             pluginDirectories: pluginDirs,
-            compactSession: compactSession);
+            promptDetail: promptDetail);
 
         var resumeConfig = SessionConfigBuilder.BuildForResume(
             systemPrompt: "sys",
@@ -239,32 +229,96 @@ public sealed class PromptDetailTests
             workingDirectory: null,
             mcpPlan: null,
             skillDirectories: [],
-            customAgents: [],
-            tools: [],
+            customAgents: customAgents,
+            tools: [fetchTool, settingsTool],
             reasoningEffort: null,
             userInputHandler: null,
             onPermission: null,
             hooks: null,
             pluginDirectories: pluginDirs,
-            compactSession: compactSession);
+            promptDetail: promptDetail);
 
-        foreach (var cfg in new Microsoft.Copilot.SessionOptionsBase[] { createConfig, resumeConfig })
+        foreach (var cfg in new SessionOptionsBase[] { createConfig, resumeConfig })
         {
-            Assert.Equal(!compactSession, cfg.State.EnableCrossSessionStore);
-            if (compactSession)
+            // All session capabilities stay enabled in both Full and Minimal modes.
+            Assert.True(cfg.State.EnableCrossSessionStore);
+            Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, cfg.Mcp.EnableApps);
+            Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, cfg.Canvases.RequestRenderer);
+            Assert.Equal(pluginDirs, cfg.Plugins.Directories);
+            Assert.Same(customAgents, cfg.Agents.Definitions);
+
+            var exposedFetch = Assert.IsAssignableFrom<AIFunction>(cfg.Tools.Definitions!.Single(t => t.Name == "lumi_fetch"));
+            var exposedSettings = Assert.IsAssignableFrom<AIFunction>(cfg.Tools.Definitions!.Single(t => t.Name == "manage_settings"));
+
+            // Full descriptions, schemas, and execution remain completely intact (no truncation).
+            Assert.Equal(fetchDescription, exposedFetch.Description);
+            Assert.Equal(fetchTool.JsonSchema.GetRawText(), exposedFetch.JsonSchema.GetRawText());
+            var result = await exposedFetch.InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?>
             {
-                Assert.False(cfg.Mcp.EnableApps);
-                Assert.False(cfg.Canvases.RequestRenderer);
-                Assert.False(cfg.Extensions.Enabled);
-                Assert.Null(cfg.Plugins.Directories);
-            }
-            else
-            {
-                Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, cfg.Mcp.EnableApps);
-                Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, cfg.Canvases.RequestRenderer);
-                Assert.Equal(pluginDirs, cfg.Plugins.Directories);
-            }
+                ["url"] = "https://example.com"
+            }));
+            Assert.Equal("fetched:https://example.com", result?.ToString());
+
+            // In Minimal, all Lumi custom tools defer behind tool search; in Full, only progressive tools defer.
+            var expectedFetchDefer = promptDetail == PromptDetailLevel.Minimal
+                ? CopilotToolDefer.Auto
+                : CopilotToolDefer.Never;
+            Assert.Equal(expectedFetchDefer, Assert.IsType<CopilotToolDefer>(exposedFetch.AdditionalProperties["defer"]));
+            Assert.Equal(CopilotToolDefer.Auto, Assert.IsType<CopilotToolDefer>(exposedSettings.AdditionalProperties["defer"]));
+
+            Assert.NotNull(cfg.Tools.Search);
+            Assert.True(cfg.Tools.Search!.Enabled);
+            Assert.Equal(0, cfg.Tools.Search.DeferThreshold);
         }
+
+        // With only everyday tools, Full does not enable Tools.Search while Minimal does.
+        var everydayOnlyConfig = SessionConfigBuilder.Build(
+            systemPrompt: "sys",
+            model: "gpt-6-luna",
+            workingDirectory: null,
+            mcpPlan: null,
+            skillDirectories: [],
+            customAgents: [],
+            tools: [fetchTool],
+            reasoningEffort: null,
+            userInputHandler: null,
+            onPermission: null,
+            hooks: null,
+            promptDetail: promptDetail);
+
+        if (promptDetail == PromptDetailLevel.Minimal)
+        {
+            Assert.NotNull(everydayOnlyConfig.Tools.Search);
+            Assert.True(everydayOnlyConfig.Tools.Search!.Enabled);
+            Assert.Equal(0, everydayOnlyConfig.Tools.Search.DeferThreshold);
+        }
+        else
+        {
+            Assert.Null(everydayOnlyConfig.Tools.Search);
+        }
+    }
+
+    [Fact]
+    public async Task SettingsTool_ExposesAndUpdatesPromptDetail()
+    {
+        var data = new AppData();
+        using var vm = CreateSettingsVm(data);
+
+        var chatList = await SettingsTool.RunAsync(data.Settings, [vm], "list", "chat", null);
+        Assert.Contains("PromptDetail=Full", chatList);
+
+        var search = await SettingsTool.RunAsync(data.Settings, [vm], "search", "minimal context", null);
+        Assert.Contains("PromptDetail", search);
+
+        var updated = await SettingsTool.RunAsync(data.Settings, [vm], "set", "PromptDetail", "Minimal");
+        Assert.Contains("Full -> Minimal", updated);
+        Assert.Equal(PromptDetailLevel.Minimal, data.Settings.PromptDetail);
+        Assert.Equal(PromptDetailLevel.Minimal, vm.PromptDetail);
+
+        var reset = await SettingsTool.RunAsync(data.Settings, [vm], "reset", "PromptDetail", null);
+        Assert.Contains("Minimal -> Full", reset);
+        Assert.Equal(PromptDetailLevel.Full, data.Settings.PromptDetail);
+        Assert.Equal(PromptDetailLevel.Full, vm.PromptDetail);
     }
 
     [Fact]
