@@ -7,6 +7,7 @@
   <data name="SharedFileName" xml:space="preserve"><value>Archivo compartido</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>No se pudo abrir el contenido compartido. Intenta compartirlo de nuevo desde la otra aplicación.</value></data>
   <data name="SendNow" xml:space="preserve"><value>Enviar ahora</value></data>
+  <data name="MoveToQueue" xml:space="preserve"><value>Mover a la cola</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>En cola</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>Se enviará cuando termine esta respuesta</value></data>
   <data name="QueuedSteerNow" xml:space="preserve"><value>Orientar ahora</value></data>

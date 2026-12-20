@@ -7,6 +7,7 @@
   <data name="SharedFileName" xml:space="preserve"><value>共享的文件</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>无法打开共享内容。请尝试从其他应用重新共享。</value></data>
   <data name="SendNow" xml:space="preserve"><value>立即发送</value></data>
+  <data name="MoveToQueue" xml:space="preserve"><value>移至队列</value></data>
   <data name="QueuedTitle" xml:space="preserve"><value>已排队</value></data>
   <data name="QueuedSubtitle" xml:space="preserve"><value>此回复结束后发送</value></data>
   <data name="QueuedSteerNow" xml:space="preserve"><value>立即引导</value></data>

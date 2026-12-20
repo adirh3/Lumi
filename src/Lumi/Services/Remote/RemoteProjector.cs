@@ -445,6 +445,13 @@ internal static class RemoteProjector
         return main.ChatVM.CurrentChat?.Id == chatId ? main.ChatVM : null;
     }
 
+    /// <summary>
+    /// The window that can take back the messages still on their way into a chat's reply: its owner, while it
+    /// shows the chat. The phone offers taking one back only while there is one.
+    /// </summary>
+    internal static ChatViewModel? ResolveSteerOwner(MainViewModel main, Guid chatId) =>
+        ResolveChatOwner(main, chatId) is { } owner && owner.CurrentChat?.Id == chatId ? owner : null;
+
     private static string? GetChatPreview(Chat chat, ChatViewModel? owner)
     {
         if (owner?.CurrentChat?.Id == chat.Id && owner.Messages.Count > 0)
@@ -1088,7 +1095,8 @@ internal static class RemoteProjector
         bool compact = false,
         string? workingDirectory = null,
         IReadOnlyList<ChatMessage>? activitySourceMessages = null,
-        IReadOnlySet<string>? runningBackgroundToolCallIds = null)
+        IReadOnlySet<string>? runningBackgroundToolCallIds = null,
+        bool canTakeBackSteers = false)
         => BuildTranscript(
             chat,
             new TranscriptMessageWindow(messages, 0, messages.Count, messages.Count),
@@ -1100,8 +1108,11 @@ internal static class RemoteProjector
             compact,
             workingDirectory,
             activitySourceMessages ?? messages,
-            runningBackgroundToolCallIds);
+            runningBackgroundToolCallIds,
+            canTakeBackSteers: canTakeBackSteers);
 
+    // canTakeBackSteers: a window on the PC can take back the messages still on their way into the reply
+    // (ResolveSteerOwner), so the phone offers Edit, Move to queue and Cancel beside them.
     public static RemoteTranscript BuildTranscript(
         Chat chat,
         TranscriptMessageWindow window,
@@ -1116,7 +1127,8 @@ internal static class RemoteProjector
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
         IReadOnlySet<string>? authorizedImagePaths = null,
         IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
-        bool startsInQuietJobRun = false)
+        bool startsInQuietJobRun = false,
+        bool canTakeBackSteers = false)
     {
         var transcript = new RemoteTranscript
         {
@@ -1208,7 +1220,7 @@ internal static class RemoteProjector
                     transcript.Turns.Add(turn);
                     toolGroup = null;
                     compactActivity = null;
-                    turn.Items.Add(BuildUserItem(message));
+                    turn.Items.Add(BuildUserItem(message, canTakeBackSteers));
                     break;
 
                 case "assistant" when !string.IsNullOrWhiteSpace(message.Content):
@@ -2844,7 +2856,7 @@ internal static class RemoteProjector
     private static int CountLines(string? value) =>
         string.IsNullOrEmpty(value) ? 0 : value.Count(static character => character == '\n') + 1;
 
-    private static RemoteTranscriptItem BuildUserItem(ChatMessage message)
+    private static RemoteTranscriptItem BuildUserItem(ChatMessage message, bool canTakeBack = false)
     {
         var content = RemoteUserMessageContent.Parse(message.Content, message.Author);
         var attachments = BuildAttachments(message, content.Attachments);
@@ -2864,6 +2876,8 @@ internal static class RemoteProjector
         var text = hasOnlyComments
             ? MessageCommentFormatter.DescribeForDisplay(message.Comments)
             : content.Text;
+        var canSendNow = message.SteerDelivery == MessageSteerState.Steering
+                         || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued;
         return new RemoteTranscriptItem
         {
             Id = message.Id.ToString("N"),
@@ -2886,8 +2900,10 @@ internal static class RemoteProjector
             SteerState = message.SteerDelivery == MessageSteerState.None
                 ? null
                 : message.SteerDelivery.ToString(),
-            CanSendNow = message.SteerDelivery == MessageSteerState.Steering
-                         || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
+            CanSendNow = canSendNow,
+            // What can be sent now can also be taken back, as beside it on the PC, by the window showing it there.
+            CanWithdraw = canSendNow && canTakeBack,
+            CanEditSteer = canSendNow && canTakeBack && CanEditQueuedMessage(message),
             Attachments = attachments,
             RunOptions = FormatRunOptionsOrNull(message.RunOptions)
         };

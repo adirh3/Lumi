@@ -5639,6 +5639,452 @@ public sealed partial class DeferredSendQueueTests
         }
     }
 
+    [Theory]
+    [InlineData(PendingSteerAction.Cancel)]
+    [InlineData(PendingSteerAction.Queue)]
+    [InlineData(PendingSteerAction.Edit)]
+    public async Task PendingSteer_IsTakenBackFromTheSession_WithoutStoppingTheReply(PendingSteerAction action)
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy(turnInProgress: true);
+        host.Runtime.PendingSessionUserMessageCount = 1;
+        host.ViewModel.PromptText = "draft in progress";
+        await host.SendCoreAsync("actually, use tea");
+        var steer = Assert.Single(host.ViewModel.Messages);
+        Assert.Equal(MessageSteerState.Steering, steer.SteerState);
+        Assert.Contains(UserBubbles(host), item => item.Message == steer.Message);
+        Assert.Equal(1, host.ViewModel.WorkspaceMessages.TotalCount);
+
+        Assert.Equal(SteerWithdrawal.Taken, await host.ViewModel.WithdrawPendingSteerAsync(steer.Message, action));
+
+        var withdrawal = Assert.Single(rpc.Withdrawals);
+        Assert.Equal(Assert.Single(rpc.SentMessageIds), withdrawal.GetProperty("messageId").GetString());
+        Assert.Equal(
+            Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString(),
+            withdrawal.GetProperty("expectedPrompt").GetString());
+        Assert.Equal(0, rpc.AbortCount);
+        Assert.True(host.Runtime.IsBusy);
+        Assert.Empty(host.Chat.Messages);
+        Assert.Empty(host.ViewModel.Messages);
+        Assert.Empty(UserBubbles(host));
+        Assert.Equal(0, host.ViewModel.WorkspaceMessages.TotalCount);
+        Assert.Equal(
+            action == PendingSteerAction.Queue ? ["actually, use tea"] : [],
+            host.ViewModel.QueuedSends.Select(item => item.Text));
+        Assert.Equal(
+            action == PendingSteerAction.Edit
+                ? "actually, use tea" + Environment.NewLine + Environment.NewLine + "draft in progress"
+                : "draft in progress",
+            host.ViewModel.PromptText);
+    }
+
+    [Fact]
+    public async Task TakingBackASteer_LeavesTheSkillsItCarriedForTheNextMessage()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy(turnInProgress: true);
+        host.Runtime.PendingSessionUserMessageCount = 1;
+        var skill = new Lumi.Models.Skill { Name = "Tea expert", Content = "Brew green tea at 80 degrees." };
+        host.DataStore.Data.Skills.Add(skill);
+        host.ViewModel.AddSkill(skill);
+
+        await host.SendCoreAsync("actually, use tea");
+        Assert.Contains(skill.Content, Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+        Assert.Equal(SteerWithdrawal.Taken, await host.ViewModel.WithdrawPendingSteerAsync(
+            Assert.Single(host.ViewModel.Messages).Message, PendingSteerAction.Cancel));
+
+        await host.SendCoreAsync("use tea, but iced");
+        Assert.Contains(skill.Content, rpc.SentMessages[1].GetProperty("prompt").GetString());
+    }
+
+    [Fact]
+    public async Task TakingBackASteer_LeavesTheSessionsEchoesToTheOthers()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy(turnInProgress: true);
+        host.Runtime.PendingSessionUserMessageCount = 1;
+        await host.SendCoreAsync("first");
+        await host.SendCoreAsync("second");
+        var (first, second) = (host.ViewModel.Messages[0], host.ViewModel.Messages[1]);
+
+        Assert.Equal(SteerWithdrawal.Taken, await host.ViewModel.WithdrawPendingSteerAsync(first.Message, PendingSteerAction.Cancel));
+        // The session read the second one first: it stays, and its echo still confirms it.
+        rpc.WithdrawReply = (Removed: false, Interrupted: false);
+        Assert.Equal(SteerWithdrawal.NotTaken,
+            await host.ViewModel.WithdrawPendingSteerAsync(second.Message, PendingSteerAction.Cancel));
+        var shown = Assert.Single(host.ViewModel.Messages);
+        Assert.Same(second.Message, shown.Message);
+        Assert.Equal(MessageSteerState.Steering, shown.SteerState);
+        host.ConfirmPendingSteer(rpc.SentMessageIds[1]);
+
+        Assert.Equal(MessageSteerState.Steered, shown.SteerState);
+        Assert.Equal(2, rpc.Withdrawals.Count);
+    }
+
+    [Fact]
+    public async Task TakingBackASteer_WhileTheSessionReadsTheNextOne_ConfirmsTheOneItReadById()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            await host.SendCoreAsync("first");
+            await host.SendCoreAsync("second");
+            var (first, second) = (host.ViewModel.Messages[0], host.ViewModel.Messages[1]);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc.WithdrawGate = answer.Task;
+
+            var takingBack = host.ViewModel.WithdrawPendingSteerAsync(first.Message, PendingSteerAction.Cancel);
+            await rpc.WithdrawReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // The session takes the first back and reads the second before its answer reaches Lumi.
+            rpc.Emit(new UserMessageEvent
+            {
+                Data = new UserMessageData { Content = "second", MessageId = rpc.SentMessageIds[1] }
+            });
+            Dispatcher.UIThread.RunJobs();
+            answer.SetResult();
+
+            Assert.Equal(SteerWithdrawal.Taken, await takingBack);
+            var shown = Assert.Single(host.ViewModel.Messages);
+            Assert.Same(second.Message, shown.Message);
+            Assert.Equal(MessageSteerState.Steered, shown.SteerState);
+            Assert.False(shown.CanSendNow);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task TakingBackASteerThatStartedATurn_StopsThatTurnAsTheUsersStop(bool removed, bool abortBeforeAnswer)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "running" } });
+            Dispatcher.UIThread.RunJobs();
+            await host.SendCoreAsync("actually, use tea");
+            var steer = Assert.Single(host.ViewModel.Messages);
+            // The steer already started a turn, so Copilot can only take it back by interrupting that turn, and
+            // removes it only while the reply hasn't answered it.
+            rpc.WithdrawReply = (removed, Interrupted: true);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc.WithdrawGate = answer.Task;
+
+            var takingBack = host.ViewModel.WithdrawPendingSteerAsync(steer.Message, PendingSteerAction.Cancel);
+            await rpc.WithdrawReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            void Interrupt()
+            {
+                rpc.Emit(new AbortEvent { Data = new AbortData { Reason = new AbortReason("user_initiated") } });
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            if (abortBeforeAnswer)
+                Interrupt();
+            answer.SetResult();
+            var outcome = await takingBack;
+            Dispatcher.UIThread.RunJobs();
+            if (!abortBeforeAnswer)
+                Interrupt();
+
+            Assert.Equal(removed ? SteerWithdrawal.Taken : SteerWithdrawal.ReplyStopped, outcome);
+            Assert.Equal(!removed, host.Chat.Messages.Contains(steer.Message));
+            if (!removed)
+                Assert.Equal(MessageSteerState.Steered, steer.SteerState);
+            // The user's stop, not a broken session: the session stays and the status says Stopped.
+            Assert.Equal(Loc.Status_Stopped, host.Runtime.StatusText);
+            Assert.Same(rpc.Session, host.CachedSession);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditFromThePhone_TakesTheSteerBackWhole_AndTheReplyEndingMeanwhileSendsNothing()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var chat = new Chat { Title = "steered" };
+            var dataStore = new DataStore(new AppData
+            {
+                Chats = [chat],
+                Settings = new UserSettings { AutoSaveChats = false, EnableMemoryAutoSave = false, NotificationsEnabled = false }
+            });
+            using var main = new MainViewModel(dataStore, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            var host = DeferredSendHost.ForMainWindow(main, chat);
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            await host.SendCoreAsync("use tea, not coffee");
+            var steer = Assert.Single(host.ViewModel.Messages);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc.WithdrawGate = answer.Task;
+
+            var editing = new RemoteCommandRouter(dataStore, main).ExecuteAsync(
+                new RemoteCommand(RemoteProtocol.Actions.EditSteeredMessage)
+                    .With("chatId", chat.Id.ToString())
+                    .With("messageId", steer.Message.Id.ToString()),
+                CancellationToken.None);
+            await rpc.WithdrawReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // The reply finishes while the PC is still taking the message back.
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+            answer.SetResult();
+            var edited = await editing;
+            await host.DrainAsync();
+
+            Assert.True(edited.Ok, edited.Error);
+            Assert.Equal("use tea, not coffee", edited.Text);
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Empty(host.ViewModel.QueuedSends);
+            Assert.Empty(host.QueuedPrompts());
+            Assert.DoesNotContain(chat.Messages, message => message.Content == "use tea, not coffee");
+            // It went to the phone's composer, not the PC's.
+            Assert.True(string.IsNullOrEmpty(host.ViewModel.PromptText));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DeferredSteer_IsTakenBackWithoutAskingTheSession()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        host.MarkRuntimeBusy();
+        host.QueuePrompt("wait for the turn");
+        var deferred = Assert.Single(host.ViewModel.Messages);
+        Assert.True(deferred.CanSendNow);
+
+        Assert.Equal(SteerWithdrawal.Taken, await host.ViewModel.WithdrawPendingSteerAsync(deferred.Message, PendingSteerAction.Queue));
+
+        Assert.Empty(rpc.Withdrawals);
+        Assert.Empty(host.QueuedPrompts());
+        Assert.Empty(host.Chat.Messages);
+        Assert.Empty(UserBubbles(host));
+        Assert.Equal("wait for the turn", Assert.Single(host.ViewModel.QueuedSends).Text);
+    }
+
+    [Fact]
+    public async Task ASteerMovedToTheQueue_IsShownAgainWithItsSkill_WhenTheQueueSendsIt()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            host.MarkRuntimeBusy(turnInProgress: true);
+            host.Runtime.PendingSessionUserMessageCount = 1;
+            var skill = new Lumi.Models.Skill { Name = "Tea expert", Content = "Brew green tea at 80 degrees." };
+            host.DataStore.Data.Skills.Add(skill);
+            host.ViewModel.AddSkill(skill);
+            await host.SendCoreAsync("actually, use tea");
+            var steer = Assert.Single(host.ViewModel.Messages).Message;
+            Assert.Equal("Tea expert", Assert.Single(Assert.Single(UserBubbles(host)).SkillChips).Name);
+            Assert.Equal(SteerWithdrawal.Taken, await host.ViewModel.WithdrawPendingSteerAsync(steer, PendingSteerAction.Queue));
+            Assert.Empty(UserBubbles(host));
+
+            host.MarkRuntimeTerminal();
+            host.ApplyDisplayedRuntimeState();
+            await host.DrainAsync();
+
+            Assert.Empty(host.ViewModel.QueuedSends);
+            Assert.Contains("actually, use tea", rpc.SentMessages[^1].GetProperty("prompt").GetString());
+            var bubble = Assert.Single(UserBubbles(host));
+            Assert.Same(steer, bubble.Message);
+            Assert.Equal("Tea expert", Assert.Single(bubble.SkillChips).Name);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EditingASteer_WhileTheUserOpensAnotherChat_ReturnsItToItsOwnComposerWithoutQueuingIt(
+        bool answeredWhileItOpens)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var host = DeferredSendHost.Create();
+            var other = new Chat { Title = "other" };
+            host.DataStore.Data.Chats.Add(other);
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            host.MarkRuntimeBusy(turnInProgress: true);
+            host.Runtime.PendingSessionUserMessageCount = 1;
+            await host.SendCoreAsync("actually, use tea");
+            var steer = Assert.Single(host.ViewModel.Messages).Message;
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc.WithdrawGate = answer.Task;
+
+            if (answeredWhileItOpens)
+            {
+                // Run above the rendering step the other chat's load waits at, so the answer comes after the
+                // composer's text was put aside for the steer's chat and before the other chat shows.
+                Task opening = null!;
+                Dispatcher.UIThread.Invoke(() =>
+                {
+                    var editing = host.ViewModel.WithdrawPendingSteerAsync(steer, PendingSteerAction.Edit);
+                    RunSendJobsUntil(() => rpc.WithdrawReceived.Task.IsCompleted);
+                    opening = host.ViewModel.LoadChatAsync(other);
+                    answer.SetResult();
+                    RunSendJobsUntil(() => editing.IsCompleted);
+                    Assert.False(opening.IsCompleted);
+                    Assert.Equal(SteerWithdrawal.Taken, editing.Result);
+                }, DispatcherPriority.Send);
+                await opening;
+                Assert.Same(other, host.ViewModel.CurrentChat);
+                Assert.Equal("", host.ViewModel.PromptText);
+            }
+            else
+            {
+                var editing = host.ViewModel.WithdrawPendingSteerAsync(steer, PendingSteerAction.Edit);
+                await rpc.WithdrawReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await host.ViewModel.LoadChatAsync(other);
+                host.ViewModel.PromptText = "a note for the other chat";
+                answer.SetResult();
+                Assert.Equal(SteerWithdrawal.Taken, await editing);
+                Assert.Equal("a note for the other chat", host.ViewModel.PromptText);
+            }
+
+            // Not in its chat's queue, where the reply ending would send it unchanged, nor in the chat on screen.
+            Assert.Empty(host.Chat.WaitingSends);
+            Assert.DoesNotContain(steer, host.Chat.Messages);
+            host.MarkRuntimeTerminal();
+            await host.DrainAsync();
+            Assert.Equal(1, rpc.SendCount);
+
+            await host.ViewModel.LoadChatAsync(host.Chat);
+            Assert.Equal("actually, use tea", host.ViewModel.PromptText);
+        }, CancellationToken.None);
+    }
+
+    /// <summary>Waits for <paramref name="condition"/> running only Send-priority jobs, so rendering and work
+    /// waiting for it stay where they are.</summary>
+    private static void RunSendJobsUntil(Func<bool> condition)
+    {
+        for (var waited = 0; !condition() && waited < 5000; waited += 5)
+        {
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
+            Thread.Sleep(5);
+        }
+        Assert.True(condition());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MovingToTheQueueASteerThatStartedATurn_SendsItOnceCopilotRemovedThatTurn(bool abortBeforeAnswer)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "running" } });
+            Dispatcher.UIThread.RunJobs();
+            Assert.NotEqual(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+            await host.SendCoreAsync("actually, use tea");
+            var steer = Assert.Single(host.ViewModel.Messages);
+            // The steer started a turn the model hasn't answered: Copilot interrupts that turn and removes it.
+            rpc.WithdrawReply = (Removed: true, Interrupted: true);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc.WithdrawGate = answer.Task;
+
+            var moving = host.ViewModel.WithdrawPendingSteerAsync(steer.Message, PendingSteerAction.Queue);
+            await rpc.WithdrawReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            void Interrupt()
+            {
+                rpc.Emit(new AbortEvent { Data = new AbortData { Reason = new AbortReason("user_initiated") } });
+                rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData { Aborted = true } });
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            if (abortBeforeAnswer)
+                Interrupt();
+            answer.SetResult();
+            Assert.Equal(SteerWithdrawal.Taken, await moving);
+            if (!abortBeforeAnswer)
+                Interrupt();
+            Dispatcher.UIThread.RunJobs();
+            await host.DrainAsync();
+            await rpc.SecondSendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+            Assert.Empty(host.ViewModel.QueuedSends);
+            Assert.Contains("actually, use tea", rpc.SentMessages[^1].GetProperty("prompt").GetString());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnAbortOfCopilotsOwnWhileASteerIsTakenBack_TakesTheUsualRecoveryRatherThanAStop()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "running" } });
+            Dispatcher.UIThread.RunJobs();
+            await host.SendCoreAsync("actually, use tea");
+            var steer = Assert.Single(host.ViewModel.Messages);
+            // Copilot hands the steer back from its queue without touching the turn...
+            rpc.WithdrawReply = (Removed: true, Interrupted: false);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rpc.WithdrawGate = answer.Task;
+            var cancelling = host.ViewModel.WithdrawPendingSteerAsync(steer.Message, PendingSteerAction.Cancel);
+            await rpc.WithdrawReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // ...while the turn fails on its own before that answer arrives.
+            rpc.Emit(new AbortEvent { Data = new AbortData { Reason = new AbortReason("runtime_failure") } });
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData { Aborted = true } });
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+            Dispatcher.UIThread.RunJobs();
+            answer.SetResult();
+            Assert.Equal(SteerWithdrawal.Taken, await cancelling);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.DoesNotContain(steer.Message, host.Chat.Messages);
+            // The failure takes the recovery any failure does, not a stop: it says what happened and offers Retry.
+            Assert.Contains(host.Runtime.StatusText, new[] { Loc.Status_ConnectionLost, Loc.Status_CopilotStoppedResponding });
+            Assert.Contains(host.ViewModel.TranscriptTurns.SelectMany(turn => turn.Items).OfType<ErrorMessageItem>(),
+                error => error.ShowRetryButton);
+        }, CancellationToken.None);
+    }
+
+    private static IEnumerable<UserMessageItem> UserBubbles(DeferredSendHost host)
+        => host.ViewModel.TranscriptTurns.SelectMany(turn => turn.Items).OfType<UserMessageItem>();
+
     private sealed partial class DeferredSendHost : IDisposable
     {
         public DeferredSendHost(ChatViewModel viewModel, Chat chat)
@@ -5685,6 +6131,9 @@ public sealed partial class DeferredSendQueueTests
             };
             return storage is null ? new DataStore(data) : new DataStore(data, storage);
         }
+
+        /// <summary>Drives the main window's chat, which the phone's commands reach. The window owns its view model.</summary>
+        public static DeferredSendHost ForMainWindow(MainViewModel main, Chat chat) => new(main.ChatVM, chat);
 
         public void QueuePrompt(string prompt, Guid? chatId = null, string? authorOverride = null)
             => Invoke("QueueBusySendPrompt", chatId ?? Chat.Id, prompt, null, authorOverride, null, ChatRunOptions.None, null, null, null);
@@ -5947,6 +6396,9 @@ public sealed partial class DeferredSendQueueTests
 
         public void RegisterPendingSteer(ChatMessageViewModel message)
             => Invoke("RegisterPendingSteer", Chat.Id, message);
+
+        public void ConfirmPendingSteer(string? sessionMessageId)
+            => Invoke("ConfirmPendingSteer", Chat.Id, sessionMessageId);
 
         public void FinishTurnBeforeSteerSubmission()
         {
@@ -6246,7 +6698,32 @@ public sealed partial class DeferredSendQueueTests
                 await reply;
             if (SendCount == 2)
                 SecondSendReceived.TrySetResult();
-            return new SendResult { MessageId = Guid.NewGuid().ToString() };
+            var messageId = Guid.NewGuid().ToString();
+            SentMessageIds.Add(messageId);
+            return new SendResult { MessageId = messageId };
+        }
+
+        /// <summary>The id the session gave each message sent, in order.</summary>
+        public List<string> SentMessageIds { get; } = [];
+
+        /// <summary>
+        /// Every request to take a message back. <see cref="WithdrawReply"/> is the session's answer, given once
+        /// <see cref="WithdrawGate"/> (when set) completes.
+        /// </summary>
+        public List<JsonElement> Withdrawals { get; } = [];
+        public (bool Removed, bool Interrupted) WithdrawReply { get; set; } = (true, false);
+        public Task? WithdrawGate { get; set; }
+        public TaskCompletionSource WithdrawReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        [JsonRpcMethod("session.queue.withdrawMessage", UseSingleObjectParameterDeserialization = true)]
+        public async Task<object> WithdrawMessage(Dictionary<string, object> request)
+        {
+            Withdrawals.Add(JsonSerializer.Deserialize<JsonElement>(
+                Newtonsoft.Json.JsonConvert.SerializeObject(request)));
+            WithdrawReceived.TrySetResult();
+            if (WithdrawGate is { } gate)
+                await gate;
+            return new { removed = WithdrawReply.Removed, interrupted = WithdrawReply.Interrupted };
         }
 
         [JsonRpcMethod("session.mode.set", UseSingleObjectParameterDeserialization = true)]

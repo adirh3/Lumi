@@ -37,9 +37,9 @@ public sealed class RemoteProjectionTests
         };
 
     private static RemoteTranscript Build(Chat chat, IReadOnlyList<ChatMessage> messages,
-        bool showReasoning = true, bool showToolCalls = true)
+        bool showReasoning = true, bool showToolCalls = true, bool canTakeBackSteers = false)
         => RemoteProjector.BuildTranscript(chat, messages, new RemoteChatStatus { ChatId = chat.Id },
-            showReasoning, showToolCalls, revision: 7);
+            showReasoning, showToolCalls, revision: 7, canTakeBackSteers: canTakeBackSteers);
 
     private static RemoteTranscript BuildCompact(
         Chat chat,
@@ -415,11 +415,33 @@ public sealed class RemoteProjectionTests
         user.SteerDelivery = state;
         user.CanSendNowWhenQueued = canSendNowWhenQueued;
 
-        var transcript = Build(chat, [user]);
+        var transcript = Build(chat, [user], canTakeBackSteers: true);
 
         var projected = Assert.Single(Assert.Single(transcript.Turns).Items);
         Assert.Equal(state.ToString(), projected.SteerState);
         Assert.Equal(new ChatMessageViewModel(user).CanSendNow, projected.CanSendNow);
+        Assert.Equal(projected.CanSendNow, projected.CanWithdraw);
+        Assert.Equal(projected.CanSendNow, projected.CanEditSteer);
+
+        // While no window on the PC shows the chat, nothing there can take it back.
+        var unshown = Assert.Single(Assert.Single(Build(chat, [user]).Turns).Items);
+        Assert.Equal(projected.CanSendNow, unshown.CanSendNow);
+        Assert.False(unshown.CanWithdraw);
+        Assert.False(unshown.CanEditSteer);
+    }
+
+    [Fact]
+    public void Transcript_OffersNoEditForAPendingSteerThePhoneCannotTakeBackWhole()
+    {
+        var chat = new Chat { Id = Guid.NewGuid(), Title = "Steer" };
+        var user = Message("user", "this one instead");
+        user.SteerDelivery = MessageSteerState.Steering;
+        user.ReplyTo = new MessageReply { MessageId = Guid.NewGuid(), Quote = "second tip", IsSelection = true };
+
+        var projected = Assert.Single(Assert.Single(Build(chat, [user], canTakeBackSteers: true).Turns).Items);
+
+        Assert.True(projected.CanWithdraw);
+        Assert.False(projected.CanEditSteer);
     }
 
     [Fact]

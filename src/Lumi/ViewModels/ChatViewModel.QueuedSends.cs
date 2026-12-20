@@ -208,6 +208,14 @@ public partial class ChatViewModel
         if (IsEditingMessage || CurrentChat is not { } chat || !chat.WaitingSends.Remove(message))
             return;
 
+        PutBackInComposer(message);
+        SaveWaitingSends(chat);
+        FocusComposerAtEndRequested?.Invoke();
+    }
+
+    /// <summary>Puts a message in front of what the composer holds, with its files, reply, comments, chats and options.</summary>
+    private void PutBackInComposer(ChatMessage message)
+    {
         var returned = message.Content;
         if (message.ReferencedChats is { Count: > 0 } references)
         {
@@ -227,9 +235,6 @@ public partial class ChatViewModel
         AppendPendingComments(message.Comments);
         if (message.RunOptions != ChatRunOptions.None)
             SetDraftRunOptions(message.RunOptions);
-
-        SaveWaitingSends(chat);
-        FocusComposerAtEndRequested?.Invoke();
     }
 
     /// <summary>Steers a queued message into the running reply now, instead of waiting for it to finish.</summary>

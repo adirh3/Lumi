@@ -2960,6 +2960,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 // Restore unsent composer draft for this chat
                 PromptText = _chatDrafts.TryGetValue(chat.Id, out var draft) ? draft : "";
+                RestoreReturnedSteers(chat);
                 RestoreSuggestionsForChat(chat);
 
                 if (previousChat is not null)
