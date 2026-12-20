@@ -1347,6 +1347,37 @@ public sealed class MobileStateCorrectnessTests
         Assert.Null(chat.CaptureSteerEdits());
     }
 
+    [Fact]
+    public async Task SteerEditWhoseAnswerCanNoLongerCome_GivesThePhonesCopyBackUnsent_EvenAfterAReload()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var chatId = Guid.NewGuid();
+        var sink = new ScriptedCommandSink(
+            new RemoteCommandResult { Ok = false, Error = "connection reset", IsOutcomeUnknown = true });
+        var chat = new MobileChatViewModel(sink, () => now);
+        chat.Reset(chatId, "Existing chat");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+        await chat.EditSteeredMessageCommand.ExecuteAsync(
+            ApplyPendingSteer(chat, chatId, Guid.NewGuid().ToString("N"), revision: 1, canWithdraw: true, canEdit: true));
+        Assert.Equal("", chat.PromptText);
+
+        // The PC may have taken the message out with that lost answer: a reload keeps the phone's copy with the request.
+        var saved = Assert.Single(chat.CaptureSteerEdits()!);
+        Assert.Equal("use tea", saved.Text);
+        var reloaded = new MobileChatViewModel(sink, () => now);
+        reloaded.Reset(chatId, "Existing chat");
+        reloaded.RestoreSteerEdits([saved]);
+        reloaded.PromptText = "and more";
+
+        // The PC is heard from only once it no longer keeps that answer: the copy goes back, and nothing is sent.
+        now += TimeSpan.FromMinutes(10);
+        reloaded.ApplyStatus(new RemoteChatStatus { ChatId = chatId, IsBusy = true });
+
+        Assert.Equal("use tea\n\nand more", reloaded.PromptText);
+        Assert.Single(sink.Commands);
+        Assert.Null(reloaded.CaptureSteerEdits());
+    }
+
     private static UserTurnItemViewModel ApplyPendingSteer(
         MobileChatViewModel chat, Guid chatId, string messageId, long revision, bool canWithdraw, bool canEdit)
     {

@@ -2058,7 +2058,7 @@ public partial class ChatViewModel
                 case AssistantIdleEvent assistantIdle when IsRootAgentEvent(evt):
                     ClearStreamingToolCalls();
                     var assistantIdleTurnSequence = sessionTurnSequence;
-                    Dispatcher.UIThread.Post(() =>
+                    Dispatcher.UIThread.Post(() => AfterSteerWithdrawalAnswers(runtime, assistantIdle.Data.Aborted == true, () =>
                     {
                         if (!IsAuthoritativeSession()
                             || runtime.LifecycleTurnSequence != assistantIdleTurnSequence
@@ -2078,7 +2078,7 @@ public partial class ChatViewModel
                         // on reopening, even while work it started goes on in the background.
                         if (CurrentChat?.Id == chat.Id)
                             _ = RollTailIntoHistoryAsync(chat);
-                    });
+                    }));
                     break;
 
                 case SessionAutopilotStoppedEvent autopilotStopped when IsRootAgentEvent(evt):
@@ -2151,7 +2151,7 @@ public partial class ChatViewModel
                     // intent here would race the AbortEvent handler's classification.
                     var idleTurnSequence = sessionTurnSequence;
 
-                    Dispatcher.UIThread.Post(() =>
+                    Dispatcher.UIThread.Post(() => AfterSteerWithdrawalAnswers(runtime, idle.Data.Aborted == true, () =>
                     {
                         if (!IsAuthoritativeSession()
                             || runtime.LifecycleTurnSequence != idleTurnSequence
@@ -2244,7 +2244,7 @@ public partial class ChatViewModel
                         // A long session's older exchanges move to the history, as on reopening.
                         if (CurrentChat?.Id == chat.Id)
                             _ = RollTailIntoHistoryAsync(chat);
-                    });
+                    }));
                     break;
 
                 case SessionTitleChangedEvent:
@@ -2492,13 +2492,19 @@ public partial class ChatViewModel
 
                 case AbortEvent abort when IsRootAgentEvent(evt):
                     ClearStreamingToolCalls();
+                    // Taking back a steer that started this turn interrupts it, which only the answer to that says.
+                    // The answer marks the stop as it lowers the count, so the count is read first.
+                    var awaitsSteerWithdrawal = IsTakingBackSteer(runtime);
                     var wasUserStopRequested = WasManualStopRequested(chat.Id);
+                    awaitsSteerWithdrawal &= !wasUserStopRequested;
                     var abortedTurnSequence = sessionTurnSequence;
-                    Dispatcher.UIThread.Post(() =>
+                    Dispatcher.UIThread.Post(() => AfterSteerWithdrawalAnswers(runtime, awaitsSteerWithdrawal, () =>
                     {
                         if (runtime.LifecycleTurnSequence != abortedTurnSequence)
                             return;
 
+                        if (awaitsSteerWithdrawal)
+                            wasUserStopRequested = WasManualStopRequested(chat.Id);
                         ClearPendingTurnTracking(chat.Id);
                         assistantStream.CancelPending();
                         reasoningStream.CancelPending();
@@ -2587,7 +2593,7 @@ public partial class ChatViewModel
                         // SDK session already records the aborted turn in its event log,
                         // so the LLM will see the partial content on the next turn automatically.
                         QueueSaveChat(chat, saveIndex: false, releaseIfInactive: CurrentChat?.Id != chat.Id);
-                    });
+                    }));
                     break;
 
                 case SessionShutdownEvent shutdown when IsRootAgentEvent(evt):

@@ -56,9 +56,11 @@ internal sealed record MobileResumeQueuedEdit(
 
 /// <summary>
 /// A steered message's Edit whose answer hasn't arrived. The PC takes the message out and hands it over in one
-/// answer, so a reload keeps the request that asks for that answer again.
+/// answer, so a reload keeps the request that asks for that answer again, and the phone's copy of the message
+/// (<paramref name="Text"/>) for when that answer can no longer come.
 /// </summary>
-internal sealed record MobileResumeSteerEdit(Guid ChatId, string MessageId, string RequestId, DateTimeOffset AskedAt);
+internal sealed record MobileResumeSteerEdit(
+    Guid ChatId, string MessageId, string RequestId, DateTimeOffset AskedAt, string? Text = null);
 
 /// <summary>What the phone remembers between launches.</summary>
 public sealed class MobileConnectionSettings

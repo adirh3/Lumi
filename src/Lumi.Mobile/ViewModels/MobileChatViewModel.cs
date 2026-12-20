@@ -4716,9 +4716,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
 
         var key = (ChatId, item.Id);
-        if (!_steerEdits.TryGetValue(key, out var edit) || !CanStillAnswer(edit))
+        if (_steerEdits.TryGetValue(key, out var edit) && !CanStillAnswer(edit))
         {
-            _steerEdits[key] = edit = new SteerEdit(CurrentSurface, item.Id, Guid.NewGuid().ToString("N"), _now());
+            // Too late to learn whether the PC took the message out: the phone's copy is what it can give back,
+            // unless an answer is still on its way.
+            if (!edit.IsAsking)
+                ReturnSteerEditCopy(edit);
+            return;
+        }
+
+        if (edit is null)
+        {
+            _steerEdits[key] = edit = new SteerEdit(CurrentSurface, item.Id, Guid.NewGuid().ToString("N"), _now(), item.Text);
             OnPropertyChanged(nameof(HasUnsentWork));
         }
 
@@ -4761,7 +4770,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>
     /// The PC answered again: a steer Edit whose answer may have been lost asks once more, while the PC still keeps
-    /// that answer.
+    /// that answer. Once it no longer does, the phone's copy goes back in the composer.
     /// </summary>
     private void RetrySteerEdits()
     {
@@ -4769,9 +4778,23 @@ public sealed partial class MobileChatViewModel : ObservableObject
         {
             if (CanStillAnswer(edit))
                 _ = AskForSteerEditAsync(edit);
-            else if (_steerEdits.Remove((edit.Surface.ChatId, edit.MessageId)))
-                OnPropertyChanged(nameof(HasUnsentWork));
+            else if (!edit.IsAsking)
+                ReturnSteerEditCopy(edit);
         }
+    }
+
+    /// <summary>
+    /// Settles a steer Edit the PC can no longer answer: the PC may have taken the message out, and only the phone's
+    /// copy is left, so it goes in front of that chat's draft, where nothing sends it unless the user does.
+    /// </summary>
+    private void ReturnSteerEditCopy(SteerEdit edit)
+    {
+        if (!_steerEdits.Remove((edit.Surface.ChatId, edit.MessageId)))
+            return;
+
+        if (edit.Text.Length > 0)
+            ReturnQueuedMessageToComposer(edit.Surface, edit.Text);
+        OnPropertyChanged(nameof(HasUnsentWork));
     }
 
     // The PC keeps a command's answer for ten minutes; asking later can't bring the message back.
@@ -4781,34 +4804,41 @@ public sealed partial class MobileChatViewModel : ObservableObject
     internal IReadOnlyList<Services.MobileResumeSteerEdit>? CaptureSteerEdits() => _steerEdits.Count == 0
         ? null
         : [.. _steerEdits.Values.Select(edit =>
-            new Services.MobileResumeSteerEdit(edit.Surface.ChatId, edit.MessageId, edit.RequestId, edit.AskedAt))];
+            new Services.MobileResumeSteerEdit(edit.Surface.ChatId, edit.MessageId, edit.RequestId, edit.AskedAt, edit.Text))];
 
     /// <summary>
-    /// Brings back the steer Edits a reload interrupted. Any of them may have reached the PC, so the PC's next status
-    /// asks for their answers again.
+    /// Brings back the steer Edits a reload interrupted, with the phone's copy of each. Any of them may have reached
+    /// the PC, so the PC's next status asks for their answers again, or gives back the copy once it is too late to.
     /// </summary>
     internal void RestoreSteerEdits(IReadOnlyList<Services.MobileResumeSteerEdit>? edits)
     {
         foreach (var saved in edits ?? [])
         {
-            var edit = new SteerEdit(new ChatSurfaceIdentity(saved.ChatId, 0), saved.MessageId, saved.RequestId, saved.AskedAt)
+            var edit = new SteerEdit(new ChatSurfaceIdentity(saved.ChatId, 0), saved.MessageId, saved.RequestId, saved.AskedAt,
+                saved.Text ?? "")
             {
                 MayHaveReachedPc = true
             };
-            if (saved.ChatId != Guid.Empty && saved.MessageId.Length > 0 && saved.RequestId.Length > 0 && CanStillAnswer(edit))
+            if (saved.ChatId != Guid.Empty && saved.MessageId.Length > 0 && saved.RequestId.Length > 0
+                && (edit.Text.Length > 0 || CanStillAnswer(edit)))
                 _steerEdits.TryAdd((saved.ChatId, saved.MessageId), edit);
         }
 
         OnPropertyChanged(nameof(HasUnsentWork));
     }
 
-    /// <summary>A steer Edit, asked under one request id until the PC's answer arrives.</summary>
-    private sealed class SteerEdit(ChatSurfaceIdentity surface, string messageId, string requestId, DateTimeOffset askedAt)
+    /// <summary>
+    /// A steer Edit, asked under one request id until the PC's answer arrives, with the phone's copy of the message
+    /// for when that answer can no longer come.
+    /// </summary>
+    private sealed class SteerEdit(
+        ChatSurfaceIdentity surface, string messageId, string requestId, DateTimeOffset askedAt, string text)
     {
         public ChatSurfaceIdentity Surface { get; } = surface;
         public string MessageId { get; } = messageId;
         public string RequestId { get; } = requestId;
         public DateTimeOffset AskedAt { get; } = askedAt;
+        public string Text { get; } = text;
 
         /// <summary>An answer may have been lost, so the PC may have taken the message out already.</summary>
         public bool MayHaveReachedPc { get; set; }

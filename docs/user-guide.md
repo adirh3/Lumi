@@ -1066,7 +1066,8 @@ cannot be resumed, the queued messages enter the transcript marked **Not deliver
 A steered message shows **Steering…** until Lumi reads it at its next step. Until then, the icons
 beside it take it back without stopping the reply: **Edit** (pencil) puts it back in the composer,
 **Move to queue** sends it after the reply instead, and **Cancel** (×) drops it. **Edit** takes the
-message out of the reply first, so Lumi never reads it while you're changing it. In the rare moment
+message out of the reply first, so Lumi never reads it while you're changing it; if you open another
+chat meanwhile, it waits in its own chat's composer. In the rare moment
 the message has just started Lumi's next step, taking it back stops that step, as **Stop** does; if
 Lumi had already read it, it stays. **Send now** stops the reply and sends the message as a fresh
 turn. Once Lumi has read the message, these actions go away.
@@ -1315,7 +1316,8 @@ on the PC, **Edit**, **Move to queue** and **Cancel** take it back without stopp
 the PC. **Edit** has the PC take it back and hand it to the phone's composer in one step (with the
 same limits as editing a queued message), so it's never steered or sent while you change it; if the
 answer is lost, the phone asks again as soon as it hears from the PC, even after signing in again in
-the web app. **Send now**, taking back a
+the web app, and once the PC can no longer answer, the phone puts its own copy in the composer
+without sending it. **Send now**, taking back a
 steered message, queuing and the queue controls require an updated Lumi desktop; older PCs keep the
 send actions they support.
 

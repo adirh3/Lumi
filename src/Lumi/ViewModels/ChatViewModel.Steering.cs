@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Threading;
 using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
@@ -42,6 +43,9 @@ public partial class ChatViewModel
     // UI-thread only. Entries remain pending until the agent consumes the steer, it is taken back, or the
     // turn terminates.
     private readonly Dictionary<Guid, List<PendingSteer>> _pendingSteerConfirmations = new();
+
+    // Steers taken back to be changed while their chat wasn't in the composer, kept for when it is.
+    private readonly Dictionary<Guid, List<ChatMessage>> _returnedSteers = new();
 
     /// <summary>A steer the session holds for its next step.</summary>
     private sealed class PendingSteer(ChatMessageViewModel message)
@@ -285,7 +289,7 @@ public partial class ChatViewModel
                 : [];
             pending.Withdraw = async () =>
             {
-                var withdrawal = await WithdrawFromSessionAsync(chatId,
+                var withdrawal = await WithdrawFromSessionAsync(activeChat,
                     () => session.Rpc.Queue.WithdrawMessageAsync(sessionMessageId, sendOptions.Prompt));
                 if (withdrawal.Removed)
                     RestorePromptAdditions(chatId, takenSkills, takenExternalSkills, jobsWereStale);
@@ -583,7 +587,8 @@ public partial class ChatViewModel
         if (!_pendingSteerConfirmations.TryGetValue(chatId, out var pendingMessages))
             return;
 
-        pendingMessages.RemoveAll(pending => pending.Message == message);
+        // By message: taking another steer back rebuilds the transcript's view models.
+        pendingMessages.RemoveAll(pending => ReferenceEquals(pending.Message.Message, message.Message));
         if (pendingMessages.Count == 0)
             _pendingSteerConfirmations.Remove(chatId);
     }
@@ -753,13 +758,15 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Takes back a message still on its way into the running reply, before the agent reads it, without
-    /// interrupting the reply. Cancel drops it, Queue sends it after the reply, and Edit puts it back in the
-    /// composer through the queue's own Edit. The session hands a steer back only until its next step reads
-    /// it; one that already started a turn comes back only by stopping that turn.
+    /// interrupting the reply. Cancel drops it, Queue sends it after the reply, and Edit puts it back in its chat's
+    /// composer, never in the queue. The session hands a steer back only until its next step reads it; one that
+    /// already started a turn comes back only by stopping that turn, which the session then removes.
     /// </summary>
     internal async Task<SteerWithdrawal> WithdrawPendingSteerAsync(ChatMessage message, PendingSteerAction action)
     {
+        // Edit needs the composer, which an edit of an earlier message holds, as for the queue's own Edit.
         if (CurrentChat is not { } chat
+            || (action is PendingSteerAction.Edit && IsEditingMessage)
             || !chat.Messages.Contains(message)
             || !(message.SteerDelivery is MessageSteerState.Steering
                  || (message.SteerDelivery is MessageSteerState.Queued
@@ -802,26 +809,59 @@ public partial class ChatViewModel
         RemoveQueuedBusySend(chat.Id, message);
         QueueSaveChat(chat, saveIndex: true);
         ChatUpdated?.Invoke();
-        if (action is PendingSteerAction.Cancel)
-            return SteerWithdrawal.Taken;
-
-        AddWaitingSend(chat, message);
         if (action is PendingSteerAction.Edit)
-            EditQueuedSend(message);
-        else if (CanStartTurnOnReadySession(chat))
-            ScheduleQueuedBusySendDrain(chat.Id);
+        {
+            ReturnToComposer(chat, message);
+        }
+        else if (action is PendingSteerAction.Queue)
+        {
+            AddWaitingSend(chat, message);
+            if (CanStartTurnOnReadySession(chat))
+                ScheduleQueuedBusySendDrain(chat.Id);
+        }
+
         return SteerWithdrawal.Taken;
     }
 
     /// <summary>
+    /// Puts a steer taken back to be changed in its chat's composer, as the queue's Edit does. One whose chat the
+    /// user left, or is leaving, while it was being taken back waits for that chat to show again; it is never queued
+    /// or sent.
+    /// </summary>
+    private void ReturnToComposer(Chat chat, ChatMessage message)
+    {
+        if (!_returnedSteers.TryGetValue(chat.Id, out var waiting))
+            _returnedSteers[chat.Id] = waiting = [];
+        waiting.Add(message);
+        if (RestoreReturnedSteers(chat))
+            FocusComposerAtEndRequested?.Invoke();
+    }
+
+    /// <summary>Gives a chat whose composer shows the steers taken back for it while it didn't.</summary>
+    private bool RestoreReturnedSteers(Chat chat)
+    {
+        // A chat being left stays current until the next one shows, but its draft has already been put aside.
+        if (CurrentChat?.Id != chat.Id || _suggestionDisplayChatId != chat.Id || IsEditingMessage
+            || !_returnedSteers.Remove(chat.Id, out var waiting))
+            return false;
+
+        // Each goes in front of what the composer holds, so the oldest goes last to end up first.
+        for (var index = waiting.Count - 1; index >= 0; index--)
+            PutBackInComposer(waiting[index]);
+        return true;
+    }
+
+    /// <summary>
     /// Asks the session for a steer back. One that already started a turn comes back only by interrupting that
-    /// turn, and its abort can arrive before the answer, so an abort while the answer is out is the user's stop,
-    /// as is one after an answer that says the turn was interrupted, unless another turn has begun since.
+    /// turn, and its abort can arrive before the answer, so an abort while the answer is out waits for it
+    /// (<see cref="AfterSteerWithdrawalAnswers"/>): it is the user's stop only when the answer says taking the steer
+    /// back interrupted that same turn, and otherwise takes the path any abort does. Removing that turn as well
+    /// leaves nothing to continue, so the queue goes on after it.
     /// </summary>
     private async Task<QueueWithdrawMessageResult> WithdrawFromSessionAsync(
-        Guid chatId, Func<Task<QueueWithdrawMessageResult>> withdraw)
+        Chat chat, Func<Task<QueueWithdrawMessageResult>> withdraw)
     {
-        var runtime = GetOrCreateRuntimeState(chatId);
+        var runtime = GetOrCreateRuntimeState(chat.Id);
         long turn;
         lock (runtime)
         {
@@ -836,13 +876,52 @@ public partial class ChatViewModel
         }
         finally
         {
+            List<Action>? held = null;
+            bool interruptedThisTurn;
             lock (runtime)
             {
                 runtime.SteerWithdrawalsInFlight--;
-                if (withdrawal?.Interrupted == true && runtime.LifecycleTurnSequence == turn)
+                interruptedThisTurn = withdrawal?.Interrupted == true && runtime.LifecycleTurnSequence == turn;
+                if (interruptedThisTurn)
                     runtime.ManualStopRequested = true;
+                if (runtime.SteerWithdrawalsInFlight == 0)
+                    (held, runtime.HeldAbortHandling) = (runtime.HeldAbortHandling, null);
+            }
+
+            if (interruptedThisTurn && withdrawal!.Removed)
+                SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
+
+            // The turn's end, in the order it arrived, after what happens to the steer.
+            foreach (var handle in held ?? [])
+                Dispatcher.UIThread.Post(handle);
+        }
+    }
+
+    private static bool IsTakingBackSteer(ChatRuntimeState runtime)
+    {
+        lock (runtime)
+            return runtime.SteerWithdrawalsInFlight > 0;
+    }
+
+    /// <summary>
+    /// Runs the handling of an aborted turn, or, while a steer is being taken back, holds it until the answer comes:
+    /// only that answer tells an abort that taking the steer back caused from one the runtime had for its own reasons.
+    /// </summary>
+    private static void AfterSteerWithdrawalAnswers(ChatRuntimeState runtime, bool aborted, Action handle)
+    {
+        if (aborted)
+        {
+            lock (runtime)
+            {
+                if (runtime.SteerWithdrawalsInFlight > 0)
+                {
+                    (runtime.HeldAbortHandling ??= []).Add(handle);
+                    return;
+                }
             }
         }
+
+        handle();
     }
 
     /// <summary>
