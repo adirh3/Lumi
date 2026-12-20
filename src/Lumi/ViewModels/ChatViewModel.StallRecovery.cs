@@ -310,9 +310,9 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// True when the user stopped the turn that is now terminating, with Stop or by taking back a steer that
-    /// had started it (still in flight here; once Copilot answers that it interrupted the turn, the steer
-    /// sets the stop intent itself).
+    /// True when the user stopped the turn that is now terminating, with Stop or by taking back a steer that had
+    /// started it (once Copilot answers that taking it back interrupted that turn; an abort that arrives before
+    /// the answer waits for it, see <c>AfterSteerWithdrawalAnswers</c>).
     /// </summary>
     /// <remarks>
     /// Deliberately NOT one-shot. A single abort is observed by more than one terminal handler (the
@@ -328,7 +328,7 @@ public partial class ChatViewModel
             return false;
 
         lock (runtime)
-            return runtime.ManualStopRequested || runtime.SteerWithdrawalsInFlight > 0;
+            return runtime.ManualStopRequested;
     }
 
     /// <summary>Surfaces an unexpected mid-turn abort as a retryable connection-loss style failure.
