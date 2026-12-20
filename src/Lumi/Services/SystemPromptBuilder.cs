@@ -68,6 +68,8 @@ public static class SystemPromptBuilder
         "manage_skills",
         "manage_lumis",
         "manage_mcps",
+        "manage_plugins",
+        "manage_settings",
         "manage_jobs",
         "manage_memories"
     ];
@@ -887,9 +889,17 @@ public static class SystemPromptBuilder
                 to `ask_input` with kind="results". It returns the selected ids to the same task; no
                 compare/follow-up action is offered while the task is waiting for that input.
                 """);
+            prompt = prompt.Replace(
+                "Ask again with `ask_question` or `ask_input` only if a decision is still needed.",
+                "Ask again with `ask_question` only if a decision is still needed.",
+                StringComparison.Ordinal);
         }
         if (!allowedTools.Contains("ask_question"))
         {
+            prompt = prompt.Replace(
+                "Use `ask_question` for one simple choice; if `ask_input` is",
+                "If `ask_input` is",
+                StringComparison.Ordinal);
             prompt = RemoveTextBlock(prompt, "Keep `ask_question` for one simple choice.");
             prompt = RemoveMarkdownSection(prompt, "## Interactive Questions");
         }
@@ -903,11 +913,19 @@ public static class SystemPromptBuilder
         if (!ManagementToolNames.Any(allowedTools.Contains))
             prompt = RemoveMarkdownSection(prompt, "## Managing Lumi Itself");
 
-        if (!allowedTools.Contains("search_chats") && !allowedTools.Contains("read_chat"))
+        var hasChatHistory = allowedTools.Contains("search_chats") || allowedTools.Contains("read_chat");
+        var hasManageChats = allowedTools.Contains("manage_chats");
+
+        if (!hasChatHistory)
             prompt = RemoveMarkdownSection(prompt, "## Searching Past Chats");
 
-        if (!allowedTools.Contains("manage_chats"))
+        if (!hasManageChats)
             prompt = RemoveMarkdownSection(prompt, "## Orchestrating Chats (Lumi as a manager)");
+        else if (!hasChatHistory)
+            prompt = AppendToMarkdownSection(
+                prompt,
+                "## Orchestrating Chats (Lumi as a manager)",
+                "**Link the chats you mention.** When your reply names one of the user's chats, write it as a link so they can hover it for a preview and click to open it: `[Trip planning](lumi://chat/<chat id>)`. Keep the link text short (the chat's title), and use only ids that `manage_chats` returned — never invent one.");
 
         if (!allowedTools.Contains("manage_jobs"))
             prompt = RemoveMarkdownSection(prompt, "## Background Jobs");
@@ -916,6 +934,21 @@ public static class SystemPromptBuilder
             prompt = RemoveMarkdownSection(prompt, "## Memory");
 
         return prompt;
+    }
+
+    private static string AppendToMarkdownSection(string prompt, string heading, string text)
+    {
+        var start = FindHeadingLine(prompt, heading, startIndex: 0);
+        if (start < 0)
+            return prompt;
+
+        var nextHeading = FindNextLevelTwoHeading(prompt, start + heading.Length);
+        var insertAt = nextHeading < 0 ? prompt.Length : nextHeading;
+        while (insertAt > start && prompt[insertAt - 1] is '\r' or '\n')
+            insertAt--;
+
+        var newline = prompt.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        return prompt.Insert(insertAt, newline + text);
     }
 
     private static string RemoveMarkdownSection(string prompt, string heading)

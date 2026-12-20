@@ -1060,6 +1060,108 @@ public sealed class SystemPromptBuilderTests
     }
 
     [Fact]
+    public void Build_RestrictedAgentWithAskInputOnly_KeepsAskInputAndPrunesAskQuestionGuidance()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Forms Only",
+            HasExplicitToolSelection = true,
+            ToolNames = ["ask_input"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("ask_input(kind, definition)", prompt);
+        Assert.Contains("If `ask_input` is", prompt);
+        Assert.Contains("Use `ask_input` for a blocking form or shortlist selection.", prompt);
+        Assert.DoesNotContain("ask_question", prompt);
+        Assert.DoesNotContain("## Interactive Questions", prompt);
+    }
+
+    [Fact]
+    public void Build_RestrictedAgentWithAskQuestionOnly_KeepsAskQuestionAndPrunesAskInputGuidance()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Questions Only",
+            HasExplicitToolSelection = true,
+            ToolNames = ["ask_question"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("## Interactive Questions", prompt);
+        Assert.Contains("Keep `ask_question` for one simple choice.", prompt);
+        Assert.Contains("Keep `ask_question` for one simple blocking choice.", prompt);
+        Assert.Contains("Ask again with `ask_question` only if a decision is still needed.", prompt);
+        Assert.DoesNotContain("ask_input", prompt);
+    }
+
+    [Fact]
+    public void Build_RestrictedAgentWithManageChatsOnly_PreservesChatLinkGuidanceWithoutHistoryTools()
+    {
+        var manageChatsOnly = new LumiAgent
+        {
+            Name = "Chat Manager",
+            HasExplicitToolSelection = true,
+            ToolNames = ["manage_chats"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            manageChatsOnly,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("## Orchestrating Chats (Lumi as a manager)", prompt);
+        Assert.Contains("[Trip planning](lumi://chat/<chat id>)", prompt);
+        Assert.Contains("use only ids that `manage_chats` returned", prompt);
+        Assert.DoesNotContain("## Searching Past Chats", prompt);
+        Assert.DoesNotContain("search_chats", prompt);
+        Assert.DoesNotContain("read_chat", prompt);
+        Assert.DoesNotContain("/message/<message id>", prompt);
+
+        var manageChatsWithJobs = new LumiAgent
+        {
+            Name = "Chat And Job Manager",
+            HasExplicitToolSelection = true,
+            ToolNames = ["manage_chats", "manage_jobs"]
+        };
+        var promptWithFollowingSection = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            manageChatsWithJobs,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("[Trip planning](lumi://chat/<chat id>)", promptWithFollowingSection);
+        Assert.Contains("## Background Jobs", promptWithFollowingSection);
+        Assert.True(
+            promptWithFollowingSection.IndexOf("[Trip planning](lumi://chat/<chat id>)", StringComparison.Ordinal)
+            < promptWithFollowingSection.IndexOf("## Background Jobs", StringComparison.Ordinal));
+        Assert.DoesNotContain("## Searching Past Chats", promptWithFollowingSection);
+        Assert.DoesNotContain("search_chats", promptWithFollowingSection);
+        Assert.DoesNotContain("read_chat", promptWithFollowingSection);
+        Assert.DoesNotContain("/message/<message id>", promptWithFollowingSection);
+    }
+
+    [Fact]
     public void BuildBackgroundJobsContext_NonAuthoritativeExcludesPausedJobsEvenAfterPreviousRuns()
     {
         var jobs = new List<BackgroundJob>
