@@ -134,7 +134,8 @@ public sealed class MobileFontCoverageTests
             {
                 ("NotoSansJP-Regular.otf", "Noto Sans JP", "日本語設定こんにちはチャットプロジェクトコピー。"),
                 ("NotoSansKR-Regular.otf", "Noto Sans KR", "한국어설정안녕하세요채팅프로젝트복사"),
-                ("NotoSansArabic.ttf", "Noto Sans Arabic", "العربيةالإعداداتمحادثةمشروعنسخ")
+                ("NotoSansArabic.ttf", "Noto Sans Arabic", "العربيةالإعداداتمحادثةمشروعنسخ"),
+                ("NotoSansMath-Regular.ttf", "Noto Sans Math", "∑∫√ℝ∀∃∂∇∞≤≥≈⟨⟩⇒⇔⊕⊗")
             })
             {
                 using var stream = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "BrowserFonts", file));
@@ -156,7 +157,8 @@ public sealed class MobileFontCoverageTests
             foreach (var file in new[]
             {
                 "NotoSansSC-Regular.otf", "NotoSansJP-Regular.otf",
-                "NotoSansKR-Regular.otf", "NotoSansArabic.ttf"
+                "NotoSansKR-Regular.otf", "NotoSansArabic.ttf",
+                "NotoSansMath-Regular.ttf"
             })
                 Assert.False(AssetLoader.Exists(new Uri("avares://Lumi.Mobile/Assets/Fonts/" + file)), file);
         }, CancellationToken.None);
@@ -187,6 +189,8 @@ public sealed class MobileFontCoverageTests
             Assert.Equal("Noto Sans JP", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('あ'));
             Assert.Equal("Noto Sans KR", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('한'));
             Assert.Equal("Noto Sans SC", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('中'));
+            Assert.Equal("Noto Sans Math", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('∑'));
+            Assert.Equal("Noto Sans Math", Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint(0x1D400));
             Assert.Null(Lumi.Mobile.Browser.BrowserScriptFontCollection.FamilyForCodepoint('A'));
 
             Assert.False(collection.TryMatchCharacter('ع', FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, null, null, out _));
@@ -195,6 +199,27 @@ public sealed class MobileFontCoverageTests
 
             Assert.True(collection.TryMatchCharacter('ع', FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, null, null, out var match));
             Assert.Equal("Noto Sans Arabic", match.FontFamily.Name);
+
+            var mathLoaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var mathRequested = new List<string>();
+            var mathCollection = new Lumi.Mobile.Browser.BrowserScriptFontCollection(
+                path =>
+                {
+                    mathRequested.Add(path);
+                    var file = Path.Combine(AppContext.BaseDirectory, "BrowserFonts", Path.GetFileName(path));
+                    return Task.FromResult<byte[]?>(File.ReadAllBytes(file));
+                },
+                action =>
+                {
+                    action();
+                    mathLoaded.TrySetResult();
+                });
+
+            Assert.False(mathCollection.TryMatchCharacter('∑', FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, null, null, out _));
+            await mathLoaded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(["fonts/scripts/NotoSansMath-Regular.ttf"], mathRequested);
+            Assert.True(mathCollection.TryMatchCharacter('∑', FontStyle.Normal, FontWeight.Normal, FontStretch.Normal, null, null, out var mathMatch));
+            Assert.Equal("Noto Sans Math", mathMatch.FontFamily.Name);
         }, CancellationToken.None);
     }
 
@@ -218,6 +243,9 @@ public sealed class MobileFontCoverageTests
             Assert.Equal("Noto Sans JP", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('あ')).FontFamily.Name);
             Assert.Equal("Noto Sans KR", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('한')).FontFamily.Name);
             Assert.Equal("Noto Sans SC", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('中')).FontFamily.Name);
+            Assert.Equal("Noto Sans Math", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('∑')).FontFamily.Name);
+            Assert.Equal("Noto Sans Math", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange('ℝ')).FontFamily.Name);
+            Assert.Equal("Noto Sans Math", Assert.Single(lazyFallbacks, f => f.UnicodeRange.IsInRange(0x1D400)).FontFamily.Name);
 
             var jaFallbacks = Lumi.Mobile.Browser.BrowserScriptFontCollection.CreateFontFallbacks("ja")
                 .Where(f => f.FontFamily.Key?.Source.AbsoluteUri == "fonts:LumiScripts")
@@ -275,6 +303,17 @@ public sealed class MobileFontCoverageTests
             var after = textBlock.TextLayout;
             Assert.NotNull(after);
             Assert.NotSame(before, after);
+
+            var math = new StrataTheme.Controls.StrataMath
+            {
+                Latex = @"\sum_{i=1}^n \sqrt{\sigma_i^2}",
+                DisplayMode = true
+            };
+            var page = new Avalonia.Controls.Border { Child = math };
+            page.Measure(new Avalonia.Size(300, 100));
+            Assert.True(math.IsMeasureValid);
+            Lumi.Mobile.Browser.BrowserScriptFontCollection.InvalidateTextLayout(page);
+            Assert.False(math.IsMeasureValid);
         }, CancellationToken.None);
     }
 

@@ -62,6 +62,52 @@ public sealed class FilePreviewSectionsTests
     }
 
     [Fact]
+    public void DisplayMathBlocksAreNeverCutInsideAndFormBlockSeams()
+    {
+        var math = new StringBuilder("# Benchmark variance\n\n");
+        math.Append("$$\n");
+        for (var i = 0; i < 30; i++)
+            math.Append("\\sigma_{").Append(i).Append("}^2 = \\frac{1}{N} \\sum_{j=1}^{N} (x_{ij} - \\bar{x}_i)^2 \\\\\n\n");
+        math.Append("$$\n\n");
+        math.Append("\\[\n");
+        for (var i = 0; i < 30; i++)
+            math.Append("\\text{IC}_{").Append(i).Append("} = \\sqrt{\\frac{\\sigma_Q^2}{N} + \\frac{\\sigma_E^2}{N \\cdot k}} \\\\\n\n");
+        math.Append("\\]\n\n");
+        math.Append(Report(sections: 2));
+
+        var text = math.ToString();
+        var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, text);
+
+        Assert.True(sections.Count > 2, $"{sections.Count} sections");
+        AssertMarkdownRejoins(text, sections);
+        AssertMarkdownSeams(sections);
+        foreach (var (section, _) in sections)
+        {
+            Assert.Equal(0, section.Split('\n').Count(line => line.Trim() == "$$") % 2);
+            Assert.Equal(
+                section.Split('\n').Count(line => line.Trim() == @"\["),
+                section.Split('\n').Count(line => line.Trim() == @"\]"));
+        }
+    }
+
+    [Fact]
+    public void UnclosedCurrencyOrEscapedBracketOpenersDoNotPreventMarkdownSplitting()
+    {
+        var text = new StringBuilder("# Notes\n\n");
+        text.Append("\\[1] First reference note.\n\n");
+        text.Append("$$100 budget target for Q1.\n\n");
+        text.Append("$$\n\n");
+        text.Append(Report(sections: 4));
+
+        var full = text.ToString();
+        var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, full);
+
+        Assert.True(sections.Count > 3, $"Expected normal section splitting, got {sections.Count}");
+        AssertMarkdownRejoins(full, sections);
+        AssertMarkdownSeams(sections);
+    }
+
+    [Fact]
     public void TextIsOnlyCutBetweenParagraphsThatBeginInOneDirection()
     {
         var hebrew = Hebrew(paragraphs: 40);
@@ -180,7 +226,9 @@ public sealed class FilePreviewSectionsTests
         }
 
         static bool IsBlock(string line) =>
-            line.StartsWith('|') || line.StartsWith("```") || line.StartsWith('>') || line.Trim() == "---";
+            line.StartsWith('|') || line.StartsWith("```") || line.StartsWith('>') || line.Trim() == "---"
+            || line.StartsWith("$$") || line.EndsWith("$$")
+            || line.StartsWith(@"\[") || line.EndsWith(@"\]");
 
         static bool IsPlain(string line) =>
             !IsBlock(line) && !line.StartsWith('#') && !line.StartsWith("- ") && !char.IsAsciiDigit(line[0]);

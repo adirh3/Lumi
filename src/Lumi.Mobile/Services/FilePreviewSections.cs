@@ -53,17 +53,33 @@ public static class FilePreviewSections
         var cuts = new List<(int At, bool Joins)>();
         var sectionStart = 0;
         var inCode = false;
+        var inMath = false;
+        var inMathBracket = false;
+        var mathLookahead = default(MathDelimiterParser.BlockMathLookaheadState);
         var previousBlank = false;
         var previousJoins = false;
         // Whether the lines so far end in a plain paragraph that began with a letter, and that letter's direction.
         bool? paragraphIsRtl = null;
-        foreach (var (start, line) in Lines(text))
+        var documentSpan = text.AsSpan();
+        foreach (var (start, nextStart, line) in Lines(text))
         {
             var trimmed = line.AsSpan().TrimStart();
             var isBlank = trimmed.IsEmpty;
-            var isFence = trimmed.StartsWith("```");
-            var joins = !isBlank && !inCode && !isFence && JoinsText(trimmed);
-            if (!inCode && previousBlank && StartsTopLevelBlock(line))
+            var isFence = !inMath && trimmed.StartsWith("```");
+            var mathClosed = false;
+            var opensBracketMath = false;
+            var opensMath = !inCode && !inMath && !isFence && MathDelimiterParser.TryStartBlockMath(
+                documentSpan,
+                trimmed,
+                start,
+                nextStart,
+                ref mathLookahead,
+                out opensBracketMath,
+                out _,
+                out mathClosed);
+            var isMathBlockLine = inMath || opensMath;
+            var joins = !isBlank && !inCode && !isFence && !isMathBlockLine && JoinsText(trimmed);
+            if (!inCode && !inMath && previousBlank && StartsTopLevelBlock(line))
             {
                 var length = start - sectionStart;
                 // Where the text meets a block, the sections stack exactly as the blocks do.
@@ -83,6 +99,20 @@ public static class FilePreviewSections
 
             if (isFence)
                 inCode = !inCode;
+            else if (inMath)
+            {
+                if (MathDelimiterParser.EndsBlockMath(trimmed, inMathBracket, out _))
+                {
+                    inMath = false;
+                    inMathBracket = false;
+                }
+            }
+            else if (opensMath && !mathClosed)
+            {
+                inMath = true;
+                inMathBracket = opensBracketMath;
+            }
+
             if (!isBlank)
             {
                 previousJoins = joins;
@@ -93,7 +123,7 @@ public static class FilePreviewSections
                     paragraphIsRtl = LeadingIsRtl(trimmed);
             }
 
-            previousBlank = !inCode && isBlank;
+            previousBlank = !inCode && !inMath && isBlank;
         }
 
         return [.. Cut(text, cuts).Select(section => (section.Text.TrimEnd(), section.JoinsNext))];
@@ -106,7 +136,7 @@ public static class FilePreviewSections
             return cuts;
 
         var sectionStart = 0;
-        foreach (var (start, _) in Lines(text))
+        foreach (var (start, _, _) in Lines(text))
         {
             if (start - sectionStart >= TextCharacters)
             {
@@ -124,7 +154,7 @@ public static class FilePreviewSections
         var linesInSection = 0;
         var previousBlank = false;
         var state = CodeState.None;
-        foreach (var (start, line) in Lines(text))
+        foreach (var (start, _, line) in Lines(text))
         {
             // Past the length, a section ends at a blank line; long past it, at any line, but never inside
             // a comment or string that spans lines, which would highlight wrongly on its own.
@@ -167,7 +197,7 @@ public static class FilePreviewSections
         return sections;
     }
 
-    private static IEnumerable<(int Start, string Line)> Lines(string text)
+    private static IEnumerable<(int Start, int NextStart, string Line)> Lines(string text)
     {
         for (var start = 0; start < text.Length;)
         {
@@ -176,7 +206,7 @@ public static class FilePreviewSections
             var length = (end < 0 ? text.Length : end) - start;
             if (length > 0 && text[start + length - 1] == '\r')
                 length--;
-            yield return (start, text.Substring(start, length));
+            yield return (start, next, text.Substring(start, length));
             start = next;
         }
     }
