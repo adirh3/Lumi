@@ -3560,6 +3560,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         => (_runtimeStates.TryGetValue(chatId, out var runtime) && (runtime.IsBusy || runtime.IsStreaming))
            || (CurrentChat?.Id == chatId && (IsBusy || IsStreaming));
 
+    internal bool IsStoppingChat(Guid chatId)
+        => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.IsStopping;
+
+    internal bool WasStopRequested(Guid chatId)
+        => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.ManualStopRequested;
+
     internal bool IsChatBusyForSend(Guid chatId)
         => HasPendingAssistantWork(chatId) || IsExternalSendReserved(chatId);
 
@@ -3865,7 +3871,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             JobRunRequest? jobRun = null,
             List<ChatReference>? referencedChats = null,
             MessageReply? replyTo = null,
-            List<MessageComment>? comments = null)
+            List<MessageComment>? comments = null,
+            Action<ChatMessage>? onMessageAppended = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
@@ -4057,6 +4064,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             QueueSaveChat(targetChat, saveIndex: true, touchIndex: true);
         }
         ChatUpdated?.Invoke();
+        onMessageAppended?.Invoke(userMsg);
 
         // Configuration may have changed while the receipt was persisted. Keep that accepted
         // message in the existing queue instead of replacing a session that still owns work.
