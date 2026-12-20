@@ -18,6 +18,21 @@ public sealed record ByokApiKeyModeOption(ByokApiKeyMode Value, string DisplayNa
     public override string ToString() => DisplayName;
 }
 
+public sealed partial class ByokVisionModeOption : ObservableObject
+{
+    public bool? Value { get; }
+
+    [ObservableProperty] private string _displayName;
+
+    public ByokVisionModeOption(bool? value, string displayName)
+    {
+        Value = value;
+        _displayName = displayName;
+    }
+
+    public override string ToString() => DisplayName;
+}
+
 public sealed record ResponseDetailOption(ResponseDetailLevel Value, string DisplayName);
 
 public partial class SettingsViewModel : ObservableObject, IDisposable
@@ -277,7 +292,11 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private ByokModel? _editingByokModel = new();
     [ObservableProperty] private bool _isByokModelEditorOpen;
     [ObservableProperty] private bool _isEditingExistingByokModel;
-    [ObservableProperty] private bool _editingByokSupportsVision;
+    private readonly ByokVisionModeOption _byokVisionDefaultOption;
+    private readonly ByokVisionModeOption _byokVisionOnOption;
+    private readonly ByokVisionModeOption _byokVisionOffOption;
+    public IReadOnlyList<ByokVisionModeOption> ByokVisionModeOptions { get; }
+    [ObservableProperty] private ByokVisionModeOption? _selectedByokVisionModeOption;
     [ObservableProperty] private string _editingByokSupportedReasoningEffortsText = "";
     [ObservableProperty] private string[] _editingByokReasoningEffortOptions = [];
     private bool _suppressByokModelEditorOpen;
@@ -734,6 +753,11 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 ? [new ByokApiKeyModeOption(ByokApiKeyMode.CredentialStore, Loc.Settings_Byok_ApiKeyMode_CredentialStore)]
                 : Array.Empty<ByokApiKeyModeOption>(),
         ];
+        _byokVisionDefaultOption = new ByokVisionModeOption(null, FormatByokVisionDefaultLabel(defaultSupportsVision: false));
+        _byokVisionOnOption = new ByokVisionModeOption(true, Loc.Settings_Byok_SupportsVision_On);
+        _byokVisionOffOption = new ByokVisionModeOption(false, Loc.Settings_Byok_SupportsVision_Off);
+        ByokVisionModeOptions = [_byokVisionDefaultOption, _byokVisionOnOption, _byokVisionOffOption];
+        _selectedByokVisionModeOption = _byokVisionDefaultOption;
         var s = dataStore.Data.Settings;
 
         // General
@@ -1782,7 +1806,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         IsByokModelEditorOpen = false;
         EditingByokModel = new ByokModel();
-        SetEditingByokSupportsVision(false);
+        SyncEditingByokVisionState(null);
         EditingByokSupportedReasoningEffortsText = "";
         EditingByokReasoningEffortOptions = [];
         IsEditingExistingByokModel = false;
@@ -1889,7 +1913,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         NotifyModified();
         IsByokModelEditorOpen = false;
         EditingByokModel = new ByokModel();
-        SetEditingByokSupportsVision(false);
+        SyncEditingByokVisionState(null);
         EditingByokSupportedReasoningEffortsText = "";
         EditingByokReasoningEffortOptions = [];
         IsEditingExistingByokModel = false;
@@ -1897,10 +1921,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         ByokConfigurationChanged?.Invoke();
     }
 
-    partial void OnEditingByokSupportsVisionChanged(bool value)
+    partial void OnSelectedByokVisionModeOptionChanged(ByokVisionModeOption? value)
     {
-        if (!_suppressByokVisionSync && EditingByokModel is not null)
-            EditingByokModel.SupportsVision = value;
+        if (!_suppressByokVisionSync && EditingByokModel is not null && value is not null)
+            EditingByokModel.SupportsVision = value.Value;
     }
 
     partial void OnEditingByokSupportedReasoningEffortsTextChanged(string value)
@@ -1911,18 +1935,44 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         var endpoint = ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, model.EndpointId);
         EditingByokModel = CloneByokModel(ByokConfigHelper.WithFoundryModelDefaults(model, endpoint));
         IsEditingExistingByokModel = !isNew;
-        SetEditingByokSupportsVision(ByokConfigHelper.WithProviderModelDefaults(EditingByokModel, endpoint).SupportsVision == true);
+        SyncEditingByokVisionState(EditingByokModel);
         EditingByokSupportedReasoningEffortsText = string.Join(", ", EditingByokModel.SupportedReasoningEfforts);
         SelectedByokEndpoint = null;
         IsByokModelEditorOpen = true;
     }
 
-    private void SetEditingByokSupportsVision(bool value)
+    private static string FormatByokVisionDefaultLabel(bool defaultSupportsVision)
+        => Loc.Get(
+            nameof(Loc.Settings_Byok_SupportsVision_Default),
+            defaultSupportsVision ? Loc.Settings_Byok_SupportsVision_On : Loc.Settings_Byok_SupportsVision_Off);
+
+    private ByokVisionModeOption ResolveByokVisionOption(bool? value)
+        => value switch
+        {
+            true => _byokVisionOnOption,
+            false => _byokVisionOffOption,
+            null => _byokVisionDefaultOption,
+        };
+
+    private void SyncEditingByokVisionState(ByokModel? model)
     {
+        var endpoint = model is null
+            ? null
+            : ByokEndpoints.FirstOrDefault(item => string.Equals(item.Id, model.EndpointId, StringComparison.Ordinal))
+              ?? ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, model.EndpointId);
+        var defaultProbe = model is null
+            ? new ByokModel()
+            : new ByokModel { EndpointId = model.EndpointId, ModelId = model.ModelId, SupportsVision = null };
+        var defaultSupportsVision = ByokConfigHelper.WithProviderModelDefaults(defaultProbe, endpoint).SupportsVision == true;
+
+        _byokVisionDefaultOption.DisplayName = FormatByokVisionDefaultLabel(defaultSupportsVision);
+        _byokVisionOnOption.DisplayName = Loc.Settings_Byok_SupportsVision_On;
+        _byokVisionOffOption.DisplayName = Loc.Settings_Byok_SupportsVision_Off;
+
         _suppressByokVisionSync = true;
         try
         {
-            EditingByokSupportsVision = value;
+            SelectedByokVisionModeOption = ResolveByokVisionOption(model?.SupportsVision);
         }
         finally
         {
@@ -1950,15 +2000,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(ByokModelTokenLimitWarning));
         }
-        else if (e.PropertyName == nameof(ByokModel.SupportsVision) && EditingByokModel is { } visionModel)
+        else if (e.PropertyName is nameof(ByokModel.SupportsVision) or nameof(ByokModel.EndpointId)
+                 && EditingByokModel is { } visionModel)
         {
-            var endpoint = ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, visionModel.EndpointId);
-            SetEditingByokSupportsVision(ByokConfigHelper.WithProviderModelDefaults(visionModel, endpoint).SupportsVision == true);
-        }
-        else if (e.PropertyName == nameof(ByokModel.EndpointId) && EditingByokModel is { SupportsVision: null } endpointModel)
-        {
-            var endpoint = ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, endpointModel.EndpointId);
-            SetEditingByokSupportsVision(ByokConfigHelper.WithProviderModelDefaults(endpointModel, endpoint).SupportsVision == true);
+            SyncEditingByokVisionState(visionModel);
         }
     }
 

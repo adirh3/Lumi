@@ -297,6 +297,119 @@ public sealed class ChatGptEasyConnectTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task RefreshModels_PreservesExplicitVisionOverrideWithoutSaving()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var endpoint = ChatGptConnectionTests.ChatGptEndpoint("refresh-explicit-off");
+            var existing = new ByokModel
+            {
+                Id = "m1", EndpointId = endpoint.Id, ModelId = "gpt-5.4",
+                DisplayName = "GPT-5.4", DefaultContextWindowTokens = 500_000, SupportsVision = false
+            };
+            var data = new AppData { Settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [existing] } };
+            var keys = new FakeSecureKeyStore();
+            await keys.SetAsync(SecureKeyStoreFactory.EndpointKey(endpoint.Id), "refresh-0");
+            using var fake = new FakeChatGpt
+            {
+                ModelsJson = """
+                    {"models":[{"slug":"gpt-5.4","display_name":"GPT-5.4","visibility":"list",
+                      "context_window":500000,"input_modalities":["text","image"]}]}
+                    """
+            };
+            using var authHttp = new HttpClient(fake);
+            using var auth = new ChatGptAuthService(authHttp);
+            await using var bridge = new ChatGptPlanBridge(auth, new NoUpstream(), null, null);
+            bridge.Register(endpoint, keys);
+            var savedCount = 0;
+            using var vm = new EasyConnectViewModel(new DataStore(data), TestCopilot.Shared, keys,
+                () => savedCount++, openUrl: _ => { }, chatGpt: auth, bridge: bridge);
+
+            var card = Assert.Single(vm.Connections);
+            card.ManageCommand.Execute(null);
+            await vm.DiscoverCommand.ExecuteAsync(null);
+
+            Assert.Equal(false, existing.SupportsVision);
+            Assert.Equal(0, savedCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RefreshModelsAndSave_PreserveExplicitVisionOverrides_AndApplyDiscoveryOnlyWhenDefault()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var endpoint = ChatGptConnectionTests.ChatGptEndpoint("refresh-and-save-vision");
+            var explicitOff = new ByokModel
+            {
+                Id = "m-off", EndpointId = endpoint.Id, ModelId = "gpt-5.4",
+                DisplayName = "GPT-5.4", DefaultContextWindowTokens = 500_000, SupportsVision = false
+            };
+            var explicitOn = new ByokModel
+            {
+                Id = "m-on", EndpointId = endpoint.Id, ModelId = "gpt-6.2-sol",
+                DisplayName = "GPT-6.2-Sol", DefaultContextWindowTokens = 500_000, SupportsVision = true
+            };
+            var inheritedDefault = new ByokModel
+            {
+                Id = "m-default", EndpointId = endpoint.Id, ModelId = "gpt-5.5",
+                DisplayName = "GPT-5.5", DefaultContextWindowTokens = 500_000, SupportsVision = null
+            };
+            var data = new AppData
+            {
+                Settings = new UserSettings
+                {
+                    ByokEndpoints = [endpoint],
+                    ByokModels = [explicitOff, explicitOn, inheritedDefault]
+                }
+            };
+            var keys = new FakeSecureKeyStore();
+            await keys.SetAsync(SecureKeyStoreFactory.EndpointKey(endpoint.Id), "refresh-0");
+            using var fake = new FakeChatGpt
+            {
+                ModelsJson = """
+                    {"models":[
+                      {"slug":"gpt-5.4","display_name":"GPT-5.4","visibility":"list","context_window":500000,"input_modalities":["text","image"]},
+                      {"slug":"gpt-6.2-sol","display_name":"GPT-6.2-Sol","visibility":"list","context_window":500000,"input_modalities":["text"]},
+                      {"slug":"gpt-5.5","display_name":"GPT-5.5","visibility":"list","context_window":500000,"input_modalities":["text","image"]}
+                    ]}
+                    """
+            };
+            using var authHttp = new HttpClient(fake);
+            using var auth = new ChatGptAuthService(authHttp);
+            await using var bridge = new ChatGptPlanBridge(auth, new NoUpstream(), null, null);
+            bridge.Register(endpoint, keys);
+            var savedCount = 0;
+            using var vm = new EasyConnectViewModel(new DataStore(data), TestCopilot.Shared, keys,
+                () => savedCount++, openUrl: _ => { }, chatGpt: auth, bridge: bridge);
+
+            var card = Assert.Single(vm.Connections);
+            card.ManageCommand.Execute(null);
+            await vm.DiscoverCommand.ExecuteAsync(null);
+
+            Assert.Equal(false, explicitOff.SupportsVision);
+            Assert.Equal(true, explicitOn.SupportsVision);
+            Assert.Equal(true, inheritedDefault.SupportsVision);
+            Assert.Equal(1, savedCount);
+
+            // Resetting a model back to Use default (null) allows account save to populate discovered vision,
+            // while explicit On/Off overrides remain untouched.
+            inheritedDefault.SupportsVision = null;
+            vm.SkipModelCheck = true;
+            await vm.SaveConnectionCommand.ExecuteAsync(null);
+
+            Assert.False(vm.HasError, vm.Error);
+            Assert.Equal(false, explicitOff.SupportsVision);
+            Assert.Equal(true, explicitOn.SupportsVision);
+            Assert.Equal(true, inheritedDefault.SupportsVision);
+        }, CancellationToken.None);
+    }
+
     private sealed class NoUpstream : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

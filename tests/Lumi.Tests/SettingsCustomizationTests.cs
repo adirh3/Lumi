@@ -710,18 +710,35 @@ public sealed class SettingsCustomizationTests
     }
 
     [Theory]
-    [InlineData("en", "Supports vision (images)")]
-    [InlineData("he", "תומך בראייה (תמונות)")]
-    public async Task ByokModelEditorDialog_RendersAndBindsSupportsVisionToggle(string language, string expectedLabel)
+    [InlineData("en", "Supports vision (images)", "Use default (Off)", "Use default (On)", "On", "Off")]
+    [InlineData("he", "תומך בראייה (תמונות)", "השתמש בברירת מחדל (כבוי)", "השתמש בברירת מחדל (פועל)", "פועל", "כבוי")]
+    public async Task ByokModelEditorDialog_RendersAndBindsThreeStateSupportsVisionPicker(
+        string language,
+        string expectedLabel,
+        string expectedDefaultOff,
+        string expectedDefaultOn,
+        string expectedOn,
+        string expectedOff)
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(() =>
         {
             Loc.Load(language);
-            var endpoint = new ByokEndpoint { Id = "ep-1", Name = "Local", BaseUrl = "http://localhost:1234/v1" };
-            var model = new ByokModel { Id = "m-1", EndpointId = endpoint.Id, ModelId = "qwen-vl", DisplayName = "Qwen VL" };
+            var custom = new ByokEndpoint { Id = "ep-1", Name = "Local", BaseUrl = "http://localhost:1234/v1" };
+            var chatGpt = new ByokEndpoint
+            {
+                Id = "ep-chatgpt",
+                Name = "ChatGPT",
+                ConnectionProviderId = Lumi.Services.Byok.ProviderCatalog.ChatGptId,
+                ProviderType = "openai",
+                BaseUrl = "https://chatgpt.com/backend-api/codex",
+                WireApi = "responses",
+                ApiKeyMode = ByokApiKeyMode.None
+            };
+            var model = new ByokModel { Id = "m-1", EndpointId = custom.Id, ModelId = "qwen-vl", DisplayName = "Qwen VL" };
             var data = new AppData();
-            data.Settings.ByokEndpoints.Add(endpoint);
+            data.Settings.ByokEndpoints.Add(custom);
+            data.Settings.ByokEndpoints.Add(chatGpt);
             data.Settings.ByokModels.Add(model);
             using var viewModel = CreateViewModel(new DataStore(data));
             viewModel.LoginVM = new GitHubLoginViewModel(TestCopilot.Shared);
@@ -735,19 +752,48 @@ public sealed class SettingsCustomizationTests
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
-                var toggle = view.FindControl<ToggleSwitch>("ByokSupportsVisionToggle");
-                Assert.NotNull(toggle);
-                Assert.True(toggle!.IsEffectivelyVisible);
-                Assert.Equal(false, toggle.IsChecked);
-                Assert.Equal(expectedLabel, Avalonia.Automation.AutomationProperties.GetName(toggle));
+                var picker = view.FindControl<ComboBox>("ByokSupportsVisionPicker");
+                Assert.NotNull(picker);
+                Assert.True(picker!.IsEffectivelyVisible);
+                Assert.Equal(expectedLabel, Avalonia.Automation.AutomationProperties.GetName(picker));
+                Assert.Equal(3, viewModel.ByokVisionModeOptions.Count);
 
-                toggle.IsChecked = true;
+                var defaultOption = Assert.IsType<ByokVisionModeOption>(picker.SelectedItem);
+                Assert.Null(defaultOption.Value);
+                Assert.Equal(expectedDefaultOff, defaultOption.DisplayName);
+                Assert.Equal(expectedOn, viewModel.ByokVisionModeOptions[1].DisplayName);
+                Assert.Equal(expectedOff, viewModel.ByokVisionModeOptions[2].DisplayName);
+
+                // Switching endpoint updates the default option's inherited label while staying on Use default.
+                viewModel.EditingByokModel!.EndpointId = chatGpt.Id;
                 Dispatcher.UIThread.RunJobs();
-                Assert.True(viewModel.EditingByokSupportsVision);
-                Assert.True(viewModel.EditingByokModel!.SupportsVision);
+                Assert.Same(defaultOption, picker.SelectedItem);
+                Assert.Equal(expectedDefaultOn, defaultOption.DisplayName);
+                Assert.Null(viewModel.EditingByokModel.SupportsVision);
+
+                // Selecting Off persists explicit false.
+                picker.SelectedItem = viewModel.ByokVisionModeOptions[2];
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(false, viewModel.EditingByokModel.SupportsVision);
+
+                // Selecting On persists explicit true.
+                picker.SelectedItem = viewModel.ByokVisionModeOptions[1];
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(true, viewModel.EditingByokModel.SupportsVision);
 
                 viewModel.SaveByokModelCommand.Execute(null);
                 Assert.True(model.SupportsVision);
+
+                // Re-opening and selecting Use default restores null inheritance.
+                viewModel.SelectedByokModel = model;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Same(viewModel.ByokVisionModeOptions[1], picker.SelectedItem);
+                picker.SelectedItem = viewModel.ByokVisionModeOptions[0];
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(viewModel.EditingByokModel!.SupportsVision);
+
+                viewModel.SaveByokModelCommand.Execute(null);
+                Assert.Null(model.SupportsVision);
             }
             finally
             {
