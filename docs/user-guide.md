@@ -592,6 +592,7 @@ window-wide default. Chip and selection fills still provide contrast independent
   and background work), **Unread** and **Read**. Pinned chats stay first and sub-chats stay with
   their parent. With the **Unread** filter on, opening a chat updates the count but keeps its row
   in place until you switch chats. Lumi remembers the grouping, not your temporary filters.
+  Each status heading ends with its dot.
 - **Projects** keep related chats together. The shelf remembers your chat and scroll position in
   each project. Choosing a project in the new-chat composer sets it for that chat without narrowing
   **All chats**.
@@ -602,7 +603,8 @@ window-wide default. Chip and selection fills still provide contrast independent
   This section starts collapsed and follows the same project, tag and status filters.
   Choose **Unarchive** to bring the family back, preserving its pins and history.
   Archived chats remain searchable and their running sessions and jobs continue.
-  Opening an archived search result expands the section without unarchiving it.
+  Opening an archived search result expands the section without unarchiving it, and so does the
+  bell's **more unread** line.
 - **Chat tags** are colored tag icons with a name. In Comfortable, narrowing the list to a project
   hides the repeated project name but keeps the tag. Right-click a chat and choose **Tag** to apply or remove a tag,
   or **Tag → Manage tags** to edit your tags. Each chat can have one tag.
@@ -908,6 +910,8 @@ also receive the full title, project, request kind and state. They cover every p
 the chat list is filtered.
 A chat with both a pending request and an unread reply appears once, as Needs you.
 The unread-only row limit and overflow count are applied after those overlaps are removed.
+Select that count (**3 more unread**) to filter the chat list to **Unread** across every project,
+without opening a chat or marking any as read.
 
 Lumi's icon on the **Windows taskbar** and **Mac Dock** shows this too. A blue count shows chats
 with new replies, and an orange one takes its place with how many chats need an answer. Both stop
@@ -1741,6 +1745,7 @@ row to open that chat. Like the filters, the list opens beside a docked chat lis
 a PC that sends the notification list; it doesn't depend on phone push notifications.
 With a PC that supports it, the bell also shows the same active or paused count as on the PC.
 Open it to pause or resume all chats across projects, not just the ones loaded on the phone.
+Tap **3 more unread** under the rows to narrow the chat list to every unread chat, as on the PC.
 
 Tap **All chats** to search projects and tags. On a phone the filters open from the bottom.
 On an unfolded Fold or tablet they open to the right of the chat list, leaving it in view.
@@ -1751,8 +1756,9 @@ background. Counts cover the whole project, not just what the phone has loaded. 
 without applying to keep the current list, or tap **Clear filters** to return to **All chats**.
 Search follows the current filters, even when you return to your search with Back.
 **Group by status** is off by default. Turning it on replaces dates
-with status headings, keeping pins first and sub-chats with their parent. The phone remembers
-this choice separately from the PC. Tap **×** by the heading to return to **All chats**.
+with status headings, each ending with its dot, keeping pins first and sub-chats with their parent.
+The phone remembers this choice separately from the PC. Tap **×** by the heading to return to
+**All chats**.
 With an older PC the heading still switches projects.
 
 Switching projects filters history without moving the open chat, even while a message is

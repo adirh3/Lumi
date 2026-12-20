@@ -16,6 +16,8 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.Views.Controls;
+using StrataTheme.Animation;
 using StrataTheme.Controls;
 using Xunit;
 using Xunit.Abstractions;
@@ -316,6 +318,76 @@ public sealed class MobileSpatialDisciplineTests
                 AssertInteractiveMinimum(drawer, 48);
 
                 _output.WriteLine("Titles, headings and states share the list's 16dp gutters.");
+            });
+    }
+
+    [Fact]
+    public async Task StatusGroupHeadersShowSemanticDotsAlignedWithRowDotsInTheDrawer()
+    {
+        await Run(
+            1100,
+            900,
+            shell =>
+            {
+                PairAndOpenChat(shell);
+                shell.IsSidebarCollapsed = false;
+                shell.ChatList.Apply(
+                [
+                    new RemoteChatGroup
+                    {
+                        Label = "Pinned",
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Pinned chat", IsPinned = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Needs you",
+                        Status = ChatFilterStatus.NeedsYou,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Needs you chat", IsAwaitingInput = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Working",
+                        Status = ChatFilterStatus.Working,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Working chat", IsRunning = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Unread",
+                        Status = ChatFilterStatus.Unread,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Unread chat", HasUnreadMessages = true }]
+                    },
+                    new RemoteChatGroup
+                    {
+                        Label = "Read",
+                        Status = ChatFilterStatus.Read,
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Read chat" }]
+                    }
+                ]);
+            },
+            (_, window, _) =>
+            {
+                var drawer = Required<MobileDrawerView>(window, "DrawerContent");
+                var groups = Required<ItemsControl>(drawer, "DrawerChatGroups");
+                var headings = groups.GetVisualDescendants().OfType<ChatGroupHeading>().ToArray();
+                Assert.Equal(5, headings.Length);
+                Assert.False(headings[0].IsEffectivelyVisible);
+
+                var dots = headings.Skip(1)
+                    .Select(heading => Assert.Single(heading.GetVisualDescendants().OfType<ChatStateMark>().Single().Children))
+                    .ToArray();
+                Assert.Equal(["ReplyNeedsInputIndicator", "BusyIndicator", "UnreadIndicator", "IdleIndicator"],
+                    dots.Select(dot => dot.Name));
+                Assert.All(dots, dot => Assert.True(dot.IsEffectivelyVisible));
+                Assert.Equal([false, true, false, false], dots.Select(LifecycleOpacityPulse.GetIsActive));
+
+                // Headings start where titles do, and a status heading's dot closes it in the rows' state column.
+                var row = groups.GetVisualDescendants().OfType<ListBoxItem>()
+                    .Single(item => item.DataContext is ChatListItemViewModel { IsRunning: true });
+                var rowDot = Required<Border>(row, "BusyIndicator");
+                var rowTitle = Required<TextBlock>(row, "ChatTitleText");
+                Assert.All(dots, dot => Assert.Equal(Left(rowDot, drawer), Left(dot, drawer), 1));
+                Assert.All(headings.Skip(1), heading => Assert.Equal(Left(rowTitle, drawer),
+                    Left(heading.GetVisualDescendants().OfType<TextBlock>().Single(), drawer), 1));
             });
     }
 

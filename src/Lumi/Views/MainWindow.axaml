@@ -1761,7 +1761,7 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:ProjectChatPreviewRow">
                         <StackPanel>
-                          <TextBlock Text="{Binding Heading}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
+                          <ctrl:ChatGroupHeading Text="{Binding Heading}" State="{Binding HeadingState}" IsVisible="{Binding HasHeading}" />
                           <Border Classes.preview-current="{Binding Selected}" Classes.preview-child="{Binding Chat.IsSubChat}"
                                   Padding="10,6,10,7" CornerRadius="10">
                             <Grid ColumnDefinitions="*,Auto,Auto">

@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.UI;
 
@@ -295,6 +296,42 @@ public partial class MainViewModel
             chat.HasUnreadMessages = false;
 
         RefreshUnreadState();
+    }
+
+    /// <summary>
+    /// Filters the sidebar to all unread chats across every project without opening a different
+    /// chat (which would mark it read).
+    /// </summary>
+    [RelayCommand]
+    private void ShowAllUnreadChats()
+    {
+        IsUnreadPanelOpen = false;
+
+        var projectChanged = SelectedProjectFilter is not null;
+        if (projectChanged)
+        {
+            _isRevealingChat = true;
+            try
+            {
+                SelectedProjectFilter = null;
+            }
+            finally
+            {
+                _isRevealingChat = false;
+            }
+
+            ApplyFilterToCurrentChat();
+        }
+
+        var target = new ChatListFilter(Status: ChatFilterStatus.Unread);
+        var filterChanged = ChatFilter != target;
+        SetChatFilter(target);
+        // As when an archived chat is opened: what the user asked to see isn't left in a folded section.
+        if (HasArchivedChats)
+            IsArchiveExpanded = true;
+
+        if (projectChanged && !filterChanged && SelectedNavIndex == 0)
+            QueueNavigationRecord();
     }
 
     /// <summary>

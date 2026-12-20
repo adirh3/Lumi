@@ -14,12 +14,8 @@ public sealed partial class InboxPanel : Grid
     public InboxPanel()
     {
         AvaloniaXamlLoader.Load(this);
-        Actions.AddHandler(Button.ClickEvent, (_, e) =>
-        {
-            // The command can hide its own button. Keep Tab in the inbox without focusing the opposite action.
-            if (e.Source is Button button && button.Classes.Contains(":focus-visible"))
-                Bell?.Focus(NavigationMethod.Tab);
-        });
+        Actions.AddHandler(Button.ClickEvent, ReturnFocusToBell);
+        this.GetControl<Button>("UnreadOverflowButton").AddHandler(Button.ClickEvent, ReturnFocusToBell);
     }
 
     public static readonly StyledProperty<string?> TitleProperty = AvaloniaProperty.Register<InboxPanel, string?>(nameof(Title));
@@ -36,6 +32,13 @@ public sealed partial class InboxPanel : Grid
     private UniformGrid Actions => this.GetControl<UniformGrid>("NotificationChatActions");
 
     public void ScrollToTop() => this.GetControl<ScrollViewer>("NotificationScroller").Offset = default;
+
+    private void ReturnFocusToBell(object? sender, RoutedEventArgs e)
+    {
+        // The command can hide its own button. Keep Tab in the inbox without focusing the opposite action.
+        if (e.Source is Button button && button.Classes.Contains(":focus-visible"))
+            Bell?.Focus(NavigationMethod.Tab);
+    }
 
     /// <summary>The card is next to the bell on screen, but elsewhere in the tab order.</summary>
     public bool TryMoveFocus(KeyEventArgs e)

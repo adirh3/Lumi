@@ -16,11 +16,14 @@ namespace Lumi.Views.Controls;
 /// The one state a chat is in, as a mark at the end of its row: blue for a reply to read, blinking while Lumi works;
 /// orange when the chat waits on the user, blinking while its session is blocked on them; hollow while it is read but
 /// background work still runs; a pause glyph when it is paused. Only the mark that shows is built.
+/// A heading over chats in one state ends with that state's mark too, and there a read chat has one, in faint grey.
 /// </summary>
 public sealed class ChatStateMark : Panel
 {
     public static readonly StyledProperty<ChatListState> StateProperty =
         AvaloniaProperty.Register<ChatStateMark, ChatListState>(nameof(State));
+    public static readonly StyledProperty<bool> ShowsIdleProperty =
+        AvaloniaProperty.Register<ChatStateMark, bool>(nameof(ShowsIdle));
 
     public ChatStateMark()
     {
@@ -34,16 +37,19 @@ public sealed class ChatStateMark : Panel
 
     public ChatListState State { get => GetValue(StateProperty); set => SetValue(StateProperty, value); }
 
+    /// <summary>An idle chat has nothing to say, so its row has no mark. A heading names that state, so it has one.</summary>
+    public bool ShowsIdle { get => GetValue(ShowsIdleProperty); set => SetValue(ShowsIdleProperty, value); }
+
     protected override Type StyleKeyOverride => typeof(Panel);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property != StateProperty)
+        if (change.Property != StateProperty && change.Property != ShowsIdleProperty)
             return;
 
         Children.Clear();
-        IsVisible = State != ChatListState.Idle;
+        IsVisible = State != ChatListState.Idle || ShowsIdle;
         if (IsVisible)
             Children.Add(State == ChatListState.Paused ? PauseGlyph() : Dot(State));
     }
@@ -73,6 +79,7 @@ public sealed class ChatStateMark : Panel
             ChatListState.ReplyNeedsInput => ("ReplyNeedsInputIndicator", "Brush.NeedsYou"),
             ChatListState.Working => ("BusyIndicator", "Brush.AccentDefault"),
             ChatListState.Background => ("BackgroundChatIndicator", "Brush.TextTertiary"),
+            ChatListState.Idle => ("IdleIndicator", "Brush.TextTertiary"),
             _ => ("UnreadIndicator", "Brush.AccentDefault"),
         };
         var isHollow = state == ChatListState.Background;
@@ -85,6 +92,7 @@ public sealed class ChatStateMark : Panel
             CornerRadius = new CornerRadius(size / 2d),
             BorderThickness = new Thickness(isHollow ? 1.5 : 0),
             Background = Brushes.Transparent,
+            Opacity = state == ChatListState.Idle ? 0.55 : 1,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };

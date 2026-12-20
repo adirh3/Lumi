@@ -26,10 +26,17 @@ using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
 
-public class ChatGroup : IChatGroup
+public partial class ChatGroup : ObservableObject, IChatGroup
 {
     public string Label { get; set; } = "";
     public bool HasHeading { get; init; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(State))]
+    private ChatFilterStatus? _status;
+
+    public ChatListState? State => ChatStates.OfGroup((ChatFilterKind?)Status);
+
     public ObservableCollection<Chat> Chats { get; set; } = [];
     IEnumerable IChatGroup.Chats => Chats;
 }
@@ -2119,13 +2126,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         var groups = new List<ChatGroup>(5);
         var rowsChanged = false;
-        foreach (var (label, items) in GroupFamilies(families, orderedParents, ChatFilter, _retainedStatusMatch))
+        foreach (var (label, status, items) in GroupFamilies(families, orderedParents, ChatFilter, _retainedStatusMatch))
         {
             if (items.Count == 0)
                 continue;
 
             var group = target.FirstOrDefault(candidate => candidate.Label == label)
                 ?? new ChatGroup { Label = label, HasHeading = !items[0].IsPinned };
+            group.Status = status;
             rowsChanged |= SynchronizeCollection(group.Chats, items);
             groups.Add(group);
         }
@@ -2133,7 +2141,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     // A preview uses the same family ordering and folds, without setting any presentation state on a chat.
-    private IEnumerable<(string Label, List<Chat> Chats)> GroupFamilies(
+    private IEnumerable<(string Label, ChatFilterStatus? Status, List<Chat> Chats)> GroupFamilies(
         ChatFamilies families, IEnumerable<Chat> orderedParents, ChatListFilter filter, Guid? retained = null)
     {
         var now = DateTimeOffset.Now;
@@ -2163,18 +2171,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 bucket.AddRange(families.SubChatsOf(parent));
         }
 
-        yield return (Loc.ChatGroup_Pinned, groups[0]);
+        yield return (Loc.ChatGroup_Pinned, null, groups[0]);
         if (ChatListGroupByStatus)
         {
             foreach (var status in Enum.GetValues<ChatFilterStatus>())
-                yield return (ChatListFilter.Label(status), groups[1 + (int)status]);
+                yield return (ChatListFilter.Label(status), status, groups[1 + (int)status]);
         }
         else
         {
-            yield return (Loc.ChatGroup_Today, groups[1]);
-            yield return (Loc.ChatGroup_Yesterday, groups[2]);
-            yield return (Loc.ChatGroup_Previous7Days, groups[3]);
-            yield return (Loc.ChatGroup_Older, groups[4]);
+            yield return (Loc.ChatGroup_Today, null, groups[1]);
+            yield return (Loc.ChatGroup_Yesterday, null, groups[2]);
+            yield return (Loc.ChatGroup_Previous7Days, null, groups[3]);
+            yield return (Loc.ChatGroup_Older, null, groups[4]);
         }
     }
 

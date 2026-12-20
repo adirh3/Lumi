@@ -16,6 +16,11 @@ public interface IChatInbox : INotifyPropertyChanged
 
     bool HasUnreadOverflow { get; }
     string? UnreadOverflowText { get; }
+    /// <summary>
+    /// Narrows the list to every unread chat, from the line that counts those the card leaves out. Null where the list
+    /// can't be narrowed: the line then only counts them.
+    /// </summary>
+    ICommand? ShowAllUnreadChatsCommand { get; }
     bool HasUnreadChats { get; }
     ICommand MarkAllChatsReadCommand { get; }
 

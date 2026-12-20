@@ -29,6 +29,7 @@ public sealed partial class MobileShellViewModel : IChatInbox
     public bool HasChatActivity => CanPauseAllChats || CanResumeAllChats;
 
     ICommand IChatInbox.OpenUnreadChatCommand => OpenUnreadChatCommand;
+    ICommand? IChatInbox.ShowAllUnreadChatsCommand => SupportsChatFilters ? ShowAllUnreadChatsCommand : null;
     ICommand IChatInbox.MarkAllChatsReadCommand => MarkAllChatsReadCommand;
     ICommand IChatInbox.PauseAllChatsCommand => PauseAllChatsCommand;
     ICommand IChatInbox.ResumeAllChatsCommand => ResumeAllChatsCommand;
@@ -38,6 +39,19 @@ public sealed partial class MobileShellViewModel : IChatInbox
     {
         if (chat is not null)
             OpenWaitingChat(chat);
+    }
+
+    /// <summary>Narrows the list to the unread chats of every project. None of them opens, so all of them stay unread.</summary>
+    [RelayCommand]
+    private void ShowAllUnreadChats()
+    {
+        IsNeedsYouSheetOpen = false;
+        CloseDrawerInbox();
+        IsProjectPickerOpen = false;
+        _chatFilter = new(Status: ChatFilterStatus.Unread, GroupByStatus: _chatFilter.GroupByStatus);
+        CommitProjectPick(null, syncDraft: false);
+        // Folding the phone can have put the chat over the list since the bell was tapped.
+        IsNavigationOpen = true;
     }
 
     [RelayCommand(CanExecute = nameof(IsConnected))]

@@ -1673,6 +1673,51 @@ public sealed class RemoteEndToEndTests
         }
     });
 
+    /// <summary>The unread chats another computer's card leaves out are a click away in its list, whatever that was narrowed to.</summary>
+    [Fact]
+    public Task AnotherComputersMoreUnreadLineListsEveryUnreadChatThere() => RunAsync(async viewer =>
+    {
+        var work = new Project { Name = "Work" };
+        var home = new Project { Name = "Home" };
+        var replies = Enumerable.Range(1, 10)
+            .Select(i => new Chat { Title = $"Reply {i}", ProjectId = i % 2 == 0 ? work.Id : home.Id, HasUnreadMessages = true })
+            .ToList();
+        await using var host = CreateRig(data =>
+        {
+            data.Projects.AddRange([work, home]);
+            data.Chats.AddRange([new Chat { Title = "Read", ProjectId = work.Id }, .. replies]);
+        }, null);
+        var hub = viewer.Main.Hub;
+        await OpenComputerAsync(hub, host);
+        var shell = hub.Session!;
+        var window = new Window { Width = 1100, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell is { IsConnected: true, HasUnreadOverflow: true }, "more unread chats than its card lists");
+            Filter(shell).Choose(new(ChatFilterKind.Project, work.Id, ""));
+            await WaitAsync(() => !shell.ChatList.IsRefreshing && shell.ChatList.VisibleChatCount == 6, "the project's chats");
+            var card = Named<SidebarCard>("RemoteInboxCard");
+            Click(Named<Button>("DrawerInboxButton"));
+            var more = Named<Button>("UnreadOverflowButton");
+            Assert.Equal((true, "2 more unread"), (card.IsVisible, (more.Content as TextBlock)?.Text));
+
+            Click(more);
+            Assert.Equal((false, null), (card.IsVisible, shell.ActiveProjectId));
+            await WaitAsync(() => !shell.ChatList.IsRefreshing && shell.ChatList.VisibleChatCount == replies.Count, "every project's unread chats");
+            Assert.All(replies, chat => Assert.True(chat.HasUnreadMessages));
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        T Named<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+
+        static void Click(Button button) =>
+            ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(button)).Invoke();
+    });
+
     /// <summary>
     /// In a window, another computer's chats are narrowed in the card this one's are: a tag applies at once, and a press
     /// that slides onto a project chooses it.

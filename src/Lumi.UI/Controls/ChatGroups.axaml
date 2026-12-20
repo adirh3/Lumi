@@ -7,7 +7,7 @@
   <ItemsControl.ItemTemplate>
     <DataTemplate x:DataType="ui:IChatGroup">
       <StackPanel Margin="0,0,0,2">
-        <TextBlock Text="{Binding Label}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
+        <lc:ChatGroupHeading Text="{Binding Label}" State="{Binding State}" IsVisible="{Binding HasHeading}" />
         <ListBox Classes="chat-list"
                  ItemsSource="{Binding Chats}"
                  ItemTemplate="{Binding $parent[lc:ChatGroups].RowTemplate}"
