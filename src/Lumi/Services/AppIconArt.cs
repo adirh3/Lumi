@@ -89,6 +89,81 @@ internal static class AppIconArt
         return bitmap;
     }
 
+    /// <summary>The same badge for a Windows taskbar button and the Mac Dock, drawn on a 16-unit grid.</summary>
+    internal static SKBitmap RenderTaskbarBadge(int size, bool needsYou, string? unreadBadge)
+    {
+        var bitmap = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.Transparent);
+        canvas.Scale(size / 16f);
+        using var paint = new SKPaint { IsAntialias = true };
+
+        if (!needsYou && unreadBadge is null)
+        {
+            // Keep the typing dots low so both sparkles still read at compact taskbar sizes.
+            paint.Color = Lumi.Tint;
+            canvas.DrawRoundRect(new SKRect(0, 4, 16, 15), 5.5f, 5.5f, paint);
+            using var fill = SKShader.CreateLinearGradient(new SKPoint(8, 5), new SKPoint(8, 14),
+                [Lumi.TileStart, Lumi.Shadow], SKShaderTileMode.Clamp);
+            paint.Shader = fill;
+            canvas.DrawRoundRect(new SKRect(1, 5, 15, 14), 4.5f, 4.5f, paint);
+            paint.Shader = null;
+            paint.Color = SKColors.White;
+            for (var i = 0; i < 3; i++)
+                canvas.DrawCircle(4.25f + 3.75f * i, 9.5f, 1.2f, paint);
+            return bitmap;
+        }
+
+        var ink = new SKColor(35, 20, 76);
+        paint.Color = ink;
+        canvas.DrawCircle(8, 8, 8, paint);
+        using var glow = SKShader.CreateLinearGradient(new SKPoint(6, 1), new SKPoint(10, 15),
+            needsYou ? [SKColor.Parse("#FFDD93"), SKColor.Parse("#FF905A")]
+                : [SKColor.Parse("#ADF1FF"), SKColor.Parse("#55B8FF")], SKShaderTileMode.Clamp);
+        paint.Shader = glow;
+        canvas.DrawCircle(8, 8, 6.9f, paint);
+        paint.Shader = null;
+        if (needsYou)
+        {
+            canvas.DrawRoundRect(new SKRect(6.85f, 3, 9.15f, 9.1f), 1.15f, 1.15f, paint);
+            canvas.DrawCircle(8, 11.6f, 1.25f, paint);
+        }
+        else if (unreadBadge is not null)
+        {
+            // The Hebrew badge starts with a left-to-right mark. Skia draws raw glyphs, not bidi text.
+            unreadBadge = unreadBadge.TrimStart('\u200e');
+            canvas.ResetMatrix();
+            using var face = SKTypeface.FromFamilyName(OperatingSystem.IsMacOS() ? "Helvetica Neue" : "Segoe UI", SKFontStyle.Bold);
+            using var font = new SKFont(face, size * (unreadBadge.Length == 1 ? 0.71f : 0.54f));
+            font.MeasureText(unreadBadge, out var bounds);
+            canvas.DrawText(unreadBadge, size / 2f - bounds.MidX, size / 2f - bounds.MidY, SKTextAlign.Left, font, paint);
+        }
+        return bitmap;
+    }
+
+    /// <summary>A transparent layer over the system's Dock icon, or null to return the tile to AppKit.</summary>
+    internal static byte[]? CreateDockOverlay(bool isWorking, bool needsYou, string? unreadBadge)
+    {
+        var hasNotification = needsYou || unreadBadge is not null;
+        if (!isWorking && !hasNotification)
+            return null;
+
+        // A 128-point tile at Retina scale. The Dock scales the layer with the app icon.
+        const int side = 256, badgeSize = 104;
+        using var overlay = new SKBitmap(new SKImageInfo(side, side, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(overlay);
+        canvas.Clear(SKColors.Transparent);
+        if (isWorking && hasNotification)
+        {
+            // The Dock has no separate progress line. Tuck the dots behind the notification instead.
+            using var dots = RenderTaskbarBadge(72, needsYou: false, unreadBadge: null);
+            canvas.DrawBitmap(dots, 91, 178);
+        }
+        using var badge = RenderTaskbarBadge(badgeSize, needsYou, unreadBadge);
+        canvas.DrawBitmap(badge, side - badgeSize, side - badgeSize);
+        return EncodePng(overlay);
+    }
+
     /// <summary>
     /// One layer of Android's adaptive icon: the tile, filling the shown middle as it fills the icon and carried
     /// out to the layer's edges, or the mark alone at the same size, well inside what every mask keeps. Masked

@@ -30,6 +30,131 @@ public sealed class AttentionInboxTests
     private const string Form = """{"id":"trip","title":"Trip preferences","fields":[{"id":"city","label":"City","required":true}]}""";
 
     [Fact]
+    public Task ShellIconStartsWithCurrentWorkAndPublishesOnlySettledChanges() => Run(async () =>
+    {
+        var chat = new Chat { IsSessionActive = true };
+        var store = new DataStore(Data(chat));
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        var shown = new List<TaskbarStatus>();
+        using var observer = new TaskbarStatusObserver(main, status => { shown.Add(status); return true; });
+        await Settle();
+        Assert.True(Assert.Single(shown).IsWorking);
+
+        chat.IsSessionActive = false;
+        chat.HasUnreadMessages = true;
+        await Settle();
+        Assert.Equal("1", shown[1].UnreadBadge);
+        chat.Title = "An updated title";
+        await Settle();
+        Assert.Equal(2, shown.Count);
+
+        main.MarkAllChatsReadCommand.Execute(null);
+        await Settle();
+        Assert.Equal(default, shown[2]);
+        chat.IsRunning = true;
+        observer.Dispose();
+        await Settle();
+        Assert.Equal(3, shown.Count);
+    });
+
+    [Fact]
+    public Task AppIconFollowsAChatStartedInASecondaryWindowAfterThatWindowCloses() => Run(async () =>
+    {
+        var store = new DataStore(Data());
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        var app = new App();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(App).GetField("_mainViewModel", flags)!.SetValue(app, main);
+        var status = default(TaskbarStatus);
+        using var observer = new TaskbarStatusObserver(main, value => { status = value; return true; });
+        using var other = Main(store, registry, sessions);
+        var window = (MainWindow)typeof(App).GetMethod("CreateWindow", flags)!.Invoke(app, [other, false])!;
+        window.Show();
+        await Settle();
+        var chat = new Chat();
+        try
+        {
+            store.Data.Chats.Add(chat);
+            other.ChatVM.RaiseChatUpdatedForTest();
+            chat.IsRunning = true;
+            await Settle();
+            Assert.True(status.IsWorking);
+        }
+        finally { window.Close(); }
+
+        chat.IsRunning = false;
+        chat.HasUnreadMessages = true;
+        await Settle();
+        Assert.Equal("1", status.UnreadBadge);
+        Assert.False(status.IsWorking);
+    });
+
+    [Fact]
+    public Task TaskbarKeepsActivitySeparateFromTheMostUrgentNotification() => Run(async () =>
+    {
+        var question = new Chat { Title = "Question" };
+        var background = new Chat { Title = "Background work" };
+        var reply = new Chat { Title = "Reply" };
+        var store = new DataStore(Data(question, background, reply));
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        var owner = await sessions.AcquireChatAsync(question);
+        Assert.Equal(default, main.TaskbarStatus);
+
+        question.IsRunning = true;
+        Assert.True(main.TaskbarStatus.IsWorking);
+        var waiting = Ask(owner, question, "Which option?");
+        await Settle();
+        Assert.True(main.TaskbarStatus.NeedsYou);
+        Assert.False(main.TaskbarStatus.IsWorking);
+
+        background.IsSessionActive = true;
+        reply.HasUnreadMessages = true;
+        Assert.True(main.TaskbarStatus.IsWorking);
+        Assert.True(main.TaskbarStatus.NeedsYou);
+        Assert.Null(main.TaskbarStatus.UnreadBadge);
+
+        owner.SubmitQuestionAnswer(Assert.Single(main.AttentionInbox.Requests).RequestId, "Yes");
+        await waiting;
+        await Settle();
+        question.IsRunning = false;
+        Assert.True(main.TaskbarStatus.IsWorking);
+        Assert.False(main.TaskbarStatus.NeedsYou);
+        Assert.Equal("1", main.TaskbarStatus.UnreadBadge);
+        main.MarkAllChatsReadCommand.Execute(null);
+        Assert.Null(main.TaskbarStatus.UnreadBadge);
+        Assert.True(main.TaskbarStatus.IsWorking);
+        background.IsPaused = true;
+        Assert.Equal(default, main.TaskbarStatus);
+        sessions.Release(owner);
+    });
+
+    [Fact]
+    public Task TaskbarShowsAJobDoingWorkButNotAnIdleWatcher() => Run(() =>
+    {
+        var chat = new Chat();
+        var job = new BackgroundJob { ChatId = chat.Id, IsRunning = true, LastRunStatus = BackgroundJobRunStatuses.Watching };
+        var data = Data(chat);
+        data.BackgroundJobs.Add(job);
+        var store = new DataStore(data);
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+
+        Assert.False(main.TaskbarStatus.IsWorking);
+        job.LastRunStatus = BackgroundJobRunStatuses.Running;
+        Assert.True(main.TaskbarStatus.IsWorking);
+        job.IsRunning = false;
+        Assert.False(main.TaskbarStatus.IsWorking);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task CombinedListPrioritizesRequestsDeduplicatesUnreadAndRestoresTheDraftAndProject() => Run(async () =>
     {
         var draftProject = new Project { Name = "Draft project" };
@@ -122,6 +247,7 @@ public sealed class AttentionInboxTests
             var before = chats.TranslatePoint(default, window);
             Assert.True(toggle.IsEffectivelyVisible);
             Assert.Equal(Loc.Get("NeedsYou_CountOne"), summary.Text);
+            Assert.Equal(summary.Text, main.TaskbarStatus.Description);
             Assert.Contains(Loc.Get("NeedsYou_Unread", 1), AutomationProperties.GetName(toggle));
             Assert.Null(window.FindControl<Control>("NeedsYouToggle"));
             Assert.Null(window.FindControl<Control>("PageAttention"));
@@ -162,6 +288,7 @@ public sealed class AttentionInboxTests
             Assert.True(main.HasUnreadChats);
             Assert.Equal("Unread reply", Assert.Single(main.NotificationChats).Title);
             Assert.Equal(Loc.Get("NeedsYou_Unread", 1), summary.Text);
+            Assert.Equal(summary.Text, main.TaskbarStatus.Description);
         }
         finally { window.Close(); Loc.Load("en"); sessions.Release(owner); }
     });
@@ -378,6 +505,7 @@ public sealed class AttentionInboxTests
         await Settle();
         Assert.Equal(totalUnread, main.UnreadChatCount);
         Assert.Equal(8, main.NotificationChats.Count);
+        Assert.Equal(totalUnread > 9 ? "9+" : "9", main.TaskbarStatus.UnreadBadge);
         Assert.Equal(chats[0].Id, main.NotificationChats[0].Chat.Id);
         Assert.DoesNotContain(main.NotificationChats, entry => entry.StartsUnreadSection);
         Assert.Equal(Loc.Get("Unread_MoreChats", totalUnread - 8), main.UnreadOverflowText);

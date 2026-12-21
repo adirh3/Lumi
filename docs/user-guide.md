@@ -901,6 +901,12 @@ the chat list is filtered.
 A chat with both a pending request and an unread reply appears once, as Needs you.
 The unread-only row limit and overflow count are applied after those overlaps are removed.
 
+On the **Windows taskbar** and **Mac Dock**, three dots on Lumi's icon mean it's working.
+A blue count shows unread chats (up to **9+**), and an amber **!** takes its place when a
+question, form or approval needs you. If work continues, Windows keeps its progress line
+and the Mac keeps the dots beside the notification. Press **Ctrl+Shift+I** (**⌘⇧I** on macOS)
+in Lumi to open the inbox.
+
 Open a row to continue in its original chat and answer with the conversation in view.
 Opening or reading a chat clears its unread state, not its pending request. Only an answer,
 cancellation or expiry clears Needs you, including when handled in another window or on a phone.

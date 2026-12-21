@@ -1,7 +1,10 @@
 using System.Collections.ObjectModel;
 using Lumi.Localization;
+using Lumi.Models;
 
 namespace Lumi.ViewModels;
+
+internal readonly record struct TaskbarStatus(bool IsWorking, bool NeedsYou, string? UnreadBadge, string? Description);
 
 public partial class MainViewModel
 {
@@ -19,6 +22,31 @@ public partial class MainViewModel
     private string InboxTooltip => HasPendingNotifications || !HasUnreadChats
         ? $"{Loc.Get("NeedsYou_Description")} ({Loc.AdaptKeyboardHint("Ctrl+Shift+I")})"
         : UnreadTooltipText;
+
+    internal TaskbarStatus TaskbarStatus
+    {
+        get
+        {
+            // A blocked chat or a watcher waiting for its trigger isn't making progress.
+            var working = _dataStore.Data.Chats.Any(static chat => chat.CanPause && !chat.ListShowsNeedsYouNow)
+                || _dataStore.SnapshotBackgroundJobs().Any(static job =>
+                    job.IsRunning && job.LastRunStatus == BackgroundJobRunStatuses.Running);
+            return new(working, HasPendingNotifications,
+                HasUnreadChats && !HasPendingNotifications ? UnreadBadgeText : null,
+                HasNotifications ? NotificationButtonText : working ? Loc.Get("ChatHover_StateWorking") : null);
+        }
+    }
+
+    // A second main window can add or remove chats. The app-wide icon follows their activity even
+    // after that window closes, without changing the original window's filter or pagination.
+    internal void RefreshSharedChatActivity()
+    {
+        if (_isDisposed || _runningStateSubscriptions.SetEquals(_dataStore.Data.Chats))
+            return;
+
+        SubscribeChatRunningState();
+        RefreshUnreadState();
+    }
 
     /// <summary>Answers a waiting question from outside its chat (the sidebar's hover card), as its card would.</summary>
     internal bool AnswerPendingQuestion(string questionId, string answer) =>

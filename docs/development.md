@@ -763,7 +763,16 @@ fades overlapping layers together and fades nothing out through a control's comp
 the overlay layer are worked out in the window's own space (`MainWindow.InWindow`), which stays left to right
 in a right-to-left window; mapping through the overlay layer itself goes wrong there, since it mirrors itself
 back. Installed icons (the taskbar, Start menu, Dock, launchers and home
-screens) keep Lumi's own colours. After changing the art, rewrite every installed icon from a Debug build:
+screens) keep Lumi's own colours.
+
+The Windows taskbar and Mac Dock share `TaskbarStatusObserver`, `MainViewModel.TaskbarStatus`
+and `AppIconArt.RenderTaskbarBadge`. Windows gives each taskbar button a shell overlay and
+indeterminate progress. macOS has one application `NSDockTile` even when the windows are hidden.
+`MacOsNative` layers `AppIconArt.CreateDockOverlay` over the application's own icon, returning
+the tile to AppKit when idle. Only unbundled launches set a fallback application icon.
+`--debug-needs-you` previews concurrent work and notifications without a model call.
+Changes to the overlay don't require rewriting the installed icons.
+After changing the base art, rewrite every installed icon from a Debug build:
 
 ```powershell
 dotnet run --project src\Lumi\Lumi.csproj -- --write-app-icons

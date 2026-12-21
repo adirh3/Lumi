@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -23,6 +24,7 @@ namespace Lumi;
 public partial class App : Application
 {
     private TrayIcon? _trayIcon;
+    private TaskbarStatusObserver? _dockStatus;
     private IActivatableLifetime? _activationLifetime;
     private MainWindow? _mainWindow;
     private GlobalHotkeyService? _hotkeyService;
@@ -607,20 +609,26 @@ public partial class App : Application
                     AnimationLifecycleLeakRepro.Start(desktop);
 #endif
             };
-            // Keep the system-rendered bundle icon; the runtime PNG is only an unbundled fallback.
-            if (AppIcon.ShouldUseRuntimeDockIcon(OperatingSystem.IsMacOS(), Environment.ProcessPath))
-            {
-                var iconBytes = AppIcon.TryReadPngBytes();
-                if (iconBytes is not null)
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (OperatingSystem.IsMacOS())
-                            MacOsNative.TrySetDockIcon(iconBytes);
-                    }, DispatcherPriority.Background);
-            }
-
+            if (OperatingSystem.IsMacOS())
+                Dispatcher.UIThread.Post(() => InitializeDock(vm), DispatcherPriority.Background);
         }
     }
+
+    private void InitializeDock(MainViewModel vm)
+    {
+        if (_shutdownPrepared || !OperatingSystem.IsMacOS())
+            return;
+
+        // Set the development fallback before the first badge reads the application's icon.
+        if (AppIcon.ShouldUseRuntimeDockIcon(isMacOS: true, Environment.ProcessPath))
+            MacOsNative.TrySetDockIcon(AppIcon.TryReadPngBytes());
+
+        _dockStatus = new TaskbarStatusObserver(vm, ApplyDockStatus);
+    }
+
+    [SupportedOSPlatform("macos")]
+    private static bool ApplyDockStatus(TaskbarStatus status) => MacOsNative.TrySetDockOverlay(
+        AppIconArt.CreateDockOverlay(status.IsWorking, status.NeedsYou, status.UnreadBadge), status.Description);
 
     private static async Task InitializeRemoteServerAsync(Lumi.Services.Remote.LumiRemoteServer server)
     {
@@ -943,6 +951,12 @@ public partial class App : Application
             SecondaryWindowCascadeIndex = isPrimary ? 0 : ++_secondaryWindowSequence
         };
         WindowMaterials.Apply(window, _dataStore?.Data.Settings.WindowMaterial);
+        var statusOwner = _mainViewModel ?? vm;
+        if (!ReferenceEquals(vm, statusOwner))
+            vm.UnreadStateChanged += statusOwner.RefreshSharedChatActivity;
+#if WINDOWS
+        TaskbarIndicator.Attach(window, statusOwner);
+#endif
 
         if (Loc.IsRightToLeft)
             window.FlowDirection = Avalonia.Media.FlowDirection.RightToLeft;
@@ -952,6 +966,7 @@ public partial class App : Application
         window.Closed += (_, _) =>
         {
             _windows.Remove(window);
+            vm.UnreadStateChanged -= statusOwner.RefreshSharedChatActivity;
             if (window.DataContext is MainViewModel windowVm)
             {
                 DetachWindowManagementHandlers(windowVm);
@@ -1356,6 +1371,10 @@ public partial class App : Application
 
         window = new ChatWindow(_dataStore, windowVm);
         WindowMaterials.Apply(window, _dataStore.Data.Settings.WindowMaterial);
+#if WINDOWS
+        if (_mainViewModel is { } main)
+            TaskbarIndicator.Attach(window, main);
+#endif
         window.Closing += (_, args) => PrepareForWindowClosing(window, args);
         chatVm.AddDisplayHost();
         _openChatWindows.Add(window);
@@ -1468,6 +1487,8 @@ public partial class App : Application
     {
         // Forced Shutdown skips ShutdownRequested; preparation must not mark cleanup as completed.
         _shutdownPrepared = true;
+        _dockStatus?.Dispose();
+        _dockStatus = null;
         if (_activationLifetime is not null)
         {
             _activationLifetime.Activated -= OnApplicationActivated;

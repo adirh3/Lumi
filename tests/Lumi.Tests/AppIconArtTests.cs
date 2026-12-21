@@ -104,6 +104,15 @@ public sealed class AppIconArtTests
     }
 
     [Fact]
+    public void TaskbarBadge_TheDirectionMarkDoesNotAddAGlyphToTheCount()
+    {
+        using var plain = AppIconArt.RenderTaskbarBadge(36, needsYou: false, "9+");
+        using var directed = AppIconArt.RenderTaskbarBadge(36, needsYou: false, "\u200e9+");
+
+        Assert.Equal(plain.Bytes, directed.Bytes);
+    }
+
+    [Fact]
     public async Task TrayIcon_HasAFrameDrawnForEachDisplayScale()
     {
         int[] sizes = [16, 20, 24, 32, 40, 48];
