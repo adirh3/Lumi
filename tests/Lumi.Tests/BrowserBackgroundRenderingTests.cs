@@ -571,6 +571,37 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
         });
 
     [SkippableFact]
+    public Task PhoneRechecksAPanelPromptWithoutShowingItOverAnotherChat() =>
+        RunWithBrowserAsync(async (window, browser, root) =>
+        {
+            await OpenSecurePageAsync(browser, root, "geo.html", GeolocationPage);
+            var owner = window.TryGetPlatformHandle()!.Handle;
+            var prompt = await ShowGeolocationPromptAsync(browser, owner);
+            var page = browser.WebView!;
+            browser.SetControllerVisible(false);
+            using var stop = new CancellationTokenSource();
+            var state = new RemoteBrowserState();
+            var hasFrame = false;
+            Assert.True(browser.TryStartLiveView(new Chat(), new RemotePairedDevice { AllowLiveBrowser = true },
+                (next, frame) => { state = next; hasFrame |= frame is not null; }, stop.Cancel, stop.Token, out var view));
+            using var lease = view;
+            Assert.Equal("desktop", state.Error);
+            Assert.False(browser.Controller!.IsVisible);
+
+            browser.SetControllerVisible(true);
+            await page.Profile.SetPermissionStateAsync(
+                CoreWebView2PermissionKind.Geolocation, SecureOrigin, CoreWebView2PermissionState.Deny);
+            Assert.True(PostMessage(prompt, WmClose, IntPtr.Zero, IntPtr.Zero));
+            await WaitUntilAsync(() => FindPromptWindows(owner, page.BrowserProcessId).Count == 0,
+                TimeSpan.FromSeconds(5), "The prompt did not close.");
+            Assert.Equal("denied", await ReadGeolocationStateAsync(browser));
+            browser.SetControllerVisible(false);
+            await WaitUntilAsync(() => hasFrame, TimeSpan.FromSeconds(10), "The answered prompt still blocked the phone.");
+            Assert.Null(state.Error);
+            Assert.True(IsOffscreen(browser.Controller));
+        });
+
+    [SkippableFact]
     public Task PhoneFollowsOnlyTheExistingPageAndRejectsInputAfterATabOrLayoutChange() =>
         RunWithBrowserAsync(async (_, browser, root) =>
         {
@@ -632,6 +663,13 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             Assert.Equal(["One", "Two"], status.Options!);
             await view.HandleAsync(Input("select") with { Value = "1" });
             Assert.Equal("1", await EvalAsync(browser, "mode.selectedIndex"));
+            await browser.WebView!.ExecuteScriptAsync("""
+                for (let i = 2; i < 250; ++i) mode.add(new Option('Country ' + i));
+                """);
+            await view.HandleAsync(Input("tap") with { X = 0.4, Y = 0.25 });
+            Assert.Equal("Country 249", status.Options![^1]);
+            await view.HandleAsync(Input("select") with { Value = "249" });
+            Assert.Equal("249", await EvalAsync(browser, "mode.selectedIndex"));
             await view.HandleAsync(Input("tap") with { X = 0.4, Y = 0.45 });
             Assert.Equal(new RemoteBrowserDate(new DateOnly(2027, 2, 10), new DateOnly(2027, 2, 1),
                 new DateOnly(2027, 2, 28)), status.Date);
@@ -644,13 +682,14 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             var path = Path.Combine(root, "selection.txt");
             await File.WriteAllTextAsync(path, "Test upload");
             await view.HandleAsync(Input("picking"));
+            await view.HandleAsync(Input("picked"));
+            await Drawn();
+            Assert.Equal(field, status.FileField);
             Assert.Null(view.UploadLifetime(Guid.NewGuid()));
             Assert.Equal(stop.Token, view.UploadLifetime(field));
             Assert.False(await view.AttachFileAsync(Guid.NewGuid(), path));
             Assert.True(await view.AttachFileAsync(field, path));
             Assert.Null(view.UploadLifetime(field));
-            await view.HandleAsync(Input("picked"));
-            await Drawn();
             Assert.Equal("selection.txt", await EvalAsync(browser, "attach.files[0].name"));
             browser.SetControllerVisible(true);
             await Drawn();
@@ -682,22 +721,49 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             await view.HandleAsync(Input("new"));
             await Drawn();
             Assert.NotEqual(tab, status.TabId);
+            var otherTab = status.TabId;
             await view.HandleAsync(tap);
             await view.HandleAsync(Input("switch") with { Value = tab });
             await Drawn();
             Assert.Equal(tab, browser.ActiveTabId);
             Assert.Equal("1", await EvalAsync(browser, "hits"));
             var folder = Directory.CreateDirectory(Path.Combine(root, "download")).FullName;
-            browser.WebView!.Profile.DefaultDownloadFolderPath = folder;
-            await browser.WebView.ExecuteScriptAsync("""
-                {const link=document.createElement('a');link.download='live.txt';
-                  link.href=URL.createObjectURL(new Blob(['test download'])); link.click();}
-                """);
+            var page = browser.WebView!;
+            page.Profile.DefaultDownloadFolderPath = folder;
+            CoreWebView2Deferral? deferred = null;
+            CoreWebView2DownloadOperation? operation = null;
+            page.DownloadStarting += (_, args) =>
+            {
+                deferred = args.GetDeferral();
+                operation = args.DownloadOperation;
+            };
+            try
+            {
+                await page.ExecuteScriptAsync("""
+                    {const link=document.createElement('a');link.download='live.txt';
+                      link.href=URL.createObjectURL(new Blob(['test download'])); link.click();}
+                    """);
+                await WaitUntilAsync(() => deferred is not null, TimeSpan.FromSeconds(5), "No download started.");
+                await view.HandleAsync(Input("switch") with { Value = otherTab });
+                await Drawn();
+            }
+            finally { deferred?.Complete(); }
+            await WaitUntilAsync(() => operation?.State == CoreWebView2DownloadState.Completed,
+                TimeSpan.FromSeconds(10), "The background download did not finish.");
+            Assert.Null(status.Download);
+            await view.HandleAsync(Input("switch") with { Value = tab });
+            await Drawn();
             await WaitUntilAsync(() => status.Download is not null, TimeSpan.FromSeconds(10), "The completed download was not offered.");
             Assert.Null(view.GetDownload(Guid.NewGuid()));
             var file = view.GetDownload(status.Download!.Id);
             Assert.NotNull(file);
             Assert.Equal("test download", await File.ReadAllTextAsync(file.Value.Path));
+            await view.HandleAsync(Input("picking"));
+            await view.HandleAsync(Input("picked"));
+            await Drawn();
+            Assert.NotNull(status.Download);
+            await view.HandleAsync(Input("dismiss-file"));
+            Assert.Null(status.Download);
             browser.SetControllerVisible(false);
             browser.EndBackgroundRenderingTail();
             browser.EndLiveView();
@@ -819,10 +885,28 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             await WaitUntilAsync(() => phone.HasPicture, TimeSpan.FromSeconds(10), "No frame on reopen.");
             var open = browser.GetLiveView(Assert.Single(store.SnapshotRemotePairedDevices()));
             Assert.NotNull(open);
-            await open.HandleAsync(new RemoteBrowserInput { Action = "tap", TabId = initialTab,
-                Epoch = phone.State.Epoch, X = 0.5, Y = 0.5 });
-            await WaitUntilAsync(() => phone.State.FileField.HasValue, TimeSpan.FromSeconds(5), "No pending file.");
-            var uploading = open.UploadLifetime(phone.State.FileField!.Value);
+            async Task<Guid> RequestFileAsync()
+            {
+                await open.HandleAsync(new RemoteBrowserInput { Action = "tap", TabId = initialTab,
+                    Epoch = phone.State.Epoch, X = 0.5, Y = 0.5 });
+                await WaitUntilAsync(() => phone.State.FileField.HasValue, TimeSpan.FromSeconds(5), "No pending file.");
+                return phone.State.FileField!.Value;
+            }
+            var field = await RequestFileAsync();
+            using var upload = new HttpRequestMessage(HttpMethod.Post,
+                $"{url}{RemoteProtocol.Routes.Upload}?chatId={chat.Id}&browserField={field}")
+            {
+                Content = new ByteArrayContent("picked by phone"u8.ToArray())
+            };
+            upload.Headers.Add(RemoteProtocol.UploadFileNameHeader,
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(@"folder\Résumé 2027.PDF")));
+            using var uploaded = await http.SendAsync(upload, deadline.Token);
+            Assert.Equal(HttpStatusCode.OK, uploaded.StatusCode);
+            await WaitUntilAsync(() => phone.State.FileField is null, TimeSpan.FromSeconds(5), "The upload did not finish.");
+            Assert.Equal("Résumé 2027.PDF", await EvalAsync(browser, "document.querySelector('input').files[0].name"));
+            Assert.Equal("picked by phone", await browser.EvaluateAsync("return document.querySelector('input').files[0].text();"));
+
+            var uploading = open.UploadLifetime(await RequestFileAsync());
             Assert.NotNull(uploading);
             Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, false));
             Assert.True(uploading.Value.IsCancellationRequested);

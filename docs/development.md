@@ -366,6 +366,9 @@ the device’s separate browser permission. The client offers the grant alongsid
 during the same-origin `/lumi/browser/live` WebSocket upgrade. It never puts the pairing token in a URL.
 The desktop binds the grant to its origin, pairing and chat and retains the existing owner rather than
 opening the chat. Revocation, changing networks and closing the view release the stream.
+The system open/save picker suspends capture until both the picker returns and the app is
+active. Leaving during a transfer closes the view normally. WebView2 intercepts the file
+chooser only for phone gestures, never for the lifetime of the stream.
 
 `BrowserService.LiveView` runs capture and page-only input on the WebView2 dispatcher. The panel wins
 over the offscreen device viewport. A new document, viewport, tab or control handoff invalidates prior

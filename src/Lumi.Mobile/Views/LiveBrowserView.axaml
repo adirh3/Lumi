@@ -80,7 +80,7 @@
           <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChatMessage}" />
         </Button>
         <Button x:Name="BrowserTabsButton" Grid.Column="3" Classes="subtle browser-action"
-                IsVisible="{Binding HasTabs}" IsEnabled="{Binding CanNavigate}" AutomationProperties.Name="{loc:Str LiveBrowserTabs}"
+                IsVisible="{Binding HasTabs}" IsEnabled="{Binding CanManageTabs}" AutomationProperties.Name="{loc:Str LiveBrowserTabs}"
                 Command="{Binding OpenTabsCommand}">
           <Border BorderBrush="{DynamicResource Brush.TextPrimary}" BorderThickness="1.6"
                   Width="24" Height="24" CornerRadius="7">

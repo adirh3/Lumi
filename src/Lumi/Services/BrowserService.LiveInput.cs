@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Microsoft.Web.WebView2.Core;
 
 namespace Lumi.Services;
 
@@ -30,11 +31,19 @@ public sealed partial class BrowserService
         {
             if (IsEnding || _owner._isDisposed)
                 return;
-            if (input.Action == "picked" && _pickingFile)
+            if (input.Action == "picking")
             {
-                _pickingFile = false;
-                _target = null;
-                Sync();
+                _pickingFile = true;
+                _capture?.Cancel();
+                return;
+            }
+            if (input.Action == "picked")
+            {
+                if (_pickingFile)
+                {
+                    _pickingFile = false;
+                    Sync(resumeCapture: true);
+                }
                 return;
             }
             if (input.Action == "size")
@@ -51,15 +60,7 @@ public sealed partial class BrowserService
             }
 
             Sync();
-            if (!Current(input))
-                return;
-            if (input.Action == "picking" && _state.FileField.HasValue && !Watching)
-            {
-                _pickingFile = true;
-                _capture?.Cancel();
-                return;
-            }
-            if (_pickingFile)
+            if (!Current(input) || _pickingFile)
                 return;
             if (input.Action is "take" or "release")
             {
@@ -97,10 +98,30 @@ public sealed partial class BrowserService
                 _owner.ApplyTabPresentation();
                 return;
             }
-            if (_ready != input.Epoch || !target.Visible || target.Loading || !CanDisplay(target.Source) ||
+            if (_ready != input.Epoch || !target.Visible || target.Loading || target.NeedsDesktop || !CanDisplay(target.Source) ||
                 input.X is < 0 or > 1 || input.Y is < 0 or > 1)
                 return;
 
+            // Interception affects the whole tab, including clicks made on the PC. Only enable it
+            // while dispatching a phone gesture that can open a chooser.
+            var canPick = input.Action is "tap" or "down" or "up" || input is { Action: "key", Value: "Enter" };
+            try
+            {
+                if (canPick)
+                    await page.CallDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", """{"enabled":true}""")
+                        .WaitAsync(TimeSpan.FromSeconds(3));
+                if (Current(input) && !Watching)
+                    await DispatchInputAsync(input, target, page);
+            }
+            finally
+            {
+                if (canPick)
+                    await CleanupAsync(page, "Page.setInterceptFileChooserDialog", """{"enabled":false}""");
+            }
+        }
+
+        private async Task DispatchInputAsync(RemoteBrowserInput input, Target target, CoreWebView2 page)
+        {
             var width = target.Size.Width / target.Scale;
             var height = target.Size.Height / target.Scale;
             var x = Math.Min(input.X * width, width - 1);
@@ -119,8 +140,13 @@ public sealed partial class BrowserService
                     await PickAsync(input, target);
                     break;
                 case "dismiss-file":
-                    _download = null;
-                    Publish(_state with { FileField = null, Download = null });
+                    if (_state.FileField.HasValue)
+                        Publish(_state with { FileField = null });
+                    else
+                    {
+                        ForgetDownload(_state.TabId);
+                        Sync();
+                    }
                     break;
                 case "tap":
                     // Native pickers are outside the captured surface. Let the phone present one instead.
@@ -131,7 +157,15 @@ public sealed partial class BrowserService
                             if (!target || target.matches(':disabled')) return null;
                             if (target instanceof HTMLSelectElement && !target.multiple && target.options.length) {
                                 target.focus({preventScroll:true});
-                                return [...target.options].slice(0,200).map(o=>o.label.slice(0,120));
+                                const labels = [];
+                                let size = 0;
+                                for (const option of target.options) {
+                                    const label = option.label.slice(0,120);
+                                    size += label.length + 3;
+                                    if (size > {{RemoteBrowser.MaxStateBytes}}) return false;
+                                    labels.push(label);
+                                }
+                                return labels;
                             }
                             if (target instanceof HTMLInputElement && target.type === 'date' && !target.readOnly) {
                                 target.focus({preventScroll:true});
@@ -146,7 +180,9 @@ public sealed partial class BrowserService
                     {
                         using var result = JsonDocument.Parse(picker);
                         var field = result.RootElement;
-                        if (field.ValueKind == JsonValueKind.Array)
+                        if (field.ValueKind == JsonValueKind.False)
+                            Publish(_state with { Editor = null, Date = null, Options = null, Error = "desktop" });
+                        else if (field.ValueKind == JsonValueKind.Array)
                             Publish(_state with { Editor = "select", Date = null, Options = field.EnumerateArray()
                                 .Select(item => item.GetString() ?? "").ToArray() });
                         else

@@ -8,6 +8,7 @@ namespace Lumi.Mobile.ViewModels;
 internal interface ILiveBrowserSink
 {
     bool SupportsLiveBrowser { get; }
+    bool IsApplicationActive { get; }
     LumiRemoteClient Client { get; }
     Task RunBrowserAsync(Guid chatId, BrowserConnection connection, CancellationToken cancellationToken);
 }
@@ -15,6 +16,7 @@ internal interface ILiveBrowserSink
 public sealed partial class MobileShellViewModel : ILiveBrowserSink
 {
     bool ILiveBrowserSink.SupportsLiveBrowser => Client.SupportsLiveBrowser;
+    bool ILiveBrowserSink.IsApplicationActive => _isApplicationActive;
 
     async Task ILiveBrowserSink.RunBrowserAsync(Guid chatId, BrowserConnection connection, CancellationToken cancellationToken)
     {

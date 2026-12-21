@@ -134,8 +134,14 @@ public partial class LiveBrowserView : UserControl
     }
 
     private Rect PageBounds => DisplayBounds(BrowserViewport.Bounds.Size, _browser?.Picture?.Size ?? default, _zoom, _pan);
-    private Rect Selection(Point end) => new(Math.Min(_start.X, end.X), Math.Min(_start.Y, end.Y),
-        Math.Abs(end.X - _start.X), Math.Abs(end.Y - _start.Y));
+    private Rect Selection(Point end)
+    {
+        // Clip the endpoint, not the rectangle: a zero-area tap must keep its position.
+        var visible = PageBounds.Intersect(new Rect(BrowserViewport.Bounds.Size));
+        var clipped = new Point(Math.Clamp(end.X, visible.Left, visible.Right),
+            Math.Clamp(end.Y, visible.Top, visible.Bottom));
+        return new Rect(_start, clipped).Normalize();
+    }
 
     private void SendPoint(string action, Point point, Vector delta = default)
     {
@@ -219,7 +225,7 @@ public partial class LiveBrowserView : UserControl
         _moved = true;
         if (_browser?.Picking == true)
         {
-            var area = Selection(point).Intersect(PageBounds);
+            var area = Selection(point);
             BrowserSelection.IsVisible = true;
             Canvas.SetLeft(BrowserSelection, area.X);
             Canvas.SetTop(BrowserSelection, area.Y);
@@ -393,8 +399,8 @@ public partial class LiveBrowserView : UserControl
                     throw new IOException();
                 return;
             }
-            using var destination = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-                { Title = Strings.Get("SaveLumiFile"), SuggestedFileName = name });
+            using var destination = await browser.ChooseFileAsync(() => top.StorageProvider.SaveFilePickerAsync(
+                new FilePickerSaveOptions { Title = Strings.Get("SaveLumiFile"), SuggestedFileName = name }));
             if (destination is not null)
                 await ProducedFileExport.CopyAndVerifyAsync(path, destination.OpenWriteAsync, destination.OpenReadAsync, CancellationToken.None);
         });

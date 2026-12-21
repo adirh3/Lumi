@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Behaviors;
@@ -1175,6 +1176,7 @@ public sealed class MobileFilePreviewTests
                 ProducedFileBytes = "test download from desktop"u8.ToArray()
             };
             desktop.Capabilities.Add(RemoteProtocol.Capabilities.LiveBrowserV1);
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.RepliesCommentsV1);
             desktop.Start();
             await shell.Client.HelloAsync(desktop.BaseUrl, token);
             Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", token)).Ok);
@@ -1206,6 +1208,15 @@ public sealed class MobileFilePreviewTests
                         return input;
                 }
             }
+            await State(state with { TabId = "local", Epoch = 6, Tabs = [new("local", ""), .. state.Tabs], Error = "protected" });
+            await SettleAsync(window, () => viewer.HasError && !shell.IsFilePreviewMoving);
+            Assert.False(Find<Button>(view, "BrowserAddress").IsEnabled);
+            Tap(window, Find<Button>(view, "BrowserTabsButton"));
+            await SettleAsync(window);
+            Tap(window, view.GetVisualDescendants().OfType<Button>().Single(b =>
+                b.Command == viewer.ActivateTabCommand && b.CommandParameter is RemoteBrowserTab { Id: "tab-A" }));
+            var change = await Input();
+            Assert.Equal(("switch", "tab-A"), (change.Action, change.Value));
             await State(state);
             var header = new byte[RemoteBrowser.FrameHeader];
             var image = ReadAsset("avares://Lumi.Mobile/Assets/lumi-icon.png");
@@ -1235,6 +1246,24 @@ public sealed class MobileFilePreviewTests
             var choice = await Input();
             Assert.Equal(("date", "2027-01-18"), (choice.Action, choice.Value));
 
+            await State(state);
+            await SettleAsync(window);
+            Tap(window, Find<Button>(view, "BrowserComment"));
+            await SettleAsync(window);
+            var page = LiveBrowserView.DisplayBounds(viewport.Bounds.Size, viewer.Picture!.Size, 1, default);
+            var start = viewport.TranslatePoint(new Point(page.Left + 60, page.Top + 30), window)!.Value;
+            var end = start + new Vector(80, -75);
+            var drag = window.TouchBegin(start);
+            window.TouchMove(drag, end);
+            var highlight = Find<Border>(view, "BrowserSelection");
+            Assert.Equal(30, highlight.Height, 1);
+            window.TouchEnd(drag, end);
+            var comment = await Input();
+            Assert.Equal("comment", comment.Action);
+            Assert.Equal(0, comment.Y, 3);
+            Assert.Equal(highlight.Height, comment.Dy * page.Height, 1);
+            Tap(window, Find<Button>(view, "BrowserComment"));
+
             var download = new RemoteBrowserDownload(Guid.NewGuid(), "fixture.txt", desktop.ProducedFileBytes.Length);
             await State(state with { Download = download });
             await SettleAsync(window, () => viewer.IsDownload);
@@ -1249,6 +1278,81 @@ public sealed class MobileFilePreviewTests
             await shell.NotifyApplicationDeactivatedAsync();
             Assert.Null(viewer.Picture);
             Assert.Null(shell.Chat.LiveBrowser);
+        });
+
+    [Fact]
+    public Task LiveBrowserSuspendsForTheSystemPickerButClosesDuringTheTransfer() =>
+        RunShellAsync(412, 892, async (shell, _, window, _) =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var token = timeout.Token;
+            await using var desktop = new FakeLumiDesktop
+            {
+                BrowserSocket = new(TaskCreationOptions.RunContinuationsAsynchronously),
+                ProducedFileBytes = "file"u8.ToArray(),
+                Snapshot = new RemoteSnapshot { IsConnected = true }
+            };
+            desktop.Capabilities.AddRange([RemoteProtocol.Capabilities.LiveBrowserV1, RemoteProtocol.Capabilities.ResumePingV1]);
+            desktop.Start();
+            await shell.Client.HelloAsync(desktop.BaseUrl, token);
+            Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", token)).Ok);
+            await shell.Client.StartEventStreamAsync();
+            await desktop.SubscriberConnected.WaitAsync(token);
+            await SettleAsync(window, () => shell.Client.State == RemoteLinkState.Connected);
+            shell.Chat.Reset(Guid.NewGuid(), "Picker");
+            var status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true };
+            desktop.Transcript = new RemoteTranscript { ChatId = status.ChatId, Status = status };
+            shell.Chat.ApplyStatus(status);
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+            using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
+            var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            var state = new RemoteBrowserState { TabId = "A", Epoch = 1, Download = new(Guid.NewGuid(), "notes.txt", 4) };
+            async Task Publish(RemoteBrowserState next)
+            {
+                await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(next, RemoteJsonContext.Default.RemoteBrowserState)
+                    .AsMemory(), WebSocketMessageType.Text, true, token);
+                await SettleAsync(window, () => viewer.State.Epoch == next.Epoch);
+            }
+            await Publish(state);
+            await viewer.SaveFileAsync(async (_, _) =>
+            {
+                using var destination = await viewer.ChooseFileAsync(async () =>
+                {
+                    await shell.NotifyApplicationDeactivatedAsync();
+                    return null;
+                });
+                Assert.Null(destination);
+            });
+            Assert.Same(viewer, shell.Chat.LiveBrowser);
+            var resume = shell.NotifyApplicationActivatedAsync();
+            await desktop.PushAsync(RemoteProtocol.Events.Ping, "{}");
+            await resume.WaitAsync(token);
+            Assert.Equal(state.Download, viewer.State.Download);
+
+            var field = state with { Epoch = 2, Download = null, FileField = Guid.NewGuid() };
+            await Publish(field);
+            await viewer.PickFileAsync(() => throw new IOException("File unavailable"));
+            await Publish(field with { Epoch = 3, FileField = null });
+            Assert.False(string.IsNullOrEmpty(viewer.FileError));
+
+            await Publish(field with { Epoch = 4 });
+            using var files = new TempFiles();
+            var source = await window.StorageProvider.TryGetFileFromPathAsync(files.Write("upload.txt", "hello"u8.ToArray()));
+            Assert.NotNull(source);
+            desktop.HoldUpload = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var transfer = viewer.PickFileAsync(() => Task.FromResult<IStorageFile?>(source));
+            try
+            {
+                await WaitUntilAsync(() => desktop.UploadedBytes is not null);
+                Assert.False(transfer.IsCompleted);
+                await shell.NotifyApplicationDeactivatedAsync();
+                Assert.Null(shell.Chat.LiveBrowser);
+            }
+            finally
+            {
+                desktop.HoldUpload.TrySetResult();
+                await transfer.WaitAsync(token);
+            }
         });
 
     [Fact]

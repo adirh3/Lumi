@@ -52,7 +52,7 @@ public sealed partial class BrowserService
         private int _ready;
         private Target? _target;
         private sealed record Target(BrowserService Tab, CoreWebView2? Page, long Document, string Source,
-            Size Size, double Scale, bool Loading, bool Visible, bool Watching);
+            Size Size, double Scale, bool Loading, bool Visible, bool Watching, bool NeedsDesktop);
 
         internal LiveView(BrowserService owner, Chat chat, RemotePairedDevice device, Action<RemoteBrowserState, byte[]?> publish,
             Action end, CancellationToken lifetime)
@@ -122,7 +122,9 @@ public sealed partial class BrowserService
             ex is InvalidOperationException or COMException or TimeoutException or ArgumentException
                 or JsonException or FormatException or IOException;
 
-        internal void Sync()
+        internal void Sync() => Sync(resumeCapture: false);
+
+        private void Sync(bool resumeCapture)
         {
             if (IsEnding || _owner._activeTab is not { } tab || tab._isDisposed)
                 return;
@@ -134,14 +136,15 @@ public sealed partial class BrowserService
                 var target = new Target(tab, page, tab._documentVersion, source,
                     controller?.Bounds.Size ?? Size.Empty,
                     controller is null ? 1 : controller.RasterizationScale * controller.ZoomFactor,
-                    tab._isNavigating || page is null, controller?.IsVisible == true, Watching);
+                    tab._isNavigating || page is null, controller?.IsVisible == true, Watching,
+                    tab.MayHavePanelPrompt || tab._heldPermissionRequests?.Count > 0);
                 var changed = target != _target;
+                var restart = changed || resumeCapture;
                 var allowed = CanDisplay(source);
-                var error = !allowed ? "protected" : tab.MayHavePanelPrompt || tab._heldPermissionRequests?.Count > 0
-                    ? "desktop" : null;
+                var error = !allowed ? "protected" : target.NeedsDesktop ? "desktop" : null;
                 var state = new RemoteBrowserState
                 {
-                    Epoch = changed ? _state.Epoch + 1 : _state.Epoch,
+                    Epoch = restart ? _state.Epoch + 1 : _state.Epoch,
                     TabId = tab.TabId,
                     Tabs = [.. _owner.Tabs.Take(RemoteBrowser.MaxTabCount).Select(t => new RemoteBrowserTab(
                         t.Id, CanDisplay(t.Url) ? ToolDisplayHelper.TruncateInlineLabel(t.Title, 120) : ""))],
@@ -155,23 +158,25 @@ public sealed partial class BrowserService
                     FitsDevice = DeviceViewport is not null,
                     CanFitDevice = !_owner._panelVisible && !target.Watching,
                     Editor = _target is { } previous && previous.Tab == tab && previous.Document == target.Document &&
-                        !target.Loading && !target.Watching ? _state.Editor : null,
+                        !target.Loading && !target.Watching && error is null ? _state.Editor : null,
                     Options = changed ? null : _state.Options,
                     Date = changed ? null : _state.Date,
                     FileField = changed ? null : _state.FileField,
-                    Download = _state.Download,
+                    Download = _downloads.GetValueOrDefault(tab.TabId).Offer,
                     Error = error
                 };
-                if (!changed && state with { Tabs = _state.Tabs } == _state && _state.Tabs.SequenceEqual(state.Tabs))
+                if (!restart && state with { Tabs = _state.Tabs } == _state && _state.Tabs.SequenceEqual(state.Tabs))
                     return;
                 _target = target;
                 Publish(state);
-                if (!changed)
+                if (!restart)
                     return;
                 _dragging = false;
                 _capture?.Cancel();
                 _capture = null;
-                if (!_pickingFile && allowed && !target.Loading && target.Visible && !target.Size.IsEmpty && page is not null)
+                if (tab.MayHavePanelPrompt)
+                    _ = RecheckPromptAsync(tab);
+                else if (!_pickingFile && error is null && !target.Loading && target.Visible && !target.Size.IsEmpty && page is not null)
                 {
                     _capture = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
                     // Stop the old cast before starting another on the same WebView2.
@@ -183,6 +188,13 @@ public sealed partial class BrowserService
                 Trace.TraceWarning($"[Browser] View detached: {ex.GetType().Name}");
                 End();
             }
+        }
+
+        private async Task RecheckPromptAsync(BrowserService tab)
+        {
+            await tab.ForgetAnsweredPanelPromptsAsync();
+            if (!IsEnding && _owner._activeTab == tab && !tab.MayHavePanelPrompt)
+                _owner.ApplyTabPresentation();
         }
 
         private void Publish(RemoteBrowserState state)
@@ -228,7 +240,6 @@ public sealed partial class BrowserService
             byte[]? pending = null;
             bool flushing = false;
             bool casting = false;
-            bool intercept = false;
             bool castRequested = false;
 
             void Send(byte[] bytes)
@@ -307,13 +318,6 @@ public sealed partial class BrowserService
                 // Cancelling a wait cannot cancel a command already dispatched to Chromium. Serialize
                 // each setup with its inverse even when the pane closes during the first frame.
                 await page.CallDevToolsProtocolMethodAsync("Page.enable", "{}").WaitAsync(TimeSpan.FromSeconds(3));
-                token.ThrowIfCancellationRequested();
-                if (!Watching)
-                {
-                    intercept = true;
-                    await page.CallDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", """{"enabled":true}""")
-                        .WaitAsync(TimeSpan.FromSeconds(3));
-                }
                 try
                 {
                     token.ThrowIfCancellationRequested();
@@ -350,20 +354,18 @@ public sealed partial class BrowserService
             {
                 receiver.DevToolsProtocolEventReceived -= Frame;
                 chooser.DevToolsProtocolEventReceived -= FileRequested;
-                if (intercept)
-                    await CleanupAsync("Page.setInterceptFileChooserDialog", """{"enabled":false}""");
                 if (castRequested)
-                    await CleanupAsync("Page.stopScreencast", "{}");
-                await CleanupAsync("Page.disable", "{}");
+                    await CleanupAsync(page, "Page.stopScreencast", "{}");
+                await CleanupAsync(page, "Page.disable", "{}");
             }
+        }
 
-            async Task CleanupAsync(string method, string parameters)
+        private static async Task CleanupAsync(CoreWebView2 page, string method, string parameters)
+        {
+            try { await page.CallDevToolsProtocolMethodAsync(method, parameters).WaitAsync(TimeSpan.FromSeconds(2)); }
+            catch (Exception ex) when (IsPageError(ex))
             {
-                try { await page.CallDevToolsProtocolMethodAsync(method, parameters).WaitAsync(TimeSpan.FromSeconds(2)); }
-                catch (Exception ex) when (IsPageError(ex))
-                {
-                    Trace.TraceInformation($"[Browser] {method} during detach: {ex.GetType().Name}");
-                }
+                Trace.TraceInformation($"[Browser] {method} during cleanup: {ex.GetType().Name}");
             }
         }
     }

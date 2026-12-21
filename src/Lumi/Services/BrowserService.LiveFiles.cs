@@ -12,7 +12,7 @@ public sealed partial class BrowserService
     internal sealed partial class LiveView
     {
         private int _fileNode;
-        private (string Path, long Length)? _download;
+        private readonly Dictionary<string, (string Path, RemoteBrowserDownload Offer)> _downloads = [];
 
         internal bool BelongsTo(RemotePairedDevice device) =>
             device.AllowLiveBrowser && _device.DeviceId == device.DeviceId && _device.PairedAt == device.PairedAt;
@@ -33,16 +33,20 @@ public sealed partial class BrowserService
             return !IsEnding && target == _target;
         }
 
-        internal void DownloadFinished(BrowserService tab, string path, long length)
+        internal void DownloadFinished(string tabId, string path, long length)
         {
-            if (IsEnding || !ReferenceEquals(tab, _owner._activeTab) || length is < 0 or > RemoteProtocol.MaxDownloadBytes)
+            if (IsEnding || length is < 0 or > RemoteProtocol.MaxDownloadBytes)
                 return;
-            _download = (path, length);
-            Publish(_state with { Download = new RemoteBrowserDownload(Guid.NewGuid(), Path.GetFileName(path), length) });
+            _downloads[tabId] = (path, new RemoteBrowserDownload(Guid.NewGuid(), Path.GetFileName(path), length));
+            if (tabId == _state.TabId)
+                Sync();
         }
 
+        internal void ForgetDownload(string tabId) => _downloads.Remove(tabId);
+
         internal (string Path, long Length, CancellationToken Token)? GetDownload(Guid id) =>
-            _state.Download?.Id == id && _download is { } file && !IsEnding ? (file.Path, file.Length, _lifetime) : null;
+            !IsEnding && _downloads.TryGetValue(_state.TabId, out var file) && file.Offer.Id == id
+                ? (file.Path, file.Offer.Length, _lifetime) : null;
     }
 }
 #endif

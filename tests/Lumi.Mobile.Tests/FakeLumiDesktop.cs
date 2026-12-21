@@ -69,6 +69,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
     public string? UploadedFileName { get; private set; }
 
     public byte[]? UploadedBytes { get; private set; }
+    public TaskCompletionSource? HoldUpload { get; set; }
 
     /// <summary>Where the fake claims the file landed — the path a message should then reference.</summary>
     public string? UploadedPath { get; private set; }
@@ -383,6 +384,8 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
                 using var body = new MemoryStream();
                 await context.Request.InputStream.CopyToAsync(body);
                 UploadedBytes = body.ToArray();
+                if (HoldUpload is { } hold)
+                    await hold.Task.WaitAsync(_cts.Token);
                 UploadedPath = $@"C:\Temp\Lumi-mobile-uploads\{UploadedFileName}";
 
                 await WriteJsonAsync(context, JsonSerializer.Serialize(

@@ -1867,7 +1867,8 @@ affects the PC too. Only one device can view that chat’s browser at a time.
 
 - Tap, swipe, pinch to zoom, or hold and drag. Use the keyboard button to enter text;
   the return button inserts what you typed, or presses Enter if the input is empty.
-  Standard dropdowns and date fields open a picker on the phone.
+  Standard dropdowns and date fields open a picker on the phone. If a list is too
+  large to send, Lumi asks you to choose on the PC rather than showing a partial list.
 - Tap the address to copy it or go somewhere else. The tab count opens the tab switcher.
   If the PC is showing the page, its layout wins. Otherwise, switch between the device and
   desktop layouts with the phone/monitor button.
@@ -1876,13 +1877,14 @@ affects the PC too. Only one device can view that chat’s browser at a time.
   blindly repeated on the changed page.
 - **Comment** lets you tap an element or outline a region for your next message. Send it
   before leaving the browser session on the PC. For a file field, choose a file on the phone.
-  A completed download on the PC offers a copy on the phone.
+  The site receives the file's name, with unsafe characters removed or replaced.
+  A completed download on the PC offers a copy on the phone, in the tab it came from.
 
 Close the view to return to chat without closing the PC’s tab. Leaving the chat or putting the
 app in the background stops viewing. The PC can **Stop sharing** in the browser toolbar or
 withdraw the device’s permission in Settings. If the view disconnects, check the page before
 repeating an action. Operating-system prompts, some protected pages and browser audio aren’t
-streamed; continue on the PC for those.
+streamed; continue on the PC for those. You can still switch tabs from a protected page.
 
 ### Dictation on your phone
 

@@ -2591,8 +2591,8 @@ public sealed partial class MobileShellViewModel :
         SaveResumeState();
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         _isApplicationActive = false;
-        // The native file chooser temporarily covers the app; it has already suspended capture.
-        if (Chat.LiveBrowser is not { PickingFile: true })
+        // Only the system picker may cover the app, not the transfer before or after it.
+        if (Chat.LiveBrowser is not { IsFilePickerOpen: true })
             Chat.CloseLiveBrowser();
         NotifyWebAppUpdateSafetyChanged();
         LogTransportSummary();
@@ -2638,6 +2638,8 @@ public sealed partial class MobileShellViewModel :
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         var wasInBackground = !_isApplicationActive;
         _isApplicationActive = true;
+        if (wasInBackground)
+            Chat.LiveBrowser?.ResumeAfterPicker();
         NotifyWebAppUpdateSafetyChanged();
         // The user may have allowed or blocked notifications in the system's settings meanwhile.
         if (NotificationsEnabled)

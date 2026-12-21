@@ -2939,8 +2939,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         }
 
         var displayName = SanitizeUploadDisplayName(originalName);
-        var safeExtension = GetSafeUploadExtension(displayName);
-
         var browserField = context.Request.QueryValue("browserField");
         var browserToken = browserField is null ? null :
             await BrowserUploadLifetimeAsync(context.Request, device, browserField);
@@ -2950,6 +2948,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             await WriteErrorAsync(context, 409, Loc.Get("Remote_ArgumentInvalid", "browserField"), cancellationToken);
             return;
         }
+        if (browserField is not null)
+            displayName = DroppedFileMaterializer.SanitizeFileName(displayName);
         using var transfer = browserToken.HasValue
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, browserToken.Value) : null;
         cancellationToken = transfer?.Token ?? cancellationToken;
@@ -2979,7 +2979,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
             target = await WriteMobileUploadAsync(
                     deviceFolder,
-                    safeExtension,
+                    displayName,
+                    browserField is not null,
                     requestBody,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -3000,22 +3001,31 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(
-                new RemoteUploadResponse { Ok = true, Path = target, FileName = displayName },
+                new RemoteUploadResponse { Ok = true, Path = browserField is null ? target : null, FileName = displayName },
                 RemoteJsonContext.Default.RemoteUploadResponse),
             cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<string> WriteMobileUploadAsync(
         string folder,
-        string safeExtension,
+        string displayName,
+        bool forBrowser,
         RemoteRequestBody requestBody,
         CancellationToken cancellationToken)
     {
         const int maxNameAttempts = 8;
         for (var attempt = 1; attempt <= maxNameAttempts; attempt++)
         {
-            var suffix = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
-            var target = Path.Combine(folder, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{suffix}{safeExtension}");
+            // WebView2 exposes the leaf name to the site. Isolate that upload in its own opaque
+            // directory; chat attachments still use a generated leaf because their paths reach the model.
+            string target;
+            if (forBrowser)
+                target = Path.Combine(DroppedFileMaterializer.CreateDropDirectory(folder), displayName);
+            else
+            {
+                var suffix = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+                target = Path.Combine(folder, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{suffix}{GetSafeUploadExtension(displayName)}");
+            }
 
             FileStream? stream = null;
             try

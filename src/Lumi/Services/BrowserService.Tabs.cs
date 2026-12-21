@@ -315,6 +315,7 @@ public sealed partial class BrowserService
     {
         if (!MayHavePanelPrompt || _tabOwner is not { } owner || _webView is not { } webView)
             return;
+        var panelVisible = owner._panelVisible;
         var kinds = _panelPromptKinds;
         var version = _documentVersion;
         uint browserProcessId;
@@ -332,7 +333,7 @@ public sealed partial class BrowserService
                 return;
         }
         System.Diagnostics.Debug.Assert(Avalonia.Threading.Dispatcher.UIThread.CheckAccess());
-        if (!owner._panelVisible && _documentVersion == version && ReferenceEquals(_panelPromptKinds, kinds) &&
+        if (owner._panelVisible == panelVisible && _documentVersion == version && ReferenceEquals(_panelPromptKinds, kinds) &&
             kinds.SetEquals(prompted) && !HasPermissionPromptWindow(browserProcessId, owner._pendingParentHwnd))
             _panelPromptKinds = null;
     }
@@ -585,6 +586,7 @@ public sealed partial class BrowserService
             if (ReferenceEquals(_activeTab, tab))
                 _activeTab = _tabs.LastOrDefault();
         }
+        _liveView?.ForgetDownload(tab.TabId);
         tab.SetControllerVisible(false);
         ApplyTabPresentation();
         NotifyTabChanged();

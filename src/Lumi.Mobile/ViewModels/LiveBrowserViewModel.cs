@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -32,7 +33,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Location), nameof(Status), nameof(HasHandoff), nameof(HandoffLabel))]
     [NotifyPropertyChangedFor(nameof(CanInteract), nameof(CanNavigate), nameof(ViewportLabel))]
-    [NotifyPropertyChangedFor(nameof(Tabs))]
+    [NotifyPropertyChangedFor(nameof(Tabs), nameof(CanManageTabs))]
     [NotifyPropertyChangedFor(nameof(HasFileRequest), nameof(FileLabel), nameof(IsDownload), nameof(HasTabs))]
     private RemoteBrowserState _state = new();
 
@@ -54,6 +55,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _fileError;
     [ObservableProperty] private bool _pickingFile;
     [ObservableProperty] private bool _savingFile;
+    internal bool IsFilePickerOpen { get; private set; }
     public bool HasTabs => State.Tabs.Length > 0;
     public bool HasFileRequest => State.FileField.HasValue || State.Download is not null;
     public bool IsDownload => !State.FileField.HasValue && State.Download is not null;
@@ -63,6 +65,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     public bool SupportsComments => _comment is not null;
     public bool HasError => Error is not null;
     public bool ShowSpinner => !HasPicture && !HasError;
+    public bool CanManageTabs => HasTabs && !State.Watching;
     public bool CanNavigate => State.Epoch > 0 && !State.Watching && !HasError;
     public bool CanInteract => HasPicture && CanNavigate && !State.IsLoading;
     public bool HasHandoff => State.Watching || State.InControl;
@@ -130,7 +133,9 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
                     KeyboardOpen = AddressOpen = TabsOpen = Picking = false;
             }
             State = state;
-            if (state.FileField != previous.FileField || state.Download != previous.Download)
+            if (state.TabId != previous.TabId || state.IsLoading ||
+                state.FileField.HasValue && state.FileField != previous.FileField ||
+                state.Download is not null && state.Download != previous.Download)
                 FileError = null;
             if (state.Selection is { } selection && Picking)
             {
@@ -138,6 +143,9 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
                 _comment?.Invoke(selection);
                 return;
             }
+            // A protected page or PC prompt has no first frame. Its other tabs are still usable.
+            if (state.Error is "protected" or "desktop")
+                _lifetime?.CancelAfter(Timeout.InfiniteTimeSpan);
             Error = state.Error switch
             {
                 null => null,
@@ -191,6 +199,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
         source?.Cancel();
         KeyboardOpen = AddressOpen = TabsOpen = OptionsOpen = DateOpen = Picking = false;
         DraftAddress = "";
+        FileError = null;
         State = new();
         ClearImage();
         Error = error;
@@ -229,17 +238,37 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
             Send(new RemoteBrowserInput { Action = "text", Value = text });
     }
 
-    internal async Task PickFileAsync(Func<Task<Avalonia.Platform.Storage.IStorageFile?>> pick)
+    internal async Task<IStorageFile?> ChooseFileAsync(Func<Task<IStorageFile?>> choose)
+    {
+        var connection = _connection;
+        IsFilePickerOpen = true;
+        Send(new RemoteBrowserInput { Action = "picking" });
+        try { return await choose(); }
+        finally
+        {
+            IsFilePickerOpen = false;
+            if (_connection == connection)
+                ResumeAfterPicker();
+        }
+    }
+
+    // Android can deliver the picker result before OnResume. Both must have happened.
+    internal void ResumeAfterPicker()
+    {
+        if (!IsFilePickerOpen && _host.IsApplicationActive)
+            Send(new RemoteBrowserInput { Action = "picked" });
+    }
+
+    internal async Task PickFileAsync(Func<Task<IStorageFile?>> pick)
     {
         if (_lifetime is not { } source || State.FileField is not { } field || PickingFile)
             return;
         var token = source.Token;
         FileError = null;
         PickingFile = true;
-        Send(new RemoteBrowserInput { Action = "picking" });
         try
         {
-            using var file = await pick();
+            using var file = await ChooseFileAsync(pick);
             if (file is null || token.IsCancellationRequested || State.FileField != field)
                 return;
             var size = (await file.GetBasicPropertiesAsync()).Size;
@@ -272,12 +301,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
         {
             FileError = Strings.Get("AttachFileFailed");
         }
-        finally
-        {
-            PickingFile = false;
-            if (!token.IsCancellationRequested)
-                Send(new RemoteBrowserInput { Action = "picked" });
-        }
+        finally { PickingFile = false; }
     }
 
     internal async Task SaveFileAsync(Func<string, string, Task> save)
@@ -319,6 +343,8 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void Navigate(string action)
     {
+        if (action == "dismiss-file")
+            FileError = null;
         if (CanNavigate)
             Send(new RemoteBrowserInput { Action = action });
     }
@@ -364,7 +390,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
 
     private void ChangeTab(string action, string? id)
     {
-        if (!CanNavigate)
+        if (!CanManageTabs)
             return;
         TabsOpen = false;
         Send(new RemoteBrowserInput { Action = action, Value = id });

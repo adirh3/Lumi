@@ -633,6 +633,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             (long)(op.TotalBytesToReceive ?? 0));
 
         // Subscribe to state changes on the UI thread — updates plain fields
+        var viewer = _tabOwner?._liveView;
         tracked.Operation = op;
         tracked.StateChanged = (_, _) =>
         {
@@ -645,7 +646,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             tracked.BytesReceived = op.BytesReceived;
             tracked.TotalBytesToReceive = (long)(op.TotalBytesToReceive ?? 0);
             if (tracked.State == 1)
-                _tabOwner?._liveView?.DownloadFinished(this, tracked.FilePath, tracked.BytesReceived);
+                viewer?.DownloadFinished(TabId, tracked.FilePath, tracked.BytesReceived);
             if (tracked.State != 0)
                 tracked.Unsubscribe();
         };
