@@ -213,6 +213,7 @@ public partial class ChatViewModel
             runtime.ActiveToolCount = 0;
             Volatile.Write(ref runtime.AssistantTurnStarted, false);
             runtime.ManualStopRequested = false;
+            runtime.StopMainTurnOnly = false;
         }
 
         oldPostToolReconciliationCts?.Cancel();

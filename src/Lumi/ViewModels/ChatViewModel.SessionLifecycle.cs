@@ -653,6 +653,9 @@ public partial class ChatViewModel
                && _sessionCache.TryGetValue(chat.Id, out var cachedSession)
                && ReferenceEquals(cachedSession, session);
 
+        Services.LocalApi.LocalChatTurn? LocalTurn() =>
+            runtime.LocalTurn is { } turn && turn.Sequence == sessionTurnSequence && IsAuthoritativeSession() ? turn : null;
+
         // Subscribe to CLI process exit — fires instantly when the process is killed,
         // unlike SDK events which go silent on crash.
         var cliExitGeneration = _copilotService.ConnectionGeneration;
@@ -1047,6 +1050,7 @@ public partial class ChatViewModel
                     Model = turnModelId ?? runtime.ActiveModelId ?? ResolveSelectedModelForChat(chat)
                 };
                 _inProgressMessages[chat.Id] = streamingMsg;
+                LocalTurn()?.Text(streamingMsg);
                 if (IsDisplayedSession())
                 {
                     Messages.Add(new ChatMessageViewModel(streamingMsg));
@@ -1061,6 +1065,7 @@ public partial class ChatViewModel
                 return;
 
             streamingMsg.Content = currentContent;
+            LocalTurn()?.Text(streamingMsg);
             if (IsDisplayedSession())
             {
                 DisplayedStream(streamingMsg)?.NotifyContentChanged();
@@ -1150,6 +1155,7 @@ public partial class ChatViewModel
                 SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             FinalizeCompletedTurnStreams(updateDisplayed, interrupted: aborted || stoppedByUser);
             AttachPendingSourcesToFinalAssistantMessage();
+            LocalTurn()?.Finish(aborted || stoppedByUser || chat.IsPaused);
             ResolvePendingSteersAsDelivered(chat.Id);
             MarkAssistantIdle(runtime);
             if (updateDisplayed)
@@ -1446,6 +1452,7 @@ public partial class ChatViewModel
                                 pendingFetchedSkillRefs.Clear();
                             }
                             chat.Messages.Add(completedMessage);
+                            LocalTurn()?.Text(completedMessage);
                             if (IsDisplayedSession())
                             {
                                 Messages.Add(new ChatMessageViewModel(completedMessage));
@@ -1465,6 +1472,7 @@ public partial class ChatViewModel
                                 pendingFetchedSkillRefs.Clear();
                             }
                             FinalizeTerminalAssistantMessage(chat, streamingMsg);
+                            LocalTurn()?.Text(streamingMsg);
                             if (IsDisplayedSession())
                                 DisplayedStream(streamingMsg)?.NotifyStreamingEnded();
                         }
@@ -1577,6 +1585,8 @@ public partial class ChatViewModel
                     Dispatcher.UIThread.Post(() =>
                     {
                     var startToolCallId = toolStart.Data.ToolCallId;
+                    if (IsRootAgentEvent(toolStart))
+                        LocalTurn()?.ToolStarted(startToolCallId, toolStart.Data.ToolName);
                     if (endsStreamingToolCall && IsDisplayedSession())
                         _transcriptBuilder.EndToolDraft(startToolCallId);
                     toolParentById[startToolCallId] = parentToolCallId;
@@ -1756,6 +1766,8 @@ public partial class ChatViewModel
                     toolParentById[toolEnd.Data.ToolCallId] = completedParentToolCallId;
 
                     var success = toolEnd.Data.Success == true;
+                    if (IsRootAgentEvent(toolEnd))
+                        LocalTurn()?.ToolFinished(toolEnd.Data.ToolCallId, success);
                     var toolMsg = chat.Messages.LastOrDefault(m => m.ToolCallId == toolEnd.Data.ToolCallId);
                     if (toolMsg is not null)
                     {
@@ -2241,6 +2253,7 @@ public partial class ChatViewModel
                         // A long session's older exchanges move to the history, as on reopening.
                         if (CurrentChat?.Id == chat.Id)
                             _ = RollTailIntoHistoryAsync(chat);
+                        ReleaseLocalConnectors(chat, runtime);
                     });
                     break;
 
@@ -2499,7 +2512,9 @@ public partial class ChatViewModel
                         ClearPendingTurnTracking(chat.Id);
                         assistantStream.CancelPending();
                         reasoningStream.CancelPending();
-                        ResetSubagentOutputState();
+                        var mainTurnOnly = wasUserStopRequested && runtime.StopMainTurnOnly;
+                        if (!mainTurnOnly)
+                            ResetSubagentOutputState();
                         var shouldUpdateDisplayedChatUi = CurrentChat?.Id == chat.Id
                             && (!_sessionCache.TryGetValue(chat.Id, out var cachedSession)
                                 || ReferenceEquals(cachedSession, session));
@@ -2542,9 +2557,9 @@ public partial class ChatViewModel
                             reasoningMsg = null;
                         }
                         reasoningStream.Clear();
-                        if (wasUserStopRequested && IsAuthoritativeSession())
+                        if (wasUserStopRequested && !mainTurnOnly && IsAuthoritativeSession())
                             ReconcileInProgressSubagentTools(chat, "Stopped");
-                        if (wasUserStopRequested && runtime.IsStopping)
+                        if (wasUserStopRequested && (runtime.IsStopping || mainTurnOnly))
                             MarkAssistantIdle(runtime);
                         else
                             MarkRuntimeTerminal(runtime);
@@ -3402,6 +3417,7 @@ public partial class ChatViewModel
     /// </summary>
     public void CleanupSession(Guid chatId)
     {
+        _runtimeStates.GetValueOrDefault(chatId)?.LocalTurn?.Finish(cancelled: true);
         _pendingSessionInvalidations.Remove(chatId);
         _pendingSessionReconfigurations.Remove(chatId);
         _staleBackgroundJobPromptChats.Remove(chatId);
@@ -3556,6 +3572,8 @@ public partial class ChatViewModel
         // Reset busy state on all runtimes
         foreach (var runtime in _runtimeStates.Values)
         {
+            if (runtime.LocalTurn is { AwaitingReply: true } turn)
+                turn.Fail();
             runtime.PendingSessionUserMessageCount = 0;
             runtime.PendingAssistantMessageCount = 0;
             runtime.ActiveToolCount = 0;

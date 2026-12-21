@@ -114,6 +114,8 @@ public partial class SettingsViewModel
     /// <summary>Permissions (nav: Settings, listed after Chat). The next free index, as Memories took 8.</summary>
     public const int PermissionsPageIndex = 9;
 
+    public ProgrammaticAccessViewModel? ProgrammaticAccess { get; internal init; }
+
     /// <summary>Raised when what chats may do changed, so live sessions take it on.</summary>
     public event Action? ApprovalPolicyChanged;
 
@@ -271,6 +273,7 @@ public partial class SettingsViewModel
     /// <summary>Re-reads every rule: yours, the projects', and the approvals chats remembered.</summary>
     public void RefreshApprovalRules()
     {
+        ProgrammaticAccess?.RefreshProjects();
         ApprovalRuleRows.Clear();
         foreach (var rule in _dataStore.Data.Settings.ApprovalRules)
             ApprovalRuleRows.Add(new ApprovalRuleRowViewModel(rule, ApprovalRuleScope.Everywhere, null, null));
@@ -375,6 +378,11 @@ public partial class SettingsViewModel
 
     private void ResetPermissions(UserSettings defaults)
     {
+        if (ProgrammaticAccess is not null && _dataStore.Data.Settings.LocalApiKeys.Count > 0)
+        {
+            ProgrammaticAccess.Reset();
+            Save();
+        }
         DefaultApprovalMode = defaults.DefaultApprovalMode;
         SkipApprovalsWhenAway = defaults.AwayApprovalBehavior == AwayApprovalBehavior.Skip;
     }

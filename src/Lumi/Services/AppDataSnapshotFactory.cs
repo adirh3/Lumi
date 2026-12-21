@@ -60,6 +60,7 @@ internal static class AppDataSnapshotFactory
                 ApprovalRules = CloneApprovalRules(settings.ApprovalRules),
                 Sandbox = CloneSandbox(settings.Sandbox),
                 AwayApprovalBehavior = settings.AwayApprovalBehavior,
+                LocalApiKeys = [.. settings.LocalApiKeys],
                 PreferredModel = settings.PreferredModel,
                 CopilotPrimaryAccount = settings.CopilotPrimaryAccount,
                 BackgroundModel = settings.BackgroundModel,
@@ -470,6 +471,8 @@ internal static class AppDataSnapshotFactory
         {
             Id = source.Id,
             IsCompanion = source.IsCompanion,
+            LocalApiKeyId = source.LocalApiKeyId,
+            LocalApiWorkingDirectory = source.LocalApiWorkingDirectory,
             Title = source.Title,
             ProjectId = source.ProjectId,
             AgentId = source.AgentId,

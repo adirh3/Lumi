@@ -295,6 +295,26 @@ public static class McpSessionPlanner
         return names;
     }
 
+    internal static McpSessionPlan ForLocalClient(LocalApi.LocalConnector[] connectors, string workDir, int timeoutSeconds)
+    {
+        var configs = new Dictionary<string, McpServerConfig>(NameComparer);
+        var names = new Dictionary<string, string>(NameComparer);
+        foreach (var connector in connectors)
+        {
+            var key = ToNamespace(connector.Name, configs);
+            names.Add(connector.Name, key);
+            // No shared proxy or cache. The runtime starts these only for the approved request,
+            // in the project's sandbox when one is configured.
+            configs.Add(key, new McpStdioServerConfig
+            {
+                Command = connector.Command, Args = [.. connector.Args], WorkingDirectory = workDir,
+                Env = connector.Env.ToDictionary(e => e.Name, e => e.Value),
+                Tools = ["*"], Timeout = checked(timeoutSeconds * 1000)
+            });
+        }
+        return new(configs, [], names);
+    }
+
     private static McpServerConfig ToSdkConfig(
         McpServer server,
         string workDir,

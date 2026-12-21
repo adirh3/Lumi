@@ -1,0 +1,103 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Lumi.Services.LocalApi;
+
+/// <summary>The CLI and the stdio agent are ordinary clients of the same local HTTP API.</summary>
+internal sealed class LocalChatClient : IDisposable
+{
+    private readonly HttpClient _http;
+
+    public LocalChatClient()
+    {
+        var port = LocalChatServer.DefaultPort;
+        if (Environment.GetEnvironmentVariable("LUMI_API_PORT") is { Length: > 0 } value
+            && (!int.TryParse(value, out port) || port is < 1 or > 65535))
+            throw new ArgumentException("LUMI_API_PORT must be a valid port number.");
+
+        _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+        {
+            BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
+            Timeout = Timeout.InfiniteTimeSpan
+        };
+        if (Environment.GetEnvironmentVariable("LUMI_API_TOKEN") is { Length: > 0 } key)
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    public async Task<Guid> OpenAsync(LocalChatRequest request, CancellationToken ct)
+    {
+        using var response = await PostAsync("sessions", JsonSerializer.Serialize(request, LocalChatJson.Default.LocalChatRequest), false, ct);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        return body.RootElement.GetProperty("sessionId").GetGuid();
+    }
+
+    public async Task<LocalChatReply> AskAsync(LocalChatRequest request, Action<LocalChatUpdate>? update,
+        CancellationToken ct, Task? cancel = null)
+    {
+        using var response = await PostAsync("chats", JsonSerializer.Serialize(request, LocalChatJson.Default.LocalChatRequest),
+            update is not null, ct);
+        await using var body = await response.Content.ReadAsStreamAsync(ct);
+        if (update is null)
+            return await JsonSerializer.DeserializeAsync(body, LocalChatJson.Default.LocalChatReply, ct)
+                ?? throw new InvalidDataException("Lumi returned no reply.");
+
+        using var reader = new StreamReader(body, Encoding.UTF8);
+        Guid? turnId = null;
+        while (true)
+        {
+            var read = reader.ReadLineAsync(ct).AsTask();
+            if (cancel is not null && turnId is { } id && await Task.WhenAny(cancel, read) == cancel)
+            {
+                // Keep consuming the original stream through the acknowledged stop.
+                using var stopped = await PostAsync("cancel", new JsonObject { ["turnId"] = id }.ToJsonString(), false, ct);
+                cancel = null;
+            }
+            if (await read is not { } line)
+                throw new IOException("Lumi disconnected before completing the turn.");
+            if (!line.StartsWith("data: ", StringComparison.Ordinal))
+                continue;
+            using var document = JsonDocument.Parse(line.AsMemory(6));
+            var item = document.RootElement;
+            switch (item.GetProperty("type").GetString())
+            {
+                case "result":
+                    return item.Deserialize(LocalChatJson.Default.LocalChatReply)!;
+                case "error":
+                    throw Error(item, 500);
+                default:
+                    var progress = item.Deserialize(LocalChatJson.Default.LocalChatUpdate)!;
+                    turnId ??= progress.TurnId;
+                    update(progress);
+                    break;
+            }
+        }
+    }
+
+    private async Task<HttpResponseMessage> PostAsync(string path, string json, bool stream, CancellationToken ct)
+    {
+        if (_http.DefaultRequestHeaders.Authorization is null)
+            throw new LocalApiException(401, "unauthorized",
+                "Set LUMI_API_TOKEN to a key from Lumi > Settings > Permissions > Programmatic access.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+        if (stream)
+            request.Headers.Accept.Add(new("text/event-stream"));
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.IsSuccessStatusCode)
+            return response;
+
+        using (response)
+        using (var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct)))
+            throw Error(document.RootElement, (int)response.StatusCode);
+    }
+
+    private static LocalApiException Error(JsonElement body, int status) => new(status,
+        body.TryGetProperty("code", out var code) ? code.GetString()! : status == 401 ? "unauthorized" : "request_failed",
+        body.GetProperty("error").GetString()!);
+}

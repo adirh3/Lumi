@@ -79,6 +79,7 @@ public partial class ChatViewModel
 
     private void NotifyQuestionAsked(ChatAttention attention)
     {
+        _runtimeStates.GetValueOrDefault(attention.ChatId)?.LocalTurn?.NeedsInput(attention);
         // A job run that needs the user is news.
         NotifyJobRunNeedsUser(attention.ChatId);
         _chatEvents.PublishAttention(attention);

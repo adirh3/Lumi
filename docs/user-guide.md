@@ -1117,6 +1117,96 @@ or exact title and does not switch the chat you're viewing.
   with `clearProject: true`. It keeps the same chat and conversation, and updates the sidebar
   without resetting the pages you've already loaded.
 
+### Programmatic access
+
+Keep Lumi Desktop running. In **Settings → Permissions → Programmatic access**, choose
+**No project** (text by default) or a project with a working folder, then **Create & copy key**.
+Save the copied value securely; Lumi keeps only its digest. Use a separate key for each
+integration. Each can start and continue only the chats it creates, using your configured
+model and account (normal usage charges apply). They appear in Lumi without switching your
+open chat. Revoking a key stops its current requests, not the desktop app, and leaves its
+chats in Lumi. Without keys, there is no listener. Phone pairing is independent.
+
+The client can select a Lumi agent and its linked skills. Project keys also share project
+instructions and enable coding tools. API chats start in **Ask first**, with the existing
+rules and project sandbox. A folder is **not** a sandbox. These chats do not get your personal
+memories, other chats, desktop or browser controls. Only use trusted clients; a client can
+continue a conversation even after you've added to it in Lumi.
+
+#### From the command line
+
+Use the Lumi executable (full path if not on `PATH`). Set `LUMI_API_TOKEN` in the client
+process, not on the command line. For example, in PowerShell immediately after copying a key:
+
+```powershell
+$env:LUMI_API_TOKEN = Get-Clipboard -Raw
+lumi ask "Give me three names for a podcast"
+$reply = lumi ask --json "Explain event sourcing in one sentence" | ConvertFrom-Json
+lumi ask --session $reply.sessionId "Show a small example"
+git diff --staged | lumi ask --jsonl --project Demo --agent "Coding Lumi" "Suggest a commit message"
+```
+
+`--project` checks the key's project by name or ID. `--agent` is for new chats. Plain output
+is the complete final answer; `--json` includes `sessionId`, `text` and `stopReason`.
+`--jsonl` streams updates and ends with a `result` record. Errors go to stderr with a nonzero
+exit status. Pass `--wait` to answer a question or approval in Lumi; otherwise a blocking
+request stops the turn with `interaction_required`.
+
+#### From an editor or ACP client
+
+Launch `lumi acp` with the key in its environment. For example, a [custom agent in Zed](https://zed.dev/docs/ai/external-agents)
+can inherit the environment of the process that launches the editor:
+
+```json
+{ "agent_servers": { "Lumi": { "type": "custom", "command": "lumi", "args": ["acp"] } } }
+```
+
+Lumi speaks [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview)
+over stdio: `initialize`, `session/new`, `session/resume` (without replay), `session/prompt`,
+`session/update` and `session/cancel`. Use an absolute local directory as `cwd`. A key with
+no project works across folders without enabling built-in tools or workspace discovery. A
+project key requires the exact project folder, with no automatic checkout or fallback. Prompts
+accept text and `resource_link` references. Links are not automatically fetched. Answers and
+tool status stream back; respond to approvals in Lumi, not in the client.
+
+Send `mcpServers: []` unless you need a client-supplied stdio connector. On the first prompt
+and each subsequent turn that uses these connectors, Lumi asks before starting their programs.
+Check the absolute executable, arguments, working folder and environment variable names.
+Approving runs code on your computer, even for a key without a project. Environment **values**
+are not displayed. The client supplies this configuration again on resume; it is never
+installed in Customize. An agent with its own connector allowlist cannot take client connectors.
+
+#### From any local HTTP client
+
+Use the address shown in Permissions (normally `http://127.0.0.1:8250`; set `LUMI_API_PORT`
+for CLI or ACP clients if different). No browser access, remote binding or phone token is
+needed or supported. Send UTF-8 `application/json` with a `Content-Length` (up to 1 MiB)
+and `Authorization: Bearer <key>`. A single request can create a chat and run its first turn:
+
+```python
+import os, requests
+
+headers = {"Authorization": "Bearer " + os.environ["LUMI_API_TOKEN"]}
+url = "http://127.0.0.1:8250/chats"
+reply = requests.post(url, headers=headers, json={"message": "What is a closure?"}, timeout=120)
+reply.raise_for_status()
+print(reply.json()["text"])
+```
+
+- `POST /chats`: send `message`, optionally `sessionId` to continue, `agent` for a new chat,
+  `project` to check the project, and `waitForInput: true` to wait for a person in Lumi.
+- `POST /sessions`: create a session without sending a message, or supply `sessionId` to
+  reconnect. Returns `sessionId`. Supports the same setup options and `cwd`. Client
+  connectors require `waitForInput: true` and must be supplied with each `/chats` request.
+- For streaming, send `Accept: text/event-stream` on `/chats`. Each `data:` record is JSON:
+  `started` includes `turnId`, then `text` deltas, `tool` status and `input` notices, followed
+  by `result` (the authoritative answer) or `error`. `POST /cancel` with `{"turnId":"…"}`
+  stops that turn only. The original request reports `stopReason: "cancelled"`.
+
+Only one prompt can run in a chat at a time. An HTTP 409 can mean `session_busy` or
+`interaction_required`. A disconnected client may already have started work: check the chat
+before retrying. Completion means the assistant has answered, not that all background work has ended.
+
 ### Edit an earlier message
 
 **Edit** on one of your messages puts it back in the composer, where you can change its text,

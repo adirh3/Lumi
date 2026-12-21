@@ -1609,6 +1609,43 @@
         </sc:StrataSetting>
       </sc:StrataSettingGroup>
 
+      <sc:StrataSettingGroup x:Name="LocalApiGroup" Header="{loc:Str LocalApi_Title}"
+                             Description="{loc:Str LocalApi_Description}"
+                             st:SettingsChrome.Icon="{StaticResource St.Icon.Key}"
+                             st:SettingsChrome.SearchText="ACP CLI HTTP API LUMI_API_TOKEN">
+        <sc:StrataSetting Classes="stacked-content" Header="{loc:Str EasyConnect_ApiKey}"
+                          Description="{loc:Str LocalApi_Scope}">
+          <StackPanel Spacing="8" IsEnabled="{Binding !ProgrammaticAccess.IsChanging}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <ComboBox x:Name="LocalApiScope" ItemsSource="{Binding ProgrammaticAccess.Scopes}"
+                        SelectedItem="{Binding ProgrammaticAccess.Scope}" PlaceholderText="{loc:Str LocalApi_ChatOnly}"
+                        HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Str LocalApi_Scope}" />
+              <Button x:Name="CreateLocalApiKey" Grid.Column="1" Classes="mg-button"
+                      Command="{Binding ProgrammaticAccess.CreateKeyCommand}" Content="{loc:Str LocalApi_Create}" />
+            </Grid>
+            <TextBlock Classes="approval-boundary" Text="{Binding ProgrammaticAccess.Notice}"
+                       IsVisible="{Binding ProgrammaticAccess.Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <SelectableTextBlock x:Name="LocalApiAddress" Text="{Binding ProgrammaticAccess.Address}"
+                                 IsVisible="{Binding ProgrammaticAccess.Address, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" FlowDirection="LeftToRight"
+                                 FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" />
+            <ItemsControl x:Name="LocalApiKeys" ItemsSource="{Binding ProgrammaticAccess.Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:LocalApiKeyRow">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,3">
+                    <TextBlock Text="{Binding Prefix}" VerticalAlignment="Center" FlowDirection="LeftToRight" FontSize="13" />
+                    <TextBlock Grid.Column="1" Text="{Binding Scope}" VerticalAlignment="Center" FontSize="13"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextSecondary}" />
+                    <Button x:Name="RevokeLocalApiKey" Grid.Column="2" Classes="subtle" Content="{loc:Str Remote_RevokeDevice}"
+                            Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).ProgrammaticAccess.RevokeKeyCommand}"
+                            CommandParameter="{Binding}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </sc:StrataSetting>
+      </sc:StrataSettingGroup>
+
       <!-- Honest boundaries -->
       <sc:StrataSettingGroup Header="{loc:Str Permissions_CoverGroup}" Description="{loc:Str Permissions_CoverGroupDesc}"
                              st:SettingsChrome.Icon="{StaticResource St.Icon.About}"

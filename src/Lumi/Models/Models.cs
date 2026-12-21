@@ -1188,6 +1188,12 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsCompanion { get; set; }
 
+    /// <summary>Only the local integration that created this chat can address it through the API.</summary>
+    public Guid? LocalApiKeyId { get; set; }
+
+    /// <summary>ACP's working directory for a text-only chat. It grants no project or tool access.</summary>
+    public string? LocalApiWorkingDirectory { get; set; }
+
     public string Title
     {
         get => _title;
@@ -1795,6 +1801,8 @@ public class Skill
     public string DisplayDescription => IsBuiltIn ? Loc.GetBuiltInDescription(Name, Description) : Description;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
 }
+
+public sealed record LocalApiKey(Guid Id, string Digest, Guid? ProjectId, string? WorkingDirectory);
 
 public class LumiAgent
 {
@@ -2534,6 +2542,8 @@ public class UserSettings
     public SandboxSettings Sandbox { get => _sandbox; set => _sandbox = value ?? new(); }
 
     public AwayApprovalBehavior AwayApprovalBehavior { get; set; } = AwayApprovalBehavior.Wait;
+
+    public List<LocalApiKey> LocalApiKeys { get; set; } = [];
 
     /// <summary>
     /// User preference for the companion Workspace panel. null = automatic (shows only on wide

@@ -253,7 +253,7 @@ public partial class ChatViewModel
         var configured = await session.Rpc.Permissions.ConfigureAsync(
             approveAllToolPermissionRequests: mode == ApprovalMode.FullAccess ? null : false,
             // Copilot's own apps read files without asking in every mode; Lumi matches them.
-            approveAllReadPermissionRequests: true,
+            approveAllReadPermissionRequests: chat.LocalApiKeyId is null,
             rules: rules,
             cancellationToken: ct);
         if (!configured.Success)
@@ -379,6 +379,10 @@ public partial class ChatViewModel
             return null;
 
         var info = ApprovalRequestReader.Read(prompt, managed, ConnectorNames(chat.Id), escape);
+        // The card's subject shows at most eight lines. A client-supplied command must
+        // also be reviewable in full, including any arguments beyond that preview.
+        if (chat.LocalApiKeyId is not null && info is { Kind: ApprovalCardKind.Command, Detail: null })
+            info = info with { Detail = info.Subject };
         var mode = ResolveApprovalMode(chat).Mode;
         if (mode == ApprovalMode.AutoReview && info is { IsAlwaysAsk: false, IsEscalation: false, IsRecognized: true }
             && info.Recommendation == AssistedApprovalRecommendation.Approve)

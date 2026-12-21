@@ -101,6 +101,13 @@ class Program
     {
         // Velopack must run before anything else — it may apply updates and exit immediately
         VelopackApp.Build().Run();
+        if (args is ["ask" or "acp", ..])
+        {
+            if (args[0] == "ask")
+                AttachParentConsole();
+            Environment.ExitCode = Services.LocalApi.LumiCommand.RunAsync(args).GetAwaiter().GetResult();
+            return;
+        }
         Services.InstalledAppWorkingDirectory.Configure();
 
         if (TryConfigureCrashReporterMode(args))
@@ -625,7 +632,6 @@ class Program
     }
 
 #endif
-#if DEBUG || MEMORY_CHECK
     private const uint AttachParentProcess = 0xFFFFFFFF;
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -643,6 +649,7 @@ class Program
         Console.SetError(new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
     }
 
+#if DEBUG || MEMORY_CHECK
     /// <summary>Points Lumi at a throwaway app-data directory so the harness never touches real data.</summary>
     private static void EnsureIsolatedHarnessAppDataDir(string harnessName, bool forceNew = false)
     {

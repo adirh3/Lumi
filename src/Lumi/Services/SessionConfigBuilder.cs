@@ -430,6 +430,21 @@ public sealed class LightweightSessionOptions
             .AddMcp("*")
             .AddCustom("*");
 
+    internal static void ApplyLocalApiScope(SessionOptionsBase config, Chat chat)
+    {
+        if (chat.LocalApiKeyId is null)
+            return;
+
+        config.State.EnableCrossSessionStore = false;
+        if (chat.ProjectId is null && config.Mcp.Servers is { Count: > 0 })
+            config.Tools.ExcludedTools = new ToolSet().AddBuiltIn("*").AddCustom("*");
+        else if (chat.ProjectId is null)
+        {
+            config.Tools.AvailableTools = [];
+            config.Tools.ExcludedTools = ExcludeAllToolSources();
+        }
+    }
+
     /// <summary>
     /// Hands a session the skill roots its own configuration would not reach.
     /// </summary>

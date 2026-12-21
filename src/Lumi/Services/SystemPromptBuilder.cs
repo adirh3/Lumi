@@ -46,6 +46,21 @@ public static class SystemPromptBuilder
          : OperatingSystem.IsLinux() ? PromptPlatform.Linux
          : PromptPlatform.Windows;
 
+    // No personal profile, briefs, memories, jobs or unrelated chat excerpts for external callers.
+    internal static string BuildForLocalApi(Project? project, LumiAgent? agent, List<Skill> skills)
+    {
+        var prompt = new StringBuilder("You are Lumi, answering a local application. Respond directly in text or Markdown.");
+        if (project is not null)
+            prompt.Append("\n\nProject: ").Append(project.Name).Append('\n').Append(project.Instructions);
+        if (agent is not null)
+        {
+            prompt.Append("\n\nAgent: ").Append(agent.Name).Append('\n').Append(agent.SystemPrompt);
+            foreach (var skill in skills.Where(s => agent.SkillIds.Contains(s.Id)))
+                prompt.Append("\n\n").Append(skill.Name).Append('\n').Append(skill.Content);
+        }
+        return prompt.ToString();
+    }
+
     public static string Build(UserSettings settings, LumiAgent? agent, Project? project,
         List<Skill> allSkills, List<Skill> activeSkills, List<Memory> memories,
         List<BackgroundJob>? backgroundJobs = null,

@@ -593,7 +593,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
         LibraryVM = new LibraryViewModel(
             dataStore,
             async chatId => await OpenChatByIdAsync(chatId));
-        SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore);
+        SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore)
+        {
+            ProgrammaticAccess = _chatSessionStore.ProgrammaticAccess
+        };
         _chatSessionStore.SettingsWindows.Add(SettingsVM);
         SettingsVM.LoginVM = LoginVM;
         MyLumi = new MyLumiViewModel(

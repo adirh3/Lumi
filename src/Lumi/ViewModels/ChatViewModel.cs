@@ -1790,12 +1790,20 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _publishedTerminalChatEventTurns[key] = turnSequence;
         }
 
+        if (runtime.LocalTurn is { } turn && turn.Sequence == turnSequence)
+        {
+            if (eventType == ChatLifecycleEventTypes.Error)
+                turn.Fail();
+            else if (eventType is ChatLifecycleEventTypes.Idle or ChatLifecycleEventTypes.Aborted)
+                turn.Finish(eventType == ChatLifecycleEventTypes.Aborted || runtime.ManualStopRequested);
+        }
         PublishChatLifecycleEvent(chat, eventType, detail);
     }
 
     internal void BeginChatLifecycleTurn(Chat chat)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
+        runtime.LocalTurn?.Finish(cancelled: true);
         lock (runtime)
             runtime.LifecycleTurnSequence++;
     }
@@ -2326,21 +2334,27 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var project = chat.ProjectId.HasValue
             ? _dataStore.Data.Projects.FirstOrDefault(p => p.Id == chat.ProjectId)
             : null;
-        var workDir = GetEffectiveWorkingDirectory(chat);
+        var localApi = chat.LocalApiKeyId is not null;
+        var workDir = localApi && project is null && chat.LocalApiWorkingDirectory is { } directory
+            ? directory : GetEffectiveWorkingDirectory(chat);
         // A session must be built from a resolved snapshot. An unresolved one holds only Lumi's own
         // capabilities, which would silently drop the chat's Copilot agent and — because config
         // discovery starts anything not named in DisabledMcpServers — start MCP servers the user
         // deselected.
-        var capabilityQuery = BuildCapabilityQuery(chat, workDir);
-        await _capabilityCatalog
-            .LoadAsync(capabilityQuery, forceRefresh: true, cancellationToken: ct)
-            .ConfigureAwait(true);
-        var capabilities = _capabilityCatalog.GetSnapshot(capabilityQuery);
+        var capabilities = CapabilitySnapshot.Empty;
+        if (!localApi)
+        {
+            var capabilityQuery = BuildCapabilityQuery(chat, workDir);
+            await _capabilityCatalog
+                .LoadAsync(capabilityQuery, forceRefresh: true, cancellationToken: ct)
+                .ConfigureAwait(true);
+            capabilities = _capabilityCatalog.GetSnapshot(capabilityQuery);
+        }
         var activeAgent = chat.AgentId.HasValue
             ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)
             : null;
-        var (brief, activeChats) = ResolveChatStartContext(chat, project);
-        var systemPrompt = SystemPromptBuilder.Build(
+        var (brief, activeChats) = localApi ? default : ResolveChatStartContext(chat, project);
+        var systemPrompt = localApi ? SystemPromptBuilder.BuildForLocalApi(project, activeAgent, allSkills) : SystemPromptBuilder.Build(
             _dataStore.Data.Settings,
             activeAgent,
             project,
@@ -2353,7 +2367,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             isCompanion: chat.IsCompanion);
 
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
-        using var mcpPlan = BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
+        using var mcpPlan = localApi
+            ? await PrepareLocalConnectorsAsync(chat, workDir, ct)
+            : BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
         using var pendingMcpProxyPlan = TrackPendingMcpProxyPlan(chat.Id, mcpPlan);
         ResetMcpIssues(chat.Id);
         var transports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -2377,18 +2393,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
 
-        var agentName = ResolveSessionAgentName(
+        var agentName = localApi ? null : ResolveSessionAgentName(
             activeAgent,
             ResolveRoutedAgentName(capabilities, sdkAgentName));
 
-        var customAgents = BuildCustomAgents(capabilities, agentName);
-        var skillProvider = BuildLumiSkillProvider(activeAgent, capabilities);
-        var customTools = BuildCustomTools(chat.Id, workDir, activeAgent, skillProvider);
+        var customAgents = localApi ? [] : BuildCustomAgents(capabilities, agentName);
+        var skillProvider = localApi ? null : BuildLumiSkillProvider(activeAgent, capabilities);
+        var customTools = localApi ? [] : BuildCustomTools(chat.Id, workDir, activeAgent, skillProvider);
         if (chat.IsCompanion)
             customTools.AddRange(BuildCompanionTools(chat.Id));
 
         // One image_generation either way: Copilot's native tool, or Lumi's backed by the user's account.
-        var imagePlan = ResolveImageGenerationPlan();
+        var imagePlan = localApi ? ImageGenerationPlan.Off : ResolveImageGenerationPlan();
         if (imagePlan is { Route: ImageGenerationRoute.Account, Account: { } imageAccount })
             customTools.Add(BuildAccountImageTool(chat.Id, imageAccount, _dataStore.Data.Settings));
         var imageGeneration = BuildImageGenerationConfig(imagePlan, _dataStore.Data.Settings);
@@ -2559,6 +2575,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             config.Tools.ImageGeneration = imageGeneration;
             config.Permissions.Sandbox = sandbox;
 #pragma warning restore GHCP001
+            SessionConfigBuilder.ApplyLocalApiScope(config, chat);
             return config;
         }
 
@@ -2578,6 +2595,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             config.Permissions.Sandbox = sandbox;
 #pragma warning restore GHCP001
             config.Canvases.Open = EmbeddedAppData.SavedOpenCanvases(chat, _dataStore.GetAppMessages(chat));
+            SessionConfigBuilder.ApplyLocalApiScope(config, chat);
             return config;
         }
 
@@ -4245,8 +4263,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ClearPendingTurnTracking(targetChat.Id);
             var runtime = GetOrCreateRuntimeState(targetChat.Id);
+            // The runtime can already be working before session.send acknowledges receipt.
+            // Leave the turn live for its caller to interrupt, not the whole session.
+            if (runtime.LocalTurn?.Token == cancellationToken && !runtime.ManualStopRequested
+                && _sessionCache.ContainsKey(targetChat.Id))
+                throw;
+
+            ClearPendingTurnTracking(targetChat.Id);
             ReconcileInProgressSubagentTools(targetChat, "Stopped");
             MarkRuntimeTerminal(runtime);
             if (CurrentChat?.Id == targetChat.Id)
@@ -6210,7 +6234,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             builder.Append("\n\n").Append(profileNote);
         if (contextChat is { IsCompanion: true } && TakeCompanionDigest(contextChat) is { Length: > 0 } digest)
             builder.Append("\n\n").Append(digest);
-        if (contextChat is not null
+        if (contextChat is { LocalApiKeyId: null }
             && _staleBackgroundJobPromptChats.Remove(contextChat.Id))
         {
             builder.Append(SystemPromptBuilder.BuildBackgroundJobsContext(
@@ -6590,12 +6614,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         Chat chat,
         bool resolvePendingSteersAsFailed,
         bool preservePause,
-        bool resumeForAbort = true)
+        bool resumeForAbort = true,
+        bool mainTurnOnly = false)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
         if (runtime.StopOperation is { IsCompleted: false } pending)
             return pending;
 
+        runtime.StopMainTurnOnly = mainTurnOnly;
         var operation = runtime.StopOperation = StopGenerationCoreAsync(chat, resolvePendingSteersAsFailed, preservePause, resumeForAbort);
         _ = operation.ContinueWith(
             _ =>
@@ -6662,6 +6688,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         IReadOnlyList<Microsoft.Copilot.Rpc.TaskInfoShell> keptShells = [];
         try
         {
+            if (runtime.StopMainTurnOnly)
+            {
+                // The main loop can be interrupted without aborting agents, stopping shells or
+                // retiring their cards. As with assistant.idle, session.idle owns their lifetime.
+                var interrupted = _sessionCache.TryGetValue(chatId, out var active)
+                    && (await active.Rpc.InterruptMainTurnAsync()).Interrupted;
+                ClearPendingTurnTracking(chatId);
+                if (interrupted || runtime.HasPendingBackgroundWork || runtime.ActiveSubagentExecutionDepth > 0
+                    || runtime.RunningBackgroundShells.Count > 0)
+                    MarkAssistantIdle(runtime);
+                else
+                    MarkRuntimeTerminal(runtime);
+                if (CurrentChat?.Id == chatId)
+                    ApplyDisplayedRuntimeState(runtime);
+                PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.Aborted, Loc.Status_RunStopped);
+                ScheduleQueuedBusySendDrain(chatId, afterExplicitStop: true);
+                return null;
+            }
             if (resumeForAbort || _sessionCache.ContainsKey(chatId))
                 await AbortCachedTurnAsync(chat);
             MarkAssistantIdle(runtime);
@@ -6705,6 +6749,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             runtime.RunningBackgroundShells.Remove(stoppedShell);
         var settledStatus = preservePause ? Loc.Get("Chat_Paused") : Loc.Status_Stopped;
         MarkRuntimeSettled(runtime, settledStatus, keptShells.Select(shell => shell.Id).ToList());
+        runtime.LocalTurn?.Finish(cancelled: true);
         if (!preservePause)
         {
             // Cancel task explicitly discards a paused continuation; Stop on a running reply does not.
@@ -6922,7 +6967,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private void QueueAutonomousMemoryCheckpoint(Chat chat)
     {
-        if (!_dataStore.Data.Settings.EnableMemoryAutoSave)
+        if (chat.LocalApiKeyId is not null || !_dataStore.Data.Settings.EnableMemoryAutoSave)
             return;
 
         var checkpoint = CreateMemoryCheckpoint(chat);

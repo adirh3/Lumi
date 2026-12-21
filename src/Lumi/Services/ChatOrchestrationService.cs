@@ -27,7 +27,7 @@ namespace Lumi.Services;
 /// service-lifetime token so a worker chat keeps running after the manager's own turn ends — exactly like
 /// a person kicking off work in several chats and checking back on them later.
 /// </summary>
-public sealed class ChatOrchestrationService : IDisposable
+public sealed partial class ChatOrchestrationService : IDisposable
 {
     private const int DefaultListLimit = 20;
     private const int MaxListLimit = 60;
