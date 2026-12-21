@@ -168,8 +168,9 @@ public sealed partial class BrowserService
             var offscreen = tab.IsRenderingOffscreen;
             var shown = _panelVisible && isActive;
             var visible = offscreen || shown;
+            var viewport = offscreen ? _liveView?.DeviceViewport : null;
             tab.SetParentHwnd(_pendingParentHwnd);
-            tab.SyncRasterizationScale(scale);
+            tab.SyncRasterizationScale(viewport?.Scale ?? scale);
             // Hide before moving back to the panel area, so an offscreen-rendering tab never flashes over the app.
             if (!visible)
                 tab.SetControllerVisible(false);
@@ -177,7 +178,7 @@ public sealed partial class BrowserService
             {
                 // Child windows are clipped to their parent's client area, so the page renders without being drawn.
                 tab.CloseDefaultDownloadDialog();
-                var size = GetBackgroundViewport(_tabBounds.Size, scale);
+                var size = viewport?.Size ?? GetBackgroundViewport(_tabBounds.Size, scale);
                 tab.SetBounds(-size.Width - 64, 0, size.Width, size.Height);
             }
             else if (_tabBounds.Width > 0 && _tabBounds.Height > 0)
@@ -192,11 +193,12 @@ public sealed partial class BrowserService
             if (shown)
                 tab.ReleaseHeldPermissionRequests();
         }
+        _liveView?.Sync();
     }
 
     // Owner: the panel is hidden, but a browser call in flight or a recent one keeps the active tab rendering offscreen.
     private bool IsBackgroundRendering =>
-        !_panelVisible && (_backgroundRenderingCalls > 0 || _backgroundRenderingTimer is { IsEnabled: true });
+        !_panelVisible && (_liveView is not null || _backgroundRenderingCalls > 0 || _backgroundRenderingTimer is { IsEnabled: true });
 
     // Tab: the active tab of a hidden panel renders offscreen while the browser is in use, unless a prompt the panel
     // showed may still be unanswered: the prompt would show beside another chat. WebView2's default download dialog
@@ -250,6 +252,7 @@ public sealed partial class BrowserService
             NotePanelPrompt(e, pageReplaced: false);
         else
             (_heldPermissionRequests ??= []).Add((e.GetDeferral(), e, _loadedDocuments));
+        _tabOwner?._liveView?.Sync();
     }
 
     // WebView2 shows no prompt for notifications or autoplay. A replaced page can't be asked whether its request was
@@ -394,10 +397,18 @@ public sealed partial class BrowserService
             {
                 if (owner._isDisposed)
                     return Task.FromResult<Task?>(null);
+                if (owner._liveView?.ControlReleased is { } handoff)
+                    return Task.FromResult<Task?>(handoff);
                 owner._backgroundRenderingCalls++;
                 acquired = true;
+                owner._liveView?.Sync();
                 return owner.ResumeBackgroundRenderingAsync();
             }).ConfigureAwait(false);
+            if (!acquired && resumedFrame is not null)
+            {
+                await resumedFrame.WaitAsync(TimeSpan.FromMinutes(2)).ConfigureAwait(false);
+                throw new InvalidOperationException("The user took control of the browser. No action ran. Observe the current page before continuing.");
+            }
             if (waitForFrame && resumedFrame is not null)
                 await resumedFrame.ConfigureAwait(false);
             return await call().ConfigureAwait(false);
@@ -434,6 +445,8 @@ public sealed partial class BrowserService
         }
         if (_isDisposed || _backgroundRenderingCalls == 0 || --_backgroundRenderingCalls > 0)
             return;
+        if (_liveView is not null)
+            ApplyTabPresentation();
         if (BackgroundRenderingGrace > TimeSpan.Zero)
         {
             var timer = _backgroundRenderingTimer ??= CreateBackgroundRenderingTimer();
@@ -738,6 +751,7 @@ public sealed partial class BrowserService
         _isNavigating = true;
         _navigationId = e.NavigationId;
         _documentVersion++;
+        _tabOwner?._liveView?.Sync();
     }
 
     private void OnDocumentTitleChanged(object? sender, object e)

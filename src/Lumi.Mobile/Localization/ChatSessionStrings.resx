@@ -968,4 +968,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>No matching projects or tags</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>Show 1 chat</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Show {0:N0} chats</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>Live browser</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>On your PC, go to Settings → Mobile and allow browser access for this device. Then try again.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>This browser isn’t available. Check that the chat still has an open tab and isn’t being viewed on another phone.</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>The live view ended. Check the page before repeating an action.</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>Connecting to the tab…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>Continue on the PC to view this page or answer a browser prompt.</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>Live from your PC</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>Watching Lumi</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>Take control</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>Finishing the current step…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>Let Lumi continue</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>Tabs</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>New tab</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>Close tab</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>Forward</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>Show keyboard</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>Use desktop layout</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>Fit to this device</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>Zoom or reset</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>Type here, then insert</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>Backspace</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>Insert text or press Enter</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>Web address</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>Enter an http or https web address.</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>Go</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>Choose an option</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>Tap an element or drag over an area.</value></data>
 </root>

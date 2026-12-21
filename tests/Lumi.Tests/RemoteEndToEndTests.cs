@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text;
@@ -299,6 +300,70 @@ public sealed class RemoteEndToEndTests
         using var wrongMethod = await http.GetAsync(url);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
     });
+
+#if WINDOWS
+    [Fact]
+    public Task LiveBrowserGrantsAreOptInOriginBoundAndSingleUse() => RunAsync(async rig =>
+    {
+        var chat = new Chat { Title = "Only this chat", Messages = [new() { Role = "user", Content = "Sample" }] };
+        rig.DataStore.Data.Chats.Add(chat);
+        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+        var browser = rig.Main.ChatVM.GetOrCreateBrowserService(chat.Id);
+        var url = rig.BaseUrl + RemoteProtocol.Routes.BrowserTicket + "?chatId=" + chat.Id;
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var anonymous = await http.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        await PairAsync(rig);
+        http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
+        http.DefaultRequestHeaders.Add("Origin", rig.BaseUrl);
+        using var unapproved = await http.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.Forbidden, unapproved.StatusCode);
+        using var upload = new HttpRequestMessage(HttpMethod.Post,
+            $"{rig.BaseUrl}{RemoteProtocol.Routes.Upload}?chatId={chat.Id}&browserField={Guid.NewGuid()}")
+        {
+            Content = new ByteArrayContent("unused"u8.ToArray())
+        };
+        upload.Headers.Add(RemoteProtocol.UploadFileNameHeader, Convert.ToBase64String("file.txt"u8.ToArray()));
+        upload.Headers.ExpectContinue = true;
+        using var missingField = await http.SendAsync(upload, HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal(HttpStatusCode.Conflict, missingField.StatusCode);
+        var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+        Assert.False(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt.AddSeconds(-1), true));
+        Assert.True(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+        rig.DataStore.Data.Settings.RemoteAllowInsecureLan = true;
+        using var insecure = await http.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.Forbidden, insecure.StatusCode);
+        rig.DataStore.Data.Settings.RemoteAllowInsecureLan = false;
+        using var noBrowser = await http.PostAsync(url.Replace(chat.Id.ToString(), Guid.NewGuid().ToString()), null);
+        Assert.Equal(HttpStatusCode.NotFound, noBrowser.StatusCode);
+        using var response = await http.PostAsync(url, null);
+        var grant = JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(), RemoteJsonContext.Default.RemoteBrowserTicket);
+        Assert.NotNull(grant?.Ticket);
+        Assert.False(browser.HasLiveView);
+        var endpoint = new Uri($"ws://127.0.0.1:{rig.Server.Port}{RemoteProtocol.Routes.BrowserLive}");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        ClientWebSocket Socket(string origin)
+        {
+            var socket = new ClientWebSocket();
+            socket.Options.SetRequestHeader("Origin", origin);
+            socket.Options.AddSubProtocol(RemoteBrowser.Protocol);
+            socket.Options.AddSubProtocol(RemoteBrowser.TicketPrefix + grant.Ticket);
+            return socket;
+        }
+        using var wrongOrigin = Socket("https://other.example");
+        await Assert.ThrowsAsync<WebSocketException>(() => wrongOrigin.ConnectAsync(endpoint, deadline.Token));
+        using var accepted = Socket(rig.BaseUrl);
+        await accepted.ConnectAsync(endpoint, deadline.Token);
+        Assert.Equal(RemoteBrowser.Protocol, accepted.SubProtocol);
+        var (type, _) = await RemoteBrowser.ReceiveAsync(accepted, new byte[4096], deadline.Token);
+        Assert.Equal(WebSocketMessageType.Text, type);
+        Assert.True(browser.HasLiveView);
+        using var duplicate = Socket(rig.BaseUrl);
+        await Assert.ThrowsAsync<WebSocketException>(() => duplicate.ConnectAsync(endpoint, deadline.Token));
+        Assert.True(await rig.Server.RevokeDeviceAsync(device.DeviceId));
+        await WaitAsync(() => !browser.HasLiveView, "the live view to stop when the phone is unpaired");
+    });
+#endif
 
     /// <summary>Reserves a port from the OS ephemeral range so parallel runs never collide.</summary>
     private static int FreePort()

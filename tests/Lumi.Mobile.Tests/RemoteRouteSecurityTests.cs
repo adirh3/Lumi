@@ -10,6 +10,16 @@ namespace Lumi.Mobile.Tests;
 
 public sealed class RemoteRouteSecurityTests
 {
+    [Theory]
+    [InlineData("http://192.168.1.15:47653", false)]
+    [InlineData("https://example.com/app", false)]
+    [InlineData("http://100.65.1.2:47653", true)]
+    [InlineData("http://127.0.0.1:48576", true)]
+    [InlineData("https://studio.ts.net", true)]
+    [InlineData("https://private-47653.devtunnels.ms/", true)]
+    public void BrowserStreamRequiresAProtectedRoot(string address, bool allowed) =>
+        Assert.Equal(allowed, LumiRemoteClient.IsProtectedBrowserRoute(new Uri(address)));
+
     [Fact]
     public void DefaultTransportDisablesProxiesAndRedirects()
     {

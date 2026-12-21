@@ -39,7 +39,7 @@ public sealed class RemoteNotificationsUnsupportedException() : Exception("The P
 /// Server-Sent Events subscription for live push. Everything is funnelled through
 /// <see cref="RemoteJsonContext"/> so a trimmed/AOT mobile head never needs reflection.
 /// </summary>
-public sealed class LumiRemoteClient : IAsyncDisposable
+public sealed partial class LumiRemoteClient : IAsyncDisposable
 {
     internal static readonly TimeSpan DefaultRequestDeadline = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan OpeningResponseDeadline = TimeSpan.FromSeconds(2);
@@ -949,7 +949,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
     /// <paramref name="preferLocalFile"/> asks for a file in this app's temporary folder, which a preview
     /// reads from.
     /// </summary>
-    public async Task<string?> DownloadProducedFileAsync(
+    public Task<string?> DownloadProducedFileAsync(
         Guid chatId,
         Guid messageId,
         string fileName,
@@ -957,15 +957,22 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         bool preferLocalFile = false,
         int? attachmentIndex = null)
     {
-        if (BaseUrl is not { Length: > 0 })
-            return null;
-
         var query = $"chatId={chatId}&messageId={messageId}";
         if (attachmentIndex is { } index)
             query += FormattableString.Invariant($"&attachmentIndex={index}");
-        using var request = new HttpRequestMessage(
-            HttpMethod.Get,
-            $"{BaseUrl}{RemoteProtocol.Routes.File}?{query}");
+        return DownloadFileAsync($"{RemoteProtocol.Routes.File}?{query}", chatId, messageId, fileName, preferLocalFile, cancellationToken);
+    }
+
+    internal Task<string?> DownloadBrowserFileAsync(Guid chatId, RemoteBrowserDownload file, CancellationToken token) =>
+        DownloadFileAsync($"{RemoteProtocol.Routes.BrowserDownload}?chatId={chatId}&id={file.Id}",
+            chatId, file.Id, file.Name, preferLocalFile: true, token);
+
+    private async Task<string?> DownloadFileAsync(string route, Guid chatId, Guid messageId, string fileName,
+        bool preferLocalFile, CancellationToken cancellationToken)
+    {
+        if (BaseUrl is not { Length: > 0 })
+            return null;
+        using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + route);
         ApplyAuth(request);
         using var deadline = CreateDeadline(cancellationToken, _uploadDeadline);
         try
@@ -1505,9 +1512,17 @@ public sealed class LumiRemoteClient : IAsyncDisposable
     /// can be passed straight through; on a phone a needless copy of a 64 MB file is the difference
     /// between working and being killed by the OS.</para>
     /// </summary>
-    public async Task<RemoteUploadResponse> UploadAsync(
+    public Task<RemoteUploadResponse> UploadAsync(
         string fileName,
         ReadOnlyMemory<byte> content,
+        CancellationToken cancellationToken) =>
+        UploadToAsync(RemoteProtocol.Routes.Upload, fileName, content, cancellationToken);
+
+    internal Task<RemoteUploadResponse> UploadBrowserFileAsync(Guid chatId, Guid field, string fileName,
+        ReadOnlyMemory<byte> content, CancellationToken token) =>
+        UploadToAsync($"{RemoteProtocol.Routes.Upload}?chatId={chatId}&browserField={field}", fileName, content, token);
+
+    private async Task<RemoteUploadResponse> UploadToAsync(string route, string fileName, ReadOnlyMemory<byte> content,
         CancellationToken cancellationToken)
     {
         if (BaseUrl is not { Length: > 0 })
@@ -1519,7 +1534,7 @@ public sealed class LumiRemoteClient : IAsyncDisposable
         using var deadline = CreateDeadline(cancellationToken, _uploadDeadline);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, BaseUrl + RemoteProtocol.Routes.Upload)
+            using var request = new HttpRequestMessage(HttpMethod.Post, BaseUrl + route)
             {
                 Content = new ReadOnlyMemoryContent(content)
             };

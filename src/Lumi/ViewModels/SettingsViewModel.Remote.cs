@@ -15,7 +15,12 @@ public sealed record RemotePairedDeviceItem(
     string DeviceId,
     string DeviceName,
     string LastSeenText,
-    bool IsReceivingNotifications = false);
+    bool IsReceivingNotifications = false)
+{
+    public DateTimeOffset PairedAt { get; init; }
+    public bool AllowLiveBrowser { get; init; }
+    public bool ShowLiveBrowser { get; init; }
+}
 
 internal enum MobileSetupKind
 {
@@ -282,7 +287,12 @@ public partial class SettingsViewModel
                 device.LastSeenAt is { } lastSeen
                     ? Loc.Get("Remote_LastSeen", lastSeen.ToLocalTime().ToString("g"))
                     : Loc.Get("Remote_LastSeenNever"),
-                listening.Contains(device.DeviceId)));
+                listening.Contains(device.DeviceId))
+            {
+                PairedAt = device.PairedAt,
+                AllowLiveBrowser = device.AllowLiveBrowser,
+                ShowLiveBrowser = RemoteProjector.OffersLiveBrowser(_dataStore)
+            });
         }
         RefreshPhoneNotificationStatus();
 
@@ -766,6 +776,18 @@ public partial class SettingsViewModel
             server.CancelPairing();
         else
             server.BeginPairing();
+    }
+
+    [RelayCommand]
+    private async Task ToggleRemoteBrowserAsync(RemotePairedDeviceItem? device)
+    {
+        if (device is null || _remoteServer is not { CanManageSecurityState: true } server)
+            return;
+
+        var saved = await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, !device.AllowLiveBrowser);
+        RefreshRemoteState();
+        if (!saved)
+            RemoteStatusText = Loc.Get("Remote_BrowserSaveFailed");
     }
 
     [RelayCommand]

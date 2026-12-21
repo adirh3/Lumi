@@ -3561,7 +3561,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
 
             var topBar = Required<Grid>(view, "TopBar");
-            Assert.Equal(3, topBar.GetVisualDescendants().OfType<Button>().Count());
+            Assert.Equal(["MenuButton", "HeaderDetailsButton", "NewChatButton"],
+                topBar.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible)
+                    .Select(button => button.Name));
             var details = Required<Button>(view, "HeaderDetailsButton");
             // The title pill takes the bar between back and New chat.
             Assert.InRange(details.Bounds.Width, 48, width - 140);

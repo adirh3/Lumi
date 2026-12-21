@@ -414,6 +414,7 @@ internal static class AppDataSnapshotFactory
         {
             DeviceId = source.DeviceId,
             DeviceName = source.DeviceName,
+            AllowLiveBrowser = source.AllowLiveBrowser,
             Token = source.Token,
             PairedAt = source.PairedAt,
             LastSeenAt = source.LastSeenAt,

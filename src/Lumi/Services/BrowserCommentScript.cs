@@ -30,6 +30,41 @@ internal static class BrowserCommentScript
         => Script + "(" + JsonSerializer.Serialize(new BrowserCommentLayer(Prefix + token + ":", url, picking,
             pins, editLabel, accent, reveal is null ? null : Mark(reveal, 0)), BrowserCommentJson.Default.BrowserCommentLayer) + ")";
 
+    private const string Selector = """
+          function selector(el) {
+            const path = [];
+            while (el) {
+              if (el.id && document.getElementById(el.id) === el) {
+                path.unshift('#' + CSS.escape(el.id)); break;
+              }
+              let n = 1;
+              for (let p=el.previousElementSibling; p; p=p.previousElementSibling)
+                if (p.localName === el.localName) n++;
+              path.unshift(CSS.escape(el.localName) + `:nth-of-type(${n})`);
+              el = el.parentElement;
+            }
+            return path.join(' > ');
+          }
+        """;
+
+    // The phone draws the marquee locally. Hit-test once in the original document, without installing
+    // another picker over the desktop's pins or dispatching a click to the website.
+    internal static string Pick(double x, double y, double width, double height) => FormattableString.Invariant($$"""
+        (() => {
+          {{Selector}}
+          const point = {x:{{x}}*innerWidth,y:{{y}}*innerHeight}, w = {{width}}*innerWidth, h = {{height}}*innerHeight;
+          const viewport = {scrollX,scrollY,viewportWidth:innerWidth,viewportHeight:innerHeight,number:0};
+          if (w>=4 && h>=4) return {...viewport,action:'region',...point,width:w,height:h};
+          const el = document.elementFromPoint(point.x,point.y);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          const label = el.getAttribute('aria-label') || el.getAttribute('alt') ||
+            (el.matches('input,textarea,select') ? el.getAttribute('placeholder') : el.innerText);
+          return {...viewport,action:'element',x:r.x,y:r.y,width:r.width,height:r.height,
+            selector:selector(el).slice(0,2000),quote:`<${el.localName}> ${(label||'').trim().slice(0,1000)}`.trim()};
+        })()
+        """);
+
     private const string Script = """
         (({channel, url, picking, pins, editLabel, accent, reveal}) => {
           window.__lumiComments?.remove();
@@ -218,20 +253,8 @@ internal static class BrowserCommentScript
                 return p;
             }
           }
-          function selector(el) {
-            const path = [];
-            while (el) {
-              if (el.id && document.getElementById(el.id) === el) {
-                path.unshift('#' + CSS.escape(el.id)); break;
-              }
-              let n = 1;
-              for (let p=el.previousElementSibling; p; p=p.previousElementSibling)
-                if (p.localName === el.localName) n++;
-              path.unshift(CSS.escape(el.localName) + `:nth-of-type(${n})`);
-              el = el.parentElement;
-            }
-            return path.join(' > ');
-          }
+        """ + Selector + """
+
           function region(e) {
             const x = Math.max(0, Math.min(innerWidth, e.clientX));
             const y = Math.max(0, Math.min(innerHeight, e.clientY));

@@ -2296,4 +2296,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>一致するプロジェクトやタグがありません</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>1 件のチャットを表示</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>{0:N0} 件のチャットを表示</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>ライブブラウザー</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>PC の設定 → モバイルで、この端末にブラウザーへのアクセスを許可してからもう一度お試しください。</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>ブラウザーが利用できません。タブが開いていて、他の端末で表示されていないことを確認してください。</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>ライブ表示が終了しました。操作を繰り返す前にページを確認してください。</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>タブに接続中…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>このページを表示したりブラウザーの確認に応答したりするには、PC で続けてください。</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>PC からライブ表示中</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>Lumi の操作を表示中</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>操作を引き継ぐ</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>現在の操作を完了中…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>Lumi に操作を戻す</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>タブ</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>新しいタブ</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>タブを閉じる</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>進む</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>キーボードを表示</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>デスクトップ表示</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>端末に合わせる</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>ズーム切り替え</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>入力して挿入</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>バックスペース</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>テキストを挿入または改行</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>ウェブアドレス</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>http または https のアドレスを入力してください。</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>移動</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>選択してください</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>要素をタップするか、範囲をドラッグします。</value></data>
 </root>

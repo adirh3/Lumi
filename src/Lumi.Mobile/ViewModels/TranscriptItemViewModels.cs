@@ -859,6 +859,7 @@ public sealed partial class ActivitySummaryItemViewModel : TranscriptItemViewMod
     internal long DetailsVersion => Volatile.Read(ref _detailsVersion);
 
     public bool IsRunning => Status == "InProgress";
+    public bool IsBrowsing => IsRunning && IconKey == "web";
     public bool IsSucceeded => Status == "Completed";
     public bool IsFailed => Status == "Failed";
     public bool IsStopped => Status == "Stopped";
@@ -980,6 +981,7 @@ public sealed partial class ActivitySummaryItemViewModel : TranscriptItemViewMod
             FileChanges.Add(new ActivityFileChangeViewModel(change));
 
         OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(IsBrowsing));
         OnPropertyChanged(nameof(IsSucceeded));
         OnPropertyChanged(nameof(IsFailed));
         OnPropertyChanged(nameof(IsStopped));
@@ -1075,6 +1077,7 @@ public sealed partial class ActivitySummaryItemViewModel : TranscriptItemViewMod
     partial void OnStatusChanged(string value)
     {
         OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(IsBrowsing));
         OnPropertyChanged(nameof(IsSucceeded));
         OnPropertyChanged(nameof(IsFailed));
         OnPropertyChanged(nameof(IsStopped));

@@ -21,10 +21,10 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     public const double MaximumChatBesidePreview = 520;
 
     /// <summary>The preview shares the screen with the chat, in the chat list's place.</summary>
-    public bool IsFilePreviewBeside => Chat.IsFilePreviewOpen && Layout.CanShowTwoPanes;
+    public bool IsFilePreviewBeside => Chat.HasPreview && Layout.CanShowTwoPanes;
 
     /// <summary>One pane: the preview is the whole screen, over the chat.</summary>
-    public bool IsFilePreviewCoveringChat => Chat.IsFilePreviewOpen && !Layout.CanShowTwoPanes;
+    public bool IsFilePreviewCoveringChat => Chat.HasPreview && !Layout.CanShowTwoPanes;
 
     /// <summary>The chat's column beside a preview: the fold where there is one, otherwise a reading column.</summary>
     public double FilePreviewChatWidth => HasHingeGap

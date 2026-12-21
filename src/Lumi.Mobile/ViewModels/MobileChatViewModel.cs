@@ -1649,7 +1649,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
-        if (IsFilePreviewOpen)
+        if (LiveBrowser?.DismissOverlay() == true)
+            return true;
+        if (HasPreview)
         {
             CloseFilePreview();
             return true;
@@ -1716,6 +1718,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     partial void OnChatIdChanged(Guid value)
     {
+        HasBrowser = false;
+        CloseLiveBrowser();
         IsJobWakeSheetOpen = false;
         SelectedJobWake = null;
         ResetGitChanges();
@@ -2440,6 +2444,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         StatusDetailsVersion = null;
         ResetMessageActions();
         ResetGitChanges();
+        HasBrowser = false;
+        CloseLiveBrowser();
         ReplaceFilePreview(null);
         FinishVoiceForLeaving();
         // A dictation's notice belongs to the draft it was said for; Try again is offered there again on return.
@@ -3132,6 +3138,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             HasUnreadMessages = unread;
         IsAwaitingInput = status.IsAwaitingInput;
         IsQuietJobRun = status.IsQuietJobRun;
+        HasBrowser = status.HasBrowser && ChatId != Guid.Empty && _sink is ILiveBrowserSink { SupportsLiveBrowser: true };
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
         ContextCurrentTokens = status.ContextCurrentTokens;

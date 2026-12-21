@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Net.WebSockets;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -1111,6 +1113,143 @@ public sealed class MobileFilePreviewTests
         }, CancellationToken.None);
         failure?.Throw();
     }
+
+    [Theory]
+    [InlineData(344, 882, false)]
+    [InlineData(984, 1092, true)]
+    [InlineData(852, 393, false)]
+    public Task LiveBrowserIsOnDemandUsesThePreviewPaneAndNeverRestoresAutomatically(int width, int height, bool beside) =>
+        RunShellAsync(width, height, async (shell, view, window, logs) =>
+        {
+            await using var desktop = new FakeLumiDesktop();
+            desktop.Start();
+            var globe = Find<Button>(view, "LiveBrowserButton");
+            var status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true };
+            await shell.Client.HelloAsync(desktop.BaseUrl, CancellationToken.None);
+            shell.Chat.ApplyStatus(status);
+            Assert.False(globe.IsEffectivelyVisible);
+
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.LiveBrowserV1);
+            await shell.Client.HelloAsync(desktop.BaseUrl, CancellationToken.None);
+            Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", CancellationToken.None)).Ok);
+            shell.Chat.ApplyStatus(status);
+            await SettleAsync(window);
+            AssertTouchTarget(globe, window);
+            AssertTouchTarget(Find<Button>(view, "HeaderDetailsButton"), window);
+            AssertTouchTarget(Find<Button>(view, "NewChatButton"), window);
+            Assert.False(shell.Client.Stats.Snapshot().Requests.ContainsKey(RemoteProtocol.Routes.BrowserTicket));
+            Assert.Empty(view.GetVisualDescendants().OfType<LiveBrowserView>());
+            shell.Chat.PromptText = "Unsent";
+            Tap(window, globe);
+            // This fixture has no live tab endpoint. The failure must stay in the pane, with Retry and Close.
+            await SettleAsync(window, () => shell.Chat.LiveBrowser is { HasError: true } && !shell.IsFilePreviewMoving);
+            Assert.Equal(1, shell.Client.Stats.Snapshot().Requests[RemoteProtocol.Routes.BrowserTicket].Count);
+            Assert.Equal(beside, shell.IsFilePreviewBeside);
+            Assert.Equal(!beside, shell.IsFilePreviewCoveringChat);
+            Assert.Equal(beside ? 4 : 2, Grid.GetColumn(Find<Panel>(view, "FilePreviewHost")));
+            Assert.False(shell.CanDragDrawer);
+            AssertTouchTarget(Find<Button>(view, "BrowserRetry"), window);
+            AssertTouchTarget(Find<Button>(view, "BrowserDismiss"), window);
+            AssertNoBindingErrors(logs);
+            if (beside)
+                Assert.True(X(Assert.Single(view.GetVisualDescendants().OfType<LiveBrowserView>()), window) >= shell.FilePreviewChatWidth);
+            Tap(window, Find<Button>(view, "BrowserDismiss"));
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Assert.Null(shell.Chat.LiveBrowser);
+            Assert.Empty(view.GetVisualDescendants().OfType<LiveBrowserView>());
+            Assert.Equal("Unsent", shell.Chat.PromptText);
+            shell.Chat.ApplyStatus(status);
+            Assert.Null(shell.Chat.LiveBrowser);
+            Assert.Equal(1, shell.Client.Stats.Snapshot().Requests[RemoteProtocol.Routes.BrowserTicket].Count);
+        });
+
+    [Fact]
+    public Task LiveBrowserUsesTheDisplayedFrameForTouchAndReleasesItOnBackground() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var token = timeout.Token;
+            await using var desktop = new FakeLumiDesktop
+            {
+                BrowserSocket = new(TaskCreationOptions.RunContinuationsAsynchronously),
+                ProducedFileBytes = "test download from desktop"u8.ToArray()
+            };
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.LiveBrowserV1);
+            desktop.Start();
+            await shell.Client.HelloAsync(desktop.BaseUrl, token);
+            Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", token)).Ok);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true });
+            shell.Chat.SelectedActivity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
+                { Id = "step", Kind = RemoteProtocol.ItemKinds.Activity, Icon = "web", Status = "InProgress", ActionCount = 1 });
+            shell.Chat.IsActivitySheetOpen = true;
+            await SettleAsync(window);
+            var live = Find<Button>(view, "ActivityLiveBrowserButton");
+            AssertTouchTarget(live, window);
+            Assert.False(desktop.BrowserSocket.Task.IsCompleted);
+            Tap(window, live);
+            using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
+            Assert.False(shell.Chat.IsActivitySheetOpen);
+            var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            var state = new RemoteBrowserState { TabId = "tab-A", Epoch = 7, Tabs = [new("tab-A", "Sample")] };
+            async Task State(RemoteBrowserState next) => await socket.SendAsync(
+                JsonSerializer.SerializeToUtf8Bytes(next, RemoteJsonContext.Default.RemoteBrowserState).AsMemory(),
+                WebSocketMessageType.Text, true, token);
+            async Task<RemoteBrowserInput> Input()
+            {
+                var buffer = new byte[RemoteBrowser.MaxInputBytes];
+                while (true)
+                {
+                    var (type, length) = await RemoteBrowser.ReceiveAsync(socket, buffer, token);
+                    Assert.Equal(WebSocketMessageType.Text, type);
+                    var input = JsonSerializer.Deserialize(buffer.AsSpan(0, length), RemoteJsonContext.Default.RemoteBrowserInput)!;
+                    if (input.Action is not ("ping" or "size"))
+                        return input;
+                }
+            }
+            await State(state);
+            var header = new byte[RemoteBrowser.FrameHeader];
+            var image = ReadAsset("avares://Lumi.Mobile/Assets/lumi-icon.png");
+            RemoteBrowser.WriteFrameHeader(header, 7, 12);
+            await socket.SendAsync(header.AsMemory(), WebSocketMessageType.Binary, false, token);
+            await socket.SendAsync(image.AsMemory(), WebSocketMessageType.Binary, true, token);
+            Assert.Equal("ack", (await Input()).Action);
+            await SettleAsync(window, () => viewer.CanInteract && !shell.IsFilePreviewMoving);
+            var viewport = Find<Panel>(view, "BrowserViewport");
+            var origin = viewport.TranslatePoint(default, window)!.Value;
+            var middle = origin + new Vector(viewport.Bounds.Width / 2, viewport.Bounds.Height / 2);
+            var touch = window.TouchBegin(origin + new Vector(60, 2)); // letterbox above a square picture
+            window.TouchEnd(touch, origin + new Vector(60, 2));
+            touch = window.TouchBegin(middle);
+            window.TouchEnd(touch, middle);
+            var tap = await Input();
+            Assert.Equal(("tap", "tab-A", 7, 12), (tap.Action, tap.TabId, tap.Epoch, tap.Frame));
+            Assert.Equal(0.5, tap.X, 2);
+            Assert.Equal(0.5, tap.Y, 2);
+            await State(state with { Editor = "date", Date = new RemoteBrowserDate(new DateOnly(2027, 1, 16), null, null) });
+            await SettleAsync(window, () => viewer.DateOpen);
+            var calendar = Assert.IsType<Calendar>(Find<ContentControl>(view, "BrowserDateHost").Content);
+            Assert.Equal(new DateTime(2027, 1, 16), calendar.SelectedDate);
+            calendar.SelectedDate = new DateTime(2027, 1, 18);
+            await SettleAsync(window);
+            Tap(window, Find<Button>(view, "BrowserDateDone"));
+            var choice = await Input();
+            Assert.Equal(("date", "2027-01-18"), (choice.Action, choice.Value));
+
+            var download = new RemoteBrowserDownload(Guid.NewGuid(), "fixture.txt", desktop.ProducedFileBytes.Length);
+            await State(state with { Download = download });
+            await SettleAsync(window, () => viewer.IsDownload);
+            byte[]? saved = null;
+            await viewer.SaveFileAsync(async (path, name) =>
+            {
+                Assert.Equal(download.Name, name);
+                saved = await File.ReadAllBytesAsync(path, token);
+            });
+            Assert.Equal(desktop.ProducedFileBytes, saved);
+            AssertNoBindingErrors(logs);
+            await shell.NotifyApplicationDeactivatedAsync();
+            Assert.Null(viewer.Picture);
+            Assert.Null(shell.Chat.LiveBrowser);
+        });
 
     [Fact]
     public Task OnAPhoneTheFileCoversTheChatAndBackSlidesItAway() =>

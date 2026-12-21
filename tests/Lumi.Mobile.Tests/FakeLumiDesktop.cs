@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Lumi.Remote.Protocol;
@@ -55,6 +56,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
     public byte[]? ProducedFileBytes { get; set; }
     public TaskCompletionSource? FileBodyStarted { get; set; }
     public TaskCompletionSource? ReleaseFileBody { get; set; }
+    public TaskCompletionSource<WebSocket>? BrowserSocket { get; init; }
     public List<string> Capabilities { get; } = [RemoteProtocol.Capabilities.ScopedEventsV1];
     public Func<Guid, RemoteGitChanges>? GitChangesFactory { get; set; }
     public Func<Guid, string, string, RemoteGitDiff>? GitDiffFactory { get; set; }
@@ -213,6 +215,18 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
             }
         }
 
+        if (path == RemoteProtocol.Routes.BrowserLive && BrowserSocket is { } browser &&
+            context.Request.IsWebSocketRequest && IssuedToken is not null)
+        {
+            try
+            {
+                var upgraded = await context.AcceptWebSocketAsync(RemoteBrowser.Protocol);
+                browser.TrySetResult(upgraded.WebSocket);
+            }
+            catch (Exception ex) { browser.TrySetException(ex); }
+            return;
+        }
+
         if (IssuedToken is null || token != IssuedToken)
         {
             context.Response.StatusCode = 401;
@@ -222,6 +236,11 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
 
         switch (path)
         {
+            case RemoteProtocol.Routes.BrowserTicket when BrowserSocket is not null:
+                await WriteJsonAsync(context, JsonSerializer.Serialize(
+                    new RemoteBrowserTicket { Ticket = new string('A', 64) }, RemoteJsonContext.Default.RemoteBrowserTicket));
+                return;
+
             case RemoteProtocol.Routes.Snapshot:
                 Interlocked.Increment(ref _snapshotRequestCount);
                 Snapshot.Capabilities = [.. Capabilities];
@@ -325,7 +344,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
                     RemoteJsonContext.Default.RemoteGitDiff));
                 return;
 
-            case RemoteProtocol.Routes.File when ProducedFileBytes is { Length: > 0 } fileBytes:
+            case RemoteProtocol.Routes.File or RemoteProtocol.Routes.BrowserDownload when ProducedFileBytes is { Length: > 0 } fileBytes:
                 context.Response.ContentType = "text/plain";
                 context.Response.ContentLength64 = fileBytes.Length;
                 await context.Response.OutputStream.WriteAsync(fileBytes.AsMemory(0, 1), _cts.Token);

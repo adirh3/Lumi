@@ -152,7 +152,10 @@
             <!-- An island either way: over the chat it lands on the chat's own island; beside it, it is
                  the chat's neighbour, one gap away. -->
             <layout:Island x:Name="FilePreviewSurface" Classes="file-preview-surface">
-              <views:FilePreviewView x:Name="FilePreviewPane" DataContext="{x:Null}" />
+              <Panel>
+                <views:FilePreviewView x:Name="FilePreviewPane" DataContext="{x:Null}" />
+                <Panel x:Name="LiveBrowserHost" IsVisible="False" />
+              </Panel>
             </layout:Island>
           </Border>
         </Panel>

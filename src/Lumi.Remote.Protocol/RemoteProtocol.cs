@@ -232,6 +232,9 @@ public static class RemoteProtocol
         public const string PromptCompletion = "/lumi/prompt-completion";
         public const string GitChanges = "/lumi/git-changes";
         public const string GitDiff = "/lumi/git-diff";
+        public const string BrowserTicket = "/lumi/browser/ticket";
+        public const string BrowserLive = "/lumi/browser/live";
+        public const string BrowserDownload = "/lumi/browser/download";
 
         /// <summary>Authenticated transcript read: <c>/lumi/transcript?chatId=...</c></summary>
         public const string Transcript = "/lumi/transcript";
@@ -284,6 +287,7 @@ public static class RemoteProtocol
         public const string FileSuggestionsV1 = "file-suggestions-v1";
         public const string PromptCompletionV1 = "prompt-completion-v1";
         public const string GitChangesV1 = "git-changes-v1";
+        public const string LiveBrowserV1 = "live-browser-v1";
         public const string InteractiveResponsesV1 = "interactive-responses-v1";
         public const string MessageEditingV1 = "message-editing-v1";
         public const string ChatReadStateV1 = "chat-read-state-v1";

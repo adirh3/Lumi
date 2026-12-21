@@ -453,6 +453,7 @@ public partial class DataStore : IChatContentSearch
             else
             {
                 existing.DeviceName = device.DeviceName;
+                existing.AllowLiveBrowser = device.AllowLiveBrowser;
                 existing.Token = device.Token;
                 existing.PairedAt = device.PairedAt;
                 existing.LastSeenAt = device.LastSeenAt;
@@ -475,6 +476,20 @@ public partial class DataStore : IChatContentSearch
         if (removed)
             MarkRemotePairedDevicesChanged();
         return removed;
+    }
+
+    internal bool SetLiveBrowserAccess(string deviceId, DateTimeOffset pairedAt, bool allowed)
+    {
+        lock (_remoteSecuritySync)
+        {
+            var device = _data.Settings.RemotePairedDevices.FirstOrDefault(d =>
+                d.DeviceId == deviceId && d.PairedAt == pairedAt);
+            if (device is null)
+                return false;
+            device.AllowLiveBrowser = allowed;
+        }
+        MarkRemotePairedDevicesChanged();
+        return true;
     }
 
     public void TouchRemotePairedDevice(string deviceId, DateTimeOffset lastSeenAt)
@@ -743,6 +758,7 @@ public partial class DataStore : IChatContentSearch
         {
             DeviceId = device.DeviceId,
             DeviceName = device.DeviceName,
+            AllowLiveBrowser = device.AllowLiveBrowser,
             Token = device.Token,
             PairedAt = device.PairedAt,
             LastSeenAt = device.LastSeenAt,

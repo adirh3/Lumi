@@ -27,6 +27,7 @@ public partial class MobileShellView
 
     private MobileShellViewModel? _previewSource;
     private FilePreviewViewModel? _shownPreview;
+    private LiveBrowserViewModel? _shownBrowser;
     private FilePreviewViewModel? _settlingPreview;
     private bool _previewBeside;
     private bool _previewClosing;
@@ -78,7 +79,7 @@ public partial class MobileShellView
 
     private void OnPreviewChatChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MobileChatViewModel.FilePreview))
+        if (e.PropertyName is nameof(MobileChatViewModel.FilePreview) or nameof(MobileChatViewModel.LiveBrowser))
             SyncFilePreview(animate: true);
     }
 
@@ -86,29 +87,29 @@ public partial class MobileShellView
     {
         var shell = _previewSource;
         var target = shell?.Chat.FilePreview;
-        if (shell is null || target is null)
+        var browser = shell?.Chat.LiveBrowser;
+        if (shell is null || target is null && browser is null)
         {
-            if (_shownPreview is not null && !_previewClosing)
+            if ((_shownPreview is not null || _shownBrowser is not null) && !_previewClosing)
                 ClosePreviewPane(animate);
             return;
         }
 
         var beside = shell.IsFilePreviewBeside;
-        if (_shownPreview is null || _previewClosing)
+        if (_shownPreview is null && _shownBrowser is null || _previewClosing)
         {
             // Opening, or opening again before the last pane had finished leaving.
             var reopening = _previewClosing;
             StopPreviewMotion();
             _previewClosing = false;
-            ShowPreview(target);
+            ShowPreview(target, browser);
             PlacePreview(shell, beside, collapsed: animate && beside && !reopening);
             if (animate && this.IsAttachedToVisualTree())
                 PlayPreviewEntrance(beside);
             return;
         }
 
-        if (!ReferenceEquals(_shownPreview, target))
-            ShowPreview(target);
+        ShowPreview(target, browser);
 
         // The same pane after a fold, a rotation or new insets: it lands where the layout now puts it.
         if (beside != _previewBeside)
@@ -117,12 +118,22 @@ public partial class MobileShellView
     }
 
     /// <summary>Shows a preview in the pane, and only then lets the one it replaces release its file.</summary>
-    private void ShowPreview(FilePreviewViewModel? preview)
+    private void ShowPreview(FilePreviewViewModel? preview, LiveBrowserViewModel? browser = null)
     {
         var previous = _shownPreview;
-        if (ReferenceEquals(previous, preview))
+        if (ReferenceEquals(previous, preview) && ReferenceEquals(browser, _shownBrowser))
             return;
 
+        if (!ReferenceEquals(browser, _shownBrowser))
+        {
+            _shownBrowser = browser;
+            var host = this.FindControl<Panel>("LiveBrowserHost")!;
+            host.Children.Clear();
+            PreviewPane.IsVisible = browser is null;
+            host.IsVisible = browser is not null;
+            if (browser is not null)
+                host.Children.Add(new LiveBrowserView { Name = "LiveBrowserPane", DataContext = browser });
+        }
         _shownPreview = preview;
         // A file that replaces one still settling waits for the pane to land as well.
         if (_settlingPreview is not null && preview is not null)

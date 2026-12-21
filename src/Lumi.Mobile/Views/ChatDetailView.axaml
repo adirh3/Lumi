@@ -2985,12 +2985,20 @@
               </Grid>
           </Button>
 
-            <Button x:Name="NewChatButton" Grid.Column="2" Classes="chat-header-action new-conversation floating-action"
+          <StackPanel Grid.Column="2" Orientation="Horizontal">
+            <Button x:Name="LiveBrowserButton" Classes="chat-header-action floating-action" Margin="0,0,6,0"
+                    IsVisible="{Binding Chat.HasBrowser}" Command="{Binding Chat.OpenLiveBrowserCommand}"
+                    AutomationProperties.Name="{loc:Str LiveBrowserTitle}">
+              <sc:StrataLineIcon Classes="header-glyph accent" Data="{x:Static sc:StrataIcons.Globe}" />
+            </Button>
+
+            <Button x:Name="NewChatButton" Classes="chat-header-action new-conversation floating-action"
                     AutomationProperties.Name="{loc:Str StartNewChat}"
                     IsVisible="{Binding ShowHeaderNewChat}"
                     Command="{Binding ChatList.NewChatCommand}">
               <sc:StrataLineIcon Classes="header-glyph accent" Data="{x:Static sc:StrataIcons.Pencil}" />
             </Button>
+          </StackPanel>
           </Grid>
         </Border>
 
@@ -4074,6 +4082,21 @@
                 <StackPanel Margin="{DynamicResource Mobile.Sheet.ContentMargin}" Spacing="14">
             <TextBlock Text="{Binding SummaryText}"
                        Classes="sheet-body" />
+
+            <Button x:Name="ActivityLiveBrowserButton" Classes="sheet-item"
+                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.OpenLiveBrowserCommand}">
+              <Button.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                  <Binding Path="IsBrowsing" />
+                  <Binding Path="$parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.HasBrowser" />
+                  <Binding Path="!$parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.HasPreview" />
+                </MultiBinding>
+              </Button.IsVisible>
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" Width="20" Height="20" />
+                <TextBlock Text="{loc:Str LiveBrowserTitle}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
 
             <ProgressBar IsIndeterminate="True"
                          Height="3"

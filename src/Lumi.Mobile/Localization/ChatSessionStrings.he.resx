@@ -968,4 +968,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>לא נמצאו פרויקטים או תגיות מתאימים</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>הצגת שיחה אחת</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>הצגת {0:N0} שיחות</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>דפדפן חי</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>במחשב, יש לפתוח את הגדרות ← נייד ולאפשר גישה לדפדפן למכשיר זה. לאחר מכן נסו שוב.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>הדפדפן אינו זמין. ודאו שלשונית השיחה פתוחה ואינה מוצגת בטלפון אחר.</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>הצפייה הסתיימה. בדקו את הדף לפני שתחזרו על פעולה.</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>מתחבר ללשונית…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>המשיכו במחשב כדי להציג דף זה או להשיב לבקשת הדפדפן.</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>בשידור חי מהמחשב</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>צפייה ב־Lumi</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>קבלת שליטה</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>מסיים את השלב הנוכחי…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>לתת ל־Lumi להמשיך</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>לשוניות</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>לשונית חדשה</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>סגירת לשונית</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>קדימה</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>הצגת מקלדת</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>פריסת מחשב</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>התאמה למכשיר</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>הגדלה או איפוס</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>הקלידו כאן והוסיפו לדף</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>מחיקה אחורה</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>הוספת טקסט או מעבר שורה</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>כתובת אתר</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>יש להזין כתובת http או https.</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>מעבר</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>בחירת אפשרות</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>הקישו על רכיב או גררו כדי לסמן אזור.</value></data>
 </root>

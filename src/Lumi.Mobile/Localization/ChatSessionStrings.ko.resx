@@ -964,4 +964,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>일치하는 프로젝트나 태그가 없습니다</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>채팅 1개 표시</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>채팅 {0:N0}개 표시</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>실시간 브라우저</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>PC에서 설정 → 모바일로 이동하여 이 기기의 브라우저 접근을 허용한 후 다시 시도하세요.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>브라우저를 사용할 수 없습니다. 탭이 열려 있고 다른 휴대폰에서 보고 있지 않은지 확인하세요.</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>실시간 보기가 종료되었습니다. 작업을 반복하기 전에 페이지를 확인하세요.</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>탭에 연결 중…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>페이지를 보거나 브라우저 요청에 응답하려면 PC에서 계속하세요.</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>PC에서 실시간으로 보기</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>Lumi 작업 보기</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>제어권 가져오기</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>현재 단계 마무리 중…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>Lumi가 계속하도록 허용</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>탭</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>새 탭</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>탭 닫기</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>앞으로</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>키보드 표시</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>데스크톱 화면</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>이 기기에 맞추기</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>확대 또는 초기화</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>입력 후 삽입</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>백스페이스</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>텍스트 삽입 또는 Enter</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>웹 주소</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>http 또는 https 주소를 입력하세요.</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>이동</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>옵션 선택</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>요소를 탭하거나 영역을 드래그하세요.</value></data>
 </root>

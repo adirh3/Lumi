@@ -1851,6 +1851,39 @@ typeface can differ from the simulator's), for example on an emulator; add
 adb shell am start -n com.lumi.mobile/crc6470d511f2159c9bd9.MainActivity --ez lumi.design_preview true --es lumi.theme Dark
 ```
 
+### Use the PC’s browser from your phone
+
+On a Windows PC, open **Settings → Mobile** and enable **Allow viewing and controlling
+signed-in browser tabs** under the paired device you trust. This gives that device access to
+the websites and accounts open in Lumi, not to the rest of the desktop. Use Tailscale (Android
+app or web app) or a private Microsoft Dev Tunnel (web app only). The option isn’t available
+over unencrypted local Wi-Fi.
+
+When a chat has a browser, tap the **globe** in its header, or open a running browser
+step and tap **Live browser**. Nothing streams until you ask.
+The page fills the phone, or opens beside the conversation on a tablet or unfolded phone.
+It’s the same tab on the PC, not a copy: changing a form, following a link or closing a tab
+affects the PC too. Only one device can view that chat’s browser at a time.
+
+- Tap, swipe, pinch to zoom, or hold and drag. Use the keyboard button to enter text;
+  the return button inserts what you typed, or presses Enter if the input is empty.
+  Standard dropdowns and date fields open a picker on the phone.
+- Tap the address to copy it or go somewhere else. The tab count opens the tab switcher.
+  If the PC is showing the page, its layout wins. Otherwise, switch between the device and
+  desktop layouts with the phone/monitor button.
+- While Lumi works, choose **Take control** to let the current browser action finish first.
+  **Let Lumi continue** releases the browser. A browser action waiting on you won’t be
+  blindly repeated on the changed page.
+- **Comment** lets you tap an element or outline a region for your next message. Send it
+  before leaving the browser session on the PC. For a file field, choose a file on the phone.
+  A completed download on the PC offers a copy on the phone.
+
+Close the view to return to chat without closing the PC’s tab. Leaving the chat or putting the
+app in the background stops viewing. The PC can **Stop sharing** in the browser toolbar or
+withdraw the device’s permission in Settings. If the view disconnects, check the page before
+repeating an action. Operating-system prompts, some protected pages and browser audio aren’t
+streamed; continue on the PC for those.
+
 ### Dictation on your phone
 
 The Android app and the mobile web app have a microphone beside send, and your PC does the

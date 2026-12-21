@@ -1,0 +1,278 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:Lumi.Mobile.Localization"
+             xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:behaviors="using:Lumi.Mobile.Behaviors"
+             xmlns:textInput="using:Avalonia.Input.TextInput"
+             x:Class="Lumi.Mobile.Views.LiveBrowserView"
+             x:DataType="vm:LiveBrowserViewModel"
+             Background="{DynamicResource Brush.ChatCanvas}"
+             FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
+             sc:StrataTextSelection.IsTouchSelectionEnabled="False">
+  <UserControl.Styles>
+    <Style Selector="views|LiveBrowserView Button.browser-action">
+      <Setter Property="Width" Value="48" />
+      <Setter Property="Height" Value="48" />
+      <Setter Property="MinWidth" Value="48" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="24" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="views|LiveBrowserView Button.browser-action sc|StrataLineIcon">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="views|LiveBrowserView Border.live-bar">
+      <Setter Property="CornerRadius" Value="26" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlass}" />
+    </Style>
+    <Style Selector="views|LiveBrowserView TextBlock.live-label">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="views|LiveBrowserView Border.active-tab">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <Style Selector="ListBox#BrowserOptions ListBoxItem">
+      <Setter Property="MinHeight" Value="48" />
+      <Setter Property="Padding" Value="16,10" />
+    </Style>
+  </UserControl.Styles>
+
+  <Panel>
+    <Grid RowDefinitions="Auto,*,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" Margin="6,6,6,8" ColumnSpacing="4">
+        <Button x:Name="BrowserDismiss" Classes="subtle browser-action"
+                AutomationProperties.Name="{loc:Str BackToChat}" Command="{Binding CloseCommand}">
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+        </Button>
+        <Border Grid.Column="1" Classes="live-bar">
+          <Button x:Name="BrowserAddress" Classes="subtle" Padding="13,0" MinHeight="48"
+                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" CornerRadius="24"
+                  Command="{Binding OpenAddressCommand}" IsEnabled="{Binding CanNavigate}"
+                  AutomationProperties.Name="{Binding Location}">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+              <sc:StrataLineIcon Width="21" Height="21" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource Brush.AccentDefault}" Data="{x:Static sc:StrataIcons.Globe}" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="BrowserHostName" Text="{Binding Location}" FlowDirection="LeftToRight"
+                           FontWeight="SemiBold" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" IsVisible="{Binding HasPicture}">
+                  <Ellipse Width="6" Height="6" Fill="{DynamicResource Brush.SuccessDefault}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Classes="live-label" Text="{Binding Status}" />
+                </Grid>
+              </StackPanel>
+            </Grid>
+          </Button>
+        </Border>
+        <Button x:Name="BrowserComment" Grid.Column="2" Classes="subtle browser-action"
+                IsVisible="{Binding SupportsComments}" IsEnabled="{Binding CanInteract}"
+                AutomationProperties.Name="{loc:Str CommentAction}" Command="{Binding TogglePickCommand}">
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChatMessage}" />
+        </Button>
+        <Button x:Name="BrowserTabsButton" Grid.Column="3" Classes="subtle browser-action"
+                IsVisible="{Binding HasTabs}" IsEnabled="{Binding CanNavigate}" AutomationProperties.Name="{loc:Str LiveBrowserTabs}"
+                Command="{Binding OpenTabsCommand}">
+          <Border BorderBrush="{DynamicResource Brush.TextPrimary}" BorderThickness="1.6"
+                  Width="24" Height="24" CornerRadius="7">
+            <TextBlock Text="{Binding State.Tabs.Length}" FontSize="12" FontWeight="SemiBold"
+                       VerticalAlignment="Center" HorizontalAlignment="Center" />
+          </Border>
+        </Button>
+      </Grid>
+
+      <Panel Grid.Row="1" ClipToBounds="True">
+        <Panel x:Name="BrowserViewport" Background="{DynamicResource Brush.Surface0}"
+                FlowDirection="LeftToRight" ClipToBounds="True">
+          <Panel x:Name="BrowserImageTransform" IsHitTestVisible="False" RenderTransformOrigin="0%,0%">
+            <Image x:Name="BrowserPage" Source="{Binding Picture}" Stretch="Uniform" />
+          </Panel>
+          <Canvas IsHitTestVisible="False" IsVisible="{Binding Picking}">
+            <Border x:Name="BrowserSelection" Background="{DynamicResource Brush.AccentSubtle}"
+                    BorderBrush="{DynamicResource Brush.AccentDefault}" BorderThickness="2" CornerRadius="4" />
+          </Canvas>
+        </Panel>
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14"
+                    IsVisible="{Binding ShowSpinner}" MaxWidth="264">
+          <sc:StrataLineIcon Width="36" Height="36" HorizontalAlignment="Center"
+                             Foreground="{DynamicResource Brush.AccentDefault}" Data="{x:Static sc:StrataIcons.Globe}" />
+          <TextBlock Classes="live-label" Text="{loc:Str LiveBrowserConnecting}" HorizontalAlignment="Center" />
+          <ProgressBar IsIndeterminate="{Binding ShowSpinner}" Height="2" MinHeight="0" Width="128" />
+        </StackPanel>
+        <Border Classes="live-bar" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                IsVisible="{Binding HasFileRequest}" Background="{DynamicResource Brush.Surface2}"
+                IsEnabled="{Binding !SavingFile}" Padding="4" Margin="12" MaxWidth="400">
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Classes="subtle touch" x:Name="BrowserFileAction" Click="FileClick"
+                    IsEnabled="{Binding !PickingFile}" Padding="12,4" HorizontalContentAlignment="Stretch">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <sc:StrataLineIcon Width="20" Height="20" Data="{x:Static sc:StrataIcons.Paperclip}" IsVisible="{Binding !IsDownload}"
+                                   Foreground="{DynamicResource Brush.AccentDefault}" />
+                <sc:StrataLineIcon Width="20" Height="20" Data="{x:Static sc:StrataIcons.Download}" IsVisible="{Binding IsDownload}"
+                                   Foreground="{DynamicResource Brush.AccentDefault}" />
+                <TextBlock Grid.Column="1" Text="{Binding FileLabel}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
+            <Button Classes="subtle browser-action" Grid.Column="1" Command="{Binding NavigateCommand}"
+                    CommandParameter="dismiss-file" AutomationProperties.Name="{loc:Str Close}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+            </Button>
+          </Grid>
+        </Border>
+        <ScrollViewer IsVisible="{Binding HasError}" Background="{DynamicResource Brush.ChatCanvas}">
+          <StackPanel Spacing="14" MaxWidth="340" Margin="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <sc:StrataLineIcon Width="38" Height="38" Data="{x:Static sc:StrataIcons.Monitor}"
+                               Foreground="{DynamicResource Brush.AccentDefault}" HorizontalAlignment="Center" />
+            <TextBlock Text="{loc:Str LiveBrowserTitle}" FontWeight="SemiBold" TextAlignment="Center"
+                       FontSize="{DynamicResource Font.SizeSubtitle}" />
+            <TextBlock x:Name="BrowserError" Text="{Binding Error}" TextAlignment="Center"
+                       Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" />
+            <Button x:Name="BrowserRetry" Classes="accent touch" HorizontalAlignment="Center"
+                    MinHeight="48" CornerRadius="24" Content="{loc:Str TryAgain}" Command="{Binding RetryCommand}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Panel>
+
+      <StackPanel Grid.Row="2" Spacing="6" Margin="6,6,6,8" IsVisible="{Binding !HasError}">
+        <TextBlock Text="{Binding FileError}" TextAlignment="Center" TextWrapping="Wrap"
+                   IsVisible="{Binding FileError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   Foreground="{DynamicResource Brush.DangerDefault}" />
+        <Button x:Name="BrowserHandoff" Classes="accent touch" IsVisible="{Binding HasHandoff}"
+                IsEnabled="{Binding !State.TakingControl}" HorizontalAlignment="Center" Padding="18,0"
+                MinHeight="48" CornerRadius="24" Command="{Binding HandoffCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Hand}" Width="20" Height="20" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding HandoffLabel}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding Picking}" Margin="8,0" MinHeight="54">
+          <TextBlock Text="{loc:Str LiveBrowserPick}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button Classes="subtle touch" Grid.Column="1" Content="{loc:Str Cancel}" Command="{Binding TogglePickCommand}" />
+        </Grid>
+        <Panel IsVisible="{Binding !State.Watching}">
+          <Panel IsVisible="{Binding !Picking}">
+          <Border x:Name="BrowserTools" Classes="live-bar" HorizontalAlignment="Center"
+                  IsVisible="{Binding !KeyboardOpen}" Padding="2">
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="BrowserBack" Classes="subtle browser-action" IsEnabled="{Binding State.CanGoBack}"
+                      AutomationProperties.Name="{loc:Str Back}" Command="{Binding NavigateCommand}" CommandParameter="back">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronLeft}" />
+              </Button>
+              <Button x:Name="BrowserForward" Classes="subtle browser-action" IsEnabled="{Binding State.CanGoForward}"
+                      AutomationProperties.Name="{loc:Str LiveBrowserForward}" Command="{Binding NavigateCommand}" CommandParameter="forward">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronRight}" />
+              </Button>
+              <Button x:Name="BrowserReload" Classes="subtle browser-action" IsEnabled="{Binding CanNavigate}"
+                      AutomationProperties.Name="{loc:Str Refresh}" Command="{Binding NavigateCommand}" CommandParameter="reload">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Retry}" />
+              </Button>
+              <Button x:Name="BrowserKeyboard" Classes="subtle browser-action" IsEnabled="{Binding CanInteract}"
+                      AutomationProperties.Name="{loc:Str LiveBrowserKeyboard}" Click="KeyboardClick">
+                <sc:StrataLineIcon Data="M4 5H20Q22 5 22 7V17Q22 19 20 19H4Q2 19 2 17V7Q2 5 4 5Z M6 9h.1 M10 9h.1 M14 9h.1 M18 9h.1 M6 12h.1 M10 12h.1 M14 12h.1 M18 12h.1 M8 15.5h8" />
+              </Button>
+              <Button x:Name="BrowserZoom" Classes="subtle browser-action" IsEnabled="{Binding HasPicture}"
+                      AutomationProperties.Name="{loc:Str LiveBrowserZoom}" Click="ZoomClick">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.FitView}" />
+              </Button>
+              <Button x:Name="BrowserFit" Classes="subtle browser-action" IsVisible="{Binding State.CanFitDevice}"
+                      AutomationProperties.Name="{Binding ViewportLabel}" Command="{Binding NavigateCommand}" CommandParameter="fit">
+                <Panel>
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" IsVisible="{Binding State.FitsDevice}" />
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Phone}" IsVisible="{Binding !State.FitsDevice}" />
+                </Panel>
+              </Button>
+            </StackPanel>
+          </Border>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding KeyboardOpen}" ColumnSpacing="2">
+            <Button Classes="subtle browser-action" Click="HideKeyboardClick" AutomationProperties.Name="{loc:Str Done}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronDown}" />
+            </Button>
+            <TextBox Grid.Column="1" x:Name="BrowserInput" Classes="mobile native-input-text" MaxLength="4096"
+                     MinHeight="48" PlaceholderText="{loc:Str LiveBrowserType}" KeyDown="EditorKeyDown"
+                     behaviors:NativeTextInputOverlay.ForwardEnterKey="True"
+                     textInput:TextInputOptions.ShowSuggestions="False" textInput:TextInputOptions.AutoCapitalization="False" />
+            <Button Grid.Column="2" Classes="subtle browser-action" Click="BackspaceClick"
+                    AutomationProperties.Name="{loc:Str LiveBrowserBackspace}">
+              <sc:StrataLineIcon Data="M3 12L9 5H21V19H9Z M12 10L16 14 M16 10L12 14" />
+            </Button>
+            <Button x:Name="BrowserInsert" Grid.Column="3" Classes="accent browser-action" Click="InsertClick"
+                    AutomationProperties.Name="{loc:Str LiveBrowserInsert}">
+              <sc:StrataLineIcon Data="M20 5V14H5 M10 9L5 14L10 19" />
+            </Button>
+          </Grid>
+          </Panel>
+        </Panel>
+      </StackPanel>
+    </Grid>
+
+    <sc:StrataBottomSheet x:Name="BrowserTabsSheet" Title="{loc:Str LiveBrowserTabs}" IsOpen="{Binding TabsOpen, Mode=TwoWay}">
+      <StackPanel Spacing="4" Margin="12,0,12,12">
+        <Button x:Name="BrowserNewTab" Classes="sheet-item" Command="{Binding NewTabCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <sc:StrataLineIcon Width="20" Height="20" Data="{x:Static sc:StrataIcons.Plus}" />
+            <TextBlock Text="{loc:Str LiveBrowserNewTab}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <ItemsControl ItemsSource="{Binding Tabs}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:LiveBrowserTabItem">
+              <Border Classes.active-tab="{Binding Active}" CornerRadius="16" Margin="0,2">
+                <Grid ColumnDefinitions="*,Auto">
+                  <Button Classes="sheet-item" MinHeight="48" HorizontalContentAlignment="Stretch"
+                          Command="{Binding $parent[views:LiveBrowserView].((vm:LiveBrowserViewModel)DataContext).ActivateTabCommand}"
+                          CommandParameter="{Binding Tab}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                      <sc:StrataLineIcon Width="20" Height="20" Data="{x:Static sc:StrataIcons.Globe}" />
+                      <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                  </Button>
+                  <Button Classes="subtle browser-action" Grid.Column="1" AutomationProperties.Name="{loc:Str LiveBrowserCloseTab}"
+                          Command="{Binding $parent[views:LiveBrowserView].((vm:LiveBrowserViewModel)DataContext).CloseTabCommand}"
+                          CommandParameter="{Binding Tab}">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+                  </Button>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </sc:StrataBottomSheet>
+    <sc:StrataBottomSheet x:Name="BrowserAddressSheet" IsOpen="{Binding AddressOpen, Mode=TwoWay}" Title="{loc:Str LiveBrowserAddress}">
+      <StackPanel Margin="16,0,16,16" Spacing="10">
+        <TextBox x:Name="BrowserAddressInput" Text="{Binding DraftAddress, Mode=TwoWay}" Classes="mobile native-input-text"
+                 FlowDirection="LeftToRight" MaxLength="4096" PlaceholderText="https://" KeyDown="AddressKeyDown"
+                 textInput:TextInputOptions.ContentType="Url" textInput:TextInputOptions.ReturnKeyType="Go"
+                 behaviors:NativeTextInputOverlay.ForwardEnterKey="True" textInput:TextInputOptions.AutoCapitalization="False"
+                 textInput:TextInputOptions.ShowSuggestions="False" />
+        <TextBlock Text="{Binding AddressError}" TextWrapping="Wrap" IsVisible="{Binding AddressError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                   Foreground="{DynamicResource Brush.DangerDefault}" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+          <Button x:Name="BrowserCopy" Classes="subtle touch" Content="{loc:Str Copy}" Click="CopyClick" MinHeight="48" HorizontalAlignment="Stretch" />
+          <Button x:Name="BrowserVisit" Grid.Column="1" Classes="accent touch" Content="{loc:Str LiveBrowserGo}"
+                  Command="{Binding VisitCommand}" MinHeight="48" HorizontalAlignment="Stretch" />
+        </Grid>
+      </StackPanel>
+    </sc:StrataBottomSheet>
+    <sc:StrataBottomSheet Title="{loc:Str LiveBrowserSelect}" IsOpen="{Binding OptionsOpen, Mode=TwoWay}">
+      <ListBox x:Name="BrowserOptions" ItemsSource="{Binding State.Options}" SelectionChanged="OptionSelected" />
+    </sc:StrataBottomSheet>
+    <sc:StrataBottomSheet Classes="touch-picker" Title="{loc:Str DatePicker}" IsOpen="{Binding DateOpen, Mode=TwoWay}">
+      <StackPanel Margin="12,0,12,12">
+        <ContentControl x:Name="BrowserDateHost" HorizontalContentAlignment="Center" />
+        <Button x:Name="BrowserDateDone" Classes="sheet-action primary" MinHeight="48"
+                Content="{loc:Str Done}" Click="DateChosen" />
+      </StackPanel>
+    </sc:StrataBottomSheet>
+  </Panel>
+</UserControl>

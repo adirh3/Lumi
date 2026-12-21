@@ -2296,4 +2296,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>لا توجد مشاريع أو وسوم مطابقة</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>عرض محادثة واحدة</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>عرض المحادثات ({0:N0})</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>المتصفح المباشر</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>على الكمبيوتر، افتح الإعدادات ← الهاتف واسمح لهذا الجهاز باستخدام المتصفح ثم أعد المحاولة.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>المتصفح غير متاح. تحقق من فتح علامة التبويب وعدم عرضها على هاتف آخر.</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>انتهى العرض. تحقق من الصفحة قبل تكرار أي إجراء.</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>جارٍ الاتصال بعلامة التبويب…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>تابع على الكمبيوتر لعرض الصفحة أو الرد على طلب المتصفح.</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>مباشر من الكمبيوتر</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>مشاهدة Lumi</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>تولّي التحكم</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>جارٍ إنهاء الخطوة الحالية…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>دع Lumi يتابع</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>علامات التبويب</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>علامة تبويب جديدة</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>إغلاق علامة التبويب</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>للأمام</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>إظهار لوحة المفاتيح</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>تخطيط الكمبيوتر</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>ملاءمة الجهاز</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>تكبير أو إعادة تعيين</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>اكتب هنا ثم أدرج النص</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>مسح للخلف</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>إدراج النص أو الضغط على Enter</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>عنوان الويب</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>أدخل عنوان http أو https.</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>انتقال</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>اختر خيارًا</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>اضغط على عنصر أو اسحب لتحديد منطقة.</value></data>
 </root>

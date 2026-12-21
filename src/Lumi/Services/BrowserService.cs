@@ -644,6 +644,8 @@ public sealed partial class BrowserService : IAsyncDisposable
             };
             tracked.BytesReceived = op.BytesReceived;
             tracked.TotalBytesToReceive = (long)(op.TotalBytesToReceive ?? 0);
+            if (tracked.State == 1)
+                _tabOwner?._liveView?.DownloadFinished(this, tracked.FilePath, tracked.BytesReceived);
             if (tracked.State != 0)
                 tracked.Unsubscribe();
         };
@@ -2070,7 +2072,11 @@ public sealed partial class BrowserService : IAsyncDisposable
         _isDisposed = true;
         if (_tabOwner is null)
         {
-            _ = InvokeOnUiThreadAsync(StopBackgroundRendering);
+            _ = InvokeOnUiThreadAsync(() =>
+            {
+                EndLiveView();
+                StopBackgroundRendering();
+            });
             BrowserService[] tabs;
             lock (_tabsSync)
             {

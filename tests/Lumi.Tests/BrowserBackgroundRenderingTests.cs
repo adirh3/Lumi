@@ -2,6 +2,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
@@ -12,7 +14,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Lumi.Models;
+using Lumi.Mobile.Services;
+using Lumi.Mobile.ViewModels;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.Remote;
 using Lumi.ViewModels;
 using Microsoft.Extensions.AI;
 using Microsoft.Web.WebView2.Core;
@@ -562,6 +568,267 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
                 permission = await ReadPermissionAsync(browser);
             Assert.Equal("granted", permission);
             await held.CompleteAsync(2);
+        });
+
+    [SkippableFact]
+    public Task PhoneFollowsOnlyTheExistingPageAndRejectsInputAfterATabOrLayoutChange() =>
+        RunWithBrowserAsync(async (_, browser, root) =>
+        {
+            await OpenSecurePageAsync(browser, root, "live.html", """
+                <!doctype html><style>body{margin:0;background:#208040;height:3000px}
+                button,input,select{width:100%;height:72px;display:block;box-sizing:border-box}</style>
+                <button onclick="hits++;this.textContent='Done'">Change</button>
+                <input id="query"><select id="mode"><option>One</option><option>Two</option></select>
+                <input id="attach" type="file">
+                <input id="arrival" type="date" value="2027-02-10" min="2027-02-01" max="2027-02-28"
+                    onchange="window.pickedDate=this.value">
+                <script>let hits=0</script>
+                """);
+            browser.SetControllerVisible(false);
+            var tab = browser.ActiveTabId;
+            var chat = new Chat();
+            var status = new RemoteBrowserState();
+            int drawn = 0;
+            byte[]? image = null;
+            using var stop = new CancellationTokenSource();
+            var device = new RemotePairedDevice { DeviceId = "test", AllowLiveBrowser = true };
+            Assert.True(browser.TryStartLiveView(chat, device, (next, bytes) =>
+            {
+                status = next;
+                if (bytes is null) return;
+                drawn = next.Epoch;
+                image = bytes;
+            }, stop.Cancel, stop.Token, out var lease));
+            using var view = Assert.IsType<BrowserService.LiveView>(lease);
+            Assert.False(browser.TryStartLiveView(chat, device, (_, _) => { }, stop.Cancel, stop.Token, out var second));
+            Assert.Null(second);
+            await view.HandleAsync(new RemoteBrowserInput { Action = "size", X = 400, Y = 720 });
+            await Drawn();
+            Assert.True(status.FitsDevice);
+            Assert.Equal(tab, status.TabId);
+            await AssertViewportAsync(browser, 400, 720, 1.75);
+            using (var pixels = SKBitmap.Decode(image))
+            {
+                Assert.NotNull(pixels);
+                Assert.True(pixels.Height > pixels.Width);
+                Assert.InRange(pixels.GetPixel(pixels.Width / 2, pixels.Height / 2).Green, 118, 138);
+            }
+
+            var tap = Input("tap") with { X = 0.4, Y = 0.05 };
+            await view.HandleAsync(tap with { Action = "comment" });
+            var picked = Assert.IsType<RemoteBrowserSelection>(status.Selection);
+            Assert.Contains("Change", picked.Quote);
+            Assert.NotNull(browser.ResolveMobilePick(picked.Id, device)?.BrowserSource?.Selector);
+            Assert.Null(browser.ResolveMobilePick(picked.Id, new RemotePairedDevice { AllowLiveBrowser = true }));
+            await view.HandleAsync(tap with { Action = "comment", Dx = .25, Dy = .2 });
+            Assert.NotNull(browser.ResolveMobilePick(status.Selection!.Id, device)?.BrowserSource?.CropBase64);
+            Assert.Equal("0", await EvalAsync(browser, "hits"));
+            await view.HandleAsync(tap);
+            await view.HandleAsync(Input("tap") with { X = 0.4, Y = 0.15 });
+            await view.HandleAsync(Input("text") with { Value = "hello שלום 🙂" });
+            Assert.Equal("1", await EvalAsync(browser, "hits"));
+            Assert.Equal("hello שלום 🙂", await EvalAsync(browser, "query.value"));
+            await view.HandleAsync(Input("tap") with { X = 0.4, Y = 0.25 });
+            Assert.Equal(["One", "Two"], status.Options!);
+            await view.HandleAsync(Input("select") with { Value = "1" });
+            Assert.Equal("1", await EvalAsync(browser, "mode.selectedIndex"));
+            await view.HandleAsync(Input("tap") with { X = 0.4, Y = 0.45 });
+            Assert.Equal(new RemoteBrowserDate(new DateOnly(2027, 2, 10), new DateOnly(2027, 2, 1),
+                new DateOnly(2027, 2, 28)), status.Date);
+            await view.HandleAsync(Input("date") with { Value = "2027-02-20" });
+            Assert.Null(status.Date);
+            Assert.Equal("2027-02-20", await EvalAsync(browser, "window.pickedDate"));
+            await view.HandleAsync(Input("tap") with { X = 0.1, Y = 0.33 });
+            await WaitUntilAsync(() => status.FileField.HasValue, TimeSpan.FromSeconds(5), "No file selection was requested.");
+            var field = status.FileField!.Value;
+            var path = Path.Combine(root, "selection.txt");
+            await File.WriteAllTextAsync(path, "Test upload");
+            await view.HandleAsync(Input("picking"));
+            Assert.Null(view.UploadLifetime(Guid.NewGuid()));
+            Assert.Equal(stop.Token, view.UploadLifetime(field));
+            Assert.False(await view.AttachFileAsync(Guid.NewGuid(), path));
+            Assert.True(await view.AttachFileAsync(field, path));
+            Assert.Null(view.UploadLifetime(field));
+            await view.HandleAsync(Input("picked"));
+            await Drawn();
+            Assert.Equal("selection.txt", await EvalAsync(browser, "attach.files[0].name"));
+            browser.SetControllerVisible(true);
+            await Drawn();
+            Assert.False(status.FitsDevice);
+            await view.HandleAsync(tap);
+            Assert.Equal("1", await EvalAsync(browser, "hits"));
+            await view.HandleAsync(Input("scroll") with { X = .5, Y = .7, Dy = .4 });
+            for (var i = 0; i < 100 && await EvalAsync(browser, "scrollY") == "0"; i++)
+                await Task.Delay(20);
+            Assert.NotEqual("0", await EvalAsync(browser, "scrollY"));
+
+            chat.IsRunning = true;
+            var held = await HeldCall.StartAsync(browser);
+            await view.HandleAsync(Input("take"));
+            Assert.True(status.TakingControl);
+            await held.CompleteAsync(1);
+            await Drawn();
+            Assert.True(status.InControl);
+            var attempted = false;
+            var waitingTool = browser.KeepRenderingDuringAsync(() => Task.FromResult(attempted = true));
+            Assert.False(waitingTool.IsCompleted);
+            await view.HandleAsync(Input("release"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => waitingTool);
+            Assert.False(attempted);
+            Assert.True(status.Watching);
+            chat.IsRunning = false;
+            await Drawn();
+
+            await view.HandleAsync(Input("new"));
+            await Drawn();
+            Assert.NotEqual(tab, status.TabId);
+            await view.HandleAsync(tap);
+            await view.HandleAsync(Input("switch") with { Value = tab });
+            await Drawn();
+            Assert.Equal(tab, browser.ActiveTabId);
+            Assert.Equal("1", await EvalAsync(browser, "hits"));
+            var folder = Directory.CreateDirectory(Path.Combine(root, "download")).FullName;
+            browser.WebView!.Profile.DefaultDownloadFolderPath = folder;
+            await browser.WebView.ExecuteScriptAsync("""
+                {const link=document.createElement('a');link.download='live.txt';
+                  link.href=URL.createObjectURL(new Blob(['test download'])); link.click();}
+                """);
+            await WaitUntilAsync(() => status.Download is not null, TimeSpan.FromSeconds(10), "The completed download was not offered.");
+            Assert.Null(view.GetDownload(Guid.NewGuid()));
+            var file = view.GetDownload(status.Download!.Id);
+            Assert.NotNull(file);
+            Assert.Equal("test download", await File.ReadAllTextAsync(file.Value.Path));
+            browser.SetControllerVisible(false);
+            browser.EndBackgroundRenderingTail();
+            browser.EndLiveView();
+            Assert.True(stop.IsCancellationRequested);
+            Assert.False(browser.HasLiveView);
+            Assert.False(browser.Controller!.IsVisible);
+
+            RemoteBrowserInput Input(string kind) => new() { Action = kind, TabId = status.TabId, Epoch = status.Epoch };
+            async Task Drawn()
+            {
+                for (var i = 0; i < 500 && (drawn == 0 || drawn != status.Epoch || status.IsLoading); i++)
+                    await Task.Delay(20);
+                Assert.True(drawn == status.Epoch && drawn != 0 && !status.IsLoading, $"Frame {drawn}, state {status}.");
+            }
+        });
+
+    [SkippableFact]
+    public Task PairedPhoneStartsOnTapOnlyAndReleasesTheHiddenTabOnDismissOrRevocation() =>
+        RunWithBrowserAsync(async (window, _, root) =>
+        {
+            using var port = new TcpListener(IPAddress.Loopback, 0);
+            port.Start();
+            var freePort = ((IPEndPoint)port.LocalEndpoint).Port;
+            port.Stop();
+            var chat = new Chat { Title = "Browser", Messages = [new() { Role = "user", Content = "Sample" }] };
+            var other = new Chat { Title = "Leave me open", Messages = [new() { Role = "user", Content = "Other" }] };
+            var data = new AppData { Chats = [chat, other], Settings = new UserSettings
+            {
+                RemoteAccessPort = freePort, RemoteAccessEnabled = true, AutoSaveChats = false, EnableMemoryAutoSave = false
+            }};
+            var store = new DataStore(data, Path.Combine(root, "skills"));
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            Assert.True(await main.OpenChatByIdAsync(chat.Id));
+            var owner = main.ChatVM;
+            var browser = owner.GetOrCreateBrowserService(chat.Id);
+            browser.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
+            await OpenSecurePageAsync(browser, root, "phone.html", """
+                <title>Shared page</title><body style="background:#204080">
+                <input type="file" style="position:fixed;inset:0;width:100%;height:100%">
+                """);
+            var initialTab = browser.ActiveTabId;
+            Assert.True(await main.OpenChatByIdAsync(other.Id));
+            await using var server = new LumiRemoteServer(store, main, () => new HashSet<IPAddress>());
+            server.Start();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var client = new LumiRemoteClient("browser-test", "Test phone");
+            await using var shell = new MobileShellViewModel(client, store: new MobileSettingsStore(Path.Combine(root, "phone")));
+            var url = $"http://127.0.0.1:{server.Port}";
+            Assert.Contains(RemoteProtocol.Capabilities.LiveBrowserV1, (await client.HelloAsync(url, deadline.Token))!.Capabilities);
+            Assert.True((await client.PairAsync(url, server.BeginPairing(), deadline.Token)).Ok);
+            shell.Chat.Reset(chat.Id, chat.Title);
+            shell.Chat.ApplyStatus(RemoteProjector.BuildStatus(store, owner, chat));
+            Assert.True(shell.Chat.HasBrowser);
+            Assert.Null(shell.Chat.LiveBrowser);
+            Assert.False(browser.HasLiveView);
+            Assert.False(browser.Controller!.IsVisible);
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+            var phone = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            await WaitUntilAsync(() => phone.HasError, TimeSpan.FromSeconds(5), "Missing browser consent was not explained.");
+            Assert.Contains("Settings", phone.Error);
+            Assert.False(browser.HasLiveView);
+            var device = Assert.Single(store.SnapshotRemotePairedDevices());
+            Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+            phone.RetryCommand.Execute(null);
+            await WaitUntilAsync(() => phone.HasPicture || phone.HasError, TimeSpan.FromSeconds(15), "No first frame.");
+            Assert.True(phone.HasPicture, phone.Error);
+            Assert.True(browser.HasLiveView);
+            Assert.Equal(initialTab, phone.State.TabId);
+            Assert.Equal("Shared page", Assert.Single(phone.State.Tabs).Title);
+            await browser.WebView!.ExecuteScriptAsync("""document.title = 'Trip planner ' + 'details '.repeat(30)""");
+            await WaitUntilAsync(() => phone.State.Tabs[0].Title.StartsWith("Trip planner", StringComparison.Ordinal),
+                TimeSpan.FromSeconds(5), "The phone did not receive the updated title.");
+            var title = phone.State.Tabs[0].Title;
+            Assert.EndsWith("…", title);
+            Assert.DoesNotContain('\n', title);
+            Assert.True(phone.HasPicture);
+            Assert.Same(other, main.ChatVM.CurrentChat);
+            phone.NewTabCommand.Execute(null);
+            await WaitUntilAsync(() => phone.State.Tabs.Length == 2 && phone.HasPicture,
+                TimeSpan.FromSeconds(10), "New tab did not render.");
+            phone.ActivateTabCommand.Execute(phone.State.Tabs.Single(t => t.Id == initialTab));
+            await WaitUntilAsync(() => phone.State.TabId == initialTab && phone.HasPicture,
+                TimeSpan.FromSeconds(10), "Switch did not return to the original WebView2.");
+            using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+            http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, client.Token);
+            var profile = browser.WebView!.Profile;
+            var originalFolder = profile.DefaultDownloadFolderPath;
+            string download;
+            try
+            {
+                profile.DefaultDownloadFolderPath = Directory.CreateDirectory(Path.Combine(root, "shared")).FullName;
+                await browser.WebView.ExecuteScriptAsync("""
+                    {const link=document.createElement('a');link.download='phone.txt';
+                     link.href=URL.createObjectURL(new Blob(['from the PC']));link.click();}
+                    """);
+                await WaitUntilAsync(() => phone.State.Download is not null, TimeSpan.FromSeconds(12),
+                    "The browser did not offer its completed file to the phone.");
+                var item = phone.State.Download!;
+                Assert.Equal(11, item.Length);
+                download = $"{url}{RemoteProtocol.Routes.BrowserDownload}?chatId={chat.Id}&id={item.Id}";
+                using var response = await http.GetAsync(download, deadline.Token);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Null(response.Content.Headers.ContentDisposition);
+                Assert.Equal("from the PC", await response.Content.ReadAsStringAsync(deadline.Token));
+                using var wrongChat = await http.GetAsync(download.Replace(chat.Id.ToString(), other.Id.ToString()), deadline.Token);
+                Assert.Equal(HttpStatusCode.NotFound, wrongChat.StatusCode);
+            }
+            finally { profile.DefaultDownloadFolderPath = originalFolder; }
+            phone.CloseCommand.Execute(null);
+            Assert.Null(phone.Picture);
+            await WaitUntilAsync(() => !browser.HasLiveView && !browser.Controller.IsVisible,
+                TimeSpan.FromSeconds(5), "The closed phone kept rendering.");
+            Assert.Equal(initialTab, browser.ActiveTabId);
+            using var ended = await http.GetAsync(download, deadline.Token);
+            Assert.Equal(HttpStatusCode.NotFound, ended.StatusCode);
+
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+            phone = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            await WaitUntilAsync(() => phone.HasPicture, TimeSpan.FromSeconds(10), "No frame on reopen.");
+            var open = browser.GetLiveView(Assert.Single(store.SnapshotRemotePairedDevices()));
+            Assert.NotNull(open);
+            await open.HandleAsync(new RemoteBrowserInput { Action = "tap", TabId = initialTab,
+                Epoch = phone.State.Epoch, X = 0.5, Y = 0.5 });
+            await WaitUntilAsync(() => phone.State.FileField.HasValue, TimeSpan.FromSeconds(5), "No pending file.");
+            var uploading = open.UploadLifetime(phone.State.FileField!.Value);
+            Assert.NotNull(uploading);
+            Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, false));
+            Assert.True(uploading.Value.IsCancellationRequested);
+            await WaitUntilAsync(() => !browser.HasLiveView && !phone.HasPicture && phone.HasError,
+                TimeSpan.FromSeconds(5), "Revocation left an active view.");
+            Assert.Same(other, main.ChatVM.CurrentChat);
         });
 
     private async Task RunWithBrowserAsync(

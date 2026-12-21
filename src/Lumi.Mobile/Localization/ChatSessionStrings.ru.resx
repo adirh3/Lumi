@@ -968,4 +968,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>Нет подходящих проектов или меток</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>Показать 1 чат</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Показать чаты ({0:N0})</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>Браузер в реальном времени</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>На ПК откройте Настройки → Мобильное приложение и разрешите этому устройству доступ к браузеру. Затем повторите попытку.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Браузер недоступен. Убедитесь, что вкладка открыта и не показывается на другом телефоне.</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>Показ завершён. Проверьте страницу, прежде чем повторять действие.</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>Подключение к вкладке…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>Продолжите на ПК, чтобы увидеть страницу или ответить на запрос браузера.</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>Трансляция с ПК</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>Наблюдение за Lumi</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>Взять управление</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>Завершение текущего шага…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>Вернуть управление Lumi</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>Вкладки</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>Новая вкладка</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>Закрыть вкладку</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>Вперёд</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>Показать клавиатуру</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>Версия для ПК</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>По размеру устройства</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>Изменить масштаб</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>Введите текст и вставьте</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>Удалить символ</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>Вставить текст или нажать Enter</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>Веб-адрес</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>Введите адрес http или https.</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>Перейти</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>Выберите вариант</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>Коснитесь элемента или выделите область.</value></data>
 </root>

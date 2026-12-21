@@ -913,6 +913,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private Task<ChatViewModel> AcquireChatSurfaceAsync(Chat chat)
         => _chatSessionStore.AcquireChatAsync(chat, PrepareChatSurface);
 
+    // A remote view keeps the existing surface out of the idle LRU, without selecting or loading a chat.
+    internal void RetainBrowserOwner(ChatViewModel owner) => _chatSessionStore.Retain(owner);
+    internal void ReleaseBrowserOwner(ChatViewModel owner) => _chatSessionStore.Release(owner);
+
     internal async Task GreetMyLumiFromPhoneAsync(Chat chat)
     {
         var surface = await AcquireChatSurfaceAsync(chat);

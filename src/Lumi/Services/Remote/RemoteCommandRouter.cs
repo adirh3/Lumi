@@ -800,7 +800,7 @@ internal sealed class RemoteCommandRouter
     /// the argument at fault, when one names no answer or quotes nothing, or the message carries more comments than a
     /// phone sends.
     /// </summary>
-    private static bool TryResolveQuotes(
+    private bool TryResolveQuotes(
         RemoteCommand command, out MessageReply? replyTo, out List<MessageComment>? comments, out string invalidArgument)
     {
         replyTo = null;
@@ -824,6 +824,22 @@ internal sealed class RemoteCommandRouter
         comments = new List<MessageComment>(requested.Length);
         foreach (var comment in requested)
         {
+            if (comment?.BrowserSelectionId is { } id)
+            {
+#if WINDOWS
+                if (command.GetGuid("chatId") is not { } chatId ||
+                    _dataStore.SnapshotRemotePairedDevices().FirstOrDefault(d => d.DeviceId == command.AuthenticatedDeviceId)
+                        is not { AllowLiveBrowser: true } device ||
+                    RemoteProjector.ResolveChatOwner(_main, chatId)?.GetBrowserServiceForChat(chatId)
+                        ?.ResolveMobilePick(id, device) is not { } selected)
+                    return false;
+                selected.Text = MessageCommentFormatter.NormalizeText(comment.Text);
+                comments.Add(selected);
+                continue;
+#else
+                return false;
+#endif
+            }
             if (comment is null || comment.MessageId == Guid.Empty
                 || MessageCommentFormatter.Create(comment.MessageId, comment.Quote, comment.Text, BoundAuthor(comment.Author))
                     is not { } created)

@@ -968,4 +968,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>没有匹配的项目或标签</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>显示 1 个聊天</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>显示 {0:N0} 个聊天</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>实时浏览器</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>在电脑上打开设置 → 移动设备，允许此设备访问浏览器，然后重试。</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>浏览器不可用。请确认此聊天有打开的标签页且没有其他手机正在查看。</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>实时视图已结束。重复操作前请先检查页面。</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>正在连接标签页…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>请在电脑上继续查看此页面或处理浏览器提示。</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>电脑实时画面</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>正在观看 Lumi 操作</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>接管操作</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>正在完成当前步骤…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>让 Lumi 继续</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>标签页</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>新建标签页</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>关闭标签页</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>前进</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>显示键盘</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>桌面布局</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>适应此设备</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>缩放或重置</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>在此输入后插入</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>退格</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>插入文字或按回车键</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>网址</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>请输入 http 或 https 网址。</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>前往</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>选择一个选项</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>点按元素或拖动以选择区域。</value></data>
 </root>

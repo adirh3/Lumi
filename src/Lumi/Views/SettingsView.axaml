@@ -722,7 +722,7 @@
                           HorizontalAlignment="Stretch">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:RemotePairedDeviceItem">
-                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="0,4">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" Margin="0,4">
                     <StackPanel Spacing="2" VerticalAlignment="Center">
                       <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" />
                       <TextBlock Text="{Binding LastSeenText}"
@@ -745,6 +745,15 @@
                            IsEnabled="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).CanManageRemoteSecurity}"
                            Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).RevokeRemoteDeviceCommand}"
                            CommandParameter="{Binding}" />
+                    <ToggleSwitch x:Name="AllowRemoteBrowser" Grid.Row="1" Grid.ColumnSpan="2"
+                                  Margin="0,6,0,2" IsVisible="{Binding ShowLiveBrowser}"
+                                  IsChecked="{Binding AllowLiveBrowser, Mode=OneWay}"
+                                  IsEnabled="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).CanManageRemoteSecurity}"
+                                  AutomationProperties.Name="{loc:Str Remote_AllowBrowser}"
+                                  Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).ToggleRemoteBrowserCommand}"
+                                  CommandParameter="{Binding}">
+                      <TextBlock Text="{loc:Str Remote_AllowBrowser}" TextWrapping="Wrap" />
+                    </ToggleSwitch>
                   </Grid>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>

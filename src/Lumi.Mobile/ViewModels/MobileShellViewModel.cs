@@ -466,7 +466,7 @@ public sealed partial class MobileShellViewModel :
             if (e.PropertyName is nameof(MobileChatViewModel.HasSidePanelOpen))
                 OnSidePanelChanged();
 
-            if (e.PropertyName is nameof(MobileChatViewModel.IsFilePreviewOpen))
+            if (e.PropertyName is nameof(MobileChatViewModel.HasPreview))
                 OnFilePreviewChanged();
 
             if (e.PropertyName is nameof(MobileChatViewModel.HasUnsentWork)
@@ -478,6 +478,8 @@ public sealed partial class MobileShellViewModel :
 
             if (e.PropertyName == nameof(MobileChatViewModel.IsGitChangesOpen))
             {
+                if (Chat.IsGitChangesOpen)
+                    Chat.CloseLiveBrowser();
                 if (CanReadChatTranscript)
                     _ = ReacquireVisibleChatAsync(Chat.ChatId);
                 else
@@ -971,6 +973,7 @@ public sealed partial class MobileShellViewModel :
     {
         if (!value)
         {
+            Chat.CloseLiveBrowser();
             IsProjectPickerOpen = false;
             IsWebAppInstallPromptOpen = false;
         }
@@ -1078,7 +1081,7 @@ public sealed partial class MobileShellViewModel :
             || (!IsKeyboardOpen
                 && !Chat.HasUnsentWork
                 && !Chat.HasOpenSheet
-                && !Chat.IsFilePreviewOpen
+                && !Chat.HasPreview
                 && !Library.HasOpenSurface
                 && !IsModalSheetPresented
                 && !IsWebAppInstallPromptOpen
@@ -1617,7 +1620,7 @@ public sealed partial class MobileShellViewModel :
         !IsDisconnectConfirmationOpen &&
         !IsChatDefaultSheetOpen &&
         !IsMyLumiSetupOpen &&
-        (Page != MobilePage.Chat || (!Chat.HasOpenSheet && !Chat.HasSidePanelOpen && !Chat.IsFilePreviewOpen)) &&
+        (Page != MobilePage.Chat || (!Chat.HasOpenSheet && !Chat.HasSidePanelOpen && !Chat.HasPreview)) &&
         (Page != MobilePage.Library || !Library.HasOpenSurface);
 
     /// <summary>Scrim is shown for the sliding drawer only; a docked drawer never dims the chat.</summary>
@@ -2136,7 +2139,7 @@ public sealed partial class MobileShellViewModel :
         IsLaunchpadSurfaceOpen ||
         _pageHistory.Count > 0 ||
         (Page == MobilePage.Library && Library.HasOpenSurface) ||
-        (Page == MobilePage.Chat && (Chat.HasOpenSheet || Chat.HasSidePanelOpen || Chat.IsFilePreviewOpen)) ||
+        (Page == MobilePage.Chat && (Chat.HasOpenSheet || Chat.HasSidePanelOpen || Chat.HasPreview)) ||
         HasPageOverlay ||
         IsReadingChatOverHome;
 
@@ -2588,6 +2591,9 @@ public sealed partial class MobileShellViewModel :
         SaveResumeState();
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         _isApplicationActive = false;
+        // The native file chooser temporarily covers the app; it has already suspended capture.
+        if (Chat.LiveBrowser is not { PickingFile: true })
+            Chat.CloseLiveBrowser();
         NotifyWebAppUpdateSafetyChanged();
         LogTransportSummary();
 
@@ -4883,6 +4889,7 @@ public sealed partial class MobileShellViewModel :
     public async ValueTask DisposeAsync()
     {
         SaveResumeState();
+        Chat.CloseLiveBrowser();
         await _lifetime.CancelAsync();
 
         Task? transcriptLoop;

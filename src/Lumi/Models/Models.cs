@@ -2782,6 +2782,7 @@ public class RemotePairedDevice
 {
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
+    public bool AllowLiveBrowser { get; set; }
     public string Token { get; set; } = "";
     public DateTimeOffset PairedAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset? LastSeenAt { get; set; }

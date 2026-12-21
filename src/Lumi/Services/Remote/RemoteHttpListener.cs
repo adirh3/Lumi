@@ -552,6 +552,20 @@ internal sealed class RemoteHttpContext
     /// <summary>True once the response has been switched to an open-ended stream.</summary>
     public bool IsStreaming { get; private set; }
 
+    internal async Task<System.Net.WebSockets.WebSocket> UpgradeBrowserAsync(string key, CancellationToken token)
+    {
+        // RFC 6455 handshake only. System.Net.WebSockets owns all subsequent framing.
+        var accept = Convert.ToBase64String(System.Security.Cryptography.SHA1.HashData(
+            Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+        var header = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n" +
+                     $"Sec-WebSocket-Accept: {accept}\r\nSec-WebSocket-Protocol: {RemoteBrowser.Protocol}\r\n\r\n";
+        KeepAlive = false;
+        IsStreaming = true;
+        await WriteWithDeadlineAsync(Encoding.ASCII.GetBytes(header), token).ConfigureAwait(false);
+        return System.Net.WebSockets.WebSocket.CreateFromStream(Stream,
+            isServer: true, RemoteBrowser.Protocol, Timeout.InfiniteTimeSpan);
+    }
+
     public Task WriteJsonAsync(string json, CancellationToken cancellationToken, int status = 200) =>
         WriteAsync(
             status,

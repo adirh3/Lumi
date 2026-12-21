@@ -189,6 +189,9 @@ public sealed record RemoteChatListState(
 public sealed class RemoteChatStatus
 {
     public Guid ChatId { get; set; }
+    /// <summary>This chat has a live browser. Titles, URLs and pixels travel only on explicit attachment.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasBrowser { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsPaused { get; set; }
     /// <summary>The main assistant is working, independently of background session activity.</summary>

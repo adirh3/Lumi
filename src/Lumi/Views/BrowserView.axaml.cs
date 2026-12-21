@@ -125,6 +125,7 @@ public partial class BrowserView : UserControl
         });
         _browserService.UrlChanged += _urlChangedHandler;
         UpdateTabs();
+        SyncLiveBrowserButton();
         ShowBrowserError(null);
 
         // Pre-set the HWND so tools can trigger lazy initialization
@@ -170,6 +171,7 @@ public partial class BrowserView : UserControl
 
         _urlChangedHandler = null;
         _browserService = null;
+        SyncLiveBrowserButton();
         _dataStore = null;
         _isInitialized = false;
         if (clearTabs)
@@ -309,6 +311,7 @@ public partial class BrowserView : UserControl
 
             UpdateWebViewBounds();
             UpdateTabs();
+            SyncLiveBrowserButton();
             UpdateUrl();
             SyncCommentPage();
         });
@@ -322,10 +325,25 @@ public partial class BrowserView : UserControl
             if (service is null || !ReferenceEquals(service, _browserService))
                 return;
             UpdateTabs();
+            SyncLiveBrowserButton();
             UpdateUrl();
             SyncCommentPage();
             UpdateWebViewBounds();
         });
+    }
+
+    private void SyncLiveBrowserButton()
+    {
+#if WINDOWS
+        this.FindControl<Button>("EndLiveBrowser")!.IsVisible = _browserService?.HasLiveView == true;
+#endif
+    }
+
+    private void OnEndLiveBrowser(object? sender, RoutedEventArgs e)
+    {
+#if WINDOWS
+        _browserService?.EndLiveView();
+#endif
     }
 
     private async void OnNewTabClick(object? sender, RoutedEventArgs e)

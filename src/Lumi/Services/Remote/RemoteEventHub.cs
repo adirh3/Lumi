@@ -715,6 +715,7 @@ internal sealed class RemoteEventHub : IDisposable
                 MarkStatusDirty(observer.Surface.CurrentChat?.Id);
                 break;
             case nameof(ChatViewModel.IsStreaming):
+            case nameof(ChatViewModel.HasUsedBrowser):
             case nameof(ChatViewModel.HasQueuedSends):
             case nameof(ChatViewModel.StatusText):
             case nameof(ChatViewModel.SelectedModel):

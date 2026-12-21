@@ -357,6 +357,25 @@ The report's `operationTimings` measures local fixture tool-completion durations
 compare the same host/configuration, not an input-to-pixel or universal website SLA.
 For code ownership and maintenance invariants, see [Embedded browser maintenance](../AGENTS.md#embedded-browser-maintenance).
 
+#### Live browser on mobile
+
+`live-browser-v1` is optional. On a protected connection to a Windows host, `RemoteChatStatus.HasBrowser`
+advertises an existing chat browser without creating one or sending page data. Only tapping the globe
+requests a short-lived one-use grant (`POST /lumi/browser/ticket`) with the normal device header and
+the device’s separate browser permission. The client offers the grant alongside `lumi-browser-v1`
+during the same-origin `/lumi/browser/live` WebSocket upgrade. It never puts the pairing token in a URL.
+The desktop binds the grant to its origin, pairing and chat and retains the existing owner rather than
+opening the chat. Revocation, changing networks and closing the view release the stream.
+
+`BrowserService.LiveView` runs capture and page-only input on the WebView2 dispatcher. The panel wins
+over the offscreen device viewport. A new document, viewport, tab or control handoff invalidates prior
+input. Chrome’s screencast acknowledgement and the phone’s decode acknowledgement are independent:
+`RemoteBrowserSession` retains only the latest waiting picture and allows one in flight. Binary messages
+are a little-endian epoch and frame number (two 32-bit integers) followed by JPEG bytes; text messages
+are bounded `RemoteJsonContext` control DTOs. Neither stream runs over chat SSE. Check the actual
+WebView2 tests in `BrowserBackgroundRenderingTests` in a fresh Windows test process; the shared
+phone/tablet layout tests are in `MobileFilePreviewTests`.
+
 On Windows, the real `BrowserServiceIntegrationTests` fixture can additionally
 require hardware WebGL rendering before and after native window transfers:
 

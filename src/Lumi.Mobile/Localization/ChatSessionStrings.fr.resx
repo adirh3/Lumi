@@ -968,4 +968,31 @@
   <data name="NoFilterChoices" xml:space="preserve"><value>Aucun projet ni aucune étiquette ne correspond</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>Voir 1 discussion</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Voir {0:N0} discussions</value></data>
+  <data name="LiveBrowserTitle" xml:space="preserve"><value>Navigateur en direct</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>Sur votre PC, ouvrez Paramètres → Mobile et autorisez cet appareil à accéder au navigateur. Réessayez ensuite.</value></data>
+  <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Navigateur indisponible. Vérifiez que l’onglet est ouvert et qu’aucun autre téléphone ne l’affiche.</value></data>
+  <data name="LiveBrowserDisconnected" xml:space="preserve"><value>La vue en direct a pris fin. Vérifiez la page avant de répéter une action.</value></data>
+  <data name="LiveBrowserConnecting" xml:space="preserve"><value>Connexion à l’onglet…</value></data>
+  <data name="LiveBrowserDesktopPrompt" xml:space="preserve"><value>Continuez sur le PC pour voir cette page ou répondre au navigateur.</value></data>
+  <data name="LiveBrowserLive" xml:space="preserve"><value>En direct du PC</value></data>
+  <data name="LiveBrowserWatching" xml:space="preserve"><value>Suivi de Lumi</value></data>
+  <data name="LiveBrowserTake" xml:space="preserve"><value>Prendre la main</value></data>
+  <data name="LiveBrowserWaiting" xml:space="preserve"><value>Fin de l’étape en cours…</value></data>
+  <data name="LiveBrowserRelease" xml:space="preserve"><value>Laisser Lumi continuer</value></data>
+  <data name="LiveBrowserTabs" xml:space="preserve"><value>Onglets</value></data>
+  <data name="LiveBrowserNewTab" xml:space="preserve"><value>Nouvel onglet</value></data>
+  <data name="LiveBrowserCloseTab" xml:space="preserve"><value>Fermer l’onglet</value></data>
+  <data name="LiveBrowserForward" xml:space="preserve"><value>Avancer</value></data>
+  <data name="LiveBrowserKeyboard" xml:space="preserve"><value>Afficher le clavier</value></data>
+  <data name="LiveBrowserDesktopSize" xml:space="preserve"><value>Vue ordinateur</value></data>
+  <data name="LiveBrowserFit" xml:space="preserve"><value>Adapter à cet appareil</value></data>
+  <data name="LiveBrowserZoom" xml:space="preserve"><value>Zoom ou réinitialisation</value></data>
+  <data name="LiveBrowserType" xml:space="preserve"><value>Saisir ici puis insérer</value></data>
+  <data name="LiveBrowserBackspace" xml:space="preserve"><value>Retour arrière</value></data>
+  <data name="LiveBrowserInsert" xml:space="preserve"><value>Insérer le texte ou valider</value></data>
+  <data name="LiveBrowserAddress" xml:space="preserve"><value>Adresse web</value></data>
+  <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>Saisissez une adresse http ou https.</value></data>
+  <data name="LiveBrowserGo" xml:space="preserve"><value>Aller</value></data>
+  <data name="LiveBrowserSelect" xml:space="preserve"><value>Choisir une option</value></data>
+  <data name="LiveBrowserPick" xml:space="preserve"><value>Touchez un élément ou tracez une zone.</value></data>
 </root>

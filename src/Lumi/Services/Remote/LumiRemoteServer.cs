@@ -37,7 +37,7 @@ namespace Lumi.Services.Remote;
 /// interface; private-LAN callers are accepted only after the user selects Local Wi-Fi.</item>
 /// </list>
 /// </remarks>
-public sealed class LumiRemoteServer : IAsyncDisposable
+public sealed partial class LumiRemoteServer : IAsyncDisposable
 {
     internal const int PairingFailedAttemptLimit = 5;
     internal const int MaxTrackedCommandRequestsPerDevice = 512;
@@ -474,6 +474,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             stream.Dispose();
         _streams.Clear();
         _voice.EndSessions();
+        EndBrowserSessions();
 
         if (Dispatcher.UIThread.CheckAccess())
             _phoneNotifications.Detach();
@@ -494,6 +495,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     {
         if (DevTunnelOrigin is null)
         {
+            EndBrowserSessions();
             lock (_deviceAuthorizationGate)
                 _deviceTunnelAccess.Clear();
             foreach (var stream in _streams.Values)
@@ -569,6 +571,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 return;
 
             RefreshDiscovery();
+            EndBrowserSessions();
             foreach (var stream in _streams.Values)
                 stream.Dispose();
             StateChanged?.Invoke();
@@ -626,6 +629,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     _ = CheckTailscaleHttpsAsync(enable: true);
             }
             RefreshDiscovery();
+            EndBrowserSessions();
             foreach (var stream in _streams.Values)
                 stream.Dispose();
             StateChanged?.Invoke();
@@ -796,10 +800,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         if (RemoteWebAppHandler.IsWebPath(path))
             return RemoteHttpPreflightResult.Allow(0);
 
+        // A web app cannot send custom headers on an upgrade. Only the single-use grant
+        // issued by the authenticated ticket route can authorize this bodyless request.
+        if (path == RemoteProtocol.Routes.BrowserLive && IsPendingBrowserUpgrade(request))
+            return RemoteHttpPreflightResult.Allow(0);
+
         if (!TryAuthorize(request, out _))
             return RemoteHttpPreflightResult.Reject(401, Loc.Remote_PairDeviceFirst);
 
-        if (path == RemoteProtocol.Routes.TunnelAccess)
+        if (path is RemoteProtocol.Routes.TunnelAccess or RemoteProtocol.Routes.BrowserTicket)
             return RemoteHttpPreflightResult.Allow(0);
 
         if (path == RemoteProtocol.Routes.Upload)
@@ -907,6 +916,12 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 return;
             }
 
+            if (path == RemoteProtocol.Routes.BrowserLive)
+            {
+                await HandleLiveBrowserAsync(context, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (!TryAuthorize(context.Request, out var device))
             {
                 await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken)
@@ -917,6 +932,12 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             switch (path)
             {
+                case RemoteProtocol.Routes.BrowserTicket:
+                    await HandleBrowserTicketAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
+                case RemoteProtocol.Routes.BrowserDownload:
+                    await HandleBrowserDownloadAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
                 case RemoteProtocol.Routes.TunnelAccess:
                     await HandleTunnelAccessAsync(context, device, cancellationToken).ConfigureAwait(false);
                     return;
@@ -1092,7 +1113,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     {
         var hello = new RemoteHello
         {
-            Capabilities = [.. RemoteProtocol.Capabilities.Server],
+            Capabilities = RemoteProjector.ServerCapabilities(_dataStore),
             InstanceId = _instanceId,
             HostName = Environment.MachineName,
             UserName = _dataStore.Data.Settings.UserName ?? "",
@@ -2920,6 +2941,18 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         var displayName = SanitizeUploadDisplayName(originalName);
         var safeExtension = GetSafeUploadExtension(displayName);
 
+        var browserField = context.Request.QueryValue("browserField");
+        var browserToken = browserField is null ? null :
+            await BrowserUploadLifetimeAsync(context.Request, device, browserField);
+        if (browserField is not null && browserToken is null)
+        {
+            context.KeepAlive = false;
+            await WriteErrorAsync(context, 409, Loc.Get("Remote_ArgumentInvalid", "browserField"), cancellationToken);
+            return;
+        }
+        using var transfer = browserToken.HasValue
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, browserToken.Value) : null;
+        cancellationToken = transfer?.Token ?? cancellationToken;
         var root = GetMobileUploadRoot();
         var deviceFolder = Path.Combine(root, GetDeviceUploadFolderName(device.DeviceId));
         string target;
@@ -2954,6 +2987,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         finally
         {
             _uploadGate.Release();
+        }
+
+        if (browserField is not null)
+        {
+            if (!await AttachBrowserFileAsync(context.Request, device, browserField, target))
+            {
+                await WriteErrorAsync(context, 409, Loc.Get("Remote_ArgumentInvalid", "browserField"), cancellationToken);
+                return;
+            }
         }
 
         await context.WriteJsonAsync(
@@ -3692,6 +3734,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     private void DisposeDeviceStreamsLocked(string deviceId)
     {
+        EndBrowserSessions(deviceId);
         _deviceTunnelAccess.Remove(deviceId);
         _voice.CancelDevice(deviceId);
         foreach (var stream in _streams.Values.Where(stream =>

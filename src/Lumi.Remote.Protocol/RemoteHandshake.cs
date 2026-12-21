@@ -236,6 +236,9 @@ public sealed class RemoteMessageReply
 /// <summary>A comment on words of an answer: the words, and what the user wrote about them.</summary>
 public sealed class RemoteMessageComment
 {
+    /// <summary>Browser comments name a selection held by this chat on the PC, never a path or a supplied script.</summary>
+    public Guid? BrowserSelectionId { get; set; }
+
     /// <summary>The answer's message.</summary>
     public Guid MessageId { get; set; }
 

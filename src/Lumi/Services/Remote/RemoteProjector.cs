@@ -67,7 +67,7 @@ internal static class RemoteProjector
         settings.DefaultModelChoices = [.. main.SettingsVM.AvailableModels];
         return new RemoteSnapshot
         {
-            Capabilities = [.. RemoteProtocol.Capabilities.Server],
+            Capabilities = ServerCapabilities(dataStore),
             IsPartial = isPartial,
             HostName = Environment.MachineName,
             IsConnected = main.IsConnected,
@@ -449,6 +449,14 @@ internal static class RemoteProjector
         return main.ChatVM.CurrentChat?.Id == chatId ? main.ChatVM : null;
     }
 
+    internal static List<string> ServerCapabilities(DataStore store) =>
+        OffersLiveBrowser(store)
+            ? [.. RemoteProtocol.Capabilities.Server, RemoteProtocol.Capabilities.LiveBrowserV1]
+            : [.. RemoteProtocol.Capabilities.Server];
+
+    internal static bool OffersLiveBrowser(DataStore store) =>
+        OperatingSystem.IsWindows() && !store.Data.Settings.RemoteAllowInsecureLan;
+
     private static string? GetChatPreview(Chat chat, ChatViewModel? owner)
     {
         if (owner?.CurrentChat?.Id == chat.Id && owner.Messages.Count > 0)
@@ -544,6 +552,7 @@ internal static class RemoteProjector
         return BoundStatus(new RemoteChatStatus
         {
             ChatId = chatId,
+            HasBrowser = OffersLiveBrowser(dataStore) && chatVm.HasBrowserService(chatId),
             IsBusy = isBusy,
             IsPaused = chat.IsPaused,
             IsStreaming = isStreaming,
@@ -3065,6 +3074,7 @@ internal static class RemoteProjector
         transcript.Status = new RemoteChatStatus
         {
             ChatId = transcript.Status.ChatId,
+            HasBrowser = transcript.Status.HasBrowser,
             IsBusy = transcript.Status.IsBusy,
             IsPaused = transcript.Status.IsPaused,
             IsStreaming = transcript.Status.IsStreaming,
@@ -3386,6 +3396,7 @@ internal static class RemoteProjector
         new()
         {
             ChatId = status.ChatId,
+            HasBrowser = status.HasBrowser,
             IsBusy = status.IsBusy,
             IsPaused = status.IsPaused,
             IsStreaming = status.IsStreaming,

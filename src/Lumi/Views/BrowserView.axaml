@@ -376,7 +376,7 @@
           </Button>
         </Grid>
 
-        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Height="28">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto" Height="28">
           <Button x:Name="BackButton"
                   Classes="subtle browser-chrome-button"
                   ToolTip.Tip="{loc:Str Browser_Back}"
@@ -432,6 +432,9 @@
             </ToolTip.Tip>
             <PathIcon Data="{x:Static vm:WorkspaceIcons.Messages}" />
           </ToggleButton>
+          <Button x:Name="EndLiveBrowser" Grid.Column="5" Margin="4,0,0,0" IsVisible="False"
+                  Classes="subtle" Padding="8,2" MinHeight="0" Click="OnEndLiveBrowser"
+                  Content="{loc:Str Remote_EndBrowser}" />
         </Grid>
         <TextBlock x:Name="BrowserErrorText" IsVisible="False" TextWrapping="Wrap" Margin="4,0"
                    Classes="caption" Foreground="{DynamicResource Brush.TextSecondary}" />

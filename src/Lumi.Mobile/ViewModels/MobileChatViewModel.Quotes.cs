@@ -285,6 +285,7 @@ public sealed partial class MobileChatViewModel
             new RemoteMessageComment
             {
                 MessageId = comment.Comment.MessageId,
+                BrowserSelectionId = comment.Comment.BrowserSelectionId,
                 Quote = comment.Comment.Quote,
                 Text = comment.Text,
                 Author = comment.Comment.Author
@@ -381,6 +382,7 @@ public sealed partial class MobileChatViewModel
         PendingComments.Contains(comment)
             ? comment
             : PendingComments.FirstOrDefault(item => item.Comment.MessageId == comment.Comment.MessageId
+                                                     && item.Comment.BrowserSelectionId == comment.Comment.BrowserSelectionId
                                                      && string.Equals(item.Comment.Quote, comment.Comment.Quote, StringComparison.Ordinal));
 
     /// <summary>
@@ -448,7 +450,7 @@ public sealed partial class MobileChatViewModel
         public static MessageQuotes Merge(MessageQuotes returned, MessageQuotes draft) => new(
             draft.Reply ?? returned.Reply,
             [.. returned.Comments.Concat(draft.Comments)
-                .DistinctBy(comment => (comment.MessageId, comment.Quote))
+                .DistinctBy(comment => (comment.MessageId, comment.BrowserSelectionId, comment.Quote))
                 .Take(RemoteProtocol.MobileCommentCountLimit)]);
 
         /// <summary>
@@ -467,6 +469,7 @@ public sealed partial class MobileChatViewModel
 
         private static bool SameComment(RemoteMessageComment first, RemoteMessageComment second) =>
             first.MessageId == second.MessageId
+            && first.BrowserSelectionId == second.BrowserSelectionId
             && string.Equals(first.Quote, second.Quote, StringComparison.Ordinal)
             && string.Equals(first.Text, second.Text, StringComparison.Ordinal);
     }
@@ -503,6 +506,7 @@ public sealed partial class MobileChatViewModel
     private static RemoteMessageComment Copy(RemoteMessageComment comment) => new()
     {
         MessageId = comment.MessageId,
+        BrowserSelectionId = comment.BrowserSelectionId,
         Quote = comment.Quote,
         Text = comment.Text,
         Author = comment.Author

@@ -14,7 +14,7 @@ public sealed partial class MobileChatViewModel
     /// otherwise. It belongs to this chat and closes with it.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFilePreviewOpen))]
+    [NotifyPropertyChangedFor(nameof(IsFilePreviewOpen), nameof(HasPreview))]
     private FilePreviewViewModel? _filePreview;
     private readonly Dictionary<int, FilePreviewViewModel> _imageGalleryPreviews = [];
 
@@ -78,6 +78,7 @@ public sealed partial class MobileChatViewModel
             IsActivitySheetOpen = false;
         }
         IsGitChangesOpen = false;
+        CloseLiveBrowser();
         ReplaceFilePreview(preview);
         _ = preview.LoadAsync();
         if (preview.HasImageGallery)
@@ -117,7 +118,11 @@ public sealed partial class MobileChatViewModel
     }
 
     [RelayCommand]
-    private void CloseFilePreview() => ReplaceFilePreview(null);
+    private void CloseFilePreview()
+    {
+        CloseLiveBrowser();
+        ReplaceFilePreview(null);
+    }
 
     private void ReplaceFilePreview(FilePreviewViewModel? preview)
     {
