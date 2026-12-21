@@ -994,5 +994,6 @@
   <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>请输入 http 或 https 网址。</value></data>
   <data name="LiveBrowserGo" xml:space="preserve"><value>前往</value></data>
   <data name="LiveBrowserSelect" xml:space="preserve"><value>选择一个选项</value></data>
+  <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>此列表过长，无法在这里显示。请在电脑上选择一个选项。</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>点按元素或拖动以选择区域。</value></data>
 </root>

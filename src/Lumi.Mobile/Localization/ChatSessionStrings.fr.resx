@@ -994,5 +994,6 @@
   <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>Saisissez une adresse http ou https.</value></data>
   <data name="LiveBrowserGo" xml:space="preserve"><value>Aller</value></data>
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Choisir une option</value></data>
+  <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>Cette liste est trop longue pour être affichée ici. Choisissez une option sur votre PC.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>Touchez un élément ou tracez une zone.</value></data>
 </root>

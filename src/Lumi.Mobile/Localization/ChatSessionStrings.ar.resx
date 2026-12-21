@@ -2322,5 +2322,6 @@
   <data name="LiveBrowserInvalidAddress" xml:space="preserve"><value>أدخل عنوان http أو https.</value></data>
   <data name="LiveBrowserGo" xml:space="preserve"><value>انتقال</value></data>
   <data name="LiveBrowserSelect" xml:space="preserve"><value>اختر خيارًا</value></data>
+  <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>هذه القائمة طويلة جدًا لعرضها هنا. اختر أحد الخيارات على الكمبيوتر.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>اضغط على عنصر أو اسحب لتحديد منطقة.</value></data>
 </root>

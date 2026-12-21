@@ -1209,7 +1209,7 @@ public sealed class MobileFilePreviewTests
                 }
             }
             await State(state with { TabId = "local", Epoch = 6, Tabs = [new("local", ""), .. state.Tabs], Error = "protected" });
-            await SettleAsync(window, () => viewer.HasError && !shell.IsFilePreviewMoving);
+            await SettleAsync(window, () => viewer.HasError && !shell.IsFilePreviewMoving && !shell.IsModalSheetPresented);
             Assert.False(Find<Button>(view, "BrowserAddress").IsEnabled);
             Tap(window, Find<Button>(view, "BrowserTabsButton"));
             await SettleAsync(window);
@@ -1224,7 +1224,7 @@ public sealed class MobileFilePreviewTests
             await socket.SendAsync(header.AsMemory(), WebSocketMessageType.Binary, false, token);
             await socket.SendAsync(image.AsMemory(), WebSocketMessageType.Binary, true, token);
             Assert.Equal("ack", (await Input()).Action);
-            await SettleAsync(window, () => viewer.CanInteract && !shell.IsFilePreviewMoving);
+            await SettleAsync(window, () => viewer.CanInteract && !shell.IsFilePreviewMoving && !shell.IsModalSheetPresented);
             var viewport = Find<Panel>(view, "BrowserViewport");
             var origin = viewport.TranslatePoint(default, window)!.Value;
             var middle = origin + new Vector(viewport.Bounds.Width / 2, viewport.Bounds.Height / 2);
@@ -1247,17 +1247,19 @@ public sealed class MobileFilePreviewTests
             Assert.Equal(("date", "2027-01-18"), (choice.Action, choice.Value));
 
             await State(state);
-            await SettleAsync(window);
+            await SettleAsync(window, () => !shell.IsModalSheetPresented);
             var pageHeight = viewport.Bounds.Height;
             touch = window.TouchBegin(middle);
             window.TouchEnd(touch, middle);
             Assert.Equal("tap", (await Input()).Action);
             await State(state with { Editor = "select", Options = [] });
-            await SettleAsync(window);
-            Assert.True(Find<TextBlock>(view, "BrowserDesktopChoice").IsEffectivelyVisible);
+            await SettleAsync(window, () => viewer.OptionsOpen && shell.IsModalSheetPresented);
+            var warning = Find<TextBlock>(view, "BrowserDesktopChoice");
+            Assert.True(warning.IsEffectivelyVisible);
+            Assert.Equal(Lumi.Mobile.Localization.ChatSessionStrings.Get("LiveBrowserChooseOnPc"), warning.Text);
             Assert.Equal(pageHeight, viewport.Bounds.Height);
             shell.GoBackCommand.Execute(null);
-            await SettleAsync(window, () => !viewer.OptionsOpen);
+            await SettleAsync(window, () => !viewer.OptionsOpen && !shell.IsModalSheetPresented);
 
             Tap(window, Find<Button>(view, "BrowserComment"));
             await SettleAsync(window);

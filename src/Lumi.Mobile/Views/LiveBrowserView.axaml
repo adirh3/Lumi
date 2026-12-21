@@ -269,7 +269,7 @@
         <ListBox x:Name="BrowserOptions" ItemsSource="{Binding State.Options}" SelectionChanged="OptionSelected"
                  IsVisible="{Binding !NeedsDesktopChoice}" />
         <TextBlock x:Name="BrowserDesktopChoice" Margin="20,4,20,20" TextWrapping="Wrap"
-                   IsVisible="{Binding NeedsDesktopChoice}" Text="{loc:Str LiveBrowserDesktopPrompt}" />
+                   IsVisible="{Binding NeedsDesktopChoice}" Text="{loc:Str LiveBrowserChooseOnPc}" />
       </Panel>
     </sc:StrataBottomSheet>
     <sc:StrataBottomSheet Classes="touch-picker" Title="{loc:Str DatePicker}" IsOpen="{Binding DateOpen, Mode=TwoWay}">
