@@ -261,9 +261,24 @@ public sealed partial class ChatGroupViewModel : ObservableObject
     [ObservableProperty] private string _label = "";
 
     public bool IsPinnedGroup { get; init; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatus), nameof(IsNeedsYou), nameof(IsWorking), nameof(IsUnread), nameof(IsRead))]
+    private ChatFilterStatus? _status;
+
+    public bool HasStatus => Status.HasValue;
+    public bool IsNeedsYou => Status == ChatFilterStatus.NeedsYou;
+    public bool IsWorking => Status == ChatFilterStatus.Working;
+    public bool IsUnread => Status == ChatFilterStatus.Unread;
+    public bool IsRead => Status == ChatFilterStatus.Read;
+
     public ObservableCollection<ChatListItemViewModel> Chats { get; } = [];
 
-    public ChatGroupViewModel(string label) => Label = label;
+    public ChatGroupViewModel(string label, ChatFilterStatus? status = null)
+    {
+        Label = label;
+        Status = status;
+    }
 }
 
 /// <summary>
@@ -426,6 +441,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         _source.Select(group => new RemoteChatGroup
         {
             Label = group.Label,
+            Status = group.Status,
             Chats = [.. group.Chats]
         }).ToList();
 
@@ -669,9 +685,10 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
                 groupOf[chat.Id] = group;
         }
 
-        var arriving = new List<(string Label, RemoteChat Chat)>();
+        var arriving = new List<(string Label, ChatFilterStatus? Status, RemoteChat Chat)>();
         foreach (var incomingGroup in page.Groups)
         {
+            var label = incomingGroup.Status is { } status ? Strings.FilterStatus(status) : incomingGroup.Label;
             foreach (var incoming in incomingGroup.Chats)
             {
                 if (incoming.IsCompanion && ProjectFilterId is not null)
@@ -682,13 +699,13 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
                 if (current is null || index < 0)
                 {
                     if (!filtered)
-                        arriving.Add((incomingGroup.Label, incoming));
+                        arriving.Add((label, incomingGroup.Status, incoming));
                 }
-                else if (!filtered && !string.Equals(current.Label, incomingGroup.Label, StringComparison.Ordinal))
+                else if (!filtered && !string.Equals(current.Label, label, StringComparison.Ordinal))
                 {
                     current.Chats.RemoveAt(index);
                     groupOf.Remove(incoming.Id);
-                    arriving.Add((incomingGroup.Label, incoming));
+                    arriving.Add((label, incomingGroup.Status, incoming));
                 }
                 else
                 {
@@ -702,8 +719,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         // Inserted at the top in reverse, so they keep the desktop's newest-first order.
         for (var i = arriving.Count - 1; i >= 0; i--)
         {
-            var (label, chat) = arriving[i];
-            GetOrAddGroup(label, chat).Chats.Insert(0, chat);
+            var (label, status, chat) = arriving[i];
+            GetOrAddGroup(label, status, chat).Chats.Insert(0, chat);
         }
 
         _source.RemoveAll(group => group.Chats.Count == 0);
@@ -730,22 +747,27 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>A group for an arriving row: Pinned leads, date groups follow newest first.</summary>
-    private RemoteChatGroup GetOrAddGroup(string label, RemoteChat chat)
+    /// <summary>A group for an arriving row: Pinned leads, then status order or newest-first date groups.</summary>
+    private RemoteChatGroup GetOrAddGroup(string label, ChatFilterStatus? status, RemoteChat chat)
     {
         if (_source.FirstOrDefault(group => string.Equals(group.Label, label, StringComparison.Ordinal))
             is { } existing)
         {
+            existing.Status ??= status;
             return existing;
         }
 
-        var added = new RemoteChatGroup { Label = label };
+        var added = new RemoteChatGroup { Label = label, Status = status };
         var index = string.Equals(label, _pinnedGroupLabel, StringComparison.Ordinal)
             ? 0
-            : _source.FindIndex(group =>
-                !string.Equals(group.Label, _pinnedGroupLabel, StringComparison.Ordinal)
-                && group.Chats.Count > 0
-                && group.Chats.Max(row => row.UpdatedAt) < chat.UpdatedAt);
+            : status is { } groupStatus
+                ? _source.FindIndex(group =>
+                    !string.Equals(group.Label, _pinnedGroupLabel, StringComparison.Ordinal)
+                    && (group.Status is null || group.Status > groupStatus))
+                : _source.FindIndex(group =>
+                    !string.Equals(group.Label, _pinnedGroupLabel, StringComparison.Ordinal)
+                    && group.Chats.Count > 0
+                    && group.Chats.Max(row => row.UpdatedAt) < chat.UpdatedAt);
         _source.Insert(index < 0 ? _source.Count : index, added);
         return added;
     }
@@ -1010,7 +1032,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     private void Rebuild()
     {
         var query = SearchText.Trim();
-        var projected = new List<(string Label, List<RemoteChat> Chats)>();
+        var projected = new List<(string Label, ChatFilterStatus? Status, List<RemoteChat> Chats)>();
         var remainingVisibleSlots = _visibleLimit;
         var matchingChatCount = _serverPaged ? _totalChatCount : 0;
         var visibleChatCount = 0;
@@ -1057,7 +1079,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             }
 
             if (visibleChats is not null)
-                projected.Add((group.Label, visibleChats));
+                projected.Add((group.Label, group.Status, visibleChats));
         }
 
         var visibleIds = projected
@@ -1072,13 +1094,17 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         // preserves row instances across server updates.
         for (var i = 0; i < projected.Count; i++)
         {
-            var (label, chats) = projected[i];
+            var (label, status, chats) = projected[i];
 
             var existingGroup = Groups.FirstOrDefault(group => group.Label == label);
             if (existingGroup is null)
-                Groups.Insert(i, new ChatGroupViewModel(label) { IsPinnedGroup = label == _pinnedGroupLabel });
-            else if (!ReferenceEquals(Groups[i], existingGroup))
-                Groups.Move(Groups.IndexOf(existingGroup), i);
+                Groups.Insert(i, new ChatGroupViewModel(label, status) { IsPinnedGroup = label == _pinnedGroupLabel });
+            else
+            {
+                existingGroup.Status = status;
+                if (!ReferenceEquals(Groups[i], existingGroup))
+                    Groups.Move(Groups.IndexOf(existingGroup), i);
+            }
 
             var target = Groups[i].Chats;
             for (var j = 0; j < chats.Count; j++)
@@ -1392,6 +1418,10 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             {
                 target = new RemoteChatGroup { Label = label, Status = incomingGroup.Status };
                 _source.Add(target);
+            }
+            else if (incomingGroup.Status is not null)
+            {
+                target.Status = incomingGroup.Status;
             }
 
             foreach (var incoming in incomingGroup.Chats)

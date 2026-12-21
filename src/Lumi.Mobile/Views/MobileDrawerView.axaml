@@ -332,7 +332,17 @@
           </ItemsControl.ItemsPanel>
           <ItemsControl.DataTemplates>
             <DataTemplate x:DataType="vm:ChatGroupViewModel">
-              <TextBlock Text="{Binding Label}" IsVisible="{Binding !IsPinnedGroup}" Classes="group-label drawer-group-label" />
+              <Grid ColumnDefinitions="15,*" Margin="24,14,24,6" IsVisible="{Binding !IsPinnedGroup}">
+                <Border x:Name="DrawerGroupStatusDot" Classes="chat-row-dot"
+                        Classes.needs-you="{Binding IsNeedsYou}"
+                        Classes.idle="{Binding IsRead}"
+                        IsVisible="{Binding HasStatus}"
+                        HorizontalAlignment="Left"
+                        sa:LifecycleOpacityPulse.IsActive="{Binding IsWorking}"
+                        IsHitTestVisible="False" />
+                <TextBlock Grid.Column="1" Text="{Binding Label}" Classes="group-label drawer-group-label"
+                           Margin="0" VerticalAlignment="Center" />
+              </Grid>
             </DataTemplate>
             <DataTemplate x:DataType="vm:ChatListItemViewModel">
               <!-- A sub-chat sits in a lane indented under its parent, on a branch drawn in the indent: down from the

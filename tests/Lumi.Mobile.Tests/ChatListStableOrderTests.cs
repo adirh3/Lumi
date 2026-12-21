@@ -297,6 +297,60 @@ public sealed class ChatListStableOrderTests
         Assert.True(coldList.ShowEmptyState);
     }
 
+    [Fact]
+    public async Task StatusGroups_PreserveStatusAcrossApplyMergePageMergeLiveAndSnapshot()
+    {
+        var pinned = Updated(Row("Pinned", -1), -1, pinned: true);
+        var waiting = Row("Waiting", -2);
+        var read = Row("Read", -10);
+        var olderRead = Row("Older read", -60);
+        var working = Updated(Row("Working", 0), 0, running: true);
+        var sink = new PageSink();
+        using var list = new ChatListViewModel(sink);
+
+        var initial = Page(
+            Group("Pinned", pinned),
+            new RemoteChatGroup { Label = "Needs you", Status = ChatFilterStatus.NeedsYou, Chats = [waiting] },
+            new RemoteChatGroup { Label = "Read", Status = ChatFilterStatus.Read, Chats = [read] });
+        initial.HasMore = true;
+        initial.TotalCount = 4;
+
+        list.Apply(initial);
+        Assert.Equal(new ChatFilterStatus?[] { null, ChatFilterStatus.NeedsYou, ChatFilterStatus.Read },
+            list.Groups.Select(g => g.Status));
+        Assert.False(list.Groups[0].HasStatus);
+        Assert.True(list.Groups[1].IsNeedsYou);
+        Assert.True(list.Groups[2].IsRead);
+        Assert.Equal(new ChatFilterStatus?[] { null, ChatFilterStatus.NeedsYou, ChatFilterStatus.Read },
+            list.SnapshotLoadedGroups().Select(g => g.Status));
+
+        // Loading the next page preserves status on existing groups and adds new status groups.
+        var unread = Updated(Row("Unread", -5), -5, unread: true);
+        sink.Next = Page(
+            new RemoteChatGroup { Label = "Unread", Status = ChatFilterStatus.Unread, Chats = [unread] },
+            new RemoteChatGroup { Label = "Read", Status = ChatFilterStatus.Read, Chats = [olderRead] });
+        sink.Next.TotalCount = 5;
+        await list.LoadMoreChatsCommand.ExecuteAsync(null);
+
+        Assert.Equal(
+            new ChatFilterStatus?[] { null, ChatFilterStatus.NeedsYou, ChatFilterStatus.Read, ChatFilterStatus.Unread },
+            list.Groups.Select(g => g.Status));
+        Assert.True(list.Groups[3].IsUnread);
+
+        // Live push inserts a new Working status section right after NeedsYou (and after Pinned)
+        // using the localized status label and carrying Status forward.
+        list.ApplyLive(Patch(
+            new RemoteChatGroup { Label = "Working (server)", Status = ChatFilterStatus.Working, Chats = [working] }));
+
+        var workingGroup = Assert.Single(list.Groups, g => g.Status == ChatFilterStatus.Working);
+        Assert.True(workingGroup.IsWorking);
+        Assert.Equal(2, list.Groups.IndexOf(workingGroup));
+        Assert.Equal(Lumi.Mobile.Localization.ChatSessionStrings.FilterStatus(ChatFilterStatus.Working), workingGroup.Label);
+        Assert.Contains(workingGroup.Chats, c => c.Id == working.Id);
+        Assert.Equal(ChatFilterStatus.Working,
+            Assert.Single(list.SnapshotLoadedGroups(), g => g.Status == ChatFilterStatus.Working).Status);
+    }
+
     private static List<ChatListItemViewModel> Rows(ChatListViewModel list) =>
         list.Groups.SelectMany(group => group.Chats).ToList();
 

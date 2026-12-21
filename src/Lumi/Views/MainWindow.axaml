@@ -1206,7 +1206,7 @@
     <Style Selector="Border#ChatHoverCard Border.chat-state-dot.paused">
       <Setter Property="Background" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="Border#ChatHoverCard Border.chat-state-dot.live">
+    <Style Selector="Border#SidebarBorder Border.chat-state-dot.live, Border#ChatHoverCard Border.chat-state-dot.live">
       <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
       <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
       <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
@@ -1906,7 +1906,17 @@
                       <ItemsControl.ItemTemplate>
                         <DataTemplate>
                           <StackPanel x:DataType="vm:ChatGroup" Margin="0,0,0,2">
-                            <TextBlock Text="{Binding Label}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
+                            <Grid ColumnDefinitions="21,*" Margin="0,13,12,5" IsVisible="{Binding HasHeading}">
+                              <Border x:Name="ChatGroupStatusDot" Classes="chat-state-dot"
+                                      Classes.needs-you="{Binding IsNeedsYou}"
+                                      Classes.live="{Binding IsWorking}"
+                                      Classes.idle="{Binding IsRead}"
+                                      IsVisible="{Binding HasStatus}"
+                                      Margin="0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      IsHitTestVisible="False" />
+                              <TextBlock Grid.Column="1" Text="{Binding Label}" Classes="chat-group"
+                                         Margin="0" VerticalAlignment="Center" />
+                            </Grid>
                             <ListBox Classes="sidebar-list chat-list"
                                      ItemsSource="{Binding Chats}"
                                      SelectionMode="Single"
@@ -2201,7 +2211,17 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:ProjectChatPreviewRow">
                         <StackPanel>
-                          <TextBlock Text="{Binding Heading}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
+                          <Grid ColumnDefinitions="21,*" Margin="0,13,12,5" IsVisible="{Binding HasHeading}">
+                            <Border x:Name="PreviewGroupStatusDot" Classes="chat-state-dot"
+                                    Classes.needs-you="{Binding IsNeedsYou}"
+                                    Classes.live="{Binding IsWorking}"
+                                    Classes.idle="{Binding IsRead}"
+                                    IsVisible="{Binding HasHeadingStatus}"
+                                    Margin="0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    IsHitTestVisible="False" />
+                            <TextBlock Grid.Column="1" Text="{Binding Heading}" Classes="chat-group"
+                                       Margin="0" VerticalAlignment="Center" />
+                          </Grid>
                           <Border Classes.preview-current="{Binding Selected}" Classes.preview-child="{Binding Chat.IsSubChat}"
                                   Padding="0,6,10,7" CornerRadius="10">
                             <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
@@ -3443,9 +3463,13 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
-            <TextBlock Grid.Row="2" Text="{Binding UnreadOverflowText}" IsVisible="{Binding HasUnreadOverflow}"
-                       FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,1"
-                       Foreground="{DynamicResource Brush.TextSecondary}" />
+            <Button x:Name="UnreadOverflowButton" Grid.Row="2" Classes="subtle"
+                    IsVisible="{Binding HasUnreadOverflow}" Command="{Binding ShowAllUnreadChatsCommand}"
+                    HorizontalAlignment="Center" Padding="10,4" MinHeight="0" MinWidth="0"
+                    BorderThickness="0" CornerRadius="8" Margin="0,4,0,0"
+                    FontSize="11.5" Foreground="{DynamicResource Brush.TextSecondary}"
+                    Content="{Binding UnreadOverflowText}"
+                    AutomationProperties.Name="{Binding UnreadOverflowText}" />
             <!-- Keep the bulk action after the conversations in keyboard order. -->
             <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="8,0,0,5" MinHeight="30">
               <TextBlock x:Name="NotificationTitle" Text="{loc:Str SettingsGroup_Notifications}"
