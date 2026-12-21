@@ -64,6 +64,15 @@ public sealed class MobileLocalizationTests
                 var cardBounds = new Rect(card.Bounds.Size).TransformToAABB(card.TransformToVisual(view)!.Value);
                 Assert.True(cardBounds.Left >= shell.DrawerWidth);
                 Assert.True(cardBounds.Bottom <= 500);
+
+                shell.ChatList.ApplyLive(new RemoteChatPage
+                {
+                    IsPatch = true, Inbox = new(0, 0, []) { RunningCount = 2, PausedCount = 1 }
+                });
+                Assert.Contains("2 פעילים · 1 מושהים", shell.DrawerInboxName);
+                Assert.Equal("השהה את כל הצ׳אטים", view.FindControl<TextBlock>("InboxPauseAllLabel")!.Text);
+                Assert.Equal("המשך את כל הצ׳אטים", view.FindControl<TextBlock>("InboxResumeAllLabel")!.Text);
+                Assert.False(shell.ShowPauseAllChats || shell.ShowResumeAllChats); // No bulk command advertised.
             }
             finally
             {

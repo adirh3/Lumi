@@ -739,38 +739,74 @@
           <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
         </Style>
       </sc:StrataBottomSheet.Styles>
-      <ScrollViewer Classes="mobile-scroll sheet-scroll" MaxHeight="520" HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="0,0,0,8">
-          <TextBlock x:Name="DrawerInboxEmpty" Classes="sheet-body" Text="{loc:Str InboxEmpty}"
-                     IsVisible="{Binding !DisplayedNotifications.Count}" Margin="20,14,20,24"
-                     TextAlignment="Center" TextWrapping="Wrap" />
-          <ItemsControl x:Name="LaunchpadNeedsYouList" ItemsSource="{Binding DisplayedNotifications}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:LaunchpadChat">
-                <Button Classes="sheet-item" AutomationProperties.Name="{Binding Title}"
-                        AutomationProperties.HelpText="{Binding StateLabel}"
-                        Command="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).OpenNeedsYouChatCommand}"
-                        CommandParameter="{Binding}">
-                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                    <Border Classes="notification-dot" Classes.waiting="{Binding IsWaiting}"
-                            Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Classes="sheet-detail" Text="{Binding StateLabel}" IsVisible="{Binding !HasMeta}" />
-                      <TextBlock Classes="sheet-detail" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
-                    </StackPanel>
-                    <TextBlock Grid.Column="2" FontSize="{DynamicResource Font.SizeCaption}" MaxWidth="74"
-                               Foreground="{DynamicResource Brush.TextTertiary}" TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" Text="{Binding TimeLabel}" />
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-          <TextBlock Text="{Binding NotificationOverflow}" Classes="sheet-detail" HorizontalAlignment="Center"
-                     IsVisible="{Binding NotificationOverflow, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Bottom" IsVisible="{Binding ShowDrawerInbox}" Margin="16,0">
+          <UniformGrid Rows="1" ColumnSpacing="8" IsEnabled="{Binding IsConnected}">
+            <Button x:Name="InboxPauseAllButton" Classes="sheet-action" Padding="6,5" Margin="0,4,0,6"
+                    IsVisible="{Binding ShowPauseAllChats}" Command="{Binding SetAllChatsPausedCommand}"
+                    AutomationProperties.Name="{loc:Str PauseAllChats}" AutomationProperties.HelpText="{Binding ChatActivitySummary}">
+              <Button.CommandParameter><x:Boolean>True</x:Boolean></Button.CommandParameter>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock x:Name="InboxPauseAllLabel" Text="{loc:Str PauseAllChats}" FontSize="{DynamicResource Font.SizeMeta}"
+                           TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" />
+                <Border Grid.Column="1" MinWidth="20" MinHeight="20" Padding="5,0" CornerRadius="10"
+                        VerticalAlignment="Center" Background="{DynamicResource Brush.SubtlePressed}">
+                  <TextBlock x:Name="InboxPauseAllCount" Text="{Binding RunningChatCount}" FontSize="{DynamicResource Font.SizeCaption}"
+                             FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+              </Grid>
+            </Button>
+            <Button x:Name="InboxResumeAllButton" Classes="sheet-action" Padding="6,5" Margin="0,4,0,6"
+                    IsVisible="{Binding ShowResumeAllChats}" Command="{Binding SetAllChatsPausedCommand}"
+                    AutomationProperties.Name="{loc:Str ResumeAllChats}" AutomationProperties.HelpText="{Binding ChatActivitySummary}">
+              <Button.CommandParameter><x:Boolean>False</x:Boolean></Button.CommandParameter>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock x:Name="InboxResumeAllLabel" Text="{loc:Str ResumeAllChats}" FontSize="{DynamicResource Font.SizeMeta}"
+                           TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" />
+                <Border Grid.Column="1" MinWidth="20" MinHeight="20" Padding="5,0" CornerRadius="10"
+                        VerticalAlignment="Center" Background="{DynamicResource Brush.SubtlePressed}">
+                  <TextBlock x:Name="InboxResumeAllCount" Text="{Binding PausedChatCount}" FontSize="{DynamicResource Font.SizeCaption}"
+                             FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+              </Grid>
+            </Button>
+          </UniformGrid>
+          <TextBlock Text="{Binding BulkChatPauseError}" Classes="sheet-body" Foreground="{DynamicResource Brush.DangerDefault}"
+                     MaxLines="3" IsVisible="{Binding BulkChatPauseError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
-      </ScrollViewer>
+        <ScrollViewer Classes="mobile-scroll sheet-scroll" MaxHeight="520" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="0,0,0,8">
+            <TextBlock x:Name="DrawerInboxEmpty" Classes="sheet-body" Text="{loc:Str InboxEmpty}"
+                       IsVisible="{Binding IsNotificationInboxEmpty}" Margin="20,14,20,24"
+                       TextAlignment="Center" TextWrapping="Wrap" />
+            <ItemsControl x:Name="LaunchpadNeedsYouList" ItemsSource="{Binding DisplayedNotifications}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:LaunchpadChat">
+                  <Button Classes="sheet-item" AutomationProperties.Name="{Binding Title}"
+                          AutomationProperties.HelpText="{Binding StateLabel}"
+                          Command="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).OpenNeedsYouChatCommand}"
+                          CommandParameter="{Binding}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                      <Border Classes="notification-dot" Classes.waiting="{Binding IsWaiting}"
+                              Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Classes="sheet-detail" Text="{Binding StateLabel}" IsVisible="{Binding !HasMeta}" />
+                        <TextBlock Classes="sheet-detail" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="2" FontSize="{DynamicResource Font.SizeCaption}" MaxWidth="74"
+                                 Foreground="{DynamicResource Brush.TextTertiary}" TextTrimming="CharacterEllipsis"
+                                 VerticalAlignment="Center" Text="{Binding TimeLabel}" />
+                    </Grid>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding NotificationOverflow}" Classes="sheet-detail" HorizontalAlignment="Center"
+                       IsVisible="{Binding NotificationOverflow, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
     </sc:StrataBottomSheet>
 
     <sc:StrataBottomSheet x:Name="ProjectPickerSheet"

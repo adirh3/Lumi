@@ -266,7 +266,11 @@ internal static class RemoteProjector
                         SubChatCount = context.SubChatCounts.GetValueOrDefault(chat.Id)
                     }
                 };
-            }).ToList());
+            }).ToList())
+        {
+            RunningCount = main.RunningChatCount,
+            PausedCount = main.PausedChatCount
+        };
     }
 
     private static bool MatchesQuery(Chat chat, string query, ChatProjectionContext context)

@@ -132,7 +132,14 @@ public sealed class RemoteChatGroup
 }
 
 /// <summary>The bell counts all projects, even when the phone has loaded only one page. Requests come first.</summary>
-public sealed record RemoteChatInbox(int WaitingCount, int TotalCount, List<RemoteLaunchpadChat> Chats);
+public sealed record RemoteChatInbox(int WaitingCount, int TotalCount, List<RemoteLaunchpadChat> Chats)
+{
+    // The two bulk actions' targets, not extra notification rows.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int RunningCount { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int PausedCount { get; init; }
+}
 
 /// <summary>A bounded, server-filtered page of chat summaries.</summary>
 public sealed class RemoteChatPage

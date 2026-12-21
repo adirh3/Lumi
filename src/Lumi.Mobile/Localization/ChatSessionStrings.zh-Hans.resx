@@ -957,6 +957,9 @@
   <data name="InboxWaitingOne" xml:space="preserve"><value>1 项待处理</value></data>
   <data name="InboxWaitingMany" xml:space="preserve"><value>{0} 项待处理</value></data>
   <data name="InboxUnread" xml:space="preserve"><value>{0} 条未读</value></data>
+  <data name="InboxActivitySummary" xml:space="preserve"><value>{0} 个活跃 · {1} 个暂停</value></data>
+  <data name="PauseAllChats" xml:space="preserve"><value>暂停所有聊天</value></data>
+  <data name="ResumeAllChats" xml:space="preserve"><value>继续所有聊天</value></data>
   <data name="FilterRead" xml:space="preserve"><value>已读</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>未读</value></data>
   <data name="GroupByStatus" xml:space="preserve"><value>按状态分组</value></data>

@@ -293,6 +293,10 @@ public sealed class ChatInbox(RemoteChatInbox inbox)
 {
     public bool HasChats => inbox.TotalCount > 0;
     public bool HasWaiting => inbox.WaitingCount > 0;
+    public int RunningCount => inbox.RunningCount;
+    public int PausedCount => inbox.PausedCount;
+    public bool HasRunning => RunningCount > 0;
+    public int ActivityCount => HasRunning ? RunningCount : PausedCount;
     public string Label => inbox.WaitingCount switch
     {
         0 => HasChats ? Strings.Get("InboxUnread", inbox.TotalCount) : Strings.Get("Notifications"),
@@ -674,23 +678,43 @@ public sealed partial class MobileShellViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
+    [NotifyPropertyChangedFor(nameof(IsNotificationInboxEmpty))]
     private IReadOnlyList<LaunchpadChat> _needsYouChats = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
     [NotifyPropertyChangedFor(nameof(NotificationOverflow))]
     [NotifyPropertyChangedFor(nameof(DrawerInboxName))]
+    [NotifyPropertyChangedFor(nameof(RunningChatCount), nameof(PausedChatCount), nameof(ChatActivitySummary))]
+    [NotifyPropertyChangedFor(nameof(ShowPauseAllChats), nameof(ShowResumeAllChats), nameof(IsNotificationInboxEmpty))]
     private ChatInbox? _drawerInbox;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
     [NotifyPropertyChangedFor(nameof(NotificationSheetTitle))]
     [NotifyPropertyChangedFor(nameof(NotificationOverflow))]
+    [NotifyPropertyChangedFor(nameof(ShowPauseAllChats), nameof(ShowResumeAllChats), nameof(IsNotificationInboxEmpty))]
     private bool _showDrawerInbox;
 
+    [ObservableProperty] private string? _bulkChatPauseError;
+
     public IReadOnlyList<LaunchpadChat> DisplayedNotifications => ShowDrawerInbox ? DrawerInbox?.Chats ?? [] : NeedsYouChats;
-    public string DrawerInboxName => DrawerInbox is { HasChats: true } inbox
-        ? $"{Strings.Get("Notifications")}: {inbox.Label}" : Strings.Get("Notifications");
+    public string DrawerInboxName
+    {
+        get
+        {
+            var name = DrawerInbox is { HasChats: true } inbox
+                ? $"{Strings.Get("Notifications")}: {inbox.Label}" : Strings.Get("Notifications");
+            return ChatActivitySummary is { } summary ? $"{name} · {summary}" : name;
+        }
+    }
+    public int RunningChatCount => DrawerInbox?.RunningCount ?? 0;
+    public int PausedChatCount => DrawerInbox?.PausedCount ?? 0;
+    public string? ChatActivitySummary => DrawerInbox is { ActivityCount: > 0 }
+        ? Strings.Get("InboxActivitySummary", RunningChatCount, PausedChatCount) : null;
+    public bool ShowPauseAllChats => ShowDrawerInbox && Client.SupportsBulkChatPause && RunningChatCount > 0;
+    public bool ShowResumeAllChats => ShowDrawerInbox && Client.SupportsBulkChatPause && PausedChatCount > 0;
+    public bool IsNotificationInboxEmpty => DisplayedNotifications.Count == 0 && !ShowPauseAllChats && !ShowResumeAllChats;
     public string NotificationSheetTitle => ShowDrawerInbox ? Strings.Get("Notifications") : NeedsYouLabel;
     public string? NotificationOverflow => ShowDrawerInbox ? DrawerInbox?.More : null;
 
@@ -1620,8 +1644,23 @@ public sealed partial class MobileShellViewModel
     {
         if (DrawerInbox is null)
             return;
+        BulkChatPauseError = null;
         ShowDrawerInbox = true;
         IsNeedsYouSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private async Task SetAllChatsPausedAsync(bool paused)
+    {
+        if (!IsConnected || !IsNeedsYouSheetOpen || !(paused ? ShowPauseAllChats : ShowResumeAllChats))
+            return;
+
+        using var host = CreateHostRequest();
+        BulkChatPauseError = null;
+        var result = await SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.SetAllChatsPaused)
+            .With("paused", paused.ToString()));
+        if (!host.IsCancellationRequested && !result.Ok)
+            BulkChatPauseError = result.Error ?? Strings.Get("ActionIncomplete");
     }
 
     [RelayCommand]

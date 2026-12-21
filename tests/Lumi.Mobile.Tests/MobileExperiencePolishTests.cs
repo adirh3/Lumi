@@ -606,6 +606,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.DoesNotContain(list.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Pinned");
             Assert.True(Required<PathIcon>(list, "ChatRowPin").IsEffectivelyVisible);
             Assert.True(bell.Bounds.Height >= 48 && bell.Bounds.Width >= 48);
+            Assert.False(Required<StackPanel>(bell, "DrawerInboxActivity").IsEffectivelyVisible);
             Assert.Equal("1 needs you", Required<TextBlock>(bell, "DrawerInboxLabel").Text);
             Assert.Contains("needs-you", Required<Border>(bell, "DrawerInboxDot").Classes);
             TouchTap(window, HitPoint(window, bell, null));
@@ -613,6 +614,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
             Assert.True(sheet.IsPresented);
+            Assert.False(Required<Button>(sheet, "InboxPauseAllButton").IsEffectivelyVisible);
+            Assert.False(Required<Button>(sheet, "InboxResumeAllButton").IsEffectivelyVisible);
             Assert.False(shell.CanDragDrawer);
             Assert.Equal(origin, list.TranslatePoint(default, window));
             var surface = Required<Border>(sheet, "PART_Sheet");
@@ -641,6 +644,59 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             TouchTap(window, HitPoint(window, choice, null));
             Assert.False(shell.IsNeedsYouSheetOpen);
             Assert.Equal(reply.ChatId, shell.Chat.ChatId);
+        });
+
+    [Fact]
+    public Task DrawerActivityActionsAreTouchReachableAndSendExplicitPauseIntent() =>
+        RunUiAsync(320, async (shell, view, window) =>
+        {
+            await using var desktop = new FakeLumiDesktop
+            {
+                CommandResultFactory = _ => new RemoteCommandResult { Error = "Could not change chat state." }
+            };
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.BulkChatPauseV1);
+            desktop.Start();
+            await PairAsync(shell, desktop);
+            shell.IsNavigationOpen = true;
+            shell.ChatList.ApplyLive(new RemoteChatPage
+            {
+                IsPatch = true, Inbox = new(0, 0, []) { RunningCount = 2, PausedCount = 1 }
+            });
+            await Task.Delay(280);
+            PumpFrame(window);
+            var bell = Required<Button>(view, "DrawerInboxButton");
+            Assert.True(Required<StackPanel>(bell, "DrawerInboxActivity").IsEffectivelyVisible);
+            Assert.Equal("2", Required<TextBlock>(bell, "DrawerInboxActivityCount").Text);
+            Assert.Contains("2 active · 1 paused", AutomationProperties.GetName(bell));
+            TouchTap(window, HitPoint(window, bell, null));
+            await Task.Delay(280);
+            PumpFrame(window);
+            var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
+            Assert.False(Required<TextBlock>(sheet, "DrawerInboxEmpty").IsEffectivelyVisible);
+            Assert.Equal("2", Required<TextBlock>(sheet, "InboxPauseAllCount").Text);
+            Assert.Equal("1", Required<TextBlock>(sheet, "InboxResumeAllCount").Text);
+            foreach (var name in new[] { "InboxPauseAllButton", "InboxResumeAllButton" })
+            {
+                var button = Required<Button>(sheet, name);
+                Assert.True(button.Bounds.Width >= 48 && button.Bounds.Height >= 48);
+                TouchTap(window, HitPoint(window, button, null));
+                await shell.SetAllChatsPausedCommand.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+                PumpFrame(window);
+                Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text == "Could not change chat state.");
+            }
+            Assert.Equal([true, false], desktop.ReceivedCommands
+                .Where(command => command.Action == RemoteProtocol.Actions.SetAllChatsPaused)
+                .Select(command => command.GetBool("paused")));
+
+            var resume = Required<Button>(view, "InboxResumeAllButton");
+            var splitWidth = resume.Bounds.Width;
+            shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 0, []) { PausedCount = 3 } });
+            PumpFrame(window);
+            Assert.Equal("3", Required<TextBlock>(bell, "DrawerInboxActivityCount").Text);
+            Assert.Equal("3", Required<TextBlock>(resume, "InboxResumeAllCount").Text);
+            Assert.False(Required<Button>(view, "InboxPauseAllButton").IsEffectivelyVisible);
+            Assert.True(resume.Bounds.Width > splitWidth);
         });
 
 #if DEBUG

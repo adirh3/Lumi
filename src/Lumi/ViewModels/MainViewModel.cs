@@ -768,6 +768,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // refresh no matter which surface executed the change.
         _chatSessionStore.SurfaceFeatureManagementStateChanged += OnChatFeatureManagementStateChanged;
         _chatSessionStore.SurfaceApprovalsRemembered += OnChatApprovalsRemembered;
+        _chatSessionStore.SurfaceChatChanged += OnSurfaceChatChanged;
 
         ProjectsVM.ProjectsChanged += () =>
         {
@@ -1122,11 +1123,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void SyncDefaultModelSelectionFromChatSurface(string model, string? reasoningEffort, string? contextWindowTier)
         => OnChatDefaultModelSelectionChanged(model, reasoningEffort, contextWindowTier);
 
-    private void OnChatUpdated()
+    private void OnSurfaceChatChanged(Chat chat)
     {
-        SubscribeChatRunningState();
-        RefreshChatList();
+        // A draft in another window just became a chat. Observe its first turn without waiting for a save.
+        if (chat != ChatVM.CurrentChat && !_runningStateSubscriptions.Contains(chat))
+            RefreshLoadedChatList();
     }
+
+    private void OnChatUpdated() => RefreshChatList();
 
     private void OnChatViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -1304,6 +1308,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _copilotService.MarketplacesRefreshed -= OnMarketplacesRefreshed;
         _chatSessionStore.SurfaceFeatureManagementStateChanged -= OnChatFeatureManagementStateChanged;
         _chatSessionStore.SurfaceApprovalsRemembered -= OnChatApprovalsRemembered;
+        _chatSessionStore.SurfaceChatChanged -= OnSurfaceChatChanged;
         _chatOrchestrationService.ChatsChanged -= OnOrchestrationChatsChanged;
         if (_ownsBackgroundJobService)
             _backgroundJobService.Dispose();
@@ -1915,7 +1920,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             or nameof(Chat.IsAwaitingInput) or nameof(Chat.IsAwaitingApproval) or nameof(Chat.ReplyAwaitsInput)))
             return;
 
-        RefreshChatPauseCommands();
+        if (e.PropertyName is nameof(Chat.IsRunning) or nameof(Chat.IsSessionActive) or nameof(Chat.IsPaused))
+            RefreshChatPauseCommands();
         if (sender is Chat chat)
         {
             if (_dataStore.FindChat(chat.ParentChatId) is { IsSubChatsExpanded: false } foldedParent)

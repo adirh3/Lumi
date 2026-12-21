@@ -10,11 +10,13 @@ public partial class MainViewModel
     public ObservableCollection<UnreadChatEntry> NotificationChats { get; } = [];
     public bool HasPendingNotifications => _attentionInbox.Requests.Count > 0;
     public bool HasNotifications => HasPendingNotifications || HasUnreadChats;
+    public bool IsNotificationInboxEmpty => !HasNotifications && !HasChatActivity;
     public string NotificationButtonText { get; private set; } = Loc.Get("NeedsYou_Inbox");
     public string NotificationSummaryText => !HasUnreadChats ? NotificationButtonText
         : HasPendingNotifications ? NotificationButtonText + " · " + Loc.Get("NeedsYou_Unread", UnreadChatCount)
         : UnreadSummaryText;
-    public string NotificationTooltipText => HasPendingNotifications || !HasUnreadChats
+    public string NotificationTooltipText => HasChatActivity ? $"{ChatActivitySummary}\n{InboxTooltip}" : InboxTooltip;
+    private string InboxTooltip => HasPendingNotifications || !HasUnreadChats
         ? $"{Loc.Get("NeedsYou_Description")} ({Loc.AdaptKeyboardHint("Ctrl+Shift+I")})"
         : UnreadTooltipText;
 
@@ -51,7 +53,7 @@ public partial class MainViewModel
         }
         desired.AddRange(UnreadChats);
         // An intentionally opened empty inbox stays open; a list that just emptied closes.
-        if (NotificationChats.Count > 0 && desired.Count == 0)
+        if (NotificationChats.Count > 0 && desired.Count == 0 && !HasChatActivity)
             IsUnreadPanelOpen = false;
         SynchronizeCollection(NotificationChats, desired);
         NotificationButtonText = pendingChats.Count switch
@@ -62,6 +64,7 @@ public partial class MainViewModel
         };
         OnPropertyChanged(nameof(HasPendingNotifications));
         OnPropertyChanged(nameof(HasNotifications));
+        OnPropertyChanged(nameof(IsNotificationInboxEmpty));
         OnPropertyChanged(nameof(NotificationButtonText));
         OnPropertyChanged(nameof(NotificationSummaryText));
         OnPropertyChanged(nameof(NotificationTooltipText));

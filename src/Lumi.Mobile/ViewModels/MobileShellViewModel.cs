@@ -1417,6 +1417,9 @@ public sealed partial class MobileShellViewModel :
 
     private void NotifyChatCapabilities()
     {
+        OnPropertyChanged(nameof(ShowPauseAllChats));
+        OnPropertyChanged(nameof(ShowResumeAllChats));
+        OnPropertyChanged(nameof(IsNotificationInboxEmpty));
         OnPropertyChanged(nameof(SupportsChatReadState));
         OnPropertyChanged(nameof(ShowOpenChatReadStateAction));
         OnPropertyChanged(nameof(SupportsSubChats));

@@ -123,6 +123,8 @@ public sealed class ChatSessionStore : IDisposable
     /// <summary>Raised when an approval card in any surface remembered an approval for a chat or project.</summary>
     public event Action? SurfaceApprovalsRemembered;
 
+    internal event Action<Chat>? SurfaceChatChanged;
+
     /// <summary>
     /// The chat-orchestration backend shared with every surface this store creates, so any chat
     /// (foreground, background, or detached) can drive the <c>manage_chats</c> tool. Created and
@@ -644,7 +646,10 @@ public sealed class ChatSessionStore : IDisposable
         {
             RemoveChatOwner(surface);
             if (surface.CurrentChat is { } chat)
+            {
                 RegisterChatOwner(surface, chat.Id);
+                SurfaceChatChanged?.Invoke(chat);
+            }
         }
 
         if (args.PropertyName == nameof(ChatViewModel.IsSessionActive))

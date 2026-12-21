@@ -69,6 +69,7 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.DeleteChat => await DeleteChatAsync(command),
             RemoteProtocol.Actions.RenameChat => await RenameChatAsync(command),
             RemoteProtocol.Actions.PinChat => await PinChatAsync(command),
+            RemoteProtocol.Actions.SetAllChatsPaused => await SetAllChatsPausedAsync(command),
             RemoteProtocol.Actions.CreateSubChat => await CreateSubChatAsync(command),
             RemoteProtocol.Actions.PromoteSubChat => await PromoteSubChatAsync(command),
             RemoteProtocol.Actions.SendMessage => await SendMessageAsync(command, cancellationToken),
@@ -1213,6 +1214,15 @@ internal sealed class RemoteCommandRouter
                 createdWorktreePath,
                 projectDirectory)
             .ConfigureAwait(true);
+    }
+
+    private async Task<RemoteCommandResult> SetAllChatsPausedAsync(RemoteCommand command)
+    {
+        if (command.GetBool("paused") is not { } paused)
+            return Fail(Loc.Get("Remote_ArgumentInvalid", "paused"));
+
+        var error = await _main.SetAllChatsPausedAsync(paused);
+        return error is null ? new RemoteCommandResult { Ok = true } : Fail(error);
     }
 
     private async Task<RemoteCommandResult> StopGenerationAsync(RemoteCommand command)

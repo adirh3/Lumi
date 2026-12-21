@@ -957,6 +957,9 @@
   <data name="InboxWaitingOne" xml:space="preserve"><value>1 needs you</value></data>
   <data name="InboxWaitingMany" xml:space="preserve"><value>{0} need you</value></data>
   <data name="InboxUnread" xml:space="preserve"><value>{0} unread</value></data>
+  <data name="InboxActivitySummary" xml:space="preserve"><value>{0} active · {1} paused</value></data>
+  <data name="PauseAllChats" xml:space="preserve"><value>Pause all chats</value></data>
+  <data name="ResumeAllChats" xml:space="preserve"><value>Resume all chats</value></data>
   <data name="FilterRead" xml:space="preserve"><value>Read</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>Unread</value></data>
   <data name="GroupByStatus" xml:space="preserve"><value>Group by status</value></data>

@@ -97,8 +97,18 @@
               </Button.IsVisible>
               <Button.ContentTemplate>
                 <DataTemplate x:DataType="vm:ChatInbox">
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                    <Panel Width="22" Height="22" VerticalAlignment="Center">
+                  <Grid ColumnDefinitions="Auto,Auto,*">
+                    <StackPanel x:Name="DrawerInboxActivity" Orientation="Horizontal" Spacing="3" Margin="0,0,12,0"
+                                IsVisible="{Binding !!ActivityCount}" VerticalAlignment="Center">
+                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Wave}" IsVisible="{Binding HasRunning}"
+                                         Width="19" Height="19" StrokeThickness="2" Foreground="{DynamicResource Brush.AccentText}" />
+                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" IsVisible="{Binding !HasRunning}"
+                                         Width="19" Height="19" StrokeThickness="2.3" Foreground="{DynamicResource Brush.TextSecondary}" />
+                      <TextBlock x:Name="DrawerInboxActivityCount" Text="{Binding ActivityCount}"
+                                 FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.TextSecondary}"
+                                 VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Panel Grid.Column="1" Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
                       <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bell}" StrokeThickness="1.8"
                                          Foreground="{DynamicResource Brush.TextSecondary}" />
                       <Border x:Name="DrawerInboxDot" Classes="chat-row-dot" Classes.needs-you="{Binding HasWaiting}"
@@ -106,7 +116,7 @@
                               BorderBrush="{DynamicResource Brush.NavigationSurface}" BorderThickness="1.5"
                               Margin="0,-1,-1,0" HorizontalAlignment="Right" VerticalAlignment="Top" />
                     </Panel>
-                    <TextBlock x:Name="DrawerInboxLabel" Grid.Column="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis"
+                    <TextBlock x:Name="DrawerInboxLabel" Grid.Column="2" Text="{Binding Label}" TextTrimming="CharacterEllipsis"
                                FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.TextSecondary}"
                                VerticalAlignment="Center" />
                   </Grid>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
@@ -11,17 +12,15 @@ namespace Lumi.ViewModels;
 
 public partial class MainViewModel
 {
-    public bool CanPauseAllChats => _dataStore.Data.Chats.Any(
-        chat => (chat.IsSessionActive || chat.IsRunning) && !chat.IsPaused);
-
-    public bool CanResumeAllChats => _dataStore.Data.Chats.Any(chat => chat.IsPaused);
-
+    public int RunningChatCount { get; private set; }
+    public int PausedChatCount { get; private set; }
+    public bool CanPauseAllChats => RunningChatCount > 0;
+    public bool CanResumeAllChats => PausedChatCount > 0;
     public bool HasChatActivity => CanPauseAllChats || CanResumeAllChats;
+    public int ChatActivityCount => CanPauseAllChats ? RunningChatCount : PausedChatCount;
+    public string ChatActivitySummary => Loc.Get("Chat_ActivitySummary", RunningChatCount, PausedChatCount);
 
-    public string ChatActivitySummary => Loc.Get(
-        "Chat_ActivitySummary",
-        _dataStore.Data.Chats.Count(chat => (chat.IsSessionActive || chat.IsRunning) && !chat.IsPaused),
-        _dataStore.Data.Chats.Count(chat => chat.IsPaused));
+    [ObservableProperty] private string? _bulkChatPauseError;
 
     /// <summary>True when <paramref name="chat"/> has at least one enabled background job attached to it.</summary>
     public bool CanPauseChatJobs(Chat? chat)
@@ -140,27 +139,47 @@ public partial class MainViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanPauseAllChats))]
-    private async Task PauseAllChats()
-    {
-        await Task.WhenAll(_dataStore.Data.Chats
-                     .Where(chat => (chat.IsSessionActive || chat.IsRunning) && !chat.IsPaused)
-                     .ToArray()
-                     .Select(chat => _chatSessionStore.SetChatPausedAsync(chat, paused: true)));
-    }
+    private async Task PauseAllChats() => BulkChatPauseError = await SetAllChatsPausedAsync(paused: true);
 
     [RelayCommand(CanExecute = nameof(CanResumeAllChats))]
-    private async Task ResumeAllChats()
+    private async Task ResumeAllChats() => BulkChatPauseError = await SetAllChatsPausedAsync(paused: false);
+
+    internal async Task<string?> SetAllChatsPausedAsync(bool paused)
     {
-        await Task.WhenAll(_dataStore.Data.Chats.Where(chat => chat.IsPaused).ToArray()
-            .Select(chat => _chatSessionStore.SetChatPausedAsync(chat, paused: false)));
+        var targets = _dataStore.Data.Chats.Where(chat => paused ? chat.CanPause : chat.IsPaused).ToArray();
+        var results = await Task.WhenAll(targets.Select(chat => _chatSessionStore.SetChatPausedAsync(chat, paused)));
+        for (var i = 0; i < results.Length; i++)
+            if (results[i] is { } error)
+                return $"{targets[i].Title}: {error}";
+        return null;
     }
 
     private void RefreshChatPauseCommands()
     {
+        // Count the same chats the actions target, including background work outside the current filter.
+        var running = 0;
+        var paused = 0;
+        foreach (var chat in _dataStore.Data.Chats)
+        {
+            if (chat.CanPause)
+                running++;
+            else if (chat.IsPaused)
+                paused++;
+        }
+        if (RunningChatCount == running && PausedChatCount == paused)
+            return;
+
+        RunningChatCount = running;
+        PausedChatCount = paused;
+        OnPropertyChanged(nameof(RunningChatCount));
+        OnPropertyChanged(nameof(PausedChatCount));
         OnPropertyChanged(nameof(CanPauseAllChats));
         OnPropertyChanged(nameof(CanResumeAllChats));
         OnPropertyChanged(nameof(HasChatActivity));
+        OnPropertyChanged(nameof(ChatActivityCount));
         OnPropertyChanged(nameof(ChatActivitySummary));
+        OnPropertyChanged(nameof(NotificationTooltipText));
+        OnPropertyChanged(nameof(IsNotificationInboxEmpty));
         PauseAllChatsCommand.NotifyCanExecuteChanged();
         ResumeAllChatsCommand.NotifyCanExecuteChanged();
     }

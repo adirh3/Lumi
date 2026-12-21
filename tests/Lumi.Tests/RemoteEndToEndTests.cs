@@ -1832,6 +1832,49 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public Task DrawerPauseAndResumeReachWorkBeyondTheFirstPage() => RunAsync(async rig =>
+    {
+        var shell = rig.Shell;
+        shell.UpdateLayout(984, 1092);
+        await PairAsync(rig);
+        await WaitAsync(() => shell.IsConnected && shell.ChatList.HasMoreChats && shell.DrawerInbox is not null, "the first page");
+        var target = rig.DataStore.Data.Chats.Last();
+        Assert.Null(shell.ChatList.FindLoadedChat(target.Id));
+        shell.OpenDrawerInboxCommand.Execute(null);
+        target.IsSessionActive = true;
+        await WaitAsync(() => shell.ShowPauseAllChats, "the off-page chat to reach the bell");
+        Assert.Equal(1, shell.DrawerInbox!.ActivityCount);
+        await shell.SetAllChatsPausedCommand.ExecuteAsync(true);
+        await WaitAsync(() => shell.ShowResumeAllChats && !shell.ShowPauseAllChats, "the paused count");
+        Assert.Same(target, Assert.Single(rig.DataStore.Data.Chats, chat => chat.IsPaused));
+
+        var invalid = await shell.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.SetAllChatsPaused));
+        Assert.False(invalid.Ok);
+        Assert.True(target.IsPaused);
+
+        // A continuation without its original session fails, but shouldn't strand the other chat.
+        var unavailable = rig.DataStore.Data.Chats.First();
+        unavailable.PauseNeedsContinuation = true;
+        unavailable.IsPaused = true;
+        await shell.SetAllChatsPausedCommand.ExecuteAsync(false);
+        Assert.False(target.IsPaused);
+        Assert.True(unavailable.IsPaused);
+        Assert.Contains(unavailable.Title, shell.BulkChatPauseError);
+        unavailable.PauseNeedsContinuation = false;
+        await shell.SetAllChatsPausedCommand.ExecuteAsync(false);
+        Assert.Null(shell.BulkChatPauseError);
+        Assert.False(unavailable.IsPaused);
+        target.IsSessionActive = false;
+        await WaitAsync(() => shell.DrawerInbox?.ActivityCount == 0, "the activity indicator to clear");
+        Assert.Null(rig.Main.ActiveChatId);
+        Assert.True(shell.IsNeedsYouSheetOpen);
+    }, seed: data =>
+    {
+        data.Chats.AddRange(Enumerable.Range(1, RemoteProtocol.ChatPageSize).Select(i => new Chat { Title = $"Idle {i}" }));
+        data.Chats.Add(new Chat { Title = "Background", UpdatedAt = DateTimeOffset.UnixEpoch });
+    });
+
+    [Fact]
     public Task DrawerNotificationsKeepChatActionsOutsideTheSelectedProject() => RunAsync(async rig =>
     {
         var shell = rig.Shell;

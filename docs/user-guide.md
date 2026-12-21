@@ -545,7 +545,7 @@ message box; **Shift+F6** goes the other way. Hidden areas are skipped. In the l
 across date groups and **Home/End** move to the first or last loaded row without opening it.
 Press **Enter** to open the focused chat and start typing. **Ctrl+Shift+I** (**⌘⇧I** on macOS)
 opens or closes notifications, expanding the sidebar if necessary. **Tab** reaches the waiting
-chats and **Esc** closes the card and returns focus to the bell.
+chats and the available actions. **Esc** closes the card and returns focus to the bell.
 
 Scroll up through a long reply and **↑ Back to your message** appears below the chat header.
 Hover to preview what you wrote, or click to read from there. Scroll down and the button disappears.
@@ -997,9 +997,12 @@ line runs along its foot while it is still pausing. Your draft stays editable.
 Messages submitted while paused are visibly queued until the chat resumes, and so
 are messages queued above the composer before the pause (see below).
 That queue survives app restarts, retaining message order, attachments, and replies.
-Right-click **New Chat** in the sidebar for **Pause all chats** when chats are active
-and **Resume all chats** when chats are paused. Both apply across projects and detached windows.
-New chats are not automatically paused.
+
+The small wave beside the notification bell counts active chats, including chats with work still
+running in the background. When only paused chats remain, a pause symbol shows their count instead.
+Open the bell for **Pause all chats** or **Resume all chats**. The number beside each action
+shows how many chats it affects across all projects and windows, regardless of your filters.
+You can also right-click **New Chat** for these actions. New chats are not automatically paused.
 
 Pause interrupts the SDK's current turn, cancels its attached shell/agent tasks,
 and confirms they are no longer running before showing **Chat paused**.
@@ -1472,6 +1475,8 @@ The bell beside **Lumi** shows waiting requests, or the unread count if nothing 
 Tap it for the first eight chats across all projects, requests first, then unread replies. Tap a
 row to open that chat. Like the filters, the list opens beside a docked chat list. The bell needs
 a PC that sends the notification list; it doesn't depend on phone push notifications.
+With a PC that supports it, the bell also shows the same active or paused count as on the PC.
+Open it to pause or resume all chats across projects, not just the ones loaded on the phone.
 
 Tap **All chats** to search projects and tags. On a phone the filters open from the bottom.
 On an unfolded Fold or tablet they open to the right of the chat list, leaving it in view.

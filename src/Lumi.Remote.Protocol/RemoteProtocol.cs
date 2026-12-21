@@ -357,6 +357,8 @@ public static class RemoteProtocol
         public const string SubChatsV1 = "sub-chats-v1";
         /// <summary>Project-scoped filter counts, any-of tags, status and status grouping on the paged chat list.</summary>
         public const string ChatFiltersV1 = "chat-filters-v1";
+        /// <summary>The inbox counts active and paused chats and offers the desktop's two bulk actions.</summary>
+        public const string BulkChatPauseV1 = "bulk-chat-pause-v1";
 
         /// <summary>
         /// The PC turns the phone's voice into text: the phone streams what it records to <see cref="Routes.Voice"/>,
@@ -398,6 +400,7 @@ public static class RemoteProtocol
             CompanionSetupV1,
             SubChatsV1,
             ChatFiltersV1,
+            BulkChatPauseV1,
             VoiceInputV1,
             ChatDefaultsV1,
             RepliesCommentsV1
@@ -557,6 +560,7 @@ public static class RemoteProtocol
         public const string DeleteChat = "delete_chat";
         public const string RenameChat = "rename_chat";
         public const string PinChat = "pin_chat";
+        public const string SetAllChatsPaused = "set_all_chats_paused";
         /// <summary>
         /// Starts a sub-chat under <c>chatId</c>'s family (a sub-chat's parent when <c>chatId</c> is one) without opening it
         /// on the PC. It takes the parent's project, agent, model and checkout; its result's <c>ChatId</c> is the sub-chat.

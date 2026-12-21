@@ -2285,6 +2285,9 @@
   <data name="InboxWaitingOne" xml:space="preserve"><value>1件の回答待ち</value></data>
   <data name="InboxWaitingMany" xml:space="preserve"><value>{0}件の回答待ち</value></data>
   <data name="InboxUnread" xml:space="preserve"><value>{0}件未読</value></data>
+  <data name="InboxActivitySummary" xml:space="preserve"><value>{0} 件実行中 · {1} 件一時停止中</value></data>
+  <data name="PauseAllChats" xml:space="preserve"><value>すべてのチャットを一時停止</value></data>
+  <data name="ResumeAllChats" xml:space="preserve"><value>すべてのチャットを再開</value></data>
   <data name="FilterRead" xml:space="preserve"><value>既読</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>未読</value></data>
   <data name="GroupByStatus" xml:space="preserve"><value>状態別にグループ化</value></data>

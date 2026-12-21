@@ -71,7 +71,11 @@ public static class DesignPreview
                     Meta = chat.IsAwaitingInput ? "Which build should I check?" : chat.ProjectName ?? chat.Preview ?? "",
                     TimeLabel = chat.UpdatedAt.ToLocalTime().ToString("t")
                 }).ToList();
-            page.Inbox = new(inbox.Count(entry => entry.IsWaiting), inbox.Count, inbox);
+            page.Inbox = new(inbox.Count(entry => entry.IsWaiting), inbox.Count, inbox)
+            {
+                RunningCount = groups.Sum(group => group.Chats.Count(c => (c.IsRunning || c.IsSessionActive) && !c.IsPaused)),
+                PausedCount = groups.Sum(group => group.Chats.Count(c => c.IsPaused))
+            };
         }
         return page;
     }
@@ -234,6 +238,7 @@ public static class DesignPreview
         // one on a connected account.
         shell.Client.UsePreviewCapabilities(
             RemoteProtocol.Capabilities.ChatFiltersV1,
+            RemoteProtocol.Capabilities.BulkChatPauseV1,
             RemoteProtocol.Capabilities.ModelPinsV1,
             RemoteProtocol.Capabilities.MessageEditingV1,
             RemoteProtocol.Capabilities.CompanionSetupV1,

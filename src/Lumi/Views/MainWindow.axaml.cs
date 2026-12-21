@@ -365,6 +365,13 @@ public partial class MainWindow : DpiAwareWindow
         UnreadRevealHost = this.GetControl<Border>(nameof(UnreadRevealHost));
         NotificationScroller = this.GetControl<ScrollViewer>(nameof(NotificationScroller));
         NotificationList = this.GetControl<ItemsControl>(nameof(NotificationList));
+        NotificationChatActions = this.GetControl<UniformGrid>(nameof(NotificationChatActions));
+        NotificationChatActions.AddHandler(Button.ClickEvent, (_, e) =>
+        {
+            // The command can hide its own button. Keep Tab in the inbox without focusing the opposite action.
+            if (e.Source is Button button && button.Classes.Contains(":focus-visible"))
+                UnreadInboxToggle.Focus(NavigationMethod.Tab);
+        });
         _mainPanel!.SizeChanged += OnInboxAnchorChanged;
         _sidebarBorder!.SizeChanged += OnInboxAnchorChanged;
         AddHandler(GotFocusEvent, (_, e) =>
@@ -863,7 +870,9 @@ public partial class MainWindow : DpiAwareWindow
 
         // The card is next to the bell on screen, but outside the clipped sidebar in the tab order.
         if (vm.IsUnreadPanelOpen && e.Key == Key.Tab && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift
-            && NotificationList.GetVisualDescendants().OfType<Button>().FirstOrDefault() is { } first)
+            && (NotificationList.GetVisualDescendants().OfType<Button>().FirstOrDefault()
+                ?? NotificationChatActions.Children.OfType<Button>()
+                    .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled)) is { } first)
         {
             if (noMods && e.Source == UnreadInboxToggle)
                 e.Handled = first.Focus(NavigationMethod.Tab);

@@ -229,6 +229,7 @@ public partial class MainViewModel
     {
         if (!IsUnreadPanelOpen)
         {
+            BulkChatPauseError = null;
             _attentionInbox.Refresh();
             RefreshUnreadState();
         }

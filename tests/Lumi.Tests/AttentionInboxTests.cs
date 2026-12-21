@@ -6,11 +6,13 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
@@ -162,6 +164,105 @@ public sealed class AttentionInboxTests
             Assert.Equal(Loc.Get("NeedsYou_Unread", 1), summary.Text);
         }
         finally { window.Close(); Loc.Load("en"); sessions.Release(owner); }
+    });
+
+    [Theory]
+    [InlineData("en", "2 active · 1 paused")]
+    [InlineData("he", "2 פעילים · 1 מושהים")]
+    public Task BellCountsPauseTargetsAndOffersKeyboardActionsEvenWithoutNotifications(
+        string language, string expectedSummary) => Run(async () =>
+    {
+        Loc.Load(language);
+        var running = new Chat { IsRunning = true, IsSessionActive = true };
+        var background = new Chat { IsSessionActive = true, ProjectId = Guid.NewGuid() };
+        var paused = new Chat { IsPaused = true };
+        var idle = new Chat();
+        var data = Data(running, background, paused, idle);
+        data.Settings.Language = language;
+        data.Settings.SidebarWidth = 240;
+        using var main = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var window = new MainWindow
+        {
+            DataContext = main, Width = 900, Height = 800,
+            FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
+        window.Show();
+        try
+        {
+            await Settle();
+            var bell = window.FindControl<Button>("UnreadInboxToggle")!;
+            var count = window.FindControl<TextBlock>("NotificationActivityCount")!;
+            var pause = window.FindControl<Button>("InboxPauseAllButton")!;
+            var resume = window.FindControl<Button>("InboxResumeAllButton")!;
+            Assert.True(count.IsEffectivelyVisible);
+            Assert.Equal("2", count.Text);
+            Assert.False(window.FindControl<Border>("NotificationStatusDot")!.IsEffectivelyVisible);
+            Assert.Contains(expectedSummary, AutomationProperties.GetHelpText(bell));
+            Assert.True(bell.Focus(NavigationMethod.Tab));
+            new ButtonAutomationPeer(bell).Invoke();
+            await Settle();
+            Assert.False(window.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
+            Assert.Equal(Loc.Get("Chat_PauseAll"), AutomationProperties.GetName(pause));
+            Assert.Equal(Loc.Get("Chat_ResumeAll"), AutomationProperties.GetName(resume));
+            Assert.Equal("2", window.FindControl<TextBlock>("InboxPauseAllCount")!.Text);
+            var pausedCount = window.FindControl<TextBlock>("InboxResumeAllCount")!;
+            Assert.Equal("1", pausedCount.Text);
+            Assert.True(resume.IsEffectivelyVisible);
+            var splitWidth = resume.Bounds.Width;
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Same(pause, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await Settle();
+            Assert.True(running.IsPaused && background.IsPaused);
+            Assert.False(idle.IsPaused);
+            Assert.False(pause.IsEffectivelyVisible);
+            Assert.True(resume.Bounds.Width > splitWidth);
+            Assert.Equal("3", count.Text);
+            Assert.Equal("3", pausedCount.Text);
+
+            Assert.Same(bell, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Same(resume, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await main.ResumeAllChatsCommand.ExecutionTask!;
+            await Settle();
+            Assert.Same(bell, window.FocusManager?.GetFocusedElement());
+            Assert.False(running.IsPaused || background.IsPaused || paused.IsPaused);
+            running.IsRunning = running.IsSessionActive = background.IsSessionActive = false;
+            await Settle();
+            Assert.False(count.IsEffectivelyVisible);
+            Assert.False(pause.IsEffectivelyVisible || resume.IsEffectivelyVisible);
+            Assert.True(window.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
+        }
+        finally { window.Close(); Loc.Load("en"); }
+    });
+
+    [Fact]
+    public Task BellAndPhoneTrackTheFirstSendInAnotherWindowBeforeItIsSaved() => Run(async () =>
+    {
+        var store = new DataStore(Data());
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        using var other = Main(store, registry, sessions);
+        var chat = new Chat { Title = "Second window" };
+        store.Data.Chats.Add(chat);
+        other.ChatVM.CurrentChat = chat;
+        other.ChatVM.RaiseChatUpdatedForTest();
+        chat.IsRunning = true;
+        chat.IsSessionActive = true;
+        await Settle();
+
+        RemoteChatInbox Inbox() => RemoteProjector.BuildChatPage(store, main, 0, 1, null, null).Inbox!;
+        Assert.Equal(1, other.RunningChatCount);
+        Assert.Equal(1, main.RunningChatCount);
+        Assert.Equal(1, Inbox().RunningCount);
+        await main.PauseAllChatsCommand.ExecuteAsync(null);
+        Assert.True(chat.IsPaused);
+        Assert.Equal(1, other.PausedChatCount);
+        Assert.Equal(1, Inbox().PausedCount);
+        Assert.Null(main.ActiveChatId);
     });
 
     [Fact]
