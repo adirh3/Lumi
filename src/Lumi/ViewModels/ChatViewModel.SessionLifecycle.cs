@@ -3331,9 +3331,11 @@ public partial class ChatViewModel
 
     private static void MarkRuntimeWaitingForSessionIdle(ChatRuntimeState runtime)
     {
+        // Copilot can start a reply of its own, with no pending user message. Its step ending
+        // must not settle the reply before idle can clear the unfinished-turn marker.
+        var wasReplying = runtime.TurnInProgress;
         runtime.IsStreaming = false;
         Volatile.Write(ref runtime.AssistantTurnStarted, false);
-        // Only the main turn has ended; background work can still keep the session active.
         runtime.TurnInProgress = false;
         // The turn is over, so its turn-start echo window is closed — clear the skip flag (belt-and-suspenders
         // for the rare case where the turn-start echo never arrived) so it can't leak into the next turn.
@@ -3341,7 +3343,7 @@ public partial class ChatViewModel
         // While Copilot keeps commands running through a stop, and until the session settles again after they
         // end, a turn settles at idle as one with background work does, so the turn Copilot starts by itself to
         // report that a command ended finishes as a reply.
-        if (ShouldKeepRuntimeBusyUntilSessionIdle(runtime) || runtime.HadKeptCommands)
+        if (wasReplying || ShouldKeepRuntimeBusyUntilSessionIdle(runtime) || runtime.HadKeptCommands)
         {
             MarkRuntimeActive(
                 runtime,

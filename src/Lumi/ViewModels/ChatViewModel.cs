@@ -5744,7 +5744,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return (true, null);
         }
 
-        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis))
+        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, pendingAssistantCount))
         {
             return (true, null);
         }

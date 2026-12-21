@@ -183,7 +183,7 @@ public partial class ChatViewModel
             session,
             expectedSessionUserMessageCount,
             ct);
-        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis))
+        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, assistantCountBeforeRecovery))
             return true;
 
         if (recoveredAnalysis.ActiveToolCount > 0)
@@ -459,12 +459,14 @@ public partial class ChatViewModel
             return PostToolRecoveryProbeResult.NoChange;
 
         int pendingSessionUserMessageCount;
+        int pendingAssistantCount;
         lock (runtime)
         {
             if (runtime.PendingSessionUserMessageCount <= 0 || runtime.PendingTurnSequence != sequence)
                 return PostToolRecoveryProbeResult.NoChange;
 
             pendingSessionUserMessageCount = runtime.PendingSessionUserMessageCount;
+            pendingAssistantCount = runtime.PendingAssistantMessageCount;
         }
 
         var currentSession = _sessionCache.GetValueOrDefault(chatId);
@@ -483,7 +485,7 @@ public partial class ChatViewModel
                 return PostToolRecoveryProbeResult.NoChange;
         }
 
-        if (await ApplyRecoveredTurnStateAsync(chat, analysis, treatCompletedTurnAsIdle))
+        if (await ApplyRecoveredTurnStateAsync(chat, analysis, pendingAssistantCount, treatCompletedTurnAsIdle))
             return PostToolRecoveryProbeResult.Applied;
 
         return analysis.UserMessageObserved && analysis.ActiveToolCount > 0
@@ -494,13 +496,14 @@ public partial class ChatViewModel
     private async Task<bool> ApplyRecoveredTurnStateAsync(
         Chat chat,
         PendingTurnRecoveryAnalysis analysis,
+        int assistantCountBeforeTurn,
         bool treatCompletedTurnAsIdle = false)
     {
         if (!analysis.UserMessageObserved)
             return false;
 
         await ApplyRecoveredToolStatusesAsync(chat, analysis);
-        await SyncRecoveredTurnAssistantMessagesAsync(chat, analysis);
+        await SyncRecoveredTurnAssistantMessagesAsync(chat, analysis, assistantCountBeforeTurn);
 
         switch (analysis.TerminalState)
         {
@@ -526,7 +529,8 @@ public partial class ChatViewModel
 
         SetPendingToolCount(chat.Id, 0);
 
-        if (treatCompletedTurnAsIdle && CanTreatCompletedTurnAsIdle(analysis))
+        if (CanTreatCompletedTurnAsIdle(analysis)
+            && (treatCompletedTurnAsIdle || HasRecoveredFinalAnswer(chat, analysis)))
         {
             await ApplyRecoveredIdleAsync(chat);
             return true;
@@ -561,6 +565,16 @@ public partial class ChatViewModel
            && analysis.TerminalState == PendingTurnTerminalState.None
            && analysis.AssistantTurnEnded
            && analysis.ActiveToolCount == 0;
+
+    // A reconnect can recover the answer and its step end but miss the live idle event.
+    // Counts alone can include a partial stream, so require the actual answer in this exchange.
+    private bool HasRecoveredFinalAnswer(Chat chat, PendingTurnRecoveryAnalysis analysis)
+        => chat is { UnfinishedTurn: UnfinishedChatTurn.Interactive, IsPaused: false }
+           && analysis.AssistantMessages is [.., { IsProgress: false } answer]
+           && !WasManualStopRequested(chat.Id) && !IsChatRuntimeActive(chat.Id)
+           && chat.Messages.FindLast(static message => message.Role is "user" or "assistant" or "error") is
+               { Role: "assistant", ParentToolCallId: null, IsStreaming: false, IsInterrupted: false, IsProgress: not true } reply
+           && reply.Content == NormalizeAssistantContent(answer.Content);
 
     private async Task ApplyRecoveredToolStatusesAsync(Chat chat, PendingTurnRecoveryAnalysis analysis)
     {
@@ -613,20 +627,18 @@ public partial class ChatViewModel
         }
     }
 
-    private async Task SyncRecoveredTurnAssistantMessagesAsync(Chat chat, PendingTurnRecoveryAnalysis analysis)
+    private async Task SyncRecoveredTurnAssistantMessagesAsync(
+        Chat chat, PendingTurnRecoveryAnalysis analysis, int assistantCountBeforeTurn)
     {
-        if (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || analysis.AssistantMessages.Count == 0)
+        if (analysis.AssistantMessages.Count == 0 || !_runtimeStates.ContainsKey(chat.Id))
             return;
-
-        int pendingAssistantBaseline;
-        lock (runtime)
-            pendingAssistantBaseline = runtime.PendingAssistantMessageCount;
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            // Reconnecting resets the runtime counters, so use the count saved before the send.
             var existingTurnAssistantCount = Math.Max(
                 0,
-                CountCompletedAssistantMessages(chat) - pendingAssistantBaseline);
+                CountCompletedAssistantMessages(chat) - assistantCountBeforeTurn);
             var recoveredMessages = analysis.AssistantMessages
                 .Skip(existingTurnAssistantCount)
                 .ToList();

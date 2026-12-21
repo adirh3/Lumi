@@ -1022,8 +1022,9 @@ with a clear paused-chat message until resumed.
 If a reply started but did not finish, opening the chat on desktop shows
 **Reply interrupted** above the composer, including after a restart. Choose
 **Resume** to continue in the original session, or send a new message instead.
-Lumi never resumes an interrupted reply automatically. Stopping only background
-work after a completed reply does not show this notice.
+Lumi never resumes an interrupted reply automatically. The notice clears when
+Lumi finishes a follow-up or recovers the completed answer after reconnecting.
+Stopping only background work after a completed reply does not show this notice.
 
 ### Steer or queue while Lumi works
 

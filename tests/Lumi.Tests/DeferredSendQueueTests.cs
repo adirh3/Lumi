@@ -1359,6 +1359,142 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CopilotInitiatedReply_AfterSessionIdle_FinishesWithoutOfferingResume(bool assistantIdleFirst)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(() =>
+        {
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.SuggestFollowUps = false;
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "original" } });
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(host.IsChatRuntimeActive());
+
+            // Copilot can report a background result without another send from Lumi.
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "report" } });
+            rpc.Emit(new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "result", Content = "The build passed.", Phase = "final_answer" }
+            });
+            rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "report" } });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.ViewModel.IsBusy);
+            Assert.False(host.ViewModel.ShowContinuationStatus);
+
+            if (assistantIdleFirst)
+            {
+                rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(host.ViewModel.IsBusy);
+                Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+                Assert.True(host.Chat.IsSessionActive);
+            }
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(host.ViewModel.ShowContinuationStatus);
+            Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+            Assert.False(host.IsChatRuntimeActive());
+            Assert.Equal("The build passed.", Assert.Single(host.Chat.Messages).Content);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(UnfinishedChatTurn.Interactive, false, false)]
+    [InlineData(UnfinishedChatTurn.Interactive, true, true)]
+    [InlineData(UnfinishedChatTurn.Autopilot, false, true)]
+    public async Task RecoveryWithoutIdle_OnlyAFinishedInteractiveAnswerClearsResume(
+        UnfinishedChatTurn turn, bool progress, bool expectResume)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.SuggestFollowUps = false;
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.Chat.UnfinishedTurn = turn;
+            Assert.True(host.ViewModel.ShowContinuationStatus);
+
+            await host.RecoverStepAsync(new RecoveredAssistantMessage("Build result", IsProgress: progress));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(expectResume, host.ViewModel.ShowContinuationStatus);
+            Assert.Equal(expectResume ? turn : UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+            Assert.Equal("Build result", Assert.Single(host.Chat.Messages).Content);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ReconnectWithEarlierReplies_RecoversOnlyTheMissingAnswerAndClearsResume()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.SuggestFollowUps = false;
+            var history = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var rpc = new AbortRpc { EventsReply = history };
+            host.AttachSession(rpc, subscribe: true);
+            host.Chat.Messages.AddRange([
+                new() { Role = "user", Content = "First question" },
+                new() { Role = "assistant", Content = "First answer" },
+                new() { Role = "user", Content = "Check the build" }
+            ]);
+            host.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
+
+            static object Recorded(string type, object data)
+                => new { id = Guid.NewGuid(), type, timestamp = DateTimeOffset.UtcNow, data };
+
+            history.SetResult(new
+            {
+                events = new[]
+                {
+                    Recorded("user.message", new { content = "First question" }),
+                    Recorded("assistant.message", new { messageId = "first", content = "First answer" }),
+                    Recorded("user.message", new { content = "Check the build" }),
+                    Recorded("assistant.message", new { messageId = "second", content = "Build passed.", phase = "final_answer" }),
+                    Recorded("assistant.turn_end", new { turnId = "build" })
+                }
+            });
+            var recovery = host.WaitForRecoveredTurnAsync(userCount: 2, previousAssistantCount: 1);
+            rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "build" } });
+            await recovery.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(["First question", "First answer", "Check the build", "Build passed."],
+                host.Chat.Messages.Select(message => message.Content));
+            Assert.False(host.ViewModel.ShowContinuationStatus);
+            Assert.Equal(UnfinishedChatTurn.None, host.Chat.UnfinishedTurn);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RecoveryWithoutIdle_InterruptedStreamIsNotACompletedReply()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.SuggestFollowUps = false;
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
+            host.Chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Build", IsInterrupted = true });
+
+            await host.RecoverStepAsync(new RecoveredAssistantMessage("Build result", IsProgress: false));
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(host.ViewModel.ShowContinuationStatus);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task StoppedReply_OffersNativeContinuationUntilTheReplyFinishes()
     {
@@ -5859,6 +5995,17 @@ public sealed partial class DeferredSendQueueTests
 
         public void PrepareFreshTurn()
             => Invoke("PreparePendingTurnTracking", Chat, 1, 0);
+
+        public Task RecoverStepAsync(RecoveredAssistantMessage message)
+            => (Task)Invoke("ApplyRecoveredTurnStateAsync", Chat, new PendingTurnRecoveryAnalysis
+            {
+                UserMessageObserved = true,
+                AssistantTurnEnded = true,
+                AssistantMessages = [message]
+            }, 0, false)!;
+
+        public Task WaitForRecoveredTurnAsync(int userCount, int previousAssistantCount)
+            => (Task)Invoke("WaitForRecoveredTurnAsync", CachedSession, Chat, userCount, previousAssistantCount, CancellationToken.None)!;
 
         public void TrackBackgroundShell(string toolCallId)
             => Invoke("TrackBackgroundShell", toolCallId);
