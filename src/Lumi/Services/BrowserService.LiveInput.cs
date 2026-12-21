@@ -162,7 +162,7 @@ public sealed partial class BrowserService
                                 for (const option of target.options) {
                                     const label = option.label.slice(0,120);
                                     size += label.length + 3;
-                                    if (size > {{RemoteBrowser.MaxStateBytes}}) return false;
+                                    if (size > {{RemoteBrowser.MaxStateBytes}}) return [];
                                     labels.push(label);
                                 }
                                 return labels;
@@ -180,9 +180,7 @@ public sealed partial class BrowserService
                     {
                         using var result = JsonDocument.Parse(picker);
                         var field = result.RootElement;
-                        if (field.ValueKind == JsonValueKind.False)
-                            Publish(_state with { Editor = null, Date = null, Options = null, Error = "desktop" });
-                        else if (field.ValueKind == JsonValueKind.Array)
+                        if (field.ValueKind == JsonValueKind.Array)
                             Publish(_state with { Editor = "select", Date = null, Options = field.EnumerateArray()
                                 .Select(item => item.GetString() ?? "").ToArray() });
                         else

@@ -70,6 +70,7 @@ public sealed record RemoteBrowserState
     public bool FitsDevice { get; init; }
     public bool CanFitDevice { get; init; }
     public string? Editor { get; init; }
+    /// <summary>Null outside a dropdown. An empty list asks the user to choose on the PC rather than showing a partial list.</summary>
     public string[]? Options { get; init; }
     public RemoteBrowserDate? Date { get; init; }
     public RemoteBrowserSelection? Selection { get; init; }

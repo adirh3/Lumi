@@ -33,7 +33,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Location), nameof(Status), nameof(HasHandoff), nameof(HandoffLabel))]
     [NotifyPropertyChangedFor(nameof(CanInteract), nameof(CanNavigate), nameof(ViewportLabel))]
-    [NotifyPropertyChangedFor(nameof(Tabs), nameof(CanManageTabs))]
+    [NotifyPropertyChangedFor(nameof(Tabs), nameof(CanManageTabs), nameof(NeedsDesktopChoice))]
     [NotifyPropertyChangedFor(nameof(HasFileRequest), nameof(FileLabel), nameof(IsDownload), nameof(HasTabs))]
     private RemoteBrowserState _state = new();
 
@@ -53,7 +53,9 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _draftAddress = "";
     [ObservableProperty] private string? _addressError;
     [ObservableProperty] private string? _fileError;
-    [ObservableProperty] private bool _pickingFile;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInteract), nameof(CanNavigate), nameof(CanManageTabs))]
+    private bool _pickingFile;
     [ObservableProperty] private bool _savingFile;
     internal bool IsFilePickerOpen { get; private set; }
     public bool HasTabs => State.Tabs.Length > 0;
@@ -65,8 +67,9 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
     public bool SupportsComments => _comment is not null;
     public bool HasError => Error is not null;
     public bool ShowSpinner => !HasPicture && !HasError;
-    public bool CanManageTabs => HasTabs && !State.Watching;
-    public bool CanNavigate => State.Epoch > 0 && !State.Watching && !HasError;
+    public bool NeedsDesktopChoice => State.Options is { Length: 0 };
+    public bool CanManageTabs => HasTabs && !State.Watching && !PickingFile;
+    public bool CanNavigate => State.Epoch > 0 && !State.Watching && !PickingFile && !HasError;
     public bool CanInteract => HasPicture && CanNavigate && !State.IsLoading;
     public bool HasHandoff => State.Watching || State.InControl;
     public string HandoffLabel => Strings.Get(State.TakingControl ? "LiveBrowserWaiting"
@@ -156,7 +159,7 @@ public sealed partial class LiveBrowserViewModel : ObservableObject, IDisposable
             {
                 _awaitingEditor = false;
                 KeyboardOpen = state.Editor is "text" or "password";
-                OptionsOpen = state.Options is { Length: > 0 };
+                OptionsOpen = state.Options is not null;
                 DateOpen = state.Date is not null;
             }
         });

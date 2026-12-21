@@ -111,9 +111,9 @@
         <Border Classes="live-bar" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                 IsVisible="{Binding HasFileRequest}" Background="{DynamicResource Brush.Surface2}"
                 IsEnabled="{Binding !SavingFile}" Padding="4" Margin="12" MaxWidth="400">
-          <Grid ColumnDefinitions="*,Auto">
+          <Grid ColumnDefinitions="*,Auto" IsEnabled="{Binding !PickingFile}">
             <Button Classes="subtle touch" x:Name="BrowserFileAction" Click="FileClick"
-                    IsEnabled="{Binding !PickingFile}" Padding="12,4" HorizontalContentAlignment="Stretch">
+                    Padding="12,4" HorizontalContentAlignment="Stretch">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                 <sc:StrataLineIcon Width="20" Height="20" Data="{x:Static sc:StrataIcons.Paperclip}" IsVisible="{Binding !IsDownload}"
                                    Foreground="{DynamicResource Brush.AccentDefault}" />
@@ -159,7 +159,7 @@
           <TextBlock Text="{loc:Str LiveBrowserPick}" TextWrapping="Wrap" VerticalAlignment="Center" />
           <Button Classes="subtle touch" Grid.Column="1" Content="{loc:Str Cancel}" Command="{Binding TogglePickCommand}" />
         </Grid>
-        <Panel IsVisible="{Binding !State.Watching}">
+        <Panel IsVisible="{Binding !State.Watching}" IsEnabled="{Binding !PickingFile}">
           <Panel IsVisible="{Binding !Picking}">
           <Border x:Name="BrowserTools" Classes="live-bar" HorizontalAlignment="Center"
                   IsVisible="{Binding !KeyboardOpen}" Padding="2">
@@ -265,7 +265,12 @@
       </StackPanel>
     </sc:StrataBottomSheet>
     <sc:StrataBottomSheet Title="{loc:Str LiveBrowserSelect}" IsOpen="{Binding OptionsOpen, Mode=TwoWay}">
-      <ListBox x:Name="BrowserOptions" ItemsSource="{Binding State.Options}" SelectionChanged="OptionSelected" />
+      <Panel>
+        <ListBox x:Name="BrowserOptions" ItemsSource="{Binding State.Options}" SelectionChanged="OptionSelected"
+                 IsVisible="{Binding !NeedsDesktopChoice}" />
+        <TextBlock x:Name="BrowserDesktopChoice" Margin="20,4,20,20" TextWrapping="Wrap"
+                   IsVisible="{Binding NeedsDesktopChoice}" Text="{loc:Str LiveBrowserDesktopPrompt}" />
+      </Panel>
     </sc:StrataBottomSheet>
     <sc:StrataBottomSheet Classes="touch-picker" Title="{loc:Str DatePicker}" IsOpen="{Binding DateOpen, Mode=TwoWay}">
       <StackPanel Margin="12,0,12,12">

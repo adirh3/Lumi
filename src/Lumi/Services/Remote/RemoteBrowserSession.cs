@@ -87,7 +87,7 @@ internal sealed class RemoteBrowserSession
                 var json = JsonSerializer.SerializeToUtf8Bytes(state, RemoteJsonContext.Default.RemoteBrowserState);
                 // Escaping and the rest of the tab metadata also count against the wire budget.
                 if (json.Length > RemoteBrowser.MaxStateBytes && state.Options is not null)
-                    json = JsonSerializer.SerializeToUtf8Bytes(state with { Options = null, Editor = null, Error = "desktop" },
+                    json = JsonSerializer.SerializeToUtf8Bytes(state with { Options = [] },
                         RemoteJsonContext.Default.RemoteBrowserState);
                 if (json.Length > RemoteBrowser.MaxStateBytes)
                     throw new InvalidDataException("Live browser status exceeds its limit.");

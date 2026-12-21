@@ -670,6 +670,13 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             Assert.Equal("Country 249", status.Options![^1]);
             await view.HandleAsync(Input("select") with { Value = "249" });
             Assert.Equal("249", await EvalAsync(browser, "mode.selectedIndex"));
+            await browser.WebView.ExecuteScriptAsync("""
+                for (let i = 0; i < 1200; ++i) mode.add(new Option('X'.repeat(120)));
+                """);
+            await view.HandleAsync(Input("tap") with { X = 0.4, Y = 0.25 });
+            Assert.Empty(status.Options!);
+            Assert.Null(status.Error);
+            Assert.Equal("249", await EvalAsync(browser, "mode.selectedIndex"));
             await view.HandleAsync(Input("tap") with { X = 0.4, Y = 0.45 });
             Assert.Equal(new RemoteBrowserDate(new DateOnly(2027, 2, 10), new DateOnly(2027, 2, 1),
                 new DateOnly(2027, 2, 28)), status.Date);
