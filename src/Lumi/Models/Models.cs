@@ -1804,6 +1804,9 @@ public class Skill
 
 public sealed record LocalApiKey(Guid Id, string Digest, Guid? ProjectId, string? WorkingDirectory);
 
+public sealed record AcpGrant(Guid Id, string Title, string Executable, string Fingerprint,
+    Guid? ProjectId, string? WorkingDirectory);
+
 public class LumiAgent
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -2544,6 +2547,7 @@ public class UserSettings
     public AwayApprovalBehavior AwayApprovalBehavior { get; set; } = AwayApprovalBehavior.Wait;
 
     public List<LocalApiKey> LocalApiKeys { get; set; } = [];
+    public List<AcpGrant> AcpGrants { get; set; } = [];
 
     /// <summary>
     /// User preference for the companion Workspace panel. null = automatic (shows only on wide

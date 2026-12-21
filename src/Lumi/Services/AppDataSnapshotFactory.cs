@@ -61,6 +61,7 @@ internal static class AppDataSnapshotFactory
                 Sandbox = CloneSandbox(settings.Sandbox),
                 AwayApprovalBehavior = settings.AwayApprovalBehavior,
                 LocalApiKeys = [.. settings.LocalApiKeys],
+                AcpGrants = [.. settings.AcpGrants],
                 PreferredModel = settings.PreferredModel,
                 CopilotPrimaryAccount = settings.CopilotPrimaryAccount,
                 BackgroundModel = settings.BackgroundModel,

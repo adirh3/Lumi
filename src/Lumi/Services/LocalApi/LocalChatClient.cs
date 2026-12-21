@@ -9,6 +9,9 @@ namespace Lumi.Services.LocalApi;
 internal sealed class LocalChatClient : IDisposable
 {
     private readonly HttpClient _http;
+    private readonly int _port;
+    private readonly string? _token;
+    private AcpAccessPipe? _access;
 
     public LocalChatClient()
     {
@@ -17,16 +20,27 @@ internal sealed class LocalChatClient : IDisposable
             && (!int.TryParse(value, out port) || port is < 1 or > 65535))
             throw new ArgumentException("LUMI_API_PORT must be a valid port number.");
 
+        _port = port;
+        _token = Environment.GetEnvironmentVariable("LUMI_API_TOKEN");
         _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
         {
-            BaseAddress = new Uri($"http://127.0.0.1:{port}/"),
             Timeout = Timeout.InfiniteTimeSpan
         };
-        if (Environment.GetEnvironmentVariable("LUMI_API_TOKEN") is { Length: > 0 } key)
-            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
     }
 
-    public void Dispose() => _http.Dispose();
+    public async Task ConnectAgentAsync(AcpAccessRequest request, CancellationToken ct)
+    {
+        if (_access is { IsOpen: true } || (_access is null && !request.Interactive && !string.IsNullOrEmpty(_token)))
+            return;
+        _access?.Dispose();
+        _access = await AcpAccessPipe.ConnectAsync(request, ct);
+    }
+
+    public void Dispose()
+    {
+        _access?.Dispose();
+        _http.Dispose();
+    }
 
     public async Task<Guid> OpenAsync(LocalChatRequest request, CancellationToken ct)
     {
@@ -79,13 +93,18 @@ internal sealed class LocalChatClient : IDisposable
 
     private async Task<HttpResponseMessage> PostAsync(string path, string json, bool stream, CancellationToken ct)
     {
-        if (_http.DefaultRequestHeaders.Authorization is null)
+        var access = _access;
+        if (access is { IsOpen: false })
+            throw new LocalApiException(401, "auth_required", "Reconnect to Lumi Desktop.");
+        var token = access?.Access.Token ?? _token;
+        if (string.IsNullOrEmpty(token))
             throw new LocalApiException(401, "unauthorized",
                 "Set LUMI_API_TOKEN to a key from Lumi > Settings > Permissions > Programmatic access.");
-        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{access?.Access.Port ?? _port}/{path}")
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (stream)
             request.Headers.Accept.Add(new("text/event-stream"));
         var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);

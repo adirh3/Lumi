@@ -55,6 +55,8 @@ internal sealed class SingleInstanceCoordinator : IDisposable
 
     internal bool IsPrimaryInstance => _ownsInstanceLock;
 
+    internal static string CurrentPipeName => CreateNamesForScope(ResolveInstanceScope()).PipeName;
+
     internal static SingleInstanceCoordinator Create()
         => CreateForScope(ResolveInstanceScope());
 

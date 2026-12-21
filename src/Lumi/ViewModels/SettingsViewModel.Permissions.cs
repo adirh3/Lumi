@@ -378,7 +378,7 @@ public partial class SettingsViewModel
 
     private void ResetPermissions(UserSettings defaults)
     {
-        if (ProgrammaticAccess is not null && _dataStore.Data.Settings.LocalApiKeys.Count > 0)
+        if (ProgrammaticAccess is { HasAccess: true })
         {
             ProgrammaticAccess.Reset();
             Save();

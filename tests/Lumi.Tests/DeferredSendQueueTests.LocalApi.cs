@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Threading.Channels;
 using Avalonia.Threading;
 using Lumi.Models;
 using Lumi.Services;
@@ -17,8 +18,10 @@ namespace Lumi.Tests;
 
 public sealed partial class DeferredSendQueueTests
 {
-    [Fact]
-    public async Task LocalApi_AcpProcessNegotiatesAndStreamsARealDesktopTurnWithoutOpeningTheProject()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LocalApi_AcpProcessNegotiatesAndStreamsARealDesktopTurnWithoutOpeningTheProject(bool manualKey)
     {
         using var ui = HeadlessTestSession.Start();
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -33,7 +36,7 @@ public sealed partial class DeferredSendQueueTests
                 Projects = [new Project { Name = "Private project", WorkingDirectory = folder }],
                 Settings = new UserSettings
                 {
-                    LocalApiKeys = [key], AutoGenerateTitles = false, AutoSaveChats = false,
+                    LocalApiKeys = manualKey ? [key] : [], AutoGenerateTitles = false, AutoSaveChats = false,
                     NotificationsEnabled = false, SuggestFollowUps = false, EnableMemoryAutoSave = false
                 }
             });
@@ -55,8 +58,23 @@ public sealed partial class DeferredSendQueueTests
                 ArgumentList = { "exec", "--runtimeconfig", "Lumi.Tests.runtimeconfig.json",
                     "--depsfile", "Lumi.Tests.deps.json", "Lumi.dll", "acp" }
             };
-            start.Environment["LUMI_API_TOKEN"] = token;
-            start.Environment["LUMI_API_PORT"] = new Uri(sessions.ProgrammaticAccess.Address).Port.ToString();
+            var access = sessions.ProgrammaticAccess;
+            var approvals = Channel.CreateUnbounded<AcpApprovalViewModel>();
+            if (manualKey)
+            {
+                start.Environment["LUMI_API_TOKEN"] = token;
+                start.Environment["LUMI_API_PORT"] = new Uri(access.Address).Port.ToString();
+            }
+            else
+            {
+                start.Environment.Remove("LUMI_API_TOKEN");
+                start.Environment.Remove("LUMI_API_PORT");
+                _ = access.ListenForAcpAsync((approval, lifetime) =>
+                {
+                    approvals.Writer.TryWrite(approval);
+                    return approval.Decision.WaitAsync(lifetime);
+                });
+            }
             using var process = Process.Start(start)!;
             async Task Send(int id, string method, object parameters) => await process.StandardInput.WriteLineAsync(
                 JsonSerializer.Serialize(new { jsonrpc = "2.0", id, method, @params = parameters }));
@@ -65,18 +83,65 @@ public sealed partial class DeferredSendQueueTests
 
             try
             {
-                await Send(1, "initialize", new { protocolVersion = 2, clientCapabilities = new { } });
-                Assert.Equal(1, (await Receive()).GetProperty("result").GetProperty("protocolVersion").GetInt32());
+                await Send(1, "initialize", new
+                {
+                    protocolVersion = 2, clientCapabilities = new { },
+                    clientInfo = new { name = "zed", title = "Zed Preview", version = "1" }
+                });
+                var initialized = (await Receive()).GetProperty("result");
+                Assert.Equal(1, initialized.GetProperty("protocolVersion").GetInt32());
+                if (!manualKey)
+                {
+                    var method = Assert.Single(initialized.GetProperty("authMethods").EnumerateArray());
+                    Assert.Equal("agent", method.GetProperty("type").GetString());
+                    var login = new { methodId = method.GetProperty("id").GetString() };
+                    await Send(10, "session/new", new { cwd = folder, mcpServers = new object[0] });
+                    Assert.Equal(-32000, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                    await Send(11, "authenticate", new { methodId = "unknown" });
+                    Assert.Equal(-32602, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                    Assert.False(approvals.Reader.TryPeek(out _));
+
+                    await Send(12, "authenticate", login);
+                    var denied = await approvals.Reader.ReadAsync(ct);
+                    Assert.Equal("Zed Preview", denied.ClientTitle);
+                    // This is dotnet exec, not Zed. A reported name can't enable persistent trust.
+                    Assert.False(denied.RememberCommand.CanExecute(null));
+                    denied.DenyCommand.Execute(null);
+                    Assert.Equal(-32000, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+
+                    await Send(13, "authenticate", login);
+                    await approvals.Reader.ReadAsync(ct);
+                    await process.StandardInput.WriteLineAsync(
+                        """{"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":13}}""");
+                    Assert.Equal(-32800, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                    await WaitUntilAsync(() => !access.HasAccess);
+                    Assert.Empty(access.Address);
+                    Assert.Empty(store.Data.Chats);
+
+                    await Send(14, "authenticate", login);
+                    (await approvals.Reader.ReadAsync(ct)).AllowOnceCommand.Execute(null);
+                    Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
+                    Assert.Empty(store.CreateIndexSnapshot().Settings.LocalApiKeys);
+                    Assert.Empty(store.CreateIndexSnapshot().Settings.AcpGrants);
+                    Assert.Single(access.Rows);
+                }
                 await Send(2, "session/prompt", new { sessionId = "other-session", prompt = new object[0] });
                 var error = (await Receive()).GetProperty("error");
                 Assert.Equal(-32002, error.GetProperty("code").GetInt32());
                 Assert.Equal("other-session", error.GetProperty("data").GetProperty("sessionId").GetString());
+                await Send(15, "session/new", new { cwd = folder });
+                Assert.Equal(-32602, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
                 await Send(3, "session/new", new { cwd = folder, mcpServers = new object[0] });
                 var sessionId = (await Receive()).GetProperty("result").GetProperty("sessionId").GetGuid();
                 var chat = Assert.Single(store.Data.Chats);
                 Assert.Equal(sessionId, chat.Id);
                 Assert.Null(chat.ProjectId);
                 Assert.Equal(folder, chat.LocalApiWorkingDirectory);
+                await Send(16, "session/resume", new { sessionId, cwd = folder, mcpServers = "invalid" });
+                Assert.Equal(-32602, (await Receive()).GetProperty("error").GetProperty("code").GetInt32());
+                // The ACP Rust SDK omits the empty server list on resume.
+                await Send(17, "session/resume", new { sessionId, cwd = folder });
+                Assert.Empty((await Receive()).GetProperty("result").EnumerateObject());
                 await Send(4, "session/prompt", new
                 {
                     sessionId, prompt = new object[] { new { type = "text", text = "Read " },
@@ -102,7 +167,172 @@ public sealed partial class DeferredSendQueueTests
                 await process.WaitForExitAsync(ct);
             }
             Assert.Equal(0, process.ExitCode);
+            if (!manualKey)
+            {
+                await WaitUntilAsync(() => !access.HasAccess);
+                Assert.Empty(access.Address);
+            }
         }, ct);
+    }
+
+    [Fact]
+    public async Task LocalApi_TheFirstSessionCanStartAsSoonAsTheLoginReplyIsVisible()
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await ui.Dispatch(async () =>
+        {
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(new DataStore(new AppData()), TestCopilot.Shared, registry);
+            _ = sessions.ProgrammaticAccess.ListenForAcpAsync((_, _) => Task.FromResult(AcpAccessChoice.Once));
+            using var client = new LocalChatClient();
+            // Deliver the editor's next request inline, before the login response's WriteLine returns.
+            var next = new TaskCompletionSource<string?>();
+            using var input = new LoginInput(next.Task);
+            using var output = new LoginOutput(() => next.SetResult(JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0", id = 3, method = "session/new", @params = new { cwd = TestProfile.Root, mcpServers = new object[0] }
+            })));
+            await Task.Run(() => new AcpAgent(client, output).RunAsync(input, timeout.Token)).WaitAsync(timeout.Token);
+            var response = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Last();
+            var message = JsonSerializer.Deserialize<JsonElement>(response);
+            Assert.True(message.TryGetProperty("result", out var result), response);
+            Assert.True(result.GetProperty("sessionId").TryGetGuid(out _));
+        }, timeout.Token);
+    }
+
+    private sealed class LoginInput(Task<string?> next) : StringReader("""
+        {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}
+        {"jsonrpc":"2.0","id":2,"method":"authenticate","params":{"methodId":"lumi"}}
+        """)
+    {
+        private int _line;
+        public override ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken) =>
+            ++_line == 3 ? new(next) : base.ReadLineAsync(cancellationToken);
+    }
+
+    private sealed class LoginOutput(Action startSession) : StringWriter
+    {
+        private int _line;
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (++_line == 2)
+                startSession();
+        }
+    }
+
+    [Fact]
+    public async Task LocalApi_RememberedApplicationGetsAFreshBearerForItsOwnChatsUntilRevoked()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var project = new Project { Name = "Selected", WorkingDirectory = TestProfile.Root };
+            var store = new DataStore(new AppData { Projects = [project] });
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            var access = sessions.ProgrammaticAccess;
+            var client = new AcpAccessRequest("editor", "My editor", true);
+            var launcher = new AcpLauncher(Path.Combine(TestProfile.Root, "editor.exe"), "approved-build");
+            using var lifetime = new CancellationTokenSource();
+            var grant = await access.ConnectAsync(client, launcher, () => { }, (approval, _) =>
+            {
+                approval.Scope = approval.Scopes.Single(x => x.Value == project.Id);
+                Assert.Equal(project.WorkingDirectory, approval.Folder);
+                approval.RememberCommand.Execute(null);
+                return approval.Decision;
+            }, lifetime.Token);
+            Assert.NotNull(grant.Token);
+            using var http = new HttpClient();
+            async Task<HttpResponseMessage> Open(AcpAccessReply ticket, object options)
+            {
+                http.DefaultRequestHeaders.Authorization = new("Bearer", ticket.Token);
+                return await http.PostAsync($"http://127.0.0.1:{ticket.Port}/sessions", JsonContentFor(options));
+            }
+
+            (await Open(grant, new { cwd = TestProfile.Root })).EnsureSuccessStatusCode();
+            var chat = Assert.Single(store.Data.Chats);
+            Assert.Equal(project.Id, chat.ProjectId);
+            var json = JsonSerializer.Serialize(store.CreateIndexSnapshot(), AppDataJsonContext.Default.AppData);
+            Assert.DoesNotContain(grant.Token, json);
+            lifetime.Cancel();
+            await WaitUntilAsync(() => access.Address.Length == 0);
+
+            var data = JsonSerializer.Deserialize(json, AppDataJsonContext.Default.AppData)!;
+            data.Chats = [chat];
+            using var nextRegistry = new ChatSurfaceRegistry();
+            using var reopened = new ChatSessionStore(new DataStore(data), TestCopilot.Shared, nextRegistry);
+            var restored = reopened.ProgrammaticAccess;
+            var closed = false;
+            Task<AcpAccessReply> Silent(AcpLauncher? source, string? name = null) =>
+                restored.ConnectAsync(new(name, null, false), source, () => closed = true,
+                    (_, _) => throw new InvalidOperationException("A session must not prompt for access."), CancellationToken.None);
+
+            Assert.Null((await Silent(null, client.Name)).Token);
+            Assert.Null((await Silent(launcher with { Fingerprint = "different-build" }, client.Name)).Token);
+            Assert.Null((await Silent(launcher with { Executable = launcher.Executable + ".copy" }, client.Name)).Token);
+            Assert.Empty(restored.Address);
+
+            var fresh = await Silent(launcher);
+            Assert.NotNull(fresh.Token);
+            Assert.NotEqual(grant.Token, fresh.Token);
+            (await Open(fresh, new { sessionId = chat.Id })).EnsureSuccessStatusCode();
+            (await Open(await Silent(launcher, "Editor"), new { sessionId = chat.Id })).EnsureSuccessStatusCode();
+            Assert.Equal("My editor", Assert.Single(restored.Rows).Prefix);
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                (await Open(grant with { Port = fresh.Port }, new { sessionId = chat.Id })).StatusCode);
+            data.Projects.Single().WorkingDirectory = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "new-root")).FullName;
+            Assert.Null((await Silent(launcher)).Token);
+            data.Projects.Single().WorkingDirectory = TestProfile.Root;
+            await restored.RevokeKeyCommand.ExecuteAsync(Assert.Single(restored.Rows));
+            Assert.True(closed);
+            Assert.Empty(data.Settings.AcpGrants);
+            Assert.Empty(restored.Address);
+            Assert.Null((await Silent(launcher)).Token);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LocalApi_AnEditorUpdateNeedsConsentAndItsLiveGrantCanBeRevokedSeparately()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var store = new DataStore(new AppData());
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            var access = sessions.ProgrammaticAccess;
+            var launcher = new AcpLauncher(Path.Combine(TestProfile.Root, "SampleEditor.exe"), "original");
+            using var first = new CancellationTokenSource();
+            var prompts = 0;
+            Task<AcpAccessChoice> Approve(AcpApprovalViewModel approval, CancellationToken _)
+            {
+                prompts++;
+                Assert.Equal("SampleEditor", approval.ClientTitle);
+                approval.RememberCommand.Execute(null);
+                return approval.Decision;
+            }
+
+            var client = new AcpAccessRequest(null, null, true);
+            var original = await access.ConnectAsync(client, launcher, () => { }, Approve, first.Token);
+            Assert.NotNull(original.Token);
+            var originalId = Assert.Single(access.Rows).Id;
+            first.Cancel();
+            await WaitUntilAsync(() => access.Address.Length == 0);
+
+            var disconnected = false;
+            var updated = await access.ConnectAsync(client, launcher with { Fingerprint = "updated" },
+                () => disconnected = true, Approve, CancellationToken.None);
+            Assert.NotNull(updated.Token);
+            Assert.Equal(2, prompts);
+            var connected = Assert.Single(access.Rows, row => row.IsConnected);
+            Assert.NotEqual(originalId, connected.Id);
+            await access.RevokeKeyCommand.ExecuteAsync(connected);
+            Assert.True(disconnected);
+            Assert.Equal(originalId, Assert.Single(access.Rows).Id);
+            Assert.Empty(access.Address);
+        }, CancellationToken.None);
     }
 
     [Fact]

@@ -154,7 +154,8 @@ UI details in those guides follow `main`.
 - **Connect your tools:** use MCP connectors and plugins for services you choose
   to add; those services can have their own setup and account requirements.
 - **Call Lumi from another app:** [programmatic access](docs/user-guide.md#programmatic-access)
-  lets a local script, HTTP client or ACP editor start and continue its own Lumi chats.
+  lets local ACP editors connect with your approval in Lumi, without copying a key.
+  Scripts and HTTP clients can use separate, revocable keys.
 - **Keep work going:** use background jobs and continue desktop conversations
   from the paired Android app or mobile web client.
 

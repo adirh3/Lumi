@@ -136,6 +136,12 @@ public partial class MainWindow : DpiAwareWindow
     public int SecondaryWindowCascadeIndex { get; set; }
     public PixelPoint? SecondaryWindowAnchorPosition { get; set; }
 
+    private void OnAcpDenyLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button)
+            button.Focus();
+    }
+
     private void OnDevTunnelInstallDialogPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == StrataDialog.IsDialogOpenProperty && sender is StrataDialog { IsDialogOpen: true } dialog)
@@ -514,6 +520,8 @@ public partial class MainWindow : DpiAwareWindow
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        if (DataContext is MainViewModel { AcpApproval: { } approval })
+            approval.DenyCommand.Execute(null);
         // Shutdown has already disposed services and must not leave a hidden, unusable app.
         if (e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown)
             && IsPrimaryWindow && DataContext is MainViewModel vm && vm.SettingsVM.MinimizeToTray)
@@ -775,6 +783,16 @@ public partial class MainWindow : DpiAwareWindow
         base.OnKeyDown(e);
         if (e.Handled) return;
         if (DataContext is not MainViewModel vm) return;
+
+        if (vm.AcpApproval is { } approval)
+        {
+            if (e.Key == Key.Escape)
+            {
+                approval.DenyCommand.Execute(null);
+                e.Handled = true;
+            }
+            return;
+        }
 
         // Don't intercept shortcuts while recording a global hotkey
         var settingsPage = _settingsView;

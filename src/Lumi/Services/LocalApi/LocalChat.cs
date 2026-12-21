@@ -53,6 +53,8 @@ internal sealed record LocalChatUpdate(string Type, Guid SessionId, Guid? TurnId
 [JsonSerializable(typeof(LocalChatRequest))]
 [JsonSerializable(typeof(LocalChatReply))]
 [JsonSerializable(typeof(LocalChatUpdate))]
+[JsonSerializable(typeof(AcpAccessRequest))]
+[JsonSerializable(typeof(AcpAccessReply))]
 internal partial class LocalChatJson : JsonSerializerContext;
 
 internal sealed class LocalApiException(int status, string code, string message) : Exception(message)

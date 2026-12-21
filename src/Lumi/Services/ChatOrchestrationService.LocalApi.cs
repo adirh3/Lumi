@@ -58,7 +58,7 @@ public sealed partial class ChatOrchestrationService
 
     private Project? CheckWorkspace(LocalApiKey key, LocalChatRequest request)
     {
-        if (!_dataStore.Data.Settings.LocalApiKeys.Contains(key))
+        if (!_sessionStore.ProgrammaticAccess.IsActive(key))
             throw new LocalApiException(401, "unauthorized", "This key is no longer active.");
 
         var project = _dataStore.Data.Projects.Find(p => p.Id == key.ProjectId);

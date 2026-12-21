@@ -1613,7 +1613,7 @@
                              Description="{loc:Str LocalApi_Description}"
                              st:SettingsChrome.Icon="{StaticResource St.Icon.Key}"
                              st:SettingsChrome.SearchText="ACP CLI HTTP API LUMI_API_TOKEN">
-        <sc:StrataSetting Classes="stacked-content" Header="{loc:Str EasyConnect_ApiKey}"
+        <sc:StrataSetting Classes="stacked-content" Header="{loc:Str Acp_AppsAndKeys}"
                           Description="{loc:Str LocalApi_Scope}">
           <StackPanel Spacing="8" IsEnabled="{Binding !ProgrammaticAccess.IsChanging}">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
@@ -1631,11 +1631,23 @@
             <ItemsControl x:Name="LocalApiKeys" ItemsSource="{Binding ProgrammaticAccess.Rows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:LocalApiKeyRow">
-                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,3">
-                    <TextBlock Text="{Binding Prefix}" VerticalAlignment="Center" FlowDirection="LeftToRight" FontSize="13" />
-                    <TextBlock Grid.Column="1" Text="{Binding Scope}" VerticalAlignment="Center" FontSize="13"
-                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextSecondary}" />
-                    <Button x:Name="RevokeLocalApiKey" Grid.Column="2" Classes="subtle" Content="{loc:Str Remote_RevokeDevice}"
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="0,5">
+                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="{Binding Prefix}" FlowDirection="LeftToRight" FontSize="13"
+                                   FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="AcpConnectedStatus" Grid.Column="1" Text="{loc:Str Status_Connected}"
+                                   IsVisible="{Binding IsConnected}" VerticalAlignment="Center"
+                                   FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.AccentDefault}" />
+                      </Grid>
+                      <TextBlock Text="{Binding Scope}" TextWrapping="Wrap" FontSize="{DynamicResource Font.SizeCaption}"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" />
+                      <TextBlock Text="{Binding Executable}" FlowDirection="LeftToRight" TextWrapping="Wrap"
+                                 IsVisible="{Binding Executable, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                 FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                    </StackPanel>
+                    <Button x:Name="RevokeLocalApiKey" Grid.Column="1" Classes="subtle" VerticalAlignment="Center"
+                            Content="{loc:Str Remote_RevokeDevice}"
                             Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).ProgrammaticAccess.RevokeKeyCommand}"
                             CommandParameter="{Binding}" />
                   </Grid>

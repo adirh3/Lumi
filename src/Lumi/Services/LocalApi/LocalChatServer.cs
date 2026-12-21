@@ -21,9 +21,9 @@ internal sealed class LocalChatServer(ChatOrchestrationService chats, int port) 
 
     public int Port => _listener?.Port ?? 0;
 
-    internal static (LocalApiKey Key, string Token) IssueKey(Project? project)
+    internal static (LocalApiKey Key, string Token) IssueKey(Project? project, Guid? grantId = null)
     {
-        var id = Guid.NewGuid();
+        var id = grantId ?? Guid.NewGuid();
         var token = $"lumi_{id.ToString("N")[..8]}_{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32))}";
         return (new(id, Digest(token), project?.Id, project?.WorkingDirectory), token);
     }

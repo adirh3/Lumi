@@ -1125,16 +1125,20 @@ or exact title and does not switch the chat you're viewing.
 
 ### Programmatic access
 
-Keep Lumi Desktop running. In **Settings → Permissions → Programmatic access**, choose
-**No project** (text by default) or a project with a working folder, then **Create & copy key**.
-Save the copied value securely; Lumi keeps only its digest. Use a separate key for each
-integration. Each can start and continue only the chats it creates, using your configured
-model and account (normal usage charges apply). They appear in Lumi without switching your
-open chat. Revoking a key stops its current requests, not the desktop app, and leaves its
-chats in Lumi. Without keys, there is no listener. Phone pairing is independent.
+Keep Lumi Desktop running. [ACP editors](#from-an-editor-or-acp-client) can ask to connect
+directly in Lumi. For a script or HTTP client, go to **Settings → Permissions → Programmatic
+access**, choose **No project** (text by default) or a project with a working folder, then
+**Create & copy key**. Save the value securely; Lumi keeps only its digest. Use a separate
+key for each integration.
 
-The client can select a Lumi agent and its linked skills. Project keys also share project
-instructions and enable coding tools. API chats start in **Ask first**, with the existing
+Each connection or key can start and continue only its own chats, using your configured
+model and account (normal usage charges apply). They appear in Lumi without switching your
+open chat. **Revoke** in Programmatic access stops that integration’s current requests and
+leaves its chats in Lumi. Without a key or a connected editor, the local HTTP listener stays
+closed. Phone pairing is independent.
+
+The client can select a Lumi agent and its linked skills. Project access also shares project
+instructions and enables coding tools. API chats start in **Ask first**, with the existing
 rules and project sandbox. A folder is **not** a sandbox. These chats do not get your personal
 memories, other chats, desktop or browser controls. Only use trusted clients; a client can
 continue a conversation even after you've added to it in Lumi.
@@ -1160,25 +1164,43 @@ request stops the turn with `interaction_required`.
 
 #### From an editor or ACP client
 
-Launch `lumi acp` with the key in its environment. For example, a [custom agent in Zed](https://zed.dev/docs/ai/external-agents)
-can inherit the environment of the process that launches the editor:
+Configure the editor to launch `lumi acp` on the same computer, under the same OS account
+as Lumi Desktop. For example, add a [custom agent in Zed](https://zed.dev/docs/ai/external-agents):
 
 ```json
 { "agent_servers": { "Lumi": { "type": "custom", "command": "lumi", "args": ["acp"] } } }
 ```
 
+Choose **Connect to Lumi** in the editor. Approve only a request you just started: the
+client can supply a display name, but Lumi checks the launching program independently.
+Choose the project to share, or leave **No project**
+selected. **Allow once** covers this connection and its chats until the editor disconnects.
+**Allow and remember** also lets the same program reconnect and resume those chats. Lumi
+offers it only when it can identify a matching launcher. It remembers the app’s executable
+path and fingerprint, not a reusable key. Moving or updating the program can require a new
+approval. If several versions are listed in **Programmatic access**, **Connected** marks
+the grant currently in use. A script or an unidentified launcher can still use **Allow once**.
+
 Lumi speaks [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview)
-over stdio: `initialize`, `session/new`, `session/resume` (without replay), `session/prompt`,
-`session/update` and `session/cancel`. Use an absolute local directory as `cwd`. A key with
-no project works across folders without enabling built-in tools or workspace discovery. A
-project key requires the exact project folder, with no automatic checkout or fallback. Prompts
+over stdio. After `initialize`, try `session/new` or `session/resume` (without replay).
+On `-32000` (authentication required), offer the `lumi` method from `authMethods`. Call
+[`authenticate`](https://agentclientprotocol.com/protocol/v1/authentication) with
+`{"methodId":"lumi"}` and retry after success. Only this explicit request opens the desktop
+prompt. The editor never receives a Lumi key. For unattended clients or clients without a login
+UI, setting `LUMI_API_TOKEN` in the agent process still works.
+
+Use an absolute local directory as `cwd`. **No project** works across folders without
+enabling built-in tools or workspace discovery. Project access requires the exact project
+folder, with no automatic checkout or fallback. Use `session/prompt` to send, `session/update`
+to receive streamed updates and `session/cancel` to interrupt the current reply. Prompts
 accept text and `resource_link` references. Links are not automatically fetched. Answers and
 tool status stream back; respond to approvals in Lumi, not in the client.
 
-Send `mcpServers: []` unless you need a client-supplied stdio connector. On the first prompt
+Send `mcpServers: []` unless you need a client-supplied stdio connector. On `session/resume`
+you can also omit `mcpServers` for no connectors. On the first prompt
 and each subsequent turn that uses these connectors, Lumi asks before starting their programs.
 Check the absolute executable, arguments, working folder and environment variable names.
-Approving runs code on your computer, even for a key without a project. Environment **values**
+Approving runs code on your computer, even without a project. Environment **values**
 are not displayed. The client supplies this configuration again on resume; it is never
 installed in Customize. An agent with its own connector allowlist cannot take client connectors.
 

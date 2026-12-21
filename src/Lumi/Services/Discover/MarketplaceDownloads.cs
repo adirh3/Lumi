@@ -512,7 +512,7 @@ internal static partial class GitProcesses
 
     /// <summary>The process that started a process, or null when it can't be read.</summary>
     [SupportedOSPlatform("windows")]
-    private static int? ReadWindowsParent(int processId)
+    internal static int? ReadWindowsParent(int processId)
     {
         var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
         if (handle == IntPtr.Zero)

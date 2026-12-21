@@ -4346,6 +4346,64 @@
       </Border>
     </Panel>
 
+    <sc:StrataDialog x:Name="AcpAccessDialog" Title="{loc:Str Acp_Connect}"
+                     IsDialogOpen="{Binding AcpApproval, Converter={x:Static ObjectConverters.IsNotNull}}"
+                     CloseCommand="{Binding CloseAcpApprovalCommand}"
+                     MaxDialogWidth="520" ZIndex="220" KeyboardNavigation.TabNavigation="Cycle">
+      <sc:StrataDialog.DialogContent>
+        <ContentControl Content="{Binding AcpApproval}" HorizontalContentAlignment="Stretch">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:AcpApprovalViewModel">
+              <StackPanel Spacing="16">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <Border Width="44" Height="44" CornerRadius="14" VerticalAlignment="Top"
+                          Background="{DynamicResource Brush.AccentSubtle}">
+                    <PathIcon Data="{StaticResource Icon.Plug}" Width="21" Height="21"
+                              Foreground="{DynamicResource Brush.AccentDefault}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" Spacing="3">
+                    <TextBlock Text="{loc:Str Acp_ReportedName}" IsVisible="{Binding HasReportedName}"
+                               FontSize="{DynamicResource Font.SizeCaption}"
+                               Foreground="{DynamicResource Brush.TextSecondary}" />
+                    <TextBlock x:Name="AcpClientTitle" Text="{Binding ClientTitle}" TextWrapping="Wrap"
+                               FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock x:Name="AcpLauncher" Text="{Binding Executable}" FlowDirection="LeftToRight"
+                               IsVisible="{Binding CanRemember}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock Text="{loc:Str Acp_Consent}" TextWrapping="Wrap" />
+                <Border Background="{DynamicResource Brush.Surface2}" Padding="14" CornerRadius="{DynamicResource Radius.Interactive}">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="{loc:Str Library_Field_Project}" FontWeight="SemiBold" />
+                    <ComboBox x:Name="AcpProjectScope" ItemsSource="{Binding Scopes}" SelectedItem="{Binding Scope}"
+                              HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Str Library_Field_Project}" />
+                    <TextBlock Text="{Binding Folder}" FlowDirection="LeftToRight" TextWrapping="Wrap"
+                               IsVisible="{Binding Folder, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               FontSize="{DynamicResource Font.SizeCaption}" />
+                    <TextBlock Text="{loc:Str LocalApi_Scope}" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
+                  </StackPanel>
+                </Border>
+                <TextBlock IsVisible="{Binding CanRemember}" Text="{loc:Str Acp_RememberHint}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
+                <TextBlock IsVisible="{Binding !CanRemember}" Text="{loc:Str Acp_OnceHint}" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Brush.TextSecondary}" FontSize="{DynamicResource Font.SizeCaption}" />
+                <WrapPanel HorizontalAlignment="Right" Margin="-4">
+                  <Button x:Name="AcpDeny" Classes="subtle" Content="{loc:Str Approval_Deny}" Margin="4"
+                          Command="{Binding DenyCommand}" IsCancel="True" Loaded="OnAcpDenyLoaded" />
+                  <Button x:Name="AcpAllowOnce" Classes="accent" Content="{loc:Str Acp_AllowOnce}" Margin="4"
+                          Command="{Binding AllowOnceCommand}" />
+                  <Button x:Name="AcpRemember" Content="{loc:Str Acp_AllowRemember}" Margin="4"
+                          Command="{Binding RememberCommand}" IsVisible="{Binding CanRemember}" />
+                </WrapPanel>
+              </StackPanel>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
+      </sc:StrataDialog.DialogContent>
+    </sc:StrataDialog>
+
     <sc:StrataDialog x:Name="DevTunnelInstallDialog"
                      Title="{loc:Str Remote_DevTunnelInstallTitle}"
                      IsDialogOpen="{Binding SettingsVM.IsDevTunnelInstallDialogOpen}"

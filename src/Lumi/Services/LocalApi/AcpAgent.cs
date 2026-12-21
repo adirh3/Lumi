@@ -6,6 +6,8 @@ namespace Lumi.Services.LocalApi;
 /// <summary>ACP v1 over newline-delimited JSON-RPC. Only explicitly opened sessions belong to this connection.</summary>
 internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
 {
+    private const string AuthMethod = "lumi";
+
     private sealed class Session(LocalConnector[] servers)
     {
         public LocalConnector[] Servers { get; } = servers;
@@ -16,6 +18,11 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
 
     private readonly Dictionary<Guid, Session> _sessions = [];
     private readonly TextWriter _output = TextWriter.Synchronized(output);
+    private AcpAccessRequest _clientInfo = new(null, null, false);
+    private Task _signIn = Task.CompletedTask;
+    private Task _signInReply = Task.CompletedTask;
+    private CancellationTokenSource? _signInCancellation;
+    private JsonElement _signInId;
     private bool _initialized;
 
     public async Task RunAsync(TextReader input, CancellationToken ct)
@@ -39,7 +46,8 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
         finally
         {
             await connection.CancelAsync();
-            await Task.WhenAll(_sessions.Values.Select(session => session.Pending));
+            await Task.WhenAll(_sessions.Values.Select(session => session.Pending).Append(_signInReply));
+            _signInCancellation?.Dispose();
         }
     }
 
@@ -59,8 +67,13 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
                 session.Cancel?.TrySetResult();
             else if (method == "$/cancel_request" && parameters.ValueKind == JsonValueKind.Object
                 && parameters.TryGetProperty("requestId", out var requestId))
-                _sessions.Values.FirstOrDefault(s => !s.Pending.IsCompleted && JsonElement.DeepEquals(s.PromptId, requestId))
-                    ?.Cancel?.TrySetResult();
+            {
+                if (!_signIn.IsCompleted && JsonElement.DeepEquals(_signInId, requestId))
+                    _signInCancellation?.Cancel();
+                else
+                    _sessions.Values.FirstOrDefault(s => !s.Pending.IsCompleted && JsonElement.DeepEquals(s.PromptId, requestId))
+                        ?.Cancel?.TrySetResult();
+            }
             return;
         }
         if (id.ValueKind is not (JsonValueKind.String or JsonValueKind.Number))
@@ -84,6 +97,8 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
                         || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number < 1)
                         throw new JsonException();
                     _initialized = true;
+                    if (parameters.TryGetProperty("clientInfo", out var info))
+                        _clientInfo = new(String(info, "name"), String(info, "title"), false);
                     Reply(id, new()
                     {
                         ["protocolVersion"] = 1,
@@ -93,8 +108,25 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
                         {
                             ["sessionCapabilities"] = new JsonObject { ["resume"] = new JsonObject() }
                         },
-                        ["authMethods"] = new JsonArray()
+                        ["authMethods"] = new JsonArray(new JsonObject
+                        {
+                            ["id"] = AuthMethod, ["type"] = "agent", ["name"] = "Connect to Lumi",
+                            ["description"] = "Approve access and choose a project in Lumi Desktop."
+                        })
                     });
+                    break;
+                case "authenticate":
+                    if (String(parameters, "methodId") != AuthMethod)
+                        throw new JsonException();
+                    if (!_signIn.IsCompleted || _sessions.Values.Any(s => !s.Pending.IsCompleted))
+                        throw LocalChatTurn.Busy();
+                    _signInCancellation?.Dispose();
+                    _signInCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    _signInId = id.Clone();
+                    // A client can start a session as soon as it reads the reply, even
+                    // before WriteLine returns. Only the authorization gates admission.
+                    _signIn = client.ConnectAgentAsync(_clientInfo with { Interactive = true }, _signInCancellation.Token);
+                    _signInReply = ReplyToSignInAsync(_signInId, _signIn, _signInCancellation.Token, ct);
                     break;
                 case "session/new":
                 case "session/resume":
@@ -104,7 +136,12 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
                         throw new JsonException();
                     if (resume is { } known && _sessions.TryGetValue(known, out var active) && !active.Pending.IsCompleted)
                         throw LocalChatTurn.Busy();
-                    var servers = Array(parameters, "mcpServers").Deserialize(LocalChatJson.Default.LocalConnectorArray)!;
+                    var servers = resume.HasValue && !parameters.TryGetProperty("mcpServers", out _)
+                        ? []
+                        : Array(parameters, "mcpServers").Deserialize(LocalChatJson.Default.LocalConnectorArray)!;
+                    if (!_signIn.IsCompleted)
+                        throw new LocalApiException(401, "auth_required", "Finish connecting in Lumi Desktop.");
+                    await client.ConnectAgentAsync(_clientInfo, ct);
                     var opened = await client.OpenAsync(new(SessionId: resume, Cwd: cwd, McpServers: servers, WaitForInput: true), ct);
                     _sessions[opened] = new Session(servers);
                     Reply(id, resume is null ? new() { ["sessionId"] = opened } : new());
@@ -138,6 +175,26 @@ internal sealed class AcpAgent(LocalChatClient client, TextWriter output)
         catch (Exception error) when (error is LocalApiException or HttpRequestException or IOException)
         {
             ReportError(id, error, String(parameters, "sessionId"));
+        }
+    }
+
+    // Keep reading stdin while the user decides, so a cancelled login or a closed
+    // editor also dismisses its request in the desktop app.
+    private async Task ReplyToSignInAsync(JsonElement id, Task signIn, CancellationToken ct, CancellationToken connection)
+    {
+        try
+        {
+            await signIn;
+            Reply(id, new());
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            if (!connection.IsCancellationRequested)
+                _output.WriteLine(JsonRpc.Error(id, -32800, "Request cancelled"));
+        }
+        catch (Exception error) when (error is LocalApiException or IOException or JsonException)
+        {
+            ReportError(id, error, null);
         }
     }
 

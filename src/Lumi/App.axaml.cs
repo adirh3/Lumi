@@ -527,6 +527,7 @@ public partial class App : Application
             var window = CreateWindow(vm, isPrimary: true);
             SetMainWindow(window);
             Program.SingleInstance?.SetActivationHandler(HandleActivationRequest);
+            _ = _chatSessionStore.ProgrammaticAccess.ListenForAcpAsync(ShowAcpApprovalAsync);
             _activationLifetime = this.TryGetFeature<IActivatableLifetime>();
             if (_activationLifetime is not null)
                 _activationLifetime.Activated += OnApplicationActivated;
@@ -1156,6 +1157,20 @@ public partial class App : Application
         return window;
     }
 
+    private async Task<AcpAccessChoice> ShowAcpApprovalAsync(AcpApprovalViewModel approval, CancellationToken ct)
+    {
+        if (_isShuttingDown || GetOrCreateMainWindow() is not { DataContext: MainViewModel { IsOnboarded: true } vm } window)
+            return AcpAccessChoice.Deny;
+
+        vm.AcpApproval = approval;
+        try
+        {
+            FocusMainWindow(window);
+            return await approval.Decision.WaitAsync(TimeSpan.FromMinutes(3), ct);
+        }
+        finally { vm.AcpApproval = null; }
+    }
+
     private static void FocusMainWindow(MainWindow window)
     {
         window.Show();
@@ -1164,7 +1179,7 @@ public partial class App : Application
             window.WindowState = WindowState.Normal;
         window.Activate();
 
-        if (window.DataContext is MainViewModel vm && vm.SelectedNavIndex == 0)
+        if (window.DataContext is MainViewModel { SelectedNavIndex: 0, AcpApproval: null })
         {
             var chatView = window.FindControl<ChatView>("PageChat");
             Dispatcher.UIThread.Post(

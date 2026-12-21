@@ -459,6 +459,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public ChatTagsViewModel ChatTagsVM { get; }
     public LibraryViewModel LibraryVM { get; }
     public SettingsViewModel SettingsVM { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CloseAcpApprovalCommand))]
+    private AcpApprovalViewModel? _acpApproval;
+    public IRelayCommand? CloseAcpApprovalCommand => AcpApproval?.DenyCommand;
 
     /// <summary>My Lumi: the companion's row above the chat list, its setup, and turning it on or off.</summary>
     public MyLumiViewModel MyLumi { get; }
