@@ -162,7 +162,11 @@ internal sealed class RemoteEventHub : IDisposable
         }
     }
 
-    public async Task UpdateSubscriptionAsync(
+    /// <summary>
+    /// Applies a phone's subscription to its streams. True when one of them took it: from then on,
+    /// changes in its scope go out on that stream.
+    /// </summary>
+    public async Task<bool> UpdateSubscriptionAsync(
         string deviceId,
         RemoteEventSubscription subscription)
     {
@@ -177,7 +181,7 @@ internal sealed class RemoteEventHub : IDisposable
         }
 
         if (changes.Count == 0)
-            return;
+            return false;
 
         // A phone coming back to the foreground on its existing stream needs proof the stream is
         // still alive; a ping is the cheapest frame that provides it.
@@ -220,6 +224,7 @@ internal sealed class RemoteEventHub : IDisposable
                 }
             }
         });
+        return true;
 
         static bool LatestWantsList(RemoteEventSubscription value) =>
             value.IsForeground && value.ScopedPayloads && value.IncludeChatList && value.LoadUnfilteredChatList;

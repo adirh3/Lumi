@@ -1724,17 +1724,30 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     internal async Task<bool> UpdateEventSubscriptionAsync(
         RemoteEventSubscription subscription,
         CancellationToken cancellationToken,
+        bool restartOnFailure) =>
+        (await UpdateEventSubscriptionReportingAsync(subscription, cancellationToken, restartOnFailure)
+            .ConfigureAwait(false)).Delivered;
+
+    /// <summary>
+    /// <see cref="TranscriptVersion"/> is the desktop's version of the subscribed chat's latest window,
+    /// present only when this exact scope is now confirmed on the live stream.
+    /// </summary>
+    internal readonly record struct SubscriptionUpdate(bool Delivered, string? TranscriptVersion);
+
+    internal async Task<SubscriptionUpdate> UpdateEventSubscriptionReportingAsync(
+        RemoteEventSubscription subscription,
+        CancellationToken cancellationToken,
         bool restartOnFailure)
     {
         ArgumentNullException.ThrowIfNull(subscription);
         if (!TryStoreEventSubscription(subscription))
-            return true; // A newer scope already owns the update.
+            return new(true, null); // A newer scope already owns the update.
         var streamGeneration = Volatile.Read(ref _streamGeneration);
         if (!SupportsScopedEvents
             || BaseUrl is not { Length: > 0 }
             || Token is not { Length: > 0 })
         {
-            return false;
+            return new(false, null);
         }
 
         // Repeating a scope the desktop's registered stream already holds only wakes both radios.
@@ -1746,7 +1759,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         lock (_subscriptionRequestGate)
         {
             if (_confirmedSubscription is { } confirmed && confirmed.HasSameScope(subscription))
-                return true;
+                return new(true, null);
             _confirmedSubscription = null;
             _postedSinceRoute = true;
             sentRouteEpoch = _routeEpoch;
@@ -1763,6 +1776,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         using var deadline = CreateDeadline(cancellationToken, _requestDeadline);
         var restartStream = false;
         var delivered = false;
+        var scopeConfirmed = false;
+        string? transcriptVersion = null;
         try
         {
             using var response = await _http
@@ -1771,7 +1786,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 SetState(RemoteLinkState.Unauthorized, Strings.Get("NoLongerPaired"));
-                return false;
+                return new(false, null);
             }
 
             if (!response.IsSuccessStatusCode)
@@ -1782,6 +1797,9 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             else
             {
                 delivered = true;
+                if (subscription.ReportTranscriptVersion)
+                    transcriptVersion = await ReadSubscriptionTranscriptVersionAsync(response, deadline.Token)
+                        .ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (IsDeadlineCancellation(cancellationToken, deadline))
@@ -1791,12 +1809,12 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return false;
+            return new(false, null);
         }
         catch (RemoteGatewaySignInException ex)
         {
             SetState(RemoteLinkState.GatewaySignInRequired, ex.Message);
-            return false;
+            return new(false, null);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -1815,6 +1833,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                     _confirmedSubscription = delivered && sentToLiveStream && _liveRouteEpoch == sentRouteEpoch
                         ? subscription.Copy()
                         : null;
+                    scopeConfirmed = _confirmedSubscription is not null;
                 }
             }
         }
@@ -1829,7 +1848,39 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             }
         }
 
-        return delivered;
+        // The desktop took the version once its stream for this device carried the scope; it only
+        // speaks for the stream this phone is still listening to.
+        return new(delivered, scopeConfirmed ? transcriptVersion : null);
+    }
+
+    /// <summary>
+    /// The version a desktop reported for the subscribed chat, or null: an older desktop answers
+    /// <c>{}</c>, and the subscription stands either way.
+    /// </summary>
+    private async Task<string?> ReadSubscriptionTranscriptVersionAsync(
+        HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var body = await ReadLimitedStringAsync(
+                    response.Content,
+                    RemoteProtocol.MaxCommandResponseJsonBytes,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            Stats.RecordResponseBytes(
+                response.RequestMessage?.RequestUri?.AbsolutePath ?? RemoteProtocol.Routes.Subscription,
+                body.Length);
+            return JsonSerializer.Deserialize(body, RemoteJsonContext.Default.RemoteSubscriptionResult)
+                    ?.TranscriptVersion is { Length: > 0 and <= RemoteProtocol.MaxTranscriptVersionLength } version
+                ? version
+                : null;
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Mobile] Subscription result unreadable: {ex.Message}");
+            return null;
+        }
     }
 
     public Task StopEventStreamAsync() => StopEventStreamAsync(expected: null);

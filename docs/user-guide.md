@@ -1551,8 +1551,10 @@ the next attempt keep their normal time limits, even on a slow network.
 Reopening a chat whose transcript has not changed returns no transcript body. Opening a
 chat reads its latest messages while the phone subscribes to it, so they appear without
 waiting for the subscription; sending, answering, the message actions and loading earlier
-or newer messages wait the moment it takes the PC to confirm they are up to date. Sends
-and uploads finish even if the app is backgrounded mid-request. Answers stream to the
+or newer messages wait the moment it takes the PC to confirm they are up to date. When
+nothing has changed, the PC confirms this in its answer to the subscription, so the phone
+does not read the chat twice.
+Sends and uploads finish even if the app is backgrounded mid-request. Answers stream to the
 phone at most every 150 ms, with each batch written in one network flush, and status
 and chat-list pushes leave out unchanged plans, pickers and rows. Streamed text is merged
 by position, so an answer never loses or repeats a chunk while a transcript is loading.

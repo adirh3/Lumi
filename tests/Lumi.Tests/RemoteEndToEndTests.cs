@@ -885,6 +885,45 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public Task OpeningAChatOnThePhoneReadsItOnceWhenItsSubscriptionVouchesForThatRead() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        await WaitAsync(() => rig.Shell.IsConnected, "the event stream to attach");
+        var chat = Assert.Single(rig.DataStore.Data.Chats);
+        await WaitAsync(() => rig.Shell.ChatList.FindChat(chat.Id) is not null, "the chat to reach the phone");
+        var before = rig.Client.Stats.Snapshot();
+        // Counted when the desktop takes the phone's mark: a read confirming the open comes before that mark.
+        int? readsWhenMarked = null;
+        chat.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Chat.HasUnreadMessages) && !chat.HasUnreadMessages)
+                readsWhenMarked ??= rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript);
+        };
+
+        // The version the desktop reports with the subscription is the one its read of the same window shows.
+        rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+        await WaitAsync(() => !chat.HasUnreadMessages
+                && rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>()
+                    .Any(answer => answer.Text == "Read me once."),
+            "the phone to show the chat and mark it read");
+        Assert.Equal(before.RequestsTo(RemoteProtocol.Routes.Transcript) + 1, readsWhenMarked);
+
+        // On a link this fast, the unread status the desktop sent with the subscription can land after the mark.
+        // The phone then checks the chat once more, and the desktop answers that nothing changed.
+        await SettleAsync(() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript));
+        var after = rig.Client.Stats.Snapshot();
+        Assert.Equal(1, after.Transcripts - after.TranscriptsUnchanged - (before.Transcripts - before.TranscriptsUnchanged));
+    },
+    seed: data =>
+    {
+        var chat = new Chat { Title = "Read once", UpdatedAt = DateTimeOffset.Now, HasUnreadMessages = true };
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Hello" });
+        chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Read me once." });
+        chat.MessageCount = chat.Messages.Count;
+        data.Chats.Add(chat);
+    });
+
+    [Fact]
     public async Task OpeningAnUnreadChatOnThePhoneIncludesInputMissingFromTheCachedDesktopList()
     {
         using var store = new ChatStore(Path.Combine(TestProfile.Root, $"remote-unread-{Guid.NewGuid():N}.db"));

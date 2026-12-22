@@ -133,8 +133,29 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                     }
                 };
             case RemoteProtocol.Routes.Subscription:
+                var subscription = JsonSerializer.Deserialize(
+                        await request.Content!.ReadAsByteArrayAsync(cancellationToken),
+                        RemoteJsonContext.Default.RemoteEventSubscription)
+                    ?? throw new InvalidDataException("Missing fixture subscription.");
                 if (_subscriptionDelayMs > 0)
                     await Task.Delay(_subscriptionDelayMs, cancellationToken);
+                // Like the desktop, it reports the opened chat's latest version to a phone that asks for it.
+                if (subscription is
+                    {
+                        ReportTranscriptVersion: true,
+                        IsForeground: true,
+                        TranscriptInterest: RemoteTranscriptInterest.Latest,
+                        ChatId: { } subscribedChatId
+                    })
+                {
+                    return Json(new RemoteSubscriptionResult
+                    {
+                        TranscriptVersion = CurrentTranscript(subscribedChatId, subscription.CompactTranscript
+                            ? RemoteProtocol.InitialCompactTranscriptWindowVisibleItemLimit
+                            : RemoteProtocol.InitialTranscriptWindowRawMessageLimit, before: null, known: null).TranscriptVersion
+                    }, RemoteJsonContext.Default.RemoteSubscriptionResult);
+                }
+
                 return Json(new RemoteCommandResult { Ok = true }, RemoteJsonContext.Default.RemoteCommandResult);
             case RemoteProtocol.Routes.Chats:
                 return Json(ChatPage(Number("offset", 0), Number("limit", 50),
