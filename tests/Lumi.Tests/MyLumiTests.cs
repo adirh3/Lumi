@@ -620,10 +620,9 @@ public sealed class MyLumiTests
         Assert.InRange(Size("```chart"), 260, 340);  // a chart, tucked under Lumi's bubble before it
         // Two lines with a blank line between them, in one bubble: the blank line takes a line's height too (20 in the app).
         Assert.InRange(Size("Pasta"), 78, 90);
-        // A list drawn as plain text keeps its blank lines: four lines and three empty ones.
-        Assert.InRange(Size("Three picks"), 160, 176);
-        // Drawn as markdown (its bold makes it so), the items sit one under the other; the line before them keeps its
-        // gap: four lines and one empty one.
+        // A list's items sit one under the other however the source spaces them, bold or not; the line before them
+        // keeps its gap: four lines and one empty one.
+        Assert.InRange(Size("Three picks"), 118, 134);
         Assert.InRange(Size("Bold picks"), 118, 134);
         // A turn not shown yet reserves what its bubbles will take, not an ordinary turn's 72 or more.
         Assert.All(turns, turn => Assert.Equal(

@@ -777,6 +777,17 @@ public partial class MainWindow : DpiAwareWindow
         _ = vm.DataStore.SaveAsync();
     }
 
+    protected override bool AdjustUiScale(int delta)
+    {
+        if (base.AdjustUiScale(delta))
+            return true;
+        if (DataContext is not MainViewModel vm)
+            return false;
+
+        vm.SettingsVM.UiScalePercent = UiScaleService.AdjustScalePercent(vm.SettingsVM.UiScalePercent, delta);
+        return true;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         DismissChatHoverPreview();
@@ -801,14 +812,7 @@ public partial class MainWindow : DpiAwareWindow
         var scaleDelta = UiScaleService.GetShortcutDelta(e.Key, e.KeyModifiers);
         if (scaleDelta != 0)
         {
-            var adjustedByApp = Application.Current is App app && app.TryAdjustUiScale(scaleDelta);
-            if (!adjustedByApp)
-            {
-                vm.SettingsVM.UiScalePercent = UiScaleService.AdjustScalePercent(
-                    vm.SettingsVM.UiScalePercent,
-                    scaleDelta);
-            }
-
+            AdjustUiScale(scaleDelta);
             e.Handled = true;
             return;
         }

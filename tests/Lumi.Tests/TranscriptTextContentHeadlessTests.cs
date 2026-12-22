@@ -279,6 +279,25 @@ public sealed class TranscriptTextContentHeadlessTests
     }
 
     [Fact]
+    public async Task AMessageWithOnlyAList_ShowsItsBullets()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var control = new TranscriptTextContent { Text = "Shopping:\n- milk\n- eggs" };
+            var window = new Window { Width = 500, Height = 220, Content = control };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var block = Assert.Single(control.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.Equal("Shopping:\n\n• milk\n• eggs", StrataTextSelection.GetSelectableText(block).ReplaceLineEndings("\n"));
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task QuoteWithoutSpace_RendersTheCopyAction()
     {
         using var session = HeadlessTestSession.Start();

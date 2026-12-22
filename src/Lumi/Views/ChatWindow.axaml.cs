@@ -127,7 +127,7 @@ public partial class ChatWindow : DpiAwareWindow
         }
 
         var scaleDelta = UiScaleService.GetShortcutDelta(e.Key, e.KeyModifiers);
-        if (scaleDelta != 0 && Application.Current is App app && app.TryAdjustUiScale(scaleDelta))
+        if (scaleDelta != 0 && AdjustUiScale(scaleDelta))
             e.Handled = true;
     }
 

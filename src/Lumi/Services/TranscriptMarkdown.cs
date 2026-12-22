@@ -1,3 +1,5 @@
+using System;
+using System.Buffers;
 using System.Text.RegularExpressions;
 
 namespace Lumi.Services;
@@ -8,6 +10,9 @@ namespace Lumi.Services;
 /// </summary>
 internal static class TranscriptMarkdown
 {
+    // Text without any of these has no markdown in it; lists ("- ", "1. ") and rules ("---") need theirs too.
+    private static readonly SearchValues<char> Markers = SearchValues.Create("`#*_[|>~-0123456789");
+
     private static readonly Regex BlockPattern = new(
         @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>(?=[^\r\n])|```|~~~)",
         RegexOptions.Compiled | RegexOptions.Multiline);
@@ -29,7 +34,7 @@ internal static class TranscriptMarkdown
         if (string.IsNullOrWhiteSpace(text))
             return false;
 
-        if (text.IndexOfAny(['`', '#', '*', '_', '[', '|', '>', '~']) < 0)
+        if (!text.AsSpan().ContainsAny(Markers))
             return false;
 
         return BlockPattern.IsMatch(text)
