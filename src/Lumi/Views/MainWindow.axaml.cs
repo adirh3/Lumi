@@ -817,8 +817,6 @@ public partial class MainWindow : DpiAwareWindow
             }
             return;
         }
-        if (TryHandleHubKey(vm, e))
-            return;
 
         // Don't intercept shortcuts while recording a global hotkey
         var settingsPage = _settingsView;
@@ -831,6 +829,9 @@ public partial class MainWindow : DpiAwareWindow
             e.Handled = true;
             return;
         }
+
+        if (TryHandleHubKey(vm, e))
+            return;
 
         if (!vm.IsOnboarded) return;
 
