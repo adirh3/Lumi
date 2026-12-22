@@ -86,16 +86,16 @@
 
   <!-- ── Mobile layout rhythm ─────────────────────────────────────────────────────────────────
     Safe-area padding is always applied outside these values. The 16dp page gutter is the shared
-    phone axis; navigation rows sit 10dp in from the edge with a 14dp inner inset, so their text
-    shares the section labels' 24dp axis.
+    phone axis: titles, headings, rows and glyphs all start and end on it. Only surfaces (a row's
+    wash, My Lumi's card) reach past it, 10dp on each side.
   -->
   <Thickness x:Key="Mobile.Page.HeaderMargin">16,16,16,12</Thickness>
   <Thickness x:Key="Mobile.Page.ContentMargin">16,0,16,16</Thickness>
   <Thickness x:Key="Mobile.Page.FormContentMargin">16,0,16,24</Thickness>
   <Thickness x:Key="Mobile.Setup.ContentMargin">24,28,24,24</Thickness>
-  <Thickness x:Key="Mobile.Drawer.RowMargin">10,1</Thickness>
-  <Thickness x:Key="Mobile.Drawer.RowPadding">12,10</Thickness>
-  <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">39,14,24,6</Thickness>
+  <Thickness x:Key="Mobile.Drawer.RowMargin">6,1</Thickness>
+  <Thickness x:Key="Mobile.Drawer.RowPadding">10,10</Thickness>
+  <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">16,16,16,6</Thickness>
   <!-- A header sits as far below the top of its surface as it sits in from the side, inside an island
        or on the canvas. Where islands rest beside lists, a list's header starts one island gap lower
        (CanvasHeaderInset), so it shares its line with the island's beside it; on a phone the header row

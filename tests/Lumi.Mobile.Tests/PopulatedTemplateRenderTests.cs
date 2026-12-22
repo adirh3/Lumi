@@ -156,7 +156,7 @@ public sealed class PopulatedTemplateRenderTests
                     Assert.Single(rows[0].GetVisualDescendants().OfType<T>(), part => part.Classes.Contains(cssClass));
                 var title = Part<TextBlock>("conversation-title");
                 Assert.Equal("Pinned chat", title.Text);
-                // The desktop's row marks: one dot before the title (pulsing while Lumi works, steady
+                // The desktop's row marks: one dot at the row's end (pulsing while Lumi works, steady
                 // while a reply waits), a ring while background work runs, and no time: the date
                 // groups already say when.
                 var dot = Part<Border>("chat-row-dot");
@@ -166,9 +166,9 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.DoesNotContain(rows[0].GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Text is { Length: > 0 } value && (value.EndsWith('m') || value.EndsWith('h') || value == "now")
                             && text.IsEffectivelyVisible && !ReferenceEquals(text, title));
-                var gap = title.TranslatePoint(default, rows[0])!.Value.X
-                          - dot.TranslatePoint(new Point(dot.Bounds.Width, 0), rows[0])!.Value.X;
-                Assert.InRange(gap, 8, 12);
+                var gap = dot.TranslatePoint(default, rows[0])!.Value.X
+                          - title.TranslatePoint(new Point(title.Bounds.Width, 0), rows[0])!.Value.X;
+                Assert.True(gap >= 12, $"the dot sits {gap} dp after the title.");
                 // Only search shows the extra context. A project and tag never crowd the drawer title.
                 TextBlock? preview = search ? Part<TextBlock>("conversation-preview") : null;
                 Border? project = search ? Part<Border>("project-chip") : null;
@@ -202,8 +202,8 @@ public sealed class PopulatedTemplateRenderTests
                     Assert.False(preview!.IsEffectivelyVisible);
                     Assert.True(project!.IsEffectivelyVisible);
                 }
-                Assert.Equal(6, dot.Bounds.Width);
-                Assert.Equal(6, dot.Bounds.Height);
+                Assert.Equal(7, dot.Bounds.Width);
+                Assert.Equal(7, dot.Bounds.Height);
                 Assert.Equal(0, dot.BorderThickness.Left);
                 Assert.Equal(1, StrataTheme.Animation.LifecycleOpacityPulse.GetFromOpacity(dot));
                 Assert.Equal(0.3, StrataTheme.Animation.LifecycleOpacityPulse.GetToOpacity(dot));
@@ -213,19 +213,15 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.Equal(StrataTheme.Animation.LifecycleOpacityPulseEasing.Linear,
                     StrataTheme.Animation.LifecycleOpacityPulse.GetEasing(dot));
 
-                // Drawer titles stay aligned as a mark comes and goes. Search keeps its inline dot.
+                // Titles stay aligned as a mark comes and goes.
                 var plainTitle = Assert.Single(rows[1].GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Classes.Contains("conversation-title"));
                 var olderTitle = Assert.Single(rows[2].GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Classes.Contains("conversation-title"));
                 Assert.Equal(plainTitle.TranslatePoint(default, rows[1])!.Value.X,
                     olderTitle.TranslatePoint(default, rows[2])!.Value.X, precision: 1);
-                var indent = title.TranslatePoint(default, rows[0])!.Value.X
-                             - plainTitle.TranslatePoint(default, rows[1])!.Value.X;
-                if (search)
-                    Assert.InRange(indent, 12, 18);
-                else
-                    Assert.Equal(0, indent, 1);
+                Assert.Equal(0, title.TranslatePoint(default, rows[0])!.Value.X
+                                - plainTitle.TranslatePoint(default, rows[1])!.Value.X, 1);
                 var vm = Assert.IsType<ChatListItemViewModel>(rows[0].DataContext);
                 Assert.Equal(vm.AccessibilityName, Avalonia.Automation.AutomationProperties.GetName(rows[0]));
                 Assert.Contains("Lumi, Review", vm.AccessibilityName);

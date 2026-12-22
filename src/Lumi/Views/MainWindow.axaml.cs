@@ -2758,6 +2758,17 @@ public partial class MainWindow : DpiAwareWindow
     }
 
     /// <summary>
+    /// A layout pass can measure a row just after the list recycled it. Avalonia then marks the detached row
+    /// as styled, so it returns without the sidebar's styles: indented, taller, and with no hover or selection.
+    /// Every styled row carries IsSubChat, so one without it is styled again.
+    /// </summary>
+    private void OnChatRowPrepared(object? sender, ContainerPreparedEventArgs e)
+    {
+        if (sender is ListBox list && !e.Container.IsSet(ChatListRow.IsSubChatProperty))
+            ((IStyleHost)e.Container).StylesAdded(list.Styles);
+    }
+
+    /// <summary>
     /// Keeps the chat's context menu associated with its row's <see cref="Chat"/> and prepares its
     /// lightweight chat-specific actions. Dynamic submenus are populated only when the context menu
     /// opens so startup does not materialize every tag and project target for every realized chat row.

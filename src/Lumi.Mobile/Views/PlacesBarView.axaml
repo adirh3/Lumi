@@ -75,7 +75,7 @@
       <Setter Property="Height" Value="22" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="Opacity" Value="0.6" />
+      <Setter Property="Opacity" Value="0.8" />
       <Setter Property="Transitions">
         <Transitions>
           <BrushTransition Property="Foreground" Duration="0:0:0.24" Easing="CubicEaseOut" />
@@ -84,7 +84,26 @@
       </Setter>
     </Style>
     <Style Selector="Button.place:pressed PathIcon">
-      <Setter Property="Opacity" Value="0.75" />
+      <Setter Property="Opacity" Value="0.9" />
+    </Style>
+    <!-- Outlines for the places you are not in; the open one fills in. -->
+    <Style Selector="Button.place PathIcon.place-chats">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.ChatLine}" />
+    </Style>
+    <Style Selector="Button.place.active PathIcon.place-chats">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.Chat}" />
+    </Style>
+    <Style Selector="Button.place PathIcon.place-jobs">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.ClockLine}" />
+    </Style>
+    <Style Selector="Button.place.active PathIcon.place-jobs">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.Clock}" />
+    </Style>
+    <Style Selector="Button.place PathIcon.place-settings">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.GearLine}" />
+    </Style>
+    <Style Selector="Button.place.active PathIcon.place-settings">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.Gear}" />
     </Style>
     <Style Selector="Button.place.active PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
@@ -96,7 +115,7 @@
     <Style Selector="Button.place Panel.place-tune">
       <Setter Property="Width" Value="22" />
       <Setter Property="Height" Value="22" />
-      <Setter Property="OpacityMask" Value="#99FFFFFF" />
+      <Setter Property="OpacityMask" Value="#CCFFFFFF" />
       <Setter Property="Transitions">
         <Transitions>
           <BrushTransition Property="OpacityMask" Duration="0:0:0.24" Easing="CubicEaseOut" />
@@ -104,7 +123,7 @@
       </Setter>
     </Style>
     <Style Selector="Button.place:pressed Panel.place-tune">
-      <Setter Property="OpacityMask" Value="#BFFFFFFF" />
+      <Setter Property="OpacityMask" Value="#E6FFFFFF" />
     </Style>
     <Style Selector="Button.place.active Panel.place-tune">
       <Setter Property="OpacityMask" Value="#FFFFFFFF" />
@@ -145,7 +164,7 @@
                   AutomationProperties.Name="{loc:Str Chats}"
                   Command="{Binding SelectPlaceCommand}" CommandParameter="Chats">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{DynamicResource Mobile.Icon.Chat}" />
+              <PathIcon Classes="place-chats" />
               <Grid ColumnDefinitions="Auto" ClipToBounds="True">
                 <TextBlock Classes="place-label" Text="{loc:Str Chats}" />
               </Grid>
@@ -156,7 +175,7 @@
                   AutomationProperties.Name="{loc:Str Jobs}"
                   Command="{Binding SelectPlaceCommand}" CommandParameter="Jobs">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{DynamicResource Mobile.Icon.Clock}" />
+              <PathIcon Classes="place-jobs" />
               <Grid ColumnDefinitions="Auto" ClipToBounds="True">
                 <TextBlock Classes="place-label" Text="{loc:Str Jobs}" />
               </Grid>
@@ -182,7 +201,7 @@
                   AutomationProperties.Name="{loc:Str Settings}"
                   Command="{Binding SelectPlaceCommand}" CommandParameter="Settings">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{DynamicResource Mobile.Icon.Gear}" />
+              <PathIcon Classes="place-settings" />
               <Grid ColumnDefinitions="Auto" ClipToBounds="True">
                 <TextBlock Classes="place-label" Text="{loc:Str Settings}" />
               </Grid>

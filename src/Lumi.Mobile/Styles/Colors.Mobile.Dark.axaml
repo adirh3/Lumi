@@ -218,6 +218,12 @@
     <GradientStop Offset="0.5" Color="#7318181B" />
     <GradientStop Offset="1" Color="#0018181B" />
   </LinearGradientBrush>
+  <!-- Rows passing behind the places dissolve into the screen's edge. A tint, not a frost: only the pill is glass. -->
+  <LinearGradientBrush x:Key="Brush.NavigationEdgeBottom" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Offset="0" Color="#0018181B" />
+    <GradientStop Offset="0.5" Color="#2618181B" />
+    <GradientStop Offset="1" Color="#E618181B" />
+  </LinearGradientBrush>
   <LinearGradientBrush x:Key="Brush.PageEdgeTop" StartPoint="0%,0%" EndPoint="0%,100%">
     <GradientStop Offset="0" Color="#B818181B" />
     <GradientStop Offset="0.5" Color="#7318181B" />

@@ -223,6 +223,11 @@ public sealed class MobileSpatialDisciplineTests
                 [
                     new RemoteChatGroup
                     {
+                        Label = "Pinned",
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Kept", IsPinned = true }]
+                    },
+                    new RemoteChatGroup
+                    {
                         Label = "Today",
                         Chats =
                         [
@@ -242,22 +247,28 @@ public sealed class MobileSpatialDisciplineTests
                 var drawer = Required<MobileDrawerView>(window, "DrawerContent");
                 var search = Required<Button>(drawer, "DrawerSearchButton");
                 var projectButton = Required<Button>(drawer, "DrawerProjectButton");
-                var chatButton = Required<ItemsControl>(drawer, "DrawerChatGroups")
-                    .GetVisualDescendants().OfType<Button>().First();
+                var chatButton = Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<Button>()
+                    .First(button => button.DataContext is ChatListItemViewModel { IsRunning: true });
                 var rows = new[] { chatButton, Required<Button>(drawer, "DrawerLoadMoreButton") };
-                Assert.All(rows, row => Assert.Equal(10, Left(row, drawer), 1));
+                double Right(Control control) => Left(control, drawer) + control.Bounds.Width;
+                // Words and glyphs start and end on the page's 16 dp gutter; only surfaces reach past it, 10 dp.
+                Assert.All(rows, row =>
+                {
+                    Assert.Equal(6, Left(row, drawer), 1);
+                    Assert.Equal(drawer.Bounds.Width - 6, Right(row), 1);
+                });
 
                 // The chat heading shares the titles' leading edge. Search closes its row, and
                 // the places pill sits centred under the list. Docked
                 // beside the chat, the list leaves New chat to the top right of the chat's bar.
                 Assert.Equal(16, Left(Required<TextBlock>(drawer, "DrawerTitle"), drawer), 1);
-                Assert.Equal(16, Left(projectButton, drawer), 1);
+                Assert.Equal(6, Left(projectButton, drawer), 1);
                 Assert.Equal(projectButton.TranslatePoint(default, drawer)!.Value.Y,
                     search.TranslatePoint(default, drawer)!.Value.Y, 1);
                 Assert.True(projectButton.TranslatePoint(new Point(projectButton.Bounds.Width, 0), drawer)!.Value.X <= Left(search, drawer));
+                // The glass ends on the gutter; its 48 dp target reaches past it, as the glyph is inset in its frame.
                 Assert.Equal(48, search.Bounds.Width);
-                Assert.Equal(drawer.Bounds.Width - 16,
-                    search.TranslatePoint(new Point(search.Bounds.Width, 0), drawer)!.Value.X, 1);
+                Assert.Equal(drawer.Bounds.Width - 1, Right(search), 1);
                 Assert.False(Required<Button>(drawer, "DrawerNewChatButton").IsVisible);
                 // Centred to within the layout's rounding of an odd remainder.
                 var places = Required<PlacesBarView>(drawer, "DrawerPlaces");
@@ -275,16 +286,26 @@ public sealed class MobileSpatialDisciplineTests
                 var chatTitle = chatButton.GetVisualDescendants().OfType<TextBlock>()
                     .Single(text => text.Classes.Contains("conversation-title"));
                 var heading = drawer.GetVisualDescendants().OfType<TextBlock>()
-                    .First(text => text.Classes.Contains("drawer-group-label"));
+                    .First(text => text.IsEffectivelyVisible && text.Classes.Contains("drawer-group-label"));
+                Assert.Equal(16, Left(heading, drawer), 1);
+                Assert.Equal(16, Left(chatTitle, drawer), 1);
+                Assert.Equal(16, Left(Required<TextBlock>(drawer, "DrawerProjectLabel"), drawer), 1);
+
+                // A state closes its row, in one column with the pins, and leaves the title's edge alone.
                 var dot = Required<Border>(chatButton, "ChatRowDot");
-                Assert.Equal(24, Left(dot, drawer), 1);
-                Assert.Equal(Left(heading, drawer), Left(chatTitle, drawer), 1);
-                Assert.Equal(Left(chatTitle, drawer), Left(Required<TextBlock>(drawer, "DrawerProjectLabel"), drawer), 1);
-                Assert.InRange(Left(chatTitle, drawer) - Left(dot, drawer) - dot.Bounds.Width, 8, 12);
+                var pin = drawer.GetVisualDescendants().OfType<PathIcon>()
+                    .First(icon => icon.Name == "ChatRowPin" && icon.IsEffectivelyVisible);
+                Assert.Equal(drawer.Bounds.Width - 16, Right(pin), 1);
+                Assert.Equal((Left(pin, drawer) + Right(pin)) / 2, (Left(dot, drawer) + Right(dot)) / 2, 1.0);
+                Assert.True(Left(dot, drawer) - Right(chatTitle) >= 8);
+                var idle = drawer.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.Name == "ChatRowTitle" && text.Text == "Chat 3");
+                Assert.Equal(16, Left(idle, drawer), 1);
+                Assert.Equal(drawer.Bounds.Width - 16, Right(idle), 1);
                 Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>());
                 AssertInteractiveMinimum(drawer, 48);
 
-                _output.WriteLine("The 24dp state gutter leaves chat titles aligned with group headings.");
+                _output.WriteLine("Titles, headings and states share the list's 16dp gutters.");
             });
     }
 

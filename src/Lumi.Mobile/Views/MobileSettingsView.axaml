@@ -670,6 +670,7 @@
     <!-- The places stay centred in the thumb zone while the list scrolls underneath, as on Chats. -->
     <Panel x:Name="SettingsFooterChrome" Grid.Row="0" Grid.RowSpan="3" VerticalAlignment="Bottom"
            ZIndex="1" Background="Transparent">
+      <Panel Classes="chrome-edge" Background="{DynamicResource Brush.NavigationEdgeBottom}" />
       <Border x:Name="SettingsBottomInset" Padding="{Binding SafeAreaBottom}">
         <Border Padding="{Binding SafeAreaSides}">
           <views:PlacesBarView x:Name="SettingsPlaces"

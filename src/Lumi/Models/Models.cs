@@ -1550,17 +1550,21 @@ public class Chat : INotifyPropertyChanged
 
     [JsonIgnore] public bool ListShowsNeedsYouNow => ListState == ChatListState.NeedsYouNow;
     [JsonIgnore] public bool ListShowsReplyNeedsInput => ListState == ChatListState.ReplyNeedsInput;
+    [JsonIgnore] public bool ListShowsPaused => ListState == ChatListState.Paused;
     [JsonIgnore] public bool ListShowsWorking => ListState == ChatListState.Working;
     [JsonIgnore] public bool ListShowsUnread => ListState == ChatListState.Unread;
     [JsonIgnore] public bool ListShowsBackground => ListState == ChatListState.Background;
+    [JsonIgnore] public bool ListShowsState => ListState != ChatListState.Idle;
 
     private void RaiseListStateChanged()
     {
         if (PropertyChanged is not { } handler)
             return;
         handler(this, new PropertyChangedEventArgs(nameof(ListState)));
+        handler(this, new PropertyChangedEventArgs(nameof(ListShowsState)));
         handler(this, new PropertyChangedEventArgs(nameof(ListShowsNeedsYouNow)));
         handler(this, new PropertyChangedEventArgs(nameof(ListShowsReplyNeedsInput)));
+        handler(this, new PropertyChangedEventArgs(nameof(ListShowsPaused)));
         handler(this, new PropertyChangedEventArgs(nameof(ListShowsWorking)));
         handler(this, new PropertyChangedEventArgs(nameof(ListShowsUnread)));
         handler(this, new PropertyChangedEventArgs(nameof(ListShowsBackground)));

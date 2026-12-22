@@ -623,7 +623,7 @@ public sealed class BackdropBlurRenderTests
                         Assert.True(Math.Abs(over - alone) <= 4,
                             $"the knob at {knobX} reads {alone} beside its track but {over} over it.");
                         var dimmed = (alone - background) / (double)(fullInk - background);
-                        Assert.InRange(dimmed, 0.45, 0.75);
+                        Assert.InRange(dimmed, 0.65, 0.9);
                     }
                 }
                 catch (Exception ex)

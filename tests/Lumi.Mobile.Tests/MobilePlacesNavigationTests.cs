@@ -1316,13 +1316,13 @@ public sealed class MobilePlacesNavigationTests
                 {
                     var glyph = Glyph(Part<Button>(drawer, name));
                     Assert.Equal(ColorOf("Brush.TextSecondary"), Solid(glyph.Foreground));
-                    Assert.Equal(0.6, glyph.Opacity, 2);
+                    Assert.Equal(0.8, glyph.Opacity, 2);
                 }
                 // The three-layer Customize glyph dims as one (BackdropBlurRenderTests checks its pixels).
                 var tune = Part<Button>(drawer, "PlacesCustomizeButton").GetVisualDescendants().OfType<Panel>()
                     .Single(panel => panel.Classes.Contains("place-tune"));
                 Assert.Equal(1, tune.Opacity, 2);
-                Assert.Equal(0x99, Assert.IsAssignableFrom<ISolidColorBrush>(tune.OpacityMask).Color.A);
+                Assert.Equal(0xCC, Assert.IsAssignableFrom<ISolidColorBrush>(tune.OpacityMask).Color.A);
                 Assert.All(tune.Children.OfType<PathIcon>(), layer => Assert.Equal(1, layer.Opacity, 2));
             }
             catch (Exception ex)

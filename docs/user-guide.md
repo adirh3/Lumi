@@ -522,9 +522,9 @@ The bar at the bottom of the sidebar has five places: **Chats**, **Library**, **
 and **Settings** (`Ctrl+1`–`Ctrl+5`, `⌘1`–`⌘5` on macOS; `Ctrl+,` / `⌘,` also opens Settings). The open
 place is highlighted and named when the sidebar is wide enough; a narrower sidebar shows icons only,
 and the collapsed sidebar shows the same places as a rail.
-Only the translucent navigation pill blurs the chats beneath its rounded bounds; the surrounding
-sidebar stays clear. Chats still scroll underneath it, with enough space at the end to bring the last
-chat fully above the navigation.
+Only the translucent navigation pill blurs the chats beneath its rounded bounds; around it they stay
+sharp and fade out toward the sidebar's bottom edge. There is enough space at the end of the list to
+bring the last chat fully above the navigation.
 
 Mouse **Back** and **Forward** (also `Alt+Left` / `Alt+Right` or the keyboard's browser keys)
 follow navigation throughout the desktop app: chats and project filters, the places in the bar,
@@ -586,7 +586,8 @@ window-wide default. Chip and selection fills still provide contrast independent
   Clicking a project name or tag on a chat row opens the chat without filtering.
 - **Chat list density.** In **Settings → Appearance**, choose **Comfortable** to see the project
   and tag below the title, or **Compact** for one line per chat. Hover over a chat or move
-  keyboard focus to it in Compact to see the details. Pinned chats show a pin on the right.
+  keyboard focus to it in Compact to see the details. Pinned chats show a pin on the right, and
+  the mark at the end of a row says the chat is working, waiting for you, unread or paused.
 - **Group by status** replaces the date headings with **Needs you**, **Working** (including paused
   and background work), **Unread** and **Read**. Pinned chats stay first and sub-chats stay with
   their parent. With the **Unread** filter on, opening a chat updates the count but keeps its row
@@ -1679,9 +1680,9 @@ touch targets at the body size. Your messages carry their
 time as the desktop's bubbles do and use the width beside a narrow gutter. Every place's list
 scrolls under the floating places, as the chat list does. The pill is the desktop's navigation pill
 in the desktop's materials: the surface at 40% under an unbroken hairline and a small shadow, with the
-open place's accent glow inset concentrically. On mobile, the band beneath it frosts
-the rows passing under the places with no tint of its own, fading in 40 dp above them, so they show
-through as softened shape and colour, never as words. Every popup is glass as the desktop's
+open place's accent glow inset concentrically. On mobile, only the pill frosts the rows passing beneath
+it, so they show through as softened shape and colour; around it they stay sharp and fade out toward
+the screen's edge. Every popup is glass as the desktop's
 menus are: the page shows through the sheet as frosted colour and light, behind a light dim.
 
 The composer shows what the next message carries, as the desktop's does: the chat's project,

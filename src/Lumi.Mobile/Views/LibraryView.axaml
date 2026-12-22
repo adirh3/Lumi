@@ -423,6 +423,7 @@
              Memories is a Settings page and steps back instead. -->
         <Panel x:Name="LibraryFooterChrome" Grid.Row="0" Grid.RowSpan="3" VerticalAlignment="Bottom"
                ZIndex="1" Background="Transparent" IsVisible="{Binding ShowPlaces}">
+          <Panel Classes="chrome-edge" Background="{DynamicResource Brush.NavigationEdgeBottom}" />
           <Border x:Name="LibraryListBottomInset"
                   Padding="{Binding #LibrarySafeAreaBottomProxy.Padding}">
             <Border x:Name="LibraryPlacesSideInset"

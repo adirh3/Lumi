@@ -147,11 +147,9 @@ public sealed class MainWindowProjectBadgeTests
                 var dot = row.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "BusyIndicator");
                 Assert.True(dot.IsEffectivelyVisible);
                 var left = dot.TranslatePoint(default, row)!.Value.X;
-                var markerEnd = marker.TranslatePoint(default, row)!.Value.X + marker.Bounds.Width;
                 var titleStart = title.TranslatePoint(default, row)!.Value.X;
-                Assert.True(left - markerEnd >= dot.Bounds.Width / 2, "Keep the dot clear of the selection bar.");
-                Assert.True(titleStart - left - dot.Bounds.Width >= dot.Bounds.Width, "Leave a dot's width before the title.");
                 Assert.Equal(titleOffset.X, titleStart, 1);
+                Assert.True(left - titleStart - title.Bounds.Width >= dot.Bounds.Width, "Leave a dot's width after the title.");
             }
             finally
             {
@@ -278,7 +276,7 @@ public sealed class MainWindowProjectBadgeTests
     [Fact]
     public async Task CompanionAndPinsStayVisibleAboveTheDatedChatsInBothDensities()
     {
-        using var session = HeadlessTestSession.Start();
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
         await session.Dispatch(async () =>
         {
             Loc.Load("en");
@@ -326,8 +324,145 @@ public sealed class MainWindowProjectBadgeTests
                     var title = first.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ChatTitleText");
                     Assert.True(pin.IsEffectivelyVisible && dot.IsEffectivelyVisible);
                     Assert.True(pin.TranslatePoint(default, title)!.Value.X >= title.Bounds.Width);
-                    Assert.True(dot.TranslatePoint(default, title)!.Value.X < 0);
+                    Assert.True(dot.TranslatePoint(default, pin)!.Value.X >= pin.Bounds.Width / 2);
                 }
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(240)]
+    [InlineData(302)]
+    [InlineData(420)]
+    public async Task TheChatSidebarStartsAndEndsOnTwoLines_WithEveryStateInOneColumn(double width)
+    {
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var project = new Project { Name = "Lumi" };
+            var now = DateTimeOffset.Now;
+            var companion = new Chat { IsCompanion = true, UpdatedAt = now, MessageCount = 2, HasUnreadMessages = true };
+            Chat Chat(string title, Action<Chat>? state = null)
+            {
+                var chat = new Chat { Title = title, ProjectId = project.Id, UpdatedAt = now = now.AddSeconds(-1) };
+                state?.Invoke(chat);
+                return chat;
+            }
+            var pinned = Chat("Pinned", chat => chat.IsPinned = true);
+            var idle = Chat("Idle");
+            Chat[] states =
+            [
+                Chat("Working", chat => chat.IsRunning = true), Chat("Unread", chat => chat.HasUnreadMessages = true),
+                Chat("Needs you", chat => chat.IsAwaitingInput = true), Chat("Paused", chat => { chat.IsRunning = true; chat.IsPaused = true; }),
+                Chat("Background", chat => chat.IsSessionActive = true),
+                Chat("Paused, needs you", chat => chat.IsPaused = chat.IsAwaitingInput = true),
+            ];
+            var data = new AppData
+            {
+                Settings = new UserSettings
+                {
+                    IsOnboarded = true, AutoSaveChats = false, ShowAnimations = false,
+                    MyLumi = new() { ChatId = companion.Id, Enabled = true }
+                },
+                Projects = [project], Chats = [companion, pinned, idle, .. states]
+            };
+            using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                var sidebar = window.FindControl<Border>("SidebarBorder")!;
+                sidebar.Width = width;
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                window.UpdateLayout();
+
+                double Left(Visual part) => part.TranslatePoint(default, sidebar)!.Value.X;
+                double Right(Visual part) => Left(part) + part.Bounds.Width;
+                double Center(Visual part) => (Left(part) + Right(part)) / 2;
+                T Named<T>(string name) where T : Control => window.FindControl<T>(name)!;
+                var list = Named<ItemsControl>("ChatGroupsHost");
+                ListBoxItem Row(Chat chat) => list.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.DataContext == chat);
+                T In<T>(Chat chat, Func<T, bool> match) where T : Control => Row(chat).GetVisualDescendants().OfType<T>().Single(match);
+
+                var starts = new List<Visual>
+                {
+                    Named<Panel>("SidebarToggleGlyph"), Named<TextBlock>("ProjectSwitchTitleText"),
+                    Named<Button>("MyLumiRow").GetVisualDescendants().OfType<Lumi.Views.Controls.CompanionAvatarView>().Single(),
+                    list.GetVisualDescendants().OfType<TextBlock>().First(text => text.IsEffectivelyVisible && text.Classes.Contains("chat-group")),
+                };
+                starts.AddRange(new[] { pinned, idle }.Concat(states).Select(chat => In<TextBlock>(chat, text => text.Name == "ChatTitleText")));
+                Assert.All(starts, part => Assert.Equal(18, Left(part), 1.0));
+
+                var pin = In<Button>(pinned, button => button.Name == "ChatPinButton");
+                Assert.All(new Visual[]
+                {
+                    Named<TextBlock>("UnreadSummaryLabel"), Named<TextBlock>("MyLumiRowTime"),
+                    pin.GetVisualDescendants().OfType<PathIcon>().Single(),
+                    In<TextBlock>(idle, text => text.Name == "ChatTitleText")
+                }, part => Assert.Equal(width - 18, Right(part), 1.0));
+
+                // New chat, the pins and every state share one column.
+                var column = Center(Named<Button>("SidebarNewChatButton"));
+                Assert.Equal(column, Center(pin), 1.0);
+                Assert.Equal(column, Center(Named<Border>("MyLumiUnreadDot")), 1.0);
+                Assert.All(states, chat =>
+                {
+                    var state = Assert.Single(In<Panel>(chat, panel => panel.Classes.Contains("chat-state")).Children, mark => mark.IsVisible);
+                    Assert.Equal(column, Center(state), 1.0);
+                    Assert.Equal(Row(chat).Bounds.Height / 2,
+                        state.TranslatePoint(new Point(0, state.Bounds.Height / 2), Row(chat))!.Value.Y, 1.0);
+                });
+                Assert.False(In<Panel>(idle, panel => panel.Classes.Contains("chat-state")).IsVisible);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ARowRecycledWhileItsStateChangesKeepsTheSidebarsStyles()
+    {
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var now = DateTimeOffset.Now;
+            var chats = Enumerable.Range(0, 3).Select(i => new Chat { Title = $"Chat {i}", UpdatedAt = now.AddSeconds(-10 - i) }).ToList();
+            var data = new AppData
+            {
+                Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, ShowAnimations = false },
+                Chats = [.. chats]
+            };
+            using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm, Width = 980, Height = 660 };
+            window.Show();
+            try
+            {
+                async Task Settle()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                }
+                await Settle();
+
+                // A chat starts working in the same frame that newer chats push its row down the list.
+                foreach (var chat in chats)
+                    chat.IsRunning = true;
+                data.Chats.AddRange(Enumerable.Range(0, 5).Select(i => new Chat { Title = $"Newer {i}", UpdatedAt = now.AddSeconds(i) }));
+                vm.RefreshChatList();
+                await Settle();
+
+                var rows = window.FindControl<ItemsControl>("ChatGroupsHost")!.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+                Assert.Equal(8, rows.Count);
+                Assert.All(rows, row =>
+                {
+                    Assert.Equal(rows[0].Margin, row.Margin);
+                    Assert.Equal(rows[0].Padding, row.Padding);
+                    Assert.Equal(((Chat)row.DataContext!).Title, AutomationProperties.GetName(row));
+                });
             }
             finally { window.Close(); }
         }, CancellationToken.None);
@@ -336,7 +471,7 @@ public sealed class MainWindowProjectBadgeTests
     [Fact]
     public async Task RetitlingATaggedChatTypesTheTitleNotTheTag()
     {
-        using var session = HeadlessTestSession.Start();
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
 
         await session.Dispatch(async () =>
         {

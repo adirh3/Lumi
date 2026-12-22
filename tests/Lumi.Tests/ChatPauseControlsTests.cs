@@ -112,7 +112,7 @@ public sealed class ChatPauseControlsTests
 
         Assert.Equal("{Binding CanPause}", Attribute(pause, "IsVisible"));
         Assert.Equal("{Binding IsPaused}", Attribute(resume, "IsVisible"));
-        Assert.Equal("{Binding IsPaused}", Attribute(Named(view, "PausedChatIndicator"), "IsVisible"));
+        Assert.Equal("{Binding ListShowsPaused}", Attribute(Named(view, "PausedChatIndicator"), "IsVisible"));
         Assert.Equal("{Binding ListShowsWorking}", Attribute(Named(view, "BusyIndicator"), "IsVisible"));
         Assert.Equal("{Binding ListShowsBackground}", Attribute(Named(view, "BackgroundChatIndicator"), "IsVisible"));
     }

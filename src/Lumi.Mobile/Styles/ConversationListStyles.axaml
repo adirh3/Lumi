@@ -78,10 +78,10 @@
   <!-- The desktop's row marks: a dot that pulses while Lumi works and stays while a reply waits to be
        read, a ring while background work still runs, and a quiet pin. -->
   <Style Selector="Border.chat-row-dot">
-    <Setter Property="Width" Value="6" />
-    <Setter Property="Height" Value="6" />
-    <Setter Property="CornerRadius" Value="3" />
-    <Setter Property="Margin" Value="0,0,9,0" />
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="3.5" />
+    <Setter Property="Margin" Value="12.5,0,3.5,0" />
     <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
@@ -95,18 +95,24 @@
     <Setter Property="CornerRadius" Value="4" />
     <Setter Property="BorderThickness" Value="1.5" />
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Margin" Value="12,0,3,0" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
   <!-- Waiting on the user (a question or approval, or a reply that asks for input): the desktop's apricot. -->
   <Style Selector="Border.chat-row-dot.needs-you">
     <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
   </Style>
-  <Style Selector="PathIcon.chat-row-pause">
-    <Setter Property="Width" Value="9" />
-    <Setter Property="Height" Value="10" />
-    <Setter Property="Margin" Value="0,0,6,0" />
+  <!-- A row's state closes the row, in one 14dp column with the pins: whatever the state, titles keep their
+       edge, and a row without one gives the column back to its title. -->
+  <Style Selector="Panel.chat-row-state">
+    <Setter Property="IsHitTestVisible" Value="False" />
     <Setter Property="VerticalAlignment" Value="Center" />
-    <Setter Property="Data" Value="M2 2h4v12H2z M10 2h4v12h-4z" />
+  </Style>
+  <Style Selector="Panel.chat-row-state > sc|StrataLineIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Margin" Value="8,0,-1,0" />
+    <Setter Property="StrokeThickness" Value="2.3" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
   </Style>
   <Style Selector="PathIcon.chat-row-pin">
@@ -123,7 +129,7 @@
   </Style>
   <Style Selector="Button.drawer-conversation">
     <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-    <Setter Property="Padding" Value="14,6,14,6" />
+    <Setter Property="Padding" Value="10,6" />
   </Style>
   <!-- The desktop's selection pipe: short and centred on the row, not a full-height bar. -->
   <Style Selector="Border.row-marker.chat-pipe">
@@ -139,8 +145,7 @@
     sub-chats; a tap folds them away or brings them back, and folded, it wears their most urgent dot.
   -->
   <Style Selector="Button.drawer-conversation.sub-chat">
-    <Setter Property="Margin" Value="32,1,10,1" />
-    <Setter Property="Padding" Value="12,6,14,6" />
+    <Setter Property="Margin" Value="30,1,6,1" />
   </Style>
   <Style Selector="Button.drawer-conversation.sub-chat TextBlock.conversation-title">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
@@ -151,8 +156,8 @@
   </Style>
   <!-- Reaching past the row's margins, so each branch meets the rows above and below it. -->
   <Style Selector="Grid.drawer-subchat-branch">
-    <Setter Property="Width" Value="11" />
-    <Setter Property="Margin" Value="21,-6,0,-6" />
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Margin" Value="18,-6,0,-6" />
     <Setter Property="HorizontalAlignment" Value="Left" />
   </Style>
   <Style Selector="Border.drawer-subchat-elbow">
@@ -174,8 +179,8 @@
   <Style Selector="Button.drawer-subchat-pill">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="2,0" />
-    <Setter Property="Margin" Value="5,-6,-8,-6" />
+    <Setter Property="Padding" Value="4,0,10,0" />
+    <Setter Property="Margin" Value="4,-6,-10,-6" />
     <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
     <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
     <Setter Property="VerticalAlignment" Value="Center" />
