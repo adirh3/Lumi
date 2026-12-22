@@ -42,13 +42,14 @@
     never dim the light along its edge, and it fades as the island settles into the pane.
   -->
   <Style Selector="layout|Island">
+    <Setter Property="Background" Value="{DynamicResource Brush.ChatCanvas}" />
     <Setter Property="IslandRadius" Value="{DynamicResource Mobile.Island.CornerRadius}" />
     <Setter Property="BoxShadow" Value="{DynamicResource Shadow.Island}" />
     <Setter Property="Template">
       <ControlTemplate>
         <Panel>
           <Border Name="PART_IslandSurface"
-                  Background="{DynamicResource Brush.ChatCanvas}"
+                  Background="{TemplateBinding Background}"
                   CornerRadius="{TemplateBinding CornerRadius}" />
           <Border Name="PART_IslandClip"
                   CornerRadius="{TemplateBinding CornerRadius}"

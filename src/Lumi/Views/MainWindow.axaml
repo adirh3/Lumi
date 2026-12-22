@@ -25,6 +25,16 @@
     <!-- The project shelf and notifications share the same glass over their frost. -->
     <SolidColorBrush x:Key="Sidebar.GlassFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.72" />
     <SolidColorBrush x:Key="Navigation.PillFill" Color="{DynamicResource Color.Surface1}" Opacity="0.4" />
+    <!-- Rows still pass behind the bar; they dissolve there instead of being cut off by the window's edge.
+         Flipped, so the fade is as long as the bar is tall whatever the window's height. -->
+    <LinearGradientBrush x:Key="Sidebar.ListFade" StartPoint="0,0" EndPoint="0,56" TransformOrigin="50%,50%">
+      <LinearGradientBrush.Transform>
+        <ScaleTransform ScaleY="-1" />
+      </LinearGradientBrush.Transform>
+      <GradientStop Offset="0" Color="Transparent" />
+      <GradientStop Offset="0.55" Color="#60FFFFFF" />
+      <GradientStop Offset="1" Color="White" />
+    </LinearGradientBrush>
     <SolidColorBrush x:Key="Navigation.PillBorder" Color="{DynamicResource Color.TextPrimary}" Opacity="0.06" />
     <!-- A plugin's (or the Copilot folder's) parts fold under one row so a large plugin never buries
          the user's own items; rows open the read-only page. No tooltips: searches replace these rows,
@@ -1960,20 +1970,8 @@
           <!-- ── 0: Chat sidebar ── -->
           <Panel x:Name="SidebarChat" Classes.compact="{Binding IsCompactDensity}" ClipToBounds="True">
                   <ScrollViewer x:Name="ChatListScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                                Classes="hover-scroll" Margin="0,4,0,0"
+                                Classes="hover-scroll" Margin="0,4,0,0" OpacityMask="{StaticResource Sidebar.ListFade}"
                                 PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
-                    <!-- Chats still pass behind the bar; they dissolve there instead of being cut off by the window's edge.
-                         Flipped, so the fade is as long as the bar is tall whatever the window's height. -->
-                    <ScrollViewer.OpacityMask>
-                      <LinearGradientBrush StartPoint="0,0" EndPoint="0,56" TransformOrigin="50%,50%">
-                        <LinearGradientBrush.Transform>
-                          <ScaleTransform ScaleY="-1" />
-                        </LinearGradientBrush.Transform>
-                        <GradientStop Offset="0" Color="Transparent" />
-                        <GradientStop Offset="0.55" Color="#60FFFFFF" />
-                        <GradientStop Offset="1" Color="White" />
-                      </LinearGradientBrush>
-                    </ScrollViewer.OpacityMask>
                     <StackPanel>
                     <ItemsControl x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="8,0,8,8">
                       <ItemsControl.ItemTemplate>

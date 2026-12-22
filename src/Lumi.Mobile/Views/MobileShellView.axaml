@@ -8,7 +8,7 @@
              xmlns:textInput="using:Avalonia.Input.TextInput"
              x:Class="Lumi.Mobile.Views.MobileShellView"
              x:DataType="vm:MobileShellViewModel"
-             Background="{DynamicResource Brush.Surface0}">
+             Background="{DynamicResource Brush.Canvas}">
 
   <UserControl.Resources>
     <DataTemplate x:Key="CopilotUsageTemplate" x:DataType="vm:MobileChatViewModel">
@@ -27,6 +27,13 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
+    <!-- Beside the chat, the list is part of the canvas. Sliding over it, the list hides what it covers. -->
+    <Style Selector="Border#DrawerPane">
+      <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
+    </Style>
+    <Style Selector="Border#DrawerPane.modal">
+      <Setter Property="Background" Value="{DynamicResource Brush.Surface0}" />
+    </Style>
     <Style Selector="sc|StrataBottomSheet.safe-area">
       <Setter Property="FlowDirection" Value="{x:Static loc:ChatSessionStrings.UiFlowDirection}" />
       <Setter Property="CloseLabel" Value="{loc:Str Close}" />
@@ -70,11 +77,11 @@
           IsVisible="{Binding !IsPaired}">
       <Border x:Name="ConnectHingeLead"
               Width="{Binding Layout.HingePosition}"
-              Background="{DynamicResource Brush.Surface0}" />
+              Background="{DynamicResource Brush.Canvas}" />
       <Border x:Name="ConnectHingeGap"
               Grid.Column="1"
               Width="{Binding HingeGapWidth}"
-              Background="{DynamicResource Brush.Surface0}" />
+              Background="{DynamicResource Brush.Canvas}" />
       <ContentControl x:Name="ConnectHost"
                       Grid.Column="2"
                       IsVisible="{Binding !IsPaired}">
@@ -96,8 +103,7 @@
                                IsDragEnabled="{Binding CanDragDrawer}"
                                CanOpenFromAnywhere="True">
       <sc:StrataNavigationDrawer.Panel>
-        <Border x:Name="DrawerPane" Classes="navigation-pane"
-                Background="{DynamicResource Brush.NavigationSurface}"
+        <Border x:Name="DrawerPane" Classes="navigation-pane" Classes.modal="{Binding !CanDockDrawer}"
                 ClipToBounds="True">
           <views:MobileDrawerView x:Name="DrawerContent" />
         </Border>
@@ -110,12 +116,12 @@
         <Border x:Name="NavigationSpacer" Grid.Column="0"
                 Width="0"
                 IsHitTestVisible="False"
-                Background="{DynamicResource Brush.Surface0}" />
+                Background="{DynamicResource Brush.Canvas}" />
 
         <!-- Physical hinge gap on a book-posture foldable: never paint underneath it. -->
         <Border x:Name="HingeGap" Grid.Column="1" IsVisible="{Binding ReservesHingeForNavigation}"
                 Width="{Binding HingeGapWidth}"
-                Background="{DynamicResource Brush.Surface0}" />
+                Background="{DynamicResource Brush.Canvas}" />
 
         <!-- ═══ The conversation. Always mounted: this app IS the chat. ═══
              The frame is the conversation's pane; the canvas shows through it around the chat's island. -->
@@ -126,12 +132,12 @@
           <!-- Pages stack OVER the chat rather than replacing it, so coming back never costs a
                transcript rebuild. -->
           <Panel x:Name="LibraryHost" IsVisible="{Binding IsLibraryPage}"
-                 Background="{DynamicResource Brush.Surface0}">
+                 Background="{DynamicResource Brush.Canvas}">
             <views:LibraryView x:Name="LibraryPage" DataContext="{Binding Library}" />
           </Panel>
 
           <views:MobileSettingsView x:Name="SettingsPage" IsVisible="{Binding IsSettingsPage}"
-                                    Background="{DynamicResource Brush.Surface0}" />
+                                    Background="{DynamicResource Brush.Canvas}" />
 
           <views:MobileSearchView x:Name="SearchPage" IsVisible="{Binding IsSearchPage}" />
         </Panel>
@@ -142,7 +148,7 @@
         <Border x:Name="FilePreviewHingeGap" Grid.Column="3"
                 Width="{Binding FilePreviewGapWidth}"
                 IsVisible="{Binding IsFilePreviewBeside}"
-                Background="{DynamicResource Brush.Surface0}" />
+                Background="{DynamicResource Brush.Canvas}" />
 
         <!--
           A file Lumi made, in a pane of its own. Over the chat on one pane; beside it on two, where it

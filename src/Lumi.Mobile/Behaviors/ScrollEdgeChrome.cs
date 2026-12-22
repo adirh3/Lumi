@@ -20,6 +20,9 @@ public static class ScrollEdgeChrome
 {
     public const string ContentUnderClass = "content-under";
 
+    /// <summary>The scroller's own class while its content passes behind the footer.</summary>
+    public const string ContentUnderFooterClass = "content-under-footer";
+
     public static readonly AttachedProperty<Control?> HeaderProperty =
         AvaloniaProperty.RegisterAttached<ScrollViewer, Control?>("Header", typeof(ScrollEdgeChrome));
 
@@ -136,7 +139,9 @@ public static class ScrollEdgeChrome
             var offset = _scroll.Offset.Y;
             var remaining = _scroll.Extent.Height - _scroll.Viewport.Height - offset;
             _header?.Classes.Set(ContentUnderClass, _top > 0 && offset > 0.5);
-            _footer?.Classes.Set(ContentUnderClass, _bottom > 0 && remaining > 0.5);
+            var isUnderFooter = _bottom > 0 && remaining > 0.5;
+            _footer?.Classes.Set(ContentUnderClass, isUnderFooter);
+            _scroll.Classes.Set(ContentUnderFooterClass, isUnderFooter);
         }
     }
 }

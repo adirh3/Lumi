@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mobile="using:Lumi.Mobile.Views"
+             xmlns:layout="using:Lumi.Mobile.Layout"
              xmlns:sc="using:StrataTheme.Controls"
              x:Class="Lumi.Views.RemoteChatHost"
              FontFamily="{DynamicResource Font.Family}" FontSize="{DynamicResource Font.SizeBody}"
@@ -16,6 +17,13 @@
           </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
       </ResourceDictionary.MergedDictionaries>
+
+      <!-- The shell rests on the window's own material, as the window's own chats do: it paints no canvas,
+           and nothing in the canvas's colour over what scrolls there. -->
+      <SolidColorBrush x:Key="Brush.Canvas" Color="Transparent" />
+      <SolidColorBrush x:Key="Brush.NavigationEdgeTop" Color="Transparent" />
+      <SolidColorBrush x:Key="Brush.NavigationEdgeBottom" Color="Transparent" />
+      <SolidColorBrush x:Key="Brush.PageEdgeTop" Color="Transparent" />
 
       <!-- Inherit Strata's desktop type, spacing and controls. Only the companion shell's own
            measurements need desktop values; importing Density.Touch would override both. -->
@@ -58,6 +66,14 @@
   </UserControl.Resources>
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi.Mobile/Styles/MobileStyles.axaml" />
+    <!-- The chat, and a file beside it, are the glass of the window's own chats; what covers something stays
+         solid. Rows dissolve behind the places as the window's own do, instead of under a tint. -->
+    <Style Selector="layout|Island#ChatIsland, layout|Island#FilePreviewSurface.beside">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatIsland}" />
+    </Style>
+    <Style Selector="ScrollViewer.content-under-footer">
+      <Setter Property="OpacityMask" Value="{DynamicResource Sidebar.ListFade}" />
+    </Style>
     <Style Selector="Button.touch:not(.icon)">
       <Setter Property="Padding" Value="10,6" />
     </Style>
@@ -65,6 +81,7 @@
       <Setter Property="Width" Value="{DynamicResource Touch.IconSize}" />
       <Setter Property="Height" Value="{DynamicResource Touch.IconSize}" />
     </Style>
+    <!-- The bar of a list on the canvas waits for the pointer (hover-scroll in MainWindow). -->
     <Style Selector="ScrollViewer.mobile-scroll">
       <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
     </Style>

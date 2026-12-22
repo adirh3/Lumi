@@ -91,8 +91,9 @@
   <SolidColorBrush x:Key="Brush.AccentSubtle" Color="{StaticResource Color.AccentSubtle}" />
   <SolidColorBrush x:Key="Brush.AccentSubtleHover" Color="{StaticResource Color.AccentSubtleHover}" />
 
-  <!-- Lists rest on the canvas itself, as the desktop's sidebar does. -->
-  <SolidColorBrush x:Key="Brush.NavigationSurface" Color="{StaticResource Color.Background}" />
+  <!-- The canvas itself, where lists rest as the desktop's sidebar does. In a desktop window it is the
+       window's own material (RemoteChatHost), so what slides over something else is filled with Surface0. -->
+  <SolidColorBrush x:Key="Brush.Canvas" Color="{StaticResource Color.Background}" />
   <SolidColorBrush x:Key="Brush.NavigationControl" Color="#26262A" />
   <!-- The open row: a whisper of accent, with the slim marker doing the pointing. -->
   <SolidColorBrush x:Key="Brush.NavigationSelected" Color="#17818CF8" />

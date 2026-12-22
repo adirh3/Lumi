@@ -232,7 +232,7 @@ public sealed partial class LumiRemoteServer
             }
         }
 
-        if (request.Method != RemotePairMethod.Wait)
+        if (request.Method != RemotePairMethod.Wait || pending is null)
         {
             StateChanged?.Invoke();
             return PairingResult.Pending;
@@ -241,7 +241,7 @@ public sealed partial class LumiRemoteServer
         // Stay inside the normal HTTP deadline; the device asks again while the owner decides.
         try
         {
-            await pending!.Decision.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
+            await pending.Decision.Task.WaitAsync(TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
         }
         catch (TimeoutException) { }
 

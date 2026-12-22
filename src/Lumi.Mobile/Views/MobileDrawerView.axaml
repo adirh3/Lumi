@@ -10,7 +10,7 @@
              x:Class="Lumi.Mobile.Views.MobileDrawerView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
              x:DataType="vm:MobileShellViewModel"
-             Background="{DynamicResource Brush.NavigationSurface}">
+             Background="{DynamicResource Brush.Canvas}">
 
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi.Mobile/Styles/ConversationListStyles.axaml" />
@@ -133,7 +133,7 @@
                                          Foreground="{DynamicResource Brush.TextSecondary}" />
                       <Border x:Name="DrawerInboxDot" Classes="chat-row-dot" Classes.needs-you="{Binding HasWaiting}"
                               IsVisible="{Binding HasChats}" Width="10" Height="10" CornerRadius="5"
-                              BorderBrush="{DynamicResource Brush.NavigationSurface}" BorderThickness="1.5"
+                              BorderBrush="{DynamicResource Brush.Surface0}" BorderThickness="1.5"
                               Margin="0,-1,-1,0" HorizontalAlignment="Right" VerticalAlignment="Top" />
                     </Panel>
                     <TextBlock x:Name="DrawerInboxLabel" Grid.Column="2" Text="{Binding Label}" TextTrimming="CharacterEllipsis"
@@ -320,7 +320,7 @@
 
     <!-- ═══ The conversations, as ONE surface under the floating header and footer ═══ -->
     <Border x:Name="DrawerContentSideInset" Padding="{Binding SafeAreaSides}">
-      <ScrollViewer x:Name="DrawerScroll" Classes="mobile-scroll" Padding="0,0,0,8"
+      <ScrollViewer x:Name="DrawerScroll" Classes="mobile-scroll hover-scroll" Padding="0,0,0,8"
                     HorizontalScrollBarVisibility="Disabled"
                     behaviors:ScrollEdgeChrome.Header="{Binding #DrawerHeaderChrome}"
                     behaviors:ScrollEdgeChrome.Footer="{Binding #DrawerFooterChrome}">

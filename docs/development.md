@@ -1360,7 +1360,10 @@ their tokens in the system's credential store, `PhoneHubDeviceStore` in the phon
 **In a desktop window.** `HubSwitcher` is the title bar's picker. While a session is open,
 `MainWindow.Hub.cs` shows it in `RemoteChatHost` over the window's own chats, which stay as they were.
 `RemoteChatHost` gives the shared shell desktop type and measurements instead of `Density.Touch`, and
-`IsDesktopHub` leaves out what belongs to This PC, such as appearance.
+`IsDesktopHub` leaves out what belongs to This PC, such as appearance. The shell rests on the window's own
+material, as local chats do: `Brush.Canvas` is transparent there, and the chat's island is the local one's
+glass (`Brush.ChatIsland`). In the shared views, paint the canvas only with `Brush.Canvas`, and fill what
+slides over something else with `Brush.Surface0`.
 
 **On the computer being used.** `UserSettings.DeviceNetwork` is the one network Devices uses, for
 finding computers and for incoming connections. Choosing one sets `HubEnabled`; making the computer

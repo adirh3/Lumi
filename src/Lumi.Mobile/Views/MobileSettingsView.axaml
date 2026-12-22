@@ -9,7 +9,7 @@
              x:Class="Lumi.Mobile.Views.MobileSettingsView"
              x:DataType="vm:MobileShellViewModel"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
-             Background="{DynamicResource Brush.Surface0}">
+             Background="{DynamicResource Brush.Canvas}">
 
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi.Mobile/Styles/GroupedListStyles.axaml" />
@@ -432,7 +432,7 @@
 
   <!-- ═══ The list of pages ═══ -->
   <Grid x:Name="SettingsListPane" RowDefinitions="Auto,*,Auto"
-        Background="{DynamicResource Brush.NavigationSurface}">
+        Background="{DynamicResource Brush.Canvas}">
     <Panel x:Name="SettingsHeaderChrome" Grid.Row="0" ZIndex="1" Background="Transparent">
     <Panel Classes="chrome-edge" Margin="{DynamicResource Mobile.Chat.TopEdgeMargin}">
       <sc:StrataBackdropBlur Classes="chrome-frost" Fade="Bottom"
@@ -457,7 +457,7 @@
     <!-- The list runs under the floating header and places; ScrollEdgeChrome keeps it clear of both at rest. -->
     <Border x:Name="SettingsListInset" Grid.Row="0" Grid.RowSpan="3">
       <Border x:Name="SettingsContentSideInset" Padding="{Binding SafeAreaSides}">
-        <ScrollViewer x:Name="SettingsScroll" Classes="mobile-scroll"
+        <ScrollViewer x:Name="SettingsScroll" Classes="mobile-scroll hover-scroll"
                       behaviors:ScrollEdgeChrome.Header="{Binding #SettingsHeaderChrome}"
                       behaviors:ScrollEdgeChrome.Footer="{Binding #SettingsFooterChrome}">
           <Border x:Name="SettingsScrollInset">

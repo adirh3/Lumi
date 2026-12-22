@@ -10,7 +10,7 @@
              x:Class="Lumi.Mobile.Views.MobileSearchView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
              x:DataType="vm:MobileShellViewModel"
-             Background="{DynamicResource Brush.Surface0}">
+             Background="{DynamicResource Brush.Canvas}">
 
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi.Mobile/Styles/ConversationListStyles.axaml" />

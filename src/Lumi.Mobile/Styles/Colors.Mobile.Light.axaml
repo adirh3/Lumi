@@ -86,7 +86,7 @@
   <SolidColorBrush x:Key="Brush.AccentSubtle" Color="{StaticResource Color.AccentSubtle}" />
   <SolidColorBrush x:Key="Brush.AccentSubtleHover" Color="{StaticResource Color.AccentSubtleHover}" />
 
-  <SolidColorBrush x:Key="Brush.NavigationSurface" Color="{StaticResource Color.Background}" />
+  <SolidColorBrush x:Key="Brush.Canvas" Color="{StaticResource Color.Background}" />
   <SolidColorBrush x:Key="Brush.NavigationControl" Color="#FFFFFF" />
   <SolidColorBrush x:Key="Brush.NavigationSelected" Color="#124F46E5" />
   <SolidColorBrush x:Key="Brush.ChatRowSelected" Color="#1218181C" />

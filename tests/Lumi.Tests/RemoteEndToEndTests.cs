@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -12,7 +13,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Copilot;
@@ -419,6 +422,18 @@ public sealed class RemoteEndToEndTests
         }
     }
 
+    /// <summary>Opens <paramref name="host"/> in the window with the code it shows.</summary>
+    private static async Task OpenComputerAsync(HubViewModel hub, Rig host)
+    {
+        hub.Open();
+        hub.Address = host.BaseUrl;
+        await hub.ConnectCommand.ExecuteAsync(null);
+        Assert.True(hub.PairTarget is not null, hub.Error);
+        hub.Code = host.Server.BeginComputerPairing();
+        await hub.PairCommand.ExecuteAsync(null);
+        Assert.Null(hub.Error);
+    }
+
     [Fact]
     public Task HubSwitchKeepsDesktopDensityAndTheWindowsSidebarWidth() => RunAsync(async viewer =>
     {
@@ -434,11 +449,7 @@ public sealed class RemoteEndToEndTests
             var localInput = local.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_Input");
             viewer.Main.SettingsVM.Devices!.OpenCommand.Execute(null);
             Assert.True(hub.IsOpen);
-            hub.Address = host.BaseUrl;
-            await hub.ConnectCommand.ExecuteAsync(null);
-            hub.Code = host.Server.BeginComputerPairing();
-            await hub.PairCommand.ExecuteAsync(null);
-            Assert.Null(hub.Error);
+            await OpenComputerAsync(hub, host);
             await WaitAsync(() => hub.Session is { IsConnected: true, HasLaunchpadTabs: true },
                 "the remote launchpad to arrive");
             window.UpdateLayout();
@@ -486,6 +497,73 @@ public sealed class RemoteEndToEndTests
         data.Settings.IsOnboarded = true;
         data.Settings.HubEnabled = true;
         data.Settings.SidebarWidth = 308;
+        data.Settings.ShowAnimations = false;
+    });
+
+    [Fact]
+    public Task AnotherComputersChatsRestOnTheWindowsOwnMaterial() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(null, null);
+        var window = new MainWindow { Width = 820, Height = 720, DataContext = viewer.Main };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var localChat = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ChatIsland");
+            await OpenComputerAsync(viewer.Main.Hub, host);
+            var shell = viewer.Main.Hub.Session!;
+            await WaitAsync(() => shell.IsConnected, "the other computer's chats");
+            window.UpdateLayout();
+            var remote = Assert.Single(window.GetVisualDescendants().OfType<RemoteChatHost>());
+
+            // Beside every place's list the material shows through, and the chat is the same glass as here.
+            foreach (var place in Enum.GetValues<MobilePlace>())
+            {
+                shell.SelectPlace(place);
+                window.UpdateLayout();
+                Assert.True(shell.IsTwoPane);
+                Assert.All(PaintedAt(remote, new Point(4, 300)), brush => Assert.Equal(0, OpacityOf(brush)));
+            }
+            shell.SelectPlace(MobilePlace.Chats);
+            window.UpdateLayout();
+            var remoteChat = remote.GetVisualDescendants().OfType<Lumi.Mobile.Layout.Island>().Single(i => i.Name == "ChatIsland");
+            Assert.NotNull(localChat.Background);
+            Assert.Same(localChat.Background, remoteChat.Background);
+
+            // With room for one pane the list slides over the chat, so it hides what it covers. (A window that
+            // only gets shorter keeps its panes.)
+            window.Height = 480;
+            window.Width = 760;
+            await WaitAsync(() => !shell.IsTwoPane, "room for one pane only");
+            shell.IsNavigationOpen = true;
+            window.UpdateLayout();
+            Assert.Contains(PaintedAt(remote, new Point(4, 300)), brush => OpacityOf(brush) == 1);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        // What is drawn there; a closed sheet's scrim is in the tree, but at no opacity.
+        static IEnumerable<IBrush> PaintedAt(Visual root, Point point) => root.GetVisualDescendants()
+            .Where(visual => visual.IsEffectivelyVisible && visual.GetSelfAndVisualAncestors().All(v => v.Opacity > 0)
+                && visual.TranslatePoint(default, root) is { } origin
+                && new Rect(origin, visual.Bounds.Size).Contains(point))
+            .Select(visual => visual switch
+            {
+                Border border => border.Background,
+                Panel panel => panel.Background,
+                ContentPresenter presenter => presenter.Background,
+                TemplatedControl control => control.Background,
+                _ => null
+            }).OfType<IBrush>();
+
+        static double OpacityOf(IBrush brush) =>
+            brush is ISolidColorBrush solid ? solid.Color.A / 255d * solid.Opacity : brush.Opacity;
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.HubEnabled = true;
         data.Settings.ShowAnimations = false;
     });
 
@@ -541,13 +619,7 @@ public sealed class RemoteEndToEndTests
 
         async Task PairComputer(Rig host)
         {
-            hub.Open();
-            hub.Address = host.BaseUrl;
-            await hub.ConnectCommand.ExecuteAsync(null);
-            Assert.True(hub.PairTarget is not null, hub.Error);
-            hub.Code = host.Server.BeginComputerPairing();
-            await hub.PairCommand.ExecuteAsync(null);
-            Assert.Null(hub.Error);
+            await OpenComputerAsync(hub, host);
             await WaitAsync(() => hub.Session?.Client.BaseUrl == host.BaseUrl &&
                 hub.Session.ChatList.FindChat(sharedId) is not null, "new host bootstrap");
         }
