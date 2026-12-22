@@ -9,6 +9,7 @@
              x:Class="Lumi.Views.DeviceRequestDialog"
              x:DataType="vm:SettingsViewModel">
   <sc:StrataDialog x:Name="RequestDialog" Title="{loc:Str Devices_RequestTitle}" MaxDialogWidth="430"
+                   KeyboardNavigation.TabNavigation="Cycle"
                    CloseCommand="{Binding RejectDeviceCommand}" CloseCommandParameter="{Binding DeviceRequest}"
                    PropertyChanged="OnDialogPropertyChanged">
     <sc:StrataDialog.IsDialogOpen>

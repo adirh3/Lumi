@@ -68,7 +68,7 @@
                 MinHeight="{DynamicResource Size.ControlHeightS}" />
       </StackPanel>
       <Button x:Name="HubCancelButton" IsVisible="{Binding !IsChoosing}" Classes="subtle"
-              Content="{loc:Str Cancel}" Command="{Binding BackCommand}" HorizontalAlignment="Stretch"
+              Content="{loc:Str Cancel}" Command="{Binding CancelCommand}" HorizontalAlignment="Stretch"
               MinHeight="{DynamicResource Size.ControlHeightS}" />
       <ProgressBar IsIndeterminate="{Binding IsBusy}" Height="3" MinHeight="2">
         <ProgressBar.IsVisible>

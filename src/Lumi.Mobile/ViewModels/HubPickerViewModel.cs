@@ -80,7 +80,7 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
         CurrentSession?.NotifyComputerPickerChanged();
         _discovery?.Cancel();
         if (!value)
-            _operation?.Cancel();
+            CancelAction();
         Address = "";
         ShowAddress = false;
         Reset();
@@ -216,6 +216,8 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
         }
     }
 
+    protected void CancelAction() => _operation?.Cancel();
+
     protected static string Describe(Exception error) =>
         error is OperationCanceledException ? Strings.Get("AddressTimeout") : error.Message;
 
@@ -260,7 +262,7 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
     {
         IsDisposed = true;
         _discovery?.Cancel();
-        _operation?.Cancel();
+        CancelAction();
         return default;
     }
 }

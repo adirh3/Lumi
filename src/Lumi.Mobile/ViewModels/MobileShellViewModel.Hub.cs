@@ -71,7 +71,9 @@ public sealed partial class MobileShellViewModel
         _activeProjectId = previous.ProjectId;
 #pragma warning restore MVVMTK0034
         ChatList.SetScope(previous.ProjectId, _chatFilter, reload: false);
-        previous.Drafts.Restore(Chat);
+        // The list the computer was chosen from must not cover a new chat's draft: New chat there starts an empty one.
+        if (previous.Drafts.Restore(Chat) && Chat.ChatId == Guid.Empty)
+            IsDrawerOpen = false;
     }
 
     // ── Leaving this page for another computer's web app ────────────────────────────────────

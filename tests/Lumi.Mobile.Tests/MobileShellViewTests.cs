@@ -326,6 +326,7 @@ public sealed class MobileShellViewTests
         hub.Open();
         await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows, r => r.Computer.BaseUrl == desktop.BaseUrl));
         Assert.Equal("Keep on desktop", hub.Session!.Chat.PromptText);
+        Assert.False(hub.Session.IsNavigationOpen);
         Assert.Equal(desktop.IssuedToken, store.Load().Token);
     });
 

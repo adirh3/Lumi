@@ -8,7 +8,8 @@
              xmlns:mobile="using:Lumi.Mobile.Views"
              xmlns:loc="using:Lumi.Localization"
              x:Class="Lumi.Views.HubSwitcher"
-             x:DataType="vm:MainViewModel">
+             x:DataType="vm:MainViewModel"
+             TextOptions.TextRenderingMode="Antialias">
   <!-- Keep the outer quarters free for the native title and caption buttons even at high UI zoom. -->
   <Grid ColumnDefinitions="*,2*,*" Height="38">
     <Button x:Name="HubButton" Grid.Column="1" Classes="subtle" Command="{Binding Hub.OpenCommand}"
@@ -26,8 +27,8 @@
       </Grid>
     </Button>
     <Popup x:Name="HubPickerHost" IsOpen="{Binding Hub.IsOpen, Mode=TwoWay}"
-           PlacementTarget="{Binding #HubButton}" Placement="Bottom" PlacementConstraintAdjustment="SlideX,ResizeY"
-           ShouldUseOverlayLayer="True" WindowManagerAddShadowHint="False"
+           PlacementTarget="{Binding #HubButton}" Placement="Bottom" PlacementConstraintAdjustment="SlideX"
+           ShouldUseOverlayLayer="True" InheritsTransform="True" WindowManagerAddShadowHint="False"
            st:PopupAnimationHelper.EnableOverlayAnimation="{Binding SettingsVM.ShowAnimations}"
            st:PopupAnimationHelper.OpenAnimationDuration="0:0:0.16">
       <!-- Switching to the other computer to approve or read a code must not cancel pairing. -->
@@ -40,7 +41,8 @@
       <ContentControl Content="{Binding Hub}" HorizontalContentAlignment="Stretch">
         <ContentControl.ContentTemplate>
           <DataTemplate x:DataType="mvm:HubViewModel">
-            <Panel Margin="16,6,16,20" Width="320" TextOptions.TextRenderingMode="Antialias">
+            <!-- The popup may be as tall as the window but opens below the title bar, which its bottom margin makes up for. -->
+            <Panel Margin="16,6,16,44" Width="320" TextOptions.TextRenderingMode="Antialias">
               <sc:StrataBackdropBlur CornerRadius="14" BlurRadius="28" Saturation="1.5" />
               <Border CornerRadius="14" Padding="7" BorderThickness="1"
                       Background="{DynamicResource Brush.GlassFillHover}" BorderBrush="{DynamicResource Brush.GlassRim}"

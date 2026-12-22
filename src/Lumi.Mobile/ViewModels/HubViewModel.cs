@@ -217,8 +217,15 @@ public sealed partial class HubViewModel : HubPickerViewModel
         await ActivateAsync(settings, cancellationToken, client);
     }
 
-    /// <summary>Leaves pairing or removing a computer for the list. A request already on the other computer is withdrawn.</summary>
+    /// <summary>Stops pairing with a computer, whatever is still on its way, or removing one.</summary>
     [RelayCommand]
+    private void Cancel()
+    {
+        CancelAction();
+        Back();
+    }
+
+    /// <summary>Returns to the list. A request already on the other computer is withdrawn.</summary>
     private void Back()
     {
         if (_pairing is { } pending)

@@ -22,6 +22,9 @@ internal sealed class FakeSecureKeyStore : ISecureKeyStore
     public Exception? DeleteException { get; set; }
     public Func<string, Task<string?>>? ReadOverride { get; init; }
 
+    /// <summary>Holds every write until it completes.</summary>
+    public Task WriteGate { get; init; } = Task.CompletedTask;
+
     public Task<string?> GetAsync(string key)
         => ReadOverride?.Invoke(key) ?? Task.FromResult(_store.TryGetValue(key, out var v) ? v : null);
 
@@ -34,7 +37,7 @@ internal sealed class FakeSecureKeyStore : ISecureKeyStore
             _store.Remove(key);
         else
             _store[key] = secret;
-        return Task.CompletedTask;
+        return WriteGate;
     }
 
     public Task DeleteAsync(string key)

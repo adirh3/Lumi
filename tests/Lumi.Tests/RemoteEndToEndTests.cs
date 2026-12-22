@@ -22,11 +22,13 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Microsoft.Copilot;
 using Lumi.Localization;
+using Lumi.Mobile.Appearance;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.Appearance;
 using Lumi.Services.Remote;
 using Lumi.Services.Storage;
 using Lumi.ViewModels;
@@ -510,7 +512,8 @@ public sealed class RemoteEndToEndTests
     [Fact]
     public Task AnotherComputersChatsRestOnTheWindowsOwnMaterial() => RunAsync(async viewer =>
     {
-        await using var host = CreateRig(null, null);
+        var chat = new Chat { Title = "Materials" };
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
         var window = new MainWindow { Width = 820, Height = 720, DataContext = viewer.Main };
         window.Show();
         try
@@ -522,6 +525,10 @@ public sealed class RemoteEndToEndTests
             await WaitAsync(() => shell.IsConnected, "the other computer's chats");
             window.UpdateLayout();
             var remote = Assert.Single(window.GetVisualDescendants().OfType<RemoteChatHost>());
+
+            // Subpixel text fringes over the material, which isn't opaque.
+            Assert.All(new Control[] { remote, window.FindControl<HubSwitcher>("HubSwitcher")! }, control =>
+                Assert.Equal(TextRenderingMode.Antialias, TextOptions.GetTextRenderingMode(control)));
 
             // Beside every place's list the material shows through, and the chat is the same glass as here.
             foreach (var place in Enum.GetValues<MobilePlace>())
@@ -537,17 +544,34 @@ public sealed class RemoteEndToEndTests
             Assert.NotNull(localChat.Background);
             Assert.Same(localChat.Background, remoteChat.Background);
 
+
+            // So is a file beside it.
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => shell.Chat.ChatId == chat.Id && !shell.Chat.IsLoading, "a chat to open a file from");
+            shell.Chat.OpenFilePreviewCommand.Execute(new RemoteAttachment { FileName = "notes.md", Extension = ".md", MessageId = Guid.NewGuid() });
+            Assert.True(shell.IsFilePreviewBeside);
+            window.UpdateLayout();
+            var remoteFile = remote.GetVisualDescendants().OfType<Lumi.Mobile.Layout.Island>().Single(i => i.Name == "FilePreviewSurface");
+            Assert.True(remoteFile.IsEffectivelyVisible);
+            Assert.Same(localChat.Background, remoteFile.Background);
+            shell.Chat.CloseFilePreviewCommand.Execute(null);
+
+            // Another window can change the accent meanwhile.
+            viewer.Main.SettingsVM.AccentColor = "ocean";
+            Assert.Equal("ocean", MobileAccentPalettes.AppliedId(remote.Resources));
+
             // With room for one pane the list slides over the chat, so it hides what it covers. (A window that
             // only gets shorter keeps its panes.)
             window.Height = 480;
             window.Width = 760;
             await WaitAsync(() => !shell.IsTwoPane, "room for one pane only");
             shell.IsNavigationOpen = true;
-            window.UpdateLayout();
-            Assert.Contains(PaintedAt(remote, new Point(4, 300)), brush => OpacityOf(brush) == 1);
+            await WaitAsync(() => PaintedAt(remote, new Point(4, 300)).Any(brush => OpacityOf(brush) == 1),
+                "a list that hides the chat it slides over");
         }
         finally
         {
+            viewer.Main.SettingsVM.AccentColor = AccentPalettes.DefaultId;
             window.Close();
         }
 
@@ -810,6 +834,10 @@ public sealed class RemoteEndToEndTests
                 "one focused approval dialog after promotion");
             Assert.Equal(phone.Approval.MatchNumber, InDialog<TextBlock>("DeviceRequestNumber")!.Text);
             var reject = InDialog<Button>("DeviceRejectButton")!;
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
+            Assert.True(InDialog<Button>("DeviceAllowButton")!.IsFocused);
+            window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.Shift);
+            Assert.True(reject.IsFocused);
             reject.Command!.Execute(reject.CommandParameter);
             await connecting;
             Assert.False(dialog.IsDialogOpen);
@@ -891,11 +919,35 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public Task CancellingWhileAPairingIsSavedStaysOnThisPc() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(null, null);
+        var saved = new TaskCompletionSource();
+        var keys = new FakeSecureKeyStore { WriteGate = saved.Task };
+        await using var hub = new HubViewModel(new DesktopHubDeviceStore(viewer.DataStore, keys, () => null));
+        hub.Open();
+        hub.Address = host.BaseUrl;
+        await hub.ConnectCommand.ExecuteAsync(null);
+        hub.Code = host.Server.BeginComputerPairing();
+        var pairing = hub.PairCommand.ExecuteAsync(null);
+        await WaitAsync(() => keys.SetCallCount == 1, "the accepted pairing to be saved");
+        hub.CancelCommand.Execute(null);
+        saved.SetResult();
+        await pairing;
+        Assert.Null(hub.Session);
+        Assert.True(hub.IsChoosing);
+        Assert.Null(hub.Error);
+    });
+
+    [Fact]
     public Task DeviceAvailabilityKeepsLegacyPhonesPrivateUntilTheOwnerChooses() => RunAsync(async rig =>
     {
         var settings = rig.Main.SettingsVM;
         var pair = await rig.Client.PairAsync(rig.BaseUrl, rig.Server.BeginPairing(), default);
         Assert.True(pair.Ok);
+        Assert.False(settings.HubEnabled);
+        settings.SelectMobileTailscaleCommand.Execute(null);
+        Assert.True(settings.HubEnabled);
         Assert.True(settings.HasLegacyPhoneAccess);
         Assert.Null((await rig.Client.HelloAsync(rig.BaseUrl, default))!.DiscoveryNetwork);
         settings.PausePhoneAccessCommand.Execute(null);

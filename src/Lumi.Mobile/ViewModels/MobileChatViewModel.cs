@@ -2237,12 +2237,14 @@ public sealed partial class MobileChatViewModel : ObservableObject
             _blank = source._blankSurfaceGeneration;
         }
 
-        internal void Restore(MobileChatViewModel chat)
+        /// <summary>Returns whether the open chat has a draft.</summary>
+        internal bool Restore(MobileChatViewModel chat)
         {
             chat._blankSurfaceGeneration = _blank;
             foreach (var (surface, draft) in _saved)
                 chat._drafts[surface] = draft;
             chat.RestoreDraft(chat.CurrentSurface);
+            return chat.GetDraft(chat.CurrentSurface).HasUnsentWork;
         }
     }
 

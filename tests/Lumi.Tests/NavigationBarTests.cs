@@ -439,6 +439,11 @@ public sealed class NavigationBarTests
                 var choice = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HubLocalButton");
                 Assert.True(choice.TranslatePoint(default, window)!.Value.Y >= bottomRight.Y);
                 Assert.InRange(choice.Bounds.Height, 24, 40);
+                vm.Hub.ShowAddress = true;
+                window.UpdateLayout();
+                var picker = window.GetVisualDescendants().OfType<Lumi.Mobile.Views.HubPickerView>().Single();
+                Assert.Equal(zoom / 100d, picker.TransformToVisual(window)!.Value.M11, 3);
+                Assert.True(picker.TranslatePoint(new Point(0, picker.Bounds.Height), window)!.Value.Y < window.Bounds.Height);
                 window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
                 Assert.False(vm.Hub.IsOpen);
             }

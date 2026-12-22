@@ -617,8 +617,7 @@ public partial class SettingsViewModel
         if (network == RemoteNetwork.Tailscale && IsMobileWebSetup && _remoteServer is { } server)
             _ = server.CheckTailscaleHttpsAsync();
         // Selecting a network turns on the picker, never the listener.
-        if (!RemoteAccessEnabled)
-            HubEnabled = true;
+        HubEnabled = true;
     }
 
     [RelayCommand]

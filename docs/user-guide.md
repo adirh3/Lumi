@@ -1470,6 +1470,8 @@ stay on that computer. So do the chat's projects, agents, models, workspaces and
 uploaded files. Select **This PC** to return to local settings such as appearance
 and device connectivity. Drafts stay with each computer, work keeps running,
 and an unavailable computer never redirects your message to another one.
+If a chat there needs a [tool approval](#tool-approvals), give it on that
+computer; from here the chat only shows that it waits for you.
 
 On Android, keep your existing pairing or use the Android setup below. Tap the
 computer name above your chats to switch. Choose **Tailscale** or **Local Wi-Fi**

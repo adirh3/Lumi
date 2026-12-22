@@ -33,7 +33,8 @@ public partial class MainWindow
         {
             if (e.Key == Key.Escape)
                 vm.SettingsVM.RejectDeviceCommand.Execute(request);
-            e.Handled = true;
+            // Tab still moves between the request's buttons.
+            e.Handled = e.Key != Key.Tab;
             return true;
         }
         if (!vm.Hub.IsOpen)
