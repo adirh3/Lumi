@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -44,6 +45,7 @@ internal sealed class RemoteHttpListener : IDisposable
     private readonly Func<RemoteHttpRequest, EndPoint?, EndPoint?, RemoteHttpPreflightResult>? _preflight;
     private readonly SemaphoreSlim _connectionSlots = new(MaxConcurrentConnections, MaxConcurrentConnections);
     private TcpListener? _listener;
+    private TcpListener? _ipv6Loopback;
     private CancellationTokenSource? _cts;
     private Task? _acceptTask;
 
@@ -61,13 +63,66 @@ internal sealed class RemoteHttpListener : IDisposable
     {
         var listener = new TcpListener(loopbackOnly ? IPAddress.Loopback : IPAddress.IPv6Any, port);
         if (!loopbackOnly)
+        {
             listener.Server.SetSocketOption(SocketOptionLevel.IPv6, SocketOptionName.IPv6Only, false);
+            // Windows would let another program take this port's localhost addresses over.
+            if (OperatingSystem.IsWindows())
+                listener.ExclusiveAddressUse = true;
+        }
         listener.Start();
+        Accept(listener);
+    }
 
+    /// <summary>
+    /// Listens on both addresses "localhost" can lead to. Dev Tunnel forwards there and may try ::1 first, where another
+    /// Lumi would answer its phones instead, so a port that isn't free on both is refused.
+    /// </summary>
+    public void StartOnLocalhost(int port)
+    {
+        // Windows lets a loopback address shadow a listener on every address that didn't claim its port, as older Lumis don't.
+        if (OperatingSystem.IsWindows() && port != 0
+            && IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(endpoint =>
+                endpoint.Port == port && (endpoint.Address.Equals(IPAddress.Any) || endpoint.Address.Equals(IPAddress.IPv6Any))))
+            throw new SocketException((int)SocketError.AddressAlreadyInUse);
+
+        var listener = StartLoopback(IPAddress.Loopback, port);
+        TcpListener? ipv6 = null;
+        try
+        {
+            if (Socket.OSSupportsIPv6)
+                ipv6 = StartLoopback(IPAddress.IPv6Loopback, ((IPEndPoint)listener.LocalEndpoint).Port);
+        }
+        catch (SocketException error) when (error.SocketErrorCode == SocketError.AddressNotAvailable)
+        {
+            // Linux can have IPv6 turned off and still report it as supported. Localhost isn't ::1 there.
+        }
+        catch (SocketException)
+        {
+            listener.Stop();
+            throw;
+        }
+        Accept(listener, ipv6);
+    }
+
+    private static TcpListener StartLoopback(IPAddress address, int port)
+    {
+        var listener = new TcpListener(address, port);
+        if (OperatingSystem.IsWindows())
+            listener.ExclusiveAddressUse = true;
+        listener.Start();
+        return listener;
+    }
+
+    private void Accept(TcpListener listener, TcpListener? ipv6Loopback = null)
+    {
         _listener = listener;
+        _ipv6Loopback = ipv6Loopback;
         Port = ((IPEndPoint)listener.LocalEndpoint).Port;
         _cts = new CancellationTokenSource();
-        _acceptTask = Task.Run(() => AcceptLoopAsync(listener, _cts.Token));
+        var token = _cts.Token;
+        _acceptTask = Task.Run(() => ipv6Loopback is null
+            ? AcceptLoopAsync(listener, token)
+            : Task.WhenAll(AcceptLoopAsync(listener, token), AcceptLoopAsync(ipv6Loopback, token)));
     }
 
     private async Task AcceptLoopAsync(TcpListener listener, CancellationToken cancellationToken)
@@ -346,12 +401,16 @@ internal sealed class RemoteHttpListener : IDisposable
     {
         var cancellation = _cts;
         var listener = _listener;
+        var ipv6 = _ipv6Loopback;
         _cts = null;
         _listener = null;
+        _ipv6Loopback = null;
         _acceptTask = null;
 
         cancellation?.Cancel();
         try { listener?.Stop(); }
+        catch (Exception ex) when (ex is ObjectDisposedException or SocketException) { }
+        try { ipv6?.Stop(); }
         catch (Exception ex) when (ex is ObjectDisposedException or SocketException) { }
         cancellation?.Dispose();
     }

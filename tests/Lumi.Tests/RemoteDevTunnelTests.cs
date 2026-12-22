@@ -860,7 +860,7 @@ public sealed class RemoteDevTunnelTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         using var listener = new RemoteHttpListener(
             (context, token) => context.WriteTextAsync("lumi-private-relay-fixture", token));
-        listener.Start(0, loopbackOnly: true);
+        listener.StartOnLocalhost(0);
         var requested = RemoteDevTunnelHost.CreateProfileTunnelId();
         string? ownedRoute = null;
         string? previousOrigin = null;
@@ -1091,11 +1091,56 @@ public sealed class RemoteDevTunnelTests
     }
 
     [Fact]
+    public async Task TunnelCannotShareLocalhostWithAnotherLumiInstance()
+    {
+        if (!Socket.OSSupportsIPv6)
+            return;
+
+        // A running older desktop listens on both families without exclusive binding.
+        using var desktop = new TcpListener(IPAddress.IPv6Any, 0);
+        desktop.Server.DualMode = true;
+        desktop.Start();
+        var port = ((IPEndPoint)desktop.LocalEndpoint).Port;
+        using var tunnel = new RemoteHttpListener(
+            (context, token) => context.WriteTextAsync("test-profile", token));
+        Assert.Throws<SocketException>(() => tunnel.StartOnLocalhost(port));
+
+        // This is the retry used for a new setup whose default port was occupied.
+        tunnel.StartOnLocalhost(0);
+        Assert.NotEqual(port, tunnel.Port);
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.Equal("test-profile", await http.GetStringAsync($"http://localhost:{tunnel.Port}/", timeout.Token));
+    }
+
+    [Fact]
+    public void AnotherProgramOnIpv6LocalhostStopsTheTunnelButNotTheLocalApi()
+    {
+        if (!Socket.OSSupportsIPv6)
+            return;
+
+        using var other = new TcpListener(IPAddress.IPv6Loopback, 0);
+        other.Start();
+        var port = ((IPEndPoint)other.LocalEndpoint).Port;
+        using var tunnel = new RemoteHttpListener(
+            (context, token) => context.WriteTextAsync("test-profile", token));
+        Assert.Throws<SocketException>(() => tunnel.StartOnLocalhost(port));
+
+        // The tunnel let go of 127.0.0.1, which is all the local API asks for.
+        using (var localApi = new RemoteHttpListener((context, token) => context.WriteTextAsync("api", token)))
+            localApi.Start(port, loopbackOnly: true);
+
+        other.Stop();
+        tunnel.StartOnLocalhost(port);
+        Assert.Equal(port, tunnel.Port);
+    }
+
+    [Fact]
     public async Task TunnelListenerBindsOnlyLoopbackAndStillServesHttp()
     {
         using var listener = new RemoteHttpListener(
             (context, token) => context.WriteTextAsync("private-loopback", token));
-        listener.Start(0, loopbackOnly: true);
+        listener.StartOnLocalhost(0);
         var socket = Assert.IsType<TcpListener>(
             typeof(RemoteHttpListener).GetField("_listener", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(listener));
@@ -1105,6 +1150,9 @@ public sealed class RemoteDevTunnelTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Assert.Equal("private-loopback",
             await http.GetStringAsync($"http://127.0.0.1:{listener.Port}/", timeout.Token));
+        if (Socket.OSSupportsIPv6)
+            Assert.Equal("private-loopback",
+                await http.GetStringAsync($"http://[::1]:{listener.Port}/", timeout.Token));
     }
 
     [Theory]

@@ -345,13 +345,13 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         {
             try
             {
-                _listener.Start(port, _dataStore.Data.Settings.RemoteUseDevTunnel);
+                Listen(port);
             }
             catch (SocketException) when (configured <= 0)
             {
                 // The per-profile ownership lock rules out another Lumi process. An unrelated
                 // process may still own the default port, so fall back to an advertised ephemeral one.
-                _listener.Start(0, _dataStore.Data.Settings.RemoteUseDevTunnel);
+                Listen(0);
             }
         }
         catch (SocketException ex)
@@ -379,6 +379,14 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         WatchNetworkChanges();
         StateChanged?.Invoke();
         _ = InitializeRuntimeStateAsync(instanceId);
+    }
+
+    private void Listen(int port)
+    {
+        if (_dataStore.Data.Settings.RemoteUseDevTunnel)
+            _listener.StartOnLocalhost(port);
+        else
+            _listener.Start(port);
     }
 
     /// <summary>
