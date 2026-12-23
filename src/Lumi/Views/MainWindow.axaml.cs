@@ -90,6 +90,7 @@ public partial class MainWindow : DpiAwareWindow
     private ContentControl? _memoriesHost;
     private ContentControl? _mcpServersHost;
     private ContentControl? _discoverHost;
+    private ContentControl? _sourcesHost;
     private ContentControl? _settingsHost;
     private SettingsView? _settingsView;
     private ContentControl? _libraryHost;
@@ -313,6 +314,7 @@ public partial class MainWindow : DpiAwareWindow
             this.FindControl<Control>("PageSettings"),         // 7
             this.FindControl<Control>("PageLibrary"),          // 8
             this.FindControl<Control>("PageDiscover"),         // 9 = Customize → Discover
+            this.FindControl<Control>("PageSources"),          // 10 = Customize → Sources
         ];
 
         _sidebarPanels =
@@ -327,6 +329,7 @@ public partial class MainWindow : DpiAwareWindow
             this.FindControl<Panel>("SidebarSettings"),        // 7
             this.FindControl<Panel>("SidebarLibrary"),         // 8
             this.FindControl<Panel>("SidebarDiscover"),        // 9
+            this.FindControl<Panel>("SidebarSources"),         // 10
         ];
 
         // Indexed by position in the nav pill, which no longer matches page indices: the Customize
@@ -415,6 +418,7 @@ public partial class MainWindow : DpiAwareWindow
         _settingsHost = this.FindControl<ContentControl>("PageSettingsHost");
         _libraryHost = this.FindControl<ContentControl>("PageLibraryHost");
         _discoverHost = this.FindControl<ContentControl>("PageDiscoverHost");
+        _sourcesHost = this.FindControl<ContentControl>("PageSourcesHost");
 
         if (_sidebarResizeThumb is not null)
         {
@@ -459,6 +463,7 @@ public partial class MainWindow : DpiAwareWindow
             ("PageSettings", "Page 7 Settings"),
             ("PageLibrary", "Page 8 Library"),
             ("PageDiscover", "Page 9 Customize Discover"),
+            ("PageSources", "Page 10 Customize Sources"),
             ("AgentDebugMap", "Debug-only agent map and fixture launcher"),
         };
         foreach (var (controlName, name) in pageNames)
@@ -2979,6 +2984,7 @@ public partial class MainWindow : DpiAwareWindow
             7 => _settingsView = new SettingsView(),
             8 => new LibraryView(),
             MainViewModel.DiscoverNavIndex => new DiscoverView(),
+            MainViewModel.SourcesNavIndex => new SourcesView(),
             _ => null
         };
         if (view is null)
@@ -2994,14 +3000,14 @@ public partial class MainWindow : DpiAwareWindow
     {
         1 => _jobsHost, 2 => _projectsHost, 3 => _skillsHost, 4 => _agentsHost,
         5 => _memoriesHost, 6 => _mcpServersHost, 7 => _settingsHost, 8 => _libraryHost,
-        MainViewModel.DiscoverNavIndex => _discoverHost, _ => null
+        MainViewModel.DiscoverNavIndex => _discoverHost, MainViewModel.SourcesNavIndex => _sourcesHost, _ => null
     };
 
     private static object? PageDataContext(MainViewModel vm, int index) => index switch
     {
         1 => vm.JobsVM, 2 => vm.ProjectsVM, 3 => vm.SkillsVM, 4 => vm.AgentsVM,
         5 => vm.MemoriesVM, 6 => vm.McpServersVM, 7 => vm.SettingsVM, 8 => vm.LibraryVM,
-        MainViewModel.DiscoverNavIndex => vm.DiscoverVM, _ => null
+        MainViewModel.DiscoverNavIndex => vm.DiscoverVM, MainViewModel.SourcesNavIndex => vm.SourcesVM, _ => null
     };
 
     private static object? PageStateKey(MainViewModel vm, int index) => index switch
@@ -3015,6 +3021,7 @@ public partial class MainWindow : DpiAwareWindow
         7 => vm.SettingsVM.SelectedPageIndex,
         8 => (vm.LibraryVM.CaptureNavigationState(), vm.LibraryVM.SelectedSortIndex),
         MainViewModel.DiscoverNavIndex => (vm.DiscoverVM.OpenCard, vm.DiscoverVM.Filter, vm.DiscoverVM.SourceKey, vm.DiscoverVM.SearchQuery),
+        MainViewModel.SourcesNavIndex => vm.SourcesVM.CaptureNavigationState(),
         _ => null
     };
 

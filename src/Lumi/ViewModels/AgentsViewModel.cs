@@ -437,6 +437,9 @@ public partial class AgentsViewModel : ObservableObject
         ("manage_plugins", nameof(Loc.Lumis_ToolManagePlugins), "Utility", nameof(Loc.Lumis_ToolManagePluginsDesc)),
         ("manage_settings", nameof(Loc.Lumis_ToolManageSettings), "Utility", nameof(Loc.Lumis_ToolManageSettingsDesc)),
         ("manage_jobs", nameof(Loc.Lumis_ToolManageJobs), "Utility", nameof(Loc.Lumis_ToolManageJobsDesc)),
+        ("read_source", "Sources_Search", "Sources", "Sources_ReadHelp"),
+        ("act_on_source", "Sources_Actions", "Sources", "Sources_ActionsHelp"),
+        ("manage_sources", "Sources_Manage", "Sources", "Sources_Intro"),
         ("manage_memories", nameof(Loc.Lumis_ToolManageMemories), "Utility", nameof(Loc.Lumis_ToolManageMemoriesDesc)),
         ("manage_current_chat", nameof(Loc.Lumis_ToolManageCurrentChat), "Utility", nameof(Loc.Lumis_ToolManageCurrentChatDesc)),
         ("manage_chats", nameof(Loc.Lumis_ToolManageChats), "Utility", nameof(Loc.Lumis_ToolManageChatsDesc)),
@@ -483,6 +486,7 @@ public partial class AgentsViewModel : ObservableObject
     {
         "Web" => Loc.Lumis_ToolGroup_Web,
         "Browser" => Loc.Lumis_ToolGroup_Browser,
+        "Sources" => Loc.Get("Workspace_Sources"),
         "Desktop" => Loc.Lumis_ToolGroup_Desktop,
         "Utility" => Loc.Lumis_ToolGroup_Utility,
         _ => group
@@ -493,6 +497,7 @@ public partial class AgentsViewModel : ObservableObject
         => group switch
         {
             "Browser" => NativeBrowserLogic.IsEmbeddedBrowserAvailable,
+            "Sources" => NativeBrowserLogic.IsBrowserScriptAvailable,
             "Desktop" => OperatingSystem.IsWindows(),
             _ => true,
         };

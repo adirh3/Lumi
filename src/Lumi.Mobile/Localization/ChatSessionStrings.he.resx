@@ -1006,4 +1006,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>השיחה הזו עדיין לא בטלפון</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>היא תיפתח ברגע ש־Lumi יתחבר אל {0}.</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>הודעות קודמות ייפתחו כש־Lumi יתחבר אל {0}.</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>להשלמה במחשב</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>מחוברים: {0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>אפשר לבקש בצ׳אט לחפש או לעקוב אחר מקור זה. הכניסה מתבצעת במחשב.</value></data>
 </root>

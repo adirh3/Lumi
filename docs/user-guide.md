@@ -616,7 +616,8 @@ window-wide default. Chip and selection fills still provide contrast independent
 ### Customize and Discover
 
 **Customize** (the fourth place in the bar, `Ctrl+4`, `⌘4` on macOS) gathers everything that sets up how
-Lumi works: **Discover**, **Agents**, **Skills**, **Connectors** and **Projects**, listed at the top of its
+Lumi works: **Discover**, **Agents**, **Skills**, **Connectors**, [**Sources**](#sources-windows)
+(Windows) and **Projects**, listed at the top of its
 sidebar with how many of each you have. What you pick while chatting (an agent, skills, connectors) or
 switch to in the chat list (a project) is set up here. It reopens on the section used last; choosing the
 open section again returns to its overview. Connectors are MCP (Model Context Protocol) servers: Lumi's UI
@@ -1290,6 +1291,46 @@ Scripts can write ordinary output (including JSON), or write a single JSON objec
 or `LUMI_SKIP:` on either stream take precedence over JSON; ordinary stderr diagnostics don't.
 On Windows, the `powershell` interpreter is Windows PowerShell 5.1 (`powershell.exe`),
 not PowerShell 7 (`pwsh`).
+
+### Sources (Windows)
+
+A source lets Lumi work with a website directly, in any chat: “Check my Gmail”, “What's on my calendar tomorrow?”,
+“What did Noy write on WhatsApp?”, “Draft a reply to Casey”. Just ask; you don't need to name the source. Lumi comes
+with Gmail, Outlook.com, Google Calendar, YouTube and WhatsApp, and can add others for you.
+
+**Accounts.** Lumi first looks for a sign-in in its own browser. If there is none, it asks in the chat, and
+**Sign In** opens the site's own page beside it. Sign in there and choose **Use this account**; your request then
+continues. Never put a password in a chat. **Customize → Sources** lists your accounts, what each source can do and
+the jobs that watch it. Disconnecting an account pauses those jobs; it doesn't sign the website out.
+
+**What a chat sees.** Counting keeps contents out of the chat. Asking for the items, or to read one, shares them
+with that chat's model, and a mail Lumi opens may be marked as read. New emails, replies, events and WhatsApp messages
+are left open for you to review, unless you ask Lumi to send an email from Gmail without review. If Lumi can't tell
+whether an action went through, it says so instead of repeating it.
+
+**Watching.** Say “Whenever Noy emails me, tell me the subject”, or choose **Create job** on a source's page. Under
+**Jobs**, a source job says which lists it watches, their inputs, whether new or updated items matter, and
+conditions such as *subject contains Lumi*. **Match by meaning** adds a yes/no question (“Is this a bug report?”)
+that Copilot's decision model answers for each item from its fields; an item it can't judge from those counts as a
+match. This may use credits and needs GitHub Copilot.
+**Preview** shows what matches now without waking anything. The first check only notes what is already there. Checks
+run on your PC while Lumi is running, at least three minutes apart, so something that appears and disappears between
+checks can be missed. In Gmail, every new message counts, also in a conversation you know, but your own replies don't.
+In Google Calendar, a repeating event counts once, when it is added.
+
+**WhatsApp.** Scan the code with your phone to connect. Lumi reads the recent messages without opening a chat, so nobody
+sees them as read or sees you online. It leaves out locked chats, and archived ones unless you name them. It never sends
+a message; you do. WhatsApp's terms don't allow unofficial automation, and it can block numbers for it. Lumi says so
+before you connect, so connect it only if you accept that.
+
+**Adding a website.** When you open a useful list in Lumi's browser, such as another inbox, Lumi can offer to save it
+as a source. You can also ask (“Save this directory so I can find people by office”) or use **Customize → Sources →
+New source**. Lumi writes the integration and tries it. It runs as JavaScript in your signed-in browser, so only use
+code and sites you trust, and only where the site permits it. Some sites block the built-in browser or draw their
+content in ways it can't read. When a site changes, ask Lumi to fix its source.
+
+On your phone, **Customize → Sources** shows what the PC has connected, and **Jobs** what each job watches. You can
+ask, choose accounts and pause jobs there; signing in happens on the PC.
 
 ### My Lumi
 

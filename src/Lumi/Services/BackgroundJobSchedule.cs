@@ -30,7 +30,7 @@ public static class BackgroundJobSchedule
         }
         job.ChatEventTypes = normalizedChatEventTypes;
         job.IntervalMinutes = Math.Clamp(job.IntervalMinutes,
-            job.IsBrowserScriptTriggered ? BrowserMinimumIntervalMinutes : 1, 525_600);
+            job.ChecksWebsite ? BrowserMinimumIntervalMinutes : 1, 525_600);
         if (job.IsBrowserScriptTriggered)
         {
             job.BrowserTimeoutSeconds = Math.Clamp(job.BrowserTimeoutSeconds, 5, 60);
@@ -57,6 +57,7 @@ public static class BackgroundJobSchedule
         {
             "script" or "poll" or "polling" => BackgroundJobTriggerTypes.Script,
             BackgroundJobTriggerTypes.BrowserScript => BackgroundJobTriggerTypes.BrowserScript,
+            BackgroundJobTriggerTypes.Source => BackgroundJobTriggerTypes.Source,
             "chat_event" or "chat-event" or "event" or "chat" => BackgroundJobTriggerTypes.ChatEvent,
             _ => BackgroundJobTriggerTypes.Time
         };
@@ -116,6 +117,10 @@ public static class BackgroundJobSchedule
         if (job.TriggerType == BackgroundJobTriggerTypes.ChatEvent)
             return null;
 
+        // The first check only learns what is there, so anything that arrives after the job is created counts as new.
+        if (job.IsSourceTriggered && !afterRun && job.LastRunAt is null)
+            return now;
+
         var next = job.ScheduleType switch
         {
             BackgroundJobScheduleTypes.Daily => ComputeDailyRun(job.DailyTime, now),
@@ -128,7 +133,7 @@ public static class BackgroundJobSchedule
                 : ComputeInitialIntervalRun(job, now, job.IntervalMinutes)
         };
 
-        if (next is { } run && job.IsBrowserScriptTriggered
+        if (next is { } run && job.ChecksWebsite
             && job.ScheduleType is BackgroundJobScheduleTypes.Interval or BackgroundJobScheduleTypes.Cron)
         {
             // A dense cron expression must not bypass the automatic polling floor.

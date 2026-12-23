@@ -18,6 +18,8 @@ internal sealed class BrowserTriggerRunner : IDisposable
 {
 #if WINDOWS
     internal static readonly TimeSpan IdleGrace = TimeSpan.FromSeconds(15);
+    /// <summary>A source returns a whole page of a list. A job's own script returns a short message and its state.</summary>
+    private const int MaxSourceChars = 1024 * 1024;
     private readonly SemaphoreSlim _queue = new(1, 1);
     private HiddenView? _view;
     private IDisposable? _idleClose;
@@ -28,10 +30,26 @@ internal sealed class BrowserTriggerRunner : IDisposable
 
     internal async Task<BrowserScriptResult> RunAsync(BrowserScriptProbe probe, string stateJson, Func<bool> stillRunnable, CancellationToken ct)
     {
+        var (json, redirect) = await RunPageAsync(probe, stateJson, stillRunnable, isSource: false, ct);
+        return redirect is null ? BrowserScriptResult.Parse(json!)
+            : IsSignInPage(redirect) ? new(BrowserScriptOutcome.AuthRequired, redirect.Host)
+            : throw new InvalidOperationException(Loc.Get("Jobs_BrowserRedirectBlocked"));
+    }
+
+    /// <summary>Runs a source's program in its page. Returns its JSON, or the address the page left for before it finished.</summary>
+    internal Task<(string? Json, Uri? Redirect)> RunSourceAsync(BrowserScriptProbe probe, CancellationToken ct)
+        => RunPageAsync(probe, "null", static () => true, isSource: true, ct);
+
+    internal static bool IsSignInPage(Uri page) =>
+        page.Host is "accounts.google.com" or "login.microsoftonline.com" or "login.live.com" or "login.microsoft.com";
+
+    private async Task<(string? Json, Uri? Redirect)> RunPageAsync(
+        BrowserScriptProbe probe, string stateJson, Func<bool> stillRunnable, bool isSource, CancellationToken ct)
+    {
         await _queue.WaitAsync(ct);
         try
         {
-            return await Dispatcher.UIThread.InvokeAsync(() => RunOnUiAsync(probe, stateJson, stillRunnable, ct));
+            return await Dispatcher.UIThread.InvokeAsync(() => RunOnUiAsync(probe, stateJson, stillRunnable, isSource, ct));
         }
         finally
         {
@@ -39,7 +57,8 @@ internal sealed class BrowserTriggerRunner : IDisposable
         }
     }
 
-    private async Task<BrowserScriptResult> RunOnUiAsync(BrowserScriptProbe probe, string stateJson, Func<bool> stillRunnable, CancellationToken ct)
+    private async Task<(string? Json, Uri? Redirect)> RunOnUiAsync(
+        BrowserScriptProbe probe, string stateJson, Func<bool> stillRunnable, bool isSource, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ct.ThrowIfCancellationRequested();
@@ -66,7 +85,7 @@ internal sealed class BrowserTriggerRunner : IDisposable
             token.ThrowIfCancellationRequested();
             if (!stillRunnable())
                 throw new BackgroundJobDeliveryInvalidatedException();
-            var result = await view.ProbeAsync(target, probe, stateJson, stillRunnable, token);
+            var result = await view.ProbeAsync(target, probe, stateJson, stillRunnable, isSource, token);
             token.ThrowIfCancellationRequested();
             view.Reset();
             _idleClose = DispatcherTimer.RunOnce(CloseView, IdleGrace, DispatcherPriority.Background);
@@ -167,23 +186,27 @@ internal sealed class BrowserTriggerRunner : IDisposable
             }
         }
 
-        internal async Task<BrowserScriptResult> ProbeAsync(
-            Uri target, BrowserScriptProbe probe, string stateJson, Func<bool> stillRunnable, CancellationToken ct)
+        internal async Task<(string? Json, Uri? Redirect)> ProbeAsync(
+            Uri target, BrowserScriptProbe probe, string stateJson, Func<bool> stillRunnable, bool isSource, CancellationToken ct)
         {
-            var web = _controller!.CoreWebView2;
-            var navigated = new TaskCompletionSource<CoreWebView2NavigationCompletedEventArgs>(
+            // A source waits for the elements it reads, not for the page's images and ads. Its page also counts as
+            // visible, in a window that stays hidden, because many lists only fill in while they are painted.
+            _controller!.IsVisible = isSource;
+            var web = _controller.CoreWebView2;
+            var navigated = new TaskCompletionSource<CoreWebView2NavigationCompletedEventArgs?>(
                 TaskCreationOptions.RunContinuationsAsynchronously);
             using var navigation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            bool IsTarget(Uri page) => Uri.Compare(target, page, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0;
             ulong? navigationId = null;
-            Uri? loginRedirect = null;
-            var blocked = false;
+            Uri? redirect = null;
             web.NavigationStarting += OnStarting;
             web.NavigationCompleted += OnCompleted;
+            if (isSource) web.DOMContentLoaded += OnReady;
             try
             {
                 web.Navigate(target.AbsoluteUri);
                 var result = await navigated.Task.WaitAsync(navigation.Token);
-                if (!result.IsSuccess)
+                if (result is { IsSuccess: false })
                     throw new InvalidOperationException(Loc.Get("Jobs_BrowserNavigationFailed", result.WebErrorStatus));
 
                 if (probe.ReadySelector.Length > 0)
@@ -223,25 +246,25 @@ internal sealed class BrowserTriggerRunner : IDisposable
                         run ??= new AsyncFunction("state", source);
                         const value = await run(JSON.parse({{Quote(stateJson)}}));
                         const json = JSON.stringify(value);
-                        return typeof json !== "string" ? null : json.length > {{BrowserScriptResult.MaxResultChars}} ? false : wellFormed(json);
+                        return typeof json !== "string" ? null : json.length > {{(isSource ? MaxSourceChars : BrowserScriptResult.MaxResultChars)}} ? false : wellFormed(json);
                     })()
                     """, probe.TimeoutSeconds, navigation.Token);
 
                 if (response.ValueKind != JsonValueKind.String)
                     throw new InvalidOperationException(Loc.Get(response.ValueKind == JsonValueKind.False
                         ? "Jobs_BrowserResultTooLarge" : "Jobs_BrowserInvalidResult"));
-                return BrowserScriptResult.Parse(response.GetString()!);
+                return (response.GetString(), null);
             }
-            catch (OperationCanceledException) when (blocked && !ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (redirect is not null && !ct.IsCancellationRequested)
             {
-                return loginRedirect is not null
-                    ? new BrowserScriptResult(BrowserScriptOutcome.AuthRequired, loginRedirect.Host)
-                    : throw new InvalidOperationException(Loc.Get("Jobs_BrowserRedirectBlocked"));
+                return (null, redirect);
             }
             finally
             {
                 web.NavigationStarting -= OnStarting;
                 web.NavigationCompleted -= OnCompleted;
+                web.DOMContentLoaded -= OnReady;
+                if (_controller is not null) _controller.IsVisible = false;
             }
 
             void OnStarting(object? sender, CoreWebView2NavigationStartingEventArgs args)
@@ -249,26 +272,46 @@ internal sealed class BrowserTriggerRunner : IDisposable
                 // Ignore the blank navigation that cleared the last completed probe.
                 if (navigationId is null && args.Uri == "about:blank")
                     return;
-                if (BrowserScriptProbe.TryGetUrl(args.Uri, out var uri)
-                    && Uri.Compare(target, uri, UriComponents.SchemeAndServer, UriFormat.UriEscaped, StringComparison.OrdinalIgnoreCase) == 0)
+                // A site may send a source on to its real start page, by way of its login page when a session is renewed.
+                // Once the script runs, it stays in the page whose account was checked.
+                if (BrowserScriptProbe.TryGetUrl(args.Uri, out var uri) && (isSource ? !navigated.Task.IsCompleted : IsTarget(uri)))
                 {
-                    navigationId ??= args.NavigationId;
+                    if (isSource || navigationId is null) navigationId = args.NavigationId;
+                    if (isSource)
+                    {
+                        redirect = null;
+                        navigation.CancelAfter(Timeout.Infinite);
+                    }
                     return;
                 }
 
                 args.Cancel = true;
-                if (blocked)
+                if (redirect is not null)
                     return;
-                blocked = true;
-                if (uri?.Host is "accounts.google.com" or "login.microsoftonline.com" or "login.live.com" or "login.microsoft.com")
-                    loginRedirect = uri;
+                redirect = Uri.TryCreate(args.Uri, UriKind.Absolute, out var page) ? page : target;
                 navigation.Cancel();
             }
 
             void OnCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs args)
             {
-                if (args.NavigationId == navigationId)
+                if (args.NavigationId == navigationId && !IsElsewhere())
                     navigated.TrySetResult(args);
+            }
+
+            void OnReady(object? sender, CoreWebView2DOMContentLoadedEventArgs args)
+            {
+                if (args.NavigationId == navigationId && !IsElsewhere())
+                    navigated.TrySetResult(null);
+            }
+
+            // Only someone who has to sign in stays on another site. Anyone else is sent back within moments.
+            bool IsElsewhere()
+            {
+                if (!isSource || !Uri.TryCreate(web.Source, UriKind.Absolute, out var page) || IsTarget(page))
+                    return false;
+                redirect = page;
+                navigation.CancelAfter(TimeSpan.FromSeconds(5));
+                return true;
             }
         }
 
@@ -332,6 +375,11 @@ internal sealed class BrowserTriggerRunner : IDisposable
 #else
     internal Task<BrowserScriptResult> RunAsync(BrowserScriptProbe probe, string stateJson, Func<bool> stillRunnable, CancellationToken ct) =>
         Task.FromException<BrowserScriptResult>(new PlatformNotSupportedException(Loc.Get("Jobs_BrowserUnavailable")));
+
+    internal Task<(string? Json, Uri? Redirect)> RunSourceAsync(BrowserScriptProbe probe, CancellationToken ct) =>
+        Task.FromException<(string?, Uri?)>(new PlatformNotSupportedException(Loc.Get("Jobs_BrowserUnavailable")));
+
+    internal static bool IsSignInPage(Uri page) => false;
 
     public void Dispose() { }
 #endif

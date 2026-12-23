@@ -1006,4 +1006,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>此聊天尚未保存到此手机</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Lumi 连接到 {0} 后会立即打开。</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>Lumi 连接到 {0} 后即可打开更早的消息。</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>在电脑上完成</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>已连接：{0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>在聊天中要求搜索或关注此来源。在电脑上管理登录。</value></data>
 </root>

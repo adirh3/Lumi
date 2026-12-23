@@ -407,6 +407,94 @@ without disabling acceleration or supplying a test-only handoff. The native
 regressions also close a real primary window with and without a surviving
 secondary, and overlap a detached close with another browser's new tab.
 
+### Sources (Windows)
+
+A source is a saved integration with a website: a **manifest** that describes its operations and the
+**JavaScript** that implements them. Chats call the operations as tools, and jobs watch its lists. Lumi never
+knows how a website works; only the script does. Everything is in `Services/Sources`:
+
+| Part | What it does |
+| --- | --- |
+| `Source` | The manifest and script, and what a call may take and return |
+| `SourceCatalog` | The saved sources and the accounts connected to them |
+| `SourceBrowser`, [`runtime.js`](../src/Lumi/Assets/Sources/runtime.js) | Runs one operation on the site: queries in the hidden tab browser script jobs use, actions in the chat's own browser |
+| `SourceEngine` | Runs queries for an account, and pages through their lists |
+| `SourceWatcher` | Finds what changed in a job's lists since its last check |
+| `SourceFilter` | `all`, `any` and `not` over fields, plus a yes/no question for Copilot's decision model |
+| `SourceTools`, `SourceAuthoring` | The agent's tools, what every chat is told, and the authoring guide |
+
+The contract for manifests and scripts is the authoring guide itself (`SourceAuthoring.cs`), which agents load as
+the `lumi-source-authoring` skill.
+
+**Built-in sources** are pairs of files in [`Assets/Sources`](../src/Lumi/Assets/Sources). A new one needs no C#,
+only the names of what it can do (`Sources_Can_<operation>`) in the string catalogs. Each was written against the real
+site, whose own words and class names can be in any language or change with every release, so none of them relies on
+those where the site offers something better:
+
+| Source | Where its data comes from |
+| --- | --- |
+| Gmail | The rows of its search page. Its search looks at single messages and rarely says how many it found, but the page's title counts unread mail. Buttons go by the names in Gmail's code: an address counts once Enter confirms it, and Archive only hears the mouse go down and up |
+| Outlook | Its search service, asked with the login of a request the page makes itself. It says how many it found, but counts on only within a session, so the next page starts from the time the last one ended |
+| Google Calendar | Its search page, which says which search it shows and when it is done. At most 200 events at a time |
+| YouTube | The official feed of a channel, and pages it fetches without playing anything. YouTube locks its transcripts |
+| WhatsApp | The chats its page holds in memory. Opening one would mark it as read. The user stays offline to others, but WhatsApp open in Lumi's browser then asks to be used there again |
+
+Before adding one, read the site's terms, and what the site does about it (as of December 2026):
+
+- **Discord** closes accounts that programs use, so it isn't here.
+- **WhatsApp** doesn't allow unofficial automation and can block numbers for it, so its source is `restricted`.
+- **YouTube** doesn't allow automated access without its permission. Its source needs no account, follows a
+  channel by its feed, and loads other pages one at a time, when someone asks.
+- **Google** doesn't allow automated access against a site's robots.txt, which keeps robots out of Gmail and Calendar,
+  and **Microsoft** doesn't allow "impermissible scraping". Neither says whether that covers users reading their own
+  mail and calendar in their own browser, which is all these sources do.
+
+**Tools.** `read_source` runs a query and counts by default, so contents reach the model only when it asks for them.
+`act_on_source` runs an action the user asked for, in a tab of its own. `manage_sources` lists, describes, connects,
+creates, updates and deletes; describing one of the user's gives its manifest and script, so any chat can fix it.
+`manage_jobs` takes `sources: [{provider, operation, args?, event?, filter?}]`. They follow the normal approval
+settings, in the browser group. A chat hears which sources exist with its first message, and again after they change;
+its system prompt stays the same, so its cache does too. Times reach the model in the PC's time zone, whatever the
+site uses.
+
+**Jobs.** A source job is a browser job with a different probe: the schedule, saved state, delivery and retries are
+the ones browser script jobs use. Its `SourceWatch` lists the feeds it follows. The first check only records what is
+there. State holds fingerprints, never contents, and is saved once the chat has the matches, so a failed delivery
+finds them again. A delivery has room for a day's mail; it says how many matches there were when it can't list them
+all. Editing a job without changing what it watches keeps its state. When an item's fields don't tell whether it
+matches a yes/no question, it counts: one item too many beats a missed one. When a list says it isn't complete, items
+after the last known one are older ones that moved up, not news. A list that returns `nextCheckpoint` gets it back in
+`ctx.checkpoint` at the next check and returns only what is new since. Gmail works that way: comparing its lists can't
+tell a new mail from the user's own answer, because Gmail lists a conversation by its last message, whoever wrote it.
+Its search looks at single messages, so `(crash) after:<last check> -from:me` can.
+
+**Accounts.** The page has to show the connected account before anything of the script runs, and again before a
+query's result is used. The source tools give models connection ids, never account names. Choosing an account and
+starting a sign-in are ordinary question cards, so they also work from a phone; the sign-in itself opens the site's
+page on the PC. A manifest says `restricted` when this could cost the user the account: Lumi then never connects on
+its own, even if the browser is signed in, and says so on the sign-in page. An expired login pauses nothing: the job's
+other accounts go on, and that one continues where it was once reconnected. An action that ends without a clear result
+says it may have happened. Lumi never repeats one.
+
+The tests serve their own pages. `SourceBrowserTests.Mailbox` and the pages in `BuiltInSourceBrowserTests` behave as the
+real sites were seen to; when a site changes, change its page there first. Run the browser suites in a process of their own:
+
+```powershell
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~SourceTests|FullyQualifiedName~SourceWatchTests|FullyQualifiedName~SourceToolTests|FullyQualifiedName~SourcePageTests"
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~SourceBrowserTests
+```
+
+`SourceAgentTests` checks how a real model uses sources from what a user would say: answering from the source that
+knows, watching for someone's messages in one source or several, a bug report or a receipt, leaving an event open to
+save, and writing a source for an open inbox once the user agrees. It uses Copilot credits (`gpt-6-luna`) and
+synthetic pages, never an account. Run it before and after changing a tool's description, the guidance or the
+authoring guide:
+
+```powershell
+$env:LUMI_INTEGRATION_TESTS = '1'; $env:LUMI_SOURCE_EVAL = '1'
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~SourceAgentTests --logger "console;verbosity=detailed"
+```
+
 ### Browser script jobs (Windows)
 
 In **Jobs → New job**, pick **Browser script**, add the URL and JavaScript, choose

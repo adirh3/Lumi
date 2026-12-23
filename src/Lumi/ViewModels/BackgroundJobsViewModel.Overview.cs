@@ -121,7 +121,7 @@ public partial class BackgroundJobsViewModel
                 _cards[job.Id] = card;
             }
 
-            card.Update(job, chatTitles.GetValueOrDefault(job.ChatId) ?? "", now);
+            card.Update(job, chatTitles.GetValueOrDefault(job.ChatId) ?? "", now, _jobService.Sources.Catalog.Names(job.Watch));
             var group = job.IsRunning ? running
                 : job.IsEnabled && job.IsLifecycleFailed ? attention
                 : job.IsEnabled ? enabled

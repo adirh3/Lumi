@@ -571,6 +571,10 @@ public sealed partial class BrowserService
         return tab;
     }
 
+    /// <summary>Opens a new tab and shows it. The service returned is that tab alone, whichever one is active later.</summary>
+    internal Task<BrowserService> OpenTabAsync() =>
+        InvokeOnUiThreadAsync(() => (_tabOwner ?? this).CreateTabAsync(activate: true, initialize: true));
+
     private async Task CloseTabAsync(BrowserService tab)
     {
         lock (_tabsSync)

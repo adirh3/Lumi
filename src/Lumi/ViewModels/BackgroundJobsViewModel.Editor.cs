@@ -60,6 +60,7 @@ public partial class BackgroundJobsViewModel
         1 => BackgroundJobTriggerTypes.Script,
         2 => BackgroundJobTriggerTypes.ChatEvent,
         3 => BackgroundJobTriggerTypes.BrowserScript,
+        4 => BackgroundJobTriggerTypes.Source,
         _ => BackgroundJobTriggerTypes.Time
     };
 
@@ -75,6 +76,7 @@ public partial class BackgroundJobsViewModel
         string BrowserUrl,
         string BrowserReadySelector,
         int BrowserTimeoutSeconds,
+        string SourceKey,
         string ChatEventTypes,
         bool IsTemporary,
         string NoChangeBehavior);
@@ -103,6 +105,7 @@ public partial class BackgroundJobsViewModel
         EditBrowserUrl,
         EditBrowserReadySelector,
         EditBrowserTimeoutSeconds,
+        SourceKey,
         CanonicalChatEvents(EditChatEventTypes),
         EditIsTemporary,
         BackgroundJobNoChangeBehaviors.Normalize(EditNoChangeBehavior));

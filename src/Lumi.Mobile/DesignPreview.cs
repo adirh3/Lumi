@@ -94,6 +94,7 @@ public static class DesignPreview
         var creativeWriter = new RemoteLumi { Id = Guid.NewGuid(), Name = "Creative Writer", Description = "Writing, storytelling and creative content", IconGlyph = "✍", IsBuiltIn = true };
         var library = new RemoteLibrary
         {
+            Sources = [new("gmail", "Gmail", "mail.google.com", Accounts: 1, NeedsSignIn: false)],
             Projects = projects,
             // As a real PC sends them: Lumi's own agents and skills are built in, and connectors
             // and jobs can't be edited from the phone, so every kind of row is represented.

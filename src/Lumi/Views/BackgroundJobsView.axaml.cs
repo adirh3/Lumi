@@ -59,8 +59,8 @@ public partial class BackgroundJobsView : UserControl
         if (sender is not UniformGrid grid)
             return;
 
-        var maxColumns = _viewModel?.CanUseBrowserScript == true ? 4 : 3;
-        var columns = e.NewSize.Width >= 640 ? maxColumns : e.NewSize.Width >= 270 ? 2 : 1;
+        var columns = _viewModel?.CanUseBrowserScript == true && e.NewSize.Width >= 820 ? 5 :
+            e.NewSize.Width >= 540 ? 3 : e.NewSize.Width >= 270 ? 2 : 1;
         if (grid.Columns != columns)
             grid.Columns = columns;
     }

@@ -1002,4 +1002,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>이 채팅은 아직 이 휴대폰에 없어요</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Lumi가 {0}에 연결되면 바로 열려요.</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>Lumi가 {0}에 연결되면 이전 메시지가 열려요.</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>PC에서 완료하세요</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>연결됨: {0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>채팅에서 검색 또는 모니터링을 요청하세요. PC에서 로그인하세요.</value></data>
 </root>

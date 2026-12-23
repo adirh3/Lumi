@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "id": "google-calendar",
+  "name": "Google Calendar",
+  "origin": "https://calendar.google.com",
+  "path": "/calendar/",
+  "accountPath": "/calendar/u/",
+  "icon": "calendar",
+  "operations": {
+    "events": {
+      "type": "query",
+      "description": "The events from one day through another, earliest first. A repeating event is listed for each time.",
+      "path": "r/search",
+      "input": {
+        "first_day": { "type": "string", "description": "Such as 2026-12-31. Omit for today" },
+        "last_day": { "type": "string", "description": "Included, so the same as first_day for one day. Omit for a month, or a year with query" },
+        "query": { "type": "string", "description": "Only events with these words, such as a title, guest or place" }
+      },
+      "output": {
+        "type": "collection",
+        "fields": {
+          "title": { "type": "string" },
+          "date": { "type": "datetime", "description": "The day it starts" },
+          "time": { "type": "string" },
+          "location": { "type": "string" },
+          "calendar": { "type": "string", "description": "Which calendar it is in, and the answer to its invitation" }
+        }
+      }
+    },
+    "upcoming": {
+      "type": "query",
+      "description": "What is planned for the year ahead, without holidays and birthdays. A repeating event is listed once, by its next time. A job sees each event that is added.",
+      "path": "r/search",
+      "output": {
+        "type": "collection",
+        "fields": {
+          "title": { "type": "string" },
+          "date": { "type": "datetime", "description": "The day it starts" },
+          "time": { "type": "string" },
+          "location": { "type": "string" },
+          "calendar": { "type": "string", "description": "Which calendar it is in, and the answer to its invitation" }
+        }
+      },
+      "watch": ["created"]
+    },
+    "read": {
+      "type": "query",
+      "description": "All details of an event, such as its guests, video call and description.",
+      "path": "r/event?eid={event}",
+      "input": { "event": { "type": "string", "required": true, "description": "key from events or upcoming" } },
+      "output": { "type": "string" }
+    },
+    "draft_event": {
+      "type": "action",
+      "description": "Fill in a new event and leave it open for the user to review and save.",
+      "input": {
+        "title": { "type": "string", "required": true },
+        "start": { "type": "string", "required": true, "description": "2026-12-31T10:00, or only the day for an event that takes all of it" },
+        "end": { "type": "string", "description": "Like start. Omit for one hour or one day" },
+        "location": { "type": "string" },
+        "details": { "type": "string" },
+        "guests": { "type": "string", "description": "Email addresses, separated by commas" }
+      },
+      "output": { "type": "boolean" }
+    }
+  }
+}

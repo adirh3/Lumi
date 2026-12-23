@@ -51,7 +51,7 @@ public static partial class ToolDisplayHelper
         "view" or "read_file" or "read" => "📄",
         "browser" or "browser_navigate" or "browser_do" or "browser_look" or "browser_find" or "browser_js"
             or BrowserOpenToolName or BrowserLookToolName or BrowserFindToolName or BrowserDoToolName or BrowserJsToolName
-            or BrowserTabsToolName => "🌐",
+            or BrowserTabsToolName or "read_source" or "act_on_source" or "manage_sources" => "🌐",
         BrowserScreenshotToolName => "📷",
         ImageGenerationToolName => "🎨",
         "web_search" or "search" => "🔎",
@@ -95,7 +95,7 @@ public static partial class ToolDisplayHelper
         ImageGenerationToolName => TranscriptIcons.Image,
         "browser" or "browser_navigate" or "browser_do" or "browser_look" or "browser_find" or "browser_js"
             or BrowserOpenToolName or BrowserLookToolName or BrowserFindToolName or BrowserDoToolName or BrowserJsToolName
-            or BrowserTabsToolName => TranscriptIcons.Web,
+            or BrowserTabsToolName or "read_source" or "act_on_source" or "manage_sources" => TranscriptIcons.Web,
         "web_fetch" or "lumi_fetch" or "explain_code" => TranscriptIcons.Page,
         "ui_inspect" or "ui_do" or "ui_find" or "ui_click" or "ui_type" or "ui_read" or "ui_click_at" or "ui_list_windows"
             or "ui_press_keys" => TranscriptIcons.Desktop,
@@ -161,6 +161,8 @@ public static partial class ToolDisplayHelper
                 var query = ExtractJsonField(argsJson, "query");
                 return (Loc.Tool_SearchingWeb, query);
             }
+            case "read_source" or "act_on_source" or "manage_sources":
+                return (FormatToolStatusName(toolName, argsJson), null);
             case "view":
             {
                 var path = ExtractJsonField(argsJson, "path");

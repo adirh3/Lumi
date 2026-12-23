@@ -1006,4 +1006,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>Cette conversation n’est pas encore sur ce téléphone</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Elle s’ouvrira dès que Lumi aura joint {0}.</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>Les messages précédents s’ouvriront dès que Lumi aura joint {0}.</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>Terminer sur votre PC</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>Connectés : {0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>Demandez une recherche ou un suivi dans un chat. Connectez-vous sur le PC.</value></data>
 </root>

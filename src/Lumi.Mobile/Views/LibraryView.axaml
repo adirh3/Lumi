@@ -173,12 +173,13 @@
     <DataTemplate x:Key="LibraryEntryTile" x:DataType="vm:LibraryEntryViewModel">
       <Border Classes="row-tile"
               Classes.project="{Binding IsProject}" Classes.memory="{Binding IsMemory}"
-              Classes.connector="{Binding IsConnector}" Classes.job="{Binding IsJob}">
+              Classes.connector="{Binding IsConnector}" Classes.source="{Binding IsSource}" Classes.job="{Binding IsJob}">
         <Panel>
           <TextBlock Text="{Binding Glyph}" IsVisible="{Binding UsesGlyph}" />
           <PathIcon IsVisible="{Binding IsProject}" Data="{DynamicResource Mobile.Icon.Folder}" />
           <PathIcon IsVisible="{Binding IsMemory}" Data="{DynamicResource Mobile.Icon.Memory}" />
           <PathIcon IsVisible="{Binding IsConnector}" Data="{DynamicResource Mobile.Icon.Plug}" />
+          <PathIcon IsVisible="{Binding IsSource}" Data="{DynamicResource Mobile.Icon.Globe}" />
           <PathIcon IsVisible="{Binding IsJob}" Data="{DynamicResource Mobile.Icon.Clock}" />
         </Panel>
       </Border>
@@ -321,11 +322,13 @@
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="14,9,16,9">
                         <Border Classes="row-tile"
                                 Classes.agent="{Binding IsAgents}" Classes.skill="{Binding IsSkills}"
-                                Classes.connector="{Binding IsConnectors}" Classes.project="{Binding IsProjects}">
+                                Classes.connector="{Binding IsConnectors}" Classes.source="{Binding IsSources}"
+                                Classes.project="{Binding IsProjects}">
                           <Panel>
                             <PathIcon IsVisible="{Binding IsAgents}" Data="{DynamicResource Mobile.Icon.Sparkle}" />
                             <PathIcon IsVisible="{Binding IsSkills}" Data="{DynamicResource Mobile.Icon.Bolt}" />
                             <PathIcon IsVisible="{Binding IsConnectors}" Data="{DynamicResource Mobile.Icon.Plug}" />
+                            <PathIcon IsVisible="{Binding IsSources}" Data="{DynamicResource Mobile.Icon.Globe}" />
                             <PathIcon IsVisible="{Binding IsProjects}" Data="{DynamicResource Mobile.Icon.Folder}" />
                           </Panel>
                         </Border>

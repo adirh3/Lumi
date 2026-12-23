@@ -1006,4 +1006,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>Esta conversa ainda não está neste celular</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Ela abre assim que o Lumi se conectar a {0}.</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>As mensagens anteriores abrem assim que o Lumi se conectar a {0}.</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>Conclua no PC</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>Conectadas: {0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>Peça no chat para pesquisar ou acompanhar esta fonte. Entre pelo PC.</value></data>
 </root>

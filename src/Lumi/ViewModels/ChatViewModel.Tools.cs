@@ -14,6 +14,7 @@ using Lumi.Services;
 using Lumi.Services.Capabilities;
 using Lumi.Services.Discover;
 using Lumi.Services.Permissions;
+using Lumi.Services.Sources;
 using Microsoft.Extensions.AI;
 
 namespace Lumi.ViewModels;
@@ -155,7 +156,10 @@ public partial class ChatViewModel
         tools.Add(BuildAnnounceFileTool(chatId));
         tools.Add(BuildAskQuestionTool(chatId));
         tools.Add(BuildAskInputTool(chatId));
-        tools.AddRange(BuildLumiManagementTools(chatId, workDir, skillProvider));
+        var sourceTools = Sources is { } sources ? new SourceTools(sources, new SourceChat(this, chatId)) : null;
+        tools.AddRange(sourceTools?.Create() ?? []);
+        tools.AddRange(BuildLumiManagementTools(chatId, workDir, skillProvider,
+            SourceTools.IsAllowed(activeAgent, SourceTools.ReadName) ? sourceTools : null));
         tools.AddRange(BuildWebTools());
         if (NativeBrowserLogic.IsEmbeddedBrowserAvailable)
             tools.AddRange(BuildBrowserTools(chatId));
@@ -1002,6 +1006,7 @@ public partial class ChatViewModel
         if (!LumiSkillProvider.IsAllowedForAgent(activeAgent))
             return null;
 
+        Skill[] builtIn = Sources is not null && SourceTools.IsAllowed(activeAgent, SourceTools.ManageName) ? [SourceAuthoring.Skill] : [];
         return new LumiSkillProvider(async cancellationToken =>
             await Dispatcher.UIThread.InvokeAsync<IReadOnlyList<Skill>>(
                 () => _dataStore.Data.Skills.Select(skill => new Skill
@@ -1010,7 +1015,7 @@ public partial class ChatViewModel
                     Name = skill.Name,
                     Description = skill.Description,
                     Content = skill.Content,
-                }).ToArray(),
+                }).Concat(builtIn).ToArray(),
                 DispatcherPriority.Normal,
                 cancellationToken), capabilities);
     }
@@ -1025,47 +1030,53 @@ public partial class ChatViewModel
              AIFunctionArguments arguments,
              CancellationToken cancellationToken) =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
                 // The SDK's tool-start event and this callback can reach the UI in either order.
                 var toolCallId = arguments.Context?.TryGetValue(typeof(ToolInvocation), out var context) == true
                     && context is ToolInvocation { ToolCallId: { Length: > 0 } id } ? id : null;
-                var freeText = allowFreeText ?? true;
-                var multiSelect = allowMultiSelect ?? false;
-                var questionId = Guid.NewGuid().ToString("N");
-                var tcs = new TaskCompletionSource<PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
-                TrackPendingQuestion(chatId, questionId, tcs);
-                IList<string> optionsList = options ?? Array.Empty<string>();
-                var optionsJson = System.Text.Json.JsonSerializer.Serialize(optionsList.ToList(), Lumi.Models.AppDataJsonContext.Default.ListString);
-
-                try
-                {
-                    using var registration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
-                    await Dispatcher.UIThread.InvokeAsync(() =>
-                        PresentPendingQuestion(
-                            chatId,
-                            questionId,
-                            question,
-                            optionsList,
-                            optionsJson,
-                            freeText,
-                            multiSelect,
-                            toolCallId),
-                        DispatcherPriority.Normal,
-                        cancellationToken);
-
-                    var answer = await tcs.Task;
-                    await Dispatcher.UIThread.InvokeAsync(() =>
-                        PersistQuestionAnswer(chatId, questionId, answer));
-                    return answer.ToolOutput;
-                }
-                finally
-                {
-                    RemovePendingQuestion(questionId);
-                }
+                var answer = await AskQuestionAsync(chatId, question, options ?? [], allowFreeText ?? true, allowMultiSelect ?? false,
+                    toolCallId, cancellationToken);
+                return answer.ToolOutput;
             },
             "ask_question",
             "Ask the user a question with predefined options to choose from. Use this when you need the user to pick from a set of choices (e.g. selecting a template, confirming a direction, choosing between alternatives). The answer will be returned as text. Only use this for genuinely useful choices — don't ask unnecessary questions.",
             Lumi.Models.AppDataJsonContext.Default.Options);
+    }
+
+    /// <summary>Shows a question card in a chat, wherever the user follows it, and waits for the answer.</summary>
+    private async Task<PendingQuestionAnswer> AskQuestionAsync(Guid chatId, string question, IList<string> options,
+        bool allowFreeText, bool allowMultiSelect, string? toolCallId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var questionId = Guid.NewGuid().ToString("N");
+        var tcs = new TaskCompletionSource<PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        TrackPendingQuestion(chatId, questionId, tcs);
+        var optionsJson = System.Text.Json.JsonSerializer.Serialize(options.ToList(), Lumi.Models.AppDataJsonContext.Default.ListString);
+
+        try
+        {
+            using var registration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                PresentPendingQuestion(
+                    chatId,
+                    questionId,
+                    question,
+                    options,
+                    optionsJson,
+                    allowFreeText,
+                    allowMultiSelect,
+                    toolCallId),
+                DispatcherPriority.Normal,
+                cancellationToken);
+
+            var answer = await tcs.Task;
+            await Dispatcher.UIThread.InvokeAsync(() =>
+                PersistQuestionAnswer(chatId, questionId, answer));
+            return answer;
+        }
+        finally
+        {
+            RemovePendingQuestion(questionId);
+        }
     }
 
     /// <summary>Called by the View when the user selects an answer on a question card.</summary>
@@ -1150,6 +1161,12 @@ public partial class ChatViewModel
             return false;
 
         toolMessage.ToolOutput = output;
+        if (toolMessage.ToolCallId is null)
+        {
+            // A question Lumi asked itself: no tool call will end and settle it.
+            toolMessage.MarkToolFinished(DateTimeOffset.UtcNow);
+            toolMessage.ToolStatus = "Completed";
+        }
         if (CurrentChat?.Id == chatId)
         {
             foreach (var card in TranscriptTurns.SelectMany(turn => turn.EnumerateItems())
@@ -1159,7 +1176,7 @@ public partial class ChatViewModel
         return true;
     }
 
-    private List<AIFunction> BuildLumiManagementTools(Guid chatId, string workDir, LumiSkillProvider? skillProvider)
+    private List<AIFunction> BuildLumiManagementTools(Guid chatId, string workDir, LumiSkillProvider? skillProvider, SourceTools? sourceTools)
     {
         var tools = new List<AIFunction>
         {
@@ -1309,7 +1326,8 @@ public partial class ChatViewModel
                     [Description("For chat_event triggers: source chat ID or exact title to observe. Must differ from the target chat.")] string? sourceChatIdentifier = null,
                     [Description("For chat_event triggers: event filters. Supported values: turn_start, turn_end, idle, error, aborted, or * for any. Defaults to idle.")] string[]? chatEventTypes = null,
 #if WINDOWS
-                    [Description("Trigger type: time, script, chat_event, or browser_script.")] string? triggerType = null,
+                    [Description("Trigger type: time, script, chat_event, browser_script, or source. For a list a source can watch use source, with sources.")] string? triggerType = null,
+                    [Description("For source: what to watch, as [{provider, operation, args?, event?, filter?, account?}], with args and filter as in read_source. A fact, such as a sender, goes into args. A meaning, such as a receipt, goes only into a semantic filter, never also as a keyword into args, which would miss whatever is worded differently. event is created, updated or any (default). The first check is quiet; later ones wake the chat only for new or changed matches.")] SourceSubscription[]? sources = null,
                     [Description("URL to probe in Lumi's signed-in browser profile (HTTP or HTTPS), required for browser_script.")] string? browserUrl = null,
                     [Description("Optional CSS selector to wait for before running the browser probe; set an empty string to clear it.")] string? browserReadySelector = null,
                     [Description("Total browser probe timeout in seconds (default 30, range 5 to 60).")] int? browserTimeoutSeconds = null,
@@ -1346,14 +1364,27 @@ public partial class ChatViewModel
                         return await FeatureManager.TestBrowserJobAsync(identifier, GetBackgroundJobService?.Invoke(), cancellationToken);
                     if (string.Equals(action.Trim(), ReportOutcomeAction, StringComparison.OrdinalIgnoreCase))
                         return await ReportJobRunOutcomeAsync(chatId, notify, status);
+#if WINDOWS
+                    SourceWatch? watch = null;
+                    if (sources is not null)
+                    {
+                        if (sourceTools is null) return "This agent can't use sources.";
+                        try { watch = await sourceTools.WatchAsync(sources, cancellationToken); }
+                        catch (Exception ex) when (ex is SourceException or OperationCanceledException) { return SourceTools.Explain(ex); }
+                    }
+#endif
                     var result = FeatureManager.ManageJobs(action, identifier, name, description, prompt, chatIdentifier,
                         triggerType, scheduleType, intervalMinutes, dailyTime, daysOfWeek, monthlyDay, cronExpression, runAt,
                         scriptContent, scriptLanguage, isTemporary, isEnabled, runNow, query, defaultChatId: chatId,
                         sourceChatIdentifier: sourceChatIdentifier, chatEventTypes: chatEventTypes
 #if WINDOWS
                         , browserUrl: browserUrl, browserReadySelector: browserReadySelector, browserTimeoutSeconds: browserTimeoutSeconds
-#endif
+                        , watch: watch
+                        // A source job only ever wakes the chat for a match.
+                        , noChangeBehavior: watch is null ? noChangeBehavior : null
+#else
                         , noChangeBehavior: noChangeBehavior
+#endif
                         );
                     return await ApplyFeatureChangeAsync(result, chatId);
                 },

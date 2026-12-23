@@ -1918,6 +1918,22 @@
                   <TextBlock Grid.Column="2" Classes="facet-count" Text="{Binding McpServersVM.SectionCountText}" />
                 </Grid>
               </Button>
+              <Button x:Name="CustomizeSourcesTab" Classes="library-facet customize-section" Classes.selected="{Binding IsSourcesSection}"
+                      IsVisible="{Binding SourcesVM.Supported}" Command="{Binding OpenCustomizeSectionCommand}" CommandParameter="10"
+                      AutomationProperties.Name="{loc:Str Workspace_Sources}">
+                <Button.Resources>
+                  <ResourceDictionary>
+                    <ResourceDictionary.MergedDictionaries>
+                      <ResourceInclude Source="avares://Lumi/Views/Management/Hue.Mcp.axaml" />
+                    </ResourceDictionary.MergedDictionaries>
+                  </ResourceDictionary>
+                </Button.Resources>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <PathIcon Classes="section-icon" Data="{StaticResource Icon.Globe}"/>
+                  <TextBlock Grid.Column="1" Classes="facet-label" Text="{loc:Str Workspace_Sources}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="2" Classes="facet-count" Text="{Binding SourcesVM.Cards.Length}"/>
+                </Grid>
+              </Button>
               <Button x:Name="CustomizeProjectsTab" Classes="library-facet customize-section" Classes.selected="{Binding IsProjectsSection}"
                       Command="{Binding OpenCustomizeSectionCommand}" CommandParameter="2"
                       AutomationProperties.Name="{loc:Str Customize_Projects}">
@@ -2880,6 +2896,25 @@
             </DockPanel>
           </Panel>
 
+          <!-- ── 10: Sources sidebar ── -->
+          <Panel x:Name="SidebarSources" IsVisible="False" DataContext="{x:Null}" x:DataType="vm:SourcesViewModel">
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ItemsControl ItemsSource="{Binding Cards}" Margin="12,8">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SourceCard">
+                    <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                            Command="{Binding OpenCommand}" CommandParameter="{Binding Id}">
+                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <sc:StrataLineIcon Data="{Binding Icon}" Width="15" Height="15" Foreground="{DynamicResource Brush.TextSecondary}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                      </Grid>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Panel>
+
           <!-- ── 9: Discover sidebar: what to browse, and where it comes from ── -->
           <Panel x:Name="SidebarDiscover" IsVisible="False" DataContext="{x:Null}" x:DataType="vm:DiscoverViewModel">
             <Panel.Resources>
@@ -3420,6 +3455,11 @@
                 BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
                 BoxShadow="0 0 24 0 #1A000000, 0 0 4 0 #08000000" ClipToBounds="True">
           <ContentControl x:Name="PageDiscoverHost" />
+        </Border>
+        <Border x:Name="PageSources" IsVisible="False" CornerRadius="{DynamicResource Radius.Overlay}"
+                Background="{DynamicResource Brush.SurfaceCard}" BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="1"
+                BoxShadow="0 0 24 0 #1A000000, 0 0 4 0 #08000000" ClipToBounds="True">
+          <ContentControl x:Name="PageSourcesHost"/>
         </Border>
 
         <!-- "Copied for chat", and "a Lumi code is on your clipboard": centred over the page, just

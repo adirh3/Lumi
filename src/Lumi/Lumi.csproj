@@ -48,6 +48,7 @@
   <ItemGroup>
     <AvaloniaResource Include="Assets\lumi-icon.png" />
     <EmbeddedResource Include="Assets\EmbeddedApps\*.js" />
+    <EmbeddedResource Include="Assets\Sources\*" />
     <Content Include="Assets\EmbeddedApps\LICENSES.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\LICENSE" Link="LICENSE.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"

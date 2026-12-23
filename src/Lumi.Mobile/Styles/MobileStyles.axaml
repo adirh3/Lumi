@@ -1153,7 +1153,7 @@
   <Style Selector="Border.row-tile.skill PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.Hue.Skill}" />
   </Style>
-  <Style Selector="Border.row-tile.connector PathIcon">
+  <Style Selector="Border.row-tile.connector PathIcon, Border.row-tile.source PathIcon">
     <Setter Property="Foreground" Value="{DynamicResource Brush.Hue.Connector}" />
   </Style>
   <Style Selector="Border.row-tile.project PathIcon">

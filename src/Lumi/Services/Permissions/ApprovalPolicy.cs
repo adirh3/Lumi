@@ -44,7 +44,7 @@ public static class ApprovalPolicy
 
     private static readonly IReadOnlyDictionary<string, string[]> ToolGroups = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        [BrowserGroup] = ["lumi_browser_open", "lumi_browser_do", "lumi_browser_js", "lumi_browser_tabs"],
+        [BrowserGroup] = ["lumi_browser_open", "lumi_browser_do", "lumi_browser_js", "lumi_browser_tabs", "read_source", "act_on_source", "manage_sources"],
         [DesktopGroup] = ["ui_do", "ui_click", "ui_click_at", "ui_type", "ui_press_keys"],
         [WebGroup] = ["lumi_fetch"],
         [LumiDataGroup] = ["manage_projects", "manage_skills", "manage_lumis", "manage_mcps", "manage_plugins", "manage_settings", "manage_jobs", "manage_memories", "manage_current_chat"],

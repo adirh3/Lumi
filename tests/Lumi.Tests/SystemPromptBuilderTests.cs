@@ -25,6 +25,15 @@ public sealed class SystemPromptBuilderTests
     }
 
     [Fact]
+    public void Sources_AreOnlyExplainedWhereTheAgentCanUseThem()
+    {
+        static string Prompt(bool offersSources) => SystemPromptBuilder.Build(new UserSettings { Language = "en" },
+            agent: null, project: null, allSkills: [], activeSkills: [], memories: [], offersSources: offersSources);
+        Assert.Contains(Lumi.Services.Sources.SourceTools.Guidance, Prompt(true));
+        Assert.DoesNotContain("read_source", Prompt(false));
+    }
+
+    [Fact]
     public void InteractiveResponsesDocumentAllNativeContractsAndPermissionBoundaries()
     {
         var prompt = SystemPromptBuilder.Build(new UserSettings { Language = "en" },

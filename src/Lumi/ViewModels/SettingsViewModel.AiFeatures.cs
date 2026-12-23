@@ -68,6 +68,7 @@ public partial class SettingsViewModel
     public bool IsAutoReviewDefault => DefaultApprovalMode == ApprovalMode.AutoReview;
 
     public bool IsDictationAvailable => VoiceInputService.IsSupportedOnThisComputer;
+    public bool AreSourcesAvailable => NativeBrowserLogic.IsBrowserScriptAvailable;
 
     [RelayCommand]
     private void ToggleAllAiFeatures()

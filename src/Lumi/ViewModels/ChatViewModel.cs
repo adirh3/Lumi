@@ -21,6 +21,7 @@ using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Sources;
 using Lumi.Services.Capabilities;
 using Lumi.Services.EmbeddedApps;
 using Lumi.Services.ImageGeneration;
@@ -2364,7 +2365,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _dataStore.SnapshotBackgroundJobs(),
             brief,
             activeChats,
-            isCompanion: chat.IsCompanion);
+            isCompanion: chat.IsCompanion,
+            offersSources: Sources is not null && SourceTools.IsAllowed(activeAgent, SourceTools.ReadName));
 
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
         using var mcpPlan = localApi
@@ -6241,6 +6243,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 _dataStore.SnapshotBackgroundJobs(),
                 authoritative: true));
         }
+        if (contextChat is { LocalApiKeyId: null })
+            builder.Append(DescribeSources(contextChat));
 
         return builder.ToString();
     }

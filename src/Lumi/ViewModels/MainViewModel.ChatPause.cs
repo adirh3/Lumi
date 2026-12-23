@@ -128,6 +128,9 @@ public partial class MainViewModel
             return false;
         }
 
+        if (job.IsSourceTriggered && !_backgroundJobService.Sources.Catalog.Covers(job.Watch))
+            return false;
+
         return true;
     }
 

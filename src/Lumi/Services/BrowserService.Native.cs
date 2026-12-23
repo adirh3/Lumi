@@ -262,6 +262,9 @@ public sealed class BrowserService : IAsyncDisposable
 
     internal void EndBackgroundRenderingTail() { }
 
+    // For source actions, which only run on Windows.
+    internal Task<BrowserService> OpenTabAsync() => Task.FromException<BrowserService>(new PlatformNotSupportedException());
+
     public void SetControllerVisible(bool visible) =>
         UpdatePresentation(() => _panelVisible = visible);
 

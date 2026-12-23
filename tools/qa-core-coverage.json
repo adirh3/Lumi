@@ -307,6 +307,7 @@
     "Lumi.Tests.SystemPromptBuilderTests.Skills_LeaveDiscoveryToSdkAndKeepExplicitlySelectedContentPreloaded",
     "Lumi.Tests.SystemPromptBuilderTests.Skills_PreloadEachLinkedAndSelectedSkillOnlyOnce",
     "Lumi.Tests.SystemPromptBuilderTests.Skills_ReuseLoadedInstructionsAndAllowNeededReloads",
+    "Lumi.Tests.SystemPromptBuilderTests.Sources_AreOnlyExplainedWhereTheAgentCanUseThem",
     "Lumi.Tests.SystemPromptBuilderTests.WindowsAutomationSections_MatchCurrentMainBaseline",
     "Lumi.Tests.SystemPromptBuilderTests.WindowsCapabilitiesSection_MatchesBaselineWhitespace",
     "Lumi.Tests.TestProfileIsolationTests.AnInMemoryStoreNeverDeletesSavedChats",

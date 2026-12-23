@@ -65,6 +65,8 @@ public sealed class RemoteJob
     public Guid ChatId { get; set; }
     public Guid? SourceChatId { get; set; }
     public string? SourceChatTitle { get; set; }
+    /// <summary>The names of the sources a source job watches.</summary>
+    public string? WatchedSources { get; set; }
     public string TriggerType { get; set; } = "";
     public List<string> ChatEventTypes { get; set; } = [];
     public string? ScheduleSummary { get; set; }
@@ -431,7 +433,11 @@ public sealed class RemoteLibrary
     public List<RemoteMemory> Memories { get; set; } = [];
     public List<RemoteMcpServer> McpServers { get; set; } = [];
     public List<RemoteJob> Jobs { get; set; } = [];
+    public List<RemoteSourceSummary> Sources { get; set; } = [];
 }
+
+/// <summary>A website the PC's Lumi can work with. A site without sign-in has no accounts to count.</summary>
+public sealed record RemoteSourceSummary(string Id, string Name, string Host, int? Accounts, bool NeedsSignIn);
 
 /// <summary>Full, untruncated content for one editable library resource.</summary>
 public sealed class RemoteLibraryItem

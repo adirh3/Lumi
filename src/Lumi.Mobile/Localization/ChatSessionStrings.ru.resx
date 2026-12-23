@@ -1006,4 +1006,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>Этого чата ещё нет на телефоне</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Он откроется, как только Lumi подключится к {0}.</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>Более ранние сообщения откроются, как только Lumi подключится к {0}.</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>Завершите на ПК</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>Подключено: {0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>Попросите в чате найти данные или следить за источником. Войдите на ПК.</value></data>
 </root>

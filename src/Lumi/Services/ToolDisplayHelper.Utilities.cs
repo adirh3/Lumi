@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services.Sources;
 
 namespace Lumi.Services;
 
@@ -68,6 +69,9 @@ public static partial class ToolDisplayHelper
             "browser_js" or BrowserJsToolName => Loc.Tool_BrowserEvaluate,
             BrowserTabsToolName => Loc.Tool_ManagingBrowserTabs,
             BrowserScreenshotToolName => Loc.Tool_BrowserScreenshot,
+            "read_source" => Loc.Get("Tool_CheckingNamed", GetSourceName(argsJson)),
+            "act_on_source" => $"{GetSourceName(argsJson)} · {FormatSnakeCaseToTitle(ExtractJsonField(argsJson, "operation") ?? "")}",
+            "manage_sources" => Loc.Get("Sources_Manage"),
             ImageGenerationToolName => GetImageGenerationName(argsJson),
             "save_memory" => Loc.Tool_Remembering,
             "update_memory" => Loc.Tool_UpdatingMemory,
@@ -113,6 +117,9 @@ public static partial class ToolDisplayHelper
             _ => !string.IsNullOrWhiteSpace(toolTitle) ? toolTitle.Trim() : FormatSnakeCaseToTitle(toolName)
         };
     }
+
+    private static string GetSourceName(string? argsJson) => ExtractJsonField(argsJson, "provider") is { Length: > 0 } id
+        ? Source.BuiltIn.FirstOrDefault(source => source.Id == id)?.Name ?? FormatSnakeCaseToTitle(id.Replace('-', '_')) : Loc.Get("Workspace_Sources");
 
     /// <summary>
     /// The purpose the agent gave a shell command or a query (its <c>description</c> argument, e.g. "Run

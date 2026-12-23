@@ -61,6 +61,7 @@
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Clock}" IsVisible="{Binding IsTimeTriggered}" />
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Terminal}" IsVisible="{Binding IsScriptTriggered}" />
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Globe}" IsVisible="{Binding IsBrowserScriptTriggered}" />
+                      <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Bolt}" IsVisible="{Binding IsSourceTriggered}" />
                       <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Chats}" IsVisible="{Binding IsChatEventTriggered}" />
                     </Panel>
                   </Border>
@@ -709,6 +710,7 @@
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Clock}" IsVisible="{Binding IsTimeTrigger}" />
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Terminal}" IsVisible="{Binding IsScriptTrigger}" />
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Globe}" IsVisible="{Binding IsBrowserScriptTrigger}" />
+                    <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Bolt}" IsVisible="{Binding IsSourceTrigger}" />
                     <sc:StrataLineIcon Classes="job-glyph" Data="{x:Static sc:StrataIcons.Chats}" IsVisible="{Binding IsChatEventTrigger}" />
                   </Panel>
                 </Border>
@@ -921,6 +923,18 @@
                       </StackPanel>
                     </StackPanel>
                   </RadioButton>
+                  <RadioButton x:Name="JobsSourceTrigger" Classes="job-trigger" GroupName="JobTriggerType"
+                               IsVisible="{Binding CanUseBrowserScript}" IsChecked="{Binding EditUsesSourceTrigger, Mode=TwoWay}">
+                    <StackPanel Spacing="8">
+                      <Border Classes="job-trigger-icon">
+                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bolt}" />
+                      </Border>
+                      <StackPanel Spacing="3">
+                        <TextBlock Classes="job-trigger-title" Text="{loc:Str Sources_Trigger}" />
+                        <TextBlock Classes="job-trigger-text" Text="{loc:Str Sources_TriggerDescription}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </RadioButton>
                   <RadioButton x:Name="JobsScriptTrigger" Classes="job-trigger" GroupName="JobTriggerType"
                                IsChecked="{Binding EditUsesScriptTrigger, Mode=TwoWay}">
                     <StackPanel Spacing="8">
@@ -959,6 +973,99 @@
                   </RadioButton>
                 </UniformGrid>
 
+                <!-- When something in a source changes -->
+                <StackPanel x:Name="JobsSourceSettings" Spacing="12" IsVisible="{Binding IsSourceTrigger}">
+                  <DockPanel>
+                    <Button x:Name="JobsManageSources" DockPanel.Dock="Right" Classes="mg-button" Command="{Binding ManageSourcesCommand}"
+                            Content="{loc:Str Sources_Manage}" />
+                    <TextBlock Classes="mg-section-title" Text="{loc:Str Sources_Choose}" VerticalAlignment="Center" />
+                  </DockPanel>
+                  <ItemsControl x:Name="JobsSourceFeeds" ItemsSource="{Binding SourceFeeds}" IsVisible="{Binding HasSourceLists}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:SourceFeedEditor">
+                        <Border Classes="mg-inset" Padding="14" Margin="0,0,0,10">
+                          <StackPanel Spacing="12">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                              <ComboBox x:Name="SourceListPicker" Classes="job-combo" ItemsSource="{Binding Lists}"
+                                        SelectedItem="{Binding List, Mode=TwoWay}" AutomationProperties.Name="{loc:Str Sources_Choose}">
+                                <ComboBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:SourceList">
+                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                  </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                              </ComboBox>
+                              <Button x:Name="SourceFeedRemove" Grid.Column="1" Classes="subtle" Command="{Binding RemoveCommand}"
+                                      AutomationProperties.Name="{loc:Str Discover_Remove}">
+                                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="14" Height="14" />
+                              </Button>
+                            </Grid>
+                            <StackPanel Spacing="12" IsVisible="{Binding HasList}">
+                              <ItemsControl ItemsSource="{Binding Inputs}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:SourceInputEditor">
+                                    <StackPanel>
+                                      <TextBlock Classes="mg-field-label" Text="{Binding Label}" />
+                                      <TextBox x:Name="SourceInput" Classes="mg-field" Text="{Binding Text}" PlaceholderText="{Binding Hint}"
+                                               AutomationProperties.Name="{Binding Label}" />
+                                    </StackPanel>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                              <ComboBox x:Name="SourceEvent" Classes="job-combo" ItemsSource="{Binding Events}" IsVisible="{Binding HasEventChoice}"
+                                        SelectedIndex="{Binding EventIndex, Mode=TwoWay}" AutomationProperties.Name="{loc:Str Jobs_FieldChatEvents}" />
+                              <StackPanel>
+                                <DockPanel>
+                                  <Button x:Name="SourceAddCondition" DockPanel.Dock="Right" Classes="subtle" Command="{Binding AddConditionCommand}"
+                                          AutomationProperties.Name="{loc:Str Sources_AddCondition}">
+                                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" Width="15" Height="15" />
+                                  </Button>
+                                  <TextBlock Classes="mg-field-label" Text="{loc:Str Sources_Filter}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding Conditions}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SourceConditionEditor">
+                                      <Grid ColumnDefinitions="*,Auto,*,Auto" ColumnSpacing="6" Margin="0,0,0,6">
+                                        <ComboBox x:Name="SourceConditionField" Classes="job-combo" ItemsSource="{Binding Fields}"
+                                                  SelectedIndex="{Binding FieldIndex, Mode=TwoWay}" AutomationProperties.Name="{loc:Str Sources_Filter}" />
+                                        <ComboBox x:Name="SourceConditionOperator" Grid.Column="1" Classes="job-combo" ItemsSource="{Binding Comparisons}"
+                                                  SelectedIndex="{Binding OperatorIndex, Mode=TwoWay}" AutomationProperties.Name="{Binding FieldName}" />
+                                        <TextBox x:Name="SourceConditionValue" Grid.Column="2" Classes="mg-field" Text="{Binding Text}"
+                                                 PlaceholderText="{Binding Hint}" AutomationProperties.Name="{Binding Comparison}" />
+                                        <Button x:Name="SourceConditionRemove" Grid.Column="3" Classes="subtle" Command="{Binding RemoveCommand}"
+                                                AutomationProperties.Name="{loc:Str Discover_Remove}">
+                                          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="14" Height="14" />
+                                        </Button>
+                                      </Grid>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                              <StackPanel>
+                                <TextBlock Classes="mg-field-label" Text="{loc:Str Sources_Meaning}" />
+                                <TextBox x:Name="SourceMeaning" Classes="mg-field" PlaceholderText="{loc:Str Sources_MeaningExample}"
+                                         Text="{Binding Meaning}" AutomationProperties.Name="{loc:Str Sources_Meaning}" />
+                                <TextBlock Classes="mg-section-caption" Text="{loc:Str Sources_MeaningHelp}" Margin="0,5,0,0" />
+                              </StackPanel>
+                              <Expander Header="{loc:Str Settings_Byok_Advanced}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                        IsExpanded="{Binding Rule, Mode=OneWay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <TextBox x:Name="SourceRule" Classes="mg-editor" Text="{Binding Rule}" FlowDirection="LeftToRight" AcceptsReturn="True"
+                                         TextWrapping="Wrap" PlaceholderText="{}{&quot;any&quot;: [{&quot;field&quot;: &quot;subject&quot;, &quot;operator&quot;: &quot;contains&quot;, &quot;value&quot;: &quot;Lumi&quot;}, …]}"
+                                         MinHeight="78" MaxHeight="180" AutomationProperties.Name="{loc:Str Settings_Byok_Advanced}" />
+                              </Expander>
+                            </StackPanel>
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasSourceLists}">
+                    <Button x:Name="JobsAddSourceFeed" Classes="mg-button" Command="{Binding AddSourceFeedCommand}" Content="{loc:Str Sources_AddFeed}" />
+                    <Button x:Name="JobsPreviewSources" Classes="mg-button" Command="{Binding PreviewSourcesCommand}" Content="{loc:Str Mg_Preview}" />
+                    <sc:StrataTypingIndicator Label="" VerticalAlignment="Center" IsVisible="{Binding PreviewSourcesCommand.IsRunning}" />
+                  </StackPanel>
+                  <SelectableTextBlock x:Name="JobsSourcePreview" Classes="mg-section-caption" Text="{Binding SourcePreview}" TextWrapping="Wrap"
+                                       IsVisible="{Binding SourcePreview, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
                 <StackPanel x:Name="JobsBrowserScriptSettings" Spacing="14" IsVisible="{Binding IsBrowserScriptTrigger}">
                   <StackPanel>
                     <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_BrowserUrl}" />
@@ -1043,7 +1150,7 @@
                       <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_FieldIntervalMinutes}" />
                       <TextBox x:Name="JobsIntervalMinutesInput" Classes="mg-field" Text="{Binding EditIntervalMinutes}" Width="150" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_BrowserIntervalHint}"
-                                 IsVisible="{Binding IsBrowserScriptTrigger}" />
+                                 IsVisible="{Binding ChecksWebsite}" />
                     </StackPanel>
                     <StackPanel IsVisible="{Binding IsMonthlySchedule}">
                       <TextBlock Classes="mg-field-label" Text="{loc:Str Jobs_FieldMonthlyDay}" />
@@ -1201,6 +1308,7 @@
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_PreviewScript}" IsVisible="{Binding IsScriptTrigger}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_PreviewChatEvent}" IsVisible="{Binding IsChatEventTrigger}" />
                       <TextBlock Classes="mg-section-caption" Text="{loc:Str Jobs_BrowserPreview}" IsVisible="{Binding IsBrowserScriptTrigger}" />
+                      <TextBlock Classes="mg-section-caption" Text="{loc:Str Sources_Scope}" IsVisible="{Binding IsSourceTrigger}" />
                     </Panel>
                   </DockPanel>
                 </Border>

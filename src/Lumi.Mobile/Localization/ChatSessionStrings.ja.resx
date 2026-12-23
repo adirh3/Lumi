@@ -2334,4 +2334,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>このチャットはまだこのスマートフォンにありません</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Lumi が {0} に接続すると開きます。</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>以前のメッセージは、Lumi が {0} に接続すると開きます。</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>PC で完了してください</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>接続済み：{0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>チャットで検索や監視を依頼できます。ログインは PC で管理します。</value></data>
 </root>

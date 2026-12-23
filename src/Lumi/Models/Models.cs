@@ -1861,6 +1861,7 @@ public static class BackgroundJobTriggerTypes
     public const string Time = "time";
     public const string Script = "script";
     public const string BrowserScript = "browser_script";
+    public const string Source = "source";
     public const string ChatEvent = "chat_event";
 }
 
@@ -2079,6 +2080,8 @@ public class BackgroundJob : INotifyPropertyChanged
     public string BrowserUrl { get; set; } = "";
     public string BrowserReadySelector { get; set; } = "";
     public int BrowserTimeoutSeconds { get; set; } = 30;
+    /// <summary>What a source job watches.</summary>
+    public Services.Sources.SourceWatch? Watch { get; set; }
     public Guid? SourceChatId { get; set; }
     public List<string> ChatEventTypes { get; set; } = [];
     public bool IsEnabled { get; set; } = true;
@@ -2119,7 +2122,14 @@ public class BackgroundJob : INotifyPropertyChanged
            && BackgroundJobNoChangeBehaviors.Normalize(NoChangeBehavior) != BackgroundJobNoChangeBehaviors.Reply;
 
     [JsonIgnore]
-    public bool IsTimeTriggered => !IsScriptTriggered && !IsChatEventTriggered && !IsBrowserScriptTriggered;
+    public bool IsTimeTriggered => !IsScriptTriggered && !IsChatEventTriggered && !ChecksWebsite;
+
+    [JsonIgnore]
+    public bool IsSourceTriggered => TriggerType == BackgroundJobTriggerTypes.Source;
+
+    /// <summary>Whether the job checks a website in Lumi's hidden browser and wakes its chat only for news.</summary>
+    [JsonIgnore]
+    public bool ChecksWebsite => IsBrowserScriptTriggered || IsSourceTriggered;
 
     [JsonIgnore]
     public bool IsBrowserScriptTriggered => TriggerType == BackgroundJobTriggerTypes.BrowserScript;
@@ -2279,6 +2289,7 @@ public class BackgroundJob : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsTimeTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsScriptTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBrowserScriptTriggered)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSourceTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatEventTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ScheduleDisplay)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActivationDisplay)));
@@ -2831,6 +2842,9 @@ public class AppData
     public List<LumiAgent> Agents { get; set; } = [];
     public List<McpServer> McpServers { get; set; } = [];
     public List<BackgroundJob> BackgroundJobs { get; set; } = [];
+    /// <summary>The user's sources, besides the built-in ones, and the accounts connected to any of them.</summary>
+    public List<Services.Sources.Source> Sources { get; set; } = [];
+    public List<Services.Sources.SourceConnection> SourceConnections { get; set; } = [];
     public List<Memory> Memories { get; set; } = [];
     public List<ContextBrief> Briefs { get; set; } = [];
     public List<StarterUse> StarterUses { get; set; } = [];

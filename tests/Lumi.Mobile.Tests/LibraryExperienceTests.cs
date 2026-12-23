@@ -18,6 +18,24 @@ namespace Lumi.Mobile.Tests;
 public sealed class LibraryExperienceTests
 {
     [Fact]
+    public void SourcesShowOnlyWhenThePcHasAnyAndCannotBeEditedHere()
+    {
+        var library = new LibraryViewModel(new LibrarySink());
+        library.RequestScope(LibraryScope.Customize);
+        Assert.DoesNotContain(library.ScopeSections, option => option.IsSources);
+        library.Apply(new RemoteLibrary
+        {
+            Sources = [new("gmail", "Gmail", "mail.google.com", 2, false), new("tickets", "Tickets", "support.example.com", 0, false), new("news", "News", "news.example.com", null, false)]
+        });
+        library.Section = Assert.Single(library.ScopeSections, option => option.IsSources).Section;
+        Assert.Equal(["Connected: 2 · mail.google.com", "Finish on your PC · support.example.com", "news.example.com"], library.Entries.Select(entry => entry.Subtitle));
+        Assert.DoesNotContain(library.Entries, entry => entry.CanEdit || entry.HasSwitch);
+        library.Apply(new RemoteLibrary());
+        Assert.DoesNotContain(library.ScopeSections, option => option.IsSources);
+        Assert.Equal(LibrarySection.Lumis, library.Section);
+    }
+
+    [Fact]
     public void DirtyCancelAndBackKeepTheDraftUntilDiscardIsExplicit()
     {
         var sink = new LibrarySink();
@@ -391,7 +409,7 @@ public sealed class LibraryExperienceTests
     public void EmptyAndNoResultsGuidanceNamesTheCurrentSection(LibrarySection section, string plural)
     {
         var library = new LibraryViewModel(new LibrarySink()) { Section = section };
-        Assert.Equal(new[] { "Projects", "Skills", "Agents", "Memories", "Connectors", "Jobs" }, library.SectionNames);
+        Assert.Equal(new[] { "Projects", "Skills", "Agents", "Memories", "Connectors", "Jobs", "Sources" }, library.SectionNames);
         Assert.Equal((int)section, library.SectionIndex);
         Assert.True(library.IsEmpty);
         Assert.False(library.IsNoResults);

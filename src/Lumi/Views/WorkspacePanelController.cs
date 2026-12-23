@@ -17,6 +17,7 @@ using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Sources;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
 
@@ -412,6 +413,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private void WireViewModel()
     {
         _vm.BrowserShowRequested += OnBrowserShowRequested;
+        _vm.SourceLoginRequested += OnSourceLoginRequested;
         _vm.BrowserCommentJumpRequested += OnBrowserCommentJump;
         _vm.BrowserHideRequested += OnBrowserHideRequested;
         _vm.DesktopShowRequested += OnDesktopShowRequested;
@@ -437,6 +439,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private void UnwireViewModel()
     {
         _vm.BrowserShowRequested -= OnBrowserShowRequested;
+        _vm.SourceLoginRequested -= OnSourceLoginRequested;
         _vm.BrowserCommentJumpRequested -= OnBrowserCommentJump;
         _vm.BrowserHideRequested -= OnBrowserHideRequested;
         _vm.DesktopShowRequested -= OnDesktopShowRequested;
@@ -469,6 +472,24 @@ internal sealed class WorkspacePanelController : IDisposable
     }
 
     private void OnBrowserShowRequested(Guid chatId) => PostIfActive(() => ShowBrowser(chatId));
+
+    /// <summary>Shows a source's sign-in page where the chat's browser goes, until the user is done with it.</summary>
+    private async void OnSourceLoginRequested(SourceLogin login)
+    {
+        var chat = _vm.CurrentChat;
+        var showedBrowser = IsBrowserOpen;
+        if (showedBrowser)
+            _browserView?.ClearBrowserService();
+        var page = new SourceSignInView(login, _dataStore);
+        if (!await Navigate(WorkspacePage.Browser, page))
+            login.Cancel();
+        await login.Completion;
+        if (_isDisposed || _vm.CurrentChat != chat || _pageContent != page)
+            return;
+        if (!showedBrowser || !await ShowBrowserAsync(chat!.Id))
+            ClosePage(WorkspacePage.Browser);
+    }
+
     private async void OnBrowserCommentJump(BrowserCommentSource source)
     {
         if (_vm.CurrentChat is not { } chat || _canShowBrowserPanel?.Invoke(chat.Id) == false)

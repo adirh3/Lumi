@@ -2332,6 +2332,11 @@
             </WrapPanel>
           </st:SettingsChrome.Details>
         </sc:StrataSetting>
+        <sc:StrataSetting Classes="ai-feature"
+                          Header="{loc:Str Sources_Meaning}"
+                          Description="{loc:Str Sources_MeaningHelp}"
+                          st:SettingsChrome.Icon="{x:Static sc:StrataIcons.Search}"
+                          IsVisible="{Binding AreSourcesAvailable}" />
       </sc:StrataSettingGroup>
     </StackPanel>
 

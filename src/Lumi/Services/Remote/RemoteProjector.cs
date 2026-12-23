@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.Services.Sources;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
 
@@ -706,6 +707,7 @@ internal static class RemoteProjector
     public static RemoteLibrary BuildLibrary(DataStore dataStore, bool catalogOnly = false)
     {
         var data = dataStore.Data;
+        var sources = new SourceCatalog(dataStore);
         return new RemoteLibrary
         {
             Projects = data.Projects.Select(project => new RemoteProject
@@ -765,12 +767,19 @@ internal static class RemoteProjector
                         data.Chats.FirstOrDefault(chat => chat.Id == sourceChatId)?.Title,
                         RemoteProtocol.MobileMetadataTextLimit)
                     : null,
+                WatchedSources = job.Watch is { } watch ? BoundOptional(sources.Names(watch), RemoteProtocol.MobileMetadataTextLimit) : null,
                 TriggerType = BoundRequired(job.TriggerType, RemoteProtocol.MobileMetadataTextLimit),
                 ChatEventTypes = [.. job.ChatEventTypes],
                 ScheduleSummary = BoundOptional(job.UpcomingRunDisplay, RemoteProtocol.MobileMetadataTextLimit),
                 IsEnabled = job.IsEnabled,
                 LastRunStatus = BoundRequired(job.LifecycleDisplay, RemoteProtocol.MobileMetadataTextLimit),
                 NextRunAt = job.NextRunAt
+            }).ToList(),
+            Sources = catalogOnly || !NativeBrowserLogic.IsBrowserScriptAvailable ? [] : sources.Sources.Select(source =>
+            {
+                var accounts = sources.Connections.Where(connection => connection.Source == source.Id).ToArray();
+                return new RemoteSourceSummary(source.Id, source.Name, source.Host, source.HasAccounts ? accounts.Length : null,
+                    accounts.Any(account => account.NeedsSignIn));
             }).ToList()
         };
     }

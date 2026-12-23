@@ -66,8 +66,9 @@ public static class SystemPromptBuilder
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
-        bool isCompanion = false)
-        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion);
+        bool isCompanion = false,
+        bool offersSources = false)
+        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion, offersSources);
 
     /// <param name="brief">The scope's brief from the daily context curator: the project's, or the one across
     /// projects for a chat outside them.</param>
@@ -80,7 +81,8 @@ public static class SystemPromptBuilder
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
-        bool isCompanion = false)
+        bool isCompanion = false,
+        bool offersSources = false)
     {
         var userName = settings.UserName ?? "there";
         var timeOfDay = GetTimeOfDay();
@@ -752,6 +754,9 @@ public static class SystemPromptBuilder
 
             The fallback only fills a missing model. It never replaces an explicit or intentional model choice and does not require all subagents to use the same model.
             """);
+
+        if (offersSources)
+            promptBuilder.Append("\n\n").Append(Sources.SourceTools.Guidance);
 
         if (isCompanion)
         {

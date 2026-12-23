@@ -2334,4 +2334,7 @@
   <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>هذه المحادثة ليست على هذا الهاتف بعد</value></data>
   <data name="ChatNotOnPhoneText" xml:space="preserve"><value>ستُفتح بمجرد أن يصل Lumi إلى {0}.</value></data>
   <data name="EarlierNeedsPc" xml:space="preserve"><value>تُفتح الرسائل السابقة بمجرد أن يصل Lumi إلى {0}.</value></data>
+  <data name="SourceFinish" xml:space="preserve"><value>أكمل على الكمبيوتر</value></data>
+  <data name="SourceConnected" xml:space="preserve"><value>متصل: {0}</value></data>
+  <data name="SourceNote" xml:space="preserve"><value>اطلب في المحادثة البحث أو المراقبة. سجّل الدخول على الكمبيوتر.</value></data>
 </root>

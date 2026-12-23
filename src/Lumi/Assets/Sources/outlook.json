@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "outlook",
+  "name": "Outlook",
+  "origin": "https://outlook.live.com",
+  "path": "/mail/0/",
+  "accountPath": "/mail/",
+  "icon": "mail",
+  "operations": {
+    "search": {
+      "type": "query",
+      "description": "Messages in Outlook.com, newest first. query takes a few words that all have to match, and terms such as from:ada, isread:no, hasattachments:yes or received>=2026-12-31. A job sees each new message.",
+      "input": {
+        "query": { "type": "string", "description": "Such as from:ada@example.com received>=2026-12-31 or (invoice OR receipt). Omit for all" },
+        "folder": { "type": "string", "description": "inbox (when omitted), sent, archive, junk or all" }
+      },
+      "output": {
+        "type": "collection",
+        "fields": {
+          "subject": { "type": "string" },
+          "sender": { "type": "string" },
+          "to": { "type": "string" },
+          "preview": { "type": "string" },
+          "date": { "type": "datetime" },
+          "unread": { "type": "boolean" },
+          "attachment": { "type": "boolean" }
+        }
+      },
+      "watch": ["created"]
+    },
+    "read": {
+      "type": "query",
+      "description": "The whole text of a message. Outlook may mark it as read.",
+      "path": "deeplink/read/{message}",
+      "input": { "message": { "type": "string", "required": true, "description": "key from search" } },
+      "output": { "type": "string" }
+    },
+    "draft": {
+      "type": "action",
+      "description": "Write a new email and leave it open for the user to review and send.",
+      "path": "deeplink/compose?to={to}&subject={subject}&body={body}",
+      "input": {
+        "to": { "type": "string", "required": true, "description": "Email addresses, separated by commas" },
+        "subject": { "type": "string", "required": true },
+        "body": { "type": "string", "required": true }
+      },
+      "output": { "type": "boolean" }
+    },
+    "draft_reply": {
+      "type": "action",
+      "description": "Write a reply to a message and leave it open for the user to review and send.",
+      "path": "deeplink/read/{message}",
+      "input": {
+        "message": { "type": "string", "required": true, "description": "key from search" },
+        "body": { "type": "string", "required": true }
+      },
+      "output": { "type": "boolean" }
+    }
+  }
+}

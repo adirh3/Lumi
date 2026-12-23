@@ -4206,7 +4206,8 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(interrupted ? 1 : 0, rpc.AbortCount);
             Assert.Equal(1, rpc.SendCount);
             Assert.Null(rpc.LastSendMode);
-            Assert.Equal(command.Get("message"), Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+            // What Lumi adds to a session's first message may follow it.
+            Assert.StartsWith(command.Get("message")!, Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
             Assert.Empty(host.QueuedPrompts());
             Assert.Single(host.Chat.Messages, m => m.RemoteRequestId == command.RequestId);
         }, CancellationToken.None);

@@ -629,7 +629,8 @@ public partial class DataStore : IChatContentSearch
         catch (DirectoryNotFoundException) { return "{}"; }
         using (stream)
         {
-            if (stream.Length > BrowserScriptResult.MaxStateBytes + 32 * 1024)
+            // Generous enough for a source job that watches many lists.
+            if (stream.Length > 8 * BrowserScriptResult.MaxStateBytes)
                 throw new IOException(Loc.Get("Jobs_BrowserStateTooLarge"));
             using var document = JsonDocument.Parse(stream);
             // Never hand the state of a previous target URL to a page after the job is edited.

@@ -1422,7 +1422,7 @@ public sealed class ChatViewModelAgentRoutingTests
     }
 
     internal static List<AIFunction> InvokeBuildCustomTools(
-        ChatViewModel viewModel, LumiAgent? agent = null, LumiSkillProvider? skillProvider = null)
+        ChatViewModel viewModel, LumiAgent? agent = null, LumiSkillProvider? skillProvider = null, Guid? chatId = null)
     {
         var method = typeof(ChatViewModel).GetMethod(
             "BuildCustomTools",
@@ -1432,7 +1432,7 @@ public sealed class ChatViewModelAgentRoutingTests
             modifiers: null);
 
         Assert.NotNull(method);
-        return Assert.IsType<List<AIFunction>>(method!.Invoke(viewModel, [Guid.NewGuid(), TestProfile.Root, agent, skillProvider]));
+        return Assert.IsType<List<AIFunction>>(method!.Invoke(viewModel, [chatId ?? Guid.NewGuid(), TestProfile.Root, agent, skillProvider]));
     }
 
     private static T GetPrivateField<T>(ChatViewModel viewModel, string fieldName)

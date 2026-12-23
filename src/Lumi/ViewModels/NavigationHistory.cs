@@ -60,6 +60,8 @@ internal sealed record LibraryNavigationState(
 
 internal sealed record JobNavigationState(Guid? JobId, bool IsEditing) : NavigationState(1);
 
+internal sealed record SourceNavigationState(string? Id, bool IsEditing) : NavigationState(MainViewModel.SourcesNavIndex);
+
 internal sealed class NavigationHistory
 {
     private const int MaxEntries = 200;

@@ -124,13 +124,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         7 => "7 Settings (#PageSettings)",
         8 => "8 Library (#PageLibrary)",
         9 => "9 Discover (#PageDiscover)",
+        10 => "10 Sources (#PageSources)",
         _ => $"{index} Unknown"
     };
 
     public string AgentDebugMapText =>
         "Debug-only agent map\n" +
         "Nav: #NavChat=0, #NavLibrary=8, #NavJobs=1, #NavCustomize (last section), #NavSettings=7 (or Memories=5)\n" +
-        "Customize: #CustomizeDiscoverTab=9, #CustomizeLumisTab=4, #CustomizeSkillsTab=3, #CustomizeMcpTab=6, #CustomizeProjectsTab=2\n" +
+        "Customize: #CustomizeDiscoverTab=9, #CustomizeLumisTab=4, #CustomizeSkillsTab=3, #CustomizeMcpTab=6, #CustomizeSourcesTab=10, #CustomizeProjectsTab=2\n" +
         "Settings: #SettingsMemoriesItem=5, #SettingsAiFeaturesItem (AI Features) · Chat list project switcher: #ProjectSwitchButton, #ProjectSwitcherManageButton, #ProjectEditButton\n" +
         "Chat controls: #PageChat, #ChatShell, #Transcript, #Composer, #SearchInput\n" +
         "CLI: --skip-onboarding --debug-agent-harness opens fixture, --test-chat-stress checks tools, --test-mcp-native checks SDK MCP";
@@ -161,6 +162,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _ = RefreshExternalCapabilitiesAsync(force: false);
             if (value == DiscoverNavIndex)
                 _ = DiscoverVM.EnsureLoadedAsync();
+
         }
 
         if (value == 1)
@@ -169,6 +171,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _pendingJobSelection = null;
             JobsVM.SetPreferredChat(ChatVM.CurrentChat, jobId);
             JobsVM.RefreshFromStore();
+
         }
         else if (value == LibraryNavIndex)
         {
@@ -188,6 +191,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>Nav index of Customize → Discover. The other Customize sections keep their page indices.</summary>
     public const int DiscoverNavIndex = 9;
+    public const int SourcesNavIndex = 10;
 
     /// <summary>
     /// Nav index of Settings → Memories. Memories is about the user rather than what Lumi can do, so it
@@ -201,7 +205,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// and connectors are picked in a chat and set up here. The indices predate the group, so global
     /// search, the debug bridge and saved shortcuts keep addressing the same pages.
     /// </summary>
-    public static bool IsCustomizeIndex(int index) => index is 2 or 3 or 4 or 6 or DiscoverNavIndex;
+    public static bool IsCustomizeIndex(int index) => index is 2 or 3 or 4 or 6 or DiscoverNavIndex or SourcesNavIndex;
 
     /// <summary>The Customize section the nav button returns to.</summary>
     public int LastCustomizeNavIndex { get; set; } = 4;
@@ -211,6 +215,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public bool IsLumisSection => SelectedNavIndex == 4;
     public bool IsSkillsSection => SelectedNavIndex == 3;
     public bool IsMcpSection => SelectedNavIndex == 6;
+    public bool IsSourcesSection => SelectedNavIndex == SourcesNavIndex;
     public bool IsProjectsSection => SelectedNavIndex == 2;
 
     /// <summary>What the Customize area lists as available everywhere: the same scope as a chat with no project.</summary>
@@ -254,6 +259,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case 3: SkillsVM.CloseDetailCommand.Execute(null); break;
             case 4: AgentsVM.CloseDetailCommand.Execute(null); break;
             case 6: McpServersVM.CloseDetailCommand.Execute(null); break;
+            case SourcesNavIndex: SourcesVM.BackCommand.Execute(null); break;
             case DiscoverNavIndex: DiscoverVM.CloseDetailCommand.Execute(null); break;
         }
     }
@@ -286,6 +292,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsLumisSection));
         OnPropertyChanged(nameof(IsSkillsSection));
         OnPropertyChanged(nameof(IsMcpSection));
+        OnPropertyChanged(nameof(IsSourcesSection));
         OnPropertyChanged(nameof(IsProjectsSection));
     }
 
@@ -435,6 +442,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _chatVM, value);
     }
     public BackgroundJobsViewModel JobsVM { get; }
+    public SourcesViewModel SourcesVM { get; }
     public SkillsViewModel SkillsVM { get; }
     public AgentsViewModel AgentsVM { get; }
     public ProjectsViewModel ProjectsVM { get; }
@@ -561,7 +569,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         _ownsBackgroundJobService = backgroundJobService is null;
         _chatSessionStore.BackgroundJobs = _backgroundJobService;
+        _backgroundJobService.Sources.Decide = copilotService.DecideAsync;
         JobsVM = new BackgroundJobsViewModel(dataStore, _backgroundJobService);
+        SourcesVM = new SourcesViewModel(dataStore, _backgroundJobService.Sources);
+        JobsVM.ManageSourcesRequested += () => SelectedNavIndex = SourcesNavIndex;
+        SourcesVM.DraftRequested += StartSetupDraft;
+        SourcesVM.JobRequested += id => ShowAutomations(id);
+        SourcesVM.NewJobRequested += account =>
+        {
+            ShowAutomations();
+            JobsVM.NewSourceJob(account);
+        };
         ChatTagsVM = new ChatTagsViewModel(dataStore);
         _dataStore.ChatTagCatalogChanged += OnFilterTagsChanged;
         SkillsVM = new SkillsViewModel(dataStore);
@@ -601,6 +619,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             ProgrammaticAccess = _chatSessionStore.ProgrammaticAccess
         };
+
         _chatSessionStore.SettingsWindows.Add(SettingsVM);
         SettingsVM.LoginVM = LoginVM;
         MyLumi = new MyLumiViewModel(
@@ -724,6 +743,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         JobsVM.OpenChatRequested += jobChatId => _ = OpenChatByIdAsync(jobChatId);
         JobsVM.OpenBrowserRequested += OpenJobTargetInBrowserAsync;
         _backgroundJobService.JobsChanged += OnBackgroundJobServiceJobsChanged;
+        _backgroundJobService.Sources.Catalog.Changed += OnBackgroundJobServiceJobsChanged;
         _copilotService.ModelCatalogChanged += OnModelCatalogChanged;
 
         SettingsVM.AmbientPresenceChanged += ApplyAmbientPresenceSetting;
@@ -1312,6 +1332,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dataStore.ChatContentChanged -= OnDataStoreChatContentChanged;
         _dataStore.ChatsContentReset -= OnDataStoreChatsContentReset;
         _backgroundJobService.JobsChanged -= OnBackgroundJobServiceJobsChanged;
+        _backgroundJobService.Sources.Catalog.Changed -= OnBackgroundJobServiceJobsChanged;
         if (_contextCuratorService is not null)
             _contextCuratorService.Changed -= OnContextCuratorChanged;
         _copilotService.ModelCatalogChanged -= OnModelCatalogChanged;
@@ -1814,6 +1835,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         LoadProjects();
         if (refreshJobs)
             JobsVM.RefreshFromStore(preserveJobsEditor);
+        SourcesVM.Refresh();
         ProjectsVM.RefreshFromStore();
         SkillsVM.RefreshFromStore();
         AgentsVM.RefreshFromStore();
@@ -1857,6 +1879,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         _runningStateSubscriptions.Clear();
     }
+
 
     private void OnBackgroundJobServiceJobsChanged()
     {

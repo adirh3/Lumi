@@ -235,6 +235,8 @@ internal static class AppDataSnapshotFactory
                     CatalogId = s.CatalogId
                 })
                 .ToList(),
+            Sources = [.. source.Sources],
+            SourceConnections = [.. source.SourceConnections],
             BackgroundJobs = source.BackgroundJobs
                 .Select(CloneBackgroundJob)
                 .ToList(),
@@ -445,6 +447,7 @@ internal static class AppDataSnapshotFactory
             BrowserUrl = source.BrowserUrl,
             BrowserReadySelector = source.BrowserReadySelector,
             BrowserTimeoutSeconds = source.BrowserTimeoutSeconds,
+            Watch = source.Watch,
             SourceChatId = source.SourceChatId,
             ChatEventTypes = [.. source.ChatEventTypes],
             IsEnabled = source.IsEnabled,

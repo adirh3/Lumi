@@ -2042,6 +2042,8 @@ public partial class CopilotService : IAsyncDisposable
         ApplyIntegrationIdentity(env);
         ApplySkillListingBudget(env);
         ApplyAutoReviewFeature(env);
+        if (NativeBrowserLogic.IsBrowserScriptAvailable)
+            EnableRuntimeFeature(env, "DECISIONS_API");
         ApplyDynamicAutoTiersFeature(env);
         env["COPILOT_TELEMETRY_DISABLED"] = "true";
         if (NativeBrowserLogic.IsEmbeddedBrowserAvailable)
