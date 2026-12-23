@@ -1,0 +1,215 @@
+<DataTemplates xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:sc="using:StrataTheme.Controls"
+               xmlns:conv="using:Lumi.Converters"
+               xmlns:lc="using:Lumi.Views.Controls"
+               xmlns:ui="using:Lumi.ChatUI"
+               x:Class="Lumi.ChatUI.WorkCardTemplates">
+    <!-- ── Reasoning block ──────────────────────────── -->
+    <DataTemplate DataType="ui:IReasoning">
+      <sc:StrataThink Label="{ui:Str Tool_ReasoningLabel}"
+                      Icon="{x:Static sc:StrataIcons.Lightbulb}"
+                      Meta="{Binding Summary}"
+                      MaxContentHeight="240"
+                      IsExpanded="{Binding IsExpanded}"
+                      IsActive="{Binding IsActive}">
+        <sc:StrataThink.Content>
+          <lc:TranscriptTextContent Margin="7,0,7,4"
+                                    Text="{Binding Content}"
+                                    PreferPlainText="{Binding IsActive}"
+                                    RenderMarkdownWhileStreaming="True" />
+        </sc:StrataThink.Content>
+      </sc:StrataThink>
+    </DataTemplate>
+
+    <!-- ── Tool group (collapsible) ─────────────────── -->
+    <DataTemplate DataType="ui:IToolGroup">
+      <Panel>
+        <!-- A lone step stands on its own as a chip, with the Strata line under it while it works. -->
+        <Panel Name="SingleStep" Classes="single-step" IsVisible="{Binding IsSingleTool}">
+          <ContentControl Content="{Binding SingleTool}" />
+          <Border x:Name="SingleStepLine" Classes="single-step-line" IsVisible="{Binding IsActive}" />
+        </Panel>
+        <sc:StrataThink x:Name="ToolGroupCard"
+                        Classes="activity-group"
+                        Label="{Binding Label}"
+                        Icon="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
+                        HasError="{Binding HasFailures}"
+                        AutomationProperties.Name="{Binding Label}"
+                        IsVisible="{Binding !IsSingleTool}"
+                        Meta="{Binding Meta}"
+                        IsExpanded="{Binding IsExpanded}"
+                        IsActive="{Binding IsActive}"
+                        ProgressValue="{Binding ProgressValue}">
+          <sc:StrataThink.PreviewContent>
+            <StackPanel x:Name="ToolGroupActivityPreview"
+                        IsVisible="{Binding HasActivityPreview}">
+              <ItemsControl ItemsSource="{Binding ActivityPreview}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="ui:IActivityPreview">
+                    <Panel>
+                      <DockPanel Classes="activity-preview-row" IsVisible="{Binding !HasSteps}">
+                        <sc:StrataLineIcon DockPanel.Dock="Left"
+                                           Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}" />
+                        <sc:StrataElapsedText DockPanel.Dock="Right"
+                                              Classes="activity-preview-elapsed"
+                                              Since="{Binding RunningSince}" />
+                        <StackPanel VerticalAlignment="Center" Margin="0,5">
+                          <TextBlock Classes="activity-preview-label"
+                                     Text="{Binding Label}"
+                                     ToolTip.Tip="{Binding Label}" />
+                          <TextBlock Classes="activity-preview-detail"
+                                     Classes.command="{Binding IsCommand}"
+                                     Text="{Binding Detail}"
+                                     ToolTip.Tip="{Binding Detail}"
+                                     IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        </StackPanel>
+                      </DockPanel>
+                      <ItemsControl x:Name="PlanGlance" Classes="plan-glance"
+                                    ItemsSource="{Binding Steps}"
+                                    IsVisible="{Binding HasSteps}" />
+                    </Panel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding AdditionalActivityLabel}"
+                         Margin="29,2,0,2" FontSize="12"
+                         Foreground="{DynamicResource Brush.TextTertiary}"
+                         TextTrimming="CharacterEllipsis" MaxLines="1"
+                         IsVisible="{Binding AdditionalActivityLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+          </sc:StrataThink.PreviewContent>
+          <sc:StrataThink.Content>
+            <ScrollViewer MaxHeight="420"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl x:Name="ToolGroupDetails" ItemsSource="{Binding ToolCalls}">
+                <ItemsControl.Styles>
+                  <Style Selector="sc|StrataAiToolCall">
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="MaxWidth" Value="Infinity" />
+                  </Style>
+                  <Style Selector="sc|StrataTerminalPreview">
+                    <Setter Property="MinWidth" Value="0" />
+                    <Setter Property="MaxWidth" Value="Infinity" />
+                  </Style>
+                </ItemsControl.Styles>
+              </ItemsControl>
+            </ScrollViewer>
+          </sc:StrataThink.Content>
+        </sc:StrataThink>
+      </Panel>
+    </DataTemplate>
+
+    <!-- ── Single tool (flattened — a chip of its own) ── -->
+    <DataTemplate DataType="ui:ISingleTool">
+      <sc:StrataThink Label="{Binding Label}"
+                      HeaderCommand="{Binding HeaderCommand}"
+                      Icon="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
+                      HasError="{Binding HasError}"
+                      Meta="{Binding Meta}"
+                      IsExpanded="{Binding IsExpanded}"
+                      IsActive="{Binding IsActive}">
+        <sc:StrataThink.HeaderExtra>
+          <Button x:Name="TranscriptAction" Classes="transcript-diff" Command="{Binding ShowDiffCommand}"
+                  IsVisible="{Binding HasDiff}" Margin="4,-3,0,-3">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
+                                 Data="{x:Static sc:StrataIcons.Diff}" />
+              <TextBlock Text="{ui:Str ShowDiff}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </sc:StrataThink.HeaderExtra>
+        <sc:StrataThink.Content>
+          <StackPanel Spacing="8" MaxWidth="760" Margin="7,0,7,4">
+            <!-- What the step was given, as fields, and what it reported -->
+            <Border x:Name="SingleToolDetails" Classes="transcript-well" IsVisible="{Binding HasDetails}">
+              <sc:StrataToolDetails Parameters="{Binding InputParameters}"
+                                    Result="{Binding ResultText}"
+                                    IsFailed="{Binding HasError}" />
+            </Border>
+            <!-- A lone image step shows the images it created -->
+            <ItemsControl x:Name="GeneratedImages" Classes="generated-images" ItemsSource="{Binding ImageStep.Images, FallbackValue={x:Null}}"
+                          IsVisible="{Binding ImageStep.HasImages, FallbackValue=False}" />
+            <!-- A lone plan lists its steps -->
+            <ContentControl Content="{Binding Plan}" IsVisible="{Binding IsPlan}" />
+            <!-- Terminal: the command, then its output -->
+            <Border x:Name="SingleToolConsole" Classes="transcript-well" IsVisible="{Binding IsTerminal}">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,6,*">
+                  <TextBlock Classes="console-text" Text="$" FontSize="12"
+                             Foreground="{DynamicResource Brush.TerminalPreviewPrompt}" />
+                  <TextBlock Grid.Column="2" Classes="console-text" FontSize="12"
+                             Text="{Binding TerminalCommand}"
+                             Foreground="{DynamicResource Brush.TerminalPreviewCommand}" />
+                </Grid>
+                <ScrollViewer MaxHeight="260" HorizontalScrollBarVisibility="Disabled"
+                              IsVisible="{Binding TerminalOutput, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                  <TextBlock Classes="console-text" Text="{Binding TerminalOutput}"
+                             Foreground="{DynamicResource Brush.TerminalPreviewOutput}" />
+                </ScrollViewer>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </sc:StrataThink.Content>
+      </sc:StrataThink>
+    </DataTemplate>
+
+    <!-- ── Turn summary ─────────────────────────────── -->
+    <DataTemplate DataType="ui:IWorkSummary">
+      <sc:StrataTurnSummary Label="{Binding Label}"
+                            IsExpanded="{Binding IsExpanded}"
+                            HasFailures="{Binding HasFailures}"
+                            Classes.motion-disabled="{Binding $self.(ui:ChatMotion.IsOff)}">
+        <sc:StrataTurnSummary.Content>
+          <!-- Long work scrolls within a bounded area, so the row's header is never far away. The
+               steps appear from the top a few at a time, so opening hours of work stays instant. -->
+          <ScrollViewer MaxHeight="420"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <lc:ProgressiveItemsControl Source="{Binding InnerItems}">
+              <lc:ProgressiveItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
+              </lc:ProgressiveItemsControl.ItemsPanel>
+            </lc:ProgressiveItemsControl>
+          </ScrollViewer>
+        </sc:StrataTurnSummary.Content>
+      </sc:StrataTurnSummary>
+    </DataTemplate>
+
+    <!-- ── File changes summary (separate item at end of turn) ── -->
+    <DataTemplate DataType="ui:IFileChanges">
+      <sc:StrataThink Label="{Binding Label}" Icon="{x:Static sc:StrataIcons.Diff}">
+        <sc:StrataThink.HeaderExtra>
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <TextBlock Classes="diff-added" Text="{Binding TotalStatsAdded}" />
+            <TextBlock Classes="diff-removed" Text="{Binding TotalStatsRemoved}"
+                       IsVisible="{Binding HasTotalRemovals}" />
+          </StackPanel>
+        </sc:StrataThink.HeaderExtra>
+        <sc:StrataThink.Content>
+          <ItemsControl ItemsSource="{Binding FileChanges}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="ui:IFileChange">
+                <Button Name="TranscriptRow" Classes="transcript-row" Command="{Binding ShowDiffCommand}"
+                        ToolTip.Tip="{Binding FilePath}">
+                  <DockPanel>
+                    <sc:StrataLineIcon DockPanel.Dock="Left" Classes="row-icon"
+                                       Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0">
+                      <TextBlock Classes="diff-added" Text="{Binding StatsAdded}" />
+                      <TextBlock Classes="diff-removed" Text="{Binding StatsRemoved}"
+                                 IsVisible="{Binding HasRemovals}" />
+                    </StackPanel>
+                    <TextBlock DockPanel.Dock="Left" Classes="row-title" Margin="0,0,8,0"
+                               Text="{Binding FileName}" />
+                    <TextBlock Classes="row-detail" Text="{Binding DirectoryHint}" />
+                  </DockPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </sc:StrataThink.Content>
+      </sc:StrataThink>
+    </DataTemplate>
+</DataTemplates>

@@ -63,7 +63,9 @@ public sealed class LocalizationCoverageTests
         var keys = ReadCatalog("en");
         var root = Path.Combine(RepositoryRoot(), "src", "Lumi");
         var files = Directory.EnumerateFiles(Path.Combine(root, "Views"), "*.axaml", SearchOption.AllDirectories)
-            .Append(Path.Combine(root, "App.axaml"));
+            .Append(Path.Combine(root, "App.axaml"))
+            .Concat(Directory.EnumerateFiles(
+                Path.Combine(RepositoryRoot(), "src", "Lumi.ChatUI", "Templates"), "*.axaml"));
         var references = 0;
         foreach (var file in files)
         {

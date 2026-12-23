@@ -24,6 +24,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.ChatUI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -154,6 +155,7 @@ public partial class ChatView : UserControl
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);
+        DataTemplates.AddRange(new WorkCardTemplates());
 
         _chatShell = this.FindControl<StrataChatShell>("ChatShell");
         ApplyShellChrome();

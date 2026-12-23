@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The chat's look, shared by the desktop's chat (Lumi) and the phone, web and Devices one
+       (Lumi.Mobile). It references neither, so a shared piece can only use what its contract gives it. -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net11.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>preview</LangVersion>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lumi" />
+    <InternalsVisibleTo Include="Lumi.Tests" />
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <ProjectReference Include="..\..\Strata\src\StrataTheme\StrataTheme.csproj" />
+  </ItemGroup>
+
+</Project>

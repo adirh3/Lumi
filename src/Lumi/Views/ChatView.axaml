@@ -12,7 +12,9 @@
              xmlns:loc="using:Lumi.Localization"
              x:Class="Lumi.Views.ChatView"
              x:DataType="vm:ChatViewModel"
-             x:CompileBindings="True">
+             x:CompileBindings="True"
+             xmlns:ui="using:Lumi.ChatUI"
+             ui:ChatMotion.IsOff="{Binding !AreAnimationsEnabled}">
 
   <UserControl.Resources>
     <conv:ModelDisplayConverter x:Key="ModelDisplayConverter" />
@@ -762,175 +764,13 @@
     <Style Selector="sc|StrataChatMessage:user /template/ Button#PART_RegenerateButton">
       <Setter Property="IsVisible" Value="True" />
     </Style>
-    <Style Selector="sc|StrataThink">
-      <Setter Property="HorizontalAlignment" Value="Left" />
-      <Setter Property="MaxWidth" Value="760" />
-      <Setter Property="MaxContentHeight" Value="Infinity" />
-    </Style>
-    <Style Selector="sc|StrataThink#ToolGroupCard.activity-group">
-      <Setter Property="MaxWidth" Value="560" />
-    </Style>
-
-    <!-- ── Transcript work on glass ──
-         Everything Lumi did sits on the header pills' glass (Strata's Brush.Glass* tokens): steps and
-         groups are chips that open into cards, their rows tint on hover, and details sit in a recessed
-         well. Line icons say what each step is; only live work takes the accent, and failures the
-         danger colour. -->
-    <!-- The steps at work in a live card: icon, what it is doing, and on what. -->
-    <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row">
-      <Setter Property="Margin" Value="7,0" />
-      <Setter Property="MinHeight" Value="30" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row > sc|StrataLineIcon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
-      <Setter Property="Margin" Value="0,0,8,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-label">
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Margin" Value="0,1,0,0" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail.command">
-      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-      <Setter Property="FontSize" Value="11.5" />
-    </Style>
-    <!-- How long each step has been running, in the accent, right-aligned like a row's time. -->
-    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-elapsed">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="Margin" Value="12,0,2,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <!-- A plan at work lists its steps in the card, on the rows' icon column. -->
-    <Style Selector="ItemsControl#PlanGlance.plan-glance">
-      <Setter Property="Margin" Value="0,2,0,3" />
-    </Style>
-    <Style Selector="ItemsControl#PlanGlance.plan-glance DockPanel.plan-step">
-      <Setter Property="Margin" Value="7,0" />
-    </Style>
-
-    <!-- A lone step outside a card wears the chip's glass instead of a row's. -->
-    <Style Selector="#Transcript Panel#SingleStep.single-step">
-      <Setter Property="HorizontalAlignment" Value="Left" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall:pointerover /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview:pointerover /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header:pointerover, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header:pointerover">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header">
-      <Setter Property="Padding" Value="10,6,12,6" />
-    </Style>
-    <Style Selector="#Transcript Border#SingleStepLine.single-step-line">
-      <Setter Property="Height" Value="1.5" />
-      <Setter Property="Margin" Value="12,0" />
-      <Setter Property="CornerRadius" Value="1" />
-      <Setter Property="VerticalAlignment" Value="Bottom" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="Background" Value="{DynamicResource Brush.StratumLine}" />
-      <Setter Property="OpacityMask">
-        <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-          <GradientStop Offset="0" Color="#00000000" />
-          <GradientStop Offset="0.15" Color="#FF000000" />
-          <GradientStop Offset="0.85" Color="#FF000000" />
-          <GradientStop Offset="1" Color="#00000000" />
-        </LinearGradientBrush>
-      </Setter>
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
-      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-
-    <!-- Details and console output, recessed into the card. -->
-    <Style Selector="#Transcript Border#JobOutputWell.transcript-well,
-                     #Transcript Border#SingleToolDetails.transcript-well,
-                     #Transcript Border#SingleToolConsole.transcript-well">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassDivider}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="Padding" Value="12,10,12,11" />
-    </Style>
-    <Style Selector="#Transcript Border#JobOutputWell.transcript-well sc|StrataMarkdown,
-                     #Transcript Border#SingleToolDetails.transcript-well sc|StrataMarkdown,
-                     #Transcript Border#SingleToolConsole.transcript-well sc|StrataMarkdown">
-      <Setter Property="FontSize" Value="12.5" />
-    </Style>
+    <!-- Transcript work on glass, shared with the phone. -->
+    <StyleInclude Source="avares://Lumi.ChatUI/Styles/WorkCards.axaml" />
     <!-- An open question gets room for its options; once answered it folds to one line. -->
     <Style Selector="sc|StrataQuestionCard:not(:answered)">
       <Setter Property="MinWidth" Value="420" />
     </Style>
-    <Style Selector="#Transcript Border#SingleToolConsole TextBlock.console-text">
-      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="LineHeight" Value="18" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
 
-    <!-- Rows inside a card: a source, a changed file. Flat until hovered. -->
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="Padding" Value="8,6" />
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="Cursor" Value="Hand" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-title">
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover TextBlock.row-title">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-detail">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="#Transcript Button#TranscriptRow.transcript-row sc|StrataLineIcon.row-icon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
-      <Setter Property="Margin" Value="0,0,9,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
     <!-- A source's site initial, like a favicon. -->
     <Style Selector="#Transcript Border#SourceInitial.source-initial">
       <Setter Property="Width" Value="16" />
@@ -946,18 +786,6 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- Shared by transcript diffs, both checkout pills and the detached git-menu template. -->
-    <Style Selector="TextBlock.diff-added">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="TextBlock.diff-removed">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-
     <!-- A chip that opens something elsewhere (a plan, a skill, a chat): the step's glass, with a chevron. -->
     <Style Selector="#Transcript Button.transcript-chip">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
@@ -4727,42 +4555,6 @@
                  HorizontalAlignment="Left" />
     </DataTemplate>
 
-    <!-- ── File changes summary (separate item at end of turn) ── -->
-    <DataTemplate DataType="vm:FileChangesSummaryItem">
-      <sc:StrataThink Label="{Binding Label}" Icon="{x:Static sc:StrataIcons.Diff}">
-        <sc:StrataThink.HeaderExtra>
-          <StackPanel Orientation="Horizontal" Spacing="4">
-            <TextBlock Classes="diff-added" Text="{Binding TotalStatsAdded}" />
-            <TextBlock Classes="diff-removed" Text="{Binding TotalStatsRemoved}"
-                       IsVisible="{Binding HasTotalRemovals}" />
-          </StackPanel>
-        </sc:StrataThink.HeaderExtra>
-        <sc:StrataThink.Content>
-          <ItemsControl ItemsSource="{Binding FileChanges}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:FileChangeItem">
-                <Button Name="TranscriptRow" Classes="transcript-row" Command="{Binding ShowDiffCommand}"
-                        ToolTip.Tip="{Binding FilePath}">
-                  <DockPanel>
-                    <sc:StrataLineIcon DockPanel.Dock="Left" Classes="row-icon"
-                                       Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}" />
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" Margin="12,0,0,0">
-                      <TextBlock Classes="diff-added" Text="{Binding StatsAdded}" />
-                      <TextBlock Classes="diff-removed" Text="{Binding StatsRemoved}"
-                                 IsVisible="{Binding HasRemovals}" />
-                    </StackPanel>
-                    <TextBlock DockPanel.Dock="Left" Classes="row-title" Margin="0,0,8,0"
-                               Text="{Binding FileName}" />
-                    <TextBlock Classes="row-detail" Text="{Binding DirectoryHint}" />
-                  </DockPanel>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </sc:StrataThink.Content>
-      </sc:StrataThink>
-    </DataTemplate>
-
     <!-- ── Plan card (inline in transcript when agent creates/updates a plan) ── -->
     <DataTemplate DataType="vm:PlanCardItem">
       <Button Classes="transcript-chip" Command="{Binding OpenCommand}" Margin="0,2">
@@ -4840,156 +4632,6 @@
           </Button>
         </Grid>
       </Border>
-    </DataTemplate>
-
-    <!-- ── Reasoning block ──────────────────────────── -->
-    <DataTemplate DataType="vm:ReasoningItem">
-      <sc:StrataThink Label="{loc:Str Tool_ReasoningLabel}"
-                      Icon="{x:Static sc:StrataIcons.Lightbulb}"
-                      Meta="{Binding Summary}"
-                      MaxContentHeight="240"
-                      IsExpanded="{Binding IsExpanded}"
-                      IsActive="{Binding IsActive}">
-        <sc:StrataThink.Content>
-          <lc:TranscriptTextContent Margin="7,0,7,4"
-                                    Text="{Binding Content}"
-                                    PreferPlainText="{Binding IsActive}"
-                                    RenderMarkdownWhileStreaming="True" />
-        </sc:StrataThink.Content>
-      </sc:StrataThink>
-    </DataTemplate>
-
-    <!-- ── Tool group (collapsible) ─────────────────── -->
-    <DataTemplate DataType="vm:ToolGroupItem">
-      <Panel>
-        <!-- A lone step stands on its own as a chip, with the Strata line under it while it works. -->
-        <Panel Name="SingleStep" Classes="single-step" IsVisible="{Binding IsSingleTool}">
-          <ContentControl Content="{Binding SingleTool}" />
-          <Border x:Name="SingleStepLine" Classes="single-step-line" IsVisible="{Binding IsActive}" />
-        </Panel>
-        <sc:StrataThink x:Name="ToolGroupCard"
-                        Classes="activity-group"
-                        Label="{Binding Label}"
-                        Icon="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
-                        HasError="{Binding HasFailures}"
-                        AutomationProperties.Name="{Binding Label}"
-                        IsVisible="{Binding !IsSingleTool}"
-                        Meta="{Binding Meta}"
-                        IsExpanded="{Binding IsExpanded}"
-                        IsActive="{Binding IsActive}"
-                        ProgressValue="{Binding ProgressValue}">
-          <sc:StrataThink.PreviewContent>
-            <StackPanel x:Name="ToolGroupActivityPreview"
-                        IsVisible="{Binding HasActivityPreview}">
-              <ItemsControl ItemsSource="{Binding ActivityPreview}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="vm:ToolActivityPreviewItem">
-                    <Panel>
-                      <DockPanel Classes="activity-preview-row" IsVisible="{Binding !HasSteps}">
-                        <sc:StrataLineIcon DockPanel.Dock="Left"
-                                           Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}" />
-                        <sc:StrataElapsedText DockPanel.Dock="Right"
-                                              Classes="activity-preview-elapsed"
-                                              Since="{Binding RunningSince}" />
-                        <StackPanel VerticalAlignment="Center" Margin="0,5">
-                          <TextBlock Classes="activity-preview-label"
-                                     Text="{Binding Label}"
-                                     ToolTip.Tip="{Binding Label}" />
-                          <TextBlock Classes="activity-preview-detail"
-                                     Classes.command="{Binding IsCommand}"
-                                     Text="{Binding Detail}"
-                                     ToolTip.Tip="{Binding Detail}"
-                                     IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        </StackPanel>
-                      </DockPanel>
-                      <ItemsControl x:Name="PlanGlance" Classes="plan-glance"
-                                    ItemsSource="{Binding Steps}"
-                                    IsVisible="{Binding HasSteps}" />
-                    </Panel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <TextBlock Text="{Binding AdditionalActivityLabel}"
-                         Margin="29,2,0,2" FontSize="12"
-                         Foreground="{DynamicResource Brush.TextTertiary}"
-                         TextTrimming="CharacterEllipsis" MaxLines="1"
-                         IsVisible="{Binding AdditionalActivityLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            </StackPanel>
-          </sc:StrataThink.PreviewContent>
-          <sc:StrataThink.Content>
-            <ScrollViewer MaxHeight="{StaticResource Chat.ToolGroupContentMaxHeight}"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-              <ItemsControl x:Name="ToolGroupDetails" ItemsSource="{Binding ToolCalls}">
-                <ItemsControl.Styles>
-                  <Style Selector="sc|StrataAiToolCall">
-                    <Setter Property="MinWidth" Value="0" />
-                    <Setter Property="MaxWidth" Value="Infinity" />
-                  </Style>
-                  <Style Selector="sc|StrataTerminalPreview">
-                    <Setter Property="MinWidth" Value="0" />
-                    <Setter Property="MaxWidth" Value="Infinity" />
-                  </Style>
-                </ItemsControl.Styles>
-              </ItemsControl>
-            </ScrollViewer>
-          </sc:StrataThink.Content>
-        </sc:StrataThink>
-      </Panel>
-    </DataTemplate>
-
-    <!-- ── Single tool (flattened — a chip of its own) ── -->
-    <DataTemplate DataType="vm:SingleToolItem">
-      <sc:StrataThink Label="{Binding Label}"
-                      HeaderCommand="{Binding HeaderCommand}"
-                      Icon="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
-                      HasError="{Binding HasError}"
-                      Meta="{Binding Meta}"
-                      IsExpanded="{Binding IsExpanded}"
-                      IsActive="{Binding IsActive}">
-        <sc:StrataThink.HeaderExtra>
-          <Button x:Name="TranscriptAction" Classes="transcript-diff" Command="{Binding ShowDiffCommand}"
-                  IsVisible="{Binding HasDiff}" Margin="4,-3,0,-3">
-            <StackPanel Orientation="Horizontal" Spacing="5">
-              <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
-                                 Data="{x:Static sc:StrataIcons.Diff}" />
-              <TextBlock Text="{loc:Str ShowDiff}" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
-        </sc:StrataThink.HeaderExtra>
-        <sc:StrataThink.Content>
-          <StackPanel Spacing="8" MaxWidth="760" Margin="7,0,7,4">
-            <!-- What the step was given, as fields, and what it reported -->
-            <Border x:Name="SingleToolDetails" Classes="transcript-well" IsVisible="{Binding HasDetails}">
-              <sc:StrataToolDetails Parameters="{Binding InputParameters}"
-                                    Result="{Binding ResultText}"
-                                    IsFailed="{Binding HasError}" />
-            </Border>
-            <!-- A lone image step shows the images it created -->
-            <ItemsControl x:Name="GeneratedImages" Classes="generated-images" ItemsSource="{Binding ImageStep.Images, FallbackValue={x:Null}}"
-                          IsVisible="{Binding ImageStep.HasImages, FallbackValue=False}" />
-            <!-- A lone plan lists its steps -->
-            <ContentControl Content="{Binding Plan}" IsVisible="{Binding IsPlan}" />
-            <!-- Terminal: the command, then its output -->
-            <Border x:Name="SingleToolConsole" Classes="transcript-well" IsVisible="{Binding IsTerminal}">
-              <StackPanel Spacing="6">
-                <Grid ColumnDefinitions="Auto,6,*">
-                  <TextBlock Classes="console-text" Text="$" FontSize="12"
-                             Foreground="{DynamicResource Brush.TerminalPreviewPrompt}" />
-                  <TextBlock Grid.Column="2" Classes="console-text" FontSize="12"
-                             Text="{Binding TerminalCommand}"
-                             Foreground="{DynamicResource Brush.TerminalPreviewCommand}" />
-                </Grid>
-                <ScrollViewer MaxHeight="260" HorizontalScrollBarVisibility="Disabled"
-                              IsVisible="{Binding TerminalOutput, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                  <TextBlock Classes="console-text" Text="{Binding TerminalOutput}"
-                             Foreground="{DynamicResource Brush.TerminalPreviewOutput}" />
-                </ScrollViewer>
-              </StackPanel>
-            </Border>
-          </StackPanel>
-        </sc:StrataThink.Content>
-      </sc:StrataThink>
     </DataTemplate>
 
     <!-- ── Sub-agent run (transcript) ──
@@ -5323,28 +4965,6 @@
                 Command="{Binding ActionCommand}" Margin="3,4,3,0" VerticalAlignment="Center"
                 IsVisible="{Binding ActionCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
       </Grid>
-    </DataTemplate>
-
-    <!-- ── Turn summary ─────────────────────────────── -->
-    <DataTemplate DataType="vm:TurnSummaryItem">
-      <sc:StrataTurnSummary Label="{Binding Label}"
-                            IsExpanded="{Binding IsExpanded}"
-                            HasFailures="{Binding HasFailures}"
-                            Classes.motion-disabled="{Binding !$parent[views:ChatView].((vm:ChatViewModel)DataContext).AreAnimationsEnabled}">
-        <sc:StrataTurnSummary.Content>
-          <!-- Long work scrolls within a bounded area, so the row's header is never far away. The
-               steps appear from the top a few at a time, so opening hours of work stays instant. -->
-          <ScrollViewer MaxHeight="{StaticResource Chat.ToolGroupContentMaxHeight}"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
-            <lc:ProgressiveItemsControl Source="{Binding InnerItems}">
-              <lc:ProgressiveItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
-              </lc:ProgressiveItemsControl.ItemsPanel>
-            </lc:ProgressiveItemsControl>
-          </ScrollViewer>
-        </sc:StrataTurnSummary.Content>
-      </sc:StrataTurnSummary>
     </DataTemplate>
 
   </UserControl.DataTemplates>

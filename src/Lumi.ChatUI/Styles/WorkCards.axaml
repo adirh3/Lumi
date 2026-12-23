@@ -1,0 +1,183 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:sa="using:StrataTheme.Animation">
+
+    <!-- ── Transcript work on glass ──
+         Everything Lumi did sits on the header pills' glass (Strata's Brush.Glass* tokens): steps and
+         groups are chips that open into cards, their rows tint on hover, and details sit in a recessed
+         well. Line icons say what each step is; only live work takes the accent, and failures the
+         danger colour. Each app includes these rules inside its transcript, named Transcript. -->
+    <Style Selector="sc|StrataThink">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="MaxWidth" Value="760" />
+      <Setter Property="MaxContentHeight" Value="Infinity" />
+    </Style>
+    <Style Selector="sc|StrataThink#ToolGroupCard.activity-group">
+      <Setter Property="MaxWidth" Value="560" />
+    </Style>
+
+    <!-- The steps at work in a live card: icon, what it is doing, and on what. -->
+    <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row">
+      <Setter Property="Margin" Value="7,0" />
+      <Setter Property="MinHeight" Value="30" />
+    </Style>
+    <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row > sc|StrataLineIcon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Margin" Value="0,0,8,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-label">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Margin" Value="0,1,0,0" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail.command">
+      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
+      <Setter Property="FontSize" Value="11.5" />
+    </Style>
+    <!-- How long each step has been running, in the accent, right-aligned like a row's time. -->
+    <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-elapsed">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="Margin" Value="12,0,2,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <!-- A plan at work lists its steps in the card, on the rows' icon column. -->
+    <Style Selector="ItemsControl#PlanGlance.plan-glance">
+      <Setter Property="Margin" Value="0,2,0,3" />
+    </Style>
+    <Style Selector="ItemsControl#PlanGlance.plan-glance DockPanel.plan-step">
+      <Setter Property="Margin" Value="7,0" />
+    </Style>
+
+    <!-- A lone step outside a card wears the chip's glass instead of a row's. -->
+    <Style Selector="#Transcript Panel#SingleStep.single-step">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+    </Style>
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall:pointerover /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+    </Style>
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header:pointerover, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header:pointerover">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header">
+      <Setter Property="Padding" Value="10,6,12,6" />
+    </Style>
+    <Style Selector="#Transcript Border#SingleStepLine.single-step-line">
+      <Setter Property="Height" Value="1.5" />
+      <Setter Property="Margin" Value="12,0" />
+      <Setter Property="CornerRadius" Value="1" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+      <Setter Property="Background" Value="{DynamicResource Brush.StratumLine}" />
+      <Setter Property="OpacityMask">
+        <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+          <GradientStop Offset="0" Color="#00000000" />
+          <GradientStop Offset="0.15" Color="#FF000000" />
+          <GradientStop Offset="0.85" Color="#FF000000" />
+          <GradientStop Offset="1" Color="#00000000" />
+        </LinearGradientBrush>
+      </Setter>
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
+      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+
+    <!-- Details and console output, recessed into the card. -->
+    <Style Selector="#Transcript Border#JobOutputWell.transcript-well,
+                     #Transcript Border#SingleToolDetails.transcript-well,
+                     #Transcript Border#SingleToolConsole.transcript-well">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassDivider}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="12,10,12,11" />
+    </Style>
+    <Style Selector="#Transcript Border#JobOutputWell.transcript-well sc|StrataMarkdown,
+                     #Transcript Border#SingleToolDetails.transcript-well sc|StrataMarkdown,
+                     #Transcript Border#SingleToolConsole.transcript-well sc|StrataMarkdown">
+      <Setter Property="FontSize" Value="12.5" />
+    </Style>
+    <Style Selector="#Transcript Border#SingleToolConsole TextBlock.console-text">
+      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="LineHeight" Value="18" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!-- Rows inside a card: a source, a changed file. Flat until hovered. -->
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row /template/ Border#PART_Aurora">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-title">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row:pointerover TextBlock.row-title">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-detail">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="#Transcript Button#TranscriptRow.transcript-row sc|StrataLineIcon.row-icon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Margin" Value="0,0,9,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
+    <!-- Lines gained and lost, in a card and in the desktop's checkout pills and git menu. -->
+    <Style Selector="TextBlock.diff-added">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.diff-removed">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+</Styles>

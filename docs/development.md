@@ -1412,6 +1412,7 @@ src/Lumi/
 ├── Services/        — CopilotService, DataStore (JSON + SQLite chats), SystemPromptBuilder
 ├── ViewModels/      — MVVM ViewModels with CommunityToolkit.Mvvm generators
 └── Views/           — Avalonia XAML views + code-behind
+src/Lumi.ChatUI/     — Chat pieces drawn once for the desktop and the phone, web and Devices app
 ```
 
 Settings, projects, skills, agents and memories are saved in `%AppData%/Lumi/data.json`. Chats and their

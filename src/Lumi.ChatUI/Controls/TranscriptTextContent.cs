@@ -3,6 +3,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Lumi.ChatUI;
+using Lumi.Services;
 using StrataTheme.Controls;
 
 namespace Lumi.Views.Controls;
@@ -110,10 +112,10 @@ public sealed class TranscriptTextContent : ContentControl
         if (Content is not StrataMarkdown markdown) return;
         // Only an assistant answer owns live interactions. A fence in the user's own message or in
         // reasoning stays a local preview that never saves or submits.
-        markdown.InteractionsHosted = DataContext is Lumi.ViewModels.AssistantMessageItem;
+        markdown.InteractionsHosted = DataContext is IInteractiveAnswer;
         markdown.InteractionStates = InteractionStates;
         markdown.CanSubmitInteractions = CanSubmitInteractions;
-        markdown.InteractionLanguage = Lumi.Localization.Loc.Culture.Name;
+        markdown.InteractionLanguage = ChatText.Language();
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -125,7 +127,7 @@ public sealed class TranscriptTextContent : ContentControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (DataContext is Lumi.ViewModels.AssistantMessageItem item)
+        if (DataContext is IInteractiveAnswer item)
             SetCurrentValue(InteractionStatesProperty, item.InteractionStates);
         UpdateInteractions();
     }
@@ -142,13 +144,13 @@ public sealed class TranscriptTextContent : ContentControl
         var direction = StrataTextDirectionDetector.DetectLeading(text)
                         ?? StrataTextDirectionDetector.Detect(text);
 
-        if (Lumi.Services.TranscriptMarkdown.ShouldRender(text) && (!PreferPlainText || RenderMarkdownWhileStreaming))
+        if (TranscriptMarkdown.ShouldRender(text) && (!PreferPlainText || RenderMarkdownWhileStreaming))
         {
             System.Threading.Interlocked.Increment(ref _diagnosticMarkdownBranchCount);
             var markdown = Content as StrataMarkdown ?? new StrataMarkdown(virtualizedTranscript: true)
             {
                 PrepareFirstGroupOnly = PrepareFirstGroupOnly,
-                InteractionLanguage = Lumi.Localization.Loc.Culture.Name,
+                InteractionLanguage = ChatText.Language(),
             };
             markdown.Markdown = text;
             // Set as a local value even when it matches: before the control is attached the inherited value

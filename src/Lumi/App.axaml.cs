@@ -11,6 +11,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Lumi.ChatUI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -54,7 +55,11 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        ChatText.Lookup = Loc.Get;
+        ChatText.Language = static () => Loc.Culture.Name;
         AvaloniaXamlLoader.Load(this);
+        // After the app's own: an image step has its own row, and the shared ones would show it as any step.
+        DataTemplates.AddRange(new WorkRowTemplates());
     }
 
     public override void OnFrameworkInitializationCompleted()

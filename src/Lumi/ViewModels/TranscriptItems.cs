@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -13,6 +14,7 @@ using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.ChatUI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -642,7 +644,7 @@ public sealed partial class JobWakeItem : TranscriptItem
 
 // ── Assistant message ────────────────────────────────
 
-public partial class AssistantMessageItem : TranscriptItem
+public partial class AssistantMessageItem : TranscriptItem, IInteractiveAnswer
 {
     private readonly ChatMessageViewModel _source;
     private readonly Action<SkillReference>? _openSkillAction;
@@ -870,7 +872,7 @@ public partial class ErrorMessageItem : TranscriptItem
 
 // ── Reasoning block ──────────────────────────────────
 
-public partial class ReasoningItem : TranscriptItem
+public partial class ReasoningItem : TranscriptItem, IReasoning
 {
     private const int SummaryMaxLength = 180;
 
@@ -1011,7 +1013,7 @@ public partial class ReasoningItem : TranscriptItem
 
 // ── Tool group (collapsible container of tool calls) ─
 
-public partial class ToolGroupItem : TranscriptItem
+public partial class ToolGroupItem : TranscriptItem, IToolGroup
 {
     private bool _hasRunningBackgroundShell;
     private bool _isBackgroundExpanded;
@@ -1033,6 +1035,9 @@ public partial class ToolGroupItem : TranscriptItem
     [ObservableProperty] private bool _hasFailures;
 
     public ObservableCollection<ToolCallItemBase> ToolCalls { get; } = [];
+    IEnumerable IToolGroup.ToolCalls => ToolCalls;
+    IEnumerable IToolGroup.ActivityPreview => ActivityPreview;
+    object? IToolGroup.SingleTool => SingleTool;
     // A plan's header represents its steps, not a single tool invocation.
     public bool IsSingleTool => ToolCalls.Count == 1 && ToolCalls[0] is not TodoProgressItem;
     public ToolCallItemBase? SingleTool => IsSingleTool ? ToolCalls[0] : null;
@@ -1134,8 +1139,10 @@ public sealed record ToolActivityPreviewItem(
     string? Detail,
     string IconKey = TranscriptIcons.Tool,
     IReadOnlyList<PlanStepItem>? Steps = null,
-    DateTimeOffset? RunningSince = null)
+    DateTimeOffset? RunningSince = null) : IActivityPreview
 {
+    IEnumerable? IActivityPreview.Steps => Steps;
+
     /// <summary>The detail is a command line, set in the console's typeface.</summary>
     public bool IsCommand => IconKey == TranscriptIcons.Terminal;
 
@@ -1145,7 +1152,7 @@ public sealed record ToolActivityPreviewItem(
 
 // ── Single tool (flattened — rendered as StrataThink pill) ─
 
-public partial class SingleToolItem : TranscriptItem
+public partial class SingleToolItem : TranscriptItem, ISingleTool
 {
     public ToolCallItemBase Inner { get; }
     private readonly ChatMessageViewModel? _source;
@@ -1259,6 +1266,8 @@ public partial class SingleToolItem : TranscriptItem
 
     /// <summary>A lone image step: opened, it shows the images it created.</summary>
     public ImageGenerationToolItem? ImageStep => Inner as ImageGenerationToolItem;
+    IImageStep? ISingleTool.ImageStep => ImageStep;
+    IPlan? ISingleTool.Plan => Plan;
     public ICommand? ShowDiffCommand => Inner is ToolCallItem tc ? tc.ShowDiffCommand : null;
     public ICommand? HeaderCommand => Inner is ToolCallItem tc ? tc.HeaderCommand : null;
 
@@ -1778,7 +1787,7 @@ public partial class SubagentGroupItem : TranscriptItem
 
 // ── Regular tool call ────────────────────────────────
 
-public partial class ToolCallItem : ToolCallItemBase
+public partial class ToolCallItem : ToolCallItemBase, IToolCall
 {
     [ObservableProperty] private string _toolName;
     [ObservableProperty]
@@ -1859,6 +1868,8 @@ public partial class ToolCallItem : ToolCallItemBase
         set => _headerCommand = value;
     }
 
+    ICommand? IToolCall.ShowDiffCommand => ShowDiffCommand;
+
     public ToolCallItem(string toolName, StrataAiToolCallStatus status, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("tool"))
     {
@@ -1887,11 +1898,12 @@ public partial class ToolCallItem : ToolCallItemBase
 /// An <c>image_generation</c> step: its row like any step, then the images it saved as thumbnails. The step
 /// keeps them in the work trail; the model shows the ones meant for the user in its reply.
 /// </summary>
-public partial class ImageGenerationToolItem : ToolCallItem
+public partial class ImageGenerationToolItem : ToolCallItem, IImageStep
 {
     private Action<string>? _preview;
 
     public ObservableCollection<GeneratedImageItem> Images { get; } = [];
+    IEnumerable IImageStep.Images => Images;
 
     [ObservableProperty] private bool _hasImages;
 
@@ -1985,7 +1997,7 @@ public sealed partial class GeneratedImageItem : ObservableObject
 
 // ── Terminal preview (powershell output) ─────────────
 
-public partial class TerminalPreviewItem : ToolCallItemBase
+public partial class TerminalPreviewItem : ToolCallItemBase, ITerminalStep
 {
     private readonly string _runningToolName;
     [ObservableProperty] private string _toolName;
@@ -2060,7 +2072,7 @@ public partial class TerminalPreviewItem : ToolCallItemBase
 
 // ── Todo progress (inside tool group) ────────────────
 
-public partial class TodoProgressItem : ToolCallItemBase
+public partial class TodoProgressItem : ToolCallItemBase, IPlan
 {
     [ObservableProperty] private string _toolName;
     [ObservableProperty] private StrataAiToolCallStatus _status;
@@ -2068,6 +2080,7 @@ public partial class TodoProgressItem : ToolCallItemBase
 
     /// <summary>The plan's steps, as its card lists them.</summary>
     [ObservableProperty] private IReadOnlyList<PlanStepItem> _steps = [];
+    IEnumerable IPlan.Steps => Steps;
 
     public TodoProgressItem(string toolName, StrataAiToolCallStatus status, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("todo"))
@@ -2123,7 +2136,7 @@ public partial class TodoProgressItem : ToolCallItemBase
 }
 
 /// <summary>One step of a plan: done, being worked on, failed, blocked, or still to come.</summary>
-public sealed record PlanStepItem(string Title, bool IsDone, bool IsCurrent, bool IsFailed, bool IsBlocked = false);
+public sealed record PlanStepItem(string Title, bool IsDone, bool IsCurrent, bool IsFailed, bool IsBlocked = false) : IPlanStep;
 
 // ── Question card ────────────────────────────────────
 
@@ -2236,7 +2249,7 @@ public partial class TypingIndicatorItem : TranscriptItem
 
 // ── Turn summary (collapses tool groups + reasoning) ─
 
-public partial class TurnSummaryItem : TranscriptItem
+public partial class TurnSummaryItem : TranscriptItem, IWorkSummary
 {
     [ObservableProperty] private string _label;
     [ObservableProperty] private bool _isExpanded;
@@ -2245,6 +2258,7 @@ public partial class TurnSummaryItem : TranscriptItem
     private ObservableCollection<TranscriptItem> _innerItems = [];
 
     public ObservableCollection<TranscriptItem> InnerItems => _innerItems;
+    IEnumerable IWorkSummary.InnerItems => InnerItems;
 
     /// <summary>
     /// True while Lumi itself holds the row open, to keep a live plan in view as it works. The
@@ -2531,7 +2545,7 @@ public partial class SourceItem : ObservableObject
 
 // ── File change display item ─────────────────────────
 
-public partial class FileChangeItem : ObservableObject
+public partial class FileChangeItem : ObservableObject, IFileChange
 {
     public string FilePath { get; }
     public string FileName { get; }
@@ -2677,11 +2691,12 @@ public partial class FileChangeItem : ObservableObject
 
     [RelayCommand]
     private void ShowDiff() => _showDiffAction?.Invoke(this);
+    ICommand? IFileChange.ShowDiffCommand => ShowDiffCommand;
 }
 
 // ── File changes summary (standalone transcript item at end of turn) ──
 
-public partial class FileChangesSummaryItem : TranscriptItem
+public partial class FileChangesSummaryItem : TranscriptItem, IFileChanges
 {
     [ObservableProperty] private string _label = "";
     [ObservableProperty] private string _totalStatsAdded = "";
@@ -2689,6 +2704,7 @@ public partial class FileChangesSummaryItem : TranscriptItem
     [ObservableProperty] private bool _hasTotalRemovals;
 
     public ObservableCollection<FileChangeItem> FileChanges { get; } = [];
+    IEnumerable IFileChanges.FileChanges => FileChanges;
 
     public FileChangesSummaryItem(List<FileChangeItem> fileChanges, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("file-changes"))
