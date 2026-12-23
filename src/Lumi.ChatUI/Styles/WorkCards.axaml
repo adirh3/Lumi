@@ -20,23 +20,23 @@
     <!-- The steps at work in a live card: icon, what it is doing, and on what. -->
     <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row">
       <Setter Property="Margin" Value="7,0" />
-      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.WorkPreviewRow}" />
     </Style>
     <Style Selector="#ToolGroupActivityPreview DockPanel.activity-preview-row > sc|StrataLineIcon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
+      <Setter Property="Width" Value="{DynamicResource Size.WorkRowIcon}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkRowIcon}" />
       <Setter Property="Margin" Value="0,0,8,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-label">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="1" />
     </Style>
     <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
       <Setter Property="Margin" Value="0,1,0,0" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -44,11 +44,11 @@
     </Style>
     <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-detail.command">
       <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
     </Style>
     <!-- How long each step has been running, in the accent, right-aligned like a row's time. -->
     <Style Selector="#ToolGroupActivityPreview TextBlock.activity-preview-elapsed">
-      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
       <Setter Property="Margin" Value="12,0,2,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
@@ -68,7 +68,7 @@
     <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Root">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
       <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
     </Style>
     <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall:pointerover /template/ Border#PART_Root, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview:pointerover /template/ Border#PART_Root">
@@ -79,7 +79,7 @@
       <Setter Property="Background" Value="Transparent" />
     </Style>
     <Style Selector="#Transcript Panel#SingleStep.single-step sc|StrataAiToolCall /template/ Border#PART_Header, #Transcript Panel#SingleStep.single-step sc|StrataTerminalPreview /template/ Border#PART_Header">
-      <Setter Property="Padding" Value="10,6,12,6" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.WorkChip}" />
     </Style>
     <Style Selector="#Transcript Border#SingleStepLine.single-step-line">
       <Setter Property="Height" Value="1.5" />
@@ -116,12 +116,12 @@
     <Style Selector="#Transcript Border#JobOutputWell.transcript-well sc|StrataMarkdown,
                      #Transcript Border#SingleToolDetails.transcript-well sc|StrataMarkdown,
                      #Transcript Border#SingleToolConsole.transcript-well sc|StrataMarkdown">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
     </Style>
     <Style Selector="#Transcript Border#SingleToolConsole TextBlock.console-text">
       <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="LineHeight" Value="18" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWork}" />
       <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
 
@@ -131,7 +131,7 @@
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="CornerRadius" Value="9" />
       <Setter Property="Padding" Value="8,6" />
-      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.WorkFileRow}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Cursor" Value="Hand" />
@@ -145,7 +145,7 @@
       <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
     </Style>
     <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-title">
-      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -155,15 +155,15 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
     <Style Selector="#Transcript Button#TranscriptRow.transcript-row TextBlock.row-detail">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="1" />
     </Style>
     <Style Selector="#Transcript Button#TranscriptRow.transcript-row sc|StrataLineIcon.row-icon">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
+      <Setter Property="Width" Value="{DynamicResource Size.WorkRowIcon}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkRowIcon}" />
       <Setter Property="Margin" Value="0,0,9,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
@@ -171,12 +171,12 @@
 
     <!-- Lines gained and lost, in a card and in the desktop's checkout pills and git menu. -->
     <Style Selector="TextBlock.diff-added">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="TextBlock.diff-removed">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>

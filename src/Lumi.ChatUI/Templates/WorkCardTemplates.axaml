@@ -72,11 +72,15 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-              <TextBlock Text="{Binding AdditionalActivityLabel}"
-                         Margin="29,2,0,2" FontSize="12"
-                         Foreground="{DynamicResource Brush.TextTertiary}"
-                         TextTrimming="CharacterEllipsis" MaxLines="1"
-                         IsVisible="{Binding AdditionalActivityLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <!-- On the rows' text column: their margin, their icon and the gap after it. -->
+              <DockPanel Margin="7,2,0,2"
+                         IsVisible="{Binding AdditionalActivityLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <Border DockPanel.Dock="Left" Width="{DynamicResource Size.WorkRowIcon}" Margin="0,0,8,0" />
+                <TextBlock Text="{Binding AdditionalActivityLabel}"
+                           FontSize="{DynamicResource Font.SizeWorkMeta}"
+                           Foreground="{DynamicResource Brush.TextTertiary}"
+                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+              </DockPanel>
             </StackPanel>
           </sc:StrataThink.PreviewContent>
           <sc:StrataThink.Content>
@@ -137,9 +141,9 @@
             <Border x:Name="SingleToolConsole" Classes="transcript-well" IsVisible="{Binding IsTerminal}">
               <StackPanel Spacing="6">
                 <Grid ColumnDefinitions="Auto,6,*">
-                  <TextBlock Classes="console-text" Text="$" FontSize="12"
+                  <TextBlock Classes="console-text" Text="$" FontSize="{DynamicResource Font.SizeWorkMeta}"
                              Foreground="{DynamicResource Brush.TerminalPreviewPrompt}" />
-                  <TextBlock Grid.Column="2" Classes="console-text" FontSize="12"
+                  <TextBlock Grid.Column="2" Classes="console-text" FontSize="{DynamicResource Font.SizeWorkMeta}"
                              Text="{Binding TerminalCommand}"
                              Foreground="{DynamicResource Brush.TerminalPreviewCommand}" />
                 </Grid>
