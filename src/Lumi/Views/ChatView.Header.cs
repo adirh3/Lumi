@@ -23,14 +23,29 @@ public partial class ChatView
     /// </summary>
     private const double CompactHeaderWidth = 760;
 
-    private Panel? _chatHeaderLayer;
     private Button? _headerRunningButton;
 
     private void InitializeHeader()
     {
-        _chatHeaderLayer = this.FindControl<Panel>("ChatHeaderLayer");
         _backToMessageButton = this.FindControl<Button>("BackToMessageButton");
-        SizeChanged += (_, e) => UpdateHeaderDensity(e.NewSize.Width);
+        var layer = this.FindControl<Panel>("ChatHeaderLayer")!;
+        var bar = this.FindControl<DockPanel>("ChatHeaderBar")!;
+        var actions = this.FindControl<WrapPanel>("HeaderActions")!;
+        SizeChanged += (_, e) => layer.Classes.Set("compact", e.NewSize.Width < CompactHeaderWidth);
+        bar.SizeChanged += FitHeader;
+        actions.SizeChanged += FitHeader;
+
+        void FitHeader(object? sender, SizeChangedEventArgs e)
+        {
+            // The actions measure first in either dock. Reserve a usable title, ring and jump button
+            // even before scrolling away, so revealing the live step never moves the transcript.
+            var remaining = bar.Bounds.Width - actions.Bounds.Width - bar.HorizontalSpacing;
+            var stacked = remaining < 210;
+            DockPanel.SetDock(actions, stacked ? Dock.Bottom : Dock.Right);
+            var titleSpace = stacked ? bar.Bounds.Width : remaining;
+            layer.Classes.Set("tight", titleSpace < 384);
+            layer.Classes.Set("plain-title", titleSpace < 240);
+        }
 
         _headerRunningButton = this.FindControl<Button>("HeaderRunningButton");
         if (_headerRunningButton is not null && FlyoutBase.GetAttachedFlyout(_headerRunningButton) is { } runningCard)
@@ -50,9 +65,6 @@ public partial class ChatView
             };
         }
     }
-
-    private void UpdateHeaderDensity(double width)
-        => _chatHeaderLayer?.Classes.Set("compact", width > 0 && width < CompactHeaderWidth);
 
     private void OnHeaderLiveStatusClick(object? sender, RoutedEventArgs e) => JumpToLatest(focusComposer: false);
 

@@ -1522,8 +1522,14 @@
       <Setter Property="Padding" Value="3,0,10,0" />
       <Setter Property="MaxWidth" Value="600" />
     </Style>
-    <Style Selector="Button.header-seg#ChatTitleButton.no-mark">
+    <Style Selector="Button.header-seg#ChatTitleButton.no-mark,
+                     Panel#ChatHeaderLayer.plain-title Button#ChatTitleButton">
       <Setter Property="Padding" Value="12,0,10,0" />
+    </Style>
+    <Style Selector="Button#ChatTitleButton.no-mark Panel#ChatTitleMark,
+                     Panel#ChatHeaderLayer.plain-title Panel#ChatTitleMark,
+                     Panel#ChatHeaderLayer.plain-title Button#ChatTitleButton PathIcon.header-chevron">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
     <!-- The title takes the free row, and gives way only while the live pill needs room beside it. -->
     <Style Selector="sc|StrataChatShell:scrolled-away Panel#ChatHeaderLayer.busy Button#ChatTitleButton">
@@ -1623,8 +1629,8 @@
     <!-- Live pill: only while Lumi works and the live step is scrolled out of view. A click jumps back. -->
     <Style Selector="Button.header-pill#HeaderLiveStatusButton">
       <Setter Property="IsVisible" Value="False" />
-      <Setter Property="Margin" Value="8,0,0,0" />
       <Setter Property="Padding" Value="13,0,12,0" />
+      <Setter Property="ToolTip.Tip" Value="{loc:Str ChatHeader_JumpToLive}" />
     </Style>
     <Style Selector="sc|StrataChatShell:scrolled-away Button#HeaderLiveStatusButton.busy">
       <Setter Property="IsVisible" Value="True" />
@@ -1634,6 +1640,19 @@
     </Style>
     <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderLiveStatusButton TextBlock.header-pill-text">
       <Setter Property="MaxWidth" Value="250" />
+    </Style>
+    <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="ToolTip.Tip" Value="{Binding HeaderActivityText}" />
+    </Style>
+    <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton TextBlock.header-pill-text,
+                     Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton Border.header-live-dot">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton PathIcon.header-live-arrow">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
     <Style Selector="#ChatHeaderLayer Border.header-live-dot">
       <Setter Property="Width" Value="7" />
@@ -1770,11 +1789,11 @@
     </Style>
     <!-- A narrow island keeps the title readable: the git pill keeps its branch and counts, shorter. Child
          selectors keep these to the pill itself: its card is a logical descendant of the button too. -->
-    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > StackPanel > TextBlock.git-mode,
-                     Panel#ChatHeaderLayer.compact Button#HeaderGitButton > StackPanel > PathIcon.header-chevron">
+    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > Grid > TextBlock.git-mode,
+                     Panel#ChatHeaderLayer.compact Button#HeaderGitButton > Grid > PathIcon.header-chevron">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > StackPanel > TextBlock.git-branch">
+    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > Grid > TextBlock.git-branch">
       <Setter Property="MaxWidth" Value="96" />
     </Style>
 
@@ -5561,8 +5580,7 @@
             </Panel.Styles>
             <!-- Full frost behind the pills, then a fade, so history never reads crisply beneath them. -->
             <Panel x:Name="HeaderEdgeMaterial"
-                   VerticalAlignment="Top"
-                   Height="96"
+                   MinHeight="96"
                    Margin="0,0,0,-40"
                    IsHitTestVisible="False">
               <sc:StrataBackdropBlur BlurRadius="12" Saturation="1.15" Fade="Bottom" FadeLength="40" />
@@ -5685,11 +5703,11 @@
               </Panel>
             </DockPanel>
 
-            <DockPanel x:Name="ChatHeaderBar" Height="36" Margin="12,10,12,10" LastChildFill="False"
+            <DockPanel x:Name="ChatHeaderBar" Margin="12,10,12,10" HorizontalSpacing="12" VerticalSpacing="6"
                        IsVisible="{Binding !IsCompanionChat}">
-              <!-- Right: what still runs, where the chat works, then its tools. Docked first so they keep
-                   their room. -->
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0">
+              <!-- The actions stay together on the right, or below the title on a narrow split. -->
+              <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                         ItemSpacing="8" LineSpacing="6">
                 <Button x:Name="HeaderRunningButton"
                         Theme="{StaticResource StrataGlassButton}"
                         Classes="header-pill"
@@ -5943,7 +5961,7 @@
                 <Panel x:Name="HeaderGitPill" IsVisible="{Binding ShowHeaderCheckout}">
                   <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
                   <Border Classes="header-tools">
-                    <StackPanel Orientation="Horizontal">
+                    <lc:FitRowPanel Spacing="0">
                       <Button x:Name="HeaderGitButton"
                               Classes="subtle header-seg"
                               Classes.refreshing="{Binding IsRefreshingGitStatus}"
@@ -5998,16 +6016,16 @@
                             </MenuItem>
                           </MenuFlyout>
                         </Button.Flyout>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
                           <Border Classes="git-tile">
                             <sc:StrataLineIcon Classes="git-icon" Data="{x:Static sc:StrataIcons.Branch}" />
                           </Border>
-                          <TextBlock Classes="git-branch" Text="{Binding GitBranchLabel}" />
-                          <TextBlock Classes="git-mode" Margin="-3,0,0,0"
+                          <TextBlock Grid.Column="1" Classes="git-branch" Margin="8,0,0,0" Text="{Binding GitBranchLabel}" />
+                          <TextBlock Grid.Column="2" Classes="git-mode" Margin="5,0,0,0"
                                      Text="{Binding GitCheckoutModeLabel, StringFormat='· {0}'}" />
-                          <PathIcon Classes="header-chevron" Margin="1,1,0,0"
+                          <PathIcon Grid.Column="3" Classes="header-chevron"
                                     Data="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z" />
-                        </StackPanel>
+                        </Grid>
                       </Button>
                       <Border Classes="header-seg-divider" IsVisible="{Binding ShowCheckoutChanges}" />
                       <Button x:Name="HeaderGitChangesButton"
@@ -6018,15 +6036,17 @@
                               AutomationProperties.Name="{Binding GitChangesLabel}"
                               AutomationProperties.HelpText="{loc:Str Git_ShowChanges}">
                         <Panel x:DataType="vm:GitChangesViewModel" DataContext="{Binding WorkspaceGit}">
-                          <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasTotalStats}">
-                            <TextBlock Classes="diff-added" Text="{Binding TotalAddedLabel}" />
-                            <TextBlock Classes="diff-removed" Text="{Binding TotalRemovedLabel}" />
-                          </StackPanel>
+                          <Viewbox StretchDirection="DownOnly" IsVisible="{Binding HasTotalStats}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                              <TextBlock Classes="diff-added" Text="{Binding TotalAddedLabel}" />
+                              <TextBlock Classes="diff-removed" Text="{Binding TotalRemovedLabel}" />
+                            </StackPanel>
+                          </Viewbox>
                           <TextBlock Classes="header-pill-text" Text="{Binding TotalFilesLabel}"
                                      IsVisible="{Binding !HasTotalStats}" />
                         </Panel>
                       </Button>
-                    </StackPanel>
+                    </lc:FitRowPanel>
                   </Border>
                 </Panel>
 
@@ -6083,11 +6103,12 @@
                     </StackPanel>
                   </Border>
                 </Panel>
-              </StackPanel>
+              </WrapPanel>
 
+              <lc:FitRowPanel>
               <!-- Left: the chat itself. Its mark is the agent's glyph on the project's hue. Once the chat has
                    context, the pill splits like the git pill: the chat, then how full its context window is. -->
-              <Panel x:Name="ChatTitlePill" DockPanel.Dock="Left">
+              <Panel x:Name="ChatTitlePill">
                 <Panel.IsVisible>
                   <MultiBinding Converter="{x:Static BoolConverters.Or}">
                     <Binding Path="$parent[views:ChatView].ShowInternalTitle" />
@@ -6265,11 +6286,10 @@
                             AutomationProperties.Name="{Binding CurrentChatTitle}"
                             AutomationProperties.HelpText="{loc:Str ChatHeader_TitleMenu}">
                       <Grid ColumnDefinitions="Auto,*,Auto">
-                        <Panel Grid.Column="0"
+                        <Panel x:Name="ChatTitleMark" Grid.Column="0"
                                Width="26"
                                Height="26"
-                               Margin="0,0,9,0"
-                               IsVisible="{Binding HeaderMark, Converter={x:Static ObjectConverters.IsNotNull}}">
+                               Margin="0,0,9,0">
                           <Panel x:DataType="vm:ChatHeaderMark" DataContext="{Binding HeaderMark}">
                             <Border Classes="chat-mark" Background="{Binding Background}" />
                             <TextBlock Classes="chat-mark-glyph" Text="{Binding Glyph}" Foreground="{Binding Foreground}" />
@@ -6372,23 +6392,22 @@
 
               <!-- What Lumi is doing now, while the live step is scrolled out of view. -->
               <Button x:Name="HeaderLiveStatusButton"
-                      DockPanel.Dock="Left"
                       Theme="{StaticResource StrataGlassButton}"
                       Classes="header-pill"
                       Classes.busy="{Binding IsBusy}"
                       Click="OnHeaderLiveStatusClick"
-                      ToolTip.Tip="{loc:Str ChatHeader_JumpToLive}"
                       ToolTip.Placement="Bottom"
                       ToolTip.VerticalOffset="6"
                       AutomationProperties.Name="{Binding HeaderActivityText}"
                       AutomationProperties.HelpText="{loc:Str ChatHeader_JumpToLive}">
-                <StackPanel Orientation="Horizontal" Spacing="9">
+                <Grid ColumnDefinitions="Auto,*,Auto">
                   <Border Classes="header-live-dot" />
-                  <TextBlock Classes="header-pill-text" Text="{Binding HeaderActivityText}" />
-                  <PathIcon Classes="header-live-arrow"
+                  <TextBlock Grid.Column="1" Classes="header-pill-text" Margin="9,0" Text="{Binding HeaderActivityText}" />
+                  <PathIcon Grid.Column="2" Classes="header-live-arrow"
                             Data="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z" />
-                </StackPanel>
+                </Grid>
               </Button>
+              </lc:FitRowPanel>
             </DockPanel>
           </Panel>
         </sc:StrataChatShell.Header>

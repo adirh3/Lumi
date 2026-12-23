@@ -975,7 +975,9 @@ Matching runs on your PC without an AI model; your paired phone asks the PC for 
 ### Chat header and coding chats
 
 The floating header shows the chat's state; the composer holds what your next message can still
-change, its project included.
+change, its project included. If you scroll up while Lumi works, click the live step to jump back.
+When space is tight, the step becomes a down arrow (hover for details), and the tools move below
+the title if they can't fit beside it.
 
 - **Title pill** — the chat's mark, title and project open the chat menu. Once the chat has
   context, the pill's second half is a ring that fills with the context window; it turns amber

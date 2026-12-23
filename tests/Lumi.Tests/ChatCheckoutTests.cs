@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -28,6 +29,130 @@ public sealed class ChatCheckoutTests
         "Git_WorktreeChoice", "Git_NewWorktree", "Git_FromBranch", "Git_HeaderTooltip", "Git_DraftTooltip",
         "Git_LocalShortcut", "Git_WorktreeShortcut",
     ];
+
+    [Fact]
+    public async Task BusyHeader_KeepsTheLiveStepAndCheckoutSeparateAsTheWorkspaceResizes()
+    {
+        using var session = HeadlessTestSession.Start(typeof(SkiaHeadlessTestApp));
+        await session.Dispatch(() =>
+        {
+            Loc.Load("es");
+            var project = new Project { Name = "Lumi" };
+            var chat = new Chat
+            {
+                ProjectId = project.Id, Title = "Outlook login error in a work account",
+                Messages = [new ChatMessage { Role = "user", Content = "Investigate" }]
+            };
+            var data = new AppData
+            {
+                Settings = new UserSettings { ShowAnimations = false, AutoSaveChats = false, EnableMemoryAutoSave = false },
+                Projects = [project], Chats = [chat]
+            };
+            using var vm = new ChatViewModel(new DataStore(data), TestCopilot.Shared) { CurrentChat = chat };
+            var view = new ChatView { DataContext = vm, Width = 461 };
+            var window = new Window { Width = 1500, Height = 700, Content = view };
+            window.Show();
+            try
+            {
+                vm.IsCodingProject = true;
+                vm.GitBranch = "lumi/13dc88e8";
+                vm.ContextTokenLimit = 100_000;
+                vm.ContextCurrentTokens = 20_000;
+                vm.HasUsedBrowser = true;
+                var preview = new DesktopPreviewUpdate(chat.Id, "fixture", "Editor", null, "Read", "Ready", DateTimeOffset.Now);
+                vm.DesktopPreview = preview;
+                vm.IsBusy = true;
+                vm.StatusText = "Thinking…";
+                Dispatcher.UIThread.RunJobs();
+                var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+                shell.PreserveViewport();
+                var bar = view.FindControl<Panel>("ChatHeaderBar")!;
+                var live = view.FindControl<Button>("HeaderLiveStatusButton")!;
+                var git = view.FindControl<Panel>("HeaderGitPill")!;
+                var title = view.FindControl<Panel>("ChatTitlePill")!;
+                var tools = view.FindControl<Panel>("HeaderToolsPill")!;
+                var running = view.FindControl<Button>("HeaderRunningButton")!;
+                CheckLayout(title, live, git, tools);
+
+                vm.HasUsedBrowser = false;
+                vm.DesktopPreview = null;
+                CheckLayout(title, live, git, tools);
+                Assert.Equal(live.Bounds.Height, live.Bounds.Width);
+                Assert.Equal(8, BoundsOf(live).Left - BoundsOf(title).Right);
+                Assert.Equal(vm.HeaderActivityText, ToolTip.GetTip(live));
+
+                vm.GitBranch = "fix/login1";
+                vm.ContextCurrentTokens = 95_000;
+                vm.StatusText = "Checking the sign-in flow and looking for the failing request";
+                vm.Messages.Add(new ChatMessageViewModel(new ChatMessage
+                {
+                    Role = "tool", ToolName = "task", ToolCallId = "review", ToolStatus = "InProgress",
+                    Content = "{\"description\":\"Review login\",\"agent_type\":\"code-review\"}"
+                }));
+                CheckLayout(title, live, running, git, tools);
+                var titleText = view.FindControl<TextBlock>("ChatTitleText")!;
+                var titleWidth = titleText.Bounds.Width;
+
+                view.Width = 218;
+                vm.GitBranch = "main";
+                vm.GitChangedFileCount = 1;
+                vm.GitChangedFiles.Add(Change("logo.png", added: 0, removed: 0));
+                CheckLayout(title, live, running, git, tools);
+                var branch = git.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("git-branch"));
+                Assert.True(titleWidth >= 32 && titleText.Bounds.Width >= 32 && branch.Bounds.Width > 0,
+                    $"Title at 461: {titleWidth}; at 218: {titleText.Bounds.Width}; branch at 218: {branch.Bounds.Width}");
+                Assert.DoesNotContain(branch.TextLayout.TextLines, line => line.HasCollapsed);
+
+                vm.HasUsedBrowser = true;
+                vm.DesktopPreview = preview;
+                vm.GitBranch = "feature/a-very-long-branch-name-for-the-login-investigation";
+                vm.GitChangedFiles.Add(Change("src/App.cs", added: 12345, removed: 6789));
+                vm.GitChangedFileCount = 2;
+                foreach (var width in new[] { 461, 218, 760, 1500 })
+                {
+                    view.Width = width;
+                    CheckLayout(title, live, running, git, tools);
+                    Assert.True(view.FindControl<Button>("HeaderGitChangesButton")!.IsEffectivelyVisible);
+                }
+
+                Assert.Equal(36, bar.Bounds.Height);
+                Assert.True(live.GetVisualDescendants().OfType<TextBlock>().Single().IsEffectivelyVisible);
+                Assert.Equal(Loc.ChatHeader_JumpToLive, ToolTip.GetTip(live));
+                shell.EnterFollowTailMode();
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(live.IsVisible);
+
+                void CheckLayout(params Control[] pills)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    var row = new Rect(bar.Bounds.Size);
+                    foreach (var pill in pills)
+                    {
+                        Assert.True(pill.IsEffectivelyVisible, pill.Name);
+                        var bounds = BoundsOf(pill);
+                        Assert.True(row.Contains(bounds) && bounds.Width > 0, $"{pill.Name} {bounds} outside {row}");
+                        foreach (var other in pills.Where(other => other != pill))
+                            Assert.False(bounds.Intersects(BoundsOf(other)), $"{pill.Name} {bounds} overlaps {other.Name} {BoundsOf(other)}");
+                        foreach (var child in pill.GetVisualDescendants().OfType<Control>()
+                                     .Where(c => c.IsEffectivelyVisible && c is TextBlock or PathIcon or StrataLineIcon or Button))
+                        {
+                            Control owner = child.FindAncestorOfType<Button>() ?? pill;
+                            Assert.True(BoundsOf(owner).Contains(BoundsOf(child)), $"{child} {BoundsOf(child)} outside {owner.Name} {BoundsOf(owner)}");
+                        }
+                    }
+                }
+
+                Rect BoundsOf(Control control) => new(control.TranslatePoint(default, bar)!.Value,
+                    control.TranslatePoint(new Point(control.Bounds.Width, control.Bounds.Height), bar)!.Value);
+            }
+            finally
+            {
+                window.Close();
+                Loc.Load("en");
+            }
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task Checkout_IsAComposerChipBeforeTheFirstMessage_AndAHeaderPillAfter()
